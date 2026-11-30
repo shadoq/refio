@@ -495,7 +495,7 @@ function ConvertFrom-JudgeOutput {
 function Test-JudgeDiffExcluded {
     param([string]$RelPath)
     foreach ($seg in ($RelPath -split '[\\/]')) {
-        if ($seg -in @('run.json', 'build.log', 'server.log', 'smoke.log', '.e2e-prompt.md', 'build', '.refio')) { return $true }
+        if ($seg -in @('run.json', 'build.log', 'server.log', 'smoke.log', '.e2e-prompt.md', 'build', '.refio', '.git', 'dot-git')) { return $true }
         if ($seg -like '.judge*') { return $true }
     }
     return $false
@@ -836,6 +836,11 @@ function Invoke-Scenario {
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ("refio-e2e-{0}-{1}" -f $s.id, [guid]::NewGuid().ToString('N').Substring(0,8))
     New-Item -ItemType Directory -Path $work | Out-Null
     Copy-Item -Recurse -Force (Join-Path $fixture '*') $work
+    # This repository cannot hold a fixture's own `.git` directory (git would record it as a nested
+    # repository and drop its contents), so a fixture stores it as `dot-git`; restore the name here.
+    Get-ChildItem -Path $work -Recurse -Directory -Force -Filter 'dot-git' |
+        Sort-Object { $_.FullName.Length } -Descending |
+        ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName '.git' }
     $runJson = Join-Path $work 'run.json'
 
     # Optional fixture server (mirrors e2e-run.sh): serve a directory from the temp project over

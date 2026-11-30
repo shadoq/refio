@@ -705,7 +705,7 @@ run_judge() {
     local diff_text
     diff_text="$(diff -ruN \
         -x 'run.json' -x 'build.log' -x 'server.log' -x 'smoke.log' \
-        -x '.e2e-prompt.md' -x '.judge*' -x 'build' -x '.refio' \
+        -x '.e2e-prompt.md' -x '.judge*' -x 'build' -x '.refio' -x '.git' -x 'dot-git' \
         "$fixture" "$work" 2>/dev/null | head -c 24000 || true)"
 
     local build_out=""
@@ -929,6 +929,10 @@ run_scenario() {
 
     local work; work="$(mktemp -d "${TMPDIR:-/tmp}/refio-e2e-${id}-XXXXXX")"
     cp -R "$fixture/." "$work/"
+    # This repository cannot hold a fixture's own `.git` directory (git would record it as a nested
+    # repository and drop its contents), so a fixture stores it as `dot-git`; restore the name here.
+    while IFS= read -r d; do mv "$d" "$(dirname "$d")/.git"; done \
+        < <(find "$work" -depth -type d -name dot-git)
     local run_json="$work/run.json"
 
     # Optional fixture server: serve a directory from inside the temp project over loopback so the
