@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.security.MessageDigest
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -68,6 +69,11 @@ application {
 }
 
 tasks {
+    jar {
+        manifest {
+            attributes("Implementation-Title" to "refio", "Implementation-Version" to project.version)
+        }
+    }
     withType<JavaCompile> {
         sourceCompatibility = "17"
         targetCompatibility = "17"
@@ -140,5 +146,103 @@ tasks {
             "--dest", outputDir.get().asFile.absolutePath,
             "--java-options", "-Xmx2g"
         )
+    }
+}
+
+// Self-contained CLI: the installed app plus a trimmed Java runtime (jlink), so users need no Java.
+// Builds for the operating system and CPU it runs on; the release workflow runs it once per platform.
+val refioOs: String = System.getProperty("os.name").lowercase().let {
+    when {
+        it.contains("mac") -> "macos"
+        it.contains("win") -> "windows"
+        else -> "linux"
+    }
+}
+val refioArch: String = System.getProperty("os.arch").lowercase().let {
+    if (it == "aarch64" || it == "arm64") "arm64" else "x64"
+}
+val refioPackageName = "refio-${project.version}-$refioOs-$refioArch"
+
+// Modules the CLI needs, found with `jdeps --print-module-deps` over its jars, plus TLS curves,
+// extra charsets and zip file systems that libraries load by name at run time.
+val refioRuntimeModules = listOf(
+    "java.base", "java.compiler", "java.desktop", "java.instrument", "java.management", "java.naming",
+    "java.security.jgss", "java.sql", "jdk.unsupported", "jdk.xml.dom", "jdk.crypto.ec", "jdk.charsets", "jdk.zipfs",
+)
+
+val refioRuntime = tasks.register<Exec>("refioRuntime") {
+    group = "distribution"
+    description = "Builds a trimmed Java runtime for the self-contained CLI with jlink"
+    val outputDir = layout.buildDirectory.dir("refio-runtime")
+    val javaHome = org.gradle.internal.jvm.Jvm.current().javaHome
+    outputs.dir(outputDir)
+    doFirst {
+        val version = org.gradle.internal.jvm.Jvm.current().javaVersion?.majorVersion?.toIntOrNull() ?: 0
+        if (version < 21) {
+            throw GradleException("refioRuntime needs Gradle to run on JDK 21 or newer (found $version): jlink bundles that JDK.")
+        }
+        outputDir.get().asFile.deleteRecursively()
+    }
+    commandLine(
+        File(javaHome, "bin/jlink").absolutePath,
+        "--add-modules", refioRuntimeModules.joinToString(","),
+        "--strip-debug", "--no-header-files", "--no-man-pages", "--compress=zip-6",
+        "--output", outputDir.get().asFile.absolutePath,
+    )
+}
+
+val refioImage = tasks.register<Sync>("refioImage") {
+    group = "distribution"
+    description = "Lays out the self-contained CLI: bin/refio, libexec, lib and runtime"
+    dependsOn("installDist", refioRuntime)
+    // jlink writes its legal notices read-only, so a sync cannot overwrite them: start from an empty folder.
+    doFirst { delete(layout.buildDirectory.dir("refio-image")) }
+    into(layout.buildDirectory.dir("refio-image/$refioPackageName"))
+    from(layout.buildDirectory.dir("install/cli/lib")) { into("lib") }
+    from(layout.buildDirectory.dir("install/cli/bin")) {
+        into("libexec")
+        rename("cli(\\.bat)?", "refio$1")
+        filePermissions { unix("rwxr-xr-x") }
+    }
+    from(layout.buildDirectory.dir("refio-runtime")) { into("runtime") }
+    from("packaging") {
+        into("bin")
+        filePermissions { unix("rwxr-xr-x") }
+    }
+    from(rootProject.file("LICENSE"))
+}
+
+val refioArchive = if (refioOs == "windows") {
+    tasks.register<Zip>("refioArchive") {
+        from(layout.buildDirectory.dir("refio-image"))
+    }
+} else {
+    tasks.register<Tar>("refioArchive") {
+        compression = Compression.GZIP
+        archiveExtension.set("tar.gz")
+        from(layout.buildDirectory.dir("refio-image"))
+    }
+}
+refioArchive.configure {
+    group = "distribution"
+    description = "Packs the self-contained CLI for this platform into build/refio-dist with a SHA-256 file"
+    dependsOn(refioImage)
+    // Gradle 9 writes every file as 0644 by default; keep the start scripts and the java binary executable.
+    useFileSystemPermissions()
+    archiveFileName.set(if (refioOs == "windows") "$refioPackageName.zip" else "$refioPackageName.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("refio-dist"))
+    doLast {
+        val file = archiveFile.get().asFile
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val hex = digest.digest().joinToString("") { b -> "%02x".format(b) }
+        File(file.parentFile, "${file.name}.sha256").writeText("$hex  ${file.name}\n")
     }
 }
