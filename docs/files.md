@@ -27,9 +27,10 @@
 - **AgentTurnLoopFactory.kt** - Wires `AgentTurnLoop` with all its `turn/` sub-components; returns null when the tool registry or executor is missing.
 - **DomainRouters.kt** - Lazy holder that assembles the domain routers and workflow plumbing exposed by `CoreApiRouter`.
 - **EmbeddingProviderFactory.kt** - Resolves `provider/model` strings into a concrete `EmbeddingProvider`, gated by `NetworkPolicy`.
+- **AttemptsCoordinator.kt** - Turns a message into `attempts.count` child tasks, in the project or through a router of their own on a worktree, and stores the summary in the user's task.
 - **ProjectRouterFactory.kt** - Builds a project-scoped `CoreApiRouter` from the app-scoped parent, sharing LLM client, config and prompts but with its own `ToolRegistry`.
 - **CoreApiRouterBootstrap.kt** - One-shot bootstrap side effects: system tool registration, Ollama concurrency setup, database init, prompt defaults and RAG tool wiring.
-- **SystemToolsRegistrar.kt** - Registers system tools (`invoke_subagent`, `delegate_to_strong_model`, `tasks`, `memory`, `manage_subagent`, `send_message`) into a `ToolRegistry`.
+- **SystemToolsRegistrar.kt** - Registers system tools (`invoke_subagent`, `delegate_to_strong_model` when a strong model is set, `tasks`, `memory`, `manage_subagent`, `send_message`, `answer_message`) into a `ToolRegistry`.
 
 ## `core/api/routers/` - Domain Routers
 
@@ -53,7 +54,7 @@
 - **HierarchicalConfigLoader.kt** - Merges config from multiple sources: built-in defaults > `~/.refio/config.yaml` > `.refio/config.yaml`. 30-second cache.
 - **ConfigYamlModel.kt** - Serializable per-section YAML data classes (`GeneralConfig` and the other sections) that make up `ConfigYaml`.
 - **ConfigYamlIO.kt** - Load, save and encode/decode operations for `ConfigYaml` (Kaml, non-strict mode).
-- **ConfigYamlMerger.kt** - Section-aware merge of user and project config: scalars override, visibility maps and hook lists concatenate, MCP servers dedupe by id.
+- **ConfigYamlMerger.kt** - Section-aware merge of user and project config: scalars override, visibility maps concatenate, a project hook list replaces the user's list for the same event, MCP servers dedupe by id.
 - **ConfigYamlEmitter.kt** - Pure pretty-printers: commented YAML export for the Settings UI and the fully documented example config.
 - **YamlSanitizer.kt** - Fallback fixes applied when the strict YAML parse fails (unescaped backslashes in double-quoted strings, broken legacy list items).
 - **RunConfigOverrides.kt** - Parses CLI `--config key=value` and `--config-file` into a validated run-scope override map; fails loud on unknown keys or invalid values.
@@ -66,8 +67,8 @@
 - **TasksTable.kt** - Core task tracking with modes (CHAT/PLAN/AGENT), status, execution modes, approval workflow, token/cost aggregation.
 - **SubtasksTable.kt** - Steps within task execution plans with approval workflow, LLM metrics, snapshot rollback; FK to TasksTable.
 - **ChatMessagesTable.kt** - Conversation history with tool call support, thinking (reasoning), metadata, summarization.
-- **SnapshotsTable.kt** - File content snapshots with zlib compression for rollback; stores hash, compressed content, compression ratio; each row belongs to a snapshot group (`group_id`).
-- **SnapshotGroupsTable.kt** - Group of file snapshots taken together before one write operation (one group per tool execution); referenced from `SubtasksTable.snapshotIdBeforeWrite`.
+- **SnapshotsTable.kt** - File content snapshots with zlib compression for rollback; stores hash, compressed content, compression ratio; each row belongs to a snapshot group (`group_id`); `absent` marks a file that did not exist before the write, so restoring it deletes the file.
+- **SnapshotGroupsTable.kt** - Group of file snapshots taken together before one write operation (one group per tool execution); referenced from `SubtasksTable.snapshotIdBeforeWrite`; `user_message_id` ties the group to the user message whose turn wrote the files (NULL for older groups and for the backups a restore takes).
 - **MessageMetrics.kt** - Per-message/step execution metrics (model, provider, tokens, cost, latency, ...) stored as JSON in `ChatMessagesTable.metadata`.
 - **ApiLogsTable.kt** - Complete LLM API call history with secret redaction; stores provider, model, endpoint, request/response, tokens, costs.
 - **PromptsTable.kt** - System prompts, rules, slash commands with enable/disable toggle; comprehensive prompt type enum.
@@ -87,16 +88,17 @@
 - **V4SnapshotGroups.kt** - Introduces `snapshot_groups` and rewires snapshot/subtask foreign keys to it, migrating existing snapshots into groups.
 - **V5RenameThinkingEnabledToReasoningEffort.kt** - Migrates boolean `general.thinking_enabled` to enum `general.reasoning_effort` (true -> MEDIUM, false -> OFF).
 - **V6AddCachedTokensToTasks.kt** - Adds the `cached_tokens` column to `tasks` (cache-read input tokens per task); idempotent.
+- **V9SnapshotUndoColumns.kt** - Adds `snapshot_groups.user_message_id` and `snapshots.absent` (default false) for undo turn by turn; skips columns already present.
 
 ### DatabaseFactory
 - **DatabaseFactory.kt** - Initializes SQLite with WAL mode, pragma settings, connection pooling, transaction retry logic; creates all tables (singleton factory with eager init).
 
 ### Repositories
-- **TaskRepository.kt** - Full CRUD for tasks with filtering, status updates, metric increments, cursor pagination.
+- **TaskRepository.kt** - Full CRUD for tasks with filtering, status updates, metric increments, cursor pagination; `forkTask` copies a task's messages and subtasks into a new task under new ids, keeping their links consistent.
 - **SubtaskRepository.kt** - Subtask lifecycle: atomic shift-and-insert for plan reordering, approval workflow, metrics.
 - **ChatMessageRepository.kt** - Conversation history: append-only with selective deletion from pivot point for truncation.
 - **SnapshotRepository.kt** - Compressed snapshot storage/retrieval with decompression; hash-based deduplication.
-- **SnapshotGroupRepository.kt** - Creates and looks up snapshot groups (the snapshots captured before a single tool execution).
+- **SnapshotGroupRepository.kt** - Creates and looks up snapshot groups (the snapshots captured before a single tool execution); lists a task's groups, deletes groups with their snapshots, and deletes groups left empty by pruning.
 - **ApiLogRepository.kt** - API call logging with global statistics, filtering, secret redaction on insert.
 - **PromptsRepository.kt** - Prompt management: system prompts, rules, commands with type-based queries and enable/disable.
 - **ConfigRepository.kt** - Scope-aware configuration with precedence lookup (TASK > PROJECT > APP); handles DB-not-ready gracefully.
@@ -231,7 +233,7 @@
 ## `core/tools/` - Tool System
 
 ### Base Architecture
-- **Tool.kt** - Core `Tool` interface with name, description, `ToolMode` (READ_ONLY/WRITE), `ToolCategory` (DATA_PRODUCING/FILE_MODIFYING/EXECUTION); `ToolResult` data class for standardized responses.
+- **Tool.kt** - Core `Tool` interface with name, description, `ToolMode` (READ_ONLY/WRITE), `ToolCategory` (DATA_PRODUCING/FILE_MODIFYING/EXECUTION); `ToolResult` data class for standardized responses; `isAvailable` lets a config switch hide a registered tool from the model.
 - **ToolFactory.kt** - Factory creating and registering tools with dependency injection; separates read-only from write tools.
 - **ToolRegistry.kt** - Thread-safe `ConcurrentHashMap` registry; lookup by name, filtering by mode, permission-based availability.
 - **base/FileTool.kt** - Abstract base for sandboxed file-editing tools: `path` validation, sandbox resolution, and file lock plus re-validation before I/O.
@@ -240,6 +242,7 @@
 - **LineEndings.kt** - Reconciles LF model strings with CRLF files so exact-match edits (`code_editing`, `multi_edit`) do not miss on Windows checkouts.
 
 ### Security
+- **CommandRunner.kt** - Seam for running a `run_terminal_command` command somewhere other than a local process (an ACP client's terminal); a runner may decline and leave the command to the local process.
 - **PathSandbox.kt** - Restricts all file ops to project root; resolves symlinks via `toRealPath()` for escape attack prevention; defense-in-depth with multiple checkpoints.
 - **FileLimits.kt** - File operation constraints: 2MB max size, 1000 dir listing limit, 15 search depth, 100 search results, 500 grep results; lists of excluded directories and extensions.
 - **CommandRule.kt** - Regex-based command validation with `RuleAction` enum (ALLOW/BLOCK/ASK); `CommandRuleMatcher` evaluates rules in priority order (BLOCK > ALLOW > ASK); lazy regex compilation with graceful error handling; default action is ASK.
@@ -273,7 +276,7 @@
 - **MultiEditTool.kt** - Atomic multi-file search-and-replace; validates all edits before applying any; per-edit error messages.
 - **MultiLineEditorTool.kt** - LLM-assisted editor for 3-10 code locations (~$0.02 cost); parses JSON edits with `EditChange`, validates bounds/overlaps, applies in reverse order; LCS diff generation; streaming support.
 - **AdvanceCodeEditingTool.kt** - Full file regeneration via LLM (~$0.06 cost); extracts code from markdown fences; LCS diff; temperature 0.2; streaming support.
-- **RunTerminalCommandTool.kt** - Shell execution with CommandRule-based validation (ALLOW/BLOCK/ASK); legacy whitelist fallback; 120s timeout, 200KB output limit; async I/O to prevent deadlocks; cross-platform shell selection.
+- **RunTerminalCommandTool.kt** - Shell execution with CommandRule-based validation (ALLOW/BLOCK/ASK); legacy whitelist fallback; 120s timeout, 200KB output limit; async I/O to prevent deadlocks; cross-platform shell selection; hands the command to an injected `CommandRunner` when one takes it.
 - **HttpRequestTool.kt** - HTTP requests (GET/POST/PUT/DELETE) with optional `save_to_file` for large responses; 5MB response limit, 60s timeout; auto-detects format (CSV, JSON, text) for saved files; header filtering for relevant response headers.
 - **RunCodeTool.kt** - Inline code execution for Python, JavaScript, and Kotlin Script; 120s timeout; sandbox via temporary files; captures stdout/stderr; OFF by default (requires explicit enabling).
 - **RunProcessBackgroundTool.kt** - Starts shell command in background via `ProcessManager`; returns `process_id` immediately; CommandRule security validation; for long-running builds/dev servers.
@@ -288,6 +291,9 @@
 ### System Tools
 - **TasksTool.kt** - `tasks`: creates and updates the agent's numbered execution plan (plan / update step status / list).
 - **MemoryTool.kt** - `memory`: shared working memory (write, read, list facts) and retrieval of a previous tool call's full raw output by subtask id.
+- **ProjectMemoryTool.kt** - `project_memory` (WRITE, AGENT only): reads, appends to and removes lines from the project or user memory file that later sessions see in their prompt.
+- **BatchTool.kt** - `batch` (read-only, `tools.batch_enabled`): name, description, schema, step parsing and `${N}` substitution for a list of up to 10 tool calls; the steps themselves are run by `TurnToolExecutor`, each through the normal approval and permission path.
+- **SkillTool.kt** - `skill` (read-only): loads a skill by name and returns its instructions, its directory and the files next to `SKILL.md`; an unknown name lists the available ones.
 
 ### Structural Refactoring (`core/tools/refactor/`)
 - **StructuralRefactorer.kt** - Engine interface for rename and find-usages plus `RenameResult`; implemented by the text fallback here and by PSI in the plugin.
@@ -317,8 +323,9 @@
 - **ToolExecutor.kt** - Sequential tool execution with validation, error handling, streaming for code generation tools; snapshot creation.
 - **ToolPermissionsService.kt** - 3-level tool permissions (ON/ASK/OFF) per mode (PLAN=read-only, AGENT=read-write) with smart defaults; `run_terminal_command`=ASK in AGENT, `run_code`=OFF by default; task-level overrides via ConfigRouter; `filterAvailableTools()` includes ASK tools.
 - **ToolResultSummarizer.kt** - Summarizes tool outputs using WEAK model; short outputs (<500 chars) skip; deterministic compression fallback.
-- **ToolResultData.kt** - DTO for tool result with summarization info (content, isSummarized, rawOutput, metadata).
-- **SnapshotService.kt** - File versioning and rollback with compression, SHA-256 hashing, snapshot grouping by subtask; keeps N most recent.
+- **ToolResultData.kt** - DTO for tool result with summarization info (content, isSummarized, rawOutput, metadata, filesChanged, the steps of a `batch` call).
+- **SnapshotService.kt** - File versioning and rollback with compression, SHA-256 hashing, snapshot grouping by subtask; records a file that does not exist yet as absent (restore deletes it); tags groups with the turn's user message; keeps N most recent and drops the groups pruning empties.
+- **SessionUndoService.kt** - Undo turn by turn: the timeline of a task's user turns with the files each changed (created / edited), the plan and the restore of the files to before a turn (current state backed up first), and removing the restore points and steps of rewound turns. Writes by terminal commands are not covered.
 - **TaskVerifier.kt** - Optional LLM-based task completion verification; strategy pattern with `NoopTaskVerifier` and `LlmTaskVerifier`.
 - **TokenEstimator.kt** - `PromptTokenEstimator`: estimates prompt token count (3.5 chars/token base, the shared ratio for all estimators) with code/JSON overhead and provider-specific multipliers; used on the compaction path.
 - **TokenRatioCalibrator.kt** - Closed-loop per-model chars/token calibration (EMA) from real input-token counts reported by the adapters.
@@ -347,10 +354,18 @@
 - **ImagePreparationService.kt** - Validates and downsizes images (PNG/JPEG/GIF/WebP, 5MB, 2048px) into base64 for multimodal requests.
 
 ### `core/services/` subpackages
+- **attempts/AttemptsCommand.kt** - Parses `/attempts` (count, `off`, `worktree` / `sequential`, `parallel N`) the same way for the TUI and the IDE.
+- **attempts/AttemptIsolation.kt** - Contract that keeps the attempts of one message apart (prepare, collect, apply, cleanup) and the change one attempt made.
+- **attempts/GitWorktreeIsolation.kt** - Runs each attempt in its own git worktree started from `HEAD` plus the user's uncommitted and untracked files; applies the chosen diff with `git apply`.
+- **attempts/SequentialCopyIsolation.kt** - Runs attempts one after another in the project, copying the files aside first and putting them back after each attempt.
+- **attempts/AttemptJudging.kt** - The two model calls of attempts: a different route per attempt, and a comparator that reads all diffs side by side and picks one.
+- **attempts/AttemptsRunner.kt** - Runs one message as N attempts, falls back to the next isolation when one cannot be set up, applies the chosen attempt and writes the summary.
+- **memory/ProjectMemoryStore.kt** - The two memory files (`<project>/.refio/memory.md`, `memory.md` in the Refio home): read from disk every time, appended to and pruned under a per-file lock; `describe()` feeds `/memory`.
+- **longtask/RoundLedger.kt** - What a long task remembers between rounds: the `Tried:` / `Ruled out:` note of each round and the failure that keeps coming back.
 - **execution/unified/ExecutionEventListener.kt** - Listener interface for step execution events so UIs can react without coupling to execution logic.
 - **execution/unified/ExecutionModels.kt** - Step plan models (`StepPlan`, `ToolPlan`) returned by the prepare phase.
-- **hooks/HookService.kt** - Triggers configured hooks for an event name, filtering by variables and running each via `HookExecutor`.
-- **hooks/HookExecutor.kt** - Runs a hook shell command and returns success/output/error.
+- **hooks/HookService.kt** - Runs the configured hooks of an event (filtered by `modes` and `match`), builds the stdin JSON and `REFIO_*` environment, and returns a `HookDecision` (exit code 2 or a JSON `block` blocks; first block wins); `notify` reaches the turn listener's `onHookNotice`.
+- **hooks/HookExecutor.kt** - Runs a hook shell command in the project root with the payload on stdin, shell-quoting `{key}` values, and returns output, stderr and exit code.
 - **logging/CoreLogger.kt** - Platform-agnostic logger for core services that logs only to kotlin-logging, never to the plugin UI.
 - **monitoring/GlobalMetrics.kt** - Process-wide singleton tracking operations across all sessions (per-agent totals used by the plugin's agent views).
 - **monitoring/ModelUsageStats.kt** - Aggregated per-model LLM usage (calls, tokens, cost, latency) fed by the turn loop for the Debug panel.
@@ -364,7 +379,7 @@
 
 - **TurnExecutor.kt** - Holds the actual PLAN/AGENT turn loop (`executeTurnLoop` plus its loop-only helpers and the two UI-observed StateFlows), extracted verbatim from `AgentTurnLoop` so the hottest file stays a thin facade; orchestrates the other `turn/` sub-components on each iteration.
 - **TurnPromptBuilder.kt** - Builds system and user prompts for each turn; assembles context, tools, working memory.
-- **TurnToolExecutor.kt** - Executes tool calls from LLM responses; parallel execution for read-only tools.
+- **TurnToolExecutor.kt** - Executes tool calls from LLM responses; parallel execution for read-only tools; runs the steps of a `batch` call one by one through the same path, and returns them in `ToolResultData.batchSteps` so the turn counts their tools and changed files.
 - **ToolCallParser.kt** - Parses tool call JSON from LLM responses; handles multiple formats and streaming accumulation.
 - **TurnLLMCaller.kt** - Calls LLM with retry and streaming support; handles provider-specific quirks.
 - **TurnResponseProcessor.kt** - Processes LLM response into tool calls, text, and thinking segments.
@@ -372,7 +387,8 @@
 - **TurnFinalizer.kt** - Finalizes turn: saves messages, updates metrics, handles completion.
 - **TurnJsonUtils.kt** - JSON parsing utilities for tool call arguments.
 - **TurnSubagentValidator.kt** - Validates subagent invocation requests.
-- **TurnEventListener.kt** - Event listener interface for turn lifecycle events.
+- **TurnUserMessage.kt** - Coroutine context element carrying the user message a running turn answers, so snapshots of its writes (also by nested subagents) are tagged with it.
+- **TurnEventListener.kt** - Event listener interface for turn lifecycle events, including `onHookNotice` for messages from `notify` hooks.
 - **TurnPrompt.kt** - The single prompt shape passed from `TurnPromptBuilder` to `TurnLLMCaller` (system prompt with cacheable prefix length, messages).
 - **TurnState.kt** - Observable turn phase (`TurnPhase`: idle, building prompt, calling model, executing tools, ...) exposed to the UI via StateFlow.
 - **PromptSnapshot.kt** - Record of which context sections entered the prompt, with token counts and drop reasons; feeds the Context Inspector.
@@ -382,10 +398,13 @@
 - **providers/SystemEnvironmentPromptProvider.kt** - `<system_environment>` prompt block: OS, shell, path separator, working directory and which common CLI tools are on PATH.
 - **providers/ToolContractPromptProvider.kt** - Tool contract prompt section (none in CHAT; mode- and profile-filtered descriptions in PLAN/AGENT).
 - **providers/WorkingMemoryPromptProvider.kt** - Working memory prompt section.
+- **providers/MemoryPromptProvider.kt** - `<PROJECT_MEMORY>` prompt block with both memory files, read every turn, each capped at `memory.max_chars` keeping its newest end.
+- **providers/SkillsPromptProvider.kt** - `<SKILLS>` prompt block listing skill names and descriptions (capped) and telling the model to load one with the `skill` tool.
 - **NativeToolsPrompt.kt** - Replacement text for the `{{tool_descriptions}}` placeholder when tool schemas are sent through the native function-calling API.
 - **ToolCallExtractor.kt** - Extracts tool calls from a response across strategies (native, JSON envelope, legacy formats, labeled-line recovery) and records which strategy produced each call.
 - **LLMResponseRecovery.kt** - Pure classification of recovery paths for an empty-content response in JSON-in-text mode (e.g. envelope landed in thinking) and the bounded nudge policy.
 - **TurnCompletionGuardian.kt** - Before-finish hook that lets a turn finish (`Pass`) or re-enters the loop with a SYSTEM nudge (`Reenter`).
+- **HookTurnEndGuardian.kt** - Completion guardian that runs the `before_turn_end` hooks and sends the agent back to work with the hook's reason when one blocks, within the registry's re-entry limit.
 - **NextSpeakerJudgeGuardian.kt** - LLM judge guardian ("is the agent really done?") for PLAN/AGENT that catches turns which announce intent without calling a tool or abandon the request.
 - **TurnGuardianState.kt** - Explicit, loggable state of guardian re-entries (count, candidate final response, tools used at last re-entry).
 - **TurnDeliverable.kt** - Shared predicate whether a turn already produced a deliverable, deciding FAILURE vs SUCCESS at stall/abort points.
@@ -412,6 +431,7 @@
 - **ContextReferenceResolver.kt** - Resolves @mentions to content: provider dispatch, legacy type handlers, deduplication, file analysis summaries.
 - **ProjectContextSummarizer.kt** - Compact project summaries: architecture, key components, patterns, navigation map.
 - **ConversationContextBuilder.kt** - Conversation history filtering: meaningful messages, summary slicing, tool envelope detection.
+- **ConversationImages.kt** - Images attached to user messages: stored as paths in the message metadata, sent as image parts for the newest `images.max_in_history`, as `[image: <path>]` lines otherwise or for a model without vision; saves pasted and ACP images to `.refio/images/`.
 - **TaskContextExtractor.kt** - Task/subtask data extraction: executed steps, user requirements, result parsing, file change summaries.
 
 **Infrastructure:**
@@ -466,6 +486,10 @@
 - **SubagentRouter.kt** - API router for subagent ops: listing, invocation, CRUD, `!subagent-name prompt` command parsing.
 - **models/SubagentInvocation.kt** - Tracks subagent invocation lifecycle: status (RUNNING/SUCCESS/FAILED/CANCELLED), timing, result; immutable state transitions.
 - **BuiltinSubagentOverrides.kt** - Persists per-name enable/disable overrides of built-in subagents as one JSON blob in APP-scoped config.
+
+## `core/skills/` - Skills
+
+- **SkillRegistry.kt** - Finds `<name>/SKILL.md` in `.refio/skills`, `.claude/skills`, `.agents/skills` of the project and `skills` in the Refio home (earlier wins), parses the YAML frontmatter (`name`, required `description`) and skips invalid files with a warning; short TTL cache.
 
 ## `core/workflow/` - Workflow Engine
 
@@ -618,6 +642,7 @@ Also in the plugin module, under the `core` package path:
 - **MetricsView.kt** - Token/cost/failed step chips with `GridBagLayout`.
 - **PlanApprovalDialog.kt** - Multi-step plan approval dialog for PLAN/AGENT modes.
 - **ChangesDialog.kt** - File changes preview dialog.
+- **SessionTimelineDialog.kt** - Session timeline dialog (turns with the files each changed; files and conversation / files only / conversation only), the Undo and Timeline toolbar actions with their confirmation, and the question whether to restore files when an edited prompt is sent again.
 - **ContentSegmentParser.kt** - Parses message content into renderable segments.
 - **FilePathDetector.kt** - Extracts file paths from text.
 - **FileNavigationService.kt** - Navigates to files mentioned in chat.
@@ -736,21 +761,26 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **HeadlessTurnListener.kt** - Mirrors headless turn/tool progress to the log file and to stderr, keeping stdout for `run.json`.
 - **AutoApproveListener.kt** - Headless auto-approval: resolves pending tool approvals via `AutoApprover` so a run never blocks on the approval timeout.
 - **McpProbe.kt** - Connects the declared MCP servers and reports what they expose without any LLM call, to tell a dead server from a model that did not call its tool.
+- **SessionStart.kt** - Which task a run works in (`--resume`, `--continue`, `--fork`, `--new`, the last session by default in the TUI), with the check that the task belongs to `--project`.
 - **StandaloneCoreBootstrap.kt** - Two-tier init (app + project routers) for non-IntelliJ; SQLite at `~/.refio/data/database.sqlite`; registers standalone context providers and optional MCP.
 
 ### ACP agent mode (`cli/acp/`, `refio --acp`)
 - **acp/AcpPeer.kt** - JSON-RPC 2.0 over stdin/stdout, one message per line, both directions; one ordered outbox, concurrent request handling so `session/cancel` can arrive mid-turn.
-- **acp/AcpAgent.kt** - Agent Client Protocol (v1) methods: `initialize`, `session/new`, `session/set_mode`, `session/prompt`, `session/cancel`; one ACP session per Refio task.
-- **acp/AcpSession.kt** - Per-session state and the `TurnEventListener` that reports tool calls (with diffs) as `session/update`.
+- **acp/AcpAgent.kt** - Agent Client Protocol (v1) methods: `initialize`, `session/new`, `session/load` (replays the stored conversation), `session/set_mode`, `session/prompt` (text, resources, images saved to `.refio/images/`), `session/cancel`; one ACP session per Refio task; keeps the client's capabilities.
+- **acp/AcpSession.kt** - Per-session state and the `TurnEventListener` that reports tool calls (with diffs) as `session/update`; replays a stored conversation for `session/load`.
+- **acp/AcpTerminalRunner.kt** - `CommandRunner` that runs `run_terminal_command` in the client's terminal (`terminal/create`, `wait_for_exit`, `output`, `release`; `kill` on timeout or cancel) when the client advertised `terminal`.
 - **acp/AcpPermissionBridge.kt** - Turns pending `ToolApprovalService` requests into `session/request_permission` and feeds the IDE's answer back.
 - **acp/AcpMappings.kt** - Pure translations: tool kinds, stop reasons, prompt blocks to turn input (sandbox-checked file links), IDE MCP servers, permission options and decisions.
-- **acp/AcpBackend.kt** - The core seen from the ACP layer; `StandaloneAcpBackend` opens one project per process and turns the approval timeout off.
+- **acp/AcpBackend.kt** - The core seen from the ACP layer (open, tasks, history for `session/load`, turns); `StandaloneAcpBackend` opens one project per process, passes the client terminal runner to its tools and turns the approval timeout off.
 - **acp/AcpStdio.kt** - Claims stdout for the protocol and sends `System.out` to stderr.
 
 ### TUI Application
 - **tui/TuiApp.kt** - Main TUI entry: interactive (raw mode) vs simple (line-based) fallback; alternate screen buffer, resize detection, input/render loops.
 - **tui/TuiScreenManager.kt** - Manages overlay screens (History, Settings) on top of main content.
 - **tui/TuiTabBar.kt** - 8-tab header bar with F-key labels (F1 Help, F2-F7 tabs, F8 Files) and ANSI colors.
+
+### TUI Clipboard (`cli/tui/clipboard/`)
+- **tui/clipboard/ClipboardImageReader.kt** - Reads an image (or a copied image file) from the system clipboard for Ctrl+V / Alt+V / `/paste-image`: `osascript` on macOS, `wl-paste` or `xclip` on Linux, PowerShell on Windows, AWT as fallback; detects the type from the bytes and scales an image over 5 MB down.
 
 ### TUI Components
 - **tui/components/TuiCollapsible.kt** - Expandable section with arrow indicator (▼/▶).
@@ -780,6 +810,7 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 
 ### TUI Screens
 - **tui/screens/TuiHistoryScreen.kt** - Session history table (ID, Mode, Status, Date, Tokens, Cost, Name).
+- **tui/screens/TuiRewindScreen.kt** - `/rewind` screen: the session's turns with the files each changed, then the files to restore and the choice files and conversation / files only / conversation only.
 - **tui/screens/TuiHelpScreen.kt** - Scrollable keybindings reference and usage guide (F1 to open/close).
 - **tui/screens/TuiSettingsScreen.kt** - 11-tab settings screen with config read/write via `TuiViewModel`.
 
@@ -789,6 +820,7 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **tui/state/TuiState.kt** - Unified state: screen, activeTab, messages, agents, steps, context, logs, approvals, sessions, mode, model, toggles.
 - **tui/state/TuiViewModel.kt** - Coordinator ViewModel (~1590 LOC): creates and wires 3 sub-VMs, manages tabs/screens/settings, lifecycle; exposes `chat`, `session`, `obs` sub-VMs.
 - **tui/state/TuiChatViewModel.kt** - Chat sub-VM (~980 LOC): messages, input, autocomplete, approvals, slash commands, sendMessage.
+- **tui/state/TuiRewindViewModel.kt** - Rewind sub-VM: `/undo` (plan, then `/undo confirm`) and the `/rewind` screen state; applies the rewind through `CoreSessionService.rewindHistory` and puts the rewound message back in the prompt.
 - **tui/state/TuiSessionViewModel.kt** - Session sub-VM (~690 LOC): session history, execution/steps, model selector, mode cycling.
 - **tui/state/TuiObservabilityViewModel.kt** - Observability sub-VM (~1020 LOC): RAG, logs, debug, API logs, file browser, content viewer.
 - **tui/state/TuiToolCallListener.kt** - `AbstractToolCallLifecycleListener` variant that renders tool-call lifecycle as `TuiChatMessage` entries.

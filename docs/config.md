@@ -359,6 +359,10 @@ tools and leaves the rest alone, both on startup and via **Settings → Reload f
 
 For a single CLI run, `--config tools.permissions=<json>` overrides the named tools on top of the stored permissions without saving anything, e.g. `--config 'tools.permissions={"run_code":{"planMode":"OFF","agentMode":"OFF"}}'` (the stored shape `{"tools":{...}}` is accepted too). Unlike the YAML file, a malformed override stops the run with an error.
 
+#### The `batch` tool
+
+`batch` lets the model run up to 10 tool calls in order in a single call, as a list of steps `{"tool": ..., "args": {...}}`. In any text inside `args`, `${N}` is replaced by the result of step N (an earlier step only). It is meant for calls the model already knows it needs, for example reading three files or a search followed by reading what it found. Each step is checked like a normal call: mode permissions (a writing step in PLAN is refused), the subagent's tool list, approval, file snapshots and hooks all apply, and a rejected approval ends the turn as usual. `batch`, `invoke_subagent` and `delegate_to_strong_model` cannot be steps. The batch stops at the first failed step unless the model sets `continue_on_error`. `tools.batch_enabled` (default `true`) set to `false` removes the tool from the list the model sees.
+
 ### Post-turn Verification
 
 After an AGENT turn that wrote files, the loop runs the project's build/test command and feeds failures back to the model. Usually set in the project config, since the command is project-specific.
@@ -393,13 +397,29 @@ A long task runs one message in rounds. Each round is a normal AGENT turn with t
 
 The first round asks the agent to plan small steps with the `tasks` tool, each one checkable with a command. Every later round starts with the request, the end of the last check's output and the open plan steps, and points the agent at the first open step.
 
+Each round is asked to end with two lines, `Tried: ...` and `Ruled out: ...` (one line per dropped approach). Refio keeps them with the round: the next round is told what the previous one tried and gets the list of approaches already dropped, and `.refio/progress.md` shows them under `## Ruled out`, next to `## Confirmed` (plan steps completed after their own check). When the check fails on the same error in `long_task.repeat_warning_rounds` rounds in a row (numbers and directories in the error line are ignored when comparing), the next round is warned that its approach does not work and must change. With a `/goal` condition instead of a command, the completion judge is stricter inside a long task than in a single turn: when it is not sure, it keeps the task going, and its reason (the part of the goal still without evidence) is passed to the next round.
+
 These keys have no YAML mapping. Set them as store keys, for example `--config long_task.max_rounds=20` in the CLI.
 
 - `long_task.max_rounds` (default `12`, range `1`-`1000`) - rounds before the task ends as incomplete
 - `long_task.max_minutes` (default `240`, `0` disables) - working time before the task ends as incomplete; only time spent in rounds counts, not time with the application closed
 - `long_task.max_no_progress_rounds` (default `3`) - the task ends after this many rounds in a row with no file written, no plan step done and no fewer error lines in the check's output
 - `long_task.check_timeout_seconds` (default `600`) - how long the end command may run after a round before it is stopped and the round counts as failed
-- `long_task.progress_file` (default `true`) - write `.refio/progress.md` in the project after every round: the goal and the end command, the status and the limits used so far, for every round its iterations, minutes, files written and check result, and the open plan steps with the next one marked and the command that checks it
+- `long_task.progress_file` (default `true`) - write `.refio/progress.md` in the project after every round: the goal and the end command, the status and the limits used so far, for every round its iterations, minutes, files written, check result, what it tried and the error it failed on, the confirmed plan steps, the dropped approaches, and the open plan steps with the next one marked and the command that checks it
+- `long_task.repeat_warning_rounds` (default `2`) - after this many rounds in a row failing on the same error, the next round is warned to take a different approach
+
+### Attempts
+
+With `attempts.count` above 1, an AGENT message of the task (not a subagent's) runs as that many independent attempts and the best one is kept. One model call (the PLAN model) first gives each attempt a different route to the result, without telling it how to do the work. Each attempt is a child task with the same `/goal`, `/until` command and limits as the user's task, so with long task mode on every attempt is a whole long task. An attempt passes when its turn or loop ends as delivered. If exactly one attempt passed, it is kept; otherwise one more PLAN model call reads the attempts' diffs side by side (the passing ones, or all when none passed), picks one and names any gap all of them share. The chosen change is brought into the project and the user's task gets a summary. Every attempt's change stays in `.refio/attempts/<taskId>-<time>/` (`attempt-N.patch` for worktrees, `attempt-N/files/` and `deleted.txt` for sequential) to look at afterwards.
+
+Where to set it: the defaults for every session are in Settings > Advanced > Attempts in the IDE and in the TUI settings (`Advanced` tab, `Attempts` group). In the chat, `/attempts` changes them for the current session only: `/attempts 3`, `/attempts off`, `/attempts worktree`, `/attempts sequential`, `/attempts parallel 2`, or several at once (`/attempts 3 sequential`); `/attempts` alone shows what the next message will do, including a warning when worktrees were chosen but the project is not a git repository. While attempts run, the status line of the TUI and the IDE shows how many are done and which one is running; a headless run prints the same lines to stderr.
+
+- `attempts.count` (default `1`, range `1`-`8`; `1` turns attempts off) - CLI sugar `--attempts N`
+- `attempts.isolation` (default `worktree`) - `worktree`: every attempt in its own `git worktree` in the system temporary directory, started from `HEAD` plus the project's uncommitted and untracked (not ignored) files and `.refio/config.yaml`; attempts run at the same time, each with its own project router, and the chosen one is applied with `git apply`. `sequential`: attempts one after another in the project itself; before the first, the project's files are copied aside, and after each attempt its changes are saved and the project is put back from the copy. Build and tool directories (`.git`, `.refio`, `.gradle`, `.idea`, `build`, `out`, `target`, `dist`, `node_modules`, `.venv`, `venv`, `__pycache__`) are not copied and not put back. When the project is not a git repository, or the worktrees cannot be set up, attempts run `sequential` and the summary says why. CLI sugar `--attempt-isolation`
+- `attempts.max_parallel` (default `2`) - worktree attempts running at the same time; a local Ollama endpoint still serves one request at a time
+- `attempts.max_copy_mb` (default `300`) - the largest project `sequential` attempts copy; a larger one fails with a message instead of copying. In `worktree` mode it caps the git-ignored files (`local.properties`, `.env`, outside build and tool directories) copied into each worktree, smallest first; changes an attempt makes to such files are not part of its change
+
+Parallel worktree attempts do not stream their output into the task's view; the summary lists each attempt's result and where its change is saved. Each attempt costs as much as a normal run of the message. Each attempt starts with the task's conversation so far (the text of its messages, without tool calls), asks for approvals in the same place as the task, and spends from the task's cost limit: `agent.max_cost_usd` / `--max-cost` is one ceiling for all attempts of a message together, and their cost is added to the task. A sequential attempt that cannot be undone stops the remaining ones, and the copy of the project from before the attempts is kept. `--attempts` and `--attempt-isolation` hold for the whole run; `/attempts` says so instead of changing them.
 
 When a turn stops on its time or iteration limit or on a guardrail, the agent writes a handoff note: one more model call without tools that says what is done, what is left, the next step, the files and the problems. It is stored with the task, so the next turn, a later round or the user's next message, starts from it. A turn stopped by the cost limit ends without the note, because the note is one more paid model call.
 
@@ -408,9 +428,29 @@ When a turn stops on its time or iteration limit or on a guardrail, the agent wr
 
 `llm.retry_max_seconds` (default `300`, `0` disables) sets how long, in seconds counted from the first failure (the failed attempts included), the agent's model call is retried after a passing failure (connection refused, 5xx, 429), with pauses of 2, 4, 8, 16 and then 30 seconds. With `0` the call retries `limits.max_retries` times starting from `limits.retry_delay_ms`.
 
+### Undo and Rewind
+
+Before a tool writes a file in AGENT mode, Refio keeps a copy of the file as it was (or notes that it did not exist yet) and ties the copy to the message you sent to start that turn. That lets you put the files back the way they were before any of your messages. There is nothing to configure; copies of older tool calls are pruned with the other snapshots of a long task.
+
+In the TUI:
+
+- `/undo` shows what undoing the last turn that changed files would do: which files are restored and which are deleted because the turn created them. `/undo confirm` applies it: the files go back, the turn and everything after it leave the conversation, and its message goes back to the prompt so you can change and resend it.
+- `/rewind` opens a screen with the turns of the session, each with the files it created or edited. Enter on a turn shows the files to restore and asks what to rewind: `1` files and conversation, `2` files only, `3` conversation only. Esc goes back.
+
+In the IDE, the conversation toolbar has two buttons: Undo (the last turn that changed files, files and conversation) and Timeline (a list of turns and their files, with the same three choices). Both list the files and ask before changing anything. When you edit an earlier prompt and send it again, Refio asks whether to also restore the files changed from that prompt on; the default is to keep them.
+
+Before restoring, the current content of those files is saved as a new snapshot, so a restore can itself be reverted from the file's changes view. Rewinding the conversation keeps the restore points of the earlier turns.
+
+Limits:
+
+- Changes made by terminal commands (`run_terminal_command`, build tools, scripts) are not undone; only writes by Refio's file tools are.
+- `rename_symbol` keeps a copy only of the file named in its `file` argument; other files it changes are not restored.
+- A file you changed by hand after the turn is overwritten with the earlier content once you confirm; the list of files is shown before that.
+- Messages from before this feature have no tie to a turn; their copies are assigned to the turn whose message precedes them in time.
+
 ### Refio as an agent in other IDEs (ACP)
 
-`refio --acp` runs Refio as an Agent Client Protocol (version 1) agent: JetBrains AI Assistant (2025.3 or newer) or Zed starts the process and talks to it over stdin/stdout. The IDE sends the project directory, the prompts and the answers to approval prompts; Refio reports tool calls, file diffs and the final answer. One process serves one project. Modes `agent`, `plan` and `chat` can be switched from the IDE. Tool approvals do not time out in this mode, because the IDE has its own stop button.
+`refio --acp` runs Refio as an Agent Client Protocol (version 1) agent: JetBrains AI Assistant (2025.3 or newer) or Zed starts the process and talks to it over stdin/stdout. The IDE sends the project directory, the prompts and the answers to approval prompts; Refio reports tool calls, file diffs and the final answer. One process serves one project. Modes `agent`, `plan` and `chat` can be switched from the IDE. Tool approvals do not time out in this mode, because the IDE has its own stop button. The IDE can reopen an earlier Refio task of the project from its history (`session/load`): Refio sends the whole conversation again, the user's messages, its answers and each tool call with its result, cut to 4000 characters. Images in prompts are saved to `.refio/images/` and sent to the model like `@image:`. When the IDE says it has a terminal, `run_terminal_command` runs in the IDE's terminal instead of a process of its own, with the same rules, approval, timeout and output limit; stopping the turn kills the command there.
 
 To register Refio in AI Assistant use **Tools > Register Refio in AI Assistant** in the Refio plugin, or add an entry to `~/.jetbrains/acp.json` by hand (full path to the launcher):
 
@@ -425,7 +465,7 @@ To register Refio in AI Assistant use **Tools > Register Refio in AI Assistant**
 }
 ```
 
-The plugin action keeps every other entry, writes the previous file to `acp.json.bak` and refuses to touch a file that is not valid JSON. To undo, restore `acp.json.bak` or delete the `Refio` entry. Not supported yet: resuming a session from the IDE's history (`session/load`), choosing the model from the IDE, reading and writing files through the IDE's editor buffers, images in prompts.
+The plugin action keeps every other entry, writes the previous file to `acp.json.bak` and refuses to touch a file that is not valid JSON. To undo, restore `acp.json.bak` or delete the `Refio` entry. Not supported yet: choosing the model from the IDE, reading and writing files through the IDE's editor buffers.
 
 ### Log Retention
 
@@ -495,6 +535,51 @@ context:
   budgetSections:                # Per-section token caps, by section name
     recent_work: 4000
 ```
+
+### Memory
+
+Two Markdown files carry facts from one session to the next: `<project>/.refio/memory.md` (this project: build and test commands, conventions) and `memory.md` in the Refio home, normally `~/.refio/memory.md` (the user's own preferences, shared by all projects). Both are plain text that you can edit by hand; one entry per line, the agent writes them as `- <fact> (<date>)`.
+
+Every PLAN and AGENT turn reads both files again and puts them into the prompt in a `<PROJECT_MEMORY>` block, each under its own heading with its path. A file longer than `memory.max_chars` is cut from the top: the newest entries at the bottom stay, and the block says it was cut.
+
+In AGENT mode the model changes the files with the `project_memory` tool: `read`, `add` (one line with today's date) and `remove` (deletes every line containing the given text), with `scope` `project` (default) or `user`. The tool is a write tool, so PLAN and CHAT do not offer it. It is meant for facts the user would otherwise repeat, not for the progress of the current task. `/memory` in the TUI and the IDE shows both files with their paths.
+
+These keys have no YAML mapping. Set them as store keys, for example `--config memory.max_chars=8000` in the CLI.
+
+- `memory.enabled` (default `true`) - put the memory files into the prompt and let `project_memory` change them
+- `memory.max_chars` (default `4000`, range `100`-`100000`) - characters of each file put into the prompt
+
+### Images
+
+An image goes into a message as a context reference: `@image:<path>` in the TUI or IDE prompt (the TUI completes paths after `@image:` and lists only `png`, `jpg`/`jpeg`, `gif` and `webp`), `--context-ref @image:<path>` in the headless CLI, an image pasted from the clipboard into the IDE prompt, Ctrl+V (or Alt+V, or `/paste-image`) in the TUI, or an image block sent by an IDE over ACP. A pasted or ACP image is saved first to `<project>/.refio/images/<timestamp>.<ext>` and the prompt gets its `@image:` reference.
+
+A terminal pastes only text (Cmd+V on macOS still pastes text), so the TUI reads the clipboard itself: `osascript` on macOS, `wl-paste` (Wayland) or `xclip` (X11) on Linux, PowerShell on Windows, with Java's clipboard as the fallback. A copied image file (from Finder, Explorer or a file manager) counts as an image. Windows Terminal keeps Ctrl+V for its own paste, so use Alt+V there. A clipboard image over 5 MB is scaled down to 2048 pixels on its longer side before it is saved. The file must exist and be at most 5 MB; an image with a side longer than 2048 pixels is scaled down before sending.
+
+The user's message keeps only the path and the media type (in its metadata), never the image data, and the file is read again whenever the history is sent. Only the newest `images.max_in_history` images of the conversation go to the model as images; each older one becomes a `[image: <path>]` line in its message, as does an image whose file is gone. A model the registry knows to lack vision gets only these lines, and the log says so once per task; a model the registry does not know is sent the images. Ollama receives the images in the message `images` field.
+
+This key has no YAML mapping. Set it as a store key, for example `--config images.max_in_history=1` in the CLI.
+
+- `images.max_in_history` (default `3`, `0` sends none) - how many of the newest attached images go to the model as images
+
+### Skills
+
+A skill is a directory with a `SKILL.md` file and, optionally, scripts or reference files next to it. Refio looks for `<name>/SKILL.md` in, by priority: `<project>/.refio/skills`, `<project>/.claude/skills`, `<project>/.agents/skills` and `skills` in the Refio home (`~/.refio/skills`). A skill found earlier hides one of the same name found later, so a project skill wins over the user's.
+
+```markdown
+---
+name: release-notes          # optional, defaults to the directory name
+description: Write release notes from the commits since the last tag   # required
+---
+
+Instructions for the model...
+```
+
+A file without frontmatter, with invalid YAML or without `description` is skipped and a warning goes to the log. Skills are read again a few seconds after a change, without a restart.
+
+How they are used:
+
+- The model sees a `<SKILLS>` block with the name and description of each skill (at most 40 entries, about 3000 characters) and loads one with the read-only `skill` tool, available in PLAN and AGENT. The tool returns the instructions, the skill's directory and the files in it.
+- The user types `/<skill-name>` in the TUI or the IDE: it is replaced by the skill's instructions and a line naming its directory, like a prompt template. The completion lists skills with their descriptions. A built-in command (`/goal`, `/until`, `/long`, `/attempts`, `/memory`, the TUI's own commands) or a prompt template of the same name wins over a skill.
 
 ### UI State
 
@@ -599,6 +684,60 @@ mcp:
           isSecret: true
 ```
 
+### Hooks
+
+Hooks run a shell command or show a notice at fixed points of an agent turn. They live under `hooks:` in `~/.refio/config.yaml` or `<project>/.refio/config.yaml`. For each event the project's list replaces the user's list for that event.
+
+> **Warning.** Hooks in `<project>/.refio/config.yaml` run commands that come from the repository, with your user's rights, every time the agent works in that project. Read the `hooks:` section of a project you did not write before you open it with Refio, the same way you would read a build script.
+
+```yaml
+hooks:
+  before_tool:
+    - action: run_command
+      match: "run_terminal_command|run_process_background"   # regex on the tool name
+      modes: [AGENT]                                          # optional; PLAN, AGENT
+      command: "./scripts/check-command.sh"
+      timeout: 10000                                          # ms, default 30000
+  after_tool:
+    - action: notify
+      match: "code_editing|multi_edit"
+      message: "{toolName} finished (success={success})"
+  before_turn_end:
+    - action: run_command
+      command: "./gradlew -q compileKotlin >/dev/null 2>&1 || { echo 'The project does not compile' >&2; exit 2; }"
+```
+
+**Events.**
+
+| Event | When | What a block does |
+|---|---|---|
+| `before_turn_loop` | A user message is about to start a turn | The turn does not start. The user sees `Blocked by a hook: <reason>`. The message is not stored, so it never reaches the model later. |
+| `before_tool` | A tool call is about to run | The tool does not run. The model gets a failed result `Blocked by a hook: <reason>` (counted like a refused permission, not like a tool error) and the turn goes on. |
+| `after_tool` | A tool call has finished (success or failure) | The call cannot be undone; `Hook note: <reason>` is appended to the result the model reads. |
+| `before_turn_end` | The agent answered without a tool call and is about to finish | The turn goes on: the reason is sent to the model as an instruction to keep working. Hooks may send the agent back at most 3 times per turn; this limit is separate from the completion judge's, so neither uses up the other. |
+| `after_turn_loop` | After each iteration of the turn loop | Ignored (observe only). |
+| `on_agent_complete` | A turn finished successfully | Ignored (observe only). |
+| `on_agent_error` | A turn stopped on an error, a cancel or the iteration limit | Ignored (observe only). |
+
+A `before_turn_loop` hook runs for messages that start a turn; resuming a paused turn after an approval does not ask it again.
+
+**Fields.** `action` is `run_command` (needs `command`) or `notify` (needs `message`). `match` is a regular expression searched in the tool name; it applies only to events that have a tool. `modes` limits the hook to the listed modes. `timeout` is in milliseconds (default 30000).
+
+**How a command runs.** Through `sh -c` (`cmd /c` on Windows), in the project root. Hooks of one event run one after another, in the order written; after the first block the rest of that event's hooks do not run.
+
+- **stdin** - one JSON object: `event`, `taskId`, `mode`, `agentName` and `iteration` where known, `toolName`, `toolArgs` (the call's arguments as a JSON object), `toolResult` (cut to 8 KB, with `toolResultTruncated: true` when cut), `success` (boolean), `userInput` (the user's message; for `before_turn_end` the request being worked on) and `finalResponse` (for `before_turn_end`, the answer the agent is about to give, cut to 8 KB). Fields that do not apply to the event are left out. A command does not have to read stdin.
+- **Environment** - `REFIO_EVENT`, `REFIO_TASK_ID`, `REFIO_TOOL_NAME` (tool events) and `REFIO_PROJECT_DIR`.
+- **`{key}` placeholders** - `{taskId}`, `{mode}`, `{toolName}`, `{success}`, `{agentName}`, `{iteration}`, `{error}` and the like are replaced in `command` with the value quoted for the shell: single quotes on POSIX, so a value is always one argument and can never start a second command. Do not put quotes around a placeholder yourself (`"{toolName}"` would keep the quotes). On Windows a value made of plain characters is inserted as is and anything else is wrapped in double quotes; `cmd` still expands `%NAME%` inside quotes, so on Windows read values from stdin or the environment instead. In `notify` messages placeholders are replaced without quoting.
+
+**Blocking.** A `run_command` hook blocks when:
+
+- it exits with code **2** - the reason is its stderr, or its stdout when stderr is empty;
+- it exits with code **0** and its stdout is a JSON object `{"decision": "block", "reason": "..."}`.
+
+Anything else allows: exit code 0 without that JSON, any other exit code, a timeout, or a command that cannot start. Failures are written to the Refio log and never block. `notify` hooks never block.
+
+**Notices.** A `notify` hook's message reaches the user: in the terminal UI on the status line, in the IDE as a notification balloon, in `--headless` runs as a `⚑ hook:` line on stderr, and over ACP as a line of agent text.
+
 ---
 
 ## Key Reference
@@ -689,6 +828,7 @@ mcp:
 | `context.workingMemoryMaxFacts` | `working_memory.max_facts` | `20` |
 | `context.budgetSections.<name>` | `context.budget.section.<name>` | - |
 | `tools.permissions.<tool>` | `tools.permissions` (one JSON document) | per-tool smart default |
+| - | `tools.batch_enabled` | `true` |
 | `verify.enabled` | `verify.enabled` | `true` |
 | `verify.command` | `verify.command` | empty (autodetect) |
 | `verify.maxRepairRounds` | `verify.max_repair_rounds` | `2` |
@@ -706,7 +846,15 @@ mcp:
 | - | `long_task.max_no_progress_rounds` | `3` |
 | - | `long_task.check_timeout_seconds` | `600` |
 | - | `long_task.progress_file` | `true` |
+| - | `long_task.repeat_warning_rounds` | `2` |
+| - | `attempts.count` | `1` (off) |
+| - | `attempts.isolation` | `worktree` |
+| - | `attempts.max_parallel` | `2` |
+| - | `attempts.max_copy_mb` | `300` |
 | - | `llm.retry_max_seconds` | `300` (`0` disables) |
+| - | `memory.enabled` | `true` |
+| - | `memory.max_chars` | `4000` |
+| - | `images.max_in_history` | `3` |
 | - | `logs.retention_days` | `7` (`0` keeps everything) |
 
 ---

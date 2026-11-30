@@ -46,18 +46,22 @@ that's the bar it meets today.
 - Local: Ollama, LM Studio - runs fully offline with no-egress mode
 - Cloud: OpenAI, Anthropic, Gemini, OpenRouter, Custom OpenAI, Z.AI
 - Universal tool-calling protocol - works with models without native function calling
+- Images in the conversation (`@image:<path>`, paste in the IDE) for models that accept them; the newest `images.max_in_history` are sent
 
 **Extensibility**
 
 - Subagents as Markdown + YAML frontmatter (Claude Code compatible format)
+- Skills as `SKILL.md` folders (`.refio/skills/`, `.claude/skills/`, `.agents/skills/`, `~/.refio/skills/`): listed in the prompt by name and description, loaded with the `skill` tool or `/<name>`
+- Hooks on seven events (`before_tool`, `after_tool`, `before_turn_end`, ...) that can block a tool call or the end of a turn (exit code 2), or add a note to the result
 - MCP protocol support (STDIO + HTTP/SSE) with built-in presets
 - Project instructions via `AGENTS.md`, `.refio/agent.md`, `.refio/rules/*.md` (glob-activated)
+- Project memory across sessions as Markdown files `.refio/memory.md` (project) and `~/.refio/memory.md` (user), written by the `project_memory` tool, shown with `/memory`
 - `.aiignore` for RAG exclusions
 
 **Engineering signals**
 
 - `detectSensitiveLogging` Gradle task fails the build if an API key pattern appears in log statements
-- Jacoco coverage gate on `:core` (35% instructions)
+- Jacoco coverage gate on `:core` (50% instructions)
 - CI enforces the full Gradle `check` on every PR (module tests + coverage gate +
   sensitive-logging scan), plus an IntelliJ Plugin Verifier job
 - Embedding circuit breaker (CLOSED / OPEN / HALF_OPEN) for graceful RAG degradation
@@ -70,8 +74,9 @@ Open acknowledgement of what's pragmatic-MVP today. No sugarcoating:
 - **Orchestration is a light mode switch**, not a deep agent engine. CHAT goes straight to `ChatService`, PLAN/AGENT run the turn loop via `agentRouter.runTurn`; the earlier `IntentRouter` / `WorkflowOrchestrator` layer was removed.
 - **Multi-agent runtime - early seed only.** `MultiAgentRunner` with DFS cycle detection, `supervisorScope` parallel execution, `AgentEventBus`, and a YAML spec parser (`MultiAgentTaskParser`) exist in `core/agents/`, plus `MultiAgentRouter` persisting `agent_sessions` / `agent_instances`. Wired to runtime through **only one entry point**: CLI flag `--headless --multi-agent <file.yaml>`. No IntelliJ UI, no interactive TUI launcher, no decomposer/dispatcher (removed), no resume. Subagents invoked from a turn (`invoke_subagent` tool) are a **separate** nested-invocation path and do not use `MultiAgentRunner`.
 - **Agent-to-agent messaging - wired via per-agent inboxes, still maturing.** The live round-trip: `send_message` enqueues a `DataRequest` into the peer's `AgentMessageInbox` (`AgentInboxRegistry` keys inboxes by session + agent), `TurnPromptBuilder` injects pending requests into that peer's next prompt, and `answer_message` emits the matching `DataResponse` that un-suspends the waiting turn in `AgentTurnLoop`. Events persist via `AgentEventSqlRepository`. Integration-tested (`MultiAgentA2ATest`) but not production-hardened - typed routing and resume are still missing. A parallel never-wired event-handler plus the unused `ArtifactProduced`/`SpawnAgentRequest` event types were removed once confirmed dead.
-- **No git worktree isolation per task.** Agents edit files directly (with snapshot rollback), not in an isolated branch.
-- **Planning loop is basic.** A plan executor works, but there's no plan refinement iteration (plan -> execute -> evaluate -> refine -> continue). Partially closed: after a file-writing AGENT turn `TurnVerifier` runs the project build/test and sends failures back for a bounded repair (on by default).
+- **Git worktree isolation only for attempts.** A message run as several attempts (`/attempts`, `--attempts`) runs each one in its own git worktree (or one after another, undone from a copy) and keeps the best; ordinary turns still edit the project directly, with snapshots and session undo (`/undo`, `/rewind`).
+- **Planning loop is basic.** A plan executor works, but there's no plan refinement iteration (plan -> execute -> evaluate -> refine -> continue). Partially closed: after a file-writing AGENT turn `TurnVerifier` runs the project build/test and sends failures back for a bounded repair (on by default), and long tasks (`/until`, `/goal`) repeat rounds with a round ledger until a command passes or a judge finds the goal met.
+- **No OS-level sandbox.** Terminal commands run on the host, guarded only by `CommandRule` and approvals; `ExecutionSandbox` has no isolating implementation yet.
 - **No agent dashboard / command center.** Tool calls are visible in the chat stream, but there's no dedicated visualization of agent state across a long task. Partially: an Agents screen (Advanced View) shows a per-session Trace tree, an event timeline and a graph for multi-agent runs (`AgentExecutionPanel`); no multi-task command center.
 - **Security layers are pragmatic v1.** `PathSandbox`, `CommandRule`, `RegexSafetyValidator` work as designed - but this is defense-at-depth-MVP, not mature multi-layered security.
 - **Small community, small commit history.** v0.0.2.x. Changes happen fast. Breaking changes possible pre-1.0. Not yet battle-tested at scale.
@@ -165,7 +170,9 @@ writes a structured `run.json` result report, and is fully config-driven via `--
 overrides and safety rails (`--max-cost`, `--auto-approve`, `--no-egress`). The gap:
 
 - A first-class `refio run "task description"` subcommand (today it is the `--headless` flag)
-- Batch mode for multi-task runs
+- Batch mode for multi-task runs (today: `--multi-agent <file.yaml>` with dependencies, limits and `on_failure`)
+
+Done since: any session can be continued or copied (`--resume <id>` with a prompt, `--continue`, `--fork <id>`, `--new`; `/fork` in the TUI), a self-contained install (`./gradlew :cli:refioArchive`, per-platform release archives with a trimmed Java runtime, `tools/install/install.sh` / `install.ps1`), long tasks with `--until` / `--goal` / `--resume`, and attempts (`--attempts N`).
 - Richer task templates / role defaults
 
 ### Phase 5 - Context v2
@@ -230,7 +237,7 @@ is evidence the workflow needs it.
 2. **Checkpoint timeline with one-click rollback (new).** `SnapshotService`
    already captures every write; expose it as a visible session timeline where one
    click restores the project state before any agent step. Trust in an agent grows
-   with how easy it is to undo its work. **Status (2026-10): partial.** `ChangesDialog` restores one file from its snapshot (with a preview and a backup snapshot of the current state, via `SnapshotRouter.planRestore` / `restoreSnapshot`); there is no session-wide timeline.
+   with how easy it is to undo its work. **Status (2026-11-30): done.** Every snapshot group remembers the user message whose turn made it; `SessionUndoService` restores the files to their state before any message (files the agent created are deleted). TUI: `/undo` (preview, then `/undo confirm`) and the `/rewind` screen; IDE: Undo and Timeline buttons, and editing a sent message asks whether to restore the files too. Only writes made by Refio's tools are undone, not the effects of terminal commands. `ChangesDialog` still restores a single file.
 3. **Verification as a default agent step.** Close the plan -> execute ->
    **verify** loop: after edits, the agent runs the affected build / tests and
    repairs regressions before ending the turn. This is the refinement loop from
@@ -248,7 +255,7 @@ is evidence the workflow needs it.
    but nothing carries over between sessions. Keep the agreed simple-DB model
    (fully inspectable): the agent persists durable facts after a turn ("build via
    `gradlew.bat -p`") and gets them back as context in the next one, so the user
-   stops repeating the same instructions. **Status (2026-10): not built** - working memory is still task-scoped (`WorkingMemoryService`).
+   stops repeating the same instructions. **Status (2026-11-30): done, as Markdown files rather than a DB.** `.refio/memory.md` (project) and `~/.refio/memory.md` (user) go into every prompt (`memory.enabled`, `memory.max_chars`); the agent writes them with the `project_memory` tool, the user sees and edits them as plain files and through `/memory`.
 6. **Security hardening as positioning, not just backlog.** Pull the known
    sandbox / command-policy gaps to the front of Phase 6, then market the result:
    no-egress mode, auditable sandbox, zero telemetry. Data privacy is the top
@@ -266,7 +273,7 @@ is evidence the workflow needs it.
    agents (this is how Codex and Cursor plug in). Exposing `:core` as an ACP
    server puts RefIo in every JetBrains IDE without per-IDE UI work, and composes
    naturally with the Phase 4 headless / `refio run` direction. The cheapest path
-   to distribution on a two-year horizon. **Status (2026-11-20): first version done** - `refio --acp` (ACP v1: sessions, modes, tool calls with diffs, approvals, cancel) and the plugin action that registers it in AI Assistant. Not yet: `session/load`, model choice from the IDE, file access through the IDE (`fs/*`).
+   to distribution on a two-year horizon. **Status (2026-11-20): first version done** - `refio --acp` (ACP v1: sessions, modes, tool calls with diffs, approvals, cancel) and the plugin action that registers it in AI Assistant. Since 2026-11-30 also `session/load` (history replayed), images in prompts and terminal commands run through the client's `terminal/*` when it offers them. Not yet: model choice from the IDE, file access through the IDE (`fs/*`).
 9. **Background agents on isolated worktrees + command center.** The parked
    multi-agent and dashboard items (see Later / uncertain) become the 2027-2028
    bet: worktree isolation per agent, resumability, a live per-agent view. Local

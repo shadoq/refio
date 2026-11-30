@@ -95,7 +95,30 @@ git clone https://github.com/shadoq/refio.git && cd refio
 
 Then open the **RefIo** tool window (View → Tool Windows → RefIo), pick a model, start.
 
-### Terminal (TUI)
+### Terminal: install the standalone CLI (no Java needed)
+
+Each release ships a self-contained `refio` for macOS (arm64, x64), Linux (x64, arm64) and Windows (x64), with its own trimmed Java runtime.
+
+```bash
+# macOS / Linux: installs into ~/.local/share/refio and links ~/.local/bin/refio
+curl -fsSL https://raw.githubusercontent.com/shadoq/refio/main/tools/install/install.sh | sh
+
+# Windows (PowerShell): installs into %LOCALAPPDATA%\Programs\refio and adds it to the user PATH
+irm https://raw.githubusercontent.com/shadoq/refio/main/tools/install/install.ps1 | iex
+
+refio --project /path/to/your/project
+```
+
+The scripts check the archive's SHA-256 before unpacking. `REFIO_VERSION=0.0.2.3` picks a release, `REFIO_INSTALL_DIR` / `REFIO_BIN_DIR` change the folders, and `REFIO_ARCHIVE=<file>` installs an archive you already have. To uninstall, delete the install folder and the `refio` link.
+
+Build the same archive yourself (Gradle running on JDK 21 or newer, for the platform you build on):
+
+```bash
+./gradlew :cli:refioArchive      # → cli/build/refio-dist/refio-<version>-<os>-<arch>.tar.gz (.zip on Windows) + .sha256
+REFIO_ARCHIVE=cli/build/refio-dist/refio-<version>-<os>-<arch>.tar.gz sh tools/install/install.sh
+```
+
+### Terminal (TUI) from source
 
 ```bash
 ./gradlew :cli:installDist
@@ -221,6 +244,7 @@ RefIo ships a standalone CLI with a full-screen TUI that mirrors the IntelliJ pl
 | Ctrl+L | Continue conversation |
 | Ctrl+D | Summarize conversation |
 | Ctrl+Y | Copy selected (or last) message |
+| Ctrl+V / Alt+V | Attach the clipboard image (saved to `.refio/images`, added as `@image:`); also `/paste-image` |
 | Ctrl+P / Ctrl+B | Select the previous / next message or tool call; Space expands a tool's output, `o` opens all of it, `v` shows a whole message |
 | `@` / `!` / `/` | Context / subagent / command and template suggestions |
 | `/continue` `/summarize` `/context` `/plan` `/model` `/new` `/effort` `/help` | Same as Ctrl+L, Ctrl+D, F3, PLAN mode, Ctrl+O, Ctrl+W, Ctrl+T, F1 (a prompt template with the same name wins) |

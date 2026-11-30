@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Session undo. `/undo` in the TUI (Undo in the IDE conversation toolbar) takes back the last turn that changed files: its file changes and its part of the conversation. `/rewind` (Timeline in the IDE) lists the turns with their changed files and goes back to the state before the chosen one: files and conversation, files only or conversation only. Files the turn created are deleted, the current state is saved first so the undo itself can be undone, and the rewound message goes back into the input for editing. Not undone: changes made through the terminal, and files other than the `file` argument of `rename_symbol`.
+- Memory across sessions: `.refio/memory.md` (project) and `~/.refio/memory.md` (user) go into every prompt (`memory.enabled`, `memory.max_chars` 4000 per file). The agent keeps them with the new `project_memory` tool (`read`, `add`, `remove`; AGENT mode only), and `/memory` in the TUI and IDE shows them.
+- Hooks can block. A hook command runs in the project directory with a JSON description of the event on stdin and `REFIO_*` variables, and `{key}` values are quoted for the shell. Exit code 2, or `{"decision": "block", "reason": "..."}` on stdout, stops a tool (`before_tool`), a user message (`before_turn_loop`) or the end of a turn (new event `before_turn_end`: the agent goes back to work with the reason, at most 3 times per turn, separately from the completion judge's limit). `after_tool` adds the reason to the tool result, and `notify` now reaches the user (TUI status line, IDE balloon, stderr headless, ACP message). See `docs/config.md`.
+- Skills: `<name>/SKILL.md` folders in `.refio/skills`, `.claude/skills`, `.agents/skills` (project) and `~/.refio/skills` (user). The prompt lists their names and descriptions, the read-only `skill` tool returns one with its folder and files, and `/<skill-name>` in the TUI and IDE inserts it.
+- Sessions: `--resume <taskId>` works for any task of the project (headless with a prompt: the next message of that task; TUI: opens it), `--continue` sends the prompt to the last session, `--fork <taskId>` (and `/fork` in the TUI) copies a conversation into a new task, `--new` starts the TUI in a new session.
+- ACP: `session/load` replays an earlier task in the IDE, prompts may carry images (saved to `.refio/images/`), and `run_terminal_command` runs in the IDE's terminal when the IDE offers one.
+- Images in the conversation: `@image:<path>` in the TUI and `--context`, pasting from the clipboard in the IDE and in the TUI (Ctrl+V, Alt+V or `/paste-image`; macOS, Linux with `wl-paste` or `xclip`, Windows). Pasted images are saved to `<project>/.refio/images/`, and one over 5 MB is scaled down. Only the last `images.max_in_history` (3) images are sent again with the history. A model without vision gets the file path instead, and the user sees a notice saying so.
+- `batch` tool: up to 10 tool calls in one step, `${N}` in the arguments is the result of step N, it stops on the first error unless `continue_on_error`. Every step goes through the same permissions, approvals, snapshots and hooks as a normal call. `tools.batch_enabled` switches it off.
+- Several attempts at one task: `attempts.count` (1-8), `--attempts N` or `/attempts N|off|worktree|sequential|parallel N`. Each attempt runs in its own git worktree (or one after another on the project, undone from a copy) with its own direction, and the best result is applied to the project. Defaults in Settings > Advanced > Attempts (IDE and TUI). The cost limit covers the task and all its attempts together.
+- Long tasks keep a ledger: each round ends with `Tried:` and `Ruled out:` lines, later rounds get the ruled-out list, and `.refio/progress.md` has `Confirmed` and `Ruled out` sections. When the same failure comes back for `long_task.repeat_warning_rounds` (2) rounds in a row, the next round is told to pick a different approach. The goal judge of a long task is stricter: when unsure it keeps the task going and names the part of the goal without proof.
+- Standalone CLI install: `./gradlew :cli:refioArchive` builds `refio-<version>-<os>-<arch>` with its own trimmed Java runtime, so no Java install is needed, plus a SHA-256 file. Releases build it for macOS, Linux and Windows (x64 and arm64), and `tools/install/install.sh` / `install.ps1` install it with one command. `refio --version` prints the version.
+
+### Changed
+
+- Rewinding a conversation removes the messages, steps, snapshots and API logs from the chosen turn on, instead of the whole task's.
+
+### Fixed
+
+- A long-task check that printed its failure as `FAIL: ...` or as an exception line (`TypeError: ...`) was named by its last line, often a summary such as `1 problem(s)`. The repeat warning then quoted that summary and could take two different failures with the same count for one. The failure line or the exception line is now used.
+- Project instructions (`AGENTS.md`, `.refio/agent.md`, rules) had no context budget and were left out of the first prompt of a session whenever the window was above about 12k tokens. They now have their own share.
+
 ## [0.0.2.3] - 2026-11-27
 
 ### Added

@@ -63,7 +63,7 @@ justification "otherwise it looks dated next to cloud/PR-first" is aesthetic, no
 `OllamaRequestGate` serializes them anyway (1 concurrent/endpoint), so parallelism buys nothing.
 Value = isolation, not parallelism.
 
-**Status (2026-10): not implemented** - no worktree code in `:core`, `:cli` or the plugin.
+**Status (2026-11-30): partial, for attempts only.** A message run as N attempts (`/attempts`, `--attempts N --attempt-isolation worktree`) gives each attempt its own git worktree (`GitWorktreeIsolation`, ignored files up to 50 MB copied in) and applies the best one back; without git, attempts run one after another and are undone from a copy (`SequentialCopyIsolation`). Ordinary tasks still run in the project directory.
 
 ### Internal multi-agency = subagent as a context firewall
 RefIo already has subagents (nested, max depth 3, own prompt, tool filter). On local models subagents
@@ -79,7 +79,7 @@ no-egress mode, usage audit. Without a policy layer MCP becomes a source of inci
 "secure MCP" differentiator, scoped to local security (the audit angle belongs to the enterprise
 vector, which is off the critical path).
 
-**Status (2026-10): partial.** Built-in presets (`MCPServerPresets`), a per-server tools-vs-context exposure mode (`MCPToolExposure`), and MCP tools inherit the per-mode ON/ASK/OFF defaults from `ToolPermissionsService`. Missing: risk scan, usage audit, and no-egress coverage - the MCP transports do not consult `NetworkPolicy`.
+**Status (2026-10): partial.** Built-in presets (`MCPServerPresets`), a per-server tools-vs-context exposure mode (`MCPToolExposure`), and MCP tools inherit the per-mode ON/ASK/OFF defaults from `ToolPermissionsService`. Missing: risk scan and usage audit. No-egress does cover MCP: the HTTP transport and `MCPManager` consult `NetworkPolicy` (correction 2026-11-30, the earlier note said they did not).
 
 ### Settings screens should show values that come from config.yaml
 `ConfigRouter.getConfig(section)` reads only the config database, so any value set exclusively in

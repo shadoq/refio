@@ -15,6 +15,7 @@ Local-first AI coding assistant for IntelliJ IDEA and the terminal. Kotlin/JVM p
 ./gradlew :intellij-plugin:runIde          # Launch sandbox IDE with plugin
 ./gradlew :intellij-plugin:buildPlugin     # Build plugin ZIP → intellij-plugin/build/distributions/
 ./gradlew :cli:installDist                 # Build CLI → cli/build/install/cli/bin/cli
+./gradlew :cli:refioArchive                # Self-contained CLI with a jlink Java runtime → cli/build/refio-dist/refio-<ver>-<os>-<arch>.tar.gz|.zip + .sha256 (Gradle on JDK 21+)
 
 # Run CLI
 ./cli/build/install/cli/bin/cli --project /path/to/project --mode AGENT --model ollama/qwen3.5:9b
@@ -49,7 +50,7 @@ UI (IntelliJ Swing / TUI Mordant)
     → Domain Routers (13 routers: Task, Chat, Agent, Subtask, Config, Prompts, Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent, Snapshot)
     → CoreApiRouter (composition root - creates dependencies, exposes routers, no business logic)
       → Execution (CoreSessionService → ChatService for CHAT | AgentTurnLoop → TurnExecutor for PLAN/AGENT)
-        → LLMClient (8 provider adapters) + ToolRegistry (32 tools) + ContextService (14 providers)
+        → LLMClient (8 provider adapters) + ToolRegistry (35 tools) + ContextService (14 providers)
           → Infrastructure (SQLite via Exposed ORM, Ktor HTTP, Caffeine cache)
 ```
 
@@ -59,7 +60,7 @@ Callers access domain routers directly via `coreApiRouter.taskRouter`, `coreApiR
 
 - **CHAT** - No tools. Conversation-only via ChatRouter → ChatService.
 - **PLAN** - Read-only tools (the read-only subset). AgentTurnLoop with max 200 iterations.
-- **AGENT** - Full read/write tool set (32 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
+- **AGENT** - Full read/write tool set (35 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
 
 Subagents use a nested invocation model (max depth 3) with custom system prompts and tool filtering.
 
@@ -94,13 +95,17 @@ refio.bat -p <throwaway-project> --headless --model ollama/qwen3.6:35b \
 | `--debug-level minimal\|standard\|full\|judge` | Detail in the JSON output. |
 | `--config k=v` (repeatable) / `--config-file <f>` | Run-scope config overrides (headless **and** interactive TUI). E.g. `--config agent.max_turn_minutes=20` or retarget a provider: `--config providers.ollama.ollama_endpoint=http://127.0.0.1:11434` / `--config providers.lmstudio.lmstudio_base_url=...`. |
 | `--print-config` | Print resolved config (overrides applied) and exit - **no LLM call, writes nothing**. |
-| `--acp` | Run as an Agent Client Protocol (v1) agent over stdin/stdout for JetBrains AI Assistant or Zed. The IDE sends the project directory, prompts and approvals; `--model`, `--mode`, `--config`, `--no-egress`, `--max-cost`, `--mcp-server` still apply; cannot be combined with `--headless`, `--prompt*`, `--auto-approve`, `--until`, `--goal`, `--resume`. Code in `cli/acp/`. |
+| `--acp` | Run as an Agent Client Protocol (v1) agent over stdin/stdout for JetBrains AI Assistant or Zed. The IDE sends the project directory, prompts and approvals; `--model`, `--mode`, `--config`, `--no-egress`, `--max-cost`, `--mcp-server` still apply; cannot be combined with `--headless`, `--prompt*`, `--auto-approve`, `--until`, `--goal`, `--resume`, `--continue`, `--fork`, `--new`. Supports `session/load` (the IDE reopens an earlier task and gets its conversation replayed), images in prompts (saved to `.refio/images/`), and runs `run_terminal_command` in the IDE's terminal when the IDE offers one; not yet: choosing the model from the IDE, the IDE's editor buffers. Code in `cli/acp/`. |
 | `--until "<cmd>"` / `--goal "<condition>"` | Run the task as a long task: rounds of AGENT turns until the command exits 0 in the project after a round, or until the completion judge finds the goal met. |
 | `--max-rounds N` / `--max-hours H` | Limits of a long task (defaults `long_task.max_rounds` 12 and `long_task.max_minutes` 240). |
-| `--resume <taskId>` | Continue a stopped long task with its next round; it keeps its own request and end condition, `--max-rounds` / `--max-hours` raise its limits, and a task that ended on its round or time limit gets the same allowance again. |
+| `--attempts N` / `--attempt-isolation worktree\|sequential` | Run each AGENT message as N independent attempts (each in its own git worktree, or one after another undone from a copy) and keep the best; see `docs/config.md`, "Attempts". |
+| `--resume <taskId>` | Continue a task of this project (another project's task is refused). Headless with `--prompt` / `--prompt-file`: the prompt is the task's next message, in the task's mode unless `--mode` says otherwise. Headless without a prompt: continue a stopped long task with its next round; it keeps its own request and end condition, `--max-rounds` / `--max-hours` raise its limits, and a task that ended on its round or time limit gets the same allowance again. TUI: opens the task. |
+| `--continue` | Headless: send the prompt to the last session of this project instead of a new task (the TUI reopens the last session anyway). |
+| `--fork <taskId>` | Copy the task's conversation (messages and subtasks, under new ids) into a new task "<name> (fork)" and continue there, headless with a prompt or in the TUI; the original is not touched, and its goal, long-task state and snapshots are not copied. `/fork` in the TUI does the same for the open session. |
+| `--new` | TUI: start a new session instead of reopening the last one. `--resume`, `--continue`, `--fork` and `--new` exclude each other and `--multi-agent`. |
 | `-v, --verbose` | Stream live LLM tokens to stderr (on top of always-on turn/tool progress) - tells producing-vs-hanging apart. |
 
-Interactively (TUI and IDE) the same long-task mode is `/until <cmd>`, or `/goal <condition>` plus `/long on`; `/long rounds N`, `/long hours H`, `/long off`, `/until off`. Typed while a loop runs, they apply from its next round (`/long off` ends it after the current one); the limits are checked before each round, so a started round runs to its own turn limit and check. Each round rewrites `.refio/progress.md` in the project. A `--multi-agent` YAML takes run limits `on_failure` (`skip` by default, `stop`, `continue`), `max_minutes`, `max_cost`, `max_parallel`, and per agent `profile`, `max_iterations`, `max_minutes`; a dependent agent's task gets its dependencies' status, changed files and report.
+Interactively (TUI and IDE) the same long-task mode is `/until <cmd>`, or `/goal <condition>` plus `/long on`; `/long rounds N`, `/long hours H`, `/long off`, `/until off`; attempts per session are `/attempts N|off|worktree|sequential|parallel N`, their defaults in Settings > Advanced > Attempts (IDE and TUI). Typed while a loop runs, they apply from its next round (`/long off` ends it after the current one); the limits are checked before each round, so a started round runs to its own turn limit and check. Each round rewrites `.refio/progress.md` in the project. A `--multi-agent` YAML takes run limits `on_failure` (`skip` by default, `stop`, `continue`), `max_minutes`, `max_cost`, `max_parallel`, and per agent `profile`, `max_iterations`, `max_minutes`; a dependent agent's task gets its dependencies' status, changed files and report.
 
 ### Safety rails (prefer these for self-tests)
 
@@ -141,7 +146,7 @@ Each module has its own source tree:
 - `core/services/context/` - Context building helpers (ContextBudget, ContextSection, WorkingMemoryService, ProjectInstructionsLoader, ToolResultCompression, ContextTokenEstimator)
 - `core/context/providers/` - IntelliJ-dependent context providers (excluded from `:core` module)
 - `core/context/providers/standalone/` - IDE-independent context providers (included in `:core`)
-- `core/security/` - NetworkPolicy (no-egress gate for web tools), UrlPolicy, ExecutionSandbox, SecureLogger
+- `core/security/` - NetworkPolicy (no-egress gate for web tools, MCP HTTP and embeddings), UrlPolicy, ExecutionSandbox, SecureLogger
 - `core/tools/security/` - CommandRule + CommandRuleDefaults, FileLimits; `PathSandbox` lives in `core/tools/`
 - `core/db/` - Exposed ORM tables + repositories + migration system
 - `core/subagents/` - Subagent parser, router, profiles; definitions in `src/main/resources/subagents/*.md`
@@ -162,6 +167,9 @@ JUnit 5 + MockK + Turbine (Flow testing). Tests mirror source structure under `s
 - RAG exclusions: `<project>/.aiignore`
 - Project instructions: `AGENTS.md`, `.refio/agent.md`, `.refio/rules/*.md` (glob-based activation)
 - Custom subagents: `~/.refio/agents/*.md` (user) or `.refio/agents/*.md` (project)
+- Skills: `<name>/SKILL.md` under `.refio/skills/`, `.claude/skills/`, `.agents/skills/` (project) or `~/.refio/skills/` (user)
+- Memory across sessions: `.refio/memory.md` (project) and `~/.refio/memory.md` (user), in every prompt; written by the `project_memory` tool
+- Hooks: `hooks:` in either config file, 7 events; exit code 2 from `before_tool` / `before_turn_end` blocks (see `docs/config.md`)
 - Database: `~/.refio/data/database.sqlite` (SQLite, shared across projects)
 
 ## Important Patterns
@@ -169,7 +177,7 @@ JUnit 5 + MockK + Turbine (Flow testing). Tests mirror source structure under `s
 - **Thin router pattern**: CoreApiRouter is a composition root (~300 LOC) that creates dependencies and exposes 13 domain routers. Callers use domain routers directly (e.g., `coreApiRouter.taskRouter.createTask()`). No facade methods - zero business logic in CoreApiRouter.
 - **StateFlow reactivity**: SessionManager exposes 19 StateFlows; UI observes via `Flow.collect`.
 - **Separate source trees**: Each module has its own `src/main/kotlin`. When adding new core files, ensure they don't depend on IntelliJ Platform APIs - the `:core` module has no IntelliJ dependency.
-- **Security layers**: PathSandbox restricts file ops to project root; CommandRule (regex-based ALLOW/BLOCK/ASK, defaults in CommandRuleDefaults) governs terminal commands; FileLimits enforces size/extension restrictions; NetworkPolicy is the single egress gate consulted by `WebSearchTool`, `FetchWebpageTool`, and `HttpRequestTool` so `general.no_egress_enabled` blocks all outbound traffic, not just LLM providers. ToolPermissionsService provides 3-level (ON/ASK/OFF) per-mode access control. ToolApprovalService handles user approval flow with session trust rules.
+- **Security layers**: PathSandbox restricts file ops to project root; CommandRule (regex-based ALLOW/BLOCK/ASK, defaults in CommandRuleDefaults) governs terminal commands; FileLimits enforces size/extension restrictions; NetworkPolicy is the single egress gate consulted by `WebSearchTool`, `FetchWebpageTool`, `HttpRequestTool`, the MCP HTTP transport and the embedding providers, so `general.no_egress_enabled` blocks all outbound traffic, not just LLM providers. ToolPermissionsService provides 3-level (ON/ASK/OFF) per-mode access control. ToolApprovalService handles user approval flow with session trust rules.
 
 ---
 
