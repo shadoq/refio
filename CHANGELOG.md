@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.2.4] - 2026-11-30
+
 ### Added
 
 - Session undo. `/undo` in the TUI (Undo in the IDE conversation toolbar) takes back the last turn that changed files: its file changes and its part of the conversation. `/rewind` (Timeline in the IDE) lists the turns with their changed files and goes back to the state before the chosen one: files and conversation, files only or conversation only. Files the turn created are deleted, the current state is saved first so the undo itself can be undone, and the rewound message goes back into the input for editing. Not undone: changes made through the terminal, and files other than the `file` argument of `rename_symbol`.
