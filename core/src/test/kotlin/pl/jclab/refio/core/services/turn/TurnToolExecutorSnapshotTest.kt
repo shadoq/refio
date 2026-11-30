@@ -2,6 +2,7 @@ package pl.jclab.refio.core.services.turn
 
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.db.ExecutionMode
@@ -90,13 +91,26 @@ class TurnToolExecutorSnapshotTest {
     }
 
     @Test
+    fun `the snapshot is tagged with the user message of the running turn`() = runTest {
+        // Undo restores files turn by turn; a write must know which user message started its turn.
+        every { toolRegistry.getTool("write_file") } returns tool("write_file", ToolMode.WRITE)
+        every { permissionsService.getPermission("write_file", any()) } returns PermissionLevel.ON
+
+        withContext(TurnUserMessage("msg-turn-2")) {
+            execute("write_file", """{"path":"game.html","content":"x"}""")
+        }
+
+        verify(exactly = 1) { snapshotService.createSnapshot("t1", "s1", listOf("game.html"), "msg-turn-2") }
+    }
+
+    @Test
     fun `a read tool is never snapshotted`() = runTest {
         every { toolRegistry.getTool("read_file") } returns tool("read_file", ToolMode.READ_ONLY)
         every { permissionsService.getPermission("read_file", any()) } returns PermissionLevel.ON
 
         execute("read_file", """{"path":"game.html"}""")
 
-        verify(exactly = 0) { snapshotService.createSnapshot(any(), any(), any()) }
+        verify(exactly = 0) { snapshotService.createSnapshot(any(), any(), any(), any()) }
     }
 
     @Test
@@ -153,6 +167,6 @@ class TurnToolExecutorSnapshotTest {
 
         execute("write_file", """{"path":"game.html","content":"x"}""")
 
-        verify(exactly = 0) { snapshotService.createSnapshot(any(), any(), any()) }
+        verify(exactly = 0) { snapshotService.createSnapshot(any(), any(), any(), any()) }
     }
 }

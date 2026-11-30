@@ -112,6 +112,9 @@ class RefioContentPanel(
         chatView.setContinuePromptHandler {
             promptInputPanel.sendContinuePrompt()
         }
+        chatView.setMessageRewoundHandler { text ->
+            promptInputPanel.restoreRewoundPrompt(text)
+        }
         statusBar = StatusBar(project)
         stepsQueueView = StepsQueueView(project)
         historyPanel = HistoryPanel(project, autoLoadOnInit = false)

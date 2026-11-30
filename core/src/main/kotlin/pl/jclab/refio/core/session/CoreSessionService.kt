@@ -35,6 +35,7 @@ import pl.jclab.refio.core.errors.RefioError
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.AgentTurnLoop
 import pl.jclab.refio.core.services.ConfigService
+import pl.jclab.refio.core.services.SessionUndoService
 import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.longtask.LongTaskListener
 import pl.jclab.refio.core.services.longtask.LongTaskState
@@ -96,17 +97,29 @@ class CoreSessionService(
     }
 
     /**
-     * Truncate conversation history from [fromMessageId] (inclusive) and clear related
-     * subtasks, API logs, and file snapshots for [taskId]. Shared by IntelliJ and CLI TUI.
+     * Truncate conversation history from [fromMessageId] (inclusive), together with the steps and
+     * file restore points of the removed turns; earlier turns keep theirs. API logs of the task are
+     * cleared. Shared by IntelliJ and CLI TUI.
+     *
+     * @param restoreFiles First put the files written by tools back to their state before
+     *        [fromMessageId]. Changes made by terminal commands are not undone.
+     * @return The file restore result when [restoreFiles] is set, otherwise null.
      */
-    suspend fun rewindHistory(taskId: String, fromMessageId: String) {
-        projectRouter.chatRouter.truncateHistoryFromMessage(
+    suspend fun rewindHistory(
+        taskId: String,
+        fromMessageId: String,
+        restoreFiles: Boolean = false,
+    ): SessionUndoService.TurnRestoreResult? {
+        val snapshotRouter = projectRouter.snapshotRouter
+        val restored = if (restoreFiles) snapshotRouter.restoreToBefore(taskId, fromMessageId) else null
+        snapshotRouter.deleteTurnDataFrom(taskId, fromMessageId)
+        val truncated = projectRouter.chatRouter.truncateHistoryFromMessage(
             taskId = taskId,
             fromMessageId = fromMessageId,
         )
-        projectRouter.subtaskRouter.deleteAllSubtasks(taskId)
-        projectRouter.apiLogsRouter.deleteApiLogsByTaskId(taskId)
-        projectRouter.snapshotRouter.deleteSnapshotsByTaskId(taskId)
+        // Only the calls of the rewound turns go; the earlier turns keep their logs.
+        truncated.fromCreatedAt?.let { from -> projectRouter.apiLogsRouter.deleteApiLogsFrom(taskId, from) }
+        return restored
     }
 
     /**
@@ -371,6 +384,8 @@ class CoreSessionService(
                 onReloadMessages = { messageDispatcher.loadMessages() },
                 resolveToolDisplayType = ::resolveToolDisplayType,
                 parseToolParameters = ::parseToolParameters,
+                showHookNotice = { notice -> uiAdapter.showMessage("Hook: $notice") },
+                showNotice = { notice -> uiAdapter.showMessage(notice) },
             )
 
             val modeDb = pl.jclab.refio.core.db.TaskMode.valueOf(session.mode.name)
@@ -699,6 +714,7 @@ class CoreSessionService(
             } else null,
         )
         listener.onStreamComplete(response.output)
+        response.notice?.let { uiAdapter.showMessage(it) }
 
         logger.info { "[CHAT] Chat response: taskId=${response.taskId}, outputChars=${response.output.length}" }
 

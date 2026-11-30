@@ -4,6 +4,7 @@ import pl.jclab.refio.core.db.*
 import pl.jclab.refio.core.logging.dualLogger
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.greaterEq
 import org.jetbrains.exposed.sql.transactions.transaction
 
 private val logger = dualLogger("SubtaskRepository")
@@ -435,6 +436,20 @@ class SubtaskRepository {
         return transaction {
             val deleted = SubtasksTable.deleteWhere { SubtasksTable.taskId eq taskId }
             logger.info { "Deleted $deleted subtasks for task: taskId=$taskId" }
+            deleted
+        }
+    }
+
+    /**
+     * Delete the task's subtasks created at or after [fromCreatedAt] (epoch ms): the steps of the
+     * turns a rewind removes, while earlier turns keep theirs.
+     */
+    fun deleteByTaskIdFrom(taskId: String, fromCreatedAt: Long): Int {
+        return transaction {
+            val deleted = SubtasksTable.deleteWhere {
+                (SubtasksTable.taskId eq taskId) and (SubtasksTable.createdAt greaterEq fromCreatedAt)
+            }
+            logger.info { "Deleted $deleted subtasks from $fromCreatedAt for task: taskId=$taskId" }
             deleted
         }
     }

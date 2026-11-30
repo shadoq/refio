@@ -161,6 +161,8 @@ class TurnPromptBuilder(
         sessionId: String? = null,
         /** Resolved model id for model-aware token estimation. Null = flat-base ratio. */
         modelId: String? = null,
+        /** Provider of [modelId]; with it, a model known to lack vision gets image placeholders. */
+        provider: String? = null,
         /** This turn's run id, used to scope the agent-plans section to a subagent's own plan. */
         runId: String? = null,
         /** When the turn started, for the minutes shown in the turn status. Null shows no time. */
@@ -294,6 +296,7 @@ class TurnPromptBuilder(
                     agentInstanceId = profileOverrides?.agentInstanceId,
                     trailingState = trailingLayout,
                     history = history,
+                    visionAllowed = pl.jclab.refio.core.services.context.ConversationImages.visionAllowed(provider, modelId),
                 )
 
                 // Apply context profile filtering for subagents
@@ -409,12 +412,17 @@ $filteredContextPrompt
             .filter { it.id.isNotBlank() && it.name.isNotBlank() }
             .associate { it.id to it.name }
 
+        val images = pl.jclab.refio.core.services.context.ConversationImages.plan(
+            history = history,
+            maxInHistory = runCatching { configService?.getTyped(pl.jclab.refio.core.config.ConfigKeys.IMAGES_MAX_IN_HISTORY) }.getOrNull()
+                ?: pl.jclab.refio.core.config.ConfigKeys.IMAGES_MAX_IN_HISTORY.default,
+            visionAllowed = pl.jclab.refio.core.services.context.ConversationImages.visionAllowed(provider, modelId),
+            projectRoot = projectRoot,
+            taskId = taskId,
+        )
         val messages = history.mapNotNull { msg ->
             when (msg.role) {
-                MessageRole.USER -> LLMMessage(
-                    role = "user",
-                    content = msg.content
-                )
+                MessageRole.USER -> images.userMessage(msg)
                 MessageRole.ASSISTANT -> {
                     val toolCallsText = if (!msg.toolCalls.isNullOrEmpty()) {
                         msg.toolCalls.joinToString("\n") { tc ->

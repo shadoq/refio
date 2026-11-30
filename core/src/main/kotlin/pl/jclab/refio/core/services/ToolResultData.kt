@@ -1,5 +1,7 @@
 package pl.jclab.refio.core.services
 
+import pl.jclab.refio.core.db.ToolCallData
+
 /**
  * Tool result data for summarization.
  *
@@ -61,6 +63,11 @@ data class ToolResultData(
     val subCost: Double? = null,
     /** Files the tool reported changing; for a subagent, every file its run changed. */
     val filesChanged: List<String> = emptyList(),
+    /**
+     * For a `batch` call, each step that ran with its own result, so the turn counts the tools the
+     * steps used and the files they wrote. Empty for every other call.
+     */
+    val batchSteps: List<Pair<ToolCallData, ToolResultData>> = emptyList(),
 )
 
 /**

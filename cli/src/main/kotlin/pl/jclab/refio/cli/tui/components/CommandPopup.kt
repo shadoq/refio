@@ -1,6 +1,7 @@
 package pl.jclab.refio.cli.tui.components
 
 import pl.jclab.refio.api.models.SlashPrompt
+import pl.jclab.refio.core.prompts.PromptInputProcessor
 import pl.jclab.refio.cli.tui.input.SlashActions
 import pl.jclab.refio.cli.tui.rendering.Frame
 import pl.jclab.refio.cli.tui.rendering.FrameState
@@ -26,11 +27,15 @@ object CommandPopup {
         "/goal" to "Goal the completion judge checks at the end of a turn",
         "/until" to "Run in rounds until a command exits with 0",
         "/long" to "Long task: on, off, rounds N, hours H",
+        "/attempts" to "Independent attempts: N, off, worktree, sequential, parallel N",
+        "/undo" to "Undo the last turn that changed files; /undo confirm applies it",
+        "/rewind" to "Pick a turn and rewind files, conversation, or both",
     )
 
     private val CONTEXT_REFERENCES = mapOf(
         "@file:" to "Attach a file's content",
         "@folder:" to "Attach a directory tree",
+        "@image:" to "Attach an image (png, jpg, gif, webp)",
         "@selection" to "Attach the editor selection",
         "@current" to "Attach the current file",
         "@open_files" to "Attach the open files",
@@ -45,18 +50,24 @@ object CommandPopup {
         "@url:" to "Attach a web page",
     )
 
-    private val templates: Map<String, SlashPrompt> by lazy {
+    @Volatile
+    private var templates: Map<String, SlashPrompt> =
         runCatching { SlashPrompt.BUILTINS.associateBy { "/${it.name}" } }.getOrDefault(emptyMap())
+
+    /** The prompt templates and skills the session currently offers, so their descriptions show. */
+    fun updateTemplates(prompts: List<SlashPrompt>) {
+        templates = prompts.associateBy { "/${it.name}" }
     }
 
     fun describe(candidate: String): Entry {
         SlashActions.ALL.firstOrNull { "/${it.name}" == candidate }?.let {
-            return Entry(it.description, it.shortcut, "action")
+            return Entry(it.description, it.shortcut.ifEmpty { null }, "action")
         }
         TASK_CONTROLS[candidate]?.let { return Entry(it, null, "long task") }
-        templates[candidate]?.let { return Entry(it.description, null, "prompt template") }
+        if (candidate == "/${SlashActions.MEMORY}") return Entry("Show the memory files and their paths", null, "memory")
+        templates[candidate]?.let { return Entry(it.description, null, if (it.category == PromptInputProcessor.SKILL_CATEGORY) "skill" else "prompt template") }
         CONTEXT_REFERENCES[candidate]?.let { return Entry(it, null, "context") }
-        if (candidate.startsWith("@file:") || candidate.startsWith("@folder:")) return Entry(candidate.substringAfter(':'), null, "context")
+        if (candidate.startsWith("@file:") || candidate.startsWith("@folder:") || candidate.startsWith("@image:")) return Entry(candidate.substringAfter(':'), null, "context")
         if (candidate.startsWith("!")) return Entry("Run the ${candidate.removePrefix("!")} subagent", null, "subagent")
         return Entry("", null, "")
     }

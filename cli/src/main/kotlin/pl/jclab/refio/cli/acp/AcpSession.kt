@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.ToolCallData
 import pl.jclab.refio.core.services.TurnResult
@@ -96,6 +97,49 @@ class AcpSession(
 
     fun isAnnounced(toolCallId: String): Boolean = toolCallId in announced
 
+    /**
+     * Replays a stored conversation (`session/load`) as the updates a live turn would have sent:
+     * the user's words, the agent's answers, and each tool call with its clipped result. Harness and
+     * system rows are the agent's own bookkeeping and stay out; diffs are not rebuilt, since the
+     * files have changed since.
+     */
+    fun replay(history: List<AcpHistoryEntry>) {
+        for (entry in history) {
+            when (entry.role) {
+                MessageRole.USER -> if (entry.content.isNotBlank()) {
+                    update(buildJsonObject {
+                        put("sessionUpdate", "user_message_chunk")
+                        put("content", AcpMappings.textBlock(entry.content))
+                    })
+                }
+                MessageRole.ASSISTANT -> {
+                    val text = AcpMappings.storedAnswerText(entry.content)
+                    if (text.isNotBlank()) sendText(text)
+                    entry.toolCalls.filter { it.name.isNotBlank() }.forEach { call ->
+                        val arguments = TurnJsonUtils.parseJsonToMap(call.arguments)
+                        if (announced.add(call.id)) {
+                            update(buildJsonObject {
+                                put("sessionUpdate", "tool_call")
+                                put("toolCallId", call.id)
+                                put("title", AcpMappings.toolTitle(call.name, arguments))
+                                put("kind", AcpMappings.toolKind(call.name))
+                                put("status", "pending")
+                                put("rawInput", rawInput(arguments))
+                            })
+                        }
+                    }
+                }
+                MessageRole.TOOL -> {
+                    val id = entry.toolCallId ?: continue
+                    if (id !in announced) continue
+                    val output = entry.rawOutput?.takeIf { it.isNotBlank() } ?: entry.content
+                    updateToolCall(id, if (output.startsWith("Error:")) "failed" else "completed", output)
+                }
+                MessageRole.SYSTEM -> Unit
+            }
+        }
+    }
+
     /** Bridges Refio's turn events to `session/update` notifications for this session. */
     fun listener(): TurnEventListener = object : TurnEventListener {
         override fun onToolExecutionStarted(taskId: String, toolCall: ToolCallData) {
@@ -112,6 +156,14 @@ class AcpSession(
                 announceToolCall(toolCall.id, toolCall.name, TurnJsonUtils.parseJsonToMap(toolCall.arguments), "in_progress")
             }
             updateToolCall(toolCall.id, if (success) "completed" else "failed", result)
+        }
+
+        override fun onHookNotice(taskId: String, message: String) {
+            sendText("\n\u2691 hook: $message\n")
+        }
+
+        override fun onNotice(taskId: String, message: String) {
+            sendText("\n$message\n")
         }
 
         override fun onTurnCompleted(taskId: String, result: TurnResult, runId: String, parentRunId: String?, depth: Int) {}

@@ -4,6 +4,7 @@ import pl.jclab.refio.core.api.Router
 import pl.jclab.refio.core.api.SnapshotResponse
 import pl.jclab.refio.core.db.repositories.SnapshotRepository
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.services.SessionUndoService
 import pl.jclab.refio.core.services.SnapshotService
 
 private val logger = dualLogger("SnapshotRouter")
@@ -17,7 +18,9 @@ private val logger = dualLogger("SnapshotRouter")
  */
 class SnapshotRouter(
     private val snapshotService: SnapshotService?,
-    private val snapshotRepository: SnapshotRepository
+    private val snapshotRepository: SnapshotRepository,
+    /** Turn-by-turn undo; null only in tests that do not need it. */
+    private val sessionUndoService: SessionUndoService? = null
 ) : Router {
 
     override suspend fun initialize() {
@@ -89,4 +92,25 @@ class SnapshotRouter(
     fun deleteSnapshotsByTaskId(taskId: String): Int {
         return snapshotRepository.deleteByTaskId(taskId)
     }
+
+    private fun undo(): SessionUndoService =
+        sessionUndoService ?: throw IllegalStateException("Session undo is not available")
+
+    /** The task's user turns in order, each with the files its tools changed. */
+    fun timeline(taskId: String): List<SessionUndoService.UndoTurn> = undo().timeline(taskId)
+
+    /** What [restoreToBefore] would do: which files are restored and which deleted. */
+    fun planRestoreToBefore(taskId: String, fromMessageId: String): SessionUndoService.TurnRestorePlan =
+        undo().planRestoreToBefore(taskId, fromMessageId)
+
+    /**
+     * Put the files back to their state before [fromMessageId]. The current state is backed up
+     * first, so the result carries a `backupSnapshotId` that can be restored in turn.
+     */
+    fun restoreToBefore(taskId: String, fromMessageId: String): SessionUndoService.TurnRestoreResult =
+        undo().restoreToBefore(taskId, fromMessageId)
+
+    /** Remove the restore points and steps of the turns from [fromMessageId] on. */
+    fun deleteTurnDataFrom(taskId: String, fromMessageId: String) =
+        undo().deleteTurnDataFrom(taskId, fromMessageId)
 }

@@ -265,7 +265,9 @@ class InvokeSubagentTool(
                 ),
                 "goal" to mapOf(
                     "type" to "string",
-                    "description" to "Task goal for the subagent"
+                    "description" to "The result the subagent must deliver and how it will be checked " +
+                        "(e.g. which command must pass or what the answer must contain). Say what, not how: " +
+                        "leave the approach and the steps to the subagent."
                 ),
                 "context_refs" to mapOf(
                     "type" to "array",

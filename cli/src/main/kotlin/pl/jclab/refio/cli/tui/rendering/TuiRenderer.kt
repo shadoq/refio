@@ -8,6 +8,7 @@ import pl.jclab.refio.cli.tui.components.StatusBar
 import pl.jclab.refio.cli.tui.components.TuiPromptInput
 import pl.jclab.refio.cli.tui.screens.TuiHelpScreen
 import pl.jclab.refio.cli.tui.screens.TuiHistoryScreen
+import pl.jclab.refio.cli.tui.screens.TuiRewindScreen
 import pl.jclab.refio.cli.tui.screens.TuiSettingsScreen
 import pl.jclab.refio.cli.tui.state.TuiScreen
 import pl.jclab.refio.cli.tui.state.TuiState
@@ -172,6 +173,7 @@ class TuiRenderer(
                 cursor = main.cursor
             }
             TuiScreen.HISTORY -> screen.setRows(0, TuiHistoryScreen.renderToLines(state, w, bodyHeight))
+            TuiScreen.REWIND -> screen.setRows(0, TuiRewindScreen.renderToLines(state, w, bodyHeight))
             TuiScreen.SETTINGS -> screen.setRows(0, TuiSettingsScreen.renderToLines(state, w, bodyHeight, theme, glyphs))
             TuiScreen.HELP -> screen.setRows(0, TuiHelpScreen.renderToLines(state, w, bodyHeight, theme, glyphs))
         }

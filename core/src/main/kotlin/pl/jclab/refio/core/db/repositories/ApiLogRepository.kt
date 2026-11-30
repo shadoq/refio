@@ -4,6 +4,7 @@ import pl.jclab.refio.core.db.*
 import pl.jclab.refio.core.logging.dualLogger
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.greaterEq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
 import org.jetbrains.exposed.sql.transactions.transaction
@@ -196,6 +197,15 @@ class ApiLogRepository {
         return transaction {
             val deleted = ApiLogsTable.deleteWhere { ApiLogsTable.taskId eq taskId }
             logger.info { "Deleted $deleted API logs for task: taskId=$taskId" }
+            deleted
+        }
+    }
+
+    /** Delete a task's API logs created at or after [fromMillis]. */
+    fun deleteByTaskIdFrom(taskId: String, fromMillis: Long): Int {
+        return transaction {
+            val deleted = ApiLogsTable.deleteWhere { (ApiLogsTable.taskId eq taskId) and (ApiLogsTable.createdAt greaterEq fromMillis) }
+            logger.info { "Deleted $deleted API logs from $fromMillis: taskId=$taskId" }
             deleted
         }
     }

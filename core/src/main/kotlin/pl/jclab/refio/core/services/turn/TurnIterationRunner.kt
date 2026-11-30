@@ -207,6 +207,7 @@ internal class TurnIterationRunner(
             agentName = ctx.agentName,
             sessionId = ctx.evSessionId,
             modelId = ctx.effectiveModel,
+            provider = ctx.effectiveProvider,
             runId = ctx.runId,
             turnStartedAtMs = ctx.turnStartMs,
             maxTurnMinutes = ctx.maxTurnMinutes,
@@ -557,7 +558,7 @@ internal class TurnIterationRunner(
         if (turnVerifier != null &&
             ctx.mode == TaskMode.AGENT &&
             ctx.depth == 0 &&
-            toolCalls.any { turnToolExecutor.isFileWriteTool(it.name) || it.name == SUBAGENT_TOOL }
+            toolCalls.any { turnToolExecutor.isFileWriteTool(it.name) || it.name == SUBAGENT_TOOL || it.name == BATCH_TOOL }
         ) {
             turnVerifier.captureBaseline(ctx.taskId)
         }
@@ -607,6 +608,10 @@ internal class TurnIterationRunner(
                 ctx.turnPersistence.finish(result, persistAssistantMessage = false, stopReason = TurnStopReason.DENIED_TOOL)
             )
         }
+
+        // The steps of a batch call count as the calls they are; the batch itself writes nothing.
+        val batchSteps = toolResults.flatMap { it.second.batchSteps }
+        state.usedTools.addAll(batchSteps.map { it.first.name })
 
         for ((toolCall, resultData) in toolResults) {
             chatMessageRepository.createToolResult(
@@ -713,12 +718,14 @@ internal class TurnIterationRunner(
             )
         }
 
-        val writeToolCalls = turnToolExecutor.countWriteToolCalls(toolCalls)
-        val verificationToolCalls = turnToolExecutor.countVerificationToolCalls(toolCalls)
+        val countedCalls = toolCalls + batchSteps.map { it.first }
+        val countedResults = toolResults.map { it.second } + batchSteps.map { it.second }
+        val writeToolCalls = turnToolExecutor.countWriteToolCalls(countedCalls)
+        val verificationToolCalls = turnToolExecutor.countVerificationToolCalls(countedCalls)
         state.writeToolsExecutedInTurn += writeToolCalls
-        state.changedFiles.record(toolResults.map { it.second })
+        state.changedFiles.record(countedResults)
         state.fileWriteToolsExecutedInTurn +=
-            turnToolExecutor.countLandedFileWriteToolCalls(toolCalls, toolResults.map { it.second })
+            turnToolExecutor.countLandedFileWriteToolCalls(countedCalls, countedResults)
         if (writeToolCalls > 0) {
             state.verificationToolsExecutedAfterWrite = 0
         } else if (state.writeToolsExecutedInTurn > 0) {
@@ -791,6 +798,7 @@ internal class TurnIterationRunner(
             agentName = ctx.agentName,
             sessionId = ctx.evSessionId,
             modelId = ctx.effectiveModel,
+            provider = ctx.effectiveProvider,
             runId = ctx.runId,
             turnStartedAtMs = ctx.turnStartMs,
             maxTurnMinutes = ctx.maxTurnMinutes,
@@ -963,6 +971,7 @@ internal class TurnIterationRunner(
         agentName: String? = null,
         sessionId: String? = null,
         modelId: String? = null,
+        provider: String? = null,
         runId: String? = null,
         turnStartedAtMs: Long? = null,
         maxTurnMinutes: Long = 0L,
@@ -981,6 +990,7 @@ internal class TurnIterationRunner(
             agentName = agentName,
             sessionId = sessionId,
             modelId = modelId,
+            provider = provider,
             runId = runId,
             turnStartedAtMs = turnStartedAtMs,
             maxTurnMinutes = maxTurnMinutes,
@@ -1104,6 +1114,12 @@ internal class TurnIterationRunner(
             }
             override fun onToolBatchCompleted(taskId: String, summary: ToolBatchSummary.BatchSummary) {
                 innerListener.onToolBatchCompleted(taskId, summary)
+            }
+            override fun onHookNotice(taskId: String, message: String) {
+                innerListener.onHookNotice(taskId, message)
+            }
+            override fun onNotice(taskId: String, message: String) {
+                innerListener.onNotice(taskId, message)
             }
             override fun onTurnCompleted(taskId: String, result: TurnResult, runId: String, parentRunId: String?, depth: Int) {
                 innerListener.onTurnCompleted(taskId, result, runId, parentRunId, depth)
@@ -1441,6 +1457,7 @@ internal class TurnIterationRunner(
 
     companion object {
         private const val SUBAGENT_TOOL = "invoke_subagent"
+        private const val BATCH_TOOL = pl.jclab.refio.core.tools.implementations.BatchTool.NAME
         private const val MAX_SUBAGENT_INVOKE_NUDGES = 1
         private const val READ_ONLY_CONSOLIDATION_THRESHOLD = 14
         private const val MAX_CONSOLIDATION_NUDGES = 2

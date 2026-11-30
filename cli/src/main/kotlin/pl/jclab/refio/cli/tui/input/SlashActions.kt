@@ -21,9 +21,26 @@ object SlashActions {
         Action(PLAN, "Switch to PLAN mode", "Shift+Tab", null),
         Action("model", "Choose the model", "^O", TuiAction.SelectModel),
         Action("new", "Start a new session", "^W", TuiAction.NewSession),
+        Action("fork", "Copy this session and continue in the copy", "", TuiAction.ForkSession),
         Action("effort", "Next reasoning effort (off, low, medium, high)", "^T", TuiAction.ToggleThinking),
         Action("help", "Keys and commands", "F1", TuiAction.SwitchScreen(TuiScreen.HELP)),
+        Action("paste-image", "Attach the clipboard image, saved to .refio/images; Alt+V too", "^V", TuiAction.PasteImage),
     )
+
+    /**
+     * Names a skill may not take: the actions and the commands handled before templates are expanded.
+     */
+    val RESERVED_NAMES: List<String> get() =
+        ALL.map { it.name } + pl.jclab.refio.core.prompts.PromptInputProcessor.CONTROL_COMMANDS + listOf(UNDO, REWIND)
+
+    /** `/memory` prints both memory files with their paths. */
+    const val MEMORY = "memory"
+
+    /** `/undo` shows what undoing the last turn that changed files does; `/undo confirm` applies it. */
+    const val UNDO = "undo"
+
+    /** `/rewind` opens the screen of the session's turns. */
+    const val REWIND = "rewind"
 
     /** The action [input] names, when it is exactly `/name` and no template is called that. */
     fun find(input: String, templateNames: Collection<String>): Action? {

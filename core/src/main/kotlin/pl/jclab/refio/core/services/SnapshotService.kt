@@ -28,27 +28,30 @@ class SnapshotService(
     private val logger = dualLogger("SnapshotService")
 
     /**
-     * Create snapshots for specified files. Only files that exist on disk are
-     * captured — for create-file operations, nothing is snapshotted.
+     * Create snapshots for specified files. A file that exists is captured with its content; a file
+     * that does not exist yet is recorded as absent, so restoring the group deletes what the write
+     * created.
      *
-     * @return group id of the created snapshot group, or null when no file was
-     *         actually snapshotted (no existing files among [filePaths]).
+     * @param userMessageId User chat message whose turn takes the snapshot, or null when unknown.
+     * @return group id of the created snapshot group, or null when no path could be recorded
+     *         (empty list, or every path outside the project).
      */
     fun createSnapshot(
         taskId: String,
         subtaskId: String?,
-        filePaths: List<String>
+        filePaths: List<String>,
+        userMessageId: String? = null
     ): String? {
-        data class Captured(val relPath: String, val content: String, val hash: String)
+        data class Captured(val relPath: String, val content: String?, val hash: String?)
 
-        val captured = filePaths.mapNotNull { relPath ->
+        val captured = filePaths.distinct().mapNotNull { relPath ->
             val fullPath = try {
                 sandbox.resolve(relPath)
             } catch (e: SecurityException) {
                 logger.warn { "Snapshot capture skipped path outside sandbox: $relPath (${e.message})" }
                 return@mapNotNull null
             }
-            if (!fullPath.exists()) return@mapNotNull null
+            if (!fullPath.exists()) return@mapNotNull Captured(relPath, null, null)
             sandbox.revalidateBeforeIO(fullPath)
 
             val bytes = fullPath.readBytes()
@@ -57,21 +60,25 @@ class SnapshotService(
 
         if (captured.isEmpty()) {
             logger.info {
-                "No files to snapshot (all paths missing): taskId=$taskId, subtaskId=$subtaskId, paths=$filePaths"
+                "No files to snapshot: taskId=$taskId, subtaskId=$subtaskId, paths=$filePaths"
             }
             return null
         }
 
-        val group = snapshotGroupRepository.create(taskId = taskId, subtaskId = subtaskId)
+        val group = snapshotGroupRepository.create(taskId = taskId, subtaskId = subtaskId, userMessageId = userMessageId)
 
         for (file in captured) {
-            snapshotRepository.create(
-                taskId = taskId,
-                groupId = group.id,
-                filePath = file.relPath,
-                content = file.content,
-                contentHash = file.hash
-            )
+            if (file.content == null || file.hash == null) {
+                snapshotRepository.createAbsent(taskId = taskId, groupId = group.id, filePath = file.relPath)
+            } else {
+                snapshotRepository.create(
+                    taskId = taskId,
+                    groupId = group.id,
+                    filePath = file.relPath,
+                    content = file.content,
+                    contentHash = file.hash
+                )
+            }
         }
 
         return group.id
@@ -128,11 +135,13 @@ class SnapshotService(
                 return@map RestoreFileInfo(path = snapshot.filePath, state = RestoreFileState.MISSING_ON_DISK)
             }
             val state = when {
+                snapshot.absent && fullPath.exists() -> RestoreFileState.DIFFERS_FROM_SNAPSHOT
+                snapshot.absent -> RestoreFileState.MATCHES_SNAPSHOT
                 !fullPath.exists() -> RestoreFileState.MISSING_ON_DISK
                 sha256Hash(fullPath.readBytes()) == snapshot.contentHash -> RestoreFileState.MATCHES_SNAPSHOT
                 else -> RestoreFileState.DIFFERS_FROM_SNAPSHOT
             }
-            RestoreFileInfo(path = snapshot.filePath, state = state)
+            RestoreFileInfo(path = snapshot.filePath, state = state, deletesFile = snapshot.absent)
         }
 
         return RestorePlan(snapshotId = snapshotId, files = files)
@@ -162,8 +171,25 @@ class SnapshotService(
         }
 
         val backupSnapshotId = backupCurrentState(snapshots)
+        val applied = applySnapshots(snapshots)
 
+        return RestoreResult(
+            restoredFiles = applied.restoredFiles,
+            errors = applied.errors,
+            success = applied.errors.isEmpty(),
+            backupSnapshotId = backupSnapshotId,
+            deletedFiles = applied.deletedFiles
+        )
+    }
+
+    /**
+     * Put each file back the way [snapshots] recorded it: write the stored content, or delete the
+     * file when the snapshot says it did not exist. Takes no backup; callers that need the restore
+     * to be reversible snapshot the current state first.
+     */
+    fun applySnapshots(snapshots: List<Snapshot>): RestoreResult {
         val restored = mutableListOf<String>()
+        val deleted = mutableListOf<String>()
         val errors = mutableListOf<FileError>()
 
         for (snapshot in snapshots) {
@@ -172,6 +198,18 @@ class SnapshotService(
                 // Sandbox owns path validation (traversal, symlink escape) - a snapshot row is
                 // still just data, and the path in it must not be trusted at write time.
                 val fullPath = sandbox.resolve(relPath)
+
+                if (snapshot.absent) {
+                    if (Files.isDirectory(fullPath)) {
+                        errors.add(FileError(relPath, "Not deleted: the path is a directory"))
+                        continue
+                    }
+                    sandbox.revalidateBeforeIO(fullPath)
+                    if (Files.deleteIfExists(fullPath)) {
+                        deleted.add(relPath)
+                    }
+                    continue
+                }
 
                 val content = snapshotRepository.decompressContent(snapshot)
                 fullPath.parent?.createDirectories()
@@ -192,21 +230,24 @@ class SnapshotService(
             restoredFiles = restored,
             errors = errors,
             success = errors.isEmpty(),
-            backupSnapshotId = backupSnapshotId
+            deletedFiles = deleted
         )
     }
 
     /**
-     * Snapshot the files that are about to be overwritten, so the restore is reversible.
-     * Returns null when none of them currently exists on disk (nothing to lose).
+     * Snapshot the files that are about to be overwritten, so the restore is reversible. A file
+     * missing right now is recorded as absent, so undoing the restore deletes it again.
      */
-    private fun backupCurrentState(snapshots: List<Snapshot>): String? {
+    private fun backupCurrentState(snapshots: List<Snapshot>): String? =
+        backupFiles(snapshots.first().taskId, snapshots.map { it.filePath })
+
+    /**
+     * Snapshot [filePaths] as they are now, as a group without a subtask (the mark of a backup taken
+     * by a restore). Returns the group id, or null when the backup could not be taken.
+     */
+    fun backupFiles(taskId: String, filePaths: List<String>): String? {
         return try {
-            createSnapshot(
-                taskId = snapshots.first().taskId,
-                subtaskId = null,
-                filePaths = snapshots.map { it.filePath }
-            )
+            createSnapshot(taskId = taskId, subtaskId = null, filePaths = filePaths)
         } catch (e: Exception) {
             logger.error(e) { "Failed to back up current state before restore" }
             null
@@ -274,6 +315,9 @@ class SnapshotService(
                 }
             }
         }
+
+        // A pruned group holds nothing to restore; keeping it would show an empty restore point.
+        snapshotGroupRepository.deleteEmptyByTaskId(taskId)
 
         logger.info { "Cleaned up $deleted snapshot records for task $taskId" }
         return deleted
@@ -359,8 +403,10 @@ class SnapshotService(
         val restoredFiles: List<String>,
         val errors: List<FileError>,
         val success: Boolean,
-        /** Group id of the pre-restore snapshot, or null when no target file existed on disk. */
-        val backupSnapshotId: String? = null
+        /** Group id of the pre-restore snapshot, or null when the backup could not be taken. */
+        val backupSnapshotId: String? = null,
+        /** Files deleted because they did not exist before the write that the snapshot preceded. */
+        val deletedFiles: List<String> = emptyList()
     )
 
     /** State of a snapshotted file in the working tree, as reported by [planRestore]. */
@@ -375,7 +421,9 @@ class SnapshotService(
 
     data class RestoreFileInfo(
         val path: String,
-        val state: RestoreFileState
+        val state: RestoreFileState,
+        /** The file did not exist before the write, so restoring deletes it. */
+        val deletesFile: Boolean = false
     )
 
     data class RestorePlan(

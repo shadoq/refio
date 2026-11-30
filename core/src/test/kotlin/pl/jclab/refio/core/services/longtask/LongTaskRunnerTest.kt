@@ -202,4 +202,35 @@ class LongTaskRunnerTest {
         assertEquals(3, requests.size, "a server that is down ends the loop after three rounds, not at once")
         assertEquals(0, check.calls)
     }
+
+    @Test
+    fun `a round's own note and a failure that keeps coming back reach the next round`() = runTest {
+        // The same compile error in two rounds means the approach against it is not working; the
+        // third round must be told so, and must not walk back into what was already dropped.
+        val sameError = { line: Int ->
+            CheckResult(
+                passed = false, exitCode = 1, errorLines = 1, tail = "e: src/Foo.kt:$line unresolved reference bar",
+                timedOut = false, failure = "e: src/Foo.kt:$line unresolved reference bar",
+            )
+        }
+        val replies = ArrayDeque(
+            listOf(
+                "Changed the import.\nTried: add the missing import\nRuled out: renaming bar, it is used by the API",
+                "Tried: add bar as an extension\nRuled out: none",
+                "Done.",
+            )
+        )
+        val check = ScriptedCheck(listOf(sameError(12), sameError(14), passed))
+
+        val outcome = runner(check) { completed().copy(response = replies.removeFirst()) }.run(request, spec())
+
+        val first = outcome.state.rounds[0]
+        assertEquals("add the missing import", first.tried)
+        assertEquals(listOf("renaming bar, it is used by the API"), first.ruledOut)
+        assertEquals(first.failureSignature, outcome.state.rounds[1].failureSignature, "another line number is the same failure")
+        val third = requests[2].userInput
+        assertTrue(third.contains("the last 2 rounds failed on the same error"), third)
+        assertTrue(third.contains("- renaming bar, it is used by the API"), "dropped approaches are listed: $third")
+        assertTrue(third.contains("Round 2 tried: add bar as an extension"), third)
+    }
 }

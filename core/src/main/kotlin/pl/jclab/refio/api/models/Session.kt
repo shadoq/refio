@@ -384,6 +384,18 @@ data class ContextReference(
         }
 
         /**
+         * Create image reference: the image goes to the model as an image part of the user's
+         * message, not as text.
+         */
+        fun image(path: String): ContextReference {
+            return ContextReference(
+                type = ContextType.IMAGE,
+                path = path,
+                displayName = path.substringAfterLast('/')
+            )
+        }
+
+        /**
          * Create provider-based context reference
          *
          * Used for dynamic context providers from ContextProviderRegistry:
@@ -421,6 +433,7 @@ enum class ContextType {
     OPEN,       // @open (all open files)
     DOCS,       // @docs:url or indexed doc
     RULES,      // @rules or @rules:path/to/rules.md
+    IMAGE,      // @image:path/to/screenshot.png (sent to the model as an image part)
     PROVIDER    // Dynamic context provider (e.g., @current, @clipboard, @diff, @problems, MCP servers)
                 // Provider ID stored in metadata["providerId"], content resolved by ContextProviderRegistry
 }

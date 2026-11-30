@@ -799,6 +799,8 @@ class ContextService(
         trailingState: Boolean = false,
         /** The run's conversation when the caller has already read it this iteration; null reads it here. */
         history: List<ChatMessage>? = null,
+        /** False when the turn's model is known to lack vision: attached images become text placeholders. */
+        visionAllowed: Boolean = true,
     ): AgentTurnMessagesResult {
         logger.info {
             "[AGENT_TURN] Building messages for task=$taskId, contextRefs=${userContextRefs.size}, " +
@@ -856,11 +858,19 @@ class ContextService(
         // (pre-filter) history so TOOL results can reference their originating
         // assistant tool call by name even after filtering dropped some rows.
         val toolNameByCallId = conversationContextBuilder.buildToolNameByCallId(allMessages)
+        val images = pl.jclab.refio.core.services.context.ConversationImages.plan(
+            history = filteredHistory,
+            maxInHistory = configService.getTyped(ConfigKeys.IMAGES_MAX_IN_HISTORY),
+            visionAllowed = visionAllowed,
+            projectRoot = projectRoot,
+            taskId = taskId,
+        )
         val messages = filteredHistory.mapNotNull { msg ->
             conversationContextBuilder.convertChatMessageToLLMMessage(
                 msg,
                 ::resolveToolConversationContent,
-                toolNameByCallId
+                toolNameByCallId,
+                images
             )
         }
 

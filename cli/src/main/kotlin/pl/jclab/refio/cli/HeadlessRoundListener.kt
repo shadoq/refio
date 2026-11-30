@@ -16,6 +16,10 @@ internal class HeadlessRoundListener : LongTaskListener {
         System.err.println("■ round ${record.round}: ${roundLine(record)}")
     }
 
+    override fun onAttemptsProgress(line: String) {
+        System.err.println("▶ $line")
+    }
+
     companion object {
         internal fun roundLine(record: RoundRecord): String {
             val check = when (record.checkPassed) {

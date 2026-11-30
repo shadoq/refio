@@ -2,6 +2,7 @@ package pl.jclab.refio.cli.tui.input
 
 import pl.jclab.refio.cli.tui.rendering.LayoutMode
 import pl.jclab.refio.core.services.longtask.LongTaskCommand
+import pl.jclab.refio.core.services.attempts.AttemptsCommand
 import com.github.ajalt.mordant.terminal.Terminal
 import mu.KotlinLogging
 import org.jline.keymap.BindingReader
@@ -163,6 +164,7 @@ class TuiInputHandler(private val terminal: Terminal) {
         if (state.screen == TuiScreen.SETTINGS && handleSettingsAction(action, state, viewModel)) return
         if (state.screen == TuiScreen.HELP) { handleHelpAction(action, state, viewModel); return }
         if (state.screen == TuiScreen.HISTORY) { handleHistoryAction(action, state, viewModel); return }
+        if (state.screen == TuiScreen.REWIND) { handleRewindAction(action, state, viewModel); return }
 
         if (handleActiveTabAction(action, state, viewModel)) return
         if (state.modelSelectorVisible) { handleModelSelectorAction(action, viewModel); return }
@@ -378,6 +380,24 @@ class TuiInputHandler(private val terminal: Terminal) {
                     viewModel.setHistoryFilter("*")
                 }
             }
+            else -> Unit
+        }
+    }
+
+    private fun handleRewindAction(action: TuiAction, state: TuiState, viewModel: TuiViewModel) {
+        val rewind = viewModel.rewind
+        when (action) {
+            is TuiAction.ScrollUp -> rewind.selectUp()
+            is TuiAction.ScrollDown -> rewind.selectDown()
+            is TuiAction.SendMessage -> rewind.enter()
+            is TuiAction.BackToMain -> if (!rewind.back()) viewModel.setScreen(TuiScreen.MAIN)
+            is TuiAction.TypeChar -> if (state.rewindChoice != null) {
+                when (action.char) {
+                    '1', '2', '3' -> rewind.pickScope(action.char - '1')
+                    else -> Unit
+                }
+            }
+            is TuiAction.Quit -> { viewModel.shutdown(); stop() }
             else -> Unit
         }
     }
@@ -615,9 +635,11 @@ class TuiInputHandler(private val terminal: Terminal) {
             is TuiAction.ToggleExecutionMode -> viewModel.toggleExecutionMode()
             is TuiAction.SelectModel -> viewModel.showModelSelector()
             is TuiAction.NewSession -> viewModel.showNewSessionDialog()
+            is TuiAction.ForkSession -> viewModel.forkSession()
             is TuiAction.ContinueConversation -> viewModel.continueConversation()
             is TuiAction.SummarizeConversation -> viewModel.summarizeConversation()
             is TuiAction.CopyLastMessage -> viewModel.copyLastMessageToClipboard()
+            is TuiAction.PasteImage -> viewModel.pasteImageFromClipboard()
             is TuiAction.CycleAgentFilter -> viewModel.cycleAgentFilter()
             is TuiAction.MessageSelectionUp -> if (state.activeTab == TuiTab.CHAT) viewModel.messageSelectionUp()
             is TuiAction.MessageSelectionDown -> if (state.activeTab == TuiTab.CHAT) viewModel.messageSelectionDown()
@@ -744,9 +766,36 @@ class TuiInputHandler(private val terminal: Terminal) {
             if (keyAction == null) viewModel.switchMode("PLAN") else dispatchAction(keyAction, viewModel)
             return true
         }
+        when (input.trim()) {
+            "/${SlashActions.UNDO}" -> {
+                viewModel.updateInputBuffer("")
+                viewModel.prepareUndo()
+                return true
+            }
+            "/${SlashActions.UNDO} confirm" -> {
+                viewModel.updateInputBuffer("")
+                viewModel.confirmUndo()
+                return true
+            }
+            "/${SlashActions.REWIND}" -> {
+                viewModel.updateInputBuffer("")
+                viewModel.openRewind()
+                return true
+            }
+        }
+        if (input.trim() == "/${SlashActions.MEMORY}") {
+            viewModel.updateInputBuffer("")
+            viewModel.showMemory()
+            return true
+        }
         LongTaskCommand.parse(input)?.let { command ->
             viewModel.updateInputBuffer("")
             viewModel.applyLongTaskCommand(command)
+            return true
+        }
+        AttemptsCommand.parse(input)?.let { command ->
+            viewModel.updateInputBuffer("")
+            viewModel.applyAttemptsCommand(command)
             return true
         }
         if (input != "/goal" && !input.startsWith("/goal ")) return false

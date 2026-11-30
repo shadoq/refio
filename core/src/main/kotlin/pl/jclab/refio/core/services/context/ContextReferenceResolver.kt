@@ -140,6 +140,13 @@ class ContextReferenceResolver(
                     ContextType.DOCS -> {
                         resolveDocsReference(ref, projectRoot, currentQuery)
                     }
+
+                    ContextType.IMAGE -> {
+                        // The image itself rides on the user's message as an image part; the
+                        // context only names it, so the model knows which file it is looking at.
+                        val note = "Image attached to the user's message: ${ref.path}"
+                        ref.copy(content = note, estimatedTokens = PromptTokenEstimator.estimateBase(note))
+                    }
                 }
             } catch (e: Exception) {
                 logger.error(e) { "[CONTEXT] Failed to resolve reference: ${ref.displayName}" }
@@ -565,6 +572,10 @@ class ContextReferenceResolver(
                     parts.add("=== Documentation: ${ref.displayName} ===")
                     parts.add(ref.content ?: "Documentation not available")
                     parts.add("=== End of documentation ===")
+                }
+
+                ContextType.IMAGE -> {
+                    parts.add(ref.content ?: "Image attached to the user's message: ${ref.path}")
                 }
             }
         }

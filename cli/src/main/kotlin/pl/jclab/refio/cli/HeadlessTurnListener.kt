@@ -106,6 +106,16 @@ class HeadlessTurnListener : TurnEventListener {
         logger.info { "[HEADLESS] batch done: ${summary.label} tools=${summary.toolCount}" }
     }
 
+    override fun onHookNotice(taskId: String, message: String) {
+        logger.info { "[HEADLESS] hook notice: $message" }
+        err("  ⚑ hook: ${clip(message, 300)}")
+    }
+
+    override fun onNotice(taskId: String, message: String) {
+        logger.info { "[HEADLESS] notice: $message" }
+        err("  ! ${clip(message, 300)}")
+    }
+
     override fun onStreamChunk(taskId: String, delta: String, accumulated: String) {
         logger.debug { "[HEADLESS] llm chunk: +${delta.length} chars (total=${accumulated.length})" }
     }

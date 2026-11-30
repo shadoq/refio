@@ -2,6 +2,7 @@ package pl.jclab.refio.core.api.routers
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.exposed.sql.transactions.transaction
@@ -10,6 +11,9 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.api.TurnRequest
 import pl.jclab.refio.core.config.ConfigKey
+import pl.jclab.refio.core.config.ConfigKeys
+import pl.jclab.refio.core.db.ConfigScope
+import pl.jclab.refio.core.services.attempts.AttemptsCommand
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.repositories.TaskRepository
 import pl.jclab.refio.core.db.repositories.TaskStateRepository
@@ -250,5 +254,55 @@ class LongTaskRouterTest {
 
         assertEquals(4, turns.size, "Continue after the limit must run rounds, not stop again at once")
         assertEquals(4, router.state("t1")?.roundsDone)
+    }
+
+    @Test
+    fun `attempts command sets the task's own values and warns when worktrees cannot be used`() {
+        // `/attempts` is per session; a project without git cannot use worktrees, and the user
+        // should learn that when choosing, not after the attempts ran.
+        every { configService.getTyped(ConfigKeys.ATTEMPTS_COUNT, "t1") } returns 3
+
+        val reply = router.handleAttempts("t1", AttemptsCommand.Set(count = 3, isolation = "worktree", parallel = null))
+
+        verify { configService.setTyped(ConfigKeys.ATTEMPTS_COUNT, 3, ConfigScope.TASK, "t1") }
+        verify { configService.setTyped(ConfigKeys.ATTEMPTS_ISOLATION, "worktree", ConfigScope.TASK, "t1") }
+        assertTrue(reply.contains("3 independent attempts"), reply)
+        assertTrue(reply.contains("not a git repository"), "the task's project /tmp/p has no git: $reply")
+    }
+
+    @Test
+    fun `attempts command says so when a value given at start keeps it from taking effect`() {
+        // refio --attempts 4 holds for the whole run: /attempts off must not claim it turned them off.
+        every { configService.getTyped(ConfigKeys.ATTEMPTS_COUNT, "t1") } returns 4
+
+        val reply = router.handleAttempts("t1", AttemptsCommand.Set(count = 1, isolation = null, parallel = null))
+
+        assertTrue(reply.contains("4 independent attempts"), reply)
+        assertTrue(reply.contains("Not changed: attempts.count"), reply)
+    }
+
+    @Test
+    fun `a message runs as attempts only for the task's own agent turn`() = runTest {
+        val handled = mutableListOf<String>()
+        val attempts = AttemptsEntry { request, _, _, _ ->
+            handled += request.taskId
+            TurnResult(success = true, response = "Kept attempt 2", iterations = 0, tokensIn = 0, tokensOut = 0, cost = 0.0)
+        }
+        val withAttempts = LongTaskRouter(
+            store = store, taskRepository = tasks, configService = configService,
+            runTurn = { request, _, _ ->
+                turns += request
+                TurnResult(success = true, response = "Done.", iterations = 1, tokensIn = 0, tokensOut = 0, cost = 0.0)
+            },
+            facts = facts, checkFactory = { _, _ -> failingCheck }, attempts = attempts,
+        )
+
+        val own = withAttempts.runTurnOrLoop(TurnRequest(taskId = "t1", userInput = "Fix it", mode = TaskMode.AGENT))
+        withAttempts.runTurnOrLoop(TurnRequest(taskId = "t1", userInput = "Explain", mode = TaskMode.PLAN))
+        withAttempts.runSingle(TurnRequest(taskId = "t1", userInput = "attempt 1", mode = TaskMode.AGENT))
+
+        assertEquals("Kept attempt 2", own.response)
+        assertEquals(listOf("t1"), handled, "a PLAN turn and an attempt's own run do not branch again")
+        assertEquals(listOf("Explain", "attempt 1"), turns.map { it.userInput })
     }
 }

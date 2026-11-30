@@ -772,6 +772,8 @@ object TuiSettingsScreen {
 
     private val PERMISSION_OPTIONS = listOf("ON", "ASK", "OFF")
     private val REASONING_EFFORT_OPTIONS = listOf("OFF", "LOW", "MEDIUM", "HIGH")
+    private val ATTEMPT_COUNTS = (1..8).map { it.toString() }
+    private val ATTEMPT_ISOLATIONS = listOf("WORKTREE", "SEQUENTIAL")
     private val JUDGE_BACKEND_OPTIONS = ConfigKeys.JUDGE_BACKENDS.map { it.uppercase() }
 
     private fun toolsSpec(): List<Item> {
@@ -850,7 +852,29 @@ object TuiSettingsScreen {
             valueItem("limits", "max_context_size", "Max context (tokens)", limitsConfig, "128000"),
             valueItem("limits", "max_output_size", "Max output (tokens)", limitsConfig, ConfigKeys.MAX_OUTPUT_SIZE.default.toString()),
             HeaderItem("Performance"),
-            valueItem(section, "auto_optimize_percentage", "Auto-optimize threshold (%)", config, "85")
+            valueItem(section, "auto_optimize_percentage", "Auto-optimize threshold (%)", config, "85"),
+        ) + attemptsItems()
+    }
+
+    /** Defaults for every task; `/attempts` changes them for one task. */
+    private fun attemptsItems(): List<Item> {
+        val config = viewModel?.getConfigSection("attempts") ?: emptyMap()
+        return listOf(
+            HeaderItem("Attempts"),
+            cycleItem("attempts", "count", "Attempts per message (1 = off)", config, ATTEMPT_COUNTS, ConfigKeys.ATTEMPTS_COUNT.default.toString()),
+            cycleItem(
+                "attempts", "isolation", "Where attempts run", config, ATTEMPT_ISOLATIONS,
+                ConfigKeys.ATTEMPTS_ISOLATION.default.uppercase(),
+            ),
+            cycleItem(
+                "attempts", "max_parallel", "Worktree attempts at once", config, ATTEMPT_COUNTS,
+                ConfigKeys.ATTEMPTS_MAX_PARALLEL.default.toString(),
+            ),
+            valueItem("attempts", "max_copy_mb", "Sequential copy limit (MB)", config, ConfigKeys.ATTEMPTS_MAX_COPY_MB.default.toString()),
+            NoteItem(
+                "WORKTREE: each attempt in its own git worktree, in parallel. SEQUENTIAL: one after another in the project, " +
+                    "each undone from a copy. A project without git always runs SEQUENTIAL."
+            ),
         )
     }
 

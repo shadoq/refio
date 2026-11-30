@@ -197,13 +197,15 @@ class ChangesDialog(
                     return@invokeLater
                 }
 
+                val deletesFile = plan?.files?.firstOrNull()?.deletesFile == true
                 val detail = when (state) {
                     SnapshotService.RestoreFileState.MATCHES_SNAPSHOT ->
                         "The file on disk is already identical to the snapshot - reverting changes nothing."
                     SnapshotService.RestoreFileState.MISSING_ON_DISK ->
                         "The file is missing on disk and will be recreated from the snapshot."
                     SnapshotService.RestoreFileState.DIFFERS_FROM_SNAPSHOT ->
-                        "The current content of the file will be overwritten."
+                        if (deletesFile) "The file did not exist before the change and will be deleted."
+                        else "The current content of the file will be overwritten."
                     null ->
                         "Could not inspect the file state; the current content would be overwritten."
                 }

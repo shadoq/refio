@@ -154,9 +154,13 @@ data class ContextBudget(
         // them here was a ghost allocation that stole space from RECENT_WORK and
         // CONVERSATION without bounding the actual system prompt size. The system
         // prompt's contribution is accounted for separately via PromptBudget.staticPrefixTokens.
+        // PROJECT_INSTRUCTIONS needs a share of its own: a section missing here gets 0 and is
+        // dropped whenever the small-window headroom is off, which took AGENTS.md and the rules out
+        // of the first prompt of every session on windows above ~12k tokens.
         private val defaultBudgets = mapOf(
             ContextSection.WORKING_MEMORY to 3000,
             ContextSection.PROJECT_CONTEXT to 1500,
+            ContextSection.PROJECT_INSTRUCTIONS to 3000,
             ContextSection.RECENT_WORK to 8000,
             ContextSection.USER_CONTEXT to 5000,
             ContextSection.CONVERSATION to 14000,

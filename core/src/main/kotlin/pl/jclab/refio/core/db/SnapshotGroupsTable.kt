@@ -16,6 +16,10 @@ object SnapshotGroupsTable : Table("snapshot_groups") {
     // Referential integrity in the other direction: subtasks.snapshot_id_before_write -> snapshot_groups.id.
     val subtaskId = varchar("subtask_id", 36).nullable()
 
+    // User chat message whose turn took this snapshot. NULL for groups written before the column existed
+    // and for backups taken by a restore.
+    val userMessageId = varchar("user_message_id", 36).nullable()
+
     val createdAt = long("created_at").clientDefault { System.currentTimeMillis() }
 
     override val primaryKey = PrimaryKey(id)
@@ -30,5 +34,6 @@ data class SnapshotGroup(
     val id: String,
     val taskId: String,
     val subtaskId: String?,
-    val createdAt: Long
+    val createdAt: Long,
+    val userMessageId: String? = null
 )

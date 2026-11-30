@@ -7,6 +7,7 @@ import pl.jclab.refio.core.context.ContextProviderRegistry
 import pl.jclab.refio.core.context.ProviderType
 import pl.jclab.refio.core.db.PromptType
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.skills.SkillDefinition
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -63,6 +64,39 @@ object PromptInputProcessor {
             fallback
         }
     }
+
+    /**
+     * [prompts] followed by one slash prompt per skill, so `/skill-name` expands to the skill's
+     * instructions. A skill never takes a name already used by a prompt or listed in [reservedNames]
+     * (the UI's own slash commands).
+     */
+    fun withSkills(
+        prompts: List<SlashPrompt>,
+        skills: List<SkillDefinition>,
+        reservedNames: Collection<String> = emptyList(),
+    ): List<SlashPrompt> {
+        val taken = (prompts.map { it.name } + reservedNames).map { it.removePrefix("/").lowercase() }.toMutableSet()
+        val fromSkills = skills.filter { SKILL_NAME_REGEX.matches(it.name) && taken.add(it.name.lowercase()) }.map { skill ->
+            SlashPrompt(
+                id = "skill:${skill.name}",
+                name = skill.name,
+                description = skill.description,
+                template = skillTemplate(skill),
+                category = SKILL_CATEGORY,
+            )
+        }
+        return prompts + fromSkills
+    }
+
+    /** What `/skill-name` puts into the message: which skill, where its files are, then its instructions. */
+    fun skillTemplate(skill: SkillDefinition): String =
+        "Use the skill \"${skill.name}\" (its files are in ${skill.directory}):\n\n${skill.body}\n"
+
+    const val SKILL_CATEGORY = "skill"
+
+    /** Commands both chat UIs handle before expanding templates; a skill cannot take these names. */
+    val CONTROL_COMMANDS: List<String> = listOf("goal", "until", "long", "attempts", "memory")
+    private val SKILL_NAME_REGEX = Regex("""[\w-]+""")
 
     fun extractTemplateVariables(template: String): List<String> =
         SINGLE_BRACE_VAR_REGEX.findAll(template).map { it.groupValues[1] }.toList()
@@ -157,6 +191,12 @@ object PromptInputProcessor {
                 "folder" -> {
                     if (tokenQuery.isNotBlank()) {
                         refs.add(ContextReference.folder(path = tokenQuery))
+                    }
+                    return@forEach
+                }
+                "image" -> {
+                    if (tokenQuery.isNotBlank()) {
+                        refs.add(ContextReference.image(path = tokenQuery))
                     }
                     return@forEach
                 }

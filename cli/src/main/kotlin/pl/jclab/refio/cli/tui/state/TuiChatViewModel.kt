@@ -292,8 +292,14 @@ class TuiChatViewModel(
         val router = getRouter() ?: return SlashPrompt.BUILTINS
         val now = System.currentTimeMillis()
         if (now - slashPromptsLoadedAt > 5_000L) {
-            cachedSlashPrompts = PromptInputProcessor.loadSlashPrompts(router.promptsRouter)
+            // Skills follow the templates and never take the name of a template or a command.
+            cachedSlashPrompts = PromptInputProcessor.withSkills(
+                prompts = PromptInputProcessor.loadSlashPrompts(router.promptsRouter),
+                skills = runCatching { router.skillRegistry.list() }.getOrDefault(emptyList()),
+                reservedNames = pl.jclab.refio.cli.tui.input.SlashActions.RESERVED_NAMES,
+            )
             slashPromptsLoadedAt = now
+            pl.jclab.refio.cli.tui.components.CommandPopup.updateTemplates(cachedSlashPrompts)
         }
         return cachedSlashPrompts
     }
@@ -461,7 +467,7 @@ class TuiChatViewModel(
         }
     }
 
-    // --- Rewind, resend, edit ---
+    // --- Resend, edit ---
 
     private suspend fun truncatePersistedHistoryFrom(messageId: String) {
         val tid = getTaskId() ?: return
@@ -473,32 +479,10 @@ class TuiChatViewModel(
         }
         val r = getRouter() ?: return
         runCatching {
-            r.chatRouter.truncateHistoryFromMessage(tid, messageId)
-            r.subtaskRouter.deleteAllSubtasks(tid)
-            r.apiLogsRouter.deleteApiLogsByTaskId(tid)
-            r.snapshotRouter.deleteSnapshotsByTaskId(tid)
+            r.snapshotRouter.deleteTurnDataFrom(tid, messageId)
+            val truncated = r.chatRouter.truncateHistoryFromMessage(tid, messageId)
+            truncated.fromCreatedAt?.let { from -> r.apiLogsRouter.deleteApiLogsFrom(tid, from) }
         }.onFailure { logger.warn(it) { "Failed to rewind history in DB for task=$tid" } }
-    }
-
-    fun rewindToMessage(messageIndex: Int) {
-        val messages = _messages.value
-        if (messageIndex < 0 || messageIndex >= messages.size) return
-        val targetMsg = messages[messageIndex]
-        if (targetMsg.role != "user") {
-            addSystemMessage("Can only rewind to user messages")
-            return
-        }
-        // Keep messages up to (not including) the target, truncate persisted DB rows, then resend
-        _messages.value = messages.take(messageIndex)
-        scope.launch {
-            truncatePersistedHistoryFrom(targetMsg.id)
-            val r = getRouter()
-            val tid = getTaskId()
-            if (r != null && tid != null) {
-                onLoadSubtasksFromDb(r, tid)
-            }
-            sendMessage(targetMsg.content)
-        }
     }
 
     fun resendLastMessage() {
@@ -641,7 +625,7 @@ class TuiChatViewModel(
             return "Too many context references (${allRefs.size}/50). Remove some to continue."
         }
 
-        val fileRefRegex = Regex("""@(file|folder):(\S+)""")
+        val fileRefRegex = Regex("""@(file|folder|image):(\S+)""")
         val root = projectPath.toAbsolutePath().toString()
         for (match in fileRefRegex.findAll(input)) {
             val fullRef = match.value
@@ -767,6 +751,7 @@ class TuiChatViewModel(
                         }
                         // Finalize stream with the full response
                         workflowListener.onStreamComplete(response.output)
+                        response.notice?.let { addSystemMessage(it) }
                         // Update metrics
                         response.costs.let { costs ->
                             onUpdateTotalTokens((costs.tokensIn + costs.tokensOut).toLong())
@@ -786,6 +771,8 @@ class TuiChatViewModel(
                                 try { onLoadSubtasksFromDb(r, tid) } catch (_: Exception) {}
                             },
                             toolDurations = toolDurations,
+                            showHookNotice = { notice -> onUpdateExecutionStatus("⚑ hook: $notice") },
+                            showNotice = { notice -> addSystemMessage(notice) },
                         )
 
                         val turnRequest = TurnRequest(
@@ -903,6 +890,11 @@ class TuiChatViewModel(
             _isStreaming.value = true
         }
 
+        override fun onAttemptsProgress(line: String) {
+            _longTaskLine.value = line
+            onUpdateExecutionStatus(line.replaceFirstChar { it.uppercase() })
+        }
+
         /** One line on how the loop ended, or null when the message ran as a single turn. */
         fun summary(): String? {
             if (!looped) {
@@ -964,7 +956,7 @@ class TuiChatViewModel(
 
     // CLI-supported context prefixes only (IDE-only providers like @selection/@current/@open_files/@recent/@problems/@terminal are excluded)
     private val allContextPrefixes = listOf(
-        "@file:", "@folder:", "@git_diff", "@git_commit:",
+        "@file:", "@folder:", "@image:", "@git_diff", "@git_commit:",
         "@grep:", "@codebase:", "@docs:", "@url:"
     )
 
@@ -975,13 +967,13 @@ class TuiChatViewModel(
     private var cachedSubagentNames: List<String> = emptyList()
     private var subagentCacheTime: Long = 0
 
-    /** Built-in slash prompts for autocomplete */
-    private val builtinCommandNames: List<String> by lazy {
-        try {
-            // Actions first (unless a template takes the name), then task controls, then the prompt templates.
+    /** Slash commands for autocomplete; read again each time so a new skill or prompt shows up. */
+    private val builtinCommandNames: List<String> get() {
+        return try {
+            // Actions first (unless a template takes the name), then task controls, then the prompt templates and skills.
             val templates = getSlashPrompts().map { it.name }
             val actions = pl.jclab.refio.cli.tui.input.SlashActions.ALL.map { it.name }.filter { name -> templates.none { it.equals(name, ignoreCase = true) } }
-            actions.map { "/$it" } + listOf("/goal", "/until", "/long") + templates.map { "/$it" }
+            actions.map { "/$it" } + listOf("/goal", "/until", "/long", "/attempts", "/memory", "/undo", "/rewind") + templates.map { "/$it" }
         } catch (_: Exception) {
             listOf("/explain", "/fix", "/test", "/refactor", "/optimize", "/simplify",
                 "/document", "/security-review", "/translate", "/implement")
@@ -1028,10 +1020,14 @@ class TuiChatViewModel(
     /**
      * Provide file/folder listing for @file: or @folder: autocomplete.
      */
-    private fun listFilesForAutocomplete(prefix: String, isFolder: Boolean): List<String> {
+    private fun listFilesForAutocomplete(
+        prefix: String,
+        isFolder: Boolean,
+        tag: String = if (isFolder) "@folder:" else "@file:",
+    ): List<String> {
         return try {
             val root = projectPath.toFile()
-            val partial = prefix.substringAfter(if (isFolder) "@folder:" else "@file:")
+            val partial = prefix.substringAfter(tag)
             val searchDir = if (partial.contains('/') || partial.contains('\\')) {
                 val parentPath = partial.substringBeforeLast('/')
                 java.io.File(root, parentPath)
@@ -1052,7 +1048,6 @@ class TuiChatViewModel(
                 ?.sortedWith(compareBy<java.io.File> { !it.isDirectory }.thenBy { it.name })
                 ?.take(15)
                 ?.map { file ->
-                    val tag = if (isFolder) "@folder:" else "@file:"
                     val suffix = if (file.isDirectory) "/" else ""
                     "$tag$parentPrefix${file.name}$suffix"
                 } ?: emptyList()
@@ -1074,6 +1069,15 @@ class TuiChatViewModel(
                     val files = listFilesForAutocomplete(filter, isFolder = false)
                     if (files.isNotEmpty()) {
                         _autocompleteCandidates.value = files
+                        _autocompleteSelectedIndex.value = 0
+                        return
+                    }
+                }
+                if (filter.startsWith("@image:") && filter.length > 7) {
+                    val images = listFilesForAutocomplete(filter, isFolder = false, tag = "@image:")
+                        .filter { it.endsWith("/") || pl.jclab.refio.core.services.context.ConversationImages.mediaTypeOf(it) != null }
+                    if (images.isNotEmpty()) {
+                        _autocompleteCandidates.value = images
                         _autocompleteSelectedIndex.value = 0
                         return
                     }

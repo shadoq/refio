@@ -34,8 +34,8 @@ class TuiStateTest {
     }
 
     @Test
-    fun `TuiScreen should have 4 entries`() {
-        assertEquals(4, TuiScreen.entries.size)
+    fun `TuiScreen should have 5 entries`() {
+        assertEquals(5, TuiScreen.entries.size)
     }
 
     @Test

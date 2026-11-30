@@ -10,15 +10,19 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
+import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.core.db.TaskMode
+import pl.jclab.refio.core.services.context.ConversationImages
 import pl.jclab.refio.core.logging.dualLogger
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
 private val logger = dualLogger("AcpAgent")
@@ -27,8 +31,10 @@ private val logger = dualLogger("AcpAgent")
  * Refio's side of the Agent Client Protocol (v1): turns IDE requests into Refio sessions and turns.
  *
  * Supported: `initialize`, `authenticate` (no-op, the agent is local), `session/new`,
- * `session/set_mode`, `session/prompt`, `session/cancel`. Everything else answers "method not
- * found", which the protocol treats as an unsupported optional feature.
+ * `session/load`, `session/set_mode`, `session/prompt` (text, resources and images),
+ * `session/cancel`. When the client offers a terminal, `run_terminal_command` runs in it.
+ * Everything else answers "method not found", which the protocol treats as an unsupported
+ * optional feature.
  */
 class AcpAgent(
     private val peer: AcpPeer,
@@ -39,6 +45,16 @@ class AcpAgent(
     private val sessions = ConcurrentHashMap<String, AcpSession>()
     private val turnScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var bridgeJob: Job? = null
+
+    /** What the client said it can do in `initialize`; empty until then. */
+    @Volatile
+    private var clientCapabilities: JsonObject = JsonObject(emptyMap())
+
+    private val terminalRunner = AcpTerminalRunner(
+        peer = peer,
+        clientHasTerminal = { (clientCapabilities["terminal"] as? JsonPrimitive)?.booleanOrNull == true },
+        sessionIdFor = { taskId -> taskId?.let { sessionForTask(it)?.id } },
+    )
 
     fun install() {
         peer.requestHandler = { method, params -> handleRequest(method, params) }
@@ -56,6 +72,7 @@ class AcpAgent(
             "initialize" -> initialize(params)
             "authenticate" -> JsonObject(emptyMap())
             "session/new" -> newSession(params)
+            "session/load" -> loadSession(params)
             "session/set_mode" -> setMode(params)
             "session/prompt" -> prompt(params)
             else -> throw AcpError(AcpError.METHOD_NOT_FOUND, "Method not found: $method")
@@ -73,15 +90,16 @@ class AcpAgent(
 
     private fun initialize(params: JsonObject): JsonElement {
         val requested = (params["protocolVersion"] as? JsonPrimitive)?.intOrNull
-        logger.info { "[ACP] client protocolVersion=$requested" }
+        clientCapabilities = params["clientCapabilities"] as? JsonObject ?: JsonObject(emptyMap())
+        logger.info { "[ACP] client protocolVersion=$requested, capabilities=$clientCapabilities" }
         return buildJsonObject {
             // The client's version when we support it, otherwise the newest we do; the client
             // disconnects if it cannot speak that.
             put("protocolVersion", AcpMappings.PROTOCOL_VERSION)
             put("agentCapabilities", buildJsonObject {
-                put("loadSession", false)
+                put("loadSession", true)
                 put("promptCapabilities", buildJsonObject {
-                    put("image", false)
+                    put("image", true)
                     put("audio", false)
                     put("embeddedContext", true)
                 })
@@ -100,6 +118,42 @@ class AcpAgent(
     }
 
     private suspend fun newSession(params: JsonObject): JsonElement {
+        val root = openProject(params)
+        val mcpServers = AcpMappings.mcpServers(params["mcpServers"] as? JsonArray)
+
+        val taskId = backend.createTask(startMode)
+        sessions[taskId] = AcpSession(taskId, root, startMode, peer)
+        logger.info { "[ACP] session $taskId in $root (mcp=${mcpServers.size})" }
+        return buildJsonObject {
+            put("sessionId", taskId)
+            put("modes", AcpMappings.modeState(startMode))
+        }
+    }
+
+    /**
+     * `session/load`: reopens a stored Refio task as a session. The IDE first receives the whole
+     * conversation as `session/update` notifications, then the answer.
+     */
+    private suspend fun loadSession(params: JsonObject): JsonElement {
+        val sessionId = params.str("sessionId") ?: throw AcpError(AcpError.INVALID_PARAMS, "sessionId is required")
+        val root = openProject(params)
+        val mode = backend.findTask(sessionId)
+            ?: throw AcpError(AcpError.INVALID_PARAMS, "No session $sessionId in this project")
+        sessions[sessionId]?.turn?.let { turn ->
+            if (turn.isActive) throw AcpError(AcpError.INVALID_REQUEST, "Session $sessionId is running a prompt")
+        }
+        val session = AcpSession(sessionId, root, mode, peer)
+        sessions[sessionId] = session
+        val history = backend.history(sessionId)
+        session.replay(history)
+        logger.info { "[ACP] loaded session $sessionId in $root (${history.size} messages)" }
+        return buildJsonObject {
+            put("modes", AcpMappings.modeState(mode))
+        }
+    }
+
+    /** Opens the project of `cwd` for a new or loaded session; one project per process. */
+    private suspend fun openProject(params: JsonObject): Path {
         val cwdText = params.str("cwd") ?: throw AcpError(AcpError.INVALID_PARAMS, "cwd is required")
         val cwd = try {
             Paths.get(cwdText)
@@ -110,7 +164,7 @@ class AcpAgent(
         val root: Path = cwd.normalize()
 
         val mcpServers = AcpMappings.mcpServers(params["mcpServers"] as? JsonArray)
-        if (!backend.open(root, mcpServers)) {
+        if (!backend.open(root, mcpServers, terminalRunner)) {
             throw AcpError(
                 AcpError.INVALID_PARAMS,
                 "This Refio process already serves another project; start a separate agent for $root"
@@ -119,14 +173,7 @@ class AcpAgent(
         if (bridgeJob == null) {
             bridgeJob = AcpPermissionBridge(peer, backend.approvals, ::sessionForTask, scope).start()
         }
-
-        val taskId = backend.createTask(startMode)
-        sessions[taskId] = AcpSession(taskId, root, startMode, peer)
-        logger.info { "[ACP] session $taskId in $root (mcp=${mcpServers.size})" }
-        return buildJsonObject {
-            put("sessionId", taskId)
-            put("modes", AcpMappings.modeState(startMode))
-        }
+        return root
     }
 
     private fun setMode(params: JsonObject): JsonElement {
@@ -148,13 +195,28 @@ class AcpAgent(
         }
         val input = AcpMappings.promptToTurnInput(params["prompt"] as? JsonArray ?: JsonArray(emptyList()), session.cwd)
         input.skipped.forEach { logger.warn { "[ACP] prompt: skipped $it" } }
-        if (input.text.isBlank() && input.contextRefs.isEmpty()) {
+        if (input.text.isBlank() && input.contextRefs.isEmpty() && input.images.isEmpty()) {
             throw AcpError(AcpError.INVALID_PARAMS, "The prompt is empty")
         }
+        // Images become files in the project, so the message keeps a path and later turns can send them again.
+        val imageRefs = input.images.map { image ->
+            val bytes = try {
+                Base64.getDecoder().decode(image.base64Data)
+            } catch (e: IllegalArgumentException) {
+                throw AcpError(AcpError.INVALID_PARAMS, "An image block is not valid base64")
+            }
+            val path = try {
+                ConversationImages.save(session.cwd, bytes, image.mimeType)
+            } catch (e: IllegalArgumentException) {
+                throw AcpError(AcpError.INVALID_PARAMS, e.message ?: "The image cannot be used")
+            }
+            ContextReference.image(path)
+        }
+        val contextRefs = input.contextRefs + imageRefs
 
         session.cancelRequested = false
         val turn = turnScope.async {
-            backend.runTurn(session.id, session.mode, input.text, input.contextRefs, session.listener())
+            backend.runTurn(session.id, session.mode, input.text, contextRefs, session.listener())
         }
         session.turn = turn
 

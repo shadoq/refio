@@ -127,7 +127,7 @@ class ToolDescriptionBuilder(
             when (mode) {
                 TaskMode.CHAT, TaskMode.PLAN -> toolRegistry.getReadOnlyTools()
                 TaskMode.AGENT -> toolRegistry.getAllTools()
-            }
+            }.filter { it.isAvailable }
         }
 
     /**

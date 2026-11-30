@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.llm.adapters
 
 import pl.jclab.refio.core.llm.BaseLLMAdapter
+import pl.jclab.refio.core.llm.LLMContentPart
 import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.llm.LLMResponse
 import pl.jclab.refio.core.llm.LLMUsage
@@ -144,6 +145,11 @@ class OllamaAdapter(
                 "role" to msg.role,
                 "content" to msg.textOnlyContent(),
             )
+            // Ollama takes a message's images as a list of bare base64 strings next to its text.
+            val images = msg.parts.filterIsInstance<LLMContentPart.Image>()
+            if (images.isNotEmpty()) {
+                entry["images"] = images.map { it.base64Data }
+            }
             if (msg.toolCalls.isNotEmpty()) {
                 entry["tool_calls"] = msg.toolCalls.map { call ->
                     mapOf(

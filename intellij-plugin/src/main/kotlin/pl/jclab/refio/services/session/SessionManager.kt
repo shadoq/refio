@@ -392,12 +392,17 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
     }
 
     /**
-     * Rewind conversation to the given message (inclusive), delete all related execution/planning data,
-     * and re-send as a fresh message using the standard flow of the current mode.
+     * Rewind conversation to the given message (inclusive), delete the execution/planning data of the
+     * removed turns, and re-send as a fresh message using the standard flow of the current mode.
      *
-     * No confirmation dialog is shown by design (per UX spec).
+     * @param restoreFiles Also put the files written by tools back to their state before the message.
+     *        The caller asks the user; by default the files stay as they are.
      */
-    suspend fun rewindAndResendFromMessage(fromMessageId: String, newContent: String): Message {
+    suspend fun rewindAndResendFromMessage(
+        fromMessageId: String,
+        newContent: String,
+        restoreFiles: Boolean = false,
+    ): Message {
         val trimmed = newContent.trim()
         if (trimmed.isBlank()) {
             throw IllegalArgumentException("Message content cannot be blank")
@@ -412,7 +417,7 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
         cancelExecution()
 
         // 1-2) Truncate chat history from pivot (inclusive) and clear related execution data
-        coreSessionService.rewindHistory(session.id, fromMessageId)
+        coreSessionService.rewindHistory(session.id, fromMessageId, restoreFiles = restoreFiles)
 
         // 3) Clear planning state if in PLAN mode (plans are tied to session)
         if (session.mode == TaskMode.PLAN) {
@@ -426,6 +431,37 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
 
         // 5) Re-send using standard path for the active mode
         return sendMessage(trimmed, contextRefs = emptyList())
+    }
+
+    /**
+     * Rewind the active session to before the turn of [userMessageId]: put the files written by tools
+     * back ([restoreFiles]), remove the turn and everything after it from the conversation
+     * ([rewindConversation]), or both. Terminal commands are not undone.
+     *
+     * @return The file restore result when files were restored, otherwise null.
+     */
+    suspend fun rewindToTurn(
+        userMessageId: String,
+        restoreFiles: Boolean,
+        rewindConversation: Boolean,
+    ): pl.jclab.refio.core.services.SessionUndoService.TurnRestoreResult? {
+        val session = modeSwitchMutex.withLock {
+            stateManager.getActiveSession() ?: throw IllegalStateException("No active session")
+        }
+        if (!rewindConversation) {
+            return if (restoreFiles) apiRouter.snapshotRouter.restoreToBefore(session.id, userMessageId) else null
+        }
+
+        cancelStreaming()
+        cancelExecution()
+        val result = coreSessionService.rewindHistory(session.id, userMessageId, restoreFiles = restoreFiles)
+        if (session.mode == TaskMode.PLAN) {
+            stateManager.setActivePlan(null)
+            stateManager.setPlanSteps(emptyList())
+        }
+        messageDispatcher.loadMessages()
+        subtaskTracker.loadSubtasks()
+        return result
     }
 
     /**

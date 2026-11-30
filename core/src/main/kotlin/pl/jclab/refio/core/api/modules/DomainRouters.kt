@@ -77,6 +77,8 @@ internal class DomainRouters(
     private val embeddingProviderFactory: (String) -> EmbeddingProvider,
     private val codebaseCacheInvalidator: (projectRoot: String) -> Unit,
     private val agentPlanService: AgentPlanService,
+    /** A router for another directory of this project (a worktree attempt); null on an app-level router. */
+    private val siblingRouter: ((Path) -> pl.jclab.refio.core.api.CoreApiRouter)? = null,
 ) {
     private val chatService get() = chatPlanning.chatService
     private val ragSearchService get() = analysisStack.ragSearchService
@@ -144,6 +146,14 @@ internal class DomainRouters(
                 )
             },
             taskLease = persistence.taskLease,
+            attempts = AttemptsCoordinator(
+                persistence = persistence,
+                configService = configService,
+                llmClient = llmClient,
+                projectDir = ::projectDir,
+                localRouter = { longTaskRouter },
+                siblingRouter = siblingRouter,
+            ),
         )
     }
 
@@ -221,6 +231,13 @@ internal class DomainRouters(
         SnapshotRouter(
             snapshotService = snapshotService,
             snapshotRepository = persistence.snapshotRepository,
+            sessionUndoService = pl.jclab.refio.core.services.SessionUndoService(
+                snapshotService = snapshotService,
+                snapshotRepository = persistence.snapshotRepository,
+                snapshotGroupRepository = persistence.snapshotGroupRepository,
+                chatMessageRepository = persistence.chatMessageRepository,
+                subtaskRepository = persistence.subtaskRepository,
+            ),
         )
     }
 

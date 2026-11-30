@@ -32,6 +32,11 @@ data class TuiState(
     val activeSessionId: String? = null,
     val selectedHistoryIndex: Int = 0,
     val historyFilter: String = "*", // *, CHAT, PLAN, AGENT
+    /** Turns of the session on the rewind screen, oldest first. */
+    val rewindTurns: List<pl.jclab.refio.core.services.SessionUndoService.UndoTurn> = emptyList(),
+    val rewindSelectedIndex: Int = 0,
+    /** The turn picked on the rewind screen, waiting for what to rewind; null on the list. */
+    val rewindChoice: TuiRewindChoice? = null,
     val mode: String = "CHAT",
     val model: String? = null,
     val executionMode: String = "AUTO", // AUTO or INTERACTIVE
@@ -143,7 +148,7 @@ data class TuiRagFile(
     val sizeBytes: Long
 )
 
-enum class TuiScreen { MAIN, HISTORY, SETTINGS, HELP }
+enum class TuiScreen { MAIN, HISTORY, SETTINGS, HELP, REWIND }
 
 enum class TuiTab(val label: String, val fKey: Int? = null) {
     CHAT("Chat"),

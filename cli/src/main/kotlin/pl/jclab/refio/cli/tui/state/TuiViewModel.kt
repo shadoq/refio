@@ -1,6 +1,12 @@
 package pl.jclab.refio.cli.tui.state
 
+import kotlinx.coroutines.withContext
+import pl.jclab.refio.cli.tui.clipboard.ClipboardImage
+import pl.jclab.refio.cli.tui.clipboard.ClipboardImageReader
+import pl.jclab.refio.core.services.context.ConversationImages
 import pl.jclab.refio.core.services.longtask.LongTaskCommand
+import pl.jclab.refio.core.services.attempts.AttemptsCommand
+import pl.jclab.refio.core.config.ConfigKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,7 +66,9 @@ class TuiViewModel(
      * interactive session can retarget a provider endpoint (Ollama / LM Studio) or any config key
      * without editing config.yaml. Highest priority, read-only, never persisted.
      */
-    private val runConfigOverrides: Map<String, String> = emptyMap()
+    private val runConfigOverrides: Map<String, String> = emptyMap(),
+    /** The session to open at start (`--resume`, `--fork`, `--new`); the last one by default. */
+    private val start: pl.jclab.refio.cli.SessionStart = pl.jclab.refio.cli.SessionStart.Last
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -162,6 +170,14 @@ class TuiViewModel(
         chat.workflowListener = workflowListener
     }
 
+    val rewind = TuiRewindViewModel(
+        scope = scope,
+        getRouter = { router },
+        getTaskId = { taskId },
+        getCoreSession = { coreSession },
+        isStreaming = { chat._isStreaming.value },
+    )
+
     val obs = TuiObservabilityViewModel(
         scope = scope,
         getRouter = { router },
@@ -200,6 +216,7 @@ class TuiViewModel(
         chat.stateSignals(),
         session.stateSignals(),
         obs.stateSignals(),
+        rewind.stateSignals(),
     ).debounce(16)
     .map { buildCurrentState() }
     .stateIn(scope, SharingStarted.Eagerly, TuiState(mode = _mode.value, model = initialModel))
@@ -275,6 +292,9 @@ class TuiViewModel(
         sessions = session.sessions.value,
         selectedHistoryIndex = session.selectedHistoryIndex.value,
         historyFilter = session.historyFilter.value,
+        rewindTurns = rewind._turns.value,
+        rewindSelectedIndex = rewind._selectedIndex.value,
+        rewindChoice = rewind._choice.value,
         modelSelectorVisible = session.modelSelectorVisible.value,
         modelSelectorCandidates = session.modelSelectorCandidates.value,
         modelSelectorIndex = session.modelSelectorIndex.value,
@@ -495,6 +515,18 @@ class TuiViewModel(
             }
         }
         session.setScreen = { screen -> _screen.value = screen }
+
+        // Rewind -> chat/coordinator callbacks
+        rewind.addSystemMessage = { chat.addSystemMessage(it) }
+        rewind.reloadConversation = { r, tid ->
+            loadMessagesFromDb(r, tid)
+            loadSubtasksFromDb(r, tid)
+        }
+        rewind.setInput = { text ->
+            chat._inputBuffer.value = text
+            chat._cursorPosition.value = text.length
+        }
+        rewind.closeScreen = { _screen.value = TuiScreen.MAIN }
         session.resolveContextWindow = { modelStr -> resolveContextWindow(modelStr) }
     }
 
@@ -544,6 +576,21 @@ class TuiViewModel(
     // ========================================================================
 
     private fun restoreOrCreateSession(r: CoreApiRouter): String {
+        if (start is pl.jclab.refio.cli.SessionStart.Resume || start is pl.jclab.refio.cli.SessionStart.Fork) {
+            // A task named on the command line that cannot be opened stops the start with its reason.
+            val taskId = pl.jclab.refio.cli.SessionStart.taskFor(start, r.taskRouter, projectPath, projectId)
+                ?: return createNewTaskInDb(r)
+            r.taskRouter.getTask(taskId)?.let { task ->
+                if (initialMode == null) {
+                    _mode.value = task.mode
+                }
+            }
+            logger.info { "Opened session from the command line: $taskId ($start)" }
+            return taskId
+        }
+        if (start == pl.jclab.refio.cli.SessionStart.New) {
+            return createNewTaskInDb(r)
+        }
         try {
             val lastTask = r.taskRouter.getLastSessionForProject(projectId)
             if (lastTask != null) {
@@ -780,7 +827,7 @@ class TuiViewModel(
 
     private val settingsSections = listOf(
         "general", "providers", "default_model", "models", "prompts", "rag",
-        "mcp", "docs", "tools", "subagents", "advanced", "theme", "limits"
+        "mcp", "docs", "tools", "subagents", "advanced", "theme", "limits", "attempts"
     )
 
     /** Cached config section snapshot. Safe to call from render/input threads. */
@@ -1265,7 +1312,16 @@ class TuiViewModel(
     fun copyLastMessageToClipboard() = chat.copyLastMessageToClipboard()
     fun copyAllConversation() = chat.copyAllConversation()
     fun showCurrentPrompt() = chat.showCurrentPrompt()
-    fun rewindToMessage(messageIndex: Int) = chat.rewindToMessage(messageIndex)
+    /** `/undo`: show what undoing the last turn that changed files would do. */
+    fun prepareUndo() = rewind.prepareUndo()
+    /** `/undo confirm`: apply it. */
+    fun confirmUndo() = rewind.confirmUndo()
+
+    /** `/rewind`: the screen of the session's turns. */
+    fun openRewind() {
+        rewind.load()
+        _screen.value = TuiScreen.REWIND
+    }
     fun resendLastMessage() = chat.resendLastMessage()
     fun editMessage(messageIndex: Int?) = chat.editMessage(messageIndex)
     fun continueConversation() = chat.continueConversation()
@@ -1328,6 +1384,15 @@ class TuiViewModel(
     fun dismissModelSelector() = session.dismissModelSelector()
     fun getModelSelectorState() = session.getModelSelectorState()
     fun showNewSessionDialog() = session.showNewSessionDialog()
+
+    /** `/fork`: continue in a copy of this session; refused while a turn is still writing to it. */
+    fun forkSession() {
+        if (chat._isStreaming.value) {
+            chat.addSystemMessage("Wait for the turn to finish before forking the session")
+            return
+        }
+        session.forkSession()
+    }
     fun switchSession(sessionId: String) = session.switchSession(sessionId)
     fun loadSessions() = session.loadSessions()
     fun refreshSessions() = session.refreshSessions()
@@ -1501,6 +1566,46 @@ class TuiViewModel(
     /**
      * `/goal` (no args) — print the currently active condition or report none.
      */
+    /** Reads the clipboard image; replaceable so a test needs no real clipboard. */
+    internal var clipboardImages: () -> ClipboardImage = { ClipboardImageReader().read() }
+
+    /**
+     * Ctrl+V / Alt+V / `/paste-image`: saves the clipboard image to `.refio/images` in the project
+     * and puts an `@image:` reference to it at the cursor, the same reference a typed path gives.
+     */
+    fun pasteImageFromClipboard() {
+        scope.launch {
+            val reference = withContext(Dispatchers.IO) {
+                when (val image = clipboardImages()) {
+                    is ClipboardImage.Missing -> Result.failure(IllegalStateException(image.reason))
+                    is ClipboardImage.Found -> runCatching {
+                        ConversationImages.save(projectPath.toAbsolutePath().normalize(), image.bytes, image.mediaType)
+                    }
+                }
+            }
+            reference
+                .onSuccess { path ->
+                    val buffer = chat._inputBuffer.value
+                    val cursor = chat._cursorPosition.value.coerceIn(0, buffer.length)
+                    val before = if (cursor > 0 && !buffer[cursor - 1].isWhitespace()) " " else ""
+                    chat.insertStringAtCursor("$before@image:$path ")
+                    chat.addSystemMessage("Image pasted: $path")
+                }
+                .onFailure { e ->
+                    logger.debug(e) { "Clipboard image paste failed" }
+                    chat.addSystemMessage(e.message ?: "Cannot paste the clipboard image.")
+                }
+        }
+    }
+
+    /** `/memory`: both memory files with their paths, as a system message. */
+    fun showMemory() {
+        val r = router ?: return
+        scope.launch(Dispatchers.IO) {
+            chat.addSystemMessage(r.projectMemoryStore.describe())
+        }
+    }
+
     fun showGoalStatus() {
         val r = router ?: return
         val tid = taskId ?: run {
@@ -1537,6 +1642,41 @@ class TuiViewModel(
             } catch (e: Exception) {
                 chat.addSystemMessage("Failed to change the long task settings: ${e.message}")
             }
+        }
+    }
+
+    /**
+     * `/attempts`: how many independent attempts the task's next message runs and where. Changing it
+     * before the first message creates the session, so that message already runs as attempts.
+     */
+    fun applyAttemptsCommand(command: AttemptsCommand) {
+        val r = router ?: return
+        if (command is AttemptsCommand.Invalid) {
+            chat.addSystemMessage(command.message)
+            return
+        }
+        val tid = taskId ?: if (command is AttemptsCommand.Set) createNewTaskInDb(r).also { taskId = it } else null
+        if (tid == null) {
+            chat.addSystemMessage("⟳ " + attemptsDefaultsLine())
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                chat.addSystemMessage("⟳ " + r.longTaskRouter.handleAttempts(tid, command))
+            } catch (e: Exception) {
+                chat.addSystemMessage("Failed to change the attempts settings: ${e.message}")
+            }
+        }
+    }
+
+    /** Without a session there is no task setting yet; the defaults from Settings › Advanced apply. */
+    private fun attemptsDefaultsLine(): String {
+        val config = getConfigSection("attempts")
+        val count = config["count"]?.toIntOrNull() ?: ConfigKeys.ATTEMPTS_COUNT.default
+        return if (count <= 1) {
+            "Attempts are off: each message runs once. Turn them on with /attempts <2-${AttemptsCommand.MAX_ATTEMPTS}>."
+        } else {
+            "Attempts are on: each message runs as $count attempts (${config["isolation"] ?: ConfigKeys.ATTEMPTS_ISOLATION.default})."
         }
     }
 

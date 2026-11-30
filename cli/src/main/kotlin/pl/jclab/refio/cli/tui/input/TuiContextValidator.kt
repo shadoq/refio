@@ -1,6 +1,8 @@
 package pl.jclab.refio.cli.tui.input
 
 import pl.jclab.refio.core.config.RefioHome
+import pl.jclab.refio.core.services.ImagePreparationService
+import pl.jclab.refio.core.services.context.ConversationImages
 import java.io.File
 
 /**
@@ -28,6 +30,7 @@ object TuiContextValidator {
         return when {
             reference.startsWith("@file:") -> validateFile(reference.removePrefix("@file:"), projectRoot)
             reference.startsWith("@folder:") -> validateFolder(reference.removePrefix("@folder:"), projectRoot)
+            reference.startsWith("@image:") -> validateImage(reference.removePrefix("@image:"), projectRoot)
             reference.startsWith("@codebase:") -> validateCodebase(reference.removePrefix("@codebase:"), projectRoot)
             reference.startsWith("@docs:") -> validateDocs(reference.removePrefix("@docs:"), projectRoot)
             reference == "@git_diff" -> validateGitDiff(projectRoot)
@@ -67,6 +70,28 @@ object TuiContextValidator {
             )
         }
 
+        return ValidationResult(isValid = true)
+    }
+
+    /** An image must exist, be png, jpg, gif or webp, and fit the size the model may be sent. */
+    private fun validateImage(path: String, projectRoot: String): ValidationResult {
+        val file = resolveFile(path, projectRoot)
+        if (!file.isFile) {
+            return ValidationResult(isValid = false, warning = "Image not found: $path")
+        }
+        if (ConversationImages.mediaTypeOf(file.name) == null) {
+            return ValidationResult(
+                isValid = false,
+                warning = "Not a supported image: $path (use ${ConversationImages.EXTENSIONS.sorted().joinToString(", ")})"
+            )
+        }
+        val size = file.length()
+        if (size > ImagePreparationService.MAX_IMAGE_BYTES) {
+            return ValidationResult(
+                isValid = false,
+                warning = "Image too large: ${formatBytes(size)} (max ${formatBytes(ImagePreparationService.MAX_IMAGE_BYTES.toLong())})"
+            )
+        }
         return ValidationResult(isValid = true)
     }
 

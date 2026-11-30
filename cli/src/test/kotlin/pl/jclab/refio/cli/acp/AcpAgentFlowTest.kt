@@ -1,5 +1,6 @@
 package pl.jclab.refio.cli.acp
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -10,6 +11,9 @@ import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import pl.jclab.refio.api.models.ContextReference
+import pl.jclab.refio.api.models.ContextType
+import pl.jclab.refio.core.db.MessageRole
+import pl.jclab.refio.core.tools.CommandRunner
 import pl.jclab.refio.core.context.mcp.MCPServerConfig
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.ToolCallData
@@ -36,17 +40,28 @@ class AcpAgentFlowTest {
         override val approvals = ToolApprovalService()
         var openedAt: Path? = null
         val finished = mutableListOf<TurnResult?>()
+        var runner: CommandRunner? = null
+        val stored = mutableMapOf<String, Pair<TaskMode, List<AcpHistoryEntry>>>()
+        val turnRefs = mutableListOf<List<ContextReference>>()
 
-        override suspend fun open(cwd: Path, mcpServers: List<MCPServerConfig>): Boolean {
+        override suspend fun open(cwd: Path, mcpServers: List<MCPServerConfig>, commandRunner: CommandRunner?): Boolean {
             if (openedAt == null) openedAt = cwd
+            runner = commandRunner
             return openedAt == cwd
         }
 
         override fun createTask(mode: TaskMode) = "task-1"
 
+        override fun findTask(taskId: String): TaskMode? = stored[taskId]?.first
+
+        override fun history(taskId: String): List<AcpHistoryEntry> = stored[taskId]?.second.orEmpty()
+
         override suspend fun runTurn(
             taskId: String, mode: TaskMode, text: String, contextRefs: List<ContextReference>, listener: TurnEventListener,
-        ): TurnResult = script(taskId, listener)
+        ): TurnResult {
+            turnRefs += contextRefs
+            return script(taskId, listener)
+        }
 
         override fun markFinished(taskId: String, result: TurnResult?) { finished += result }
         override fun close() {}
@@ -186,6 +201,97 @@ class AcpAgentFlowTest {
             client.request(4, "session/set_mode", buildJsonObject { put("sessionId", session); put("modeId", "plan") })
             val messages = client.readUntil { it.isResponse(4) }
             assertEquals("plan", messages.first { it.updateKind() == "current_mode_update" }.obj("params").obj("update").str("currentModeId"))
+        }
+    }
+
+    @Test
+    fun `loading a stored session replays the conversation before the answer`(@TempDir cwd: Path) = runBlocking<Unit> {
+        val backend = ScriptedBackend { _, _ -> done("") }
+        backend.stored["old-task"] = TaskMode.PLAN to listOf(
+            AcpHistoryEntry(MessageRole.USER, "Why does login fail?"),
+            AcpHistoryEntry(MessageRole.ASSISTANT, "Reading the code.", toolCalls = listOf(ToolCallData("c1", "read_file", """{"path":"Login.kt"}"""))),
+            AcpHistoryEntry(MessageRole.TOOL, "class Login", toolCallId = "c1"),
+            AcpHistoryEntry(MessageRole.SYSTEM, "Round 2 starts", metadata = """{"type":"harness"}"""),
+            AcpHistoryEntry(MessageRole.ASSISTANT, "The token check is inverted."),
+        )
+        AcpTestClient().use { client ->
+            AcpAgent(client.peer, backend, TaskMode.AGENT, client.scope).install()
+            client.start()
+            client.request(1, "initialize", buildJsonObject { put("protocolVersion", 1) })
+            val init = client.readUntil { it.isResponse(1) }.last()
+            assertEquals("true", init.obj("result").obj("agentCapabilities")["loadSession"].toString())
+
+            client.request(2, "session/load", buildJsonObject {
+                put("sessionId", "old-task"); put("cwd", cwd.toAbsolutePath().toString()); put("mcpServers", buildJsonArray {})
+            })
+            val messages = client.readUntil { it.isResponse(2) }
+
+            assertEquals(
+                listOf("user_message_chunk", "agent_message_chunk", "tool_call", "tool_call_update", "agent_message_chunk"),
+                messages.mapNotNull { it.updateKind() }
+            )
+            val result = messages.last().obj("result")
+            assertEquals("plan", result.obj("modes").str("currentModeId"))
+            assertEquals("completed", messages.first { it.updateKind() == "tool_call_update" }.obj("params").obj("update").str("status"))
+        }
+    }
+
+    @Test
+    fun `loading a session that is not in this project is refused`(@TempDir cwd: Path) = runBlocking<Unit> {
+        val backend = ScriptedBackend { _, _ -> done("") }
+        AcpTestClient().use { client ->
+            AcpAgent(client.peer, backend, TaskMode.AGENT, client.scope).install()
+            client.start()
+            client.request(1, "session/load", buildJsonObject {
+                put("sessionId", "elsewhere"); put("cwd", cwd.toAbsolutePath().toString()); put("mcpServers", buildJsonArray {})
+            })
+            val answer = client.readUntil { it.isResponse(1) }.last()
+            assertTrue("error" in answer)
+        }
+    }
+
+    @Test
+    fun `an image in the prompt reaches the turn as an image file in the project`(@TempDir cwd: Path) = runBlocking<Unit> {
+        val backend = ScriptedBackend { _, _ -> done("A red square.") }
+        AcpTestClient().use { client ->
+            val session = openSession(client, backend, cwd)
+            client.request(3, "session/prompt", buildJsonObject {
+                put("sessionId", session)
+                put("prompt", buildJsonArray {
+                    add(buildJsonObject { put("type", "text"); put("text", "What is this?") })
+                    add(buildJsonObject { put("type", "image"); put("mimeType", "image/png"); put("data", "AQID") })
+                })
+            })
+            client.readUntil { it.isResponse(3) }
+
+            val image = backend.turnRefs.single().single()
+            assertEquals(ContextType.IMAGE, image.type)
+            assertTrue(cwd.resolve(image.path).toFile().readBytes().contentEquals(byteArrayOf(1, 2, 3)))
+        }
+    }
+
+    @Test
+    fun `a client that offers a terminal gets the session's commands`(@TempDir cwd: Path) = runBlocking<Unit> {
+        val backend = ScriptedBackend { _, _ -> done("") }
+        AcpTestClient().use { client ->
+            AcpAgent(client.peer, backend, TaskMode.AGENT, client.scope).install()
+            client.start()
+            client.request(1, "initialize", buildJsonObject {
+                put("protocolVersion", 1)
+                put("clientCapabilities", buildJsonObject { put("terminal", true) })
+            })
+            client.readUntil { it.isResponse(1) }
+            client.request(2, "session/new", buildJsonObject { put("cwd", cwd.toAbsolutePath().toString()); put("mcpServers", buildJsonArray {}) })
+            client.readUntil { it.isResponse(2) }
+
+            val command = client.scope.async {
+                backend.runner!!.run(
+                    pl.jclab.refio.core.tools.CommandRunRequest("ls", listOf("/bin/sh", "-c", "ls"), cwd, 30, 1000, "task-1")
+                )
+            }
+            val create = client.readUntil { it.str("method") == "terminal/create" }.last()
+            assertEquals("task-1", create.obj("params").str("sessionId"))
+            command.cancel()
         }
     }
 

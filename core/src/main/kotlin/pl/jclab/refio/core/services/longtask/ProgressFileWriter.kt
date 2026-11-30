@@ -54,7 +54,23 @@ class ProgressFileWriter(private val projectRoot: Path, private val clock: () ->
                 "- Round ${round.round}: ${round.iterations} iterations, ${minutes(round.durationMs)} min, " +
                     "${round.filesWritten} files written, ${check(round)}" + if (round.progress) "" else ", no progress"
             )
+            round.tried?.let { appendLine("  Tried: $it") }
+            round.failureLine?.let { appendLine("  Failed on: $it") }
         }
+        appendLine()
+        appendLine("## Confirmed")
+        val confirmed = confirmed(steps)
+        if (confirmed.isEmpty()) {
+            appendLine("- nothing yet")
+        }
+        confirmed.forEach { appendLine("- $it") }
+        appendLine()
+        appendLine("## Ruled out")
+        val ruledOut = RoundLedger.ruledOut(state.rounds)
+        if (ruledOut.isEmpty()) {
+            appendLine("- nothing yet")
+        }
+        ruledOut.forEach { appendLine("- $it") }
         appendLine()
         appendLine("## Open steps")
         val open = steps.filter { it.status in OPEN }
@@ -69,6 +85,10 @@ class ProgressFileWriter(private val projectRoot: Path, private val clock: () ->
             }
         }
     }
+
+    /** What later rounds may build on: plan steps marked completed after their own check passed. */
+    private fun confirmed(steps: List<AgentPlanStep>): List<String> =
+        steps.filter { it.status == PlanStepStatus.COMPLETED }.map { "step ${it.index + 1}. ${it.title}" }
 
     private fun check(round: RoundRecord): String = when (round.checkPassed) {
         true -> "check passed"

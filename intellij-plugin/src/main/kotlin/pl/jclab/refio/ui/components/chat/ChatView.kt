@@ -117,6 +117,7 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
     private val logger = dualLogger("ChatView")
     @Volatile
     private var onContinueRequested: (() -> Unit)? = null
+    private var onMessageRewound: ((String) -> Unit)? = null
 
     // Format markdown setting (loaded from config)
     @Volatile
@@ -242,7 +243,8 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
         sessionManager = sessionManager,
         scope = cs,
         parentComponent = this,
-        onContinueRequested = { onContinueRequested?.invoke() }
+        onContinueRequested = { onContinueRequested?.invoke() },
+        onMessageRewound = { text -> onMessageRewound?.invoke(text) },
     )
 
     private val userBubbleRenderer by lazy(LazyThreadSafetyMode.NONE) {
@@ -254,7 +256,8 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
             override fun rewindAndResendFromMessage(messageId: String, newContent: String) {
                 cs.launch {
                     try {
-                        sessionManager.rewindAndResendFromMessage(messageId, newContent)
+                        val restoreFiles = askRestoreFilesOnResend(project, sessionManager, messageId)
+                        sessionManager.rewindAndResendFromMessage(messageId, newContent, restoreFiles)
                     } catch (e: Exception) {
                         logger.error(e) { "Failed to rewind and resend from message $messageId" }
                         showNotification("Error", e.message ?: "Failed to rewind conversation", NotificationType.ERROR)
@@ -999,6 +1002,11 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
 
     fun setContinuePromptHandler(handler: () -> Unit) {
         onContinueRequested = handler
+    }
+
+    /** Called with the text of a user message the timeline or Undo removed from the conversation. */
+    fun setMessageRewoundHandler(handler: (String) -> Unit) {
+        onMessageRewound = handler
     }
 
     /** The transcript the timeline projects; the same snapshot this view last rendered. */

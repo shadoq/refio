@@ -602,6 +602,23 @@ class NextSpeakerJudgeGuardianTest {
     }
 
     @Test
+    fun `the round note after a reply does not hide its question or its completion marker`() = runBlocking {
+        // Long-task rounds end with Tried / Ruled out lines; the cheap exit must read the reply above them.
+        stubJudgeEnabled()
+        val question = guardian().check(
+            ctx(response = "Which file should I edit: config.yaml or settings.json?\n\nTried: read both files\nRuled out: none")
+        )
+        val done = guardian().check(
+            ctx(response = "Refactor applied across all three files. Task complete.\nTried: extract the parser\nRuled out: regex rewrite")
+        )
+        assertEquals(GuardianDecision.Pass, question)
+        assertEquals(GuardianDecision.Pass, done)
+        coVerify(exactly = 0) {
+            llmClient.complete(provider = any(), model = any(), messages = any())
+        }
+    }
+
+    @Test
     fun `pre-filter passes on short response without LLM call`() = runBlocking {
         stubJudgeEnabled()
         val decision = guardian().check(ctx(response = "Done."))
@@ -941,6 +958,35 @@ class NextSpeakerJudgeGuardianTest {
         guardian().check(ctx(response = "All 12 functions pass.", completionCondition = "all 12 functions implemented"))
 
         assertEquals(true, GoalVerdicts.take("task-1"), "the loop reads this verdict after the round")
+    }
+
+    @Test
+    fun `in a long task the judge is told not to stop when unsure and its reason reaches the round check`() = runBlocking {
+        // "user" there ends the whole long task, so an unsure judge must keep it going; what it
+        // says is missing is what the next round gets to work on.
+        stubJudgeEnabled()
+        stubModel()
+        GoalVerdicts.await("task-1")
+        val sent = mutableListOf<List<pl.jclab.refio.core.llm.LLMMessage>>()
+        coEvery {
+            llmClient.complete(
+                provider = any(), model = any(), messages = capture(sent), systemPrompt = any(),
+                maxTokens = any(), temperature = any(), responseFormat = any(),
+                thinking = any(), reasoningEffort = any(), noEgressEnabled = any(),
+                stream = any(), onChunk = any(), taskId = any(), subtaskId = any(),
+                source = any(), contextContent = any(), systemMessages = any(), kwargs = any()
+            )
+        } returns LLMResponse(
+            content = """{"speaker": "model", "reason": "report.md was never written"}""",
+            usage = LLMUsage(150, 20, 170), cost = 0.0001, model = "haiku", provider = "anthropic"
+        )
+
+        guardian().check(ctx(response = "I analysed the files.", completionCondition = "save the analysis to report.md"))
+
+        assertTrue(sent.single().single().content.contains("if you are not sure, answer \"model\""), sent.toString())
+        val verdict = GoalVerdicts.takeVerdict("task-1")
+        assertEquals(false, verdict?.met)
+        assertEquals("report.md was never written", verdict?.reason)
     }
 
     @Test

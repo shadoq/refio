@@ -54,6 +54,26 @@ class SnapshotRepository {
     }
 
     /**
+     * Record that [filePath] did not exist before the write: restoring this snapshot deletes the file.
+     */
+    fun createAbsent(taskId: String, groupId: String, filePath: String): Snapshot {
+        return transaction {
+            val snapshotId = SnapshotsTable.insert {
+                it[SnapshotsTable.taskId] = taskId
+                it[SnapshotsTable.groupId] = groupId
+                it[SnapshotsTable.filePath] = filePath
+                it[contentHash] = ""
+                it[contentCompressed] = ExposedBlob(ByteArray(0))
+                it[originalSize] = 0L
+                it[absent] = true
+            } get SnapshotsTable.id
+
+            logger.info { "Created absent-file snapshot: id=$snapshotId, file=$filePath" }
+            findById(snapshotId) ?: throw IllegalStateException("Failed to retrieve created snapshot")
+        }
+    }
+
+    /**
      * Find snapshot by ID
      */
     fun findById(id: String): Snapshot? {
@@ -120,9 +140,12 @@ class SnapshotRepository {
     }
 
     /**
-     * Decompress snapshot content
+     * Decompress snapshot content. A file that did not exist before the write reads as empty.
      */
     fun decompressContent(snapshot: Snapshot): String {
+        if (snapshot.absent) {
+            return ""
+        }
         return decompress(snapshot.contentCompressed)
     }
 
@@ -221,7 +244,8 @@ class SnapshotRepository {
             contentCompressed = row[SnapshotsTable.contentCompressed].bytes,
             originalSize = row[SnapshotsTable.originalSize],
             compressionRatio = row[SnapshotsTable.compressionRatio],
-            createdAt = row[SnapshotsTable.createdAt]
+            createdAt = row[SnapshotsTable.createdAt],
+            absent = row[SnapshotsTable.absent]
         )
     }
 }

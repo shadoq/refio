@@ -20,6 +20,15 @@ internal object LongTaskPrompts {
             "description. Then work through the steps in order, run each step's check, and mark a step completed " +
             "with `tasks` (action \"update\") only after its check passes."
 
+    /**
+     * The two lines each round ends with; the harness keeps them across rounds so a later round
+     * does not walk into an approach an earlier one already gave up on.
+     */
+    private val ROUND_NOTE =
+        "End your turn with two plain lines: `${RoundLedger.TRIED_PREFIX} <what you attempted this round>` and " +
+            "`${RoundLedger.RULED_OUT_PREFIX} <an approach you dropped and the reason it failed>` (write `none` if you dropped nothing; " +
+            "repeat the second line for each dropped approach)."
+
     /** How round 1 sets its note apart from the user's words. */
     private val ROUND_ONE_NOTE = "\n\n" + HarnessMessageTypes.PREFIX + " "
 
@@ -32,7 +41,7 @@ internal object LongTaskPrompts {
     fun originalRequest(userMessages: List<String>): String? {
         userMessages.asReversed().forEach { text ->
             val noteAt = text.lastIndexOf(ROUND_ONE_NOTE)
-            if (noteAt >= 0 && text.endsWith(PLAN_FIRST)) {
+            if (noteAt >= 0 && (text.endsWith(ROUND_NOTE) || text.endsWith(PLAN_FIRST))) {
                 return text.substring(0, noteAt)
             }
         }
@@ -43,7 +52,7 @@ internal object LongTaskPrompts {
     fun firstRound(userInput: String, spec: LongTaskSpec): String =
         userInput.trimEnd() + "\n\n" + HarnessMessageTypes.PREFIX + " " + condition(spec) +
             " The harness checks this after each of your turns and starts another round while it does not hold, " +
-            "up to ${spec.maxRounds} rounds. " + PLAN_FIRST
+            "up to ${spec.maxRounds} rounds. " + PLAN_FIRST + " " + ROUND_NOTE
 
     /**
      * Every later round, and the first round of a resumed loop: what was asked, how the last check
@@ -71,6 +80,25 @@ internal object LongTaskPrompts {
             appendLine(it.trimEnd())
             appendLine("```")
         }
+        last?.tried?.let {
+            appendLine()
+            appendLine("Round ${last.round} tried: $it")
+        }
+        val streak = RoundLedger.repeatStreak(state.rounds)
+        if (last?.failureLine != null && streak >= spec.repeatWarningRounds) {
+            appendLine()
+            appendLine(
+                "Warning: the last $streak rounds failed on the same error: `${last.failureLine}`. " +
+                    "The approach used against it so far does not work. Do not try it again; take a different approach, " +
+                    "and name the dropped one in your `${RoundLedger.RULED_OUT_PREFIX}` line."
+            )
+        }
+        val ruledOut = RoundLedger.ruledOut(state.rounds)
+        if (ruledOut.isNotEmpty()) {
+            appendLine()
+            appendLine("Approaches earlier rounds already dropped (do not repeat them unless you fix the reason they failed):")
+            ruledOut.forEach { appendLine("- $it") }
+        }
         val open = steps.filter { it.status in OPEN }
         if (open.isNotEmpty()) {
             appendLine()
@@ -94,7 +122,7 @@ internal object LongTaskPrompts {
         }
         append(
             "Continue from where the work stopped; .refio/progress.md lists the rounds so far. " +
-                "End your turn when you believe the condition holds."
+                "End your turn when you believe the condition holds. " + ROUND_NOTE
         )
     }
 

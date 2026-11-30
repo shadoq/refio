@@ -5,7 +5,11 @@ import pl.jclab.refio.core.security.ExecutionIsolationMode
 import pl.jclab.refio.core.security.ExecutionPolicy
 import pl.jclab.refio.core.security.ExecutionSandbox
 import pl.jclab.refio.core.security.HostExecutionSandbox
+import pl.jclab.refio.core.tools.CommandRunRequest
+import pl.jclab.refio.core.tools.CommandRunResult
+import pl.jclab.refio.core.tools.CommandRunner
 import pl.jclab.refio.core.tools.PathSandbox
+import pl.jclab.refio.core.tools.base.ToolInternalParams
 import pl.jclab.refio.core.tools.base.Tool
 import pl.jclab.refio.core.tools.base.ToolCategory
 import pl.jclab.refio.core.tools.base.ToolMode
@@ -13,6 +17,7 @@ import pl.jclab.refio.core.tools.base.ToolResult
 import pl.jclab.refio.core.tools.security.CommandLimits
 import pl.jclab.refio.core.tools.security.CommandRuleMatcher
 import pl.jclab.refio.core.tools.security.RuleAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.logging.dualLogger
@@ -45,6 +50,11 @@ class RunTerminalCommandTool(
      * against a different JDK and different dependencies, which either breaks it or makes it lie.
      */
     private val executionSandbox: ExecutionSandbox = HostExecutionSandbox { ExecutionIsolationMode.OFF },
+    /**
+     * Runs the command elsewhere, e.g. in the terminal of an IDE connected over ACP. Null, or a
+     * runner that declines a command, means a local process as before.
+     */
+    private val commandRunner: CommandRunner? = null,
 ) : Tool {
 
     override val name = "run_terminal_command"
@@ -97,6 +107,20 @@ class RunTerminalCommandTool(
             val workingDir = sandbox.resolve(".").toAbsolutePath()
 
             logger.info { "Executing command: '$command', workingDir='$workingDir', shell=${shellCommand[0]}" }
+
+            val delegated = commandRunner?.run(
+                CommandRunRequest(
+                    command = command,
+                    shellCommand = shellCommand,
+                    workingDirectory = workingDir,
+                    timeoutSeconds = effectiveTimeout,
+                    maxOutputChars = limits.maxOutputSize,
+                    taskId = params[ToolInternalParams.TASK_ID] as? String,
+                )
+            )
+            if (delegated != null) {
+                return@withContext delegatedResult(command, delegated, effectiveTimeout, (System.currentTimeMillis() - startTime).toInt())
+            }
 
             // Execute command
             val processBuilder = executionSandbox.newProcessBuilder(
@@ -235,10 +259,54 @@ class RunTerminalCommandTool(
                 )
             )
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger.error(e) { "Failed to execute command" }
             return@withContext ToolResult.error("Command execution failed: ${e.message}")
         }
+    }
+
+    /** The tool result for a command a [CommandRunner] ran, cut to the same output limit as a local run. */
+    private fun delegatedResult(command: String, run: CommandRunResult, timeoutSeconds: Long, durationMs: Int): ToolResult {
+        val cut = run.output.length > limits.maxOutputSize
+        val output = if (cut) {
+            run.output.take(limits.maxOutputSize) + "\n\n... (output truncated to ${limits.maxOutputSize} characters)"
+        } else {
+            run.output
+        }
+        if (run.timedOut) {
+            logger.warn { "Command timed out after ${timeoutSeconds}s in the client terminal: $command" }
+            val message = buildString {
+                append("Command timed out after $timeoutSeconds seconds; the terminal was killed.")
+                if (output.isNotBlank()) {
+                    append("\n\nPartial output before timeout:\n").append(output)
+                }
+            }
+            return ToolResult(
+                success = false,
+                output = message,
+                exitCode = -1,
+                durationMs = durationMs,
+                metadata = mapOf("command" to command, "timed_out" to true, "timeout_seconds" to timeoutSeconds, "client_terminal" to true)
+            )
+        }
+        val exitCode = run.exitCode ?: -1
+        logger.info { "Command completed in the client terminal: exitCode=$exitCode, output=${run.output.length} chars, ${durationMs}ms" }
+        return ToolResult(
+            success = exitCode == 0,
+            output = output,
+            error = if (exitCode == 0) null else describeFailure(command, exitCode, output),
+            exitCode = exitCode,
+            durationMs = durationMs,
+            metadata = mapOf(
+                "command" to command,
+                "exit_code" to exitCode,
+                "output_length" to run.output.length,
+                "truncated" to (cut || run.outputTruncated),
+                "client_terminal" to true
+            )
+        )
     }
 
     /**

@@ -10,6 +10,7 @@ import pl.jclab.refio.api.models.ContextReference
  *
  *   `@file:src/Main.kt`      a project file
  *   `@folder:src/services`   a folder
+ *   `@image:docs/screen.png` an image, sent to the model as an image part
  *   `@rules`                 project rules, optionally `@rules:path`
  *   `@clipboard`             a built-in context provider
  *   `@stubdocs:ktor`         an MCP server (provider id) with a query
@@ -37,6 +38,10 @@ object ContextRefSpec {
             "folder" -> {
                 require(argument.isNotBlank()) { "@folder needs a path, e.g. @folder:src" }
                 ContextReference.folder(argument)
+            }
+            "image" -> {
+                require(argument.isNotBlank()) { "@image needs a path, e.g. @image:docs/screen.png" }
+                ContextReference.image(argument)
             }
             "docs" -> {
                 require(argument.isNotBlank()) { "@docs needs a url" }

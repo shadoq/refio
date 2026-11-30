@@ -45,7 +45,7 @@ class ToolRegistry {
             "web_search", "fetch_webpage", "http_request"
         )),
         ToolGroup("System", listOf(
-            "think", "tasks", "memory", "manage_subagent", "ask_user", "sleep"
+            "think", "tasks", "memory", "manage_subagent", "ask_user", "sleep", "batch"
         )),
         ToolGroup("Editing", listOf(
             "code_editing", "multi_edit", "create_new_file", "multi_line_editor", "advance_code_editing"
@@ -186,7 +186,7 @@ class ToolRegistry {
         permissionsService: ToolPermissionsService,
         taskId: String? = null
     ): List<Tool> {
-        return permissionsService.filterAvailableTools(getAllTools(), taskMode, taskId)
+        return permissionsService.filterAvailableTools(getAllTools().filter { it.isAvailable }, taskMode, taskId)
     }
 
     /**

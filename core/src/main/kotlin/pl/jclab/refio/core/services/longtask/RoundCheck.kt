@@ -19,6 +19,8 @@ data class CheckResult(
     val errorLines: Int?,
     val tail: String,
     val timedOut: Boolean,
+    /** What the check failed on in one line: the first error of the command, or the judge's reason. */
+    val failure: String? = null,
 )
 
 /** The condition a long task runs until, checked after every round. */
@@ -57,17 +59,20 @@ class UntilCommandCheck(
                 tail = "The check command could not be started: ${e.message}", timedOut = false,
             )
         }
-        val errorLines = TurnVerifier.extractErrorLines(execution.output).size
+        val errors = TurnVerifier.extractErrorLines(execution.output)
         if (execution.timedOut) {
             val notice = "The command did not finish within $timeoutSeconds s and was stopped.\n"
             return CheckResult(
-                passed = false, exitCode = null, errorLines = errorLines,
+                passed = false, exitCode = null, errorLines = errors.size,
                 tail = notice + tailOf(execution.output, MAX_TAIL_CHARS - notice.length), timedOut = true,
+                failure = errors.firstOrNull() ?: notice.trim(),
             )
         }
+        val passed = execution.exitCode == 0
         return CheckResult(
-            passed = execution.exitCode == 0, exitCode = execution.exitCode, errorLines = errorLines,
+            passed = passed, exitCode = execution.exitCode, errorLines = errors.size,
             tail = tailOf(execution.output, MAX_TAIL_CHARS), timedOut = false,
+            failure = if (passed) null else errors.firstOrNull() ?: failureLine(execution.output) ?: lastLine(execution.output),
         )
     }
 
@@ -76,6 +81,19 @@ class UntilCommandCheck(
         const val MAX_TAIL_CHARS = 4_096
 
         private const val CUT_MARKER = "[... earlier output cut ...]\n"
+
+        /**
+         * A line that starts with `FAIL` / `ERROR` (unittest, custom check scripts) or names an exception
+         * (`TypeError: ...`, `AssertionError`), the usual shapes of a failure outside compiler output.
+         */
+        private val FAILURE_LINE = Regex("""^(?:FAIL|ERROR)\b|\b[A-Z]\w*(?:Error|Exception)\b(?::|$)""")
+
+        /** The first line of [output] that reads as a failure, or null when none does. */
+        private fun failureLine(output: String): String? =
+            output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && FAILURE_LINE.containsMatchIn(it) }
+
+        /** The last non-blank line, which for a failing command without an error line is usually its summary. */
+        private fun lastLine(output: String): String? = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
 
         /** The end of [output] in at most [maxChars] characters, starting at a line boundary when cut. */
         internal fun tailOf(output: String, maxChars: Int): String {
@@ -103,12 +121,17 @@ class GoalJudgeCheck(private val taskId: String, private val goal: String) : Rou
     }
 
     override suspend fun check(turn: TurnResult): CheckResult {
-        val met = GoalVerdicts.take(taskId) == true && turn.success
-        val tail = if (met) {
-            "The judge at the end of the turn found the goal met."
-        } else {
-            "The judge at the end of the turn did not find the goal met yet."
+        val verdict = GoalVerdicts.takeVerdict(taskId)
+        val met = verdict?.met == true && turn.success
+        val reason = verdict?.reason?.trim()?.takeIf { it.isNotEmpty() }
+        val tail = when {
+            met -> "The judge at the end of the turn found the goal met."
+            reason != null -> "The judge at the end of the turn did not find the goal met yet. What is missing: $reason"
+            else -> "The judge at the end of the turn did not find the goal met yet."
         }
-        return CheckResult(passed = met, exitCode = null, errorLines = null, tail = tail, timedOut = false)
+        return CheckResult(
+            passed = met, exitCode = null, errorLines = null, tail = tail, timedOut = false,
+            failure = if (met) null else reason,
+        )
     }
 }

@@ -19,6 +19,9 @@ object SnapshotsTable : Table("snapshots") {
     val originalSize = long("original_size")
     val compressionRatio = double("compression_ratio").default(1.0)
 
+    // True when the file did not exist before the write: restoring this snapshot deletes the file.
+    val absent = bool("absent").default(false)
+
     val createdAt = long("created_at").clientDefault { System.currentTimeMillis() }
 
     override val primaryKey = PrimaryKey(id)
@@ -42,7 +45,8 @@ data class Snapshot(
     val contentCompressed: ByteArray,
     val originalSize: Long,
     val compressionRatio: Double,
-    val createdAt: Long
+    val createdAt: Long,
+    val absent: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

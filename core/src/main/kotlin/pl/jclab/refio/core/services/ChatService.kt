@@ -21,6 +21,7 @@ import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.utils.ProjectIdGenerator
 import pl.jclab.refio.core.logging.dualLogger
 import java.util.UUID
+import pl.jclab.refio.core.services.context.ConversationImages
 
 private val logger = dualLogger("ChatService")
 private const val MAX_CONTEXT_REFS = 50
@@ -137,7 +138,10 @@ class ChatService(
             )
         }
 
-        val userContextMetadata = buildUserContextMetadata(request.contextRefs)
+        val userContextMetadata = ConversationImages.withImages(
+            buildUserContextMetadata(request.contextRefs),
+            ConversationImages.fromRefs(request.contextRefs)
+        )
         logger.info { "[CHAT_SERVICE] Built context metadata: contextRefs=${request.contextRefs.size}, metadata=${userContextMetadata?.take(200)}" }
 
         // Save user message (with context if provided - persists context in conversation)
@@ -162,7 +166,8 @@ class ChatService(
         logger.info { "[CHAT_SERVICE] Total context refs (history + current): ${allContextRefs.size} (current: ${request.contextRefs.size})" }
 
         // Build conversation context from history
-        var messages = buildLlmMessages(chatHistory)
+        val visionAllowed = ConversationImages.visionAllowed(provider, model)
+        var messages = buildLlmMessages(chatHistory, visionAllowed)
         logger.info { "[CHAT_SERVICE] Built context with ${messages.size} messages" }
 
         val contextPrompt = if (contextService != null && projectRoot != null) {
@@ -218,7 +223,7 @@ class ChatService(
 
                     val refreshedHistory = chatMessageRepository.findByTaskId(task.id)
                     val optimizedHistory = buildHistoryFromLastSummary(refreshedHistory, userMessage.id)
-                    messages = buildLlmMessages(optimizedHistory)
+                    messages = buildLlmMessages(optimizedHistory, visionAllowed)
 
                     val optimizedTokens = TokenEstimator.estimateRequestTokens(messages, systemPrompt)
                     logger.info {
@@ -361,7 +366,8 @@ class ChatService(
             ),
             toolCalls = emptyList(),  // No tools in CHAT mode
             diffSummary = null,  // No file changes in CHAT mode
-            errorCode = null
+            errorCode = null,
+            notice = ConversationImages.visionNotice(request.contextRefs, provider, model),
         )
     }
 
@@ -502,9 +508,23 @@ class ChatService(
         return response.content.trim()
     }
 
-    private fun buildLlmMessages(history: List<ChatMessage>): List<LLMMessage> =
-        history.filterNot { isSubagentNoise(it) }
-            .map { msg -> LLMMessage(role = msg.role.name.lowercase(), content = msg.content) }
+    private fun buildLlmMessages(history: List<ChatMessage>, visionAllowed: Boolean): List<LLMMessage> {
+        val kept = history.filterNot { isSubagentNoise(it) }
+        val images = ConversationImages.plan(
+            history = kept,
+            maxInHistory = configService.getTyped(ConfigKeys.IMAGES_MAX_IN_HISTORY),
+            visionAllowed = visionAllowed,
+            projectRoot = projectRoot,
+            taskId = kept.firstOrNull()?.taskId,
+        )
+        return kept.map { msg ->
+            if (msg.role == MessageRole.USER) {
+                images.userMessage(msg)
+            } else {
+                LLMMessage(role = msg.role.name.lowercase(), content = msg.content)
+            }
+        }
+    }
 
     /**
      * Subagent isolation: when a `!agent` invocation runs inside a CHAT session, the

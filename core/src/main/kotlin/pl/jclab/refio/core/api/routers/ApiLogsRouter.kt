@@ -119,6 +119,12 @@ class ApiLogsRouter(
         return apiLogRepository.deleteByTaskId(taskId)
     }
 
+    /** Delete a task's API logs written at or after [fromMillis]: the calls of turns that were rewound. */
+    fun deleteApiLogsFrom(taskId: String, fromMillis: Long): Int {
+        logger.info { "[ApiLogsRouter] Deleting API logs: taskId=$taskId, from=$fromMillis" }
+        return apiLogRepository.deleteByTaskIdFrom(taskId, fromMillis)
+    }
+
     // ===== Export Operations =====
 
     /**

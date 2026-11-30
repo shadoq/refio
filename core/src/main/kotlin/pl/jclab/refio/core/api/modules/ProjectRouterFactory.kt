@@ -6,6 +6,7 @@ import pl.jclab.refio.core.llm.LLMClient
 import pl.jclab.refio.core.project.ProjectHandle
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.PromptsService
+import pl.jclab.refio.core.services.turn.ToolApprovalService
 import pl.jclab.refio.core.tools.base.ToolFactory
 import pl.jclab.refio.core.tools.base.ToolRegistry
 import pl.jclab.refio.core.tools.security.FileLimits
@@ -33,6 +34,8 @@ internal object ProjectRouterFactory {
         promptsService: PromptsService,
         taskRepository: TaskRepository,
         runConfigOverrides: Map<String, String> = emptyMap(),
+        toolApprovalService: ToolApprovalService? = null,
+        commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null,
     ): CoreApiRouter {
         val toolRegistry = ToolRegistry()
 
@@ -45,6 +48,7 @@ internal object ProjectRouterFactory {
             platformProjectOverride = platformProject,
             projectHandle = projectHandle,
             runConfigOverrides = runConfigOverrides,
+            toolApprovalServiceOverride = toolApprovalService,
         )
 
         val maxFileSizeBytes = router.configService.getTyped(ConfigKeys.MAX_FILE_SIZE).toLong() * 1024 * 1024
@@ -58,6 +62,7 @@ internal object ProjectRouterFactory {
             promptsService = router.promptsService,
             taskRepository = router.taskRepository,
             fileLimits = fileLimits,
+            commandRunner = commandRunner,
         )
         toolFactory.createAllTools().forEach { toolRegistry.register(it) }
 

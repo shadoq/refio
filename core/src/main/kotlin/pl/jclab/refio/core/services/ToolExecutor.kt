@@ -411,7 +411,7 @@ class ToolExecutor(
      * @param toolCall Tool call with parameters
      * @param subtask Current subtask
      */
-    private fun createSnapshotIfNeeded(tool: Tool, toolCall: ToolCall, subtask: Subtask) {
+    private suspend fun createSnapshotIfNeeded(tool: Tool, toolCall: ToolCall, subtask: Subtask) {
         // Skip if services not available or not write tool
         if (snapshotService == null || subtaskRepository == null) {
             return
@@ -435,11 +435,12 @@ class ToolExecutor(
             val snapshotId = snapshotService.createSnapshot(
                 taskId = subtask.taskId,
                 subtaskId = subtask.id,
-                filePaths = filePaths
+                filePaths = filePaths,
+                userMessageId = pl.jclab.refio.core.services.turn.currentTurnUserMessageId()
             )
 
             if (snapshotId == null) {
-                logger.info { "No existing files to snapshot for ${toolCall.name} (${filePaths.joinToString()}); skipping link" }
+                logger.info { "No path to snapshot for ${toolCall.name} (${filePaths.joinToString()}); skipping link" }
                 return
             }
 

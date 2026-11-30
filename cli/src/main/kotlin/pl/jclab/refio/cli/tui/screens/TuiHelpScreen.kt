@@ -116,12 +116,18 @@ object TuiHelpScreen {
             Row("@docs:<query>", "Search indexed documentation"),
             Row("!<agent>", "Run a subagent"),
             Row("/<template>", "Prompt template, e.g. /explain /fix /test"),
+            Row("/<skill>", "Insert a skill's instructions (SKILL.md)"),
         )),
-        Section("Commands", SlashActions.ALL.map { Row("/${it.name}", "${it.description} (${it.shortcut})") } + listOf(
+        Section("Commands", SlashActions.ALL.map { Row("/${it.name}", if (it.shortcut.isEmpty()) it.description else "${it.description} (${it.shortcut})") } + listOf(
             Row("/until <command>", "Rounds until the command exits with 0"),
             Row("/goal <condition>", "Goal the judge checks after a turn"),
             Row("/long on | off", "Run the goal in rounds / single turns"),
             Row("/long rounds | hours", "Limits of a long task"),
+            Row("/attempts N | off", "Run each message as N attempts, keep the best"),
+            Row("/attempts worktree | sequential", "Attempts in git worktrees / one after another"),
+            Row("/memory", "Show the memory files and their paths"),
+            Row("/undo", "Undo the last turn that changed files (files and conversation)"),
+            Row("/rewind", "Pick a turn: rewind files, conversation, or both"),
         )),
         Section("Modes", listOf(
             Row("CHAT", "Conversation only, no tools"),

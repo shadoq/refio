@@ -55,9 +55,13 @@ sealed class TuiAction {
     data object ToggleExecutionMode : TuiAction()
     data object SelectModel : TuiAction()
     data object NewSession : TuiAction()
+    data object ForkSession : TuiAction()
     data object ContinueConversation : TuiAction()
     data object SummarizeConversation : TuiAction()
     data object CopyLastMessage : TuiAction()
+
+    /** Save the clipboard image to `.refio/images` and add an `@image:` reference to the prompt. */
+    data object PasteImage : TuiAction()
     data object CycleAgentFilter : TuiAction()
     data object MessageSelectionUp : TuiAction()
     data object MessageSelectionDown : TuiAction()
@@ -168,10 +172,14 @@ object TuiKeybindings {
         keyMap.bind(TuiAction.ToggleThinking, KeyMap.ctrl('T'))                 // Ctrl+T
         keyMap.bind(TuiAction.NewSession, KeyMap.ctrl('W'))                     // Ctrl+W
         keyMap.bind(TuiAction.CopyLastMessage, KeyMap.ctrl('Y'))                // Ctrl+Y
+        keyMap.bind(TuiAction.PasteImage, KeyMap.ctrl('V'))                     // Ctrl+V: clipboard image (Cmd+V still pastes text)
 
         // --- Alt combinations ---
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.HISTORY), KeyMap.alt('h')) // Alt+H
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.HISTORY), KeyMap.alt('H'))
+        // Alt+V: clipboard image where the terminal keeps Ctrl+V for its own paste (Windows Terminal)
+        keyMap.bind(TuiAction.PasteImage, KeyMap.alt('v'))
+        keyMap.bind(TuiAction.PasteImage, KeyMap.alt('V'))
 
         // --- Escape (pure ESC, not start of a sequence) ---
         // JLine's KeyMap uses ambiguousTimeout to distinguish ESC from escape sequences.
@@ -224,6 +232,7 @@ object TuiKeybindings {
             "\u001b[6~" -> TuiAction.PageDown
             "\u001b[Z" -> TuiAction.CycleMode                                   // Shift+Tab
             "\u001bh", "\u001bH" -> TuiAction.SwitchScreen(TuiScreen.HISTORY)
+            "\u001bv", "\u001bV" -> TuiAction.PasteImage
             else -> null
         }
     }
@@ -246,6 +255,7 @@ object TuiKeybindings {
             17 -> TuiAction.Quit
             19 -> TuiAction.SwitchScreen(TuiScreen.SETTINGS)
             20 -> TuiAction.ToggleThinking
+            22 -> TuiAction.PasteImage             // Ctrl+V
             23 -> TuiAction.NewSession
             25 -> TuiAction.CopyLastMessage
             27 -> TuiAction.BackToMain

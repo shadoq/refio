@@ -304,6 +304,25 @@ class TuiSessionViewModel(
         }
     }
 
+    /** `/fork`: copies the current session's conversation into a new session and switches to the copy. */
+    fun forkSession() {
+        val r = getRouter() ?: return
+        val current = getTaskId() ?: run {
+            addSystemMessage("No session to fork")
+            return
+        }
+        scope.launch {
+            try {
+                val forkId = r.taskRouter.forkTask(current)
+                switchSession(forkId)
+                addSystemMessage("Forked into a new session (ID: ${forkId.take(8)}...); the original stays as it was")
+            } catch (e: Exception) {
+                logger.warn(e) { "Failed to fork session: $current" }
+                addSystemMessage("Failed to fork the session: ${e.message}")
+            }
+        }
+    }
+
     private fun deleteSession(sessionId: String) {
         val r = getRouter() ?: return
         try {

@@ -43,7 +43,9 @@ class StandaloneCoreBootstrap(
      * MCP servers declared for this run only (`--mcp-server`). Connected like stored servers but
      * never written to the database, so a test run leaves no server behind.
      */
-    private val runScopeMcpServers: List<MCPServerConfig> = emptyList()
+    private val runScopeMcpServers: List<MCPServerConfig> = emptyList(),
+    /** Where `run_terminal_command` runs its commands (an ACP client's terminal); null = local processes. */
+    private val commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null
 ) {
     private var appRouter: CoreApiRouter? = null
     private var projectRouter: CoreApiRouter? = null
@@ -118,7 +120,8 @@ class StandaloneCoreBootstrap(
         val projectRouter = appRouter.createProjectRouter(
             projectRoot = absolutePath,
             projectHandle = projectHandle,
-            platformProject = null
+            platformProject = null,
+            commandRunner = commandRunner
         )
         projectRouter.initialize(dbPath)
         this.projectRouter = projectRouter

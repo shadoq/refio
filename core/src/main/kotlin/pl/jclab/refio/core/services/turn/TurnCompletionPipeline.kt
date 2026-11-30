@@ -322,9 +322,11 @@ internal class TurnCompletionPipeline(
             fileWriteToolsExecutedInTurn = state.fileWriteToolsExecutedInTurn,
             verificationToolsExecutedAfterWrite = state.verificationToolsExecutedAfterWrite,
             priorReentries = state.guardianState.reentryCount,
+            priorHookReentries = state.guardianState.hookReentryCount,
             toolsUsedSizeAtPriorReentry = state.guardianState.usedToolsAtLastReentry,
             completionCondition = taskRepository.getCompletionCondition(ctx.taskId),
             subagentHasWriteTools = ctx.subagentHasWriteTools,
+            listener = ctx.listener,
         )
         when (val decision = completionGuardians.runChecks(guardianContext)) {
             is GuardianDecision.Reenter -> {
@@ -333,7 +335,7 @@ internal class TurnCompletionPipeline(
                     llmResponse,
                     hasVisibleText = reportText.isNotBlank(),
                 )
-                state.guardianState.onReentry(state.usedTools.size)
+                state.guardianState.onReentry(state.usedTools.size, sharedBudget = decision.sharedBudget)
                 if (capturedReport && state.fileWriteToolsExecutedInTurn == 0) {
                     ctx.turnPersistence.persist(
                         role = MessageRole.ASSISTANT,
@@ -487,6 +489,7 @@ internal class TurnCompletionPipeline(
                 "iterations" to state.iteration.toString(),
                 "agentName" to (ctx.profileOverrides?.subagentName ?: "default"),
             ),
+            ctx.listener,
         )
         return IterationOutcome.Finished(
             ctx.turnPersistence.finish(

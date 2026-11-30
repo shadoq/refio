@@ -72,6 +72,9 @@ enum class TurnStopReason {
     /** The user stopped the turn. */
     CANCELLED,
 
+    /** A `before_turn_loop` hook refused to start the turn. */
+    HOOK_BLOCKED,
+
     /** An unhandled error ended the turn. */
     EXCEPTION,
 

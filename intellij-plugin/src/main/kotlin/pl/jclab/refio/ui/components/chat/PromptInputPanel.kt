@@ -45,6 +45,7 @@ import pl.jclab.refio.core.context.ProviderType
 import pl.jclab.refio.core.prompts.PromptInputProcessor
 import pl.jclab.refio.core.prompts.PromptTemplateContext
 import pl.jclab.refio.core.services.longtask.LongTaskCommand
+import pl.jclab.refio.core.services.attempts.AttemptsCommand
 import pl.jclab.refio.core.services.monitoring.GlobalMetrics
 import pl.jclab.refio.core.services.monitoring.OperationInfo
 import pl.jclab.refio.services.execution.StepExecutionService
@@ -79,15 +80,21 @@ class PromptInputPanel(
 
     companion object {
         private val KEY_LISTENERS_INSTALLED = Key.create<Boolean>("refio.promptEditor.listenersInstalled")
+        private const val MEMORY_NOTIFICATION_CHARS = 3000
         private val ENTER_HANDLER_INSTALLED = AtomicBoolean(false)
         private val SEND_ON_ENTER_KEY = Key.create<() -> Unit>("refio.promptEditor.sendOnEnter")
         private val IS_AUTOCOMPLETE_VISIBLE_KEY = Key.create<() -> Boolean>("refio.promptEditor.isAutocompleteVisible")
+        private val PASTE_HANDLER_INSTALLED = AtomicBoolean(false)
+        /** Pastes a clipboard image into the prompt as an image reference; false when the clipboard holds none. */
+        private val PASTE_IMAGE_KEY = Key.create<() -> Boolean>("refio.promptEditor.pasteImage")
 
         // The Enter override is process-wide (EditorActionManager), so it is restored when
         // the last live panel is disposed instead of leaking for the rest of the IDE session.
         private val LIVE_PANEL_COUNT = java.util.concurrent.atomic.AtomicInteger(0)
         @Volatile
         private var originalEnterHandler: EditorActionHandler? = null
+        @Volatile
+        private var originalPasteHandler: EditorActionHandler? = null
     }
 
     init {
@@ -443,6 +450,21 @@ class PromptInputPanel(
             return
         }
 
+        // /memory shows both memory files with their paths.
+        if (text == "/memory") {
+            showMemory()
+            promptEditor.text = ""
+            return
+        }
+
+        // /attempts sets how many independent attempts the next message runs and where.
+        val attemptsCommand = AttemptsCommand.parse(text)
+        if (attemptsCommand != null) {
+            handleAttemptsCommand(attemptsCommand)
+            promptEditor.text = ""
+            return
+        }
+
         if (isOperationRunning) {
             // Agent is running — queue message for next iteration
             val activeSession = sessionManager.activeSession.value
@@ -649,6 +671,50 @@ class PromptInputPanel(
         }
     }
 
+    /**
+     * Handles `/attempts N | off | worktree | sequential | parallel N`. A change before the first
+     * message creates the session, so that message already runs as attempts. The reply comes from
+     * the core, shared with the terminal UI.
+     */
+    private fun handleAttemptsCommand(command: AttemptsCommand) {
+        if (command is AttemptsCommand.Invalid) {
+            notifyAttempts(command.message, NotificationType.WARNING)
+            return
+        }
+        val api = coreApiClient ?: sessionManager.apiRouter
+        val activeTaskId = sessionManager.activeSession.value?.id
+        if (activeTaskId == null && command !is AttemptsCommand.Set) {
+            notifyAttempts("No session yet: the defaults from Settings > Advanced > Attempts apply.", NotificationType.INFORMATION)
+            return
+        }
+        val mode = getSelectedMode()
+        val executionMode = getCurrentExecutionMode()
+        cs.launch(Dispatchers.IO) {
+            try {
+                val taskId = activeTaskId ?: sessionManager.createSession("Session (${mode.name})", mode, executionMode).id
+                notifyAttempts("⟳ " + api.longTaskRouter.handleAttempts(taskId, command), NotificationType.INFORMATION)
+            } catch (e: Exception) {
+                logger.error(e) { "Failed to handle an attempts command" }
+                notifyAttempts("Failed to change the attempts settings: ${e.message}", NotificationType.ERROR)
+            }
+        }
+    }
+
+    /** `/memory`: the project and user memory files with their paths, in a notification. */
+    private fun showMemory() {
+        val api = coreApiClient ?: sessionManager.apiRouter
+        cs.launch(Dispatchers.IO) {
+            val text = api.projectMemoryStore.describe()
+            val shown = if (text.length > MEMORY_NOTIFICATION_CHARS) text.take(MEMORY_NOTIFICATION_CHARS) + "\n..." else text
+            val html = com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(shown).replace("\n", "<br>")
+            Notifications.Bus.notify(Notification("Refio.Notifications", "Memory", html, NotificationType.INFORMATION), project)
+        }
+    }
+
+    private fun notifyAttempts(content: String, type: NotificationType) {
+        Notifications.Bus.notify(Notification("Refio.Notifications", "Attempts", content, type), project)
+    }
+
     private fun notifyLongTask(content: String, type: NotificationType) {
         Notifications.Bus.notify(Notification("Refio.Notifications", "Long task", content, type), project)
     }
@@ -685,7 +751,12 @@ class PromptInputPanel(
     private fun processSlashPrompt(text: String): String {
         return PromptInputProcessor.expandSlashPrompts(
             text = text,
-            slashPrompts = cachedSlashPrompts,
+            // Skills are read at send time, so one added during the session expands without a restart.
+            slashPrompts = PromptInputProcessor.withSkills(
+                prompts = cachedSlashPrompts,
+                skills = runCatching { (coreApiClient ?: sessionManager.apiRouter).skillRegistry.list() }.getOrDefault(emptyList()),
+                reservedNames = PromptInputProcessor.CONTROL_COMMANDS,
+            ),
             selectionResolver = {
                 com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
                     .selectedTextEditor?.selectionModel?.selectedText ?: ""
@@ -960,6 +1031,20 @@ class PromptInputPanel(
 
     fun getPromptText(): String = promptEditor.text
 
+    /**
+     * Puts the text of a rewound user message back in the prompt, so it can be edited and sent
+     * again. Text the user is already typing is kept: the rewound message is not put in then.
+     */
+    fun restoreRewoundPrompt(text: String) {
+        SwingUtilities.invokeLater {
+            if (promptEditor.text.isNotBlank()) {
+                return@invokeLater
+            }
+            promptEditor.text = text
+            promptEditor.requestFocusInWindow()
+        }
+    }
+
     /** Continues a stopped long task with its next round, or asks the agent to continue. */
     fun sendContinuePrompt() {
         sendPrompt(continuePromptText, resumeLongTask = true)
@@ -1032,6 +1117,7 @@ class PromptInputPanel(
 
     private fun createPromptEditor(): EditorTextField {
         ensureEnterActionHandlerInstalled()
+        ensurePasteActionHandlerInstalled()
         return EditorTextField(project, PlainTextFileType.INSTANCE).apply {
             setOneLineMode(false)
             setPlaceholder("Type a message... (@context, /prompt, !subagent)")
@@ -1057,6 +1143,7 @@ class PromptInputPanel(
                 editorEx.putUserData(RefioCompletionContributor.PROMPT_EDITOR_KEY, true)
                 editorEx.putUserData(SEND_ON_ENTER_KEY) { handleSendMessage() }
                 editorEx.putUserData(IS_AUTOCOMPLETE_VISIBLE_KEY) { isAnyAutocompleteVisible() }
+                editorEx.putUserData(PASTE_IMAGE_KEY) { pasteClipboardImage() }
                 editorEx.putUserData(RefioCompletionContributor.ADD_CONTEXT_REFERENCE_KEY) { ref ->
                     insertContextReference(
                         ref
@@ -1123,6 +1210,87 @@ class PromptInputPanel(
                 send.invoke()
             }
         })
+    }
+
+    /**
+     * Paste in the prompt editor first offers the clipboard to [pasteClipboardImage]: an image there
+     * becomes an image reference instead of nothing. Every other editor pastes as before.
+     */
+    private fun ensurePasteActionHandlerInstalled() {
+        if (!PASTE_HANDLER_INSTALLED.compareAndSet(false, true)) return
+
+        val actionManager = EditorActionManager.getInstance()
+        val original = actionManager.getActionHandler(IdeActions.ACTION_EDITOR_PASTE)
+        originalPasteHandler = original
+
+        actionManager.setActionHandler(IdeActions.ACTION_EDITOR_PASTE, object : EditorActionHandler() {
+            override fun doExecute(
+                editor: com.intellij.openapi.editor.Editor,
+                caret: Caret?,
+                dataContext: DataContext
+            ) {
+                val pasteImage = editor.getUserData(PASTE_IMAGE_KEY)
+                if (pasteImage != null && pasteImage.invoke()) {
+                    return
+                }
+                original.execute(editor, caret, dataContext)
+            }
+
+            override fun isEnabledForCaret(
+                editor: com.intellij.openapi.editor.Editor,
+                caret: Caret,
+                dataContext: DataContext?
+            ): Boolean = original.isEnabled(editor, caret, dataContext)
+        })
+    }
+
+    /**
+     * Saves a clipboard image to `<project>/.refio/images/<timestamp>.png` and attaches it as an
+     * image reference. Returns false when the clipboard holds no image, so the paste goes on as text.
+     */
+    private fun pasteClipboardImage(): Boolean {
+        val image = try {
+            val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            if (!clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.imageFlavor)) return false
+            clipboard.getData(java.awt.datatransfer.DataFlavor.imageFlavor) as? java.awt.Image ?: return false
+        } catch (e: Exception) {
+            logger.debug { "Clipboard image not readable: ${e.message}" }
+            return false
+        }
+        val basePath = project.basePath ?: return false
+        return try {
+            val rendered = java.awt.image.BufferedImage(
+                image.getWidth(null).coerceAtLeast(1),
+                image.getHeight(null).coerceAtLeast(1),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB
+            )
+            rendered.createGraphics().apply {
+                drawImage(image, 0, 0, null)
+                dispose()
+            }
+            val bytes = java.io.ByteArrayOutputStream().use { out ->
+                javax.imageio.ImageIO.write(rendered, "png", out)
+                out.toByteArray()
+            }
+            val path = pl.jclab.refio.core.services.context.ConversationImages.save(
+                java.nio.file.Paths.get(basePath),
+                bytes,
+                "image/png"
+            )
+            insertContextReference(ContextReference.image(path))
+            true
+        } catch (e: Exception) {
+            logger.warn(e) { "Failed to paste the clipboard image" }
+            SwingUtilities.invokeLater {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "The pasted image could not be attached: ${e.message}",
+                    "Image",
+                    JOptionPane.ERROR_MESSAGE
+                )
+            }
+            true
+        }
     }
 
     private fun installEditorKeyBindings(editorEx: EditorEx) {
@@ -1450,6 +1618,7 @@ class PromptInputPanel(
                     pl.jclab.refio.api.models.ContextType.OPEN -> "📂"
                     pl.jclab.refio.api.models.ContextType.DOCS -> "📚"
                     pl.jclab.refio.api.models.ContextType.RULES -> "📋"
+                    pl.jclab.refio.api.models.ContextType.IMAGE -> "🖼️"
                     else -> ""
                 }
             }
@@ -1881,6 +2050,12 @@ class PromptInputPanel(
                 EditorActionManager.getInstance().setActionHandler(IdeActions.ACTION_EDITOR_ENTER, it)
             }
             originalEnterHandler = null
+        }
+        if (PASTE_HANDLER_INSTALLED.compareAndSet(true, false)) {
+            originalPasteHandler?.let {
+                EditorActionManager.getInstance().setActionHandler(IdeActions.ACTION_EDITOR_PASTE, it)
+            }
+            originalPasteHandler = null
         }
     }
 

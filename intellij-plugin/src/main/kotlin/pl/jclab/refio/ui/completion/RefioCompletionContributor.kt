@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.api.models.SlashPrompt
 import pl.jclab.refio.core.db.PromptType
+import pl.jclab.refio.core.prompts.PromptInputProcessor
 import pl.jclab.refio.core.context.ContextProviderRegistry
 import pl.jclab.refio.core.context.LoadSubmenuItemsArgs
 import pl.jclab.refio.core.context.ProviderType
@@ -99,6 +100,15 @@ class RefioCompletionContributor : CompletionContributor() {
                 }
             }
         }
+
+        /** Skills of this project and of the user; the registry keeps its own short-lived cache. */
+        private fun loadSkills(project: Project): List<pl.jclab.refio.core.skills.SkillDefinition> =
+            try {
+                SessionManager.getInstance(project).apiRouter.skillRegistry.list()
+            } catch (e: Exception) {
+                log.warn("Failed to load skills for completion", e)
+                emptyList()
+            }
 
         private fun loadSubagents(project: Project): List<SubagentInfo> {
             val now = System.currentTimeMillis()
@@ -208,14 +218,19 @@ class RefioCompletionContributor : CompletionContributor() {
                         token.startsWith("/") -> {
                             val cleanPrefix = token.removePrefix("/").lowercase()
                             val prefixMatcher = result.withPrefixMatcher(token)
-                            loadSlashPrompts(project)
+                            PromptInputProcessor.withSkills(
+                                prompts = loadSlashPrompts(project),
+                                skills = loadSkills(project),
+                                reservedNames = PromptInputProcessor.CONTROL_COMMANDS,
+                            )
                                 .sortedBy { it.name.lowercase() }
                                 .forEach { sp ->
                                     if (cleanPrefix.isEmpty() || sp.name.lowercase().startsWith(cleanPrefix)) {
+                                        val isSkill = sp.category == PromptInputProcessor.SKILL_CATEGORY
                                         prefixMatcher.addElement(
                                             LookupElementBuilder.create("/${sp.name} ")
                                                 .withPresentableText("/${sp.name}")
-                                                .withTypeText("Prompt", true)
+                                                .withTypeText(if (isSkill) "Skill" else "Prompt", true)
                                                 .withTailText(" ${sp.description}", true),
                                         )
                                     }

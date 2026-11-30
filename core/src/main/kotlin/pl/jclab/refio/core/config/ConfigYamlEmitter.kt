@@ -316,6 +316,7 @@ internal object ConfigYamlEmitter {
                 "after_turn_loop" to hooks.afterTurnLoop,
                 "before_tool" to hooks.beforeTool,
                 "after_tool" to hooks.afterTool,
+                "before_turn_end" to hooks.beforeTurnEnd,
                 "on_agent_complete" to hooks.onAgentComplete,
                 "on_agent_error" to hooks.onAgentError
             ).filter { !it.second.isNullOrEmpty() }

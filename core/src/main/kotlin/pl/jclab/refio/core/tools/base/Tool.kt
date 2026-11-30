@@ -49,6 +49,13 @@ interface Tool {
         get() = null
 
     /**
+     * False hides the tool from the tools offered to the model, for a tool that a config switch
+     * turns off while it stays registered.
+     */
+    val isAvailable: Boolean
+        get() = true
+
+    /**
      * Execute the tool with given parameters.
      *
      * @param params Tool-specific parameters as key-value map

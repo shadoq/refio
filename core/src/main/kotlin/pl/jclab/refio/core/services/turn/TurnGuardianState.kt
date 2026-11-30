@@ -22,6 +22,8 @@ import pl.jclab.refio.core.llm.LLMResponse
 data class TurnGuardianState(
     /** beforeFinish guardian re-entry counter (capped by GuardianRegistry.maxReentries). */
     var reentryCount: Int = 0,
+    /** Re-entries requested by `before_turn_end` hooks; their own limit, never replenished within a turn. */
+    var hookReentryCount: Int = 0,
     /** The first terminal text response a guardian re-entry discarded; null until first capture. */
     var preReentryResponse: LLMResponse? = null,
     /** Snapshot of usedTools.size at the moment of the most recent guardian re-entry. */
@@ -48,9 +50,16 @@ data class TurnGuardianState(
         return false
     }
 
-    /** Record that a guardian re-entered: bump the counter and snapshot the tool-usage size. */
-    fun onReentry(usedToolsSize: Int) {
-        reentryCount++
+    /**
+     * Record that a guardian re-entered: bump the shared counter, or the hook counter when the
+     * re-entry is not charged to the shared budget, and snapshot the tool-usage size.
+     */
+    fun onReentry(usedToolsSize: Int, sharedBudget: Boolean = true) {
+        if (sharedBudget) {
+            reentryCount++
+        } else {
+            hookReentryCount++
+        }
         usedToolsAtLastReentry = usedToolsSize
     }
 
@@ -59,7 +68,7 @@ data class TurnGuardianState(
      * new tool work since its snapshot. `null` otherwise (no re-entry, or the re-entry did work).
      */
     fun restorableResponse(usedToolsSize: Int): LLMResponse? =
-        preReentryResponse?.takeIf { reentryCount > 0 && usedToolsSize <= usedToolsAtLastReentry }
+        preReentryResponse?.takeIf { reentryCount + hookReentryCount > 0 && usedToolsSize <= usedToolsAtLastReentry }
 
     /** The response to finalize: the restored pre-re-entry answer if applicable, else [current]. */
     fun effectiveResponse(current: LLMResponse, usedToolsSize: Int): LLMResponse =

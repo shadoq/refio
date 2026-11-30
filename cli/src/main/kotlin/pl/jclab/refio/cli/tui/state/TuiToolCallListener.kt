@@ -20,8 +20,19 @@ class TuiToolCallListener(
     private val onToolStarted: (String) -> Unit,
     private val onReloadSubtasks: suspend () -> Unit,
     private val toolDurations: MutableMap<String, Long> = mutableMapOf(),
+    private val showHookNotice: (String) -> Unit = {},
+    private val showNotice: (String) -> Unit = {},
+    // Last, so a trailing lambda is the clock.
     private val clock: () -> Long = System::currentTimeMillis,
 ) : AbstractToolCallLifecycleListener(scope) {
+
+    override fun onHookNotice(taskId: String, message: String) {
+        showHookNotice(message)
+    }
+
+    override fun onNotice(taskId: String, message: String) {
+        showNotice(message)
+    }
 
     override fun onCreateTempMessage(taskId: String, toolCall: ToolCallData): String {
         onToolStarted(toolCall.name)

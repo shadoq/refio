@@ -25,6 +25,7 @@ object MigrationRunner {
         V6AddCachedTokensToTasks(),
         V7SubtaskAgentInstance(),
         V8ConfigAndMcpUniqueness(),
+        V9SnapshotUndoColumns(),
     )
 
     fun run(database: Database) {

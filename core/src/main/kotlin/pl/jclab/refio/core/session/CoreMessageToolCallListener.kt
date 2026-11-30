@@ -24,7 +24,17 @@ class CoreMessageToolCallListener(
     private val onReloadMessages: suspend () -> Unit = {},
     private val resolveToolDisplayType: (String) -> ToolDisplayType,
     private val parseToolParameters: (String) -> Map<String, String>,
+    private val showHookNotice: (String) -> Unit = {},
+    private val showNotice: (String) -> Unit = {},
 ) : AbstractToolCallLifecycleListener(scope) {
+
+    override fun onHookNotice(taskId: String, message: String) {
+        showHookNotice(message)
+    }
+
+    override fun onNotice(taskId: String, message: String) {
+        showNotice(message)
+    }
 
     private val scopeRef = scope
 

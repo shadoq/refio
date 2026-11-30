@@ -1,6 +1,8 @@
 ﻿package pl.jclab.refio.core.services
 
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.api.StreamCallback
 import pl.jclab.refio.core.api.TurnProfileOverrides
 import pl.jclab.refio.core.api.TurnRunProfile
@@ -28,10 +30,13 @@ import pl.jclab.refio.core.services.turn.TurnResponseProcessor
 import pl.jclab.refio.core.services.turn.TurnStateSnapshot
 import pl.jclab.refio.core.services.turn.TurnSubagentValidator
 import pl.jclab.refio.core.services.turn.TurnToolExecutor
+import pl.jclab.refio.core.services.turn.TurnUserMessage
 import pl.jclab.refio.core.services.turn.storedAgentDepth
 import pl.jclab.refio.core.services.turn.withResolvedInstanceId
 import pl.jclab.refio.core.tools.base.ToolRegistry
 import java.util.*
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 private val logger = dualLogger("AgentTurnLoop")
 
@@ -211,19 +216,32 @@ class AgentTurnLoop(
 
         listener?.onTurnStarted(taskId, mode, runId, parentRunId, depth)
 
-        hookService?.trigger("before_turn_loop", mapOf(
-            "taskId" to taskId,
-            "mode" to mode.name,
-            "agentName" to (profileOverrides?.subagentName ?: "default")
-        ))
+        val startDecision = hookService?.decide(
+            "before_turn_loop",
+            mapOf(
+                "taskId" to taskId,
+                "mode" to mode.name,
+                "agentName" to (profileOverrides?.subagentName ?: "default")
+            ),
+            listener = listener,
+            input = pl.jclab.refio.core.services.hooks.HookInput(userInput = userInput),
+        )
+        if (startDecision != null && startDecision.blocked) {
+            return refuseTurnByHook(taskId, startDecision.reason, listener, runId, parentRunId, depth, profileOverrides)
+        }
 
         // Step 1: Save the message to history: the user's own, or a harness message when the harness
         // started this turn (the next round of a long task), so the user's words stay apart from it.
-        chatMessageRepository.create(
+        val savedMessage = chatMessageRepository.create(
             taskId = taskId,
             role = if (inputType != null) MessageRole.SYSTEM else MessageRole.USER,
             content = userInput,
-            metadata = inputType?.let { HarnessMessageTypes.metadataFor(it) },
+            // Attached images stay on the user's message as paths, so later turns can send them again.
+            metadata = inputType?.let { HarnessMessageTypes.metadataFor(it) }
+                ?: pl.jclab.refio.core.services.context.ConversationImages.withImages(
+                    null,
+                    pl.jclab.refio.core.services.context.ConversationImages.fromRefs(userContextRefs)
+                ),
             agentInstanceId = profileOverrides?.agentInstanceId,
             agentName = profileOverrides?.subagentName,
             agentDepth = storedAgentDepth(profileOverrides),
@@ -236,27 +254,30 @@ class AgentTurnLoop(
         val lease = taskLease?.takeIf { depth == 0 }
         lease?.acquire(taskId)
         GlobalMetrics.beginAgentTurn()
+        val turnUserMessage = turnUserMessageFor(taskId, savedMessage.takeIf { it.role == MessageRole.USER }?.id, profileOverrides)
         return try {
-            val result = turnExecutor.execute(
-                taskId = taskId,
-                mode = mode,
-                executionMode = executionMode,
-                listener = listener,
-                streamCallback = streamCallback,
-                model = model,
-                provider = provider,
-                userContextRefs = userContextRefs,
-                runProfile = runProfile,
-                profileOverrides = profileOverrides,
-                runId = runId,
-                parentRunId = parentRunId,
-                depth = depth,
-                source = TurnExecutor.TurnSource.RUN,
-                userMessageStrategy = TurnExecutor.UserMessageStrategy { userInput },
-                emitSessionId = emitSessionId,
-                emitSourceAgentId = emitSourceAgentId,
-                agentName = agentName
-            )
+            val result = withContext(turnUserMessage) {
+                turnExecutor.execute(
+                    taskId = taskId,
+                    mode = mode,
+                    executionMode = executionMode,
+                    listener = listener,
+                    streamCallback = streamCallback,
+                    model = model,
+                    provider = provider,
+                    userContextRefs = userContextRefs,
+                    runProfile = runProfile,
+                    profileOverrides = profileOverrides,
+                    runId = runId,
+                    parentRunId = parentRunId,
+                    depth = depth,
+                    source = TurnExecutor.TurnSource.RUN,
+                    userMessageStrategy = TurnExecutor.UserMessageStrategy { userInput },
+                    emitSessionId = emitSessionId,
+                    emitSourceAgentId = emitSourceAgentId,
+                    agentName = agentName
+                )
+            }
             // Surface the task's cumulative cache-read tokens (incremented per LLM call) so the UI
             // can show how much context was served from cache.
             result.copy(cachedTokens = taskRepository.findById(taskId)?.cachedTokens ?: 0)
@@ -264,6 +285,44 @@ class AgentTurnLoop(
             GlobalMetrics.endAgentTurn()
             lease?.release(taskId)
         }
+    }
+
+    /**
+     * Ends a turn a `before_turn_loop` hook refused before it started. The user's message is not
+     * stored, so it never reaches the model in a later turn (a hook that refuses a message holding
+     * a secret must keep it out of the history); only the explanation is stored, so the user sees
+     * why nothing happened.
+     */
+    private fun refuseTurnByHook(
+        taskId: String,
+        reason: String?,
+        listener: TurnEventListener?,
+        runId: String,
+        parentRunId: String?,
+        depth: Int,
+        profileOverrides: TurnProfileOverrides?,
+    ): TurnResult {
+        val response = "Blocked by a hook: ${reason ?: "no reason given"}"
+        logger.info { "[TURN_BLOCKED_BY_HOOK] taskId=$taskId, reason=${reason ?: "-"}" }
+        if (depth == 0) {
+            pl.jclab.refio.core.debug.TurnStopReasonTracker.record(taskId, pl.jclab.refio.core.debug.TurnStopReason.HOOK_BLOCKED)
+        }
+        val result = TurnResult(
+            success = false,
+            response = response,
+            iterations = 0,
+            tokensIn = 0,
+            tokensOut = 0,
+            cost = 0.0,
+            stopReason = pl.jclab.refio.core.debug.TurnStopReason.HOOK_BLOCKED,
+        )
+        return turnFinalizer.completeTurn(
+            taskId, result, listener, runId, parentRunId, depth,
+            persistAssistantMessage = true,
+            agentInstanceId = profileOverrides?.agentInstanceId,
+            agentName = profileOverrides?.subagentName,
+            agentDepth = storedAgentDepth(profileOverrides),
+        )
     }
 
     /**
@@ -313,7 +372,7 @@ class AgentTurnLoop(
             "taskId" to taskId,
             "mode" to mode.name,
             "agentName" to (profileOverrides?.subagentName ?: "default")
-        ))
+        ), listener)
 
         // Execute turn loop (continues from current history state).
         // Mark the turn active so background RAG indexing/embedding yields the SQLite WAL writer-lock
@@ -323,31 +382,56 @@ class AgentTurnLoop(
         val lease = taskLease?.takeIf { depth == 0 }
         lease?.acquire(taskId)
         GlobalMetrics.beginAgentTurn()
+        val turnUserMessage = turnUserMessageFor(taskId, null, profileOverrides)
         return try {
-            turnExecutor.execute(
-                taskId = taskId,
-                mode = mode,
-                executionMode = executionMode,
-                listener = listener,
-                streamCallback = streamCallback,
-                model = model,
-                provider = provider,
-                userContextRefs = userContextRefs,
-                runProfile = runProfile,
-                profileOverrides = profileOverrides,
-                runId = runId,
-                parentRunId = parentRunId,
-                depth = depth,
-                source = TurnExecutor.TurnSource.CONTINUE,
-                userMessageStrategy = TurnExecutor.UserMessageStrategy { turnExecutor.getLastUserMessage(taskId, profileOverrides?.agentInstanceId) },
-                emitSessionId = emitSessionId,
-                emitSourceAgentId = emitSourceAgentId,
-                agentName = agentName
-            )
+            withContext(turnUserMessage) {
+                turnExecutor.execute(
+                    taskId = taskId,
+                    mode = mode,
+                    executionMode = executionMode,
+                    listener = listener,
+                    streamCallback = streamCallback,
+                    model = model,
+                    provider = provider,
+                    userContextRefs = userContextRefs,
+                    runProfile = runProfile,
+                    profileOverrides = profileOverrides,
+                    runId = runId,
+                    parentRunId = parentRunId,
+                    depth = depth,
+                    source = TurnExecutor.TurnSource.CONTINUE,
+                    userMessageStrategy = TurnExecutor.UserMessageStrategy { turnExecutor.getLastUserMessage(taskId, profileOverrides?.agentInstanceId) },
+                    emitSessionId = emitSessionId,
+                    emitSourceAgentId = emitSourceAgentId,
+                    agentName = agentName
+                )
+            }
         } finally {
             GlobalMetrics.endAgentTurn()
             lease?.release(taskId)
         }
+    }
+
+    /**
+     * The user message the file writes of this turn belong to, carried in the turn's coroutine
+     * context. A nested run (a subagent) keeps the one its caller set, so its writes count toward the
+     * user's turn. A main-agent run uses the user message it has just saved; a run started without
+     * one (a continuation, a long-task round) uses the latest message the user wrote in the task.
+     */
+    private suspend fun turnUserMessageFor(
+        taskId: String,
+        savedUserMessageId: String?,
+        profileOverrides: TurnProfileOverrides?,
+    ): CoroutineContext {
+        currentCoroutineContext()[TurnUserMessage]?.let { return it }
+        if (profileOverrides?.agentInstanceId != null) {
+            return EmptyCoroutineContext
+        }
+        val messageId = savedUserMessageId
+            ?: runCatching {
+                chatMessageRepository.findByRole(taskId, MessageRole.USER).lastOrNull { it.agentInstanceId == null }?.id
+            }.getOrNull()
+        return messageId?.let { TurnUserMessage(it) } ?: EmptyCoroutineContext
     }
 
     /**

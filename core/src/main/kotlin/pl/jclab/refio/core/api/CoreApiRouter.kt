@@ -37,7 +37,13 @@ class CoreApiRouter(
      * project router it spawns via [createProjectRouter]. Highest priority, read-only, never
      * persisted. Empty by default — plugin and normal callers are unaffected.
      */
-    private val runConfigOverrides: Map<String, String> = emptyMap()
+    private val runConfigOverrides: Map<String, String> = emptyMap(),
+    /**
+     * The approval queue to use instead of a new one. A router for another directory of the same
+     * session (an attempt's worktree) shares its parent's queue, so its requests reach the UI or
+     * the headless auto-approval that listens there, and the session's trust rules apply to it.
+     */
+    toolApprovalServiceOverride: ToolApprovalService? = null,
 ) {
     private val routerProjectId: String? = projectHandle?.id ?: projectRoot?.let { ProjectIdGenerator.generate(it) }
     private val routerProjectPath: String? = projectHandle?.rootPath?.toAbsolutePath()?.normalize()?.toString()
@@ -84,7 +90,7 @@ class CoreApiRouter(
         toolRegistry = toolRegistry,
         runOverride = runConfigOverrides[ToolPermissionsService.CONFIG_KEY]
     )
-    val toolApprovalService = ToolApprovalService()
+    val toolApprovalService = toolApprovalServiceOverride ?: ToolApprovalService()
     val llmClient = llmClientOverride ?: LLMClient(
         configService = configService,
         taskRepository = persistence.taskRepository,
@@ -114,9 +120,21 @@ class CoreApiRouter(
     val promptSectionProviders: List<pl.jclab.refio.core.services.turn.PromptSectionProvider> by lazy {
         listOf(
             AgentPlansSectionProvider(agentPlanService),
-            pl.jclab.refio.core.services.turn.providers.SystemEnvironmentPromptProvider(projectRoot)
+            pl.jclab.refio.core.services.turn.providers.SystemEnvironmentPromptProvider(projectRoot),
+            pl.jclab.refio.core.services.turn.providers.MemoryPromptProvider(
+                store = projectMemoryStore,
+                enabled = { configService.getTyped(pl.jclab.refio.core.config.ConfigKeys.MEMORY_ENABLED) },
+                maxChars = { configService.getTyped(pl.jclab.refio.core.config.ConfigKeys.MEMORY_MAX_CHARS) },
+            ),
+            pl.jclab.refio.core.services.turn.providers.SkillsPromptProvider(skillRegistry)
         )
     }
+
+    /** The memory files (project and user) shown in every prompt and changed by the `project_memory` tool. */
+    val projectMemoryStore = pl.jclab.refio.core.services.memory.ProjectMemoryStore(projectRoot)
+
+    /** Skills (`<name>/SKILL.md`) of this project and of the user, for the prompt, the `skill` tool and `/name`. */
+    val skillRegistry = pl.jclab.refio.core.skills.SkillRegistry(projectRoot)
 
     /**
      * Get the ToolRegistry for this router.
@@ -247,6 +265,7 @@ class CoreApiRouter(
         embeddingProviderFactory = embeddingProviderFactory::create,
         codebaseCacheInvalidator = codebaseCacheInvalidator,
         agentPlanService = agentPlanService,
+        siblingRouter = if (projectRoot != null) { path -> createProjectRouter(path, toolApprovalService = toolApprovalService) } else null,
     )
 
     val chatRouter get() = domainRouters.chatRouter
@@ -295,7 +314,10 @@ class CoreApiRouter(
     fun createProjectRouter(
         projectRoot: java.nio.file.Path,
         projectHandle: pl.jclab.refio.core.project.ProjectHandle? = null,
-        platformProject: Any? = null
+        platformProject: Any? = null,
+        toolApprovalService: ToolApprovalService? = null,
+        /** Where `run_terminal_command` runs its commands (e.g. an ACP client's terminal); null = local processes. */
+        commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null,
     ): CoreApiRouter = pl.jclab.refio.core.api.modules.ProjectRouterFactory.create(
         projectRoot = projectRoot,
         projectHandle = projectHandle,
@@ -305,6 +327,8 @@ class CoreApiRouter(
         promptsService = promptsService,
         taskRepository = taskRepository,
         runConfigOverrides = runConfigOverrides,
+        toolApprovalService = toolApprovalService,
+        commandRunner = commandRunner,
     )
 
     /** Initialize core components (database, prompt defaults, RAG tool). */

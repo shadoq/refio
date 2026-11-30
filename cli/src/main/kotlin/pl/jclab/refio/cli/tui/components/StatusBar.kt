@@ -139,6 +139,9 @@ object StatusBar {
             listOf("↑↓" to "field", "Enter" to "toggle/edit", "←→ 1-0" to "section", "Esc" to "back")
         state.screen == TuiScreen.HELP -> listOf("↑↓" to "scroll", "Esc" to "back")
         state.screen == TuiScreen.HISTORY -> listOf("↑↓" to "select", "Enter" to "open", "Esc" to "back")
+        state.screen == TuiScreen.REWIND && state.rewindChoice != null ->
+            listOf("1-3" to "rewind", "↑↓ Enter" to "choose", "Esc" to "back")
+        state.screen == TuiScreen.REWIND -> listOf("↑↓" to "turn", "Enter" to "rewind to before it", "Esc" to "back")
         state.isStreaming -> listOf("^C" to "cancel", "Tab" to "focus", "^O" to "model", "^Q" to "quit")
         state.selectedMessageIndex >= 0 -> listOf("^P/^B" to "message", "^Y" to "copy", "Esc" to "prompt")
         state.panelFocused && state.activeTab != TuiTab.CHAT ->

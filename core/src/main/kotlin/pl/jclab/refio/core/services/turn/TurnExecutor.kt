@@ -397,7 +397,7 @@ internal class TurnExecutor(
             effectiveModel = effectiveModel,
             effectiveProvider = effectiveProvider,
             responseFormat = responseFormat,
-            maxCostUsd = configService.getTyped(ConfigKeys.AGENT_MAX_COST_USD, taskId),
+            maxCostUsd = configService.getTyped(ConfigKeys.AGENT_MAX_COST_USD, CostBudgets.ownerOf(taskId)),
             maxTurnMinutes = configService.getTyped(ConfigKeys.AGENT_MAX_TURN_MINUTES, taskId),
             baseFormatNudges = configService.getTyped(ConfigKeys.AGENT_MAX_FORMAT_NUDGES, taskId),
             turnStartMs = System.currentTimeMillis(),
@@ -435,6 +435,9 @@ internal class TurnExecutor(
             userMessageStrategy, emitSessionId, emitSourceAgentId, agentName, lastRequest, changedFiles,
         )
 
+        pl.jclab.refio.core.services.context.ConversationImages.visionNotice(userContextRefs, ctx.effectiveProvider, ctx.effectiveModel)
+            ?.let { notice -> listener?.onNotice(taskId, notice) }
+
         try {
             while (state.iteration < ctx.maxIterations) {
                 if (GlobalMetrics.isCancelled(taskId)) {
@@ -445,7 +448,7 @@ internal class TurnExecutor(
                 logger.info { "[TURN_ITERATION] taskId=$taskId, iteration=${state.iteration}/${ctx.maxIterations}" }
 
                 if (ctx.maxCostUsd > 0.0) {
-                    val currentCostUsd = taskRepository.findById(taskId)?.costUsd ?: 0.0
+                    val currentCostUsd = CostBudgets.spent(taskId) { id -> taskRepository.findById(id)?.costUsd ?: 0.0 }
                     if (CostLimitGuard.isExceeded(currentCostUsd, ctx.maxCostUsd)) {
                         logger.warn { "[COST_LIMIT_EXCEEDED] taskId=$taskId, cost=$currentCostUsd >= max=${ctx.maxCostUsd} - aborting turn" }
                         val result = state.buildResult(
@@ -517,6 +520,7 @@ internal class TurnExecutor(
                             "iteration" to state.iteration.toString(),
                             "agentName" to (profileOverrides?.subagentName ?: "default"),
                         ),
+                        listener,
                     )
                 }
 
@@ -556,6 +560,7 @@ internal class TurnExecutor(
                     "guardrailCode" to e.code,
                     "agentName" to (profileOverrides?.subagentName ?: "default"),
                 ),
+                listener,
             )
             val result = state.buildResult(
                 success = false,
@@ -574,6 +579,7 @@ internal class TurnExecutor(
                             "error" to "Operation cancelled by user",
                             "agentName" to (profileOverrides?.subagentName ?: "default"),
                         ),
+                        listener,
                     )
                 }
                 val result = state.buildResult(
@@ -610,6 +616,7 @@ internal class TurnExecutor(
                 "error" to "Maximum iterations exceeded",
                 "agentName" to (profileOverrides?.subagentName ?: "default"),
             ),
+            listener,
         )
         val result = state.buildResult(
             success = false,

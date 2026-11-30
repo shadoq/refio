@@ -19,7 +19,7 @@ class TuiHelpScreenTest {
 
     @Test
     fun `three columns on a wide screen show everything without scrolling`() {
-        val out = text(TuiState(), 200, 49)
+        val out = text(TuiState(), 200, 50)
         assertEquals(3, TuiHelpScreen.columnsFor(200))
         assertTrue(out.last().contains("/ filter · Esc or F1 close"), out.last())
         assertTrue(out.any { it.contains("NAVIGATION") } && out.any { it.contains("STATUS BAR") }, out.joinToString("\n"))
