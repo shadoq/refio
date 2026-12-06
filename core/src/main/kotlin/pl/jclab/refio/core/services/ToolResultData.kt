@@ -55,6 +55,10 @@ data class ToolResultData(
     // want, so denials must not inflate the tool-error rate that aborts a turn. Counted by
     // TurnGuardrails.ConsecutiveDeniedToolTracker instead.
     val notPermitted: Boolean = false,
+    // True when a command ran and exited with a non-zero code: a failing test or build reported
+    // its result, the tool itself worked. Kept out of the tool-error rate for the same reason as
+    // denials, or a fix-and-rerun loop ends the turn while it is converging.
+    val commandFailed: Boolean = false,
     // Sub-LLM usage from tools that internally call an LLM (advance_code_editing,
     // multi_line_editor). Persisted on the TOOL ChatMessage so SessionStatsBar
     // and per-message stats include these tokens — they are real LLM cost.

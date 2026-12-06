@@ -299,6 +299,39 @@ class MultiEditToolTest {
         }
 
         @Test
+        fun `edits without their own path apply to the file named next to edits`() = runBlocking {
+            // Local models name the file once for a batch on one file; failing that whole batch
+            // cost a turn its edit (5 of 7 multi_edit calls in one e2e run had this shape).
+            Files.writeString(tempDir.resolve("errors.go"), "return err\nreturn nil\n")
+
+            val result = tool.execute(mapOf(
+                "path" to "errors.go",
+                "edits" to listOf(
+                    mapOf("old_string" to "return err", "new_string" to "return fmt.Errorf(\"load: %w\", err)"),
+                    mapOf("old_string" to "return nil", "new_string" to "return nil // ok")
+                )
+            ))
+
+            assertToolSuccess(result)
+            assertEquals("return fmt.Errorf(\"load: %w\", err)\nreturn nil // ok\n", readFileContent(tempDir, "errors.go"))
+        }
+
+        @Test
+        fun `an edit's own path wins over the one named next to edits`() = runBlocking {
+            Files.writeString(tempDir.resolve("a.txt"), "alpha")
+            Files.writeString(tempDir.resolve("b.txt"), "beta")
+
+            val result = tool.execute(mapOf(
+                "path" to "a.txt",
+                "edits" to listOf(mapOf("path" to "b.txt", "old_string" to "beta", "new_string" to "BETA"))
+            ))
+
+            assertToolSuccess(result)
+            assertEquals("alpha", readFileContent(tempDir, "a.txt"))
+            assertEquals("BETA", readFileContent(tempDir, "b.txt"))
+        }
+
+        @Test
         fun `should return error when edit has missing old_string`() = runBlocking {
             // When
             val result = tool.execute(mapOf(

@@ -457,7 +457,7 @@ class TurnGuardrails {
                 }
                 "multi_edit" -> {
                     val edits = args["edits"] as? List<*> ?: return null
-                    val paths = edits.mapNotNull { (it as? Map<*, *>)?.get("path") as? String }.sorted()
+                    val paths = edits.mapNotNull { (it as? Map<*, *>)?.get("path") as? String ?: args["path"] as? String }.sorted()
                     if (paths.isEmpty()) return null
                     "multi_edit@${paths.joinToString(",")}"
                 }

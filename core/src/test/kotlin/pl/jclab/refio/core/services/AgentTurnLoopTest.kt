@@ -776,6 +776,62 @@ class AgentTurnLoopTest {
             assertFalse(result.response.contains("Too many tool errors"), "turn ended before the model saw the errors: ${result.response}")
             assertEquals(2, result.iterations)
         }
+
+        @Test
+        fun `failing test runs in a fix and rerun loop do not end the turn as tool errors`() = runTest {
+            // A test command that runs and exits 1 worked as a tool: it reported the remaining
+            // failures. Counting those as tool errors ended a turn one failing test short of done.
+            val testTool = mockk<pl.jclab.refio.core.tools.base.Tool>(relaxed = true) {
+                every { name } returns "read_file"
+                every { mode } returns pl.jclab.refio.core.tools.base.ToolMode.READ_ONLY
+            }
+            every { toolRegistry.getTool("read_file") } returns testTool
+            coEvery { toolExecutor.executeTool(any(), any()) } returns
+                ToolResult(success = false, error = "Command exited with code 1: 1 test failed", exitCode = 1)
+            val runs = (1..7).map {
+                createLLMResponse("""{"response":"rerun","actions":[{"tool":"read_file","arguments":{"path":"test$it.js"}}]}""")
+            }
+            coEvery {
+                llmClient.complete(
+                    provider = any(), model = any(), messages = any(), systemPrompt = any(),
+                    maxTokens = any(), temperature = any(), responseFormat = any(), thinking = any(),
+                    noEgressEnabled = any(), stream = any(), onChunk = any(), taskId = any(),
+                    subtaskId = any(), source = any(), kwargs = any()
+                )
+            } returnsMany runs + createLLMResponse("""{"actions":[],"response":"One test still fails."}""")
+
+            val result = agentTurnLoop.runTurn(taskId = testTaskId, userInput = "Make the tests pass", mode = TaskMode.PLAN)
+
+            assertFalse(result.response.contains("Too many tool errors"), "turn ended on failing tests: ${result.response}")
+            assertEquals(8, result.iterations)
+        }
+
+        @Test
+        fun `a command that never ran still counts as a tool error`() = runTest {
+            // Exit code -1 means the command timed out or could not start: that is the tool failing.
+            val testTool = mockk<pl.jclab.refio.core.tools.base.Tool>(relaxed = true) {
+                every { name } returns "read_file"
+                every { mode } returns pl.jclab.refio.core.tools.base.ToolMode.READ_ONLY
+            }
+            every { toolRegistry.getTool("read_file") } returns testTool
+            coEvery { toolExecutor.executeTool(any(), any()) } returns
+                ToolResult(success = false, error = "Command timed out", exitCode = -1)
+            val runs = (1..7).map {
+                createLLMResponse("""{"response":"rerun","actions":[{"tool":"read_file","arguments":{"path":"test$it.js"}}]}""")
+            }
+            coEvery {
+                llmClient.complete(
+                    provider = any(), model = any(), messages = any(), systemPrompt = any(),
+                    maxTokens = any(), temperature = any(), responseFormat = any(), thinking = any(),
+                    noEgressEnabled = any(), stream = any(), onChunk = any(), taskId = any(),
+                    subtaskId = any(), source = any(), kwargs = any()
+                )
+            } returnsMany runs + createLLMResponse("""{"actions":[],"response":"done"}""")
+
+            val result = agentTurnLoop.runTurn(taskId = testTaskId, userInput = "Make the tests pass", mode = TaskMode.PLAN)
+
+            assertTrue(result.response.contains("Too many tool errors"), "expected the error-rate abort: ${result.response}")
+        }
     }
 
     @Nested

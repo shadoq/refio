@@ -68,9 +68,13 @@ class MultiEditTool(
 
             logger.info { "Applying ${edits.size} edits" }
 
+            // Models often name the file once, next to `edits`, for a batch on one file. Edits that
+            // omit their own path apply to that file instead of failing the whole batch.
+            val defaultPath = (params["path"] as? String)?.takeIf { it.isNotBlank() }
+
             // Parse all edits first
             val parsedEdits = edits.mapIndexed { index, edit ->
-                parseEdit(edit, index)
+                parseEdit(edit, index, defaultPath)
             }
 
             // Validate and compute every edit in memory before touching disk: if a later edit
@@ -164,8 +168,9 @@ class MultiEditTool(
         }
     }
 
-    private fun parseEdit(edit: Map<String, Any>, index: Int): ParsedEdit {
+    private fun parseEdit(edit: Map<String, Any>, index: Int, defaultPath: String?): ParsedEdit {
         val path = edit["path"] as? String
+            ?: defaultPath
             ?: throw EditException("Edit #$index: 'path' is required")
 
         val oldString = edit["old_string"] as? String

@@ -1232,7 +1232,7 @@ internal class TurnIterationRunner(
         var deniedAbort: TurnGuardrails.LoopStatus.ABORT? = null
         var repetitionAbortToolName: String? = null
         val noopCallIds = mutableSetOf<String>()
-        val judgedResults = toolResults.filterNot { (_, result) -> result.notPermitted }
+        val judgedResults = toolResults.filterNot { (_, result) -> result.notPermitted || result.commandFailed }
         errorTracker.recordBatch(failed = judgedResults.count { (_, result) -> !result.success }, total = judgedResults.size)
         for ((toolCall, result) in toolResults) {
             if (result.noop) noopCallIds.add(toolCall.id)

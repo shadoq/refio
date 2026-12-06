@@ -817,7 +817,7 @@ emit_result_record() {
     [[ "$verdict" == PASS* ]] && vlabel="PASS"
     mkdir -p "$E2E_OUT_DIR"
     if [[ -f "$run_json" ]]; then
-        cp "$run_json" "$E2E_OUT_DIR/${id}__${model_label//\//-}__${run_idx}.run.json" 2>/dev/null || true
+        cp "$run_json" "$E2E_OUT_DIR/${id}__${model_label//[\/:]/-}__${run_idx}.run.json" 2>/dev/null || true
     fi
     jq -cn \
         --arg scenario "$id" --arg model "$model_label" --argjson run "$run_idx" \
@@ -1551,7 +1551,7 @@ JSON
     [[ "$(jq -r '.verdict' <<<"$rec" 2>/dev/null)" == "PASS" ]] || { echo "  !! emitted record must have verdict PASS" >&2; fails=1; }
     [[ "$(jq -r '.run' <<<"$rec" 2>/dev/null)" == "3" ]] || { echo "  !! emitted record must carry run index 3" >&2; fails=1; }
     [[ "$(jq -r '.scenario' <<<"$rec" 2>/dev/null)" == "demo-scn" ]] || { echo "  !! emitted record must carry the scenario id" >&2; fails=1; }
-    [[ -f "$gate_out/demo-scn__ollama-qwen3.5:4b__3.run.json" ]] || { echo "  !! emitted run.json copy must exist" >&2; fails=1; }
+    [[ -f "$gate_out/demo-scn__ollama-qwen3.5-4b__3.run.json" ]] || { echo "  !! emitted run.json copy must exist" >&2; fails=1; }
     # Benchmark stats enrichment: the record carries a per-tool histogram + iteration count from run.json.
     [[ "$(jq -r '.tools["grep_search"] // 0' <<<"$rec" 2>/dev/null)" == "1" ]] || { echo "  !! emitted record must carry a per-tool histogram (grep_search=1)" >&2; fails=1; }
     [[ "$(jq -r '.tools | length' <<<"$rec" 2>/dev/null)" == "3" ]] || { echo "  !! emitted record tools histogram must have 3 distinct tools" >&2; fails=1; }

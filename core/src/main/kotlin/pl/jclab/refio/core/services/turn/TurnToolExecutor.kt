@@ -1621,7 +1621,9 @@ class TurnToolExecutor(
                         gson.toJson(buildToolResultMetadata(toolCall.name, argumentsMap, it))
                     },
                     // A subagent that failed half-way has still changed these.
-                    filesChanged = toolResult.filesChanged.orEmpty()
+                    filesChanged = toolResult.filesChanged.orEmpty(),
+                    // Negative codes mean the command timed out or never started.
+                    commandFailed = (toolResult.exitCode ?: 0) > 0
                 )
             }
         } catch (e: CancellationException) {
