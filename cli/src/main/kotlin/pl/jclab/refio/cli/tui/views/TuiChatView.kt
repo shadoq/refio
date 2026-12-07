@@ -178,7 +178,7 @@ object TuiChatView {
             msg.role == "system" -> systemLines(clean, width, theme, glyphs, selected)
             else -> {
                 // Agent events, plans, summaries and questions keep their own layout.
-                val own = TuiMessageBubble.renderToLines(terminal, clean).flatMap { wrapLine(it, width) }
+                val own = TuiMessageBubble.renderToLines(terminal, clean, width).flatMap { wrapLine(it, width) }
                 if (selected && own.isNotEmpty()) listOf(theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) + " " + own.first()) + own.drop(1) else own
             }
         }
@@ -203,7 +203,7 @@ object TuiChatView {
                 (if (msg.costUsd > 0) " · ${StatusBar.formatCost(msg.costUsd, isLocal = false)}" else "")
         }
         val label = (msg.agentName ?: "Refio").uppercase()
-        val body = TuiMessageBubble.assistantBody(terminal, msg).flatMap { wrapLine(it, width) }
+        val body = TuiMessageBubble.assistantBody(terminal, msg, width).flatMap { wrapLine(it, width) }
         val streaming = if (msg.isStreaming) listOf(theme.style("${glyphs.running} streaming${glyphs.ellipsis}", fg = ThemeColor.DIM)) else emptyList()
         return listOf(header(label, msg, width, theme, glyphs, selected, meta)) + body + streaming
     }

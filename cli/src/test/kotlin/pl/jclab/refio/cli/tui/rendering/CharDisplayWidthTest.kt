@@ -29,6 +29,18 @@ class CharDisplayWidthTest {
     }
 
     @Test
+    fun `the emoji selector after a one-column symbol is not sent to the terminal`() {
+        // Models write warnings as U+26A0 U+FE0F. Rows are measured with the sign as one column (Mordant tables
+        // too), but terminals draw the pair in two, which pushed every border after it one column right.
+        // Without the selector the terminal draws the sign in the one column it was given.
+        assertEquals(1, widthOf("⚠️"))
+        assertEquals("│ ⚠ PHP │", TuiRenderBuffer.textPresentation("│ ⚠️ PHP │"))
+        // A sign that is two columns anyway keeps its selector: nothing moves.
+        assertEquals("✅️ ok", TuiRenderBuffer.textPresentation("✅️ ok"))
+        assertEquals("plain", TuiRenderBuffer.textPresentation("plain"))
+    }
+
+    @Test
     fun `combining marks and variation selectors take no column`() {
         assertEquals(1, widthOf("é"))
         assertEquals(1, widthOf("✓︎"))

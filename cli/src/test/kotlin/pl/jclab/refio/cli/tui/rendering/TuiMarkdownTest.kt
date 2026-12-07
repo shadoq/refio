@@ -26,6 +26,26 @@ class TuiMarkdownTest {
     }
 
     @Test
+    fun `a table is laid out for the chat column, not for the whole terminal`() {
+        // The chat column is narrower than the terminal; a table drawn for the terminal was then cut into
+        // pieces by line wrapping and its borders fell apart.
+        val wide = Terminal(terminalInterface = TerminalRecorder(width = 200))
+        val md = """
+            | Element | Wartość | Ocena |
+            |---|---|---|
+            | Backend | PHP/8.1.34 (nagłówek X-Powered-By) | ⚠️ PHP 8.1 jest już EOL (wsparcie kończy się 31.12.2025) - warto zaktualizować do 8.3/8.4 |
+            | CMS | WordPress 7.1.5 (meta generator) | ✅ Wersję warto trzymać na bieżąco; sam meta generator lepiej wyłączyć |
+        """.trimIndent()
+
+        val lines = TuiMarkdown.renderToString(wide, md, width = 60).lines()
+
+        val tooWide = lines.filter { TuiRenderBuffer.visibleLength(it) > 60 }
+        assertTrue(tooWide.isEmpty(), "Rows wider than 60 columns:\n${tooWide.joinToString("\n")}")
+        val widths = lines.filter { it.isNotBlank() }.map { TuiRenderBuffer.visibleLength(it) }.toSet()
+        assertTrue(widths.size == 1, "Every table row should be equally wide, got $widths:\n${lines.joinToString("\n")}")
+    }
+
+    @Test
     fun `should render bold and italic`() {
         val result = TuiMarkdown.renderToString(terminal, "**bold** and *italic*")
         assertTrue(result.contains("bold"))

@@ -1,6 +1,9 @@
 package pl.jclab.refio.cli.tui.rendering
 
 import com.github.ajalt.mordant.markdown.Markdown
+import com.github.ajalt.mordant.rendering.Lines
+import com.github.ajalt.mordant.rendering.Widget
+import com.github.ajalt.mordant.rendering.WidthRange
 import com.github.ajalt.mordant.terminal.Terminal
 
 /**
@@ -16,11 +19,21 @@ object TuiMarkdown {
     }
 
     /**
-     * Render markdown text to a string (for widget composition).
+     * Render markdown text to a string (for widget composition), laid out for [width] columns when given,
+     * otherwise for the whole terminal. A view narrower than the terminal must pass its width: tables are sized
+     * to it, and a table drawn wider and wrapped afterwards loses its borders.
      */
-    fun renderToString(terminal: Terminal, text: String): String {
+    fun renderToString(terminal: Terminal, text: String, width: Int? = null): String {
         if (text.isBlank()) return ""
-        return renumberList(terminal.render(Markdown(text)), firstListNumber(text))
+        val markdown = Markdown(text)
+        val widget = if (width != null && width > 0) FixedWidth(markdown, width) else markdown
+        return renumberList(terminal.render(widget), firstListNumber(text))
+    }
+
+    /** Lays [inner] out for [width] columns, whatever width the terminal reports. */
+    private class FixedWidth(private val inner: Widget, private val width: Int) : Widget {
+        override fun measure(t: Terminal, width: Int): WidthRange = inner.measure(t, this.width)
+        override fun render(t: Terminal, width: Int): Lines = inner.render(t, this.width)
     }
 
     private val LIST_ITEM = Regex("""^ {0,3}(\d{1,9})[.)][ \t]""")

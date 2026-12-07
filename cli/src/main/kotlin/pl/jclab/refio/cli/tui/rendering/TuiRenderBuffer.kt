@@ -100,6 +100,26 @@ class TuiRenderBuffer(val maxWidth: Int, val maxHeight: Int) {
             return CONTROL_CHARS.replace(coloursOnly, "")
         }
 
+        /**
+         * [row] without the emoji selector (U+FE0F) after a symbol measured as one column. Rows are measured with
+         * the selector as zero columns, Mordant's tables included, but terminals draw such a pair (like U+26A0 U+FE0F)
+         * in two columns, pushing the rest of the row, frame borders too, one column to the right. Without the
+         * selector the terminal draws the symbol in the one column it was given.
+         */
+        fun textPresentation(row: String): String {
+            if (row.indexOf('️') < 0) return row
+            val sb = StringBuilder(row.length)
+            var previousWidth = 0
+            var i = 0
+            while (i < row.length) {
+                val cp = row.codePointAt(i)
+                if (!(cp == 0xFE0F && previousWidth == 1)) sb.appendCodePoint(cp)
+                previousWidth = charDisplayWidth(cp)
+                i += Character.charCount(cp)
+            }
+            return sb.toString()
+        }
+
         /** Code points below U+FFFF with default emoji presentation (East Asian Width "W" since Unicode 9). */
         private val BMP_EMOJI_PRESENTATION: List<IntRange> = listOf(
             0x231A..0x231B, 0x23E9..0x23EC, 0x23F0..0x23F0, 0x23F3..0x23F3, 0x25FD..0x25FE,

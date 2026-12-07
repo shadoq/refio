@@ -73,7 +73,7 @@ class TuiScreenBuffer(val width: Int, val height: Int) {
             // Absolute cursor positioning per row (1-based ANSI coordinates)
             sb.append("\u001b[${i + 1};1H")
             // Last line of defence: nothing drawn may reach the terminal as a command, only as text and colour.
-            val row = TuiRenderBuffer.keepOnlyColours(rows[i])
+            val row = TuiRenderBuffer.textPresentation(TuiRenderBuffer.keepOnlyColours(rows[i]))
             sb.append(row)
             // Clear the rest of a shorter row. After a full-width row the cursor stays on the last
             // cell, and erasing from there would wipe that cell (the right border of every frame).
