@@ -24,7 +24,14 @@ private val logger = KotlinLogging.logger {}
  * - **Raw mode** (real TTY): JLine3 raw input with F-keys, Ctrl+combinations, single-char dispatch
  * - **Line mode** (no TTY / dumb terminal): Reads full lines from System.in, supports /commands and chat
  */
-class TuiInputHandler(private val terminal: Terminal) {
+class TuiInputHandler(
+    private val terminal: Terminal,
+    /**
+     * The state a key acts on. The drawn [TuiViewModel.stateFlow] is debounced, so keys typed or pasted
+     * faster than a frame would each act on the same old snapshot; the app passes the state as it is now.
+     */
+    private val currentState: (TuiViewModel) -> TuiState = { it.stateFlow.value },
+) {
 
     @Volatile
     private var running = true
@@ -145,7 +152,7 @@ class TuiInputHandler(private val terminal: Terminal) {
     var layoutMode: () -> LayoutMode = { LayoutMode.Wide }
 
     internal fun dispatchAction(action: TuiAction, viewModel: TuiViewModel) {
-        val rawState = viewModel.stateFlow.value
+        val rawState = currentState(viewModel)
         val narrowPanel = layoutMode() == LayoutMode.Narrow && rawState.screen == TuiScreen.MAIN && rawState.activeTab != TuiTab.CHAT
         val state = if (narrowPanel && !rawState.panelFocused) rawState.copy(panelFocused = true) else rawState
 
@@ -165,10 +172,12 @@ class TuiInputHandler(private val terminal: Terminal) {
         if (state.screen == TuiScreen.HELP) { handleHelpAction(action, state, viewModel); return }
         if (state.screen == TuiScreen.HISTORY) { handleHistoryAction(action, state, viewModel); return }
         if (state.screen == TuiScreen.REWIND) { handleRewindAction(action, state, viewModel); return }
+        if (state.screen == TuiScreen.CHANGES) { handleChangesAction(action, viewModel); return }
 
         if (handleActiveTabAction(action, state, viewModel)) return
         if (state.modelSelectorVisible) { handleModelSelectorAction(action, viewModel); return }
-        if (state.autocompleteVisible && handleAutocompleteAction(action, state, viewModel)) return
+        // Keys can arrive faster than a frame (a paste, a quick typist): ask for the list as it is now.
+        if ((state.autocompleteVisible || viewModel.liveAutocompleteVisible()) && handleAutocompleteAction(action, state, viewModel)) return
 
         val chatVisible = state.screen == TuiScreen.MAIN && !narrowPanel && !(state.panelFocused && state.activeTab != TuiTab.CHAT)
         if (chatVisible && state.selectedMessageIndex >= 0 && handleSelectionKey(action, viewModel)) return
@@ -252,6 +261,19 @@ class TuiInputHandler(private val terminal: Terminal) {
     private fun activateSelectedSettingsField(state: TuiState, viewModel: TuiViewModel) {
         viewModel.disarmSettingsReset()
         val field = TuiSettingsScreen.getSelectedField(state.settingsTab, state.settingsSelectedField) ?: return
+        if (field.sectionKey.startsWith(TuiSettingsScreen.MODEL_ROW_PREFIX)) {
+            val fullId = field.sectionKey.removePrefix(TuiSettingsScreen.MODEL_ROW_PREFIX)
+            viewModel.toggleModelShown(fullId.substringBefore('/'), fullId.substringAfter('/'))
+            return
+        }
+        if (field.sectionKey.startsWith(TuiSettingsScreen.THEME_ROW_PREFIX)) {
+            viewModel.setTheme(field.sectionKey.removePrefix(TuiSettingsScreen.THEME_ROW_PREFIX))
+            return
+        }
+        if (field.sectionKey.startsWith(TuiSettingsScreen.MODEL_PRESET_PREFIX)) {
+            field.sectionKey.removePrefix(TuiSettingsScreen.MODEL_PRESET_PREFIX).toIntOrNull()?.let { viewModel.applyModelPreset(it) }
+            return
+        }
         if (field.sectionKey.startsWith(TuiSettingsScreen.TOOL_PERMISSION_PREFIX)) {
             val rest = field.sectionKey.removePrefix(TuiSettingsScreen.TOOL_PERMISSION_PREFIX)
             val toolName = rest.substringBeforeLast(".")
@@ -264,8 +286,10 @@ class TuiInputHandler(private val terminal: Terminal) {
         val (section, key) = parts
         val config = viewModel.getConfigSection(section)
         when (field.type) {
+            TuiSettingsScreen.FieldType.ACTION -> Unit
             TuiSettingsScreen.FieldType.BOOL -> {
-                val current = config[key]?.lowercase() in listOf("true", "1", "yes")
+                // Same value the checkbox shows: a key nobody set is in effect with its default.
+                val current = (config[key] ?: viewModel.getConfigDefaults(section)[key])?.lowercase() in listOf("true", "1", "yes")
                 viewModel.settingsToggleBool(section, key, current)
             }
             TuiSettingsScreen.FieldType.CYCLE -> {
@@ -290,6 +314,19 @@ class TuiInputHandler(private val terminal: Terminal) {
 
     private fun handleSettingsChar(ch: Char, state: TuiState, viewModel: TuiViewModel) {
         if (ch == '-') { viewModel.setSettingsTab(10); return }
+        // Space flips a checkbox or a model row, like Enter.
+        if (ch == ' ') {
+            val field = TuiSettingsScreen.getSelectedField(state.settingsTab, state.settingsSelectedField)
+            if (field?.type == TuiSettingsScreen.FieldType.BOOL) activateSelectedSettingsField(state, viewModel)
+            return
+        }
+        if (TuiSettingsScreen.tabTitle(state.settingsTab) == "Models") {
+            when (ch) {
+                'a' -> { viewModel.disarmSettingsReset(); viewModel.setListedModelsShown(true); return }
+                'n' -> { viewModel.disarmSettingsReset(); viewModel.setListedModelsShown(false); return }
+                '/' -> { viewModel.disarmSettingsReset(); viewModel.settingsStartEdit(TuiSettingsScreen.MODEL_FILTER_KEY, TuiSettingsScreen.modelFilter); return }
+            }
+        }
         val groupValue = when (ch) { 'a' -> "ON"; 'k' -> "ASK"; 'x' -> "OFF"; else -> null }
         if (groupValue != null && TuiSettingsScreen.tabTitle(state.settingsTab) == "Tools") {
             TuiSettingsScreen.toolGroupAt(state.settingsTab, state.settingsSelectedField)?.let { (tools, agentColumn) ->
@@ -380,6 +417,26 @@ class TuiInputHandler(private val terminal: Terminal) {
                     viewModel.setHistoryFilter("*")
                 }
             }
+            else -> Unit
+        }
+    }
+
+    private fun handleChangesAction(action: TuiAction, viewModel: TuiViewModel) {
+        val changes = viewModel.changes
+        when (action) {
+            is TuiAction.ScrollUp -> changes.move(-1)
+            is TuiAction.ScrollDown -> changes.move(+1)
+            is TuiAction.PageUp -> changes.scrollDiff(-CHANGES_DIFF_PAGE)
+            is TuiAction.PageDown -> changes.scrollDiff(CHANGES_DIFF_PAGE)
+            is TuiAction.SendMessage -> viewModel.openSelectedChangeDiff()
+            is TuiAction.BackToMain -> viewModel.setScreen(TuiScreen.MAIN)
+            // F4 again closes the screen; another F key goes where it always goes.
+            is TuiAction.SwitchScreen -> viewModel.setScreen(action.screen)
+            is TuiAction.SwitchTab -> { viewModel.setScreen(TuiScreen.MAIN); viewModel.setActiveTab(action.tab) }
+            is TuiAction.TypeChar -> if (action.char == 'r') {
+                changes.selected()?.turn?.let { viewModel.openRewindAt(it.userMessageId) }
+            }
+            is TuiAction.Quit -> { viewModel.shutdown(); stop() }
             else -> Unit
         }
     }
@@ -561,8 +618,8 @@ class TuiInputHandler(private val terminal: Terminal) {
             is TuiAction.ScrollDown, is TuiAction.AutocompleteNext -> { viewModel.autocompleteNext(); return true }
             is TuiAction.ScrollUp, is TuiAction.AutocompletePrev -> { viewModel.autocompletePrev(); return true }
             is TuiAction.SendMessage -> {
-                val selected = state.autocompleteCandidates.getOrNull(state.autocompleteSelectedIndex)
-                if (selected != null && SlashActions.find(selected, viewModel.slashTemplateNames()) != null) {
+                val selected = viewModel.liveAutocompleteSelection()
+                if (selected != null && SlashActions.runsFromList(selected, viewModel.slashTemplateNames())) {
                     viewModel.autocompleteDismiss()
                     handleCommand(selected, viewModel)
                 } else {
@@ -573,11 +630,8 @@ class TuiInputHandler(private val terminal: Terminal) {
             is TuiAction.TogglePanelFocus, is TuiAction.AutocompleteAccept -> { viewModel.autocompleteAccept(); return true }
             is TuiAction.BackToMain, is TuiAction.AutocompleteDismiss -> { viewModel.autocompleteDismiss(); return true }
             is TuiAction.Backspace -> {
-                val current = state.inputBuffer
-                if (current.isNotEmpty()) {
-                    viewModel.updateInputBuffer(current.dropLast(1))
-                    viewModel.updateAutocompleteFilter()
-                }
+                viewModel.deleteAtCursor()
+                viewModel.updateAutocompleteFilter()
                 return true
             }
             is TuiAction.TypeChar -> {
@@ -605,7 +659,8 @@ class TuiInputHandler(private val terminal: Terminal) {
             }
             is TuiAction.BackToMain -> viewModel.setScreen(TuiScreen.MAIN)
             is TuiAction.SendMessage -> {
-                val input = state.inputBuffer
+                // What is in the prompt now: the snapshot may miss the last keys, or still hold a message just sent.
+                val input = viewModel.liveInputBuffer()
                 viewModel.clearPasteMarker()
                 if (input.isNotBlank()) {
                     handleCommand(input, viewModel) || run {
@@ -616,10 +671,10 @@ class TuiInputHandler(private val terminal: Terminal) {
             }
             is TuiAction.TypeChar -> {
                 viewModel.insertAtCursor(action.char)
-                val newBuffer = viewModel.stateFlow.value.inputBuffer
+                // The live buffer: the state snapshot is debounced and would still miss the typed character.
+                val newBuffer = viewModel.liveInputBuffer()
                 when (action.char) {
                     '@' -> viewModel.triggerAutocomplete()
-                    '!' -> viewModel.triggerSubagentAutocomplete()
                     '/' -> {
                         if (newBuffer.trimStart().startsWith("/") && !newBuffer.trimStart().contains(" ")) {
                             viewModel.triggerCommandAutocomplete()
@@ -658,7 +713,7 @@ class TuiInputHandler(private val terminal: Terminal) {
             is TuiAction.ScrollRight -> viewModel.moveCursorRight()
             is TuiAction.PageUp -> if (state.activeTab == TuiTab.CHAT && state.screen == TuiScreen.MAIN) repeat(10) { viewModel.chatScrollUp() }
             is TuiAction.PageDown -> if (state.activeTab == TuiTab.CHAT && state.screen == TuiScreen.MAIN) repeat(10) { viewModel.chatScrollDown() }
-            is TuiAction.ToggleExpand -> Unit
+            is TuiAction.ToggleExpand -> if (state.activeTab == TuiTab.CHAT && state.screen == TuiScreen.MAIN) viewModel.toggleLastToolGroup()
             is TuiAction.NewLine -> viewModel.updateInputBuffer(state.inputBuffer + "\n")
             is TuiAction.TogglePanelFocus -> {
                 val panelBeside = state.activeTab != TuiTab.CHAT && layoutMode() != LayoutMode.Narrow
@@ -672,7 +727,7 @@ class TuiInputHandler(private val terminal: Terminal) {
     }
 
     /**
-     * Keys while a message or tool row is selected in the chat: Space/Enter expand a tool row, `o` opens its
+     * Keys while a message or tool row is selected in the chat: Space/Enter/Ctrl+R expand a tool row, `o` opens its
      * whole output, `v` shows a whole message, Esc returns to the prompt. Any other letter also returns to
      * the prompt and is typed there. Returns true when the key was used here.
      */
@@ -720,7 +775,7 @@ class TuiInputHandler(private val terminal: Terminal) {
                 viewModel.clearMessageSelection()
                 true
             }
-            is TuiAction.SendMessage -> {
+            is TuiAction.SendMessage, is TuiAction.ToggleExpand -> {
                 if (unit is TranscriptUnit.Tool) viewModel.toggleToolRowExpanded(unit.key)
                 unit is TranscriptUnit.Tool
             }
@@ -760,6 +815,10 @@ class TuiInputHandler(private val terminal: Terminal) {
      * change persistent task state instead of producing a user message.
      */
     internal fun handleCommand(input: String, viewModel: TuiViewModel): Boolean {
+        pl.jclab.refio.core.session.UserShellCommand.parseInput(input)?.let { shell ->
+            viewModel.runShellCommand(shell.command, shell.askModel)
+            return true
+        }
         SlashActions.find(input, viewModel.slashTemplateNames())?.let { action ->
             viewModel.updateInputBuffer("")
             val keyAction = action.action
@@ -782,7 +841,13 @@ class TuiInputHandler(private val terminal: Terminal) {
                 viewModel.openRewind()
                 return true
             }
+            "/${SlashActions.CHANGES}" -> {
+                viewModel.updateInputBuffer("")
+                viewModel.openChanges()
+                return true
+            }
         }
+        if (handleArgumentCommand(input.trim(), viewModel)) return true
         if (input.trim() == "/${SlashActions.MEMORY}") {
             viewModel.updateInputBuffer("")
             viewModel.showMemory()
@@ -798,7 +863,13 @@ class TuiInputHandler(private val terminal: Terminal) {
             viewModel.applyAttemptsCommand(command)
             return true
         }
-        if (input != "/goal" && !input.startsWith("/goal ")) return false
+        if (input != "/goal" && !input.startsWith("/goal ")) {
+            // `/word` that nothing knows: say so instead of sending it to the model as text.
+            val unknown = SlashActions.unknownCommand(input, viewModel.slashTemplateNames()) ?: return false
+            viewModel.updateInputBuffer("")
+            viewModel.addSystemMessage("Unknown command /$unknown. Type / to see the commands, skills and templates.")
+            return true
+        }
         viewModel.updateInputBuffer("")
         val args = input.removePrefix("/goal").trim()
         when {
@@ -812,5 +883,33 @@ class TuiInputHandler(private val terminal: Terminal) {
             else -> viewModel.setGoal(args)
         }
         return true
+    }
+
+    /** `/mode`, `/status`, `/cost`, `/mcp`, `/agents`, `/skills`, `/export`, `/theme`; true when [input] was one of them. */
+    private fun handleArgumentCommand(input: String, viewModel: TuiViewModel): Boolean {
+        val name = input.removePrefix("/").substringBefore(' ').lowercase()
+        if (!input.startsWith("/") || SlashActions.COMMANDS.none { it.name == name }) return false
+        if (viewModel.slashTemplateNames().any { it.equals(name, ignoreCase = true) }) return false
+        val arg = input.substringAfter(' ', "").trim()
+        viewModel.updateInputBuffer("")
+        when (name) {
+            "mode" -> {
+                val mode = arg.lowercase()
+                if (mode in SlashActions.MODES) viewModel.switchMode(mode.uppercase())
+                else viewModel.addSystemMessage("Usage: /mode chat|plan|agent")
+            }
+            "status", "cost" -> viewModel.showStatus()
+            "mcp" -> { viewModel.setScreen(TuiScreen.SETTINGS); viewModel.setSettingsTab(5) }
+            "agents" -> viewModel.showSubagents()
+            "skills" -> viewModel.showSkills()
+            "export" -> viewModel.exportConversationTo(arg.ifBlank { null })
+            "theme" -> viewModel.themeCommand(arg)
+        }
+        return true
+    }
+
+    private companion object {
+        /** Lines PgUp / PgDn move the diff on the changes screen. */
+        const val CHANGES_DIFF_PAGE = 15
     }
 }

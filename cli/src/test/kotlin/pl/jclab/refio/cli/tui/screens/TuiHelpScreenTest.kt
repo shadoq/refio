@@ -36,7 +36,7 @@ class TuiHelpScreenTest {
     fun `slash filters the rows and keeps only matching sections`() {
         val out = text(TuiState(helpFilter = "diff"), 200, 49)
         assertTrue(out.any { it.contains("Open the full diff first") }, out.joinToString("\n"))
-        assertTrue(out.any { it.contains("@git_diff") })
+        assertTrue(out.any { it.contains("@diff") })
         assertFalse(out.any { it.contains("Ctrl+Q") })
         assertTrue(out.last().startsWith("/ diff_"))
     }

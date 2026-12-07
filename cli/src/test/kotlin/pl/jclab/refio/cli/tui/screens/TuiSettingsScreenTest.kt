@@ -44,6 +44,34 @@ class TuiSettingsScreenTest {
     }
 
     @Test
+    fun `a flag nobody set shows the default the engine uses, not an empty box`() {
+        // rag.enabled defaults to on: an empty box here made users believe RAG was off while the IDE indexed.
+        every { viewModel.getConfigSection("rag") } returns emptyMap()
+        every { viewModel.getConfigDefaults("rag") } returns mapOf("enabled" to "true")
+
+        val out = text(TuiState(screen = TuiScreen.SETTINGS, settingsTab = 4), 200)
+
+        assertTrue(out.any { it.contains("[x] RAG enabled") }, out.joinToString("\n"))
+    }
+
+    @Test
+    fun `every model is a row the cursor reaches, and the filter narrows the rows`() {
+        fun model(provider: String, id: String) = TuiSettingsScreen.CachedModelEntry(id, provider, id, 128_000, null, showInDropdown = false)
+        TuiSettingsScreen.refreshModels((1..40).map { model("anthropic", "claude-$it") } + model("ollama", "qwen3.5:35b"))
+        try {
+            val rows = { TuiSettingsScreen.fieldsFor(2).filter { it.sectionKey.startsWith(TuiSettingsScreen.MODEL_ROW_PREFIX) } }
+            // All 41 models, not the first 30 with "... and N more".
+            assertEquals(41, rows().size)
+
+            TuiSettingsScreen.modelFilter = "QWEN"
+            assertEquals(listOf("modelrow.ollama/qwen3.5:35b"), rows().map { it.sectionKey })
+        } finally {
+            TuiSettingsScreen.modelFilter = ""
+            TuiSettingsScreen.refreshModels(emptyList())
+        }
+    }
+
+    @Test
     fun `each group is its own frame and the section list sits on the left`() {
         val out = text(TuiState(screen = TuiScreen.SETTINGS, settingsTab = 0), 140)
         assertTrue(out.first().startsWith("╭─ SETTINGS"), out.joinToString("\n"))
@@ -91,5 +119,22 @@ class TuiSettingsScreenTest {
     @Test
     fun `out of range tab falls back to the first one`() {
         assertEquals(30, TuiSettingsScreen.renderToLines(TuiState(screen = TuiScreen.SETTINGS, settingsTab = 99), 120, 30, theme, Glyphs.UNICODE).size)
+    }
+
+    @Test
+    fun `the theme tab lists every theme, opens on the saved one and previews the row under the cursor`() {
+        every { viewModel.getConfigSection("ui") } returns mapOf("tui_theme" to "nord")
+        val themeTab = 10
+        val start = TuiSettingsScreen.firstField(themeTab)
+
+        assertEquals("nord", TuiSettingsScreen.previewedTheme(TuiScreen.SETTINGS, themeTab, start), "opening the tab changes no colours")
+        assertEquals("dracula", TuiSettingsScreen.previewedTheme(TuiScreen.SETTINGS, themeTab, start + 1))
+        assertEquals(null, TuiSettingsScreen.previewedTheme(TuiScreen.MAIN, themeTab, start + 1), "outside the settings the saved theme applies")
+        assertEquals(0, TuiSettingsScreen.firstField(0))
+
+        val out = text(TuiState(screen = TuiScreen.SETTINGS, settingsTab = themeTab, settingsSelectedField = start), 200, 45)
+        assertTrue(out.any { it.contains("* nord") }, out.joinToString("\n"))
+        assertTrue(out.any { it.contains("github-light") })
+        assertTrue(out.any { it.contains("Why not the background") })
     }
 }

@@ -53,6 +53,15 @@ class ConversationImagesTest {
     private fun imagesIn(message: LLMMessage) = message.parts.filterIsInstance<LLMContentPart.Image>()
 
     @Test
+    fun `mentions inside pasted code are not context references`() {
+        val prompt = "Why does @file:src/App.kt fail?\n```kotlin\n@file:JvmName(\"Utils\")\npackage x\n```\nand `@diff` is fine"
+
+        val refs = PromptInputProcessor.extractInlineContextRefs(prompt)
+
+        assertEquals(listOf(ContextType.FILE to "src/App.kt"), refs.map { it.type to it.path })
+    }
+
+    @Test
     fun `@image in the prompt and on the command line becomes an image reference`() {
         val inline = PromptInputProcessor.extractInlineContextRefs("What is wrong here? @image:shots/error.png thanks")
         val cli = ContextRefSpec.parse("@image:shots/error.png")

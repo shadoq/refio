@@ -8,11 +8,13 @@ import pl.jclab.refio.cli.tui.rendering.LayoutMode
 import pl.jclab.refio.cli.tui.rendering.TextFit
 import pl.jclab.refio.cli.tui.rendering.TuiColors
 import pl.jclab.refio.cli.tui.rendering.TuiRenderBuffer
+import pl.jclab.refio.cli.tui.state.TuiScreen
 import pl.jclab.refio.cli.tui.state.TuiState
 import pl.jclab.refio.cli.tui.state.TuiViewModel
 import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
+import pl.jclab.refio.cli.tui.theme.ThemePalette
 import pl.jclab.refio.cli.tui.views.TuiRagView
 
 /**
@@ -61,6 +63,32 @@ object TuiSettingsScreen {
     /** Prefix marking fields persisted through the tool-permissions API, not raw config. */
     const val TOOL_PERMISSION_PREFIX = "toolperm."
 
+    /** Prefix of a model row on the Models tab: `modelrow.<provider>/<modelId>`; toggles whether pickers offer it. */
+    const val MODEL_ROW_PREFIX = "modelrow."
+
+    /** Prefix of a preset row on the Models tab: `modelpreset.<index>`; Enter applies the preset. */
+    const val MODEL_PRESET_PREFIX = "modelpreset."
+
+    /** Prefix of a theme row on the Theme tab: `themerow.<name>`; ↑↓ previews the theme, Enter keeps it. */
+    const val THEME_ROW_PREFIX = "themerow."
+
+    /** The theme the selected Theme-tab row previews, or null when no theme row is selected. */
+    fun previewedTheme(screen: TuiScreen, tab: Int, field: Int): String? {
+        if (screen != TuiScreen.SETTINGS || tabTitle(tab) != "Theme") return null
+        return getSelectedField(tab, field)?.sectionKey
+            ?.takeIf { it.startsWith(THEME_ROW_PREFIX) }?.removePrefix(THEME_ROW_PREFIX)
+    }
+
+    /** Field the cursor starts on when [tab] opens: the saved theme's row in the Theme tab, else the first. */
+    fun firstField(tab: Int): Int {
+        if (tabTitle(tab) != "Theme") return 0
+        val saved = "$THEME_ROW_PREFIX${ThemePalette.byName(viewModel?.getConfigSection("ui")?.get("tui_theme")).name}"
+        return fieldsFor(tab).indexOfFirst { it.sectionKey == saved }.coerceAtLeast(0)
+    }
+
+    /** Edit-field key of the model list filter; never saved to config. */
+    const val MODEL_FILTER_KEY = "filter models"
+
     data class SettingsField(
         val sectionKey: String, // e.g. "general.streaming_enabled" or "toolperm.read_file.plan"
         val label: String,
@@ -73,7 +101,7 @@ object TuiSettingsScreen {
         val credential: Boolean = false
     )
 
-    enum class FieldType { BOOL, TEXT, CYCLE }
+    enum class FieldType { BOOL, TEXT, CYCLE, ACTION }
 
     fun setViewModel(vm: TuiViewModel) {
         viewModel = vm
@@ -88,8 +116,11 @@ object TuiSettingsScreen {
     /** One line above the groups, outside any frame (legends, notices). */
     private data class NoteItem(val text: String) : Item
     private data class TextItem(val text: String) : Item
+    /** Plain prose inside a frame, wrapped to the frame's width. */
+    private data class ParagraphItem(val text: String) : Item
     private data class FieldItem(val field: SettingsField, val display: String, val checked: Boolean? = null, val isDefault: Boolean = false) : Item
     private data class ProviderItem(val name: String, val configured: Boolean) : Item
+    private data class ModelRowItem(val field: SettingsField, val model: CachedModelEntry, val roles: String) : Item
     private data class ToolRowItem(
         val tool: String,
         val plan: SettingsField,
@@ -101,6 +132,7 @@ object TuiSettingsScreen {
 
     private fun Item.fields(): List<SettingsField> = when (this) {
         is FieldItem -> listOf(field)
+        is ModelRowItem -> listOf(field)
         is ToolRowItem -> listOf(plan, agent)
         else -> emptyList()
     }
@@ -200,9 +232,26 @@ object TuiSettingsScreen {
         val tail = listOfNotNull(
             "",
             theme.style(CONFIG_PATH, fg = ThemeColor.DIM),
-            state.settingsNotice?.let { theme.style(it.text, fg = if (it.error) ThemeColor.ERR else ThemeColor.OK) }
-        )
+        ) + state.settingsNotice?.let { notice ->
+            // The column is narrow: wrap the notice instead of cutting off the part that says what failed.
+            wrapWords(notice.text, frame.innerSize(NAV_WIDTH, 3).first).map { theme.style(it, fg = if (notice.error) ThemeColor.ERR else ThemeColor.OK) }
+        }.orEmpty()
         return frame.render(NAV_WIDTH, height, "settings", null, FrameState.INACTIVE, rows + tail)
+    }
+
+    /** Splits [text] into lines of at most [width] columns at spaces; a longer word is cut. */
+    internal fun wrapWords(text: String, width: Int): List<String> {
+        val lines = mutableListOf<String>()
+        var line = ""
+        for (word in text.split(' ').filter { it.isNotEmpty() }.flatMap { it.chunked(width.coerceAtLeast(1)) }) {
+            line = when {
+                line.isEmpty() -> word
+                line.length + 1 + word.length <= width -> "$line $word"
+                else -> { lines += line; word }
+            }
+        }
+        if (line.isNotEmpty()) lines += line
+        return lines
     }
 
     /** Narrow screens: the sections on one line, scrolled so the current one shows. */
@@ -224,7 +273,7 @@ object TuiSettingsScreen {
         state.settingsResetArmed -> listOf(theme.style("Press R again to reset ALL settings, Esc to cancel", fg = ThemeColor.ERR, bold = true))
         else -> {
             val extra = when (tabTitle(state.settingsTab)) {
-                "Models" -> " · F refresh models"
+                "Models" -> " · Space show/hide · a show all · n hide all · / filter · F refresh models"
                 "Tools" -> " · Tab next group · a/k/x whole group ON/ASK/OFF"
                 else -> ""
             }
@@ -309,10 +358,17 @@ object TuiSettingsScreen {
         for (item in group.items) {
             when (item) {
                 is TextItem -> lines += item.text
+                is ParagraphItem -> lines += wrapWords(item.text, (inner - 1).coerceAtLeast(10)).map { theme.style(it, fg = ThemeColor.DIM) }
                 is FieldItem -> {
                     val selected = field == state.settingsSelectedField
                     if (selected) selectedLine = lines.size
                     lines += fieldLine(item, selected, labelWidth, inner, theme, glyphs)
+                    field++
+                }
+                is ModelRowItem -> {
+                    val selected = field == state.settingsSelectedField
+                    if (selected) selectedLine = lines.size
+                    lines += modelLine(item, selected, inner, theme, glyphs)
                     field++
                 }
                 is ToolRowItem -> {
@@ -336,6 +392,11 @@ object TuiSettingsScreen {
         val marker = if (selected) theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) else " "
         val labelColour = if (selected) ThemeColor.ACCENT else ThemeColor.TEXT
         return when (item.field.type) {
+            FieldType.ACTION -> {
+                val label = TuiRenderBuffer.fitToWidth(TextFit.truncateEnd(item.field.label, labelWidth, glyphs.ellipsis), labelWidth)
+                "$marker " + theme.style(label, fg = labelColour, bold = selected) + "  " +
+                    theme.style(TextFit.truncateEnd(item.display, (inner - labelWidth - 4).coerceAtLeast(1), glyphs.ellipsis), fg = ThemeColor.DIM)
+            }
             FieldType.BOOL -> {
                 val box = if (item.checked == true) theme.style("[x]", fg = ThemeColor.OK) else theme.style("[ ]", fg = ThemeColor.DIM)
                 "$marker $box " + theme.style(TextFit.truncateEnd(item.field.label, (inner - 6).coerceAtLeast(1), glyphs.ellipsis), fg = labelColour, bold = selected)
@@ -351,6 +412,19 @@ object TuiSettingsScreen {
                 "$marker " + theme.style(label, fg = labelColour, bold = selected) + "  " + value
             }
         }
+    }
+
+    private fun modelLine(item: ModelRowItem, selected: Boolean, inner: Int, theme: Theme, glyphs: Glyphs): String {
+        val marker = if (selected) theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) else " "
+        val box = if (item.model.showInDropdown) theme.style("[x]", fg = ThemeColor.OK) else theme.style("[ ]", fg = ThemeColor.DIM)
+        val model = item.model
+        val (priceIn, priceOut) = when {
+            model.provider.lowercase() in LOCAL_PROVIDERS -> "local" to "local"
+            model.pricing == null -> "-" to "-"
+            else -> formatPrice(model.pricing.inputPer1M) to formatPrice(model.pricing.outputPer1M)
+        }
+        val row = TextFit.truncateEnd(modelRow(model.provider, model.id, formatContextSize(model.contextSize), priceIn, priceOut, item.roles), (inner - 6).coerceAtLeast(1), glyphs.ellipsis)
+        return "$marker $box " + if (selected) theme.style(row, fg = ThemeColor.ACCENT, bold = true) else row
     }
 
     private fun toolLine(item: ToolRowItem, column: Int, toolWidth: Int, inner: Int, theme: Theme, glyphs: Glyphs): String {
@@ -379,9 +453,9 @@ object TuiSettingsScreen {
         val files = state.ragIndexedFiles.size
         val text = when {
             files > 0 && state.ragEnabled == false ->
-                "$files files are indexed, but RAG is disabled, so @codebase: and rag_search return nothing. Turn on \"RAG enabled\" below; F4 browses the index."
+                "$files files are indexed, but RAG is disabled, so @codebase: and rag_search return nothing. Turn on \"RAG enabled\" below; F10 browses the index."
             files == 0 && state.ragEnabled == true && state.ragIndexingProgress < 0 ->
-                "RAG is enabled but nothing is indexed yet, so @codebase: and rag_search return nothing. Start indexing in the RAG panel (F4, r)."
+                "RAG is enabled but nothing is indexed yet, so @codebase: and rag_search return nothing. Start indexing in the RAG panel (F10, r)."
             else -> return null
         }
         val title = if (files > 0) "! index ready, RAG off" else "! RAG on, no index"
@@ -398,7 +472,7 @@ object TuiSettingsScreen {
         } else {
             TuiRagView.fileTable(files, -1, inner, FILES_IN_SETTINGS + 2, theme, glyphs)
         }
-        return frame.render(width, body.size + 2, "indexed files", "${files.size} · F4 browse, r reindex", FrameState.INACTIVE, body)
+        return frame.render(width, body.size + 2, "indexed files", "${files.size} · F10 browse, r reindex", FrameState.INACTIVE, body)
     }
 
     /**
@@ -443,7 +517,9 @@ object TuiSettingsScreen {
     }
 
     private fun boolItem(section: String, key: String, label: String, config: Map<String, String>): FieldItem {
-        val checked = config[key]?.lowercase() in listOf("true", "1", "yes")
+        // A key nobody set is still in effect with its built-in default (rag.enabled defaults to on).
+        val value = config[key] ?: viewModel?.getConfigDefaults(section)?.get(key)
+        val checked = value?.lowercase() in listOf("true", "1", "yes")
         return FieldItem(SettingsField("$section.$key", label, FieldType.BOOL), display = "", checked = checked)
     }
 
@@ -588,41 +664,43 @@ object TuiSettingsScreen {
         items.add(TextItem(TuiColors.muted("LLM: the auxiliary model decides. DECISION: only the decision model.")))
         items.add(TextItem(TuiColors.muted("HYBRID: the decision model, and the LLM when it is unsure.")))
 
-        val visibilityKeys = modelsConfig.keys.filter { it.startsWith("visibility_") }.sorted()
-        if (visibilityKeys.isNotEmpty()) {
-            items.add(HeaderItem("Model visibility", "Enter toggle"))
-            for (key in visibilityKeys.take(20)) {
-                items.add(boolItem("models", key, key.removePrefix("visibility_"), modelsConfig))
+        val presets = viewModel?.getModelPresets().orEmpty()
+        if (presets.isNotEmpty()) {
+            items.add(HeaderItem("Presets", "Enter apply"))
+            presets.forEachIndexed { i, preset ->
+                val slots = "default ${preset.defaultModel} · plan ${preset.planModel} · agent ${preset.codingModel} · aux ${preset.weakModel}"
+                items.add(FieldItem(SettingsField("$MODEL_PRESET_PREFIX$i", preset.name, FieldType.ACTION), display = slots))
             }
         }
 
         val models = cachedModels
-        items.add(HeaderItem("Available models", "F refresh", wide = true))
+        val shownCount = models?.count { it.showInDropdown } ?: 0
+        items.add(HeaderItem("Available models", models?.let { "$shownCount of ${it.size} shown" }, wide = true))
         when {
             models == null -> items.add(TextItem(TuiColors.muted("Press F to load models from the providers.")))
             models.isEmpty() -> items.add(TextItem(TuiColors.muted("No models found. Check the provider settings.")))
             else -> {
                 val assigned = assignments.mapNotNull { (key, label, _) -> config[key]?.ifBlank { null }?.let { formatModelValue(it) to label.lowercase() } }
-                items.add(TextItem(TuiColors.muted(modelRow("provider", "model", "context", "in /1M", "out /1M", "shown", "assigned to"))))
-                for (model in models.take(30)) {
-                    val local = model.provider.lowercase() in LOCAL_PROVIDERS
-                    val (priceIn, priceOut) = when {
-                        local -> "local" to "local"
-                        model.pricing == null -> "-" to "-"
-                        else -> formatPrice(model.pricing.inputPer1M) to formatPrice(model.pricing.outputPer1M)
-                    }
-                    val roles = assigned.filter { it.first == "${model.provider}/${model.id}" }.joinToString(", ") { it.second }.ifEmpty { "-" }
-                    items.add(TextItem(modelRow(model.provider, model.id, formatContextSize(model.contextSize), priceIn, priceOut, if (model.showInDropdown) "yes" else "no", roles)))
+                val filtered = filteredModels()
+                items.add(TextItem(TuiColors.muted(
+                    if (modelFilter.isBlank()) "[x] offered in the model pickers · Space show/hide · a show all · n hide all · / filter"
+                    else "filter \"$modelFilter\": ${filtered.size} of ${models.size} · a / n apply to these only · / change, empty clears"
+                )))
+                items.add(TextItem(TuiColors.muted("    " + modelRow("provider", "model", "context", "in /1M", "out /1M", "assigned to"))))
+                for (model in filtered) {
+                    val fullId = "${model.provider}/${model.id}"
+                    val roles = assigned.filter { it.first == fullId }.joinToString(", ") { it.second }.ifEmpty { "-" }
+                    items.add(ModelRowItem(SettingsField("$MODEL_ROW_PREFIX$fullId", model.id, FieldType.BOOL), model, roles))
                 }
-                if (models.size > 30) items.add(TextItem(TuiColors.muted("… and ${models.size - 30} more (${models.size} in all)")))
+                if (filtered.isEmpty()) items.add(TextItem(TuiColors.muted("No model matches the filter.")))
                 if (models.any { it.contextSize <= 0 }) items.add(TextItem(TuiColors.muted("context -: not known; for Ollama set the context size in Providers.")))
             }
         }
         return items
     }
 
-    private fun modelRow(provider: String, model: String, context: String, priceIn: String, priceOut: String, shown: String, assigned: String): String =
-        "${provider.take(12).padEnd(12)} ${model.take(36).padEnd(36)} ${context.padEnd(8)} ${priceIn.padEnd(9)} ${priceOut.padEnd(9)} ${shown.padEnd(6)} $assigned"
+    private fun modelRow(provider: String, model: String, context: String, priceIn: String, priceOut: String, assigned: String): String =
+        "${provider.take(12).padEnd(12)} ${model.take(36).padEnd(36)} ${context.padEnd(8)} ${priceIn.padEnd(9)} ${priceOut.padEnd(9)} $assigned"
 
     /**
      * Parse model config value. Handles:
@@ -636,7 +714,7 @@ object TuiSettingsScreen {
             val modelId = extractJsonField(trimmed, "modelId")
             val provider = extractJsonField(trimmed, "provider")
             return if (provider != null && modelId != null) {
-                "$provider/$modelId"
+                if (provider == modelId) modelId else "$provider/$modelId"
             } else {
                 modelId ?: trimmed
             }
@@ -687,6 +765,18 @@ object TuiSettingsScreen {
 
     /** Get count of cached models (for logging). */
     fun getCachedModelCount(): Int = cachedModels?.size ?: 0
+
+    /** Text the model list is filtered by (provider/model id contains it, case ignored); blank shows all. */
+    @Volatile
+    var modelFilter: String = ""
+
+    /** Models the list shows under the current [modelFilter]; `a` and `n` act on exactly these. */
+    fun filteredModels(): List<CachedModelEntry> {
+        val all = cachedModels ?: return emptyList()
+        val needle = modelFilter.trim()
+        if (needle.isEmpty()) return all
+        return all.filter { "${it.provider}/${it.id}".contains(needle, ignoreCase = true) }
+    }
 
     // ── Prompts ──────────────────────────────────────────────────────────
 
@@ -880,7 +970,31 @@ object TuiSettingsScreen {
 
     // ── Theme ────────────────────────────────────────────────────────────
 
-    private fun themeSpec(): List<Item> = listOf(
+    private fun themeSpec(): List<Item> {
+        val saved = ThemePalette.byName(viewModel?.getConfigSection("ui")?.get("tui_theme"))
+        val rows = ThemePalette.ALL.map { theme ->
+            val mark = if (theme === saved) "* " else "  "
+            FieldItem(
+                SettingsField("$THEME_ROW_PREFIX${theme.name}", mark + theme.name, FieldType.ACTION),
+                display = theme.description,
+            )
+        }
+        return listOf(HeaderItem("Theme", meta = "↑↓ preview · Enter keep")) + rows + listOf(
+            HeaderItem("About themes"),
+            ParagraphItem(
+                "↑↓ shows a theme at once and Enter keeps it (saved as ui.tui_theme); leaving the tab without Enter " +
+                    "goes back to ${saved.name}. In the prompt: /theme <name> or /theme next."
+            ),
+            ParagraphItem(
+                "Why not the background: a theme colours text and frames, and the background stays your terminal's own. " +
+                    "Refio does not paint it, so it never fights the terminal's colours, transparency or background image, " +
+                    "and the screen looks the same when it is resized or scrolled. The light themes (solarized-light, " +
+                    "github-light) need a light background: set it in the terminal's own settings."
+            ),
+        ) + previewItems()
+    }
+
+    private fun previewItems(): List<Item> = listOf(
         HeaderItem("Colours"),
         TextItem("${TuiColors.user("User message")}  ${TuiColors.assistant("Assistant message")}"),
         TextItem("${TuiColors.tool("Tool output")}  ${TuiColors.system("System/Error")}"),

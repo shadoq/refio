@@ -127,7 +127,7 @@ Interactively (TUI and IDE) the same long-task mode is `/until <cmd>`, or `/goal
 
 ### Gotchas
 
-- **`--model X` in headless applies to every model slot**, not just the turn LLM: it folds into `ui.selected_model`, which `ModelSelectionService` reads first, so `advance_code_editing` / `multi_line_editor` generate file content with X too. An explicit `--config ui.selected_model=...` still wins over `--model`; the editing tools fall back to the **CODING slot** (`default_model.agent`) only when neither is set. (This fold is applied on the headless and `--multi-agent` paths; it does not change the interactive TUI.)
+- **`--model X` applies to every model slot** (headless, `--multi-agent`, `--acp` and the TUI), not just the turn LLM: it folds into `ui.selected_model`, which `ModelSelectionService` reads first, so `advance_code_editing` / `multi_line_editor` generate file content with X too. An explicit `--config ui.selected_model=...` still wins over `--model`; the editing tools fall back to the **CODING slot** (`default_model.agent`) only when neither is set. In the TUI it lasts for the run only and is never saved; a model picked with Ctrl+O or `/model` replaces it for the rest of the run.
 - Requires the target Ollama endpoint reachable; an unloaded/oversized model manifests as `LLM timeout after <api_timeout>ms` (a result, not a code bug) - lower it with `--config` to fail fast.
 
 ## Source Layout
@@ -170,7 +170,7 @@ JUnit 5 + MockK + Turbine (Flow testing). Tests mirror source structure under `s
 - Skills: `<name>/SKILL.md` under `.refio/skills/`, `.claude/skills/`, `.agents/skills/` (project) or `~/.refio/skills/` (user)
 - Memory across sessions: `.refio/memory.md` (project) and `~/.refio/memory.md` (user), in every prompt; written by the `project_memory` tool
 - Hooks: `hooks:` in either config file, 7 events; exit code 2 from `before_tool` / `before_turn_end` blocks (see `docs/config.md`)
-- Database: `~/.refio/data/database.sqlite` (SQLite, shared across projects)
+- Database: `~/.refio/data/database.sqlite` (SQLite, shared across projects); each project's RAG index in `~/.refio/data/rag/<folder>-<hash>.sqlite`
 
 ## Important Patterns
 

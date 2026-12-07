@@ -15,7 +15,7 @@ class CharDisplayWidthTest {
     fun `frame and status glyphs take one column`() {
         val glyphs = listOf(
             "✓", "✕", "✗", "◐", "○", "●", "◆", "▸", "▾", "⎿", "█", "▌", "░",
-            "╭", "╮", "╰", "╯", "│", "─", "╌", "╎", "›", "≡", "◔", "⌕", "☰", "◇", "⇄", "▤", "✱", "⋯", "⚙", "⟳"
+            "╭", "╮", "╰", "╯", "│", "─", "╌", "╎", "›", "≡", "◔", "⌕", "≣", "◇", "⇄", "▤", "✱", "⋯", "⚙", "⟳"
         )
         val wrong = glyphs.filter { widthOf(it) != 1 }.map { "$it=${widthOf(it)}" }
         assertEquals(emptyList(), wrong)

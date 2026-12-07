@@ -9,6 +9,7 @@ import pl.jclab.refio.core.db.repositories.SnapshotGroupRepository
 import pl.jclab.refio.core.db.repositories.SnapshotRepository
 import pl.jclab.refio.core.db.repositories.SubtaskRepository
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.session.isUserRequest
 
 private val logger = dualLogger("SessionUndoService")
 
@@ -52,6 +53,69 @@ class SessionUndoService(
                 files = seen.map { (path, kind) -> TurnFileChange(path, kind) }
             )
         }
+    }
+
+    /**
+     * What each turn did to the files, and what the whole session did. Only the state before a write
+     * is stored, so a turn's "after" is the state before the next turn that wrote the same file, or the
+     * file on disk now when no later turn did. A change made in between by the user or a terminal
+     * command therefore shows as part of the turn; so does a file deleted outside the tools.
+     *
+     * The session compares every file before its first write with the file now; a file that ended
+     * the way it started is left out.
+     */
+    fun changes(taskId: String): SessionChanges {
+        val service = snapshotService
+            ?: throw IllegalStateException("Showing changes requires project context")
+        val history = loadHistory(taskId)
+        val groups = ownedGroups(taskId, history)
+        // Per file: the earliest snapshot of each turn that wrote it, in turn order.
+        val byFile = LinkedHashMap<String, MutableList<Pair<Int?, Snapshot>>>()
+        groups.forEach { owned ->
+            owned.snapshots.forEach { snapshot ->
+                val list = byFile.getOrPut(snapshot.filePath) { mutableListOf() }
+                if (list.none { it.first == owned.ownerPosition }) list += owned.ownerPosition to snapshot
+            }
+        }
+        val text = HashMap<String, String?>()
+        fun before(snapshot: Snapshot): String? =
+            if (snapshot.absent) null else text.getOrPut(snapshot.id) { snapshotRepository.decompressContent(snapshot) }
+        val now = HashMap<String, String?>()
+        fun current(path: String): String? = now.getOrPut(path) { service.currentText(path) }
+
+        val perTurn = HashMap<Int?, MutableList<FileDiff>>()
+        byFile.forEach { (path, writes) ->
+            writes.forEachIndexed { i, (position, snapshot) ->
+                val after = writes.getOrNull(i + 1)?.let { before(it.second) } ?: if (i == writes.lastIndex) current(path) else null
+                perTurn.getOrPut(position) { mutableListOf() } += fileDiff(path, before(snapshot), after)
+            }
+        }
+        // The output of a `!command` is a USER row but no request: it is a turn only when writes fall in it.
+        val turns = history.userTurns
+            .filter { (position, message) -> message.isUserRequest() || perTurn[position] != null }
+            .map { (position, message) ->
+                TurnChanges(message.id, preview(message.content), message.createdAt, perTurn[position].orEmpty())
+            }
+        val session = byFile.mapNotNull { (path, writes) ->
+            val first = before(writes.first().second)
+            val last = current(path)
+            if (first == last) null else fileDiff(path, first, last)
+        }
+        return SessionChanges(turns, session)
+    }
+
+    private fun fileDiff(path: String, before: String?, after: String?): FileDiff {
+        val diff = pl.jclab.refio.core.tools.DiffUtils.computeDiff(before.orEmpty(), after.orEmpty(), path)
+        return FileDiff(
+            path = path,
+            kind = if (before == null) FileChangeKind.CREATED else FileChangeKind.EDITED,
+            before = before,
+            after = after,
+            added = diff.addedLines,
+            removed = diff.removedLines,
+            diff = diff.diff,
+            tooLargeToDiff = diff.suppressed,
+        )
     }
 
     /**
@@ -197,6 +261,32 @@ class SessionUndoService(
         /** Only a turn whose tools changed files has anything to restore. */
         val restorable: Boolean get() = files.isNotEmpty()
     }
+
+    /** One file in a turn or in the session: its text before and after (null: the file did not exist), and the diff. */
+    data class FileDiff(
+        val path: String,
+        val kind: FileChangeKind,
+        val before: String?,
+        val after: String?,
+        val added: Int,
+        val removed: Int,
+        /** Unified diff, `--- a/` / `+++ b/` headers first. */
+        val diff: String,
+        /** The changed region was too large to diff line by line; [added] / [removed] are its size then. */
+        val tooLargeToDiff: Boolean,
+    ) {
+        /** The file is gone now (or after the turn). */
+        val deleted: Boolean get() = after == null && before != null
+    }
+
+    data class TurnChanges(
+        val userMessageId: String,
+        val preview: String,
+        val createdAt: Long,
+        val files: List<FileDiff>,
+    )
+
+    data class SessionChanges(val turns: List<TurnChanges>, val session: List<FileDiff>)
 
     enum class FileRestoreAction { RESTORE, DELETE }
 

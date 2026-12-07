@@ -658,6 +658,17 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
     /**
      * Request conversation summary generation for the active session.
      */
+    /**
+     * `!command` typed in the chat: runs in the project directory without the model; the command and
+     * its output join the conversation of the active session, which is created when there is none.
+     */
+    suspend fun runShellCommand(command: String, mode: TaskMode, executionMode: ExecutionMode?): pl.jclab.refio.core.session.UserShellCommand.Result {
+        val session = stateManager.getActiveSession() ?: createSession("Session (${mode.name})", mode, executionMode)
+        val result = projectRouter.userShellCommand.run(session.id, command)
+        if (result.ran) messageDispatcher.loadMessages()
+        return result
+    }
+
     suspend fun generateSummary() {
         val currentSession = stateManager.getActiveSession()
             ?: throw IllegalStateException("No active session to summarize")

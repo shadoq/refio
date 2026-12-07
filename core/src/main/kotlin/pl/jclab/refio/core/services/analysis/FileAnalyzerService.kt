@@ -119,8 +119,8 @@ class FileAnalyzerService(
         val relativePath = safeRelativePath(absoluteProject, absoluteFile)
         val existing = ragRepository.getIndexedFileByPath(absoluteProject.toString(), relativePath)
         existing?.let {
-            ragRepository.deleteChunksForFile(it.id)
-            ragRepository.deleteIndexedFile(it.id)
+            ragRepository.deleteChunksForFile(absoluteProject.toString(), it.id)
+            ragRepository.deleteIndexedFile(absoluteProject.toString(), it.id)
         }
         cache.remove(cacheKey(absoluteProject, absoluteFile))
     }
@@ -243,7 +243,7 @@ class FileAnalyzerService(
             }
         }
 
-        val chunkIdByIndex = ragRepository.getChunkIdsByIndexForFile(fileId)
+        val chunkIdByIndex = ragRepository.getChunkIdsByIndexForFile(analysis.projectRoot, fileId)
         val embeddingInserts = limitedChunks.indices.mapNotNull { index ->
             val embeddingVector = embeddings.getOrNull(index)
             val chunkId = chunkIdByIndex[index]
@@ -258,7 +258,7 @@ class FileAnalyzerService(
                 null
             }
         }
-        ragRepository.createEmbeddingsBatch(embeddingInserts)
+        ragRepository.createEmbeddingsBatch(analysis.projectRoot, embeddingInserts)
 
         logger.info {
             "Indexed ${analysis.filePath} with ${

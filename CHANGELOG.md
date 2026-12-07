@@ -9,6 +9,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- TUI colour themes: ten besides the default (nord, dracula, gruvbox, tokyo-night, catppuccin, one-dark, monokai, everforest, solarized-light, github-light). `/theme` lists them, `/theme <name>`, `/theme next` and `/theme prev` switch at once, and Settings > Theme lists them: ↑↓ shows a theme at once, Enter keeps it, leaving without Enter goes back. The choice is saved as `ui.tui_theme` (`ui.tuiTheme` in config.yaml). A theme colours text and frames; the background stays the terminal's own, so the two light themes are for a light terminal. On a 256-colour terminal each colour is the nearest of its palette; a 16-colour terminal keeps the basic colours.
+- The TUI `@` suggestions tag each entry as `context` or `agent`, and agents are shown in their own colour.
+- TUI Ctrl+R expands or folds the last tool group in the chat (the selected tool row when one is selected with Ctrl+P). With a tool row selected the bottom bar now lists Space expand, o open, Ctrl+Y copy and Esc; the help screen (F1) lists Ctrl+R and Esc.
+- `!!<command>` (TUI and IDE) runs the command like `!<command>`, then asks the model about its output at once. After a plain `!<command>` a note says the model reads the output with the next message (shown once per run).
+- TUI `/changes` (also F4; the RAG panel moved from F4 to F10): the files each turn changed and what the whole session changed (the files before their first change against the files now), with the coloured diff of the selected file; Enter opens the whole diff, `r` opens `/rewind` at that turn. Built from the snapshots taken before each write and the files on disk, so a change made between turns by hand or by a terminal command shows as part of the turn that wrote the file before it.
+- `!<command>` in the TUI and IDE runs a shell command in the project directory without the model, through `run_terminal_command` (same time and output limits, BLOCK rules still apply, no approval because the user typed it). The command and its output join the conversation, so the next turn sees them.
+- TUI commands: `/compact` (same as `/summarize`), `/clear` (new session), `/resume` (session history), `/status` and `/cost`, `/config` and `/settings`, `/mode chat|plan|agent`, `/mcp`, `/agents`, `/skills`, `/export [file]`, `/quit` and `/exit`. The IDE chat gets the same names where they make sense there: `/new` `/clear`, `/resume` (history), `/continue`, `/compact` `/summarize`, `/mode`, `/plan`, `/model`, `/status` `/cost`, `/config` `/settings` `/mcp`, `/agents`, `/skills`, `/export`, `/undo`, `/rewind`, `/help`, listed under `/` in the completion. New template `/init` asks the agent to write or update AGENTS.md.
+- TUI Settings > Models: every model is a row you can reach; Space shows or hides it in the model pickers, `a` / `n` show or hide all listed models, `/` filters the list. The model presets of the IDE (OpenAI, Anthropic, Ollama Qwen, Gemma, GPT-OSS and `models.presets` from config.yaml) can be applied there with Enter.
+
+### Changed
+
+- TUI: the conversation frame is titled with the mode (CHAT, PLAN, AGENT) instead of a fixed CHAT, which read as the mode while an agent was working.
+- A subagent may not be named like a context reference (`file`, `folder`, `diff`, `codebase`, `docs` and the other `@` words): creating one is refused, and an agent file with such a name is skipped with a warning in the log, so `@file` or `@diff` never means two things.
+- `@` inside code blocks and inline code in a prompt is pasted code, not a mention: a Kotlin `@file:JvmName("X")` no longer becomes a file reference or blocks sending in the TUI.
+- The RAG index of each project is kept in its own file, `~/.refio/data/rag/<folder>-<hash>.sqlite`, instead of in the shared `database.sqlite`. At the first start the existing index of every project is moved there (rows keep their ids, nothing is reindexed) and the old tables are dropped from the shared database. A Refio version from before this change finds no index and offers to build it again; the files in `data/rag/` stay untouched.
+- At start the database (and each project's RAG file when it is opened) gives its free space back to the disk when at least a fifth of the file and 32 MB are free, so a cleared or rebuilt index no longer leaves the file at its largest size. A database another Refio process is using is skipped.
+- `logs.retention_days` defaults to 30 instead of 7.
+- A tool's full output is stored once, in its step (`subtasks.result`), instead of also as the tool message's raw output and, for short outputs and whole files read, as the step's summary. What the conversation, the steps and the model see does not change. At the first start the existing copies are cleared (on a database with about 7000 tool calls: 182 MB -> 134 MB). A Refio version from before this change shows the shortened output where the full one was and no summary for short outputs.
+- New built-in model presets: Economy, Balanced and Max for Anthropic, OpenAI and Gemini, Z.AI GLM 5.4, Ollama Qwen 4 and Qwen 3.8, and Local + Claude (local Qwen 4, Claude Sonnet 5.5 only as the strong model). A preset keeps its most expensive model for the strong slot; the default slot stays on a cheaper one. Ollama Gemma 3 and Qwen 3.5 XL were dropped.
+
+- Subagents are called with `@name <task>` instead of `!name <task>`, in the IDE and now also in the TUI (where `!name` never reached the subagent). `!name` of a subagent shows a hint instead of running a shell command. `@word` that is no subagent stays plain text.
+- A `/word` at the start of a message that no command, template or skill knows is reported as an unknown command instead of being sent to the model.
+- A model with no saved visibility follows one rule in the IDE and the TUI: local models (Ollama, LM Studio, custom OpenAI endpoint) and cheaper cloud tiers are shown, flagship tiers hidden. Before, once any visibility had been saved, every model added later was hidden. Applying a preset also shows the models it puts in the slots.
+
+### Fixed
+
+- TUI: while an agent works, the text of each step starts a new paragraph instead of running on from the last sentence of the previous one.
+- TUI: a message whose turn fails on an internal error (not only an exception) shows the error and frees the prompt instead of staying busy with no answer.
+- TUI `@` suggestions, help and checks offered `@git_diff` and `@git_commit:`, which attached nothing; they are now `@diff` and `@commit:`, the names Refio reads. The unused JLine completer with the same wrong names was removed.
+- TUI Settings showed a flag with no database row as off while the engine read it as on from `~/.refio/config.yaml` or its default; for RAG this meant startup indexing ran in the IDE while the TUI showed it off. Settings now show the value in effect.
+- IDE startup indexing honours `rag.enabled` / `rag.index_on_startup` in the project's `.refio/config.yaml`.
+- TUI keys acted on the last drawn frame, which lags typing by a moment: `/` opened no command list, Enter on a quickly typed `/status` ran the list's first entry (`/continue`) instead, and text typed or pasted fast into a settings field kept only its last character. Keys now act on the state as it is.
+- `--model` in the TUI now applies to every model slot, as in a headless run: subagents (`@code-reviewer` with `model: default`) and the file-editing tools used the model saved by an earlier session instead. It lasts for the run only; Ctrl+O replaces it.
+- Refreshing the model list showed every model without a saved choice, so a new flagship (Fable 5.2, $8/$40 per 1M tokens) appeared in the pickers on its own. A paid model above $30 per 1M tokens (input plus output; Fable, Opus 4.1, the Pro tiers) is now hidden until the user shows it, whatever its name; Opus up to $30 is shown, and any model up to $6 is shown by its price.
+- A model preset whose default model is not available (no API key, model not pulled) changed every other slot to inherit; it now changes nothing and names the missing models.
+- TUI Settings > Models: `a` / `n` on more than 20 listed models need a second press within 3 seconds; one key had turned on all 469 models. Long settings notices wrap instead of being cut off; an inherited slot shows `inherit`, not `inherit/inherit`.
+- The output of a `!command` (kept in the conversation as a user message) was taken as the user's request: as the first message of a session it became the "Original user request" the agent was told to finish, and it could become the search query. It stays in the conversation but no longer counts as a request.
+- TUI frames lost their right border on a real terminal: clearing the rest of a full-width row erased its last column.
+- TUI: a code block under a numbered list item kept the item's indentation on every line but the first, which lost its own; a list split by code blocks was numbered 1, 1, 1.
+- Enter on a command in the TUI's `/` list runs it at once when it needs no argument (`/status`, `/agents`, ...); `/mode` still goes into the prompt for its mode.
+- The Logs row of the TUI sidebar used a symbol that newer terminals draw two columns wide, which shifted the frame.
+
 ## [0.0.2.4] - 2026-11-30
 
 ### Added

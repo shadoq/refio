@@ -13,10 +13,15 @@ import org.jetbrains.exposed.sql.transactions.transaction
  */
 class DocumentationRepository {
 
+    /** Every query runs against the file that holds [projectRoot]'s index (see [RagDatabases]). */
+    private fun <T> tx(projectRoot: String, block: Transaction.() -> T): T =
+        transaction(RagDatabases.forProject(projectRoot)) { block() }
+
+
     /**
      * Create or get existing documentation source
      */
-    fun createOrGetDocSource(projectRoot: String, url: String, crawlDepth: Int): DocumentationSource = transaction {
+    fun createOrGetDocSource(projectRoot: String, url: String, crawlDepth: Int): DocumentationSource = tx(projectRoot) {
         val existing = DocumentationSourcesTable.selectAll()
             .where {
                 (DocumentationSourcesTable.projectRoot eq projectRoot) and
@@ -57,7 +62,7 @@ class DocumentationRepository {
     /**
      * Create or get existing local file documentation source
      */
-    fun createOrGetFileSource(projectRoot: String, filePath: String): DocumentationSource = transaction {
+    fun createOrGetFileSource(projectRoot: String, filePath: String): DocumentationSource = tx(projectRoot) {
         val existing = DocumentationSourcesTable.selectAll()
             .where {
                 (DocumentationSourcesTable.projectRoot eq projectRoot) and
@@ -100,7 +105,7 @@ class DocumentationRepository {
     /**
      * Get documentation source by ID
      */
-    fun getDocSource(docId: Int): DocumentationSource? = transaction {
+    fun getDocSource(projectRoot: String, docId: Int): DocumentationSource? = tx(projectRoot) {
         DocumentationSourcesTable.selectAll().where { DocumentationSourcesTable.id eq docId }
             .map { mapDocSource(it) }
             .firstOrNull()
@@ -109,7 +114,7 @@ class DocumentationRepository {
     /**
      * Update documentation source status
      */
-    fun updateDocStatus(docId: Int, status: DocIndexingStatus) = transaction {
+    fun updateDocStatus(projectRoot: String, docId: Int, status: DocIndexingStatus) = tx(projectRoot) {
         DocumentationSourcesTable.update({ DocumentationSourcesTable.id eq docId }) {
             it[DocumentationSourcesTable.status] = status
             it[updatedAt] = System.currentTimeMillis()
@@ -120,13 +125,14 @@ class DocumentationRepository {
      * Update documentation source after indexing
      */
     fun updateDocSource(
+        projectRoot: String,
         docId: Int,
         status: DocIndexingStatus,
         title: String? = null,
         pagesIndexed: Int? = null,
         totalPages: Int? = null,
         errorMessage: String? = null
-    ) = transaction {
+    ) = tx(projectRoot) {
         DocumentationSourcesTable.update({ DocumentationSourcesTable.id eq docId }) {
             it[DocumentationSourcesTable.status] = status
             if (title != null) it[DocumentationSourcesTable.title] = title
@@ -141,8 +147,19 @@ class DocumentationRepository {
     /**
      * Get all documentation sources for project
      */
-    fun getDocSources(projectRoot: String): List<DocumentationSource> = transaction {
+    fun getDocSources(projectRoot: String): List<DocumentationSource> = tx(projectRoot) {
         DocumentationSourcesTable.selectAll().where { DocumentationSourcesTable.projectRoot eq projectRoot }
+            .orderBy(DocumentationSourcesTable.createdAt, SortOrder.DESC)
+            .map { mapDocSource(it) }
+    }
+
+    /**
+     * Sources stored under any of [variants] of [projectRoot]'s path (trailing slash, letter case),
+     * read from [projectRoot]'s index file only: a variant is a way of writing the path, not a
+     * project of its own, and must not open an index file of its own.
+     */
+    fun getDocSourcesMatching(projectRoot: String, variants: Collection<String>): List<DocumentationSource> = tx(projectRoot) {
+        DocumentationSourcesTable.selectAll().where { DocumentationSourcesTable.projectRoot inList variants }
             .orderBy(DocumentationSourcesTable.createdAt, SortOrder.DESC)
             .map { mapDocSource(it) }
     }
@@ -150,11 +167,11 @@ class DocumentationRepository {
     /**
      * Delete documentation source and all indexed files
      */
-    fun deleteDocSource(docId: Int) = transaction {
+    fun deleteDocSource(projectRoot: String, docId: Int) = tx(projectRoot) {
         // Get URL to delete associated index_files
         val docSource = DocumentationSourcesTable.selectAll().where { DocumentationSourcesTable.id eq docId }
             .map { mapDocSource(it) }
-            .firstOrNull() ?: return@transaction
+            .firstOrNull() ?: return@tx
         val sourceKey = docSourceKey(docSource)
 
         // Delete index_files with this sourceUrl (cascades to chunks and embeddings)
@@ -176,7 +193,7 @@ class DocumentationRepository {
     /**
      * Get documentation statistics for project
      */
-    fun getDocStatistics(projectRoot: String): DocStatistics = transaction {
+    fun getDocStatistics(projectRoot: String): DocStatistics = tx(projectRoot) {
         val sources = getDocSources(projectRoot)
 
         val totalSources = sources.size

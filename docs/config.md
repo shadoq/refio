@@ -435,6 +435,7 @@ Before a tool writes a file in AGENT mode, Refio keeps a copy of the file as it 
 In the TUI:
 
 - `/undo` shows what undoing the last turn that changed files would do: which files are restored and which are deleted because the turn created them. `/undo confirm` applies it: the files go back, the turn and everything after it leave the conversation, and its message goes back to the prompt so you can change and resend it.
+- `/changes` (or F4; F4 again closes it) opens a screen with the whole session and each turn, each with the files it changed and the added and removed lines; the right column shows the diff of the selected file (wide terminal). `↑↓` file, `PgUp`/`PgDn` scroll the diff, Enter the whole diff, `r` rewind to before that turn. Only writes by tools have snapshots: a turn's "after" is the state before the next turn that wrote the file, or the file now, so an edit made in between by hand or by a terminal command counts towards that turn.
 - `/rewind` opens a screen with the turns of the session, each with the files it created or edited. Enter on a turn shows the files to restore and asks what to rewind: `1` files and conversation, `2` files only, `3` conversation only. Esc goes back.
 
 In the IDE, the conversation toolbar has two buttons: Undo (the last turn that changed files, files and conversation) and Timeline (a list of turns and their files, with the same three choices). Both list the files and ask before changing anything. When you edit an earlier prompt and send it again, Refio asks whether to also restore the files changed from that prompt on; the default is to keep them.
@@ -469,10 +470,11 @@ The plugin action keeps every other entry, writes the previous file to `acp.json
 
 ### Log Retention
 
-`logs.retention_days` (default `7`, `0` keeps everything) has no YAML mapping; set it as a store key, for example `--config logs.retention_days=30` in the CLI. It sets how long Refio keeps the full request and answer of every model call (`api_logs`), the agent events and the CLI's rolled log files (`~/.refio/refio-cli.<date>.<n>.log`). Older ones are deleted when the IDE or the CLI starts and then every 12 hours. The file the CLI is writing to, `refio-cli.log`, is never deleted.
+`logs.retention_days` (default `30`, `0` keeps everything) has no YAML mapping; set it as a store key, for example `--config logs.retention_days=30` in the CLI. It sets how long Refio keeps the full request and answer of every model call (`api_logs`), the agent events and the CLI's rolled log files (`~/.refio/refio-cli.<date>.<n>.log`). Older ones are deleted when the IDE or the CLI starts and then every 12 hours. The file the CLI is writing to, `refio-cli.log`, is never deleted.
 
 - The token and cost statistics in the Debug panel are computed from these logs, so they cover the retention period only.
-- Deleting rows does not make the database file smaller: SQLite reuses the freed space for new rows. To give the space back to the disk, close the IDE and every CLI, then run `sqlite3 ~/.refio/data/database.sqlite "VACUUM"`.
+- Deleting rows does not make the database file smaller by itself: SQLite reuses the freed space for new rows. At start Refio gives the space back (`VACUUM`) when at least a fifth of the file and 32 MB are free; if another Refio process has the database open, that start skips it. To do it by hand, close the IDE and every CLI, then run `sqlite3 ~/.refio/data/database.sqlite "VACUUM"`.
+- The RAG index is not in `database.sqlite`: each project has its own file, `~/.refio/data/rag/<folder>-<hash>.sqlite` (the hash comes from the project's full path, so two projects with the same folder name do not share one). Deleting that file removes the project's index and its documentation sources; Refio builds the index again on the next indexing.
 - Only the database in the Refio home (`~/.refio`, or the directory given with `--refio-home`) is swept, and rolled log files are looked for in that same directory.
 
 ### RAG Configuration
@@ -589,9 +591,12 @@ Persisted UI preferences.
 ui:
   selectedMode: "CHAT"          # CHAT, PLAN, or AGENT
   selectedModel: ""             # Currently selected model (empty = auto)
+  tuiTheme: "default"           # TUI colour theme: default, nord, dracula, gruvbox, tokyo-night, catppuccin,
+                                #   one-dark, monokai, everforest, solarized-light, github-light
+                                #   (the two light ones are for a terminal with a light background)
 ```
 
-The `ui:` section only holds transient session state (what the user last picked in the sidebar). User-facing preferences (`reasoningEffort`, `noEgressEnabled`, `executionMode`) now live under `general:` (see *General Settings* above).
+The `ui:` section holds what the user last picked in the sidebar, plus the terminal UI's colour theme (`/theme` or Settings > Theme). User-facing preferences (`reasoningEffort`, `noEgressEnabled`, `executionMode`) now live under `general:` (see *General Settings* above).
 
 ### Custom Prompts (Project-Specific)
 
@@ -821,6 +826,7 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | - | `ui.intent_classification_enabled` | `false` |
 | `ui.selectedMode` | `ui.selected_mode` | `CHAT` |
 | `ui.selectedModel` | `ui.selected_model` | - |
+| `ui.tuiTheme` | `ui.tui_theme` | `default` |
 | `context.recentWorkFullDataLimit` | `context.recent_work.full_data_limit` | `5` |
 | `context.recentWorkSummaryMaxLength` | `context.recent_work.summary_max_length` | `1000` |
 | `context.budgetTotalTokens` | `context.budget.total_tokens` | `0` (derive from model) |
@@ -855,7 +861,7 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | - | `memory.enabled` | `true` |
 | - | `memory.max_chars` | `4000` |
 | - | `images.max_in_history` | `3` |
-| - | `logs.retention_days` | `7` (`0` keeps everything) |
+| - | `logs.retention_days` | `30` (`0` keeps everything) |
 
 ---
 

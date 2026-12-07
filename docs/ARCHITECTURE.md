@@ -224,7 +224,7 @@ Full read/write access with automatic execution.
 
 Specialized execution profile on the same `AgentTurnLoop`.
 
-- Triggered explicitly by `!subagent-name <prompt>` in PLAN/AGENT
+- Triggered explicitly by `@subagent-name <prompt>` at the start of a message in PLAN/AGENT (`SubagentRouter.toSubagentTurnRequest`, used by the IDE and the TUI); `!` runs a shell command (`UserShellCommand`)
 - Uses profile overrides: custom system prompt, tool filters, model/provider overrides
 - Supports nested delegation via `invoke_subagent` tool
 - `invoke_subagent` permission is managed in Tools Settings (display name: `subagent`)
@@ -518,7 +518,7 @@ These are registered on top of the read-only / write sets above (the two tables 
 
 ## Subagents
 
-Specialized AI assistants invoked with `!agent-name` prefix and executed on the same `AgentTurnLoop` (`runProfile=SUBAGENT`).
+Specialized AI assistants invoked with the `@agent-name` prefix and executed on the same `AgentTurnLoop` (`runProfile=SUBAGENT`).
 
 You can also delegate from the parent agent using the `invoke_subagent` tool (nested child loop).
 This tool is shown as `subagent` in Tools Settings, but maps internally to `invoke_subagent`.

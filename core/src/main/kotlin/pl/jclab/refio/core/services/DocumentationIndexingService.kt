@@ -91,7 +91,7 @@ class DocumentationIndexingService(
         val docSource = documentationRepository.createOrGetDocSource(projectRoot, url, crawlDepth)
 
         // Update status to INDEXING
-        documentationRepository.updateDocStatus(docSource.id, DocIndexingStatus.INDEXING)
+        documentationRepository.updateDocStatus(projectRoot, docSource.id, DocIndexingStatus.INDEXING)
 
         // 2. Crawl pages
         val visitedUrls = mutableSetOf<String>()
@@ -217,6 +217,7 @@ class DocumentationIndexingService(
 
             // Update documentation source
             documentationRepository.updateDocSource(
+                projectRoot = projectRoot,
                 docId = docSource.id,
                 status = DocIndexingStatus.INDEXED,
                 title = firstPageTitle,
@@ -237,6 +238,7 @@ class DocumentationIndexingService(
         } catch (e: Exception) {
             logger.error(e) { "Documentation indexing failed" }
             documentationRepository.updateDocSource(
+                projectRoot = projectRoot,
                 docId = docSource.id,
                 status = DocIndexingStatus.FAILED,
                 errorMessage = e.message
@@ -256,12 +258,13 @@ class DocumentationIndexingService(
         logger.info { "Indexing local documentation file: path=$filePath, projectRoot=$projectRoot" }
 
         emit(DocIndexingProgress(0, "Reading local file...", 0, 0))
-        documentationRepository.updateDocStatus(docId, DocIndexingStatus.INDEXING)
+        documentationRepository.updateDocStatus(projectRoot, docId, DocIndexingStatus.INDEXING)
 
         val path = Paths.get(filePath)
         if (!Files.exists(path)) {
             val message = "File not found: $filePath"
             documentationRepository.updateDocSource(
+                projectRoot = projectRoot,
                 docId = docId,
                 status = DocIndexingStatus.FAILED,
                 errorMessage = message
@@ -273,6 +276,7 @@ class DocumentationIndexingService(
         if (content.isBlank()) {
             val message = "No readable content extracted from file: $filePath"
             documentationRepository.updateDocSource(
+                projectRoot = projectRoot,
                 docId = docId,
                 status = DocIndexingStatus.FAILED,
                 errorMessage = message
@@ -286,6 +290,7 @@ class DocumentationIndexingService(
         if (existingFile != null && existingFile.fileHash == contentHash) {
             val fileName = path.fileName?.toString() ?: filePath
             documentationRepository.updateDocSource(
+                projectRoot = projectRoot,
                 docId = docId,
                 status = DocIndexingStatus.INDEXED,
                 title = fileName,
@@ -331,6 +336,7 @@ class DocumentationIndexingService(
 
         val fileName = path.fileName?.toString() ?: filePath
         documentationRepository.updateDocSource(
+            projectRoot = projectRoot,
             docId = docId,
             status = DocIndexingStatus.INDEXED,
             title = fileName,

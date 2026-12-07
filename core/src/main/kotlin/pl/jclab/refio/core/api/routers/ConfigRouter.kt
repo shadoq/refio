@@ -18,6 +18,8 @@ import pl.jclab.refio.core.llm.getModelsByProvider
 import pl.jclab.refio.core.api.ModelOperation
 import pl.jclab.refio.core.security.SecureLogger
 import pl.jclab.refio.core.services.ConfigService
+import pl.jclab.refio.core.services.ModelPreset
+import pl.jclab.refio.core.services.ModelVisibilityDefaults
 import pl.jclab.refio.core.logging.dualLogger
 
 private val logger = dualLogger("ConfigRouter")
@@ -97,31 +99,96 @@ class ConfigRouter(
             getAllModels(configService, fetchIfMissing = fetchIfMissing)
         }
 
-        // Get visibility settings
         val visibilityMap = configService.getModelsVisibility()
+        return models.map { it.toModelInfo(visibilityMap) }
+    }
 
-        // If user has any visibility settings, new models should be hidden by default
-        // If no settings exist (first time), new models are visible by default
-        val hasUserSettings = visibilityMap.isNotEmpty()
-        val defaultVisibility = !hasUserSettings
+    /**
+     * A model the user has shown or hidden keeps that choice; any other model, including one a
+     * provider adds later, follows [ModelVisibilityDefaults].
+     */
+    private fun ModelConfig.toModelInfo(visibilityMap: Map<String, Boolean>): ModelInfo {
+        val pricing = ModelPricing(inputPer1MTokens = costPer1mInput, outputPer1MTokens = costPer1mOutput)
+        return ModelInfo(
+            id = id,
+            provider = provider,
+            name = name,
+            contextSize = maxContext,
+            capabilities = capabilities,
+            pricing = pricing,
+            showInDropdown = visibilityMap[id] ?: ModelVisibilityDefaults.isShownByDefault(provider, id, pricing)
+        )
+    }
 
-        // Map to ModelInfo with visibility settings
-        return models.map { modelConfig ->
-            val showInDropdown = visibilityMap[modelConfig.id] ?: defaultVisibility
-
-            ModelInfo(
-                id = modelConfig.id,
-                provider = modelConfig.provider,
-                name = modelConfig.name,
-                contextSize = modelConfig.maxContext,
-                capabilities = modelConfig.capabilities,
-                pricing = ModelPricing(
-                    inputPer1MTokens = modelConfig.costPer1mInput,
-                    outputPer1MTokens = modelConfig.costPer1mOutput
-                ),
-                showInDropdown = showInDropdown
-            )
+    /** Built-in model presets followed by the ones defined under `models.presets` in config.yaml. */
+    fun listModelPresets(): List<ModelPreset> {
+        val custom = try {
+            configService.getYamlConfig().models?.presets.orEmpty().map { ModelPreset.fromConfig(it) }
+        } catch (e: Exception) {
+            logger.warn(e) { "Failed to load YAML model presets" }
+            emptyList()
         }
+        return ModelPreset.PRESETS + custom
+    }
+
+    /**
+     * Apply a preset: put its models in the model slots and show them in the pickers. A slot whose
+     * model is not available falls back to inherit (the default model); such models are reported in
+     * [ApplyModelPresetResult.missingModels]. A non-empty [ModelPreset.visibleModels] replaces the
+     * visibility of every known model.
+     */
+    suspend fun applyModelPreset(preset: ModelPreset): ApplyModelPresetResult {
+        logger.info { "[ConfigRouter] Applying model preset: ${preset.name}" }
+        val allModels = getModelsWithVisibility(fetchIfMissing = false)
+        fun find(fullId: String): ModelInfo? {
+            val provider = fullId.substringBefore('/', "")
+            val modelId = fullId.substringAfter('/')
+            if (provider.isEmpty()) return null
+            return allModels.find { it.provider.equals(provider, ignoreCase = true) && (it.id == modelId || it.id.equals(fullId, ignoreCase = true)) }
+        }
+
+        val missing = mutableListOf<String>()
+        val used = mutableSetOf<String>()
+        val slots = listOf(
+            ModelOperation.DEFAULT to preset.defaultModel,
+            ModelOperation.PLAN to preset.planModel,
+            ModelOperation.CODING to preset.codingModel,
+            ModelOperation.WEAK to preset.weakModel,
+            ModelOperation.STRONG to preset.strongModel
+        )
+        // Every other slot falls back to the default model; without it the preset would only wipe the
+        // current setup (e.g. a cloud preset whose provider has no API key yet), so it changes nothing.
+        if (find(preset.defaultModel) == null) {
+            logger.warn { "Preset ${preset.name} not applied: its default model ${preset.defaultModel} is not available" }
+            val notAvailable = slots.map { it.second }.distinct().filter { find(it) == null }
+            return ApplyModelPresetResult(preset.name, notAvailable, applied = false)
+        }
+        for ((operation, fullId) in slots) {
+            val match = find(fullId)
+            when {
+                match != null -> {
+                    configService.setDefaultModel(operation, match.id, match.provider, null)
+                    used += match.id
+                }
+                else -> configService.setDefaultModel(
+                    operation, ConfigService.INHERIT_MODEL_VALUE, ConfigService.INHERIT_MODEL_VALUE, null
+                )
+            }
+            if (match == null && fullId !in missing) missing += fullId
+        }
+
+        if (preset.visibleModels.isNotEmpty()) {
+            val visible = preset.visibleModels.mapNotNull { find(it)?.id }.toSet() + used
+            updateModelsVisibility(allModels.associate { it.id to (it.id in visible) })
+        } else if (used.isNotEmpty()) {
+            setModelsShown(used, shown = true)
+        }
+        return ApplyModelPresetResult(preset.name, missing)
+    }
+
+    /** Show or hide the given models, keeping the saved choice for every other model. */
+    suspend fun setModelsShown(modelIds: Collection<String>, shown: Boolean) {
+        updateModelsVisibility(configService.getModelsVisibility() + modelIds.associateWith { shown })
     }
 
     /**
@@ -517,27 +584,7 @@ class ConfigRouter(
             val models = getModelsByProvider(provider, configService)
 
             val visibilityMap = configService.getModelsVisibility()
-
-            return models.mapNotNull { model ->
-                val showInDropdown = visibilityMap[model.id] ?: true
-
-                if ("EMBEDDINGS" in model.capabilities) {
-                    return@mapNotNull null
-                }
-
-                ModelInfo(
-                    id = model.id,
-                    provider = model.provider,
-                    name = model.name,
-                    contextSize = model.maxContext,
-                    capabilities = model.capabilities,
-                    pricing = ModelPricing(
-                        inputPer1MTokens = model.costPer1mInput,
-                        outputPer1MTokens = model.costPer1mOutput
-                    ),
-                    showInDropdown = showInDropdown
-                )
-            }
+            return models.filter { "EMBEDDINGS" !in it.capabilities }.map { it.toModelInfo(visibilityMap) }
         } catch (e: Exception) {
             logger.error(e) { "Failed to refresh models for $provider" }
             throw e
@@ -743,6 +790,26 @@ class ConfigRouter(
      */
     fun getConfig(section: String, scope: String): GetConfigResponse {
         return getConfig(section, scope, null)
+    }
+
+    /**
+     * Values the engine uses for the section's typed keys that have no APP database row: the YAML
+     * value when a config file sets one, otherwise the key's built-in default. Keys are returned
+     * without the section prefix, like [getConfig]. A screen that shows only stored rows would
+     * otherwise draw such a flag as off while the engine reads it as on.
+     */
+    fun getUnstoredValues(section: String): Map<String, UnstoredConfigValue> {
+        val prefix = "$section."
+        val stored = configRepository.findByScope(scope = ConfigScope.APP, taskId = null).map { it.key }.toSet()
+        return ConfigKeys.allKeys()
+            .filter { it.key.startsWith(prefix) && it.key !in stored }
+            .associate { it.key.removePrefix(prefix) to unstoredValue(it) }
+    }
+
+    private fun <T> unstoredValue(key: pl.jclab.refio.core.config.ConfigKey<T>): UnstoredConfigValue {
+        val fromYaml = key.yamlAccessor?.invoke(configService.yamlLoader)?.let { key.parser(it.toString()) }
+        return if (fromYaml != null) UnstoredConfigValue(key.serializer(fromYaml), fromYaml = true)
+        else UnstoredConfigValue(key.serializer(key.default), fromYaml = false)
     }
 
     /**

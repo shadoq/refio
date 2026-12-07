@@ -88,9 +88,13 @@
 - **V4SnapshotGroups.kt** - Introduces `snapshot_groups` and rewires snapshot/subtask foreign keys to it, migrating existing snapshots into groups.
 - **V5RenameThinkingEnabledToReasoningEffort.kt** - Migrates boolean `general.thinking_enabled` to enum `general.reasoning_effort` (true -> MEDIUM, false -> OFF).
 - **V6AddCachedTokensToTasks.kt** - Adds the `cached_tokens` column to `tasks` (cache-read input tokens per task); idempotent.
+- **V10SharedToolOutput.kt** - Adds `subtasks.summary_is_result` and clears the copies of a tool's output in `chat_messages.raw_output` and `subtasks.summary`; repositories read `subtasks.result` in their place.
 - **V9SnapshotUndoColumns.kt** - Adds `snapshot_groups.user_message_id` and `snapshots.absent` (default false) for undo turn by turn; skips columns already present.
 
 ### DatabaseFactory
+- **RagDatabases.kt** - One SQLite file per project for its RAG index (`<data>/rag/<folder>-<hash>.sqlite`), opened on first use; keeps the shared database the default one for Exposed.
+- **RagStoreMigration.kt** - Moves RAG rows an older version kept in the shared database into each project's file, then drops the old tables; safe to repeat.
+- **SqliteCompaction.kt** - Runs VACUUM at start when a database file is mostly free pages.
 - **DatabaseFactory.kt** - Initializes SQLite with WAL mode, pragma settings, connection pooling, transaction retry logic; creates all tables (singleton factory with eager init).
 
 ### Repositories
@@ -318,6 +322,7 @@
 - **ConfigValidator.kt** - Runs every `ConfigKey` validator against the resolved value at startup and after reload; fails loud with `InvalidConfigException`.
 - **ConfigKeys.kt** - UI helper that splits full config keys (e.g. `limits.api_call_timeout`) into section and key for settings panels (the typed key registry lives in `core/config/ConfigKeys.kt`).
 - **ContextBudgetResolver.kt** - Translates raw config values (per-section overrides, compact-prompt detection, provider context sizes) into a `ContextBudget` snapshot.
+- **ModelPresets.kt** - `ModelPreset` (built-in model presets plus `models.presets` from config.yaml) and `ModelVisibilityDefaults` (whether a model with no saved choice is offered in the pickers); shared by the IDE and TUI settings.
 - **ModelSelectionService.kt** - Model-slot resolution (default, strong, weak, embedding, per mode), slot writers, dropdown visibility and `provider/model` / `inherit` parsing helpers.
 - **PromptsService.kt** - Prompt templates with `{{variable}}` substitution for CHAT/PLAN/AGENT modes; manages user-defined rules and commands.
 - **ToolExecutor.kt** - Sequential tool execution with validation, error handling, streaming for code generation tools; snapshot creation.
@@ -483,7 +488,7 @@
 - **SubagentParser.kt** - Parses markdown files with YAML frontmatter into `SubagentDefinition`; regex extraction, SnakeYAML parsing, Claude Code tool name mapping.
 - **SubagentRegistry.kt** - Discovery, caching (60s TTL), CRUD across three scopes (Built-in, User, Project); higher-priority scopes override; keyword-based search.
 - **SubagentToolFilter.kt** - Three-tier tool filtering: mode-based, whitelist/blacklist strategy, security override; normalizes between Claude Code and Refio tool names.
-- **SubagentRouter.kt** - API router for subagent ops: listing, invocation, CRUD, `!subagent-name prompt` command parsing.
+- **SubagentRouter.kt** - API router for subagent ops: listing, invocation, CRUD, `@subagent-name prompt` call parsing and the turn request that runs it.
 - **models/SubagentInvocation.kt** - Tracks subagent invocation lifecycle: status (RUNNING/SUCCESS/FAILED/CANCELLED), timing, result; immutable state transitions.
 - **BuiltinSubagentOverrides.kt** - Persists per-name enable/disable overrides of built-in subagents as one JSON blob in APP-scoped config.
 
@@ -503,6 +508,7 @@ Shared by the IntelliJ plugin and the CLI TUI (previously plugin-only services).
 - **CoreSessionServiceFactory.kt** - Assembles every collaborator of `CoreSessionService` for embedders without IntelliJ wiring (CLI, tests).
 - **SessionLifecycleService.kt** - Session lifecycle: creation, loading, switching, mode changes, model selection, execution mode toggling, state persistence. `updateSession(session, persistSettings = true)` - pass `false` from token-only refresh paths to skip 5 redundant `ConfigRepository` writes (~10 fewer DB writes per turn).
 - **SessionStateManager.kt** - Reactive state holder: StateFlows for all session state (messages, subtasks, plans, model, toggles); thread-safe mutations.
+- **UserShellCommand.kt** - Runs a `!command` the user typed through `run_terminal_command` (no model, no approval, BLOCK rules apply) and keeps the command and its output in the conversation as a user message.
 - **MessageDispatcher.kt** - Loads/transforms DB messages into UI-ready `Message` objects; tool call parsing, content normalization, enrichment.
 - **ExecutionMonitor.kt** - Execution lifecycle: streaming, step execution, approval messages, real-time UI listener integration.
 - **SubtaskTracker.kt** - Subtask lifecycle: loading, approval, skipping, reordering, deletion; auto-execution in INTERACTIVE mode.
@@ -686,7 +692,6 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **AutocompletePopup.kt** - Generic autocomplete dropdown popup.
 - **ContextAutocompleteItem.kt** - Item model for @context suggestions.
 - **PromptAutocompleteItem.kt** - Item model for /prompt (slash prompt) suggestions.
-- **SubagentAutocompleteItem.kt** - Item model for !subagent suggestions.
 - **ContextValidator.kt** - Validates context reference validity.
 
 ### Input Components
@@ -793,7 +798,6 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **tui/components/TuiTable.kt** - Generic table renderer via Mordant with scrolling.
 
 ### TUI Input
-- **tui/input/TuiCompleter.kt** - JLine3 completer for @mentions, /commands, !subagents.
 - **tui/input/TuiContextValidator.kt** - Validates @file/@folder references; 100KB file limit, depth 3.
 - **tui/input/TuiInputHandler.kt** - Dual-mode: raw (F-keys, Ctrl) for TTY, line mode (stdin) for non-interactive; slash command handlers.
 - **tui/input/TuiKeybindings.kt** - Key bindings: escape sequences, F-keys, control chars → `TuiAction` sealed class.

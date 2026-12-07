@@ -21,6 +21,7 @@ class SlashActionsTest {
 
     private fun send(text: String, templates: List<String> = emptyList()) {
         every { viewModel.stateFlow } returns MutableStateFlow(TuiState(inputBuffer = text))
+        every { viewModel.liveInputBuffer() } returns text
         every { viewModel.slashTemplateNames() } returns templates
         handler.dispatchAction(TuiAction.SendMessage, viewModel)
     }

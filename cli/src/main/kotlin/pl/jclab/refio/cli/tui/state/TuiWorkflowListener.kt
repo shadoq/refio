@@ -82,6 +82,8 @@ class TuiWorkflowListener(
     private val streamId = "$agentId-stream"
     private val accumulatedContent = StringBuilder()
     @Volatile private var completed = false
+    /** A tool ran since the last streamed text: the next text is the next step's reply. */
+    @Volatile private var newStepPending = false
 
     /** Debounce gate: max 2 UI updates per second during streaming (matches SwingWorkflowListener). */
     @Volatile private var lastUiUpdate = 0L
@@ -91,6 +93,7 @@ class TuiWorkflowListener(
     fun reset() {
         synchronized(accumulatedContent) {
             completed = false
+            newStepPending = false
             accumulatedContent.clear()
             lastUiUpdate = 0L
             streamingState.value = false
@@ -123,6 +126,15 @@ class TuiWorkflowListener(
         if (completed) return
 
         synchronized(accumulatedContent) {
+            // An agent turn streams one reply per step into the same message; the text after a tool call
+            // belongs to the next step, so it starts its own paragraph.
+            if (newStepPending && chunk.isNotBlank()) {
+                newStepPending = false
+                if (accumulatedContent.isNotBlank()) {
+                    while (accumulatedContent.endsWith("\n")) accumulatedContent.setLength(accumulatedContent.length - 1)
+                    accumulatedContent.append("\n\n")
+                }
+            }
             accumulatedContent.append(chunk)
 
             // Debounce: throttle UI updates to max 2/sec (same as SwingWorkflowListener)
@@ -176,6 +188,7 @@ class TuiWorkflowListener(
     }
 
     override fun onToolStarted(toolName: String) {
+        newStepPending = true
         viewModel?.updateExecutionStatus("Tool: $toolName")
         // Update subtask execution status if subtasks are being tracked
         viewModel?.let { vm ->
@@ -216,6 +229,7 @@ class TuiWorkflowListener(
     private fun startStreaming(initialContent: String) {
         synchronized(accumulatedContent) {
             completed = false
+            newStepPending = false
             accumulatedContent.clear()
             lastUiUpdate = 0L
             if (initialContent.isNotEmpty()) {

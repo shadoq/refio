@@ -95,6 +95,12 @@ class TuiViewModel(
     // entry, on tab switch, and after every write, which keeps the documented
     // "fresh values when Settings is shown" behavior without blocking a frame.
     private val configSectionCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+    // Built-in defaults of keys set neither in the database nor in YAML, per section. Kept apart from
+    // configSectionCache so value fields can still mark them "default", while checkboxes show what
+    // the engine will actually use.
+    private val configDefaultsCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+    @Volatile
+    private var modelPresetsCache: List<pl.jclab.refio.core.services.ModelPreset> = emptyList()
     @Volatile
     private var toolPermissionsCache: List<ToolPermissionDto> = emptyList()
     private var toolDefinitionsCache: Map<String, pl.jclab.refio.core.api.ToolDefinitionInfo> = emptyMap()
@@ -130,8 +136,12 @@ class TuiViewModel(
     // Created eagerly; wired to router/taskId lazily in initialize().
     // Order: session -> chat -> workflowListener -> obs (no circular deps).
 
+    /** `--model` for every model slot of this run; Ctrl+O replaces it. */
+    private val modelOverride = TuiModelOverride(runConfigOverrides, initialModel)
+
     val session = TuiSessionViewModel(
         scope = scope,
+        onModelPicked = { modelOverride.modelPicked(it) },
         getRouter = { router },
         getTaskId = { taskId },
         setTaskId = { taskId = it },
@@ -178,6 +188,8 @@ class TuiViewModel(
         isStreaming = { chat._isStreaming.value },
     )
 
+    val changes = TuiChangesViewModel(getRouter = { router }, getTaskId = { taskId })
+
     val obs = TuiObservabilityViewModel(
         scope = scope,
         getRouter = { router },
@@ -217,6 +229,7 @@ class TuiViewModel(
         session.stateSignals(),
         obs.stateSignals(),
         rewind.stateSignals(),
+        changes.stateSignals(),
     ).debounce(16)
     .map { buildCurrentState() }
     .stateIn(scope, SharingStarted.Eagerly, TuiState(mode = _mode.value, model = initialModel))
@@ -235,6 +248,9 @@ class TuiViewModel(
         return tokenSums
     }
 
+    /** The state as it is now, for key handling; [stateFlow] lags it by one debounce. */
+    fun currentState(): TuiState = buildCurrentState()
+
     private fun buildCurrentState() = TuiState(
         // Coordinator
         screen = _screen.value,
@@ -249,7 +265,9 @@ class TuiViewModel(
         ragClearArmed = _ragClearArmed.value,
         settingsNotice = _settingsNotice.value,
         settingsCacheVersion = _settingsCacheVersion.value,
-        ragEnabled = configSectionCache["rag"]?.get("enabled")?.let { it.lowercase() in setOf("true", "1", "yes") },
+        themeName = configSectionCache["ui"]?.get("tui_theme") ?: "default",
+        themePreview = TuiSettingsScreen.previewedTheme(_screen.value, _settingsTab.value, _settingsSelectedField.value),
+        ragEnabled = (configSectionCache["rag"]?.get("enabled") ?: configDefaultsCache["rag"]?.get("enabled"))?.let { it.lowercase() in setOf("true", "1", "yes") },
         contextMaxTokens = _contextMaxTokens.value,
         contextWindowSource = _contextWindowSource.value,
         maxOutputTokens = configSectionCache["limits"]?.get("max_output_size")?.toIntOrNull()
@@ -295,6 +313,9 @@ class TuiViewModel(
         rewindTurns = rewind._turns.value,
         rewindSelectedIndex = rewind._selectedIndex.value,
         rewindChoice = rewind._choice.value,
+        changesRows = changes._rows.value,
+        changesSelected = changes._selected.value,
+        changesDiffScroll = changes._diffScroll.value,
         modelSelectorVisible = session.modelSelectorVisible.value,
         modelSelectorCandidates = session.modelSelectorCandidates.value,
         modelSelectorIndex = session.modelSelectorIndex.value,
@@ -351,7 +372,7 @@ class TuiViewModel(
         try {
             LogSinkRegistry.register(obs.tuiLogSink)
 
-            val boot = StandaloneCoreBootstrap(projectPath, runConfigOverrides)
+            val boot = StandaloneCoreBootstrap(projectPath, modelOverride.map)
             val r = boot.initialize()
             bootstrap = boot
             router = r
@@ -560,13 +581,18 @@ class TuiViewModel(
         if (_screen.value == TuiScreen.SETTINGS) {
             refreshSettingsCache()
         }
+        if (_screen.value == TuiScreen.CHANGES && !changes.load()) {
+            _screen.value = TuiScreen.MAIN
+            chat.addSystemMessage("No changes to show: no session yet.")
+        }
     }
 
     fun setSettingsTab(index: Int) {
         _settingsTab.value = index.coerceIn(0, 10)
         refreshSettingsCache()
-        // Field indices are per-tab; keep the cursor on the first field of the new tab.
-        _settingsSelectedField.value = 0
+        // Field indices are per-tab; start on the first field, or on the saved theme in the Theme tab so
+        // its preview does not switch the colours before a key is pressed.
+        _settingsSelectedField.value = TuiSettingsScreen.firstField(_settingsTab.value)
         _settingsResetArmed.value = false
         _settingsNotice.value = null
     }
@@ -804,8 +830,8 @@ class TuiViewModel(
         }
     }
 
-    private suspend fun fetchAndCacheModels(r: CoreApiRouter) {
-        val models = r.configRouter.getModelsWithVisibility()
+    private suspend fun fetchAndCacheModels(r: CoreApiRouter, fetchIfMissing: Boolean = true) {
+        val models = r.configRouter.getModelsWithVisibility(fetchIfMissing = fetchIfMissing)
         val entries = models.map { model ->
             TuiSettingsScreen.CachedModelEntry(
                 id = model.id,
@@ -819,6 +845,78 @@ class TuiViewModel(
             )
         }
         TuiSettingsScreen.refreshModels(entries)
+        _settingsCacheVersion.update { it + 1 }
+    }
+
+    /** Built-in and config.yaml model presets, as last loaded with the settings snapshot. */
+    fun getModelPresets(): List<pl.jclab.refio.core.services.ModelPreset> = modelPresetsCache
+
+    /** Space/Enter on a model row: offer it in the model pickers or stop offering it. */
+    fun toggleModelShown(provider: String, modelId: String) {
+        val model = TuiSettingsScreen.filteredModels().firstOrNull { it.provider == provider && it.id == modelId } ?: return
+        setModelsShown(listOf(model.id), !model.showInDropdown)
+    }
+
+    /** `a` / `n` on the Models tab: show or hide every model the (filtered) list shows. */
+    fun setListedModelsShown(shown: Boolean) {
+        val ids = TuiSettingsScreen.filteredModels().map { it.id }
+        if (ids.isEmpty()) return
+        if (!bulkShowGuard.confirm(shown, ids.size)) {
+            val key = if (shown) "a" else "n"
+            settingsNotice("press $key again to ${if (shown) "show" else "hide"} all ${ids.size} listed models, or / to filter first")
+            return
+        }
+        setModelsShown(ids, shown)
+    }
+
+    private val bulkShowGuard = BulkShowGuard()
+
+    private fun setModelsShown(modelIds: List<String>, shown: Boolean) {
+        val r = router ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                r.configRouter.setModelsShown(modelIds, shown)
+                fetchAndCacheModels(r, fetchIfMissing = false)
+                settingsNotice(
+                    (if (modelIds.size == 1) modelIds.first() else "${modelIds.size} models") +
+                        (if (shown) " shown" else " hidden") + " in the model pickers"
+                )
+            } catch (e: Exception) {
+                logger.warn(e) { "Failed to change model visibility" }
+                noteNotSaved("model visibility", e)
+            }
+        }
+    }
+
+    /** Enter on a preset row: put its models in the model slots and show them in the pickers. */
+    fun applyModelPreset(index: Int) {
+        val r = router ?: return
+        val preset = modelPresetsCache.getOrNull(index) ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val result = r.configRouter.applyModelPreset(preset)
+                refreshSettingsCacheBlocking(r)
+                fetchAndCacheModels(r, fetchIfMissing = false)
+                settingsNotice(
+                    when {
+                        !result.applied -> "preset ${preset.name} not applied: ${result.missingModels.joinToString()} not available (API key or model missing)"
+                        result.missingModels.isEmpty() -> "preset ${preset.name} applied"
+                        else -> "preset ${preset.name} applied; not available, inherit the default: ${result.missingModels.joinToString()}"
+                    },
+                    error = result.missingModels.isNotEmpty()
+                )
+            } catch (e: Exception) {
+                logger.warn(e) { "Failed to apply preset ${preset.name}" }
+                noteNotSaved("preset ${preset.name}", e)
+            }
+        }
+    }
+
+    /** Filter of the model list on the Models tab; applied while typing. */
+    private fun setModelFilter(text: String) {
+        TuiSettingsScreen.modelFilter = text
+        _settingsSelectedField.value = _settingsSelectedField.value.coerceAtMost((TuiSettingsScreen.fieldCount(_settingsTab.value) - 1).coerceAtLeast(0))
+        _settingsCacheVersion.update { it + 1 }
     }
 
     // ========================================================================
@@ -827,12 +925,16 @@ class TuiViewModel(
 
     private val settingsSections = listOf(
         "general", "providers", "default_model", "models", "prompts", "rag",
-        "mcp", "docs", "tools", "subagents", "advanced", "theme", "limits", "attempts"
+        "mcp", "docs", "tools", "subagents", "advanced", "theme", "limits", "attempts", "ui"
     )
 
     /** Cached config section snapshot. Safe to call from render/input threads. */
     fun getConfigSection(section: String): Map<String, String> =
         configSectionCache[section] ?: emptyMap()
+
+    /** Built-in defaults of the section's keys that no database row or YAML file sets. */
+    fun getConfigDefaults(section: String): Map<String, String> =
+        configDefaultsCache[section] ?: emptyMap()
 
     /** Reload the settings snapshot (config sections + tool permissions) off the render thread. */
     fun refreshSettingsCache() {
@@ -844,12 +946,28 @@ class TuiViewModel(
 
     private fun refreshSettingsCacheBlocking(r: CoreApiRouter) {
         for (section in settingsSections) {
-            configSectionCache[section] = try {
+            val stored = try {
                 r.configRouter.getConfig(section, "app").settings.mapValues { it.value.toString() }
             } catch (e: Exception) {
                 logger.warn(e) { "Failed to get config section: $section" }
                 emptyMap()
             }
+            // A key with no database row is still in effect from ~/.refio/config.yaml or its default;
+            // without this a flag the engine reads as on is drawn as an empty checkbox.
+            val unstored = try {
+                r.configRouter.getUnstoredValues(section)
+            } catch (e: Exception) {
+                logger.warn(e) { "Failed to resolve unstored config values: $section" }
+                emptyMap()
+            }
+            configSectionCache[section] = unstored.filterValues { it.fromYaml }.mapValues { it.value.value } + stored
+            configDefaultsCache[section] = unstored.filterValues { !it.fromYaml }.mapValues { it.value.value }
+        }
+        modelPresetsCache = try {
+            r.configRouter.listModelPresets()
+        } catch (e: Exception) {
+            logger.warn(e) { "Failed to load model presets" }
+            emptyList()
         }
         toolPermissionsCache = try {
             r.toolRouter.getToolPermissions().tools
@@ -1032,9 +1150,11 @@ class TuiViewModel(
 
     fun settingsUpdateEditBuffer(text: String) {
         _settingsEditBuffer.value = text
+        if (_settingsEditingField.value == TuiSettingsScreen.MODEL_FILTER_KEY) setModelFilter(text)
     }
 
     fun settingsCancelEdit() {
+        if (_settingsEditingField.value == TuiSettingsScreen.MODEL_FILTER_KEY) setModelFilter("")
         _settingsEditingField.value = null
         _settingsEditBuffer.value = ""
     }
@@ -1042,6 +1162,13 @@ class TuiViewModel(
     fun settingsCommitEdit() {
         val field = _settingsEditingField.value ?: return
         val value = _settingsEditBuffer.value
+        if (field == TuiSettingsScreen.MODEL_FILTER_KEY) {
+            // The filter is view state, not a setting: keep it and close the editor.
+            setModelFilter(value)
+            _settingsEditingField.value = null
+            _settingsEditBuffer.value = ""
+            return
+        }
         val modelOperation = when (field) {
             "default_model.chat" -> ModelOperation.DEFAULT
             "default_model.plan" -> ModelOperation.PLAN
@@ -1215,6 +1342,7 @@ class TuiViewModel(
     fun clearMessageSelection() = chat.clearMessageSelection()
     fun selectedTranscriptUnit(): TranscriptUnit? = chat.selectedUnit()
     fun toggleToolRowExpanded(key: String) = chat.toggleToolRow(key)
+    fun toggleLastToolGroup() = chat.toggleLastToolGroup()
 
     /** Opens a tool call's whole output in the content viewer. */
     fun openToolOutput(row: ToolCallRow) =
@@ -1239,6 +1367,13 @@ class TuiViewModel(
 
     /** The prompt text right now, without the few milliseconds the state snapshot lags behind typing. */
     fun liveInputBuffer(): String = chat._inputBuffer.value
+
+    /** Whether the suggestion list is open now; the state snapshot lags it by one debounce. */
+    fun liveAutocompleteVisible(): Boolean = chat._autocompleteVisible.value
+
+    /** The suggestion picked now, as the list stands after the last key, not as the last frame drew it. */
+    fun liveAutocompleteSelection(): String? =
+        chat._autocompleteCandidates.value.getOrNull(chat._autocompleteSelectedIndex.value)
 
     /** `t` does what `a` does: allow the tool for this session, limited to the file's folder when it has one. */
     fun trustToolExecution(requestId: String, toolName: String) {
@@ -1322,6 +1457,25 @@ class TuiViewModel(
         rewind.load()
         _screen.value = TuiScreen.REWIND
     }
+
+    /** `/rewind` with the turn of [userMessageId] selected, as `r` on the changes screen opens it. */
+    fun openRewindAt(userMessageId: String) {
+        openRewind()
+        rewind.select(userMessageId)
+    }
+
+    /** `/changes`: what each turn and the whole session did to the files. */
+    fun openChanges() {
+        if (_screen.value != TuiScreen.CHANGES) setScreen(TuiScreen.CHANGES)
+    }
+
+    /** Enter on the changes screen: the selected file's whole diff in the viewer. */
+    fun openSelectedChangeDiff() {
+        val row = changes.selected() ?: return
+        val file = row.file ?: return
+        val where = row.turn?.preview?.let { "turn \"$it\"" } ?: "whole session"
+        obs.openContentViewer("${file.path} · $where", file.diff)
+    }
     fun resendLastMessage() = chat.resendLastMessage()
     fun editMessage(messageIndex: Int?) = chat.editMessage(messageIndex)
     fun continueConversation() = chat.continueConversation()
@@ -1358,9 +1512,73 @@ class TuiViewModel(
     }
     fun summarizeConversation() = chat.summarizeConversation()
     fun exportConversation(path: String) = chat.exportConversation(path)
+
+    /** `!command`: run it in the project directory without the model; see [TuiChatViewModel.runShellCommand]. */
+    fun runShellCommand(command: String, askModel: Boolean = false) = chat.runShellCommand(command, askModel)
+
+    /** `/export [file]`: the conversation as Markdown, by default `refio-<session>.md` in the project. */
+    fun exportConversationTo(path: String?) {
+        val target = path?.let { projectPath.resolve(it) }
+            ?: projectPath.resolve("refio-${(taskId ?: "session").take(8)}.md")
+        if (chat.exportConversation(target.toString())) chat.addSystemMessage("Conversation written to $target")
+        else chat.addSystemMessage("Nothing written: the conversation is empty or $target cannot be written.")
+    }
+
+    /** `/status` and `/cost`: what this session runs on and what it has used so far. */
+    fun showStatus() {
+        val st = stateFlow.value
+        val context = if (st.contextMaxTokens > 0) {
+            "${st.contextUsedTokens} of ${st.contextMaxTokens} tokens (${st.contextUsedTokens.toLong() * 100 / st.contextMaxTokens}%)"
+        } else "not known"
+        val lines = buildList {
+            add("model    ${st.model ?: "default"}")
+            add("mode     ${st.mode.lowercase()} · exec ${st.executionMode.lowercase()} · effort ${st.reasoningEffort.name.lowercase()}")
+            add("egress   ${if (st.noEgressEnabled) "blocked" else "allowed"}")
+            add("tokens   ${st.totalTokens}")
+            add("cost     $" + String.format(java.util.Locale.US, "%.4f", st.totalCostUsd))
+            add("context  $context")
+        }
+        chat.addSystemMessage(lines.joinToString("\n"))
+    }
+
+    /** `/agents`: the subagents a message can call with `@name`. */
+    fun showSubagents() {
+        val r = router ?: return
+        scope.launch(Dispatchers.IO) {
+            val agents = runCatching { r.subagentRouter?.listSubagents().orEmpty() }.getOrDefault(emptyList())
+            chat.addSystemMessage(
+                if (agents.isEmpty()) "No subagents. Add one under .refio/agents/ or ~/.refio/agents/."
+                else "Subagents (call with @name, in PLAN or AGENT mode):\n" +
+                    agents.sortedBy { it.name }.joinToString("\n") { "@${it.name}  ${it.description.lineSequence().first()}" }
+            )
+        }
+    }
+
+    /** Keeps the colour theme [name] (Settings > Theme); the settings status line says whether it was saved. */
+    fun setTheme(name: String) = updateConfig("ui", "tui_theme", pl.jclab.refio.cli.tui.theme.ThemePalette.byName(name).name)
+
+    /** `/theme [name|next|prev]`: list the colour themes or switch to one; the choice is saved as `ui.tui_theme`. */
+    fun themeCommand(argument: String) {
+        when (val outcome = pl.jclab.refio.cli.tui.theme.ThemeCommand.resolve(argument, getConfigSection("ui")["tui_theme"])) {
+            is pl.jclab.refio.cli.tui.theme.ThemeCommand.Outcome.Say -> chat.addSystemMessage(outcome.text)
+            is pl.jclab.refio.cli.tui.theme.ThemeCommand.Outcome.Switch -> {
+                updateConfig("ui", "tui_theme", outcome.theme.name)
+                chat.addSystemMessage("Theme: ${outcome.theme.name} - ${outcome.theme.description}")
+            }
+        }
+    }
+
+    /** `/skills`: the skills a message can call with `/name`. */
+    fun showSkills() {
+        val skills = chat.getSlashPrompts().filter { it.category == pl.jclab.refio.core.prompts.PromptInputProcessor.SKILL_CATEGORY }
+        chat.addSystemMessage(
+            if (skills.isEmpty()) "No skills. Add <name>/SKILL.md under .refio/skills/, .claude/skills/ or ~/.refio/skills/."
+            else "Skills (call with /name):\n" +
+                skills.sortedBy { it.name }.joinToString("\n") { "/${it.name}  ${it.description.lineSequence().first()}" }
+        )
+    }
     fun cancelCurrentOperation() = chat.cancelCurrentOperation()
     fun triggerAutocomplete() = chat.triggerAutocomplete()
-    fun triggerSubagentAutocomplete() = chat.triggerSubagentAutocomplete()
     fun triggerCommandAutocomplete() = chat.triggerCommandAutocomplete()
     fun updateAutocompleteFilter() = chat.updateAutocompleteFilter()
     fun autocompleteNext() = chat.autocompleteNext()

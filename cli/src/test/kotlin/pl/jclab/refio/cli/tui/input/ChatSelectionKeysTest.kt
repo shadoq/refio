@@ -72,4 +72,16 @@ class ChatSelectionKeysTest {
         verify(exactly = 1) { viewModel.continueConversation() }
         verify { viewModel.insertAtCursor('c') }
     }
+
+    @Test
+    fun `ctrl+r expands the selected tool row, and without a selection the last tool group`() {
+        given(TuiState(selectedMessageIndex = 1), TranscriptUnit.Tool(row))
+        handler.dispatchAction(TuiAction.ToggleExpand, viewModel)
+        verify { viewModel.toggleToolRowExpanded("c1") }
+        verify(exactly = 0) { viewModel.toggleLastToolGroup() }
+
+        given(TuiState(), null)
+        handler.dispatchAction(TuiAction.ToggleExpand, viewModel)
+        verify(exactly = 1) { viewModel.toggleLastToolGroup() }
+    }
 }

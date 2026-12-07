@@ -55,6 +55,22 @@ class ManageSubagentToolTest {
     }
 
     @Test
+    fun `create refuses the name of a context reference`() = runBlocking {
+        val result = tool.execute(mapOf(
+            "action" to "create",
+            "name" to "codebase",
+            "description" to "Searches the code",
+            "system_prompt" to "You search.",
+            "scope" to "temporary",
+            "_mode" to "AGENT"
+        ))
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("@codebase"))
+        verify(exactly = 0) { router.registerTemporary(any()) }
+    }
+
+    @Test
     fun `create fails with invalid name`() = runBlocking {
         val result = tool.execute(mapOf(
             "action" to "create",

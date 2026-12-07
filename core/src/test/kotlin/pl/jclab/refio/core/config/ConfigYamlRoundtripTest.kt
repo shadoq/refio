@@ -146,5 +146,14 @@ class ConfigYamlRoundtripTest {
         assertEquals(first, second)
     }
 
+    @Test
+    fun `the TUI colour theme survives a save with comments and a load`(@TempDir tempDir: Path) {
+        val file = tempDir.resolve("config.yaml").toFile()
+        ConfigYaml.saveToFile(ConfigYaml(ui = UiConfig(tuiTheme = "nord")), file, withComments = true)
+
+        assertEquals("nord", loadFromFile(file)?.ui?.tuiTheme)
+        assertEquals("nord", ConfigKeys.UI_TUI_THEME.parser(" Nord "))
+    }
+
     private fun loadFromFile(file: File): ConfigYaml? = ConfigYamlIO.loadFromPath(file)
 }

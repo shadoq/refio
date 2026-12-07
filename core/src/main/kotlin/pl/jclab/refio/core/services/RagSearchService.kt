@@ -246,9 +246,9 @@ class RagSearchService(
             return emptyList()
         }
 
-        val chunksMap = ragRepository.getChunksBatch(chunkIdsAboveThreshold).associateBy { it.id }
+        val chunksMap = ragRepository.getChunksBatch(projectRoot, chunkIdsAboveThreshold).associateBy { it.id }
         val fileIds = chunksMap.values.map { it.fileId }.distinct()
-        val filesMap = ragRepository.getFilesBatch(fileIds).associateBy { it.id }
+        val filesMap = ragRepository.getFilesBatch(projectRoot, fileIds).associateBy { it.id }
 
         logger.debug { "Prefetched ${chunksMap.size} chunks and ${filesMap.size} files" }
 
@@ -286,6 +286,7 @@ class RagSearchService(
 
         val finalResults = if (config.includeContextChunks) {
             addContextChunks(
+                projectRoot = projectRoot,
                 results = results,
                 similarityByChunkId = similarityByChunkId,
                 chunksMap,
@@ -450,6 +451,7 @@ class RagSearchService(
 
     @Suppress("UNUSED_PARAMETER")
     private fun addContextChunks(
+        projectRoot: String,
         results: List<RagSearchResult>,
         similarityByChunkId: Map<Int, Float>,
         _chunksMap: Map<Int, pl.jclab.refio.core.db.IndexChunk>,
@@ -470,7 +472,7 @@ class RagSearchService(
 
         if (candidateChunkIds.isEmpty()) return results
 
-        val contextChunks = ragRepository.getChunksBatch(candidateChunkIds)
+        val contextChunks = ragRepository.getChunksBatch(projectRoot, candidateChunkIds)
             .filter { topFileIds.contains(it.fileId) }
 
         if (contextChunks.isEmpty()) return results

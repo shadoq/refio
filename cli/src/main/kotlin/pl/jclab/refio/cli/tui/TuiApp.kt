@@ -36,7 +36,7 @@ fun launchTuiApp(
 ) {
     val mordantTerminal = Terminal()
     val viewModel = TuiViewModel(projectPath, mode, model, noEgress, runConfigOverrides, start)
-    val inputHandler = TuiInputHandler(mordantTerminal)
+    val inputHandler = TuiInputHandler(mordantTerminal, currentState = { it.currentState() })
 
     // --- Create JLine terminal for interactive mode ---
     var jlineTerminal: org.jline.terminal.Terminal? = null

@@ -218,10 +218,21 @@ class RefioCompletionContributor : CompletionContributor() {
                         token.startsWith("/") -> {
                             val cleanPrefix = token.removePrefix("/").lowercase()
                             val prefixMatcher = result.withPrefixMatcher(token)
+                            // Chat commands first (/new, /mode, /status, ...), then templates and skills.
+                            pl.jclab.refio.ui.components.chat.PromptInputPanel.IDE_COMMANDS
+                                .filterKeys { cleanPrefix.isEmpty() || it.startsWith(cleanPrefix) }
+                                .forEach { (name, description) ->
+                                    prefixMatcher.addElement(
+                                        LookupElementBuilder.create("/$name")
+                                            .withPresentableText("/$name")
+                                            .withTypeText("Command", true)
+                                            .withTailText(" $description", true),
+                                    )
+                                }
                             PromptInputProcessor.withSkills(
                                 prompts = loadSlashPrompts(project),
                                 skills = loadSkills(project),
-                                reservedNames = PromptInputProcessor.CONTROL_COMMANDS,
+                                reservedNames = PromptInputProcessor.CONTROL_COMMANDS + pl.jclab.refio.ui.components.chat.PromptInputPanel.IDE_COMMANDS.keys,
                             )
                                 .sortedBy { it.name.lowercase() }
                                 .forEach { sp ->
@@ -235,36 +246,6 @@ class RefioCompletionContributor : CompletionContributor() {
                                         )
                                     }
                                 }
-                        }
-
-                        // Subagents: !security-reviewer, !code-reviewer, etc.
-                        token.startsWith("!") -> {
-                            val cleanPrefix = token.removePrefix("!").lowercase()
-                            val prefixMatcher = result.withPrefixMatcher(token)
-                            val subagents = loadSubagents(project)
-
-                            if (subagents.isEmpty() && cleanPrefix.isEmpty()) {
-                                // Show placeholder when no subagents available
-                                prefixMatcher.addElement(
-                                    LookupElementBuilder.create("!no-subagents")
-                                        .withPresentableText("No subagents available")
-                                        .withTypeText("Info", true)
-                                        .withTailText(" Create one in Settings → Subagents", true)
-                                        .withInsertHandler { _, _ -> /* No-op */ },
-                                )
-                            } else {
-                                subagents
-                                    .filter { cleanPrefix.isEmpty() || it.name.lowercase().startsWith(cleanPrefix) }
-                                    .sortedBy { it.name }
-                                    .forEach { subagent ->
-                                        prefixMatcher.addElement(
-                                            LookupElementBuilder.create("!${subagent.name} ")
-                                                .withPresentableText("!${subagent.name}")
-                                                .withTypeText("Subagent (${subagent.scope})", true)
-                                                .withTailText(" ${subagent.description}", true),
-                                        )
-                                    }
-                            }
                         }
 
                         // Context providers: @file, @codebase, @docs, etc.
@@ -309,6 +290,19 @@ class RefioCompletionContributor : CompletionContributor() {
                                                 ),
                                         )
                                     }
+                                }
+
+                            // Subagents: "@code-reviewer <task>" runs that subagent (PLAN or AGENT mode).
+                            loadSubagents(project)
+                                .filter { cleanPrefix.isEmpty() || it.name.lowercase().startsWith(cleanPrefix) }
+                                .sortedBy { it.name }
+                                .forEach { subagent ->
+                                    prefixMatcher.addElement(
+                                        LookupElementBuilder.create("@${subagent.name} ")
+                                            .withPresentableText("@${subagent.name}")
+                                            .withTypeText("Subagent (${subagent.scope})", true)
+                                            .withTailText(" ${subagent.description}", true),
+                                    )
                                 }
 
                             // Add special context types

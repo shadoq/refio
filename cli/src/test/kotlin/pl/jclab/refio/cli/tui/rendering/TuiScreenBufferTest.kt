@@ -77,4 +77,17 @@ class TuiScreenBufferTest {
         screen.overlay(10, 0, listOf("below"))
         screen.overlay(0, 100, listOf("far right"))
     }
+
+    @Test
+    fun `a row that fills the screen keeps its last column`() {
+        // After the last column the cursor waits on that cell, and "erase to end of line" erases it:
+        // every frame lost its right border on a real terminal.
+        val buffer = TuiScreenBuffer(width = 5, height = 2)
+        buffer.setRow(0, "abcd│")
+        buffer.setRow(1, "ab")
+        val out = java.io.StringWriter().also { buffer.flush(it) }.toString()
+
+        assertTrue("abcd│\u001b[K" !in out, out)
+        assertTrue("ab   " in out, "a shorter row is padded, so it still covers what was there before: $out")
+    }
 }

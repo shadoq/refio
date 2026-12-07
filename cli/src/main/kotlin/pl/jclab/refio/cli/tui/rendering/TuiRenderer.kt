@@ -8,6 +8,7 @@ import pl.jclab.refio.cli.tui.components.StatusBar
 import pl.jclab.refio.cli.tui.components.TuiPromptInput
 import pl.jclab.refio.cli.tui.screens.TuiHelpScreen
 import pl.jclab.refio.cli.tui.screens.TuiHistoryScreen
+import pl.jclab.refio.cli.tui.screens.TuiChangesScreen
 import pl.jclab.refio.cli.tui.screens.TuiRewindScreen
 import pl.jclab.refio.cli.tui.screens.TuiSettingsScreen
 import pl.jclab.refio.cli.tui.state.TuiScreen
@@ -17,6 +18,7 @@ import pl.jclab.refio.cli.tui.theme.ColorDepth
 import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
+import pl.jclab.refio.cli.tui.theme.ThemePalette
 import pl.jclab.refio.cli.tui.views.*
 import java.io.Writer
 import java.nio.charset.Charset
@@ -54,7 +56,7 @@ class TuiRenderer(
         /** The chat frame gets wider side margins than other frames. */
         private const val CHAT_PADDING = 2
 
-        private const val PROMPT_META = "Enter send · @ file · / command · ! agent"
+        private const val PROMPT_META = "Enter send · @ file or agent · / command · ! shell"
     }
 
     private val theme: Theme = theme ?: Theme(ColorDepth.fromAnsiLevel(terminal.terminalInfo.ansiLevel))
@@ -148,6 +150,7 @@ class TuiRenderer(
 
     private fun compose(state: TuiState, width: Int, height: Int): ComposedFrame {
         // Views that style through the shared palette draw with this renderer's colour depth.
+        theme.palette = ThemePalette.byName(state.themePreview ?: state.themeName)
         TuiColors.theme = theme
         // Some terminals report 0x0 until the first resize; draw at the minimum size meanwhile.
         val w = if (width > 0) width else LayoutMode.MIN_WIDTH
@@ -174,6 +177,7 @@ class TuiRenderer(
             }
             TuiScreen.HISTORY -> screen.setRows(0, TuiHistoryScreen.renderToLines(state, w, bodyHeight))
             TuiScreen.REWIND -> screen.setRows(0, TuiRewindScreen.renderToLines(state, w, bodyHeight))
+            TuiScreen.CHANGES -> screen.setRows(0, TuiChangesScreen.renderToLines(state, w, bodyHeight))
             TuiScreen.SETTINGS -> screen.setRows(0, TuiSettingsScreen.renderToLines(state, w, bodyHeight, theme, glyphs))
             TuiScreen.HELP -> screen.setRows(0, TuiHelpScreen.renderToLines(state, w, bodyHeight, theme, glyphs))
         }
@@ -231,7 +235,8 @@ class TuiRenderer(
         val panelHasFocus = state.panelFocused && state.activeTab != TuiTab.CHAT
         val chatHasFocus = !panelHasFocus && state.selectedMessageIndex >= 0
         val promptHasFocus = !panelHasFocus && !chatHasFocus
-        val rows = frame.render(width, chatHeight, "chat", chatMeta(state, mode), if (chatHasFocus) FrameState.FOCUSED else FrameState.INACTIVE, messages, padding = CHAT_PADDING) +
+        // The frame is titled with the mode (CHAT, PLAN, AGENT), so a fixed "chat" title is never read as the mode.
+        val rows = frame.render(width, chatHeight, state.mode, chatMeta(state, mode), if (chatHasFocus) FrameState.FOCUSED else FrameState.INACTIVE, messages, padding = CHAT_PADDING) +
             frame.render(width, promptHeight, "prompt", PROMPT_META, if (promptHasFocus) FrameState.FOCUSED else FrameState.INACTIVE, promptBody)
         if (!promptHasFocus || state.fileViewerVisible) return Area(rows, null)
 
@@ -259,7 +264,7 @@ class TuiRenderer(
                 "ctx ${Sidebar.contextBadge(state)}",
                 activity
             ).joinToString(" · ") + agent
-            else -> "F2 steps · F3 ctx · F4 rag · F5 logs · F9 settings"
+            else -> "F2 steps · F3 ctx · F4 changes · F5 logs · F9 settings"
         }
     }
 
@@ -287,7 +292,7 @@ class TuiRenderer(
         val body = renderRightPanel(state, innerWidth, innerHeight).getVisibleLines()
         val focused = alone || state.panelFocused
         val meta = when {
-            alone -> "Esc chat · F2-F8 panels"
+            alone -> "Esc chat · F2-F10 panels"
             state.panelFocused -> "Tab prompt"
             else -> "Tab focus"
         }

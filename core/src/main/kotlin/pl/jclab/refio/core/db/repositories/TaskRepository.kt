@@ -226,11 +226,13 @@ class TaskRepository {
                     it[SubtasksTable.description] = row[SubtasksTable.description]
                     it[SubtasksTable.paramsJson] = row[SubtasksTable.paramsJson]
                     it[SubtasksTable.stepPlanJson] = row[SubtasksTable.stepPlanJson]
-                    it[SubtasksTable.summary] = row[SubtasksTable.summary]
+                    it[SubtasksTable.summary] = remap(row[SubtasksTable.summary])
+                    it[SubtasksTable.summaryIsResult] = row[SubtasksTable.summaryIsResult]
                     it[SubtasksTable.requiresApproval] = row[SubtasksTable.requiresApproval]
                     it[SubtasksTable.approvalStatus] = row[SubtasksTable.approvalStatus]
                     it[SubtasksTable.approvedAt] = row[SubtasksTable.approvedAt]
-                    it[SubtasksTable.result] = row[SubtasksTable.result]
+                    // Remapped like a message's raw output: a tool message reads its full output from here.
+                    it[SubtasksTable.result] = remap(row[SubtasksTable.result])
                     it[SubtasksTable.errorMessage] = row[SubtasksTable.errorMessage]
                     it[SubtasksTable.errorStacktrace] = row[SubtasksTable.errorStacktrace]
                     it[SubtasksTable.llmModel] = row[SubtasksTable.llmModel]

@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.services.turn
 
+import pl.jclab.refio.core.session.isUserRequest
 import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.core.agents.events.AgentInboxRegistry
 import pl.jclab.refio.core.api.TurnProfileOverrides
@@ -282,7 +283,7 @@ class TurnPromptBuilder(
         // Use ContextService for messages and project context (for PLAN and AGENT modes)
         if ((mode == TaskMode.PLAN || mode == TaskMode.AGENT) && contextService != null && projectRoot != null) {
             try {
-                val lastUserMessage = history.lastOrNull { it.role == MessageRole.USER }?.content ?: ""
+                val lastUserMessage = history.lastOrNull { it.isUserRequest() }?.content ?: ""
 
                 val allContextRefs = contextService.collectAllUserContextRefs(taskId) + userContextRefs
 
@@ -535,7 +536,7 @@ $stickyRequirements
 
     private fun buildStickyRequirementsBlock(history: List<ChatMessage>): String {
         val userMessages = history
-            .filter { it.role == MessageRole.USER }
+            .filter { it.isUserRequest() }
             .map { it.content.trim() }
             .filter { it.isNotBlank() }
 

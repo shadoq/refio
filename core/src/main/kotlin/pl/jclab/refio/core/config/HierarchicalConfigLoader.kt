@@ -227,6 +227,7 @@ class HierarchicalConfigLoader private constructor(
 
     fun getUiSelectedMode(): String? = getConfig().ui?.selectedMode
     fun getUiSelectedModel(): String? = getConfig().ui?.selectedModel
+    fun getUiTuiTheme(): String? = getConfig().ui?.tuiTheme
 
     // ═══════════════════════════════════════════════════════════════════════════════
     // Prompts Settings (project-specific)

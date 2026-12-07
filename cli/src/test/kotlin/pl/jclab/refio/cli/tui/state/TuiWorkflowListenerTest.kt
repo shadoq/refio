@@ -69,6 +69,28 @@ class TuiWorkflowListenerTest {
     }
 
     @Test
+    fun `text of the next agent step starts a new paragraph instead of gluing to the last sentence`() = runTest {
+        listener.onStreamChunk("Checking where the tests are.")
+        listener.onToolStarted("read_file")
+        listener.onStreamChunk("Found the harness.")
+        listener.onToolStarted("run_terminal_command")
+        listener.onToolStarted("monitor_process")
+        listener.onStreamChunk("Running.")
+        listener.onStreamComplete("")
+
+        assertEquals("Checking where the tests are.\n\nFound the harness.\n\nRunning.", messagesState.value.last().content)
+    }
+
+    @Test
+    fun `a step that only calls tools adds no empty paragraph`() = runTest {
+        listener.onToolStarted("read_file")
+        listener.onStreamChunk("Done.")
+        listener.onStreamComplete("")
+
+        assertEquals("Done.", messagesState.value.last().content)
+    }
+
+    @Test
     fun `onWorkflowError should add error message`() = runTest {
         listener.onWorkflowError(RuntimeException("test error"))
 

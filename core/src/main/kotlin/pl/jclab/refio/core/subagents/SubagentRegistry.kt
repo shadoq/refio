@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.subagents
 
+import pl.jclab.refio.core.prompts.ContextMentions
 import pl.jclab.refio.core.registry.DefinitionScope
 import pl.jclab.refio.core.registry.FileBasedRegistry
 import pl.jclab.refio.core.subagents.models.SubagentDefinition
@@ -53,7 +54,10 @@ class SubagentRegistry(
             DefinitionScope.USER -> SubagentScope.USER
             DefinitionScope.PROJECT -> SubagentScope.PROJECT
         }
-        return parser.parse(content, sourcePath, subagentScope)
+        val definition = parser.parse(content, sourcePath, subagentScope)
+        // The loader logs the failure and skips the file.
+        require(!ContextMentions.isReserved(definition.name)) { reservedNameMessage(definition.name) }
+        return definition
     }
 
     override fun getName(item: SubagentDefinition): String = item.name
@@ -104,6 +108,7 @@ class SubagentRegistry(
      * Temporary agents have highest lookup priority.
      */
     fun registerTemporary(definition: SubagentDefinition) {
+        require(!ContextMentions.isReserved(definition.name)) { reservedNameMessage(definition.name) }
         val def = definition.copy(scope = SubagentScope.TEMPORARY, sourcePath = null)
         temporaryItems[def.name.lowercase()] = def
         logger.info { "Registered temporary subagent: ${def.name}" }
@@ -311,6 +316,12 @@ class SubagentRegistry(
         require(name.matches(Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$"))) {
             "Invalid subagent name: $name"
         }
+        require(!ContextMentions.isReserved(name)) { reservedNameMessage(name) }
+    }
+
+    companion object {
+        fun reservedNameMessage(name: String): String =
+            "Subagent name '$name' is taken by the @$name context reference; pick another name"
     }
 
     private fun resolveInside(directory: Path, fileName: String): Path {

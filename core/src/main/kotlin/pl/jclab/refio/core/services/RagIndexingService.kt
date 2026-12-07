@@ -116,7 +116,7 @@ class RagIndexingService(
         val fileIdsWithChunks = ragRepository.getFileIdsWithChunks(projectKey, contentType)
 
         val classification = classifyFiles(scannedFiles, existingFiles, fileIdsWithChunks)
-        deleteRemovedFiles(existingFiles.values, scannedFiles.map { it.relativePath }.toSet())
+        deleteRemovedFiles(projectKey, existingFiles.values, scannedFiles.map { it.relativePath }.toSet())
 
         val filesToIndex = classification.newFiles + classification.modifiedFiles
         var filesProcessed = 0
@@ -353,13 +353,14 @@ class RagIndexingService(
     }
 
     private fun deleteRemovedFiles(
+        projectRoot: String,
         indexedFiles: Collection<pl.jclab.refio.core.db.IndexFile>,
         currentPaths: Set<String>
     ) {
         indexedFiles
             .filter { it.filePath !in currentPaths }
             .forEach { removed ->
-                ragRepository.deleteIndexedFile(removed.id)
+                ragRepository.deleteIndexedFile(projectRoot, removed.id)
                 logger.info { "Removed stale RAG entry ${removed.filePath}" }
             }
     }

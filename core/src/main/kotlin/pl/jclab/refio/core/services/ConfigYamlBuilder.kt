@@ -271,6 +271,7 @@ internal class ConfigYamlBuilder(
 
     private fun buildUi() = UiConfig(
         selectedMode = configService.getTyped(ConfigKeys.UI_SELECTED_MODE),
-        selectedModel = configService.getTyped(ConfigKeys.UI_SELECTED_MODEL)
+        selectedModel = configService.getTyped(ConfigKeys.UI_SELECTED_MODEL),
+        tuiTheme = configService.getTyped(ConfigKeys.UI_TUI_THEME).takeIf { it != ConfigKeys.UI_TUI_THEME.default },
     )
 }

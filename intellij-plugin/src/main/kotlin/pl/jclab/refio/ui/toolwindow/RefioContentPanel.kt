@@ -233,6 +233,17 @@ class RefioContentPanel(
 
         historyPanel.onNavigateToChat = { showChatView() }
 
+        // `/new`, `/config` and `/resume` typed in the prompt open what the toolbar buttons open.
+        promptInputPanel.onPanelCommand = { command ->
+            SwingUtilities.invokeLater {
+                when (command) {
+                    PromptInputPanel.PanelCommand.NEW_SESSION -> createNewSession()
+                    PromptInputPanel.PanelCommand.SETTINGS -> openSettings()
+                    PromptInputPanel.PanelCommand.HISTORY -> toggleHistoryPanel()
+                }
+            }
+        }
+
         historyPanel.addPropertyChangeListener("sessionLoaded", historySessionLoadedListener)
 
         historyPanel.addPropertyChangeListener("backToChat", historyBackToChatListener)

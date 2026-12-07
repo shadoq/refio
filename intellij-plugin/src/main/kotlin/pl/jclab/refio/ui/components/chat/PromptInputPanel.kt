@@ -81,6 +81,33 @@ class PromptInputPanel(
     companion object {
         private val KEY_LISTENERS_INSTALLED = Key.create<Boolean>("refio.promptEditor.listenersInstalled")
         private const val MEMORY_NOTIFICATION_CHARS = 3000
+
+        /** `/` commands of the IDE chat, with what they do; the same names as in the terminal UI. */
+        val IDE_COMMANDS: Map<String, String> = linkedMapOf(
+            "new" to "Start a new session",
+            "clear" to "Start a new session",
+            "resume" to "Open the session history",
+            "continue" to "Continue the conversation, or a stopped long task",
+            "compact" to "Summarize the conversation; later turns start from the summary",
+            "summarize" to "Summarize the conversation; later turns start from the summary",
+            "mode" to "Switch the mode: /mode chat, /mode plan, /mode agent",
+            "plan" to "Switch to Plan mode",
+            "model" to "Choose the model",
+            "status" to "Model, mode, tokens and cost of this session",
+            "cost" to "Model, mode, tokens and cost of this session",
+            "config" to "Open the settings",
+            "settings" to "Open the settings",
+            "mcp" to "Open the settings (MCP servers)",
+            "agents" to "List the subagents; call one with @name",
+            "skills" to "List the skills; call one with /name",
+            "export" to "Export the conversation to a file",
+            "undo" to "Undo the last turn that changed files",
+            "rewind" to "Pick a turn and rewind files, conversation, or both",
+            "help" to "Prefixes and commands",
+        )
+
+        /** Commands that would clash with a running turn. */
+        private val BLOCKED_WHILE_RUNNING = setOf("continue", "compact", "summarize", "undo", "rewind", "export")
         private val ENTER_HANDLER_INSTALLED = AtomicBoolean(false)
         private val SEND_ON_ENTER_KEY = Key.create<() -> Unit>("refio.promptEditor.sendOnEnter")
         private val IS_AUTOCOMPLETE_VISIBLE_KEY = Key.create<() -> Boolean>("refio.promptEditor.isAutocompleteVisible")
@@ -177,7 +204,7 @@ class PromptInputPanel(
             }
         }
 
-        // Subagents "!" autocomplete is handled by native IntelliJ completion (RefioCompletionContributor)
+        // Subagents ("@name") autocomplete is handled by native IntelliJ completion (RefioCompletionContributor)
 
         // === INPUT CONTAINER: Snippets + Context Tags + Editor ===
         snippetsContainer = SnippetsContainer { id ->
@@ -465,6 +492,27 @@ class PromptInputPanel(
             return
         }
 
+        // !command runs in the project directory without the model; the output joins the conversation.
+        // !!command then asks the model about the output at once.
+        pl.jclab.refio.core.session.UserShellCommand.parseInput(text)?.let { shell ->
+            if (isOperationRunning) {
+                notifyCommand("A turn is running. Run the shell command when it ends.", NotificationType.WARNING)
+                return
+            }
+            promptEditor.text = ""
+            runShellCommand(shell.command, shell.askModel)
+            return
+        }
+
+        // /new, /mode, /status, /compact and the other commands the terminal UI has too.
+        if (handleIdeCommand(text)) return
+
+        // A /word nothing knows would reach the model as plain text; say so and keep it in the editor.
+        unknownCommand(text)?.let { name ->
+            notifyCommand("Unknown command /$name. Type / to see the commands, templates and skills, or /help.", NotificationType.WARNING)
+            return
+        }
+
         if (isOperationRunning) {
             // Agent is running — queue message for next iteration
             val activeSession = sessionManager.activeSession.value
@@ -711,6 +759,163 @@ class PromptInputPanel(
         }
     }
 
+    private fun notifyCommand(content: String, type: NotificationType) {
+        val html = com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(content).replace("\n", "<br>")
+        Notifications.Bus.notify(Notification("Refio.Notifications", "Refio", html, type), project)
+    }
+
+    /** Whether the hint after a plain `!command` was shown since the panel opened. */
+    private var shellHintShown = false
+
+    private fun runShellCommand(command: String, askModel: Boolean) {
+        val mode = getSelectedMode()
+        val executionMode = getCurrentExecutionMode()
+        cs.launch(Dispatchers.IO) {
+            try {
+                sessionManager.apiRouter.subagentRouter?.legacyBangSubagentName("!$command")?.let { name ->
+                    notifyCommand("Subagents are now called with @$name. ! runs a shell command.", NotificationType.INFORMATION)
+                    return@launch
+                }
+                val result = sessionManager.runShellCommand(command, mode, executionMode)
+                when {
+                    !result.ran -> notifyCommand("$ $command\n${result.output}", NotificationType.WARNING)
+                    askModel -> SwingUtilities.invokeLater {
+                        sendPrompt(pl.jclab.refio.core.session.UserShellCommand.followUpPrompt(command))
+                    }
+                    !shellHintShown -> {
+                        shellHintShown = true
+                        notifyCommand(pl.jclab.refio.core.session.UserShellCommand.NEXT_MESSAGE_HINT, NotificationType.INFORMATION)
+                    }
+                }
+            } catch (e: Exception) {
+                logger.warn(e) { "Shell command failed: $command" }
+                notifyCommand("Shell command failed: ${e.message ?: e.javaClass.simpleName}", NotificationType.ERROR)
+            }
+        }
+    }
+
+    /** The name of a `/word` at the start of [text] that no template, skill or command knows, else null. */
+    private fun unknownCommand(text: String): String? {
+        val first = text.trim().substringBefore(' ').substringBefore('\n')
+        val name = Regex("^/([A-Za-z][A-Za-z0-9_-]*)$").find(first)?.groupValues?.get(1) ?: return null
+        val known = PromptInputProcessor.withSkills(
+            prompts = cachedSlashPrompts,
+            skills = runCatching { (coreApiClient ?: sessionManager.apiRouter).skillRegistry.list() }.getOrDefault(emptyList()),
+            reservedNames = PromptInputProcessor.CONTROL_COMMANDS + pl.jclab.refio.ui.components.chat.PromptInputPanel.IDE_COMMANDS.keys,
+        ).map { it.name } + PromptInputProcessor.CONTROL_COMMANDS + IDE_COMMANDS.keys
+        return name.takeIf { n -> known.none { it.equals(n, ignoreCase = true) } }
+    }
+
+    /** Tool-window actions a `/` command needs: a new session, the settings, the session history. */
+    enum class PanelCommand { NEW_SESSION, SETTINGS, HISTORY }
+
+    /** Set by the tool window, which owns the session, settings and history views. */
+    var onPanelCommand: ((PanelCommand) -> Unit)? = null
+
+    private val undoActions by lazy {
+        SessionUndoActions(project, sessionManager, cs, ::restoreRewoundPrompt) { _, content, error ->
+            notifyCommand(content, if (error) NotificationType.ERROR else NotificationType.INFORMATION)
+        }
+    }
+
+    /**
+     * The `/` commands of [IDE_COMMANDS]; true when [text] was one. A prompt template or skill with
+     * the same name wins, as in the terminal UI.
+     */
+    private fun handleIdeCommand(text: String): Boolean {
+        if (!text.startsWith("/")) return false
+        val name = text.removePrefix("/").substringBefore(' ').lowercase()
+        if (name !in IDE_COMMANDS) return false
+        if (cachedSlashPrompts.any { it.name.equals(name, ignoreCase = true) }) return false
+        val arg = text.substringAfter(' ', "").trim()
+        if (isOperationRunning && name in BLOCKED_WHILE_RUNNING) {
+            notifyCommand("A turn is running. Use /$name when it ends.", NotificationType.WARNING)
+            return true
+        }
+        promptEditor.text = ""
+        when (name) {
+            "new", "clear" -> onPanelCommand?.invoke(PanelCommand.NEW_SESSION)
+            "config", "settings", "mcp" -> onPanelCommand?.invoke(PanelCommand.SETTINGS)
+            "resume" -> onPanelCommand?.invoke(PanelCommand.HISTORY)
+            "mode" -> when (arg.lowercase()) {
+                "chat" -> modeSelector.selectedIndex = 0
+                "plan" -> modeSelector.selectedIndex = 1
+                "agent" -> modeSelector.selectedIndex = 2
+                else -> notifyCommand("Usage: /mode chat|plan|agent", NotificationType.WARNING)
+            }
+            "plan" -> modeSelector.selectedIndex = 1
+            "model" -> SwingUtilities.invokeLater { modelSelector.showPopup() }
+            "continue" -> sendContinuePrompt()
+            "compact", "summarize" -> cs.launch {
+                try {
+                    sessionManager.generateSummary()
+                } catch (e: Exception) {
+                    notifyCommand("Summary failed: ${e.message ?: e.javaClass.simpleName}", NotificationType.ERROR)
+                }
+            }
+            "status", "cost" -> notifyCommand(statusText(), NotificationType.INFORMATION)
+            "agents" -> cs.launch(Dispatchers.IO) {
+                val agents = runCatching { sessionManager.apiRouter.subagentRouter?.listSubagents().orEmpty() }.getOrDefault(emptyList())
+                notifyCommand(
+                    if (agents.isEmpty()) "No subagents. Add one under .refio/agents/ or ~/.refio/agents/."
+                    else "Subagents (call with @name, in Plan or Agent mode):\n" +
+                        agents.sortedBy { it.name }.joinToString("\n") { "@${it.name} - ${it.description.lineSequence().first()}" },
+                    NotificationType.INFORMATION
+                )
+            }
+            "skills" -> {
+                val skills = runCatching { (coreApiClient ?: sessionManager.apiRouter).skillRegistry.list() }.getOrDefault(emptyList())
+                notifyCommand(
+                    if (skills.isEmpty()) "No skills. Add <name>/SKILL.md under .refio/skills/, .claude/skills/ or ~/.refio/skills/."
+                    else "Skills (call with /name):\n" + skills.sortedBy { it.name }.joinToString("\n") { "/${it.name} - ${it.description.lineSequence().first()}" },
+                    NotificationType.INFORMATION
+                )
+            }
+            "export" -> exportConversation()
+            "undo" -> undoActions.undoLastTurn()
+            "rewind" -> undoActions.openTimeline()
+            "help" -> notifyCommand(
+                "!<command> - run a shell command; the model reads the output with your next message\n!!<command> - run it and ask the model about the output\n@<subagent> <task> - run a subagent\n" +
+                    IDE_COMMANDS.entries.joinToString("\n") { "/${it.key} - ${it.value}" } +
+                    "\n/goal, /until, /long, /attempts, /memory - long tasks and memory",
+                NotificationType.INFORMATION
+            )
+        }
+        return true
+    }
+
+    private fun statusText(): String {
+        val session = sessionManager.activeSession.value
+        val model = (modelSelector.selectedItem as? ModelItem)?.fullDisplayName ?: "default"
+        return buildString {
+            append("Model: ").append(model).append('\n')
+            append("Mode: ").append(getSelectedMode().name.lowercase())
+            append(" · exec ").append(getCurrentExecutionMode().name.lowercase()).append('\n')
+            if (session == null) {
+                append("No active session.")
+            } else {
+                append("Tokens: ").append(session.tokensIn).append(" in, ").append(session.tokensOut).append(" out\n")
+                append("Cost: $").append(String.format(java.util.Locale.US, "%.4f", session.costUsd))
+            }
+        }
+    }
+
+    private fun exportConversation() {
+        val session = sessionManager.activeSession.value
+        val messages = sessionManager.messages.value
+        if (session == null || messages.isEmpty()) {
+            notifyCommand("No messages to export.", NotificationType.INFORMATION)
+            return
+        }
+        ChatConversationExportUtil.exportConversation(
+            parent = this,
+            session = session,
+            messages = messages,
+            onSuccess = { fileName -> notifyCommand("Conversation exported to $fileName", NotificationType.INFORMATION) },
+            onError = { error -> notifyCommand(error, NotificationType.ERROR) }
+        )
+    }
+
     private fun notifyAttempts(content: String, type: NotificationType) {
         Notifications.Bus.notify(Notification("Refio.Notifications", "Attempts", content, type), project)
     }
@@ -755,7 +960,7 @@ class PromptInputPanel(
             slashPrompts = PromptInputProcessor.withSkills(
                 prompts = cachedSlashPrompts,
                 skills = runCatching { (coreApiClient ?: sessionManager.apiRouter).skillRegistry.list() }.getOrDefault(emptyList()),
-                reservedNames = PromptInputProcessor.CONTROL_COMMANDS,
+                reservedNames = PromptInputProcessor.CONTROL_COMMANDS + pl.jclab.refio.ui.components.chat.PromptInputPanel.IDE_COMMANDS.keys,
             ),
             selectionResolver = {
                 com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
@@ -1120,7 +1325,7 @@ class PromptInputPanel(
         ensurePasteActionHandlerInstalled()
         return EditorTextField(project, PlainTextFileType.INSTANCE).apply {
             setOneLineMode(false)
-            setPlaceholder("Type a message... (@context, /prompt, !subagent)")
+            setPlaceholder("Type a message... (@context or @subagent, /prompt, !shell command)")
             font = LCATheme.editorFont
             preferredSize = Dimension(0, 90)
             minimumSize = Dimension(0, 70)
@@ -1394,7 +1599,7 @@ class PromptInputPanel(
 
     private fun triggerNativeCompletionIfNeeded(event: DocumentEvent) {
         val inserted = event.newFragment.toString()
-        if (inserted != "/" && inserted != "@" && inserted != "!") return
+        if (inserted != "/" && inserted != "@") return
 
         val editor = promptEditor.editor ?: return
         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
@@ -1492,7 +1697,7 @@ class PromptInputPanel(
         resolved
     }
 
-    // Subagent completion for "!" is provided by IntelliJ completion (RefioCompletionContributor).
+    // Subagent completion for "@name" is provided by IntelliJ completion (RefioCompletionContributor).
 
     /**
      * Insert context reference

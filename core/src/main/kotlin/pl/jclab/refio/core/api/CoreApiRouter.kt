@@ -283,6 +283,11 @@ class CoreApiRouter(
     val multiAgentRouter get() = domainRouters.multiAgentRouter
     val longTaskRouter get() = domainRouters.longTaskRouter
 
+    /** Runs a `!command` the user typed and keeps it with its output in the conversation. */
+    val userShellCommand by lazy {
+        pl.jclab.refio.core.session.UserShellCommand(toolRegistry, persistence.chatMessageRepository)
+    }
+
     // Internal accessors for modules in `api.modules` package
     internal val toolRegistryOrNull: ToolRegistry? get() = toolRegistry
     internal val projectRootOrNull: java.nio.file.Path? get() = projectRoot

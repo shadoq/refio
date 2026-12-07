@@ -179,9 +179,9 @@ See [**docs/ROADMAP.md**](docs/ROADMAP.md) for where each of these is heading.
 - **Tool library** - ~30 tools across reading/search, web/HTTP, system, editing, execution and delegation groups (`http_request`, `run_code`, `invoke_subagent`, `delegate_to_strong_model`, and more), with per-mode permissions (PLAN gets the read-only subset, AGENT the full set)
 - **LLM providers** - Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Custom OpenAI, Z.AI
 - **MCP protocol support** - STDIO + HTTP/SSE, with built-in presets (GitHub, PostgreSQL, Brave Search, …)
-- **Built-in subagents** - specialized roles invocable with `!agent-name` prefix
+- **Built-in subagents** - specialized roles invocable with `@agent-name` at the start of a message
 - **Project instructions** - `AGENTS.md`, `.refio/agent.md`, `.refio/rules/*.md` (glob-activated)
-- **Custom subagents** - define your own in `.refio/agents/*.md`
+- **Custom subagents** - define your own in `.refio/agents/*.md` (a name may not be one of the `@` context words such as `file`, `diff` or `codebase`)
 - **Token budgeting** - per-section context limits scaled to the active model
 - **File snapshots** - automatic backup before every write operation, zlib compressed with SHA-256 dedup
 - **Auto-compaction** - prevents context overflow during long agent sessions
@@ -200,7 +200,7 @@ RefIo ships a standalone CLI with a full-screen TUI that mirrors the IntelliJ pl
 ### Layout
 
 ```
-┌─F1:Help│F2:Steps│F3:Context│F4:RAG│F5:Logs│F6:Debug│F7:API│F8:Files  F9:Set  [CHAT|model] $0.02│5K tok─┐
+┌─F1:Help│F2:Steps│F3:Context│F4:Changes│F5:Logs│F6:Debug│F7:API│F8:Files  F9:Set  F10:RAG  [CHAT|model] $0.02│5K tok─┐
 ├────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ## Architecture                        │ Steps                                                            │
 │                                        │                                                                  │
@@ -219,9 +219,10 @@ RefIo ships a standalone CLI with a full-screen TUI that mirrors the IntelliJ pl
 ### Features
 
 - **Layout that follows the terminal** - from 180 columns a sidebar, the chat and a right column (STEPS over CONTEXT); from 120 the chat and the right column; from 80 one pane at a time. Below 80x24 Refio says how much room it needs
-- **Panels and screens** - F1 Help, F2-F8 panels (Steps, Context, RAG, Logs, Debug, API, Files), F9 Settings
+- **Panels and screens** - F1 Help, F2-F3 and F5-F8 panels (Steps, Context, Logs, Debug, API, Files), F4 Changes (diffs per turn and for the session), F9 Settings, F10 RAG panel
 - **Approval inside the conversation** - a tool set to ASK shows its diff at the end of the chat with the choices `y` once, `a` allow this tool in this folder for the session, `d` full diff, `n` say what to change
 - **Plain terminals** - `NO_COLOR=1` turns colours off (focus and selection stay visible in bold and reverse video), `REFIO_ASCII=1` draws frames and status marks in plain ASCII
+- **Colour themes** - 11 TUI themes (default, nord, dracula, gruvbox, tokyo-night, catppuccin, one-dark, monokai, everforest, solarized-light, github-light): `/theme` lists them, `/theme <name>` or `/theme next` switches at once, Settings (F9) > Theme lists them, ↑↓ previews and Enter keeps; saved as `ui.tui_theme`
 - **Two input modes** - raw TTY (real terminal) and line mode (IDE terminal, pipes)
 - **`@context` autocomplete** - typing `@` opens a popup with context prefixes
 - **Settings screen** - 11 sections covering providers, models, prompts, context/RAG, MCP, tools (grouped by what they do), subagents; every change is saved at once
@@ -246,8 +247,13 @@ RefIo ships a standalone CLI with a full-screen TUI that mirrors the IntelliJ pl
 | Ctrl+Y | Copy selected (or last) message |
 | Ctrl+V / Alt+V | Attach the clipboard image (saved to `.refio/images`, added as `@image:`); also `/paste-image` |
 | Ctrl+P / Ctrl+B | Select the previous / next message or tool call; Space expands a tool's output, `o` opens all of it, `v` shows a whole message |
-| `@` / `!` / `/` | Context / subagent / command and template suggestions |
-| `/continue` `/summarize` `/context` `/plan` `/model` `/new` `/effort` `/help` | Same as Ctrl+L, Ctrl+D, F3, PLAN mode, Ctrl+O, Ctrl+W, Ctrl+T, F1 (a prompt template with the same name wins) |
+| Ctrl+R | Expand or fold the last tool group (the selected tool row when one is selected) |
+| `@` / `/` | Context and subagent (`@name <task>`) / command, skill and template suggestions |
+| `!<command>` | Run a shell command in the project directory without the model; the command and its output join the conversation (BLOCK rules still apply) |
+| `/continue` `/compact` (`/summarize`) `/context` `/plan` `/model` `/new` (`/clear`) `/resume` `/effort` `/config` (`/settings`) `/help` `/quit` (`/exit`) | Same as Ctrl+L, Ctrl+D, F3, PLAN mode, Ctrl+O, Ctrl+W, Alt+H, Ctrl+T, F9, F1, Ctrl+Q (a prompt template with the same name wins) |
+| `/mode chat\|plan\|agent` `/status` (`/cost`) `/mcp` `/agents` `/skills` `/export [file]` `/theme [name\|next]` | Switch mode; model, tokens, cost and context; MCP settings; list subagents; list skills; conversation to Markdown; colour theme |
+| `/init` | Template: the agent writes or updates AGENTS.md for the project |
+| `/<unknown>` | Reported as an unknown command instead of being sent to the model |
 | `c` / `s` / `l` / `m` | When an answer was cut off at the output limit (prompt empty): continue / split into steps / raise the limit and continue / switch model |
 | `/goal <condition>` | Set completion condition (AGENT mode); `/goal` shows status, `/goal clear` removes |
 | `/until <command>` | Long task: the next message runs in rounds until the command exits 0; `/until` shows status, `/until off` removes the command |

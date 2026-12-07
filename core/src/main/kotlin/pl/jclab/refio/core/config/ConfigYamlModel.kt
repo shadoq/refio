@@ -173,7 +173,9 @@ data class RagConfig(
 @Serializable
 data class UiConfig(
     val selectedMode: String? = null,
-    val selectedModel: String? = null
+    val selectedModel: String? = null,
+    /** Colour theme of the terminal UI, by name (`default`, `nord`, ...). */
+    val tuiTheme: String? = null
 )
 
 @Serializable

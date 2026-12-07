@@ -15,7 +15,7 @@ import pl.jclab.refio.ui.theme.LCATheme
 import pl.jclab.refio.core.api.CoreApiRouter
 import pl.jclab.refio.core.api.ModelOperation
 import pl.jclab.refio.core.config.ConfigKeys
-import pl.jclab.refio.core.config.ModelPresetConfig
+import pl.jclab.refio.core.services.ModelPreset
 import pl.jclab.refio.core.llm.isDecisionOnlyModel
 import pl.jclab.refio.core.llm.supportsDecisions
 import pl.jclab.refio.core.utils.GsonInstance.gson
@@ -32,137 +32,6 @@ import javax.swing.event.TableModelEvent
 import javax.swing.table.DefaultTableModel
 
 /**
- * Model preset configuration - predefined combinations of models for different use cases.
- *
- * @param name Display name for the preset
- * @param description Short description of the preset use case
- * @param defaultModel Model for chat/default operations (provider/modelId format)
- * @param planModel Model for planning operations (null = use defaultModel)
- * @param codingModel Model for coding operations (null = use defaultModel)
- * @param weakModel Model for auxiliary operations like summaries (null = use defaultModel)
- * @param strongModel Model for strong delegation operations (null = use defaultModel)
- * @param visibleModels Additional models to show in dropdown (besides the ones used in preset)
- */
-data class ModelPreset(
-    val name: String,
-    val description: String,
-    val defaultModel: String,
-    val planModel: String,
-    val codingModel: String,
-    val weakModel: String,
-    val strongModel: String,
-    val visibleModels: List<String> = emptyList()
-) {
-    /**
-     * Get all unique models used in this preset (for visibility settings).
-     */
-    fun getAllUsedModels(): Set<String> {
-        return setOfNotNull(defaultModel, planModel, codingModel, weakModel, strongModel) + visibleModels
-    }
-
-    companion object {
-        /**
-         * Predefined presets for common use cases.
-         * Models are specified in "provider/modelId" format.
-         */
-        val PRESETS = listOf(
-            ModelPreset(
-                name = "OpenAI Balanced",
-                description = "OpenAI GPT-5.4 mini-tier preset for daily work and lower cost",
-                defaultModel = "openai/gpt-5.4-mini",
-                planModel = "openai/gpt-5.4-mini",
-                codingModel = "openai/gpt-5.4-mini",
-                weakModel = "openai/gpt-5-nano",
-                strongModel = "openai/gpt-5.4",
-            ),
-            ModelPreset(
-                name = "OpenAI Max",
-                description = "OpenAI flagship GPT-5.4 preset for demanding coding and agent tasks",
-                defaultModel = "openai/gpt-5.4",
-                planModel = "openai/gpt-5.4",
-                codingModel = "openai/gpt-5.4",
-                weakModel = "openai/gpt-5.4-mini",
-                strongModel = "openai/gpt-5.4",
-            ),
-            ModelPreset(
-                name = "Anthropic Balanced",
-                description = "Anthropic preset based on the newest Sonnet and Haiku models currently defined in registry",
-                defaultModel = "anthropic/claude-sonnet-4-5",
-                planModel = "anthropic/claude-sonnet-4-5",
-                codingModel = "anthropic/claude-sonnet-4-5",
-                weakModel = "anthropic/claude-haiku-4-5",
-                strongModel = "anthropic/claude-sonnet-4-5",
-            ),
-            ModelPreset(
-                name = "Ollama Qwen 3.5 Small",
-                description = "Local Qwen3.5 preset for smaller hardware and general development work",
-                defaultModel = "ollama/qwen3.5:9b",
-                planModel = "ollama/qwen3.5:9b",
-                codingModel = "ollama/qwen3.5:9b",
-                weakModel = "ollama/qwen3.5:9b",
-                strongModel = "ollama/qwen3.5:35b",
-            ),
-            ModelPreset(
-                name = "Ollama Qwen 3.5 Large",
-                description = "Local Qwen3.5 preset for stronger reasoning and coding on larger hardware",
-                defaultModel = "ollama/qwen3.5:35b",
-                planModel = "ollama/qwen3.5:35b",
-                codingModel = "ollama/qwen3.5:35b",
-                weakModel = "ollama/qwen3.5:9b",
-                strongModel = "ollama/qwen3.5:35b",
-            ),
-            ModelPreset(
-                name = "Ollama Qwen 3.5 XL",
-                description = "Local Qwen3.5 preset for the strongest available local reasoning profile",
-                defaultModel = "ollama/qwen3.5:35b",
-                planModel = "ollama/qwen3.5:122b",
-                codingModel = "ollama/qwen3.5:35b",
-                weakModel = "ollama/qwen3.5:9b",
-                strongModel = "ollama/qwen3.5:122b",
-            ),
-            ModelPreset(
-                name = "Ollama Gemma 3",
-                description = "Local Gemma3 12b",
-                defaultModel = "ollama/gemma3:12b",
-                planModel = "ollama/gemma3:12b",
-                codingModel = "ollama/gemma3:12b",
-                weakModel = "ollama/gemma3:12b",
-                strongModel = "ollama/gemma3:27b",
-            ),
-            ModelPreset(
-                name = "Ollama Gemma 4",
-                description = "Local Gemma4 preset using compact experts for default work and larger variants for stronger tasks",
-                defaultModel = "ollama/gemma4:e4b",
-                planModel = "ollama/gemma4:31b",
-                codingModel = "ollama/gemma4:31b",
-                weakModel = "ollama/gemma4:e2b",
-                strongModel = "ollama/gemma4:31b",
-            ),
-            ModelPreset(
-                name = "Ollama GPT-OSS",
-                description = "Local GPT OSS 20b",
-                defaultModel = "ollama/gpt-oss:20b",
-                planModel = "ollama/gpt-oss:20b",
-                codingModel = "ollama/gpt-oss:20b",
-                weakModel = "ollama/gpt-oss:20b",
-                strongModel = "ollama/gpt-oss:20b",
-            ),
-        )
-    }
-}
-
-private fun ModelPresetConfig.toModelPreset(): ModelPreset = ModelPreset(
-    name = "[Custom] $name",
-    description = description ?: name,
-    defaultModel = defaultModel,
-    planModel = planModel ?: defaultModel,
-    codingModel = codingModel ?: defaultModel,
-    weakModel = weakModel ?: defaultModel,
-    strongModel = strongModel ?: defaultModel,
-    visibleModels = visibleModels ?: emptyList()
-)
-
-/**
  * Models Settings Panel
  * Manages available models and per-mode model selection
  */
@@ -172,7 +41,6 @@ class ModelsSettingsPanel(
 ) : JBPanel<ModelsSettingsPanel>(BorderLayout()) {
 
     companion object {
-        private const val MODEL_VISIBILITY_INITIALIZED_KEY = "model_visibility_initialized"
         private const val INHERIT_LABEL = "Inherit"
         private const val NOT_CONFIGURED_LABEL = "Not configured"
 
@@ -387,17 +255,8 @@ class ModelsSettingsPanel(
             val controlsPanel = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 8, 8))
 
             // Combine built-in presets with YAML-defined presets
-            val allPresets = buildList {
-                addAll(ModelPreset.PRESETS)
-                coreApiClient?.let { client ->
-                    try {
-                        val yamlPresets = (client.configService.getYamlConfig().models?.presets ?: emptyList()).map { it.toModelPreset() }
-                        addAll(yamlPresets)
-                    } catch (e: Exception) {
-                        logger.warn(e) { "Failed to load YAML model presets" }
-                    }
-                }
-            }
+            // Built-in presets plus the ones defined in config.yaml, shared with the terminal UI.
+            val allPresets = coreApiClient?.configRouter?.listModelPresets() ?: ModelPreset.PRESETS
 
             // Preset dropdown
             val presetCombo = JComboBox(allPresets.toTypedArray()).apply {
@@ -446,108 +305,28 @@ class ModelsSettingsPanel(
         }
     }
 
-    /**
-     * Apply a model preset - sets all model slots and updates model visibility.
-     *
-     * Steps:
-     * 1. Update model visibility when preset.visibleModels is explicitly provided
-     * 3. Set default models for each operation slot
-     */
+    /** Apply a model preset through core (model slots and visibility), then reload the table. */
     private fun applyPreset(preset: ModelPreset) {
         logger.info { "Applying preset: ${preset.name}" }
 
         coroutineScope.launch {
             try {
-                // Step 1: Get all models
-                val allModels = coreApiClient?.configRouter?.getModelsWithVisibility(fetchIfMissing = false) ?: emptyList()
-                logger.info { "Applying preset against ${allModels.size} available models" }
+                val result = coreApiClient?.configRouter?.applyModelPreset(preset)
+                logger.info { "Preset '${preset.name}' applied; missing models: ${result?.missingModels}" }
 
-                fun findMatchingModel(modelFullId: String): pl.jclab.refio.core.api.ModelInfo? {
-                    val parts = modelFullId.split("/", limit = 2)
-                    if (parts.size != 2) {
-                        logger.warn { "Invalid preset model id: $modelFullId" }
-                        return null
-                    }
-
-                    val provider = parts[0]
-                    val modelId = parts[1]
-                    return allModels.find { model ->
-                        model.provider.equals(provider, ignoreCase = true) &&
-                                (model.id == modelId || model.id.equals(modelFullId, ignoreCase = true))
-                    }
-                }
-
-                // Step 2: Update visibility only when visibleModels is explicitly defined
-                if (preset.visibleModels.isNotEmpty()) {
-                    logger.info { "Updating visible models from preset: ${preset.visibleModels}" }
-
-                    val visibleModelIds = mutableSetOf<String>()
-                    for (modelFullId in preset.visibleModels) {
-                        val matchingModel = findMatchingModel(modelFullId)
-                        if (matchingModel != null) {
-                            visibleModelIds.add(matchingModel.id)
-                            logger.info { "Enabled model: ${matchingModel.id}" }
-                        } else {
-                            logger.warn { "Visible preset model not found: $modelFullId (may not be installed)" }
-                        }
-                    }
-
-                    val visibilityMap = buildVisibilityMap(allModels, visibleModelIds)
-                    markModelVisibilityInitialized()
-                    coreApiClient?.configRouter?.updateModelsVisibility(visibilityMap)
-                } else {
-                    logger.info { "Preset has empty visibleModels; keeping current model visibility unchanged" }
-                }
-
-                // Step 3: Set default models for each operation
-                val defaultMatch = findMatchingModel(preset.defaultModel)
-                if (defaultMatch != null) {
-                    coreApiClient?.configRouter?.setDefaultModel(
-                        request = pl.jclab.refio.core.api.SetDefaultModelRequest(
-                            operation = ModelOperation.DEFAULT,
-                            modelId = defaultMatch.id,
-                            provider = defaultMatch.provider
-                        ),
-                        taskId = null
-                    )
-                } else {
-                    logger.warn { "Default preset model not available; leaving current DEFAULT model unchanged: ${preset.defaultModel}" }
-                }
-
-                suspend fun applySpecializedModel(operation: ModelOperation, modelFullId: String) {
-                    val match = findMatchingModel(modelFullId)
-                    if (match != null) {
-                        coreApiClient?.configRouter?.setDefaultModel(
-                            request = pl.jclab.refio.core.api.SetDefaultModelRequest(
-                                operation = operation,
-                                modelId = match.id,
-                                provider = match.provider
-                            ),
-                            taskId = null
-                        )
-                    } else {
-                        logger.warn { "Preset model not available for $operation; falling back to inherit: $modelFullId" }
-                        coreApiClient?.configRouter?.setDefaultModel(
-                            request = pl.jclab.refio.core.api.SetDefaultModelRequest(
-                                operation = operation,
-                                modelId = pl.jclab.refio.core.services.ConfigService.INHERIT_MODEL_VALUE,
-                                provider = pl.jclab.refio.core.services.ConfigService.INHERIT_MODEL_VALUE
-                            ),
-                            taskId = null
-                        )
-                    }
-                }
-
-                applySpecializedModel(ModelOperation.PLAN, preset.planModel)
-                applySpecializedModel(ModelOperation.CODING, preset.codingModel)
-                applySpecializedModel(ModelOperation.WEAK, preset.weakModel)
-                applySpecializedModel(ModelOperation.STRONG, preset.strongModel)
-
-                logger.info { "Preset '${preset.name}' applied successfully" }
-
-                // Step 4: Reload UI to reflect changes
                 val updatedModels = coreApiClient?.configRouter?.getModelsWithVisibility(fetchIfMissing = false) ?: emptyList()
                 val visibleCount = updatedModels.count { it.showInDropdown }
+
+                if (result != null && !result.applied) {
+                    ApplicationManager.getApplication().invokeLater {
+                        NotificationService.showWarning(
+                            project = null,
+                            title = "Preset '${preset.name}' Not Applied",
+                            content = "Not available: ${result.missingModels.joinToString()}. Add the provider's API key or pull the model, then refresh the model list. Nothing was changed."
+                        )
+                    }
+                    return@launch
+                }
 
                 ApplicationManager.getApplication().invokeLater {
                     // Reload table and dropdowns
@@ -562,6 +341,9 @@ class ModelsSettingsPanel(
                         append("Coding: ${preset.codingModel}\n")
                         append("Weak: ${preset.weakModel}\n")
                         append("Strong: ${preset.strongModel}")
+                        result?.missingModels?.takeIf { it.isNotEmpty() }?.let {
+                            append("\nNot available (slot inherits the default model): ${it.joinToString()}")
+                        }
                     }
                     NotificationService.showInfo(
                         project = null,
@@ -758,8 +540,8 @@ class ModelsSettingsPanel(
                 val models = coreApiClient?.configRouter?.refreshAllModels()
                     ?: throw Exception("CoreApiClient not available")
 
-                // Apply smart defaults for new models (preserves existing settings)
-                val modelsWithDefaults = applySmartDefaults(models)
+                // Models without a saved choice already carry the default visibility from core.
+                val modelsWithDefaults = models
 
                 ApplicationManager.getApplication().invokeLater {
                     populateModelsTable(modelsWithDefaults)
@@ -807,7 +589,6 @@ class ModelsSettingsPanel(
         coroutineScope.launch {
             try {
                 val visibilityMap = snapshot.associate { it.id to showInDropdown }
-                markModelVisibilityInitialized()
                 coreApiClient?.configRouter?.updateModelsVisibility(visibilityMap)
 
                 val updatedModels = snapshot.map { it.copy(showInDropdown = showInDropdown) }
@@ -844,8 +625,8 @@ class ModelsSettingsPanel(
                 // User must press the Refresh button to pull fresh model lists.
                 val models = coreApiClient.configRouter.getModelsWithVisibility(fetchIfMissing = false)
 
-                // Apply smart defaults if this is the first time (no visibility settings yet)
-                val modelsWithDefaults = applySmartDefaults(models)
+                // Models without a saved choice already carry the default visibility from core.
+                val modelsWithDefaults = models
 
                 ApplicationManager.getApplication().invokeLater {
                     populateModelsTable(modelsWithDefaults)
@@ -856,123 +637,6 @@ class ModelsSettingsPanel(
                     populateSampleModels()
                 }
             }
-        }
-    }
-
-    /**
-     * Apply smart defaults for model visibility on first load.
-     *
-     * Rules:
-     * - Local models (Ollama): Show all by default (fast, free)
-     * - Cheap cloud models: Show (GPT-4o-mini, Claude Haiku, Gemini Flash)
-     * - Expensive models: Hide by default (GPT-4, Claude Opus)
-     * - Preserve existing visibility settings from DB
-     */
-    private suspend fun applySmartDefaults(models: List<pl.jclab.refio.core.api.ModelInfo>): List<pl.jclab.refio.core.api.ModelInfo> {
-        if (models.isEmpty() || coreApiClient == null) {
-            return models
-        }
-
-        val visibilityInitialized =
-            coreApiClient.configService.get("ui.$MODEL_VISIBILITY_INITIALIZED_KEY", pl.jclab.refio.core.db.ConfigScope.APP, null)?.toBooleanStrictOrNull() == true
-        val hasAnyVisibleModels = models.any { it.showInDropdown }
-
-        // Older installs may not have the flag set yet. If at least one model is already visible,
-        // treat the current state as an existing user configuration and only backfill the flag.
-        if (visibilityInitialized || hasAnyVisibleModels) {
-            if (!visibilityInitialized && hasAnyVisibleModels) {
-                markModelVisibilityInitialized()
-            }
-            logger.info {
-                "Preserving model visibility settings: initialized=$visibilityInitialized, visibleModels=$hasAnyVisibleModels"
-            }
-            return models
-        }
-
-        // First time - apply smart defaults and persist to DB
-        logger.info { "Applying smart defaults for model visibility (first time setup)" }
-
-        val modelsWithDefaults = models.map { model ->
-            val defaultVisibility = getDefaultVisibility(model)
-
-            // If model already has visibility setting in DB, preserve it
-            // Otherwise use smart default
-            if (model.showInDropdown != defaultVisibility) {
-                // Update DB with smart default
-                try {
-                    coreApiClient.configRouter.updateModelVisibility(model.id, defaultVisibility)
-                    model.copy(showInDropdown = defaultVisibility)
-                } catch (e: Exception) {
-                    logger.error(e) { "Failed to set default visibility for ${model.id}" }
-                    model
-                }
-            } else {
-                model
-            }
-        }
-
-        markModelVisibilityInitialized()
-        logger.info { "Applied smart defaults to ${modelsWithDefaults.count { it.showInDropdown }} models" }
-        return modelsWithDefaults
-    }
-
-    private fun markModelVisibilityInitialized() {
-        try {
-            coreApiClient?.configService?.set("ui.$MODEL_VISIBILITY_INITIALIZED_KEY", "true", pl.jclab.refio.core.db.ConfigScope.APP, null)
-        } catch (e: Exception) {
-            logger.warn(e) { "Failed to mark model visibility initialization" }
-        }
-    }
-
-    /**
-     * Get default visibility for a model based on provider and cost.
-     */
-    private fun getDefaultVisibility(model: pl.jclab.refio.core.api.ModelInfo): Boolean {
-        return when (model.provider.lowercase()) {
-            "ollama" -> true  // All local models shown by default
-
-            "openai" -> when {
-                model.id.contains("gpt-4o-mini", ignoreCase = true) -> true
-                model.id.contains("gpt-3.5", ignoreCase = true) -> true
-                model.id.contains("gpt-4o", ignoreCase = true) -> true  // Standard GPT-4o is ok
-                model.id.contains("gpt-4-turbo", ignoreCase = true) -> false  // Expensive
-                model.id.contains("gpt-4", ignoreCase = true) -> false  // Expensive
-                else -> false
-            }
-
-            "anthropic" -> when {
-                model.id.contains("haiku", ignoreCase = true) -> true  // Cheap
-                model.id.contains("sonnet", ignoreCase = true) -> true  // Reasonable
-                model.id.contains("opus", ignoreCase = true) -> false  // Expensive
-                else -> false
-            }
-
-            "gemini" -> when {
-                model.id.contains("flash", ignoreCase = true) -> true  // Fast/tańsze
-                else -> false
-            }
-
-            "google" -> when {
-                model.id.contains("flash", ignoreCase = true) -> true  // Cheap
-                model.id.contains("pro", ignoreCase = true) -> false  // Expensive
-                else -> false
-            }
-
-            "openrouter" -> when {
-                // Show only cheap models by default
-                model.pricing?.let { (it.inputPer1MTokens + it.outputPer1MTokens) < 2.0 } ?: false -> true
-                else -> false
-            }
-
-            "lmstudio" -> true  // Local, free
-
-            "zai" -> when {
-                model.id.contains("glm-4.5-air", ignoreCase = true) -> true
-                model.id.contains("glm-4.5", ignoreCase = true) -> true
-                else -> false
-            }
-
-            else -> false  // Unknown providers hidden by default
         }
     }
 
@@ -1148,7 +812,6 @@ class ModelsSettingsPanel(
 
         coroutineScope.launch {
             try {
-                markModelVisibilityInitialized()
                 coreApiClient?.configRouter?.updateModelVisibility(
                     modelId = modelId,
                     showInDropdown = showInDropdown
@@ -1365,17 +1028,6 @@ class ModelsSettingsPanel(
             // Always reset flag
             isUpdatingDropdowns = false
         }
-    }
-
-    private fun buildVisibilityMap(
-        allModels: List<pl.jclab.refio.core.api.ModelInfo>,
-        modelIdsToShow: Set<String>
-    ): Map<String, Boolean> {
-        val visibilityMap = HashMap<String, Boolean>(allModels.size)
-        for (model in allModels) {
-            visibilityMap[model.id] = modelIdsToShow.contains(model.id)
-        }
-        return visibilityMap
     }
 
     private fun restoreSelection(combo: JComboBox<String>, previousSelection: String?) {

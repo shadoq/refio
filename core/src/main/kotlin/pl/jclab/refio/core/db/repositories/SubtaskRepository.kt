@@ -247,8 +247,11 @@ class SubtaskRepository {
     ): Subtask? {
         return transaction {
             SubtasksTable.update({ SubtasksTable.id eq id }) {
+                // A summary that only repeats the result is not stored a second time.
+                val repeatsResult = summary != null && summary == result
                 it[SubtasksTable.result] = result
-                it[SubtasksTable.summary] = summary
+                it[SubtasksTable.summary] = if (repeatsResult) null else summary
+                it[SubtasksTable.summaryIsResult] = repeatsResult
                 it[SubtasksTable.errorMessage] = errorMessage
                 it[SubtasksTable.errorStacktrace] = errorStacktrace
                 it[updatedAt] = System.currentTimeMillis()
@@ -419,6 +422,7 @@ class SubtaskRepository {
      */
     fun delete(id: String): Boolean {
         return transaction {
+            keepOutputInMessages(SubtasksTable.id eq id)
             val deleted = SubtasksTable.deleteWhere { SubtasksTable.id eq id }
             if (deleted > 0) {
                 logger.info { "Deleted subtask: id=$id" }
@@ -434,6 +438,7 @@ class SubtaskRepository {
      */
     fun deleteByTaskId(taskId: String): Int {
         return transaction {
+            keepOutputInMessages(SubtasksTable.taskId eq taskId)
             val deleted = SubtasksTable.deleteWhere { SubtasksTable.taskId eq taskId }
             logger.info { "Deleted $deleted subtasks for task: taskId=$taskId" }
             deleted
@@ -446,11 +451,29 @@ class SubtaskRepository {
      */
     fun deleteByTaskIdFrom(taskId: String, fromCreatedAt: Long): Int {
         return transaction {
+            keepOutputInMessages((SubtasksTable.taskId eq taskId) and (SubtasksTable.createdAt greaterEq fromCreatedAt))
             val deleted = SubtasksTable.deleteWhere {
                 (SubtasksTable.taskId eq taskId) and (SubtasksTable.createdAt greaterEq fromCreatedAt)
             }
             logger.info { "Deleted $deleted subtasks from $fromCreatedAt for task: taskId=$taskId" }
             deleted
+        }
+    }
+
+    /**
+     * A tool message keeps its full output only as a pointer to its subtask's [SubtasksTable.result]
+     * (see `ChatMessageRepository`). Before subtasks go while their messages may stay, the output is
+     * written back into those messages so the conversation still shows it.
+     */
+    private fun keepOutputInMessages(subtasks: Op<Boolean>) {
+        val ids = SubtasksTable.select(SubtasksTable.id).where { subtasks and SubtasksTable.result.isNotNull() }
+            .map { it[SubtasksTable.id] }
+        ids.chunked(500).forEach { window ->
+            ChatMessagesTable.update({ (ChatMessagesTable.subtaskId inList window) and ChatMessagesTable.rawOutput.isNull() }) {
+                it[ChatMessagesTable.rawOutput] = wrapAsExpression<String>(
+                    SubtasksTable.select(SubtasksTable.result).where { SubtasksTable.id eq ChatMessagesTable.subtaskId }
+                )
+            }
         }
     }
 
@@ -498,6 +521,7 @@ class SubtaskRepository {
         return transaction {
             SubtasksTable.update({ SubtasksTable.id eq id }) {
                 it[SubtasksTable.summary] = summary
+                it[SubtasksTable.summaryIsResult] = false
                 it[updatedAt] = System.currentTimeMillis()
             }
 
@@ -543,7 +567,7 @@ class SubtaskRepository {
             description = row[SubtasksTable.description],
             paramsJson = row[SubtasksTable.paramsJson],
             stepPlanJson = row[SubtasksTable.stepPlanJson],
-            summary = row[SubtasksTable.summary],
+            summary = if (row[SubtasksTable.summaryIsResult]) row[SubtasksTable.result] else row[SubtasksTable.summary],
             requiresApproval = row[SubtasksTable.requiresApproval],
             approvalStatus = row[SubtasksTable.approvalStatus],
             approvedAt = row[SubtasksTable.approvedAt],

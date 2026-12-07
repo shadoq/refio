@@ -167,7 +167,8 @@ object PromptInputProcessor {
     /**
      * Extract inline `@provider[:query]` context references from user input text.
      * Supports standard file/folder/open/rules/docs/selection references as well as
-     * any provider registered in [ContextProviderRegistry].
+     * any provider registered in [ContextProviderRegistry]. Mentions inside code blocks and inline code
+     * are not references: they are pasted code.
      */
     fun extractInlineContextRefs(
         text: String,
@@ -175,7 +176,7 @@ object PromptInputProcessor {
         missingQueryPrompter: ((providerId: String, displayTitle: String) -> String?)? = null,
     ): List<ContextReference> {
         val refs = mutableListOf<ContextReference>()
-        INLINE_CONTEXT_REGEX.findAll(text).forEach { match ->
+        INLINE_CONTEXT_REGEX.findAll(ContextMentions.outsideCode(text)).forEach { match ->
             val providerId = match.groupValues[1].lowercase()
             val rawQuery = match.groupValues.getOrNull(2)?.trim().orEmpty()
             // For file/folder/docs tokens followed by whitespace prose, keep only the token path/url.

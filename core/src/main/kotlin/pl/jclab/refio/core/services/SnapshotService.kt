@@ -378,6 +378,20 @@ class SnapshotService(
      * that put it back the way it was - a distinction a byte comparison against the fixture at the
      * end of a run cannot make.
      */
+    /** The file's text as it is on disk now, or null when it does not exist (or cannot be read). */
+    fun currentText(filePath: String): String? = try {
+        val fullPath = sandbox.resolve(filePath)
+        if (Files.exists(fullPath) && Files.isRegularFile(fullPath)) {
+            sandbox.revalidateBeforeIO(fullPath)
+            decodeLossless(Files.readAllBytes(fullPath))
+        } else {
+            null
+        }
+    } catch (e: Exception) {
+        logger.debug { "Could not read $filePath: ${e.message}" }
+        null
+    }
+
     fun currentContentHash(filePath: String): String? = try {
         val fullPath = sandbox.resolve(filePath)
         if (Files.exists(fullPath) && Files.isRegularFile(fullPath)) {

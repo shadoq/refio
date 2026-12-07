@@ -163,7 +163,7 @@ class RagRouter(
             // 3. Get documentation files
             val docFiles = if (docSources.isNotEmpty()) {
                 val sourceUrls = docSources.map { it.url }
-                ragRepository.getIndexedFilesBySourceUrls(sourceUrls)
+                ragRepository.getIndexedFilesBySourceUrls(projectRoot.toString(), sourceUrls)
             } else {
                 emptyList()
             }
@@ -173,8 +173,8 @@ class RagRouter(
             val allFiles = projectFiles + docFiles
 
             allFiles.map { file ->
-                val chunks = ragRepository.getChunksForFile(file.id)
-                val embeddings = ragRepository.getEmbeddingsForFile(file.id)
+                val chunks = ragRepository.getChunksForFile(projectRoot.toString(), file.id)
+                val embeddings = ragRepository.getEmbeddingsForFile(projectRoot.toString(), file.id)
 
                 RagIndexedFileDto(
                     id = file.id,
@@ -243,7 +243,7 @@ class RagRouter(
             val file = ragRepository.getIndexedFileByPath(projectRoot.toString(), filePath)
                 ?: throw IllegalArgumentException("File not found in index: $filePath")
 
-            val chunks = ragRepository.getChunksForFile(file.id)
+            val chunks = ragRepository.getChunksForFile(projectRoot.toString(), file.id)
 
             chunks.map { chunk ->
                 RagChunkDto(
@@ -453,6 +453,10 @@ class RagRouter(
         }
     }
 
+    /** Documentation sources are kept with the project's index, so finding one by id needs the project. */
+    private fun requireProjectRoot(): String =
+        projectRoot?.toString() ?: throw IllegalStateException("Project root not available - RAG operations require project context")
+
     /**
      * Delete documentation source and all indexed pages.
      *
@@ -462,7 +466,7 @@ class RagRouter(
         logger.info { "[RagRouter] Deleting documentation source: $docId" }
 
         try {
-            documentationRepository.deleteDocSource(docId)
+            documentationRepository.deleteDocSource(requireProjectRoot(), docId)
             logger.info { "[RagRouter] Deleted documentation source: $docId" }
         } catch (e: Exception) {
             logger.error(e) { "[RagRouter] Failed to delete documentation source" }
@@ -481,7 +485,7 @@ class RagRouter(
         logger.info { "[RagRouter] Starting documentation indexing: docId=$docId" }
 
         return try {
-            val docSource = documentationRepository.getDocSource(docId)
+            val docSource = documentationRepository.getDocSource(requireProjectRoot(), docId)
                 ?: throw IllegalArgumentException("Documentation source not found: $docId")
 
             val indexingService = DocumentationIndexingService(
@@ -520,14 +524,15 @@ class RagRouter(
         logger.info { "[RagRouter] Deleting documentation index: $docId" }
 
         try {
-            val docSource = documentationRepository.getDocSource(docId)
+            val docSource = documentationRepository.getDocSource(requireProjectRoot(), docId)
                 ?: throw IllegalArgumentException("Documentation source not found: $docId")
 
             val sourceKey = docSourceKey(docSource)
-            ragRepository.deleteIndexedFilesBySourceUrl(sourceKey)
+            ragRepository.deleteIndexedFilesBySourceUrl(docSource.projectRoot, sourceKey)
 
             // Reset counters
             documentationRepository.updateDocSource(
+                projectRoot = docSource.projectRoot,
                 docId = docId,
                 status = DocIndexingStatus.PENDING,
                 pagesIndexed = 0,

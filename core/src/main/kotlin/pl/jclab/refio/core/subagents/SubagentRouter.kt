@@ -42,7 +42,11 @@ class SubagentRouter(
     private val contextService: pl.jclab.refio.core.services.ContextService?,
     private val runTurnCallback: (suspend (TurnRequest, pl.jclab.refio.core.api.StreamCallback?) -> TurnResult)? = null
 ) : Router {
-    private val invocationRegex = Regex("^!([a-zA-Z0-9_-]+)(?:\\s+([\\s\\S]+))?$")
+    /** `@name prompt`: a subagent call when `name` is a subagent; context references carry a `:` and never match. */
+    private val invocationRegex = Regex("^@([a-zA-Z0-9_-]+)(?:\\s+([\\s\\S]+))?$")
+
+    /** The former call syntax; `!` now runs a shell command. */
+    private val legacyBangRegex = Regex("^!([a-zA-Z0-9_-]+)(?:\\s|$)")
 
     private val parser = SubagentParser()
     private val registry = SubagentRegistry(projectRoot, parser)
@@ -222,18 +226,59 @@ class SubagentRouter(
     }
 
     /**
-     * Sprawdza czy wiadomość jest wywołaniem subagenta (prefix !).
-     * Sprawdza wyłącznie składnię komendy.
+     * The (name, prompt) of a message that starts with `@name` where `name` is a subagent, enabled or
+     * not. Any other `@word` is ordinary text, so a sentence starting with a mention is not an error.
      */
     fun parseSubagentCommand(message: String): Pair<String, String>? {
         val match = invocationRegex.find(message.trim()) ?: return null
         val subagentName = match.groupValues[1].trim().lowercase()
+        if (registry.getSubagent(subagentName) == null) return null
         val prompt = match.groupValues.getOrNull(2)?.trim().orEmpty()
         return Pair(subagentName, prompt)
     }
 
     /**
-     * Sprawdza czy wiadomość jest wywołaniem subagenta (prefix !)
+     * The subagent a message names in the former `!name` syntax, so the UI can point to `@name`
+     * instead of running `name` as a shell command; null when the word is no subagent.
+     */
+    fun legacyBangSubagentName(message: String): String? {
+        val name = legacyBangRegex.find(message.trim())?.groupValues?.get(1)?.lowercase() ?: return null
+        return name.takeIf { registry.getSubagent(it) != null }
+    }
+
+    /**
+     * The turn that runs the subagent [base] names with `@name`, on the subagent's own prompt,
+     * tools and model; null when the message is no call of an enabled subagent.
+     */
+    fun toSubagentTurnRequest(base: TurnRequest): TurnRequest? {
+        val (subagentName, subagentPrompt) = parseSubagentInvocation(base.userInput) ?: return null
+        val definition = getSubagent(subagentName) ?: return null
+        val parentModel = if (base.model != null && base.provider != null) "${base.provider}/${base.model}" else base.model
+        val (resolvedModel, resolvedProvider) = definition.resolveModel(configService, parentModel)
+        logger.info { "[SubagentRouter] @$subagentName call: model=$resolvedModel, provider=$resolvedProvider" }
+        return base.copy(
+            userInput = subagentPrompt,
+            model = resolvedModel,
+            provider = resolvedProvider,
+            runProfile = TurnRunProfile.SUBAGENT,
+            profileOverrides = TurnProfileOverrides(
+                subagentName = subagentName,
+                systemPromptOverride = definition.systemPrompt,
+                allowedTools = definition.allowedTools,
+                disallowedTools = definition.disallowedTools,
+                modelOverride = resolvedModel,
+                providerOverride = resolvedProvider,
+                maxIterationsOverride = definition.maxSteps,
+                depth = 0,
+                subagentChain = emptyList(),
+                contextProfile = definition.contextProfile,
+                reasoningEffort = definition.reasoningEffort,
+            ),
+        )
+    }
+
+    /**
+     * Sprawdza czy wiadomość jest wywołaniem subagenta (prefix @)
      * i waliduje dostępność subagenta.
      *
      * @param message Wiadomość użytkownika

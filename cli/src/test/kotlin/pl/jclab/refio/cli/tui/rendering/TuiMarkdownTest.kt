@@ -52,4 +52,13 @@ class TuiMarkdownTest {
         val result = TuiMarkdown.renderToString(terminal, "")
         assertTrue(result.isEmpty())
     }
+
+    @Test
+    fun `a list split by a code block goes on with its own numbers`() {
+        // The text after a code block is drawn on its own; "2." must not turn into "1." there.
+        val result = TuiMarkdown.renderToString(Terminal(terminalInterface = TerminalRecorder(width = 60)), "2. second\n3. third")
+            .replace(Regex("\u001b\\[[0-9;]*m"), "")
+        assertTrue(Regex("(?m)^\\s*2\\. second").containsMatchIn(result), result)
+        assertTrue(Regex("(?m)^\\s*3\\. third").containsMatchIn(result), result)
+    }
 }

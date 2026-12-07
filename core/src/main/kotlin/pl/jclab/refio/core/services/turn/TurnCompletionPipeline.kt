@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.services.turn
 
+import pl.jclab.refio.core.session.isUserRequest
 import pl.jclab.refio.core.api.TurnRunProfile
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.TaskMode
@@ -603,7 +604,7 @@ internal class TurnCompletionPipeline(
     internal fun getLastUserMessage(taskId: String, agentInstanceId: String? = null): String? {
         return try {
             chatMessageRepository.findHistoryForInvocation(taskId, agentInstanceId)
-                .lastOrNull { it.role == MessageRole.USER }
+                .lastOrNull { it.isUserRequest() }
                 ?.content
         } catch (e: Exception) {
             null

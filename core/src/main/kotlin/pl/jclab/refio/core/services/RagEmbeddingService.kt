@@ -145,7 +145,7 @@ class RagEmbeddingService(
                 }
                 // Single batched insert (one writer-lock acquisition) instead of one
                 // transaction per chunk — see RagRepository.createEmbeddingsBatch.
-                ragRepository.createEmbeddingsBatch(embeddingInserts)
+                ragRepository.createEmbeddingsBatch(projectRoot, embeddingInserts)
                 successCount += embeddingInserts.size
                 processedChunks += embeddingInserts.size
 
@@ -200,6 +200,7 @@ class RagEmbeddingService(
                         }
 
                         ragRepository.createEmbedding(
+                            projectRoot = projectRoot,
                             chunkId = chunk.id,
                             model = model,
                             vector = serializeVector(vector),

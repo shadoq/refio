@@ -185,4 +185,75 @@ class SessionUndoServiceTest {
 
         assertEquals(1, groupCount())
     }
+
+    // --- What changed, per turn and for the whole session (the /changes screen) ---
+
+    @Test
+    fun `each turn shows what its own writes did to a file, not what later turns did`() {
+        file("Calc.kt").writeText("fun add() = 1\n")
+        val first = userTurn("add sub")
+        toolWrite(first, "Calc.kt", "fun add() = 1\nfun sub() = 2\n")
+        val second = userTurn("add mul")
+        toolWrite(second, "Calc.kt", "fun add() = 1\nfun sub() = 2\nfun mul() = 3\n")
+
+        val changes = undo.changes(taskId)
+
+        val firstFile = changes.turns.single { it.userMessageId == first }.files.single()
+        assertEquals("fun add() = 1\nfun sub() = 2\n", firstFile.after)
+        assertEquals(1, firstFile.added)
+        val secondFile = changes.turns.single { it.userMessageId == second }.files.single()
+        assertEquals("fun add() = 1\nfun sub() = 2\n", secondFile.before)
+        assertTrue(secondFile.diff.contains("+ fun mul() = 3"), secondFile.diff)
+    }
+
+    @Test
+    fun `the whole session compares the files before the first change with how they are now`() {
+        file("Calc.kt").writeText("fun add() = 1\n")
+        toolWrite(userTurn("add sub"), "Calc.kt", "fun add() = 1\nfun sub() = 2\n")
+        toolWrite(userTurn("add mul"), "Calc.kt", "fun add() = 1\nfun sub() = 2\nfun mul() = 3\n")
+        toolWrite(userTurn("add a test"), "CalcTest.kt", "class CalcTest\n")
+
+        val session = undo.changes(taskId).session.associateBy { it.path }
+
+        assertEquals("fun add() = 1\n", session.getValue("Calc.kt").before)
+        assertEquals(2, session.getValue("Calc.kt").added)
+        assertEquals(FileChangeKind.CREATED, session.getValue("CalcTest.kt").kind)
+    }
+
+    @Test
+    fun `a file a later turn put back the way it was is no change for the session`() {
+        file("Main.kt").writeText("original\n")
+        toolWrite(userTurn("break it"), "Main.kt", "broken\n")
+        toolWrite(userTurn("fix it"), "Main.kt", "original\n")
+
+        val changes = undo.changes(taskId)
+
+        assertTrue(changes.session.isEmpty(), changes.session.toString())
+        assertEquals(2, changes.turns.count { it.files.isNotEmpty() })
+    }
+
+    @Test
+    fun `a file a turn created and that is gone now shows as deleted`() {
+        val turn = userTurn("scratch file")
+        toolWrite(turn, "Tmp.kt", "tmp\n")
+        file("Tmp.kt").toFile().delete()
+
+        val change = undo.changes(taskId).turns.single().files.single()
+
+        assertEquals(null, change.after)
+        assertEquals(FileChangeKind.CREATED, change.kind)
+    }
+
+    @Test
+    fun `the output of a shell command the user ran is no turn of its own on the changes list`() {
+        chatRepository.create(
+            taskId = taskId, role = MessageRole.USER, content = "I ran this command…",
+            metadata = """{"type":"user_shell","command":"ls"}""",
+        )
+        toolWrite(userTurn("add a file"), "A.kt", "a\n")
+
+        val turns = undo.changes(taskId).turns
+
+        assertEquals(listOf("add a file"), turns.map { it.preview })
+    }
 }

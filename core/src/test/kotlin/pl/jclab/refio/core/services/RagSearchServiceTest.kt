@@ -161,10 +161,10 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any()) } returns listOf(
+            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
                 createChunk(1, 1, "relevant code")
             )
-            every { ragRepository.getFilesBatch(any()) } returns listOf(
+            every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
                 createFile(1, "src/main.kt")
             )
 
@@ -233,12 +233,12 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any()) } returns listOf(
+            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
                 createChunk(1, 1, "code A"),
                 createChunk(2, 2, "code B"),
                 createChunk(3, 3, "code C")
             )
-            every { ragRepository.getFilesBatch(any()) } returns listOf(
+            every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
                 createFile(1, "a.kt"),
                 createFile(2, "b.kt"),
                 createFile(3, "c.kt")
@@ -273,11 +273,11 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any()) } returns listOf(
+            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
                 createChunk(1, 1, "code A"),
                 createChunk(2, 2, "code B")
             )
-            every { ragRepository.getFilesBatch(any()) } returns listOf(
+            every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
                 createFile(1, "a.kt"),
                 createFile(2, "b.kt")
             )
@@ -315,10 +315,10 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any()) } returns listOf(
+            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
                 createChunk(1, 1, "relevant content")
             )
-            every { ragRepository.getFilesBatch(any()) } returns listOf(
+            every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
                 createFile(1, "src/main.kt")
             )
 
@@ -355,11 +355,11 @@ class RagSearchServiceTest {
                 createEmbeddingRecord(1, 1, unitVector(0, dims)),  // similarity = 1.0
                 createEmbeddingRecord(2, 2, unitVector(0, dims))   // similarity = 1.0 (identical)
             )
-            every { ragRepository.getChunksBatch(any()) } returns listOf(
+            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
                 createChunk(1, 1, "IDENTICAL CONTENT"),
                 createChunk(2, 2, "IDENTICAL CONTENT")
             )
-            every { ragRepository.getFilesBatch(any()) } returns listOf(
+            every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
                 createFile(1, "a.kt"),
                 createFile(2, "b.kt")
             )
@@ -390,11 +390,11 @@ class RagSearchServiceTest {
                 createEmbeddingRecord(1, 1, floatArrayOf(1f, 1f, 0f)),  // similarity 1.0 (outer)
                 createEmbeddingRecord(2, 2, floatArrayOf(1f, 0f, 0f))   // similarity ~0.707 (inner)
             )
-            every { ragRepository.getChunksBatch(any()) } returns listOf(
+            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
                 createChunkRanged(1, 1, "outer region text", startLine = 1, endLine = 100),
                 createChunkRanged(2, 1, "inner method text", startLine = 10, endLine = 20)
             )
-            every { ragRepository.getFilesBatch(any()) } returns listOf(
+            every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
                 createFile(1, "same.kt")
             )
 
@@ -425,11 +425,11 @@ class RagSearchServiceTest {
                 createEmbeddingRecord(1, 1, floatArrayOf(1f, 1f, 0f)),
                 createEmbeddingRecord(2, 2, floatArrayOf(1f, 0f, 0f))
             )
-            every { ragRepository.getChunksBatch(any()) } returns listOf(
+            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
                 createChunkRanged(1, 1, "first method", startLine = 1, endLine = 20),
                 createChunkRanged(2, 1, "second method", startLine = 30, endLine = 50)
             )
-            every { ragRepository.getFilesBatch(any()) } returns listOf(
+            every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
                 createFile(1, "same.kt")
             )
 
@@ -462,13 +462,13 @@ class RagSearchServiceTest {
         }
 
         private fun stubChunkAndFileLookup(requested: MutableList<List<Int>>, fileIdOf: (Int) -> Int = { it }) {
-            every { ragRepository.getChunksBatch(capture(requested)) } answers {
-                firstArg<List<Int>>().map { id ->
+            every { ragRepository.getChunksBatch(any(), capture(requested)) } answers {
+                secondArg<List<Int>>().map { id ->
                     createChunkRanged(id, fileIdOf(id), "content $id", startLine = id * 10, endLine = id * 10 + 5)
                 }
             }
-            every { ragRepository.getFilesBatch(any()) } answers {
-                firstArg<List<Int>>().map { id -> createFile(id, "file$id.kt") }
+            every { ragRepository.getFilesBatch(any(), any()) } answers {
+                secondArg<List<Int>>().map { id -> createFile(id, "file$id.kt") }
             }
         }
 

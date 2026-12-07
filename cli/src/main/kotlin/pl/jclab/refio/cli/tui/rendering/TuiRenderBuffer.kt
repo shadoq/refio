@@ -142,7 +142,8 @@ class TuiRenderBuffer(val maxWidth: Int, val maxHeight: Int) {
                 cp in 0x1F900..0x1F9FF || cp in 0x1FA00..0x1FA6F ||
                 cp in 0x1FA70..0x1FAFF) return 2
             // BMP symbols that terminals draw as emoji (2 columns). Their neighbours in the same blocks
-            // (✓ ◆ ▸ ⎿ ☰ ...) are plain text symbols and take 1 column.
+            // (✓ ◆ ▸ ⎿ ...) are plain text symbols and take 1 column. Avoid the trigrams U+2630-2637: Unicode 16
+            // made them wide, so newer terminals draw them in 2 columns while older ones use 1.
             if (BMP_EMOJI_PRESENTATION.any { cp in it }) return 2
             // CJK Unified Ideographs, Hangul, Katakana/Hiragana, fullwidth forms
             if (cp in 0x1100..0x115F || cp in 0x2E80..0x303E || cp in 0x3040..0x33BF ||

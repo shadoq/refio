@@ -120,6 +120,12 @@ class TuiRewindViewModel(
         _selectedIndex.value = turns.lastIndex.coerceAtLeast(0)
     }
 
+    /** Selects the turn of [userMessageId], when it is on the list. */
+    fun select(userMessageId: String) {
+        val i = _turns.value.indexOfFirst { it.userMessageId == userMessageId }
+        if (i >= 0) _selectedIndex.value = i
+    }
+
     fun selectUp() {
         val choice = _choice.value
         if (choice != null) {

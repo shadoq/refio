@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.api.modules
 
+import pl.jclab.refio.core.session.isUserRequest
 import pl.jclab.refio.core.agents.MultiAgentRunner
 import pl.jclab.refio.core.agents.events.AgentEventBus
 import pl.jclab.refio.core.api.CoreApiRouter
@@ -141,7 +142,7 @@ internal class DomainRouters(
             originalRequest = { taskId ->
                 LongTaskPrompts.originalRequest(
                     persistence.chatMessageRepository.findHistoryForInvocation(taskId, null)
-                        .filter { it.role == MessageRole.USER }
+                        .filter { it.isUserRequest() }
                         .map { it.content }
                 )
             },

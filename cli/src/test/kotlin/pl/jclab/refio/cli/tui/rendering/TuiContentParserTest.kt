@@ -115,4 +115,19 @@ class TuiContentParserTest {
         assertEquals(1, thinking.size)
         assertEquals(1, code.size)
     }
+
+    @Test
+    fun `a code block indented under a list item keeps the code's own indentation`() {
+        // Models put code under "1. ..." indented by three spaces; only those three belong to the list.
+        val content = "1. Add it:\n   ```python\n   def sub(a, b):\n       return a - b\n   ```\n"
+        val code = TuiContentParser.parse(content).filterIsInstance<TuiContentSegment.Code>().single()
+        assertEquals("def sub(a, b):\n    return a - b", code.content)
+    }
+
+    @Test
+    fun `the first code line keeps its indentation`() {
+        val content = "```kotlin\n    val x = 1\nval y = 2\n```"
+        val code = TuiContentParser.parse(content).filterIsInstance<TuiContentSegment.Code>().single()
+        assertEquals("    val x = 1\nval y = 2", code.content)
+    }
 }

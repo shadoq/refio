@@ -23,6 +23,7 @@ import pl.jclab.refio.core.db.ExecutionMode as CoreExecutionMode
 import pl.jclab.refio.core.models.api.ChatRequest
 import pl.jclab.refio.core.models.api.LLMParams
 import pl.jclab.refio.core.db.ToolCallData
+import pl.jclab.refio.core.prompts.ContextMentions
 import pl.jclab.refio.core.prompts.PromptInputProcessor
 import pl.jclab.refio.core.prompts.PromptTemplateContext
 import pl.jclab.refio.core.services.AgentTurnLoop
@@ -260,6 +261,12 @@ class TuiChatViewModel(
 
     fun toggleToolRow(key: String) {
         _expandedToolRows.update { if (key in it) it - key else it + key }
+    }
+
+    /** Expands every row of the last tool group, or folds them when one is already expanded. */
+    fun toggleLastToolGroup() {
+        val items = TranscriptBuilder.build(TranscriptBuilder.visibleMessages(_messages.value, _agentFilter.value))
+        _expandedToolRows.update { TranscriptBuilder.toggleLastToolGroup(items, it) }
     }
 
     // --- Answer question ---
@@ -561,6 +568,56 @@ class TuiChatViewModel(
         }
     }
 
+    // --- Shell command typed as !command ---
+
+    /**
+     * Runs `!command` in the project directory without the model. Its output shows in the chat and
+     * stays in the conversation for the next turn. `!name` of a subagent points to `@name`.
+     */
+    /** Whether the hint after a plain `!command` was shown in this run. */
+    private var shellHintShown = false
+
+    /** `!command`: run it and keep the output in the conversation; [askModel] (`!!command`) then asks the model about it. */
+    fun runShellCommand(command: String, askModel: Boolean = false) {
+        val r = getRouter() ?: run { addSystemMessage("Core not initialized"); return }
+        _inputBuffer.value = ""
+        _cursorPosition.value = 0
+        r.subagentRouter?.legacyBangSubagentName("!$command")?.let { name ->
+            addSystemMessage("Subagents are now called with @$name. ! runs a shell command.")
+            return
+        }
+        if (_isStreaming.value) {
+            addSystemMessage("A turn is running. Run the shell command when it ends.")
+            return
+        }
+        currentJob = scope.launch {
+            _isStreaming.value = true
+            onUpdateExecutionStatus("$ $command")
+            var ran = false
+            try {
+                val tid = getTaskId() ?: onCreateNewTaskInDb(r).also { onSetTaskId(it) }
+                val result = r.userShellCommand.run(tid, command)
+                ran = result.ran
+                if (result.ran) {
+                    onLoadMessagesFromDb(r, tid)
+                    if (!askModel && !shellHintShown) {
+                        shellHintShown = true
+                        addSystemMessage(pl.jclab.refio.core.session.UserShellCommand.NEXT_MESSAGE_HINT)
+                    }
+                } else {
+                    addSystemMessage("$ $command\n${result.output}")
+                }
+            } catch (e: Exception) {
+                logger.warn(e) { "Shell command failed: $command" }
+                addSystemMessage("Shell command failed: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                _isStreaming.value = false
+                onUpdateExecutionStatus("Idle")
+            }
+            if (askModel && ran) sendMessage(pl.jclab.refio.core.session.UserShellCommand.followUpPrompt(command))
+        }
+    }
+
     // --- Export conversation ---
 
     fun exportConversation(path: String): Boolean {
@@ -614,10 +671,12 @@ class TuiChatViewModel(
 
     /**
      * Validate @file: and @folder: references in user input.
-     * Returns warning message if invalid, null if OK.
+     * Returns warning message if invalid, null if OK. Pasted code (code blocks, inline code) is skipped:
+     * an annotation such as `@file:JvmName("X")` there is not a reference.
      */
-    private fun validateContextReferences(input: String): String? {
-        val allRefRegex = Regex("""@\w+[:\S]*""")
+    private fun validateContextReferences(text: String): String? {
+        val input = ContextMentions.outsideCode(text)
+        val allRefRegex = Regex("""(?<!\w)@\w+[:\S]*""")
         val allRefs = allRefRegex.findAll(input).toList()
 
         // P12: Context ref count limit
@@ -775,7 +834,7 @@ class TuiChatViewModel(
                             showNotice = { notice -> addSystemMessage(notice) },
                         )
 
-                        val turnRequest = TurnRequest(
+                        val baseRequest = TurnRequest(
                             taskId = tid,
                             userInput = processedInput,
                             mode = taskMode,
@@ -784,6 +843,8 @@ class TuiChatViewModel(
                             provider = selectedProvider,
                             userContextRefs = contextRefs,
                         )
+                        // `@name prompt` runs that subagent on its own prompt, tools and model.
+                        val turnRequest = (if (resume) null else r.subagentRouter?.toSubagentTurnRequest(baseRequest)) ?: baseRequest
                         val rounds = RoundListener(r, tid)
                         val streamCallback: (pl.jclab.refio.core.api.StreamChunk) -> Unit = { chunk -> workflowListener.onStreamChunk(chunk.delta) }
                         // A single turn, or rounds until the task's /until or /goal condition holds.
@@ -852,7 +913,9 @@ class TuiChatViewModel(
                         messageType = TuiMessageType.AGENT_FAILED
                     )
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable, not Exception: an Error (e.g. the program's files replaced under the running process)
+                // would otherwise end the turn silently and leave the prompt busy for good.
                 logger.error(e) { "Workflow error" }
                 _isStreaming.value = false
                 _longTaskLine.value = null
@@ -862,7 +925,8 @@ class TuiChatViewModel(
                         id = UUID.randomUUID().toString(),
                         timestamp = System.currentTimeMillis(),
                         role = "system",
-                        content = "Error: ${e.message}",
+                        content = if (e is Exception) "Error: ${e.message}"
+                            else "Error: ${e::class.simpleName}: ${e.message}. Restart Refio; details in ~/.refio/refio-cli.log",
                         messageType = TuiMessageType.AGENT_FAILED
                     )
                 }
@@ -952,15 +1016,15 @@ class TuiChatViewModel(
         }
     }
 
-    // --- Autocomplete (@context, !subagent, /command) ---
+    // --- Autocomplete (@context and @subagent, /command) ---
 
     // CLI-supported context prefixes only (IDE-only providers like @selection/@current/@open_files/@recent/@problems/@terminal are excluded)
     private val allContextPrefixes = listOf(
-        "@file:", "@folder:", "@image:", "@git_diff", "@git_commit:",
+        "@file:", "@folder:", "@image:", "@diff", "@commit:",
         "@grep:", "@codebase:", "@docs:", "@url:"
     )
 
-    /** Which trigger char started the autocomplete: '@', '!', '/' */
+    /** Which trigger char started the autocomplete: '@' or '/' */
     private var autocompleteTrigger: Char = '@'
 
     /** Cache for subagent names (refreshed on trigger) */
@@ -973,26 +1037,25 @@ class TuiChatViewModel(
             // Actions first (unless a template takes the name), then task controls, then the prompt templates and skills.
             val templates = getSlashPrompts().map { it.name }
             val actions = pl.jclab.refio.cli.tui.input.SlashActions.ALL.map { it.name }.filter { name -> templates.none { it.equals(name, ignoreCase = true) } }
-            actions.map { "/$it" } + listOf("/goal", "/until", "/long", "/attempts", "/memory", "/undo", "/rewind") + templates.map { "/$it" }
+            val commands = pl.jclab.refio.cli.tui.input.SlashActions.COMMANDS.map { it.name }.filter { name -> templates.none { it.equals(name, ignoreCase = true) } }
+            actions.map { "/$it" } + commands.map { "/$it" } +
+                listOf("/goal", "/until", "/long", "/attempts", "/memory", "/undo", "/rewind") + templates.map { "/$it" }
         } catch (_: Exception) {
             listOf("/explain", "/fix", "/test", "/refactor", "/optimize", "/simplify",
                 "/document", "/security-review", "/translate", "/implement")
         }
     }
 
-    fun triggerAutocomplete() {
-        autocompleteTrigger = '@'
-        // Include agent names when multi-agent session is active
+    /** `@`: context references, the agents of a multi-agent session, then the subagents (`@name prompt`). */
+    private fun atCandidates(): List<String> {
+        refreshSubagentCache()
         val agentNames = _agents.value.map { "@${it.name}" }
-        _autocompleteCandidates.value = allContextPrefixes + agentNames
-        _autocompleteSelectedIndex.value = 0
-        _autocompleteVisible.value = true
+        return allContextPrefixes + agentNames + cachedSubagentNames.filter { it !in agentNames }
     }
 
-    fun triggerSubagentAutocomplete() {
-        autocompleteTrigger = '!'
-        refreshSubagentCache()
-        _autocompleteCandidates.value = cachedSubagentNames.ifEmpty { listOf("(no subagents available)") }
+    fun triggerAutocomplete() {
+        autocompleteTrigger = '@'
+        _autocompleteCandidates.value = atCandidates()
         _autocompleteSelectedIndex.value = 0
         _autocompleteVisible.value = true
     }
@@ -1010,7 +1073,7 @@ class TuiChatViewModel(
         try {
             val r = getRouter() ?: return
             val subagents = r.subagentRouter?.listSubagents() ?: emptyList()
-            cachedSubagentNames = subagents.map { "!${it.name}" }
+            cachedSubagentNames = subagents.map { "@${it.name}" }
             subagentCacheTime = now
         } catch (e: Exception) {
             logger.debug(e) { "Failed to list subagents" }
@@ -1091,18 +1154,7 @@ class TuiChatViewModel(
                     }
                 }
 
-                val filtered = allContextPrefixes.filter { it.lowercase().startsWith(filter) }
-                if (filtered.isEmpty()) { autocompleteDismiss() }
-                else {
-                    _autocompleteCandidates.value = filtered
-                    _autocompleteSelectedIndex.value = _autocompleteSelectedIndex.value.coerceIn(0, filtered.size - 1)
-                }
-            }
-            '!' -> {
-                val bangIdx = input.lastIndexOf('!')
-                if (bangIdx < 0) { autocompleteDismiss(); return }
-                val filter = input.substring(bangIdx).lowercase()
-                val filtered = cachedSubagentNames.filter { it.lowercase().startsWith(filter) }
+                val filtered = atCandidates().filter { it.lowercase().startsWith(filter) }
                 if (filtered.isEmpty()) { autocompleteDismiss() }
                 else {
                     _autocompleteCandidates.value = filtered
@@ -1138,11 +1190,9 @@ class TuiChatViewModel(
         val idx = _autocompleteSelectedIndex.value
         if (idx in candidates.indices) {
             val selected = candidates[idx]
-            if (selected.startsWith("(")) return // placeholder like "(no subagents available)"
             val input = _inputBuffer.value
             val triggerIdx = when (autocompleteTrigger) {
                 '@' -> input.lastIndexOf('@')
-                '!' -> input.lastIndexOf('!')
                 '/' -> input.lastIndexOf('/')
                 else -> -1
             }

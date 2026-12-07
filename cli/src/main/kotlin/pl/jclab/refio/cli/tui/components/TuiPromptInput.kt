@@ -8,7 +8,7 @@ import pl.jclab.refio.cli.tui.state.TuiState
 /**
  * Body of the PROMPT frame (mode, model and session numbers live in the status bar):
  * ```
- * Context: [@file:app.kt] [@git_diff]              (if refs present)
+ * Context: [@file:app.kt] [@diff]              (if refs present)
  * ⟳ round 2/12 ...                                 (long task)
  * > user input here_
  * ```
@@ -23,7 +23,7 @@ object TuiPromptInput {
     /** Maximum number of visible input lines (expands from 1 to this) */
     private const val MAX_INPUT_LINES = 4
 
-    private const val PLACEHOLDER = "@file  /command  !agent"
+    private const val PLACEHOLDER = "@file @agent  /command  !shell"
 
     /** Lines drawn above the first input line (context tags, long-task progress, paste marker). */
     fun inputLineOffset(state: TuiState): Int =
@@ -170,7 +170,7 @@ object TuiPromptInput {
                     } else ""
                 }
                 ref.startsWith("@folder:") -> "~2K"
-                ref == "@git_diff" -> "~1K"
+                ref == "@diff" -> "~1K"
                 ref.startsWith("@codebase:") -> "~2K"
                 ref.startsWith("@docs:") -> "~2K"
                 else -> ""

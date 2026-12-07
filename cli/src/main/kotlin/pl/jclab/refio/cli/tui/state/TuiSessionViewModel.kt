@@ -38,7 +38,9 @@ class TuiSessionViewModel(
     internal val model: MutableStateFlow<String?>,
     internal val projectPath: Path,
     internal val projectId: String,
-    internal val stateManager: pl.jclab.refio.core.session.SessionStateManager
+    internal val stateManager: pl.jclab.refio.core.session.SessionStateManager,
+    /** A model picked in the session; it replaces `--model` for every slot of this run. */
+    internal val onModelPicked: (String?) -> Unit = {},
 ) {
     // --- StateFlows owned by this sub-VM ---
 
@@ -571,6 +573,7 @@ class TuiSessionViewModel(
             model.value = selected.ifBlank { null }
             resolveContextWindow(selected)
             addSystemMessage("Model set to: $selected")
+            onModelPicked(selected.ifBlank { null })
             // Persist to config (same key as IntelliJ: ui.selected_model)
             try {
                 getRouter()?.configRouter?.updateConfig("ui", "app", null, mapOf("selected_model" to selected))

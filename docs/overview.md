@@ -1587,6 +1587,7 @@ You can also use system commands (note: these are TUI session commands, distinct
 |-----|--------|
 | Ctrl+P | Select previous message (move selection up) |
 | Ctrl+B | Select next message (move selection down) |
+| Ctrl+R | Expand or fold the last tool group (the selected tool row when one is selected) |
 | Ctrl+Y | Copy selected (or last) message to clipboard |
 | Ctrl+F | Cycle agent filter (multi-agent mode - filter chat by agent) |
 
@@ -1594,8 +1595,7 @@ You can also use system commands (note: these are TUI session commands, distinct
 
 | Trigger | Action | Candidates |
 |---------|--------|------------|
-| `@` | Context autocomplete | @file, @folder, @codebase, @grep, @diff, @url, @docs, @clipboard, etc. |
-| `!` | Subagent autocomplete | !review, !security, !architect, !docs, and custom subagents |
+| `@` | Context and subagent autocomplete | @file, @folder, @codebase, @grep, @diff, @url, @docs, @clipboard, etc., then the subagents (`@code-reviewer <task>`) |
 | `/` | Slash prompt autocomplete | /explain, /refactor, /test, /fix, /implement, /optimize, /security-review, etc. |
 
 When the autocomplete popup is visible:

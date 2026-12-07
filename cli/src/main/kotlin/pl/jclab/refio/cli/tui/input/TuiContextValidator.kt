@@ -6,7 +6,7 @@ import pl.jclab.refio.core.services.context.ConversationImages
 import java.io.File
 
 /**
- * Validates context references (@file, @folder, @codebase, @docs, @git_diff, etc.)
+ * Validates context references (@file, @folder, @codebase, @docs, @diff, etc.)
  * before adding to prompt.
  * Adapted from plugin's ContextValidator (ui/components/autocomplete/ContextValidator.kt).
  *
@@ -33,8 +33,8 @@ object TuiContextValidator {
             reference.startsWith("@image:") -> validateImage(reference.removePrefix("@image:"), projectRoot)
             reference.startsWith("@codebase:") -> validateCodebase(reference.removePrefix("@codebase:"), projectRoot)
             reference.startsWith("@docs:") -> validateDocs(reference.removePrefix("@docs:"), projectRoot)
-            reference == "@git_diff" -> validateGitDiff(projectRoot)
-            reference.startsWith("@git_commit:") -> validateGitCommit(reference.removePrefix("@git_commit:"), projectRoot)
+            reference == "@diff" -> validateGitDiff(projectRoot)
+            reference.startsWith("@commit:") -> validateGitCommit(reference.removePrefix("@commit:"), projectRoot)
             reference.startsWith("@url:") -> validateUrl(reference.removePrefix("@url:"))
             reference.startsWith("@grep:") -> validateGrep(reference.removePrefix("@grep:"))
             // Simple refs that don't need validation
@@ -140,18 +140,18 @@ object TuiContextValidator {
     private fun validateGitDiff(projectRoot: String): ValidationResult {
         val gitDir = File(projectRoot, ".git")
         if (!gitDir.exists()) {
-            return ValidationResult(isValid = true, warning = "Not a git repository — @git_diff may not work")
+            return ValidationResult(isValid = true, warning = "Not a git repository — @diff may not work")
         }
         return ValidationResult(isValid = true)
     }
 
     private fun validateGitCommit(ref: String, projectRoot: String): ValidationResult {
         if (ref.isBlank()) {
-            return ValidationResult(isValid = false, warning = "@git_commit: requires a commit reference (hash, branch, tag)")
+            return ValidationResult(isValid = false, warning = "@commit: requires a commit reference (hash, branch, tag)")
         }
         val gitDir = File(projectRoot, ".git")
         if (!gitDir.exists()) {
-            return ValidationResult(isValid = true, warning = "Not a git repository — @git_commit may not work")
+            return ValidationResult(isValid = true, warning = "Not a git repository — @commit may not work")
         }
         return ValidationResult(isValid = true)
     }

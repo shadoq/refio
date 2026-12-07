@@ -141,6 +141,7 @@ internal object ConfigYamlMerger {
         return UiConfig(
             selectedMode = override.selectedMode ?: base.selectedMode,
             selectedModel = override.selectedModel ?: base.selectedModel,
+            tuiTheme = override.tuiTheme ?: base.tuiTheme,
         )
     }
 

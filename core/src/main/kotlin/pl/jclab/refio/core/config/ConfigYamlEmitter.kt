@@ -170,6 +170,7 @@ internal object ConfigYamlEmitter {
             sb.appendLine("ui:")
             ui.selectedMode?.let { sb.appendLine("  selectedMode: \"$it\"") }
             ui.selectedModel?.let { sb.appendLine("  selectedModel: \"$it\"") }
+            ui.tuiTheme?.let { sb.appendLine("  tuiTheme: \"$it\"") }
             sb.appendLine()
         }
 

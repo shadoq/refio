@@ -101,6 +101,7 @@ class RagRepositoryTest {
 
                 // When
                 val chunkId = repository.createChunk(
+                    projectRoot = "/test/project",
                     fileId = fileId,
                     chunkIndex = 0,
                     content = "test content",
@@ -126,11 +127,11 @@ class RagRepositoryTest {
                     lastModified = System.currentTimeMillis(),
                     mimeType = "text/x-kotlin"
                 )
-                repository.createChunk(fileId, 0, "chunk 1", 1, 5)
-                repository.createChunk(fileId, 1, "chunk 2", 6, 10)
+                repository.createChunk("/test/project", fileId, 0, "chunk 1", 1, 5)
+                repository.createChunk("/test/project", fileId, 1, "chunk 2", 6, 10)
 
                 // When
-                val chunks = repository.getChunksForFile(fileId)
+                val chunks = repository.getChunksForFile("/test/project", fileId)
 
                 // Then
                 assertEquals(2, chunks.size)
@@ -152,6 +153,7 @@ class RagRepositoryTest {
 
                 // When — batched path used by RagIndexingService instead of N createChunk calls
                 val inserted = repository.createChunksBatch(
+                    projectRoot = "/test/project",
                     listOf(
                         ChunkInsert(fileId, 0, "chunk 0", 1, 5),
                         ChunkInsert(fileId, 1, "chunk 1", 6, 10),
@@ -162,7 +164,7 @@ class RagRepositoryTest {
                 // Then — all rows persisted, order/content preserved (intent: indexing must
                 // not silently drop chunks when we batch the insert).
                 assertEquals(3, inserted)
-                val chunks = repository.getChunksForFile(fileId).sortedBy { it.chunkIndex }
+                val chunks = repository.getChunksForFile("/test/project", fileId).sortedBy { it.chunkIndex }
                 assertEquals(3, chunks.size)
                 assertEquals("chunk 1", chunks[1].content)
             }
@@ -180,8 +182,8 @@ class RagRepositoryTest {
                     mimeType = "text/x-kotlin"
                 )
 
-                assertEquals(0, repository.createChunksBatch(emptyList()))
-                assertEquals(0, repository.getChunksForFile(fileId).size)
+                assertEquals(0, repository.createChunksBatch("/test/project", emptyList()))
+                assertEquals(0, repository.getChunksForFile("/test/project", fileId).size)
             }
         }
     }
@@ -201,11 +203,11 @@ class RagRepositoryTest {
                     lastModified = System.currentTimeMillis(),
                     mimeType = "text/x-kotlin"
                 )
-                repository.createChunk(fileId, 0, "chunk 1", 1, 5)
-                repository.createChunk(fileId, 1, "chunk 2", 6, 10)
+                repository.createChunk("/test/project", fileId, 0, "chunk 1", 1, 5)
+                repository.createChunk("/test/project", fileId, 1, "chunk 2", 6, 10)
 
                 // When
-                val deleted = repository.deleteChunksForFile(fileId)
+                val deleted = repository.deleteChunksForFile("/test/project", fileId)
 
                 // Then
                 assertEquals(2, deleted)
@@ -228,12 +230,13 @@ class RagRepositoryTest {
                     lastModified = System.currentTimeMillis(),
                     mimeType = "text/x-kotlin"
                 )
-                val c0 = repository.createChunk(fileId, 0, "chunk 0", 1, 5)
-                val c1 = repository.createChunk(fileId, 1, "chunk 1", 6, 10)
+                val c0 = repository.createChunk("/test/project", fileId, 0, "chunk 0", 1, 5)
+                val c1 = repository.createChunk("/test/project", fileId, 1, "chunk 1", 6, 10)
                 val model = "ollama/nomic-embed-text"
 
                 // When — batched path used by RagEmbeddingService instead of N createEmbedding calls
                 val inserted = repository.createEmbeddingsBatch(
+                    projectRoot = "/test/project",
                     listOf(
                         EmbeddingInsert(c0, model, byteArrayOf(1, 2, 3, 4), 4),
                         EmbeddingInsert(c1, model, byteArrayOf(5, 6, 7, 8), 4)
@@ -243,8 +246,8 @@ class RagRepositoryTest {
                 // Then — every chunk ends up with an embedding (intent: batching must not
                 // drop embeddings, or RAG search silently loses recall).
                 assertEquals(2, inserted)
-                assertNotNull(repository.getEmbedding(c0, model))
-                assertNotNull(repository.getEmbedding(c1, model))
+                assertNotNull(repository.getEmbedding("/test/project", c0, model))
+                assertNotNull(repository.getEmbedding("/test/project", c1, model))
             }
         }
 
@@ -260,16 +263,16 @@ class RagRepositoryTest {
                     lastModified = System.currentTimeMillis(),
                     mimeType = "text/x-kotlin"
                 )
-                val c0 = repository.createChunk(fileId, 0, "chunk 0", 1, 5)
+                val c0 = repository.createChunk("/test/project", fileId, 0, "chunk 0", 1, 5)
                 val model = "ollama/nomic-embed-text"
-                repository.createEmbedding(c0, model, byteArrayOf(1, 2), 2)
+                repository.createEmbedding("/test/project", c0, model, byteArrayOf(1, 2), 2)
 
                 // When re-inserting the same (chunkId, model) — must not throw (INSERT OR IGNORE,
                 // matching createEmbedding's semantics during concurrent re-index).
-                repository.createEmbeddingsBatch(listOf(EmbeddingInsert(c0, model, byteArrayOf(9, 9), 2)))
+                repository.createEmbeddingsBatch("/test/project", listOf(EmbeddingInsert(c0, model, byteArrayOf(9, 9), 2)))
 
                 // Then the original survives.
-                assertNotNull(repository.getEmbedding(c0, model))
+                assertNotNull(repository.getEmbedding("/test/project", c0, model))
             }
         }
     }
@@ -289,7 +292,7 @@ class RagRepositoryTest {
                 lastModified = 1L,
                 mimeType = "text/x-kotlin"
             )
-            repository.createChunk(fileId, 0, "old chunk", 1, 5)
+            repository.createChunk("/test/project", fileId, 0, "old chunk", 1, 5)
 
             // A reindex that dies halfway through writing the new chunks (here: a duplicate
             // chunk index violating uk_file_chunk).
@@ -312,8 +315,8 @@ class RagRepositoryTest {
 
             // Nothing may be half-committed: a file left with a fresh checksum and no chunks is
             // classified as unchanged forever, so it never gets reindexed.
-            assertEquals(listOf("old chunk"), repository.getChunksForFile(fileId).map { it.content })
-            assertEquals("old", repository.getIndexedFile(fileId)?.checksum)
+            assertEquals(listOf("old chunk"), repository.getChunksForFile("/test/project", fileId).map { it.content })
+            assertEquals("old", repository.getIndexedFile("/test/project", fileId)?.checksum)
         }
     }
 
@@ -331,13 +334,13 @@ class RagRepositoryTest {
                     lastModified = System.currentTimeMillis(),
                     mimeType = "text/x-kotlin"
                 )
-                val embedded = repository.createChunk(fileId, 0, "embedded chunk", 1, 5)
-                val missing = repository.createChunk(fileId, 1, "missing chunk", 6, 10)
+                val embedded = repository.createChunk("/test/project", fileId, 0, "embedded chunk", 1, 5)
+                val missing = repository.createChunk("/test/project", fileId, 1, "missing chunk", 6, 10)
                 val model = "ollama/nomic-embed-text"
 
-                repository.createEmbedding(embedded, model, byteArrayOf(1, 2, 3, 4), 4)
+                repository.createEmbedding("/test/project", embedded, model, byteArrayOf(1, 2, 3, 4), 4)
                 // An embedding for ANOTHER model must not satisfy the requested model
-                repository.createEmbedding(missing, "other-model", byteArrayOf(9, 9), 2)
+                repository.createEmbedding("/test/project", missing, "other-model", byteArrayOf(9, 9), 2)
 
                 val result = repository.getChunksWithoutEmbeddings("/test/project", model)
 
@@ -356,10 +359,10 @@ class RagRepositoryTest {
                     lastModified = System.currentTimeMillis(),
                     mimeType = "text/x-kotlin"
                 )
-                val c0 = repository.createChunk(fileId, 0, "chunk 0", 1, 5)
-                val c1 = repository.createChunk(fileId, 1, "chunk 1", 6, 10)
+                val c0 = repository.createChunk("/test/project", fileId, 0, "chunk 0", 1, 5)
+                val c1 = repository.createChunk("/test/project", fileId, 1, "chunk 1", 6, 10)
 
-                assertEquals(mapOf(0 to c0, 1 to c1), repository.getChunkIdsByIndexForFile(fileId))
+                assertEquals(mapOf(0 to c0, 1 to c1), repository.getChunkIdsByIndexForFile("/test/project", fileId))
             }
         }
     }

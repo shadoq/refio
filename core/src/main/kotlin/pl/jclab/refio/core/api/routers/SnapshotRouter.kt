@@ -99,6 +99,9 @@ class SnapshotRouter(
     /** The task's user turns in order, each with the files its tools changed. */
     fun timeline(taskId: String): List<SessionUndoService.UndoTurn> = undo().timeline(taskId)
 
+    /** What each turn and the whole session did to the files, with diffs. */
+    fun changes(taskId: String): SessionUndoService.SessionChanges = undo().changes(taskId)
+
     /** What [restoreToBefore] would do: which files are restored and which deleted. */
     fun planRestoreToBefore(taskId: String, fromMessageId: String): SessionUndoService.TurnRestorePlan =
         undo().planRestoreToBefore(taskId, fromMessageId)

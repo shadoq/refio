@@ -82,31 +82,34 @@ object DatabaseFactory {
             // Each migration is idempotent and guards against missing tables for fresh DBs.
             MigrationRunner.run(database)
 
+            // A database in a file keeps each project's RAG index in its own file next to it.
+            val ragDir = ragDirectoryFor(dbPath)
+            RagDatabases.configure(ragDir, database)
+
             transaction(database) {
                 // Create tables in dependency order.
                 // Snapshot groups have no FK back to subtasks (subtaskId is a plain column),
                 // so there's no cycle: Tasks -> SnapshotGroups -> Subtasks -> Snapshots.
+                val ragTables = if (ragDir == null) RagDatabases.TABLES.toList() else emptyList()
                 SchemaUtils.createMissingTablesAndColumns(
-                    TasksTable,
-                    SnapshotGroupsTable,
-                    SubtasksTable,
-                    SnapshotsTable,
-                    ChatMessagesTable,
-                    ApiLogsTable,
-                    MCPServersTable,
-                    ConfigTable,
-                    PromptsTable,
-                    IndexFilesTable,
-                    IndexChunksTable,
-                    EmbeddingsTable,
-                    IndexingProgressTable,
-                    DocumentationSourcesTable,  // External documentation sources
-                    ProjectAnalysisReportsTable,
-                    // Multi-agent tables
-                    AgentSessionsTable,
-                    AgentInstancesTable,
-                    AgentEventsTable,
-                    TaskStateTable
+                    *(listOf(
+                        TasksTable,
+                        SnapshotGroupsTable,
+                        SubtasksTable,
+                        SnapshotsTable,
+                        ChatMessagesTable,
+                        ApiLogsTable,
+                        MCPServersTable,
+                        ConfigTable,
+                        PromptsTable,
+                    ) + ragTables + listOf(
+                        ProjectAnalysisReportsTable,
+                        // Multi-agent tables
+                        AgentSessionsTable,
+                        AgentInstancesTable,
+                        AgentEventsTable,
+                        TaskStateTable,
+                    )).toTypedArray()
                 )
 
                 // Ensure partial unique indexes exist on fresh databases too (V8 runs before table creation).
@@ -115,11 +118,23 @@ object DatabaseFactory {
                 logger.info { "All tables created successfully" }
             }
 
+            if (ragDir != null) {
+                RagStoreMigration.run(java.nio.file.Path.of(dbPath).toAbsolutePath().toString())
+            }
+            // Last, so the space of anything moved or deleted above is given back too.
+            SqliteCompaction.compactIfMostlyFree(jdbcUrl)
+
             // Set initialized AFTER everything is complete (tables + migrations)
             initialized = true
 
             logger.info { "Database initialization complete" }
         }
+    }
+
+    /** `<folder of the database>/rag`, or null for an in-memory or URI database. */
+    internal fun ragDirectoryFor(dbPath: String): java.nio.file.Path? {
+        if (dbPath.isBlank() || dbPath.startsWith(":memory:") || dbPath.startsWith("file:")) return null
+        return java.nio.file.Path.of(dbPath).toAbsolutePath().normalize().parent?.resolve("rag")
     }
 
     fun <T> dbQuery(block: () -> T): T = transaction {

@@ -26,6 +26,7 @@ object MigrationRunner {
         V7SubtaskAgentInstance(),
         V8ConfigAndMcpUniqueness(),
         V9SnapshotUndoColumns(),
+        V10SharedToolOutput(),
     )
 
     fun run(database: Database) {

@@ -189,6 +189,24 @@ Then adapt your questions based on their answer, always asking one at a time.
         /**
          * Built-in slash prompts organized by category.
          */
+        private val INIT_PROMPT = """
+            Goal: write AGENTS.md in the project root, the instructions every coding agent reads before working here. If AGENTS.md already exists, update it instead: keep what is still true, fix what is not, add what is missing.
+
+            First read the project: the build files, the README, the source layout, the test setup, CI configuration and any existing agent instructions (CLAUDE.md, .cursorrules, .github/copilot-instructions.md, .refio/agent.md).
+
+            AGENTS.md should cover, briefly and only where the project gives you facts:
+            - what the project is, in two or three sentences;
+            - the exact commands to build, run, test (all and a single test) and lint;
+            - the layout: modules or main directories and what lives where;
+            - conventions that are not obvious from the code: naming, error handling, test style, commit rules;
+            - pitfalls a newcomer would hit.
+
+            Rules:
+            - Every command and path must exist in this project; do not invent any.
+            - Prefer short lists over prose. No generic advice that applies to every project.
+            - Write the file with the file tools, then say in one paragraph what you wrote or changed.
+        """.trimIndent()
+
         val BUILTINS = listOf(
             // =====================================================================
             // UNDERSTANDING
@@ -1426,7 +1444,18 @@ Then adapt your questions based on their answer, always asking one at a time.
                 category = "creation",
                 isBuiltin = true,
                 showInEditor = false
+            ),
+            SlashPrompt(
+                id = "init",
+                name = "init",
+                description = "Write or update AGENTS.md: how to build, test and work in this project",
+                template = INIT_PROMPT,
+                variables = emptyList(),
+                category = "creation",
+                isBuiltin = true,
+                showInEditor = false
             )
         )
+
     }
 }

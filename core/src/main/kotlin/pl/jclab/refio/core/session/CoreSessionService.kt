@@ -443,51 +443,8 @@ class CoreSessionService(
                 return assistantMessage
             }
 
-            val turnRequest = if (subagentInvocation != null) {
-                val (subagentName, subagentPrompt) = subagentInvocation
-                val definition = subagentRouter.getSubagent(subagentName)
-
-                if (definition != null) {
-                    val parentModel = if (model != null && provider != null) "$provider/$model" else model
-                    val (resolvedModel, resolvedProvider) = definition.resolveModel(configService, parentModel)
-
-                    logger.info {
-                        "[TURN_LOOP] subagentDetected=true, subagentName=$subagentName, " +
-                            "runProfile=SUBAGENT, model=$resolvedModel, provider=$resolvedProvider"
-                    }
-
-                    TurnRequest(
-                        taskId = session.id,
-                        userInput = subagentPrompt,
-                        mode = modeDb,
-                        executionMode = executionModeDb,
-                        model = resolvedModel,
-                        provider = resolvedProvider,
-                        userContextRefs = contextRefs,
-                        runProfile = TurnRunProfile.SUBAGENT,
-                        profileOverrides = TurnProfileOverrides(
-                            subagentName = subagentName,
-                            systemPromptOverride = definition.systemPrompt,
-                            allowedTools = definition.allowedTools,
-                            disallowedTools = definition.disallowedTools,
-                            modelOverride = resolvedModel,
-                            providerOverride = resolvedProvider,
-                            maxIterationsOverride = definition.maxSteps,
-                            depth = 0,
-                            subagentChain = emptyList(),
-                            contextProfile = definition.contextProfile,
-                            reasoningEffort = definition.reasoningEffort,
-                        ),
-                    )
-                } else {
-                    logger.warn {
-                        "[TURN_LOOP] subagentDetected=true but definition not found: name=$subagentName, falling back"
-                    }
-                    defaultTurnRequest
-                }
-            } else {
-                defaultTurnRequest
-            }
+            // `@name prompt` runs the subagent on its own prompt, tools and model.
+            val turnRequest = subagentRouter?.toSubagentTurnRequest(defaultTurnRequest) ?: defaultTurnRequest
 
             // Live-refresh the UI when the turn spawns subagent or tool activity. Without this,
             // messages persisted mid-turn by AgentTurnLoop (tool calls, sub-LLM responses) stay

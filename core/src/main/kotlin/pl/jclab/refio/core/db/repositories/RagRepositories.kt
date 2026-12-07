@@ -456,11 +456,16 @@ class EmbeddingRepository {
  */
 class IndexingProgressRepository {
 
+    /** Runs against the file that holds [projectRoot]'s index (see [RagDatabases]). */
+    private fun <T> tx(projectRoot: String, block: Transaction.() -> T): T =
+        transaction(RagDatabases.forProject(projectRoot)) { block() }
+
+
     fun markStarted(
         projectRoot: String,
         totalFiles: Int,
         message: String? = null
-    ): IndexingProgressEntry = transaction {
+    ): IndexingProgressEntry = tx(projectRoot) {
         val now = System.currentTimeMillis()
         val existing = findRow(projectRoot)
 
@@ -495,9 +500,9 @@ class IndexingProgressRepository {
         indexedFiles: Int,
         message: String? = null,
         lastIndexedFile: String? = null
-    ): IndexingProgressEntry? = transaction {
+    ): IndexingProgressEntry? = tx(projectRoot) {
         if (findRow(projectRoot) == null) {
-            return@transaction null
+            return@tx null
         }
         IndexingProgressTable.update({ IndexingProgressTable.projectRoot eq projectRoot }) {
             it[IndexingProgressTable.indexedFiles] = indexedFiles
@@ -540,11 +545,11 @@ class IndexingProgressRepository {
         message = message
     )
 
-    fun get(projectRoot: String): IndexingProgressEntry? = transaction {
+    fun get(projectRoot: String): IndexingProgressEntry? = tx(projectRoot) {
         findRow(projectRoot)?.let { rowToEntry(it) }
     }
 
-    fun clear(projectRoot: String) = transaction {
+    fun clear(projectRoot: String) = tx(projectRoot) {
         IndexingProgressTable.deleteWhere { IndexingProgressTable.projectRoot eq projectRoot }
     }
 
@@ -553,9 +558,9 @@ class IndexingProgressRepository {
         indexedFiles: Int,
         status: IndexingProgressStatus,
         message: String?
-    ): IndexingProgressEntry? = transaction {
+    ): IndexingProgressEntry? = tx(projectRoot) {
         val timestamp = System.currentTimeMillis()
-        if (findRow(projectRoot) == null) return@transaction null
+        if (findRow(projectRoot) == null) return@tx null
 
         IndexingProgressTable.update({ IndexingProgressTable.projectRoot eq projectRoot }) {
             it[IndexingProgressTable.status] = status.name

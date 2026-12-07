@@ -30,6 +30,13 @@ object SubtasksTable : Table("subtasks") {
     val errorMessage = text("error_message").nullable()
     val errorStacktrace = text("error_stacktrace").nullable()
 
+    /**
+     * The summary is the same text as [result] and is not stored twice: [summary] stays NULL and
+     * the repository reads [result] in its place. NULL alone would not do, because a failed
+     * multi-step tool stores a result with no summary at all.
+     */
+    val summaryIsResult = bool("summary_is_result").default(false)
+
     // LLM metrics
     val llmModel = varchar("llm_model", 64).nullable()
     val llmProvider = varchar("llm_provider", 32).nullable()

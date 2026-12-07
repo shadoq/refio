@@ -346,6 +346,14 @@ object ConfigKeys {
         yamlAccessor = { it.getUiSelectedModel()?.trim()?.lowercase() }
     )
 
+    /** Colour theme of the terminal UI; an unknown name falls back to the default theme. */
+    val UI_TUI_THEME = ConfigKey(
+        key = "ui.tui_theme",
+        parser = { it.trim().lowercase().takeIf { s -> s.isNotBlank() } },
+        default = "default",
+        yamlAccessor = { it.getUiTuiTheme()?.trim()?.lowercase() }
+    )
+
     // ==================== MODELS ====================
 
     val EMBEDDING_MODEL = ConfigKey(
@@ -1099,7 +1107,7 @@ object ConfigKeys {
     val LOGS_RETENTION_DAYS = ConfigKey(
         key = "logs.retention_days",
         parser = String::toIntOrNull,
-        default = 7,
+        default = 30,
         validator = { it >= 0 }
     )
 
@@ -1254,6 +1262,7 @@ object ConfigKeys {
             UI_INTENT_CLASSIFICATION_ENABLED,
             UI_SELECTED_MODE,
             UI_SELECTED_MODEL,
+            UI_TUI_THEME,
             // Models
             EMBEDDING_MODEL,
             MODELS_VISIBILITY,

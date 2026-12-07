@@ -13,7 +13,7 @@ import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
 
 /**
- * Suggestions for `/`, `@` and `!` in a frame above the prompt: name, what it does and its key on the left;
+ * Suggestions for `/` and `@` in a frame above the prompt: name, what it does and its key on the left;
  * on a wide enough chat the selected entry is explained on the right.
  */
 object CommandPopup {
@@ -30,6 +30,7 @@ object CommandPopup {
         "/attempts" to "Independent attempts: N, off, worktree, sequential, parallel N",
         "/undo" to "Undo the last turn that changed files; /undo confirm applies it",
         "/rewind" to "Pick a turn and rewind files, conversation, or both",
+        "/changes" to "Diffs of the files each turn and the whole session changed",
     )
 
     private val CONTEXT_REFERENCES = mapOf(
@@ -42,8 +43,8 @@ object CommandPopup {
         "@recent" to "Attach recently edited files",
         "@problems" to "Attach the reported problems",
         "@terminal" to "Attach the terminal output",
-        "@git_diff" to "Attach uncommitted changes",
-        "@git_commit:" to "Attach a commit",
+        "@diff" to "Attach uncommitted changes",
+        "@commit:" to "Attach a commit",
         "@grep:" to "Attach grep results",
         "@codebase:" to "Semantic search in the index (RAG)",
         "@docs:" to "Search indexed documentation",
@@ -63,12 +64,16 @@ object CommandPopup {
         SlashActions.ALL.firstOrNull { "/${it.name}" == candidate }?.let {
             return Entry(it.description, it.shortcut.ifEmpty { null }, "action")
         }
+        SlashActions.COMMANDS.firstOrNull { "/${it.name}" == candidate }?.let {
+            return Entry(it.description, it.shortcut.ifEmpty { null }, "command")
+        }
         TASK_CONTROLS[candidate]?.let { return Entry(it, null, "long task") }
         if (candidate == "/${SlashActions.MEMORY}") return Entry("Show the memory files and their paths", null, "memory")
         templates[candidate]?.let { return Entry(it.description, null, if (it.category == PromptInputProcessor.SKILL_CATEGORY) "skill" else "prompt template") }
         CONTEXT_REFERENCES[candidate]?.let { return Entry(it, null, "context") }
         if (candidate.startsWith("@file:") || candidate.startsWith("@folder:") || candidate.startsWith("@image:")) return Entry(candidate.substringAfter(':'), null, "context")
-        if (candidate.startsWith("!")) return Entry("Run the ${candidate.removePrefix("!")} subagent", null, "subagent")
+        // Context references are all listed above; any other `@name` is an agent or a subagent.
+        if (candidate.startsWith("@")) return Entry("Run the ${candidate.removePrefix("@")} subagent with the rest of the message", null, "subagent")
         return Entry("", null, "")
     }
 
@@ -83,17 +88,26 @@ object CommandPopup {
         val withDetail = inner >= DETAIL_MIN_WIDTH
         val listWidth = if (withDetail) inner * 55 / 100 else inner
         val nameWidth = candidates.maxOf { it.length }.coerceAtMost(listWidth / 2).coerceAtLeast(4)
+        // In the `@` list a tag at the end of each row says whether the entry attaches context or runs an agent.
+        val tagged = candidates.first().startsWith("@")
 
         val list = (start until (start + rows).coerceAtMost(candidates.size)).map { i ->
             val entry = describe(candidates[i])
             val isSelected = i == selected
             val marker = if (isSelected) theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) else " "
             val shortcut = entry.shortcut.orEmpty()
-            val descWidth = (listWidth - 2 - nameWidth - 2 - (if (shortcut.isNotEmpty()) shortcut.length + 1 else 0)).coerceAtLeast(0)
+            val tag = if (tagged) tagOf(entry) else null
+            val descWidth = (listWidth - 2 - nameWidth - 2 - (if (shortcut.isNotEmpty()) shortcut.length + 1 else 0) - (if (tag != null) TAG_WIDTH + 1 else 0)).coerceAtLeast(0)
             val name = TuiRenderBuffer.fitToWidth(TextFit.truncateEnd(candidates[i], nameWidth, glyphs.ellipsis), nameWidth)
             val desc = TuiRenderBuffer.fitToWidth(TextFit.truncateEnd(entry.description, descWidth, glyphs.ellipsis), descWidth)
-            marker + " " + theme.style(name, fg = if (isSelected) ThemeColor.ACCENT else ThemeColor.TEXT, bold = isSelected) + "  " +
-                theme.style(desc, fg = ThemeColor.DIM) + (if (shortcut.isNotEmpty()) " " + theme.style(shortcut, fg = ThemeColor.ACCENT) else "")
+            val nameColour = when {
+                isSelected -> ThemeColor.ACCENT
+                tag?.second == ThemeColor.VIOLET -> ThemeColor.VIOLET
+                else -> ThemeColor.TEXT
+            }
+            marker + " " + theme.style(name, fg = nameColour, bold = isSelected) + "  " +
+                theme.style(desc, fg = ThemeColor.DIM) + (if (shortcut.isNotEmpty()) " " + theme.style(shortcut, fg = ThemeColor.ACCENT) else "") +
+                (tag?.let { (text, colour) -> " " + theme.style(text.padStart(TAG_WIDTH), fg = colour) } ?: "")
         }
         val body = if (!withDetail) list else {
             val detail = detailLines(candidates[selected], inner - listWidth - 3, theme)
@@ -103,10 +117,18 @@ object CommandPopup {
         }
         val title = when (candidates.first().firstOrNull()) {
             '/' -> "commands"
-            '!' -> "subagents"
-            else -> "context"
+            else -> "context and subagents"
         }
         return frame.render(width, body.size + 2, title, "↑↓ select · Tab complete · Enter run · Esc close", FrameState.POPUP, body)
+    }
+
+    private const val TAG_WIDTH = 7
+
+    /** `context` for a context reference, `agent` for a subagent or an agent of the session. */
+    private fun tagOf(entry: Entry): Pair<String, ThemeColor>? = when (entry.kind) {
+        "context" -> "context" to ThemeColor.TEAL
+        "subagent" -> "agent" to ThemeColor.VIOLET
+        else -> null
     }
 
     private fun detailLines(candidate: String, width: Int, theme: Theme): List<String> {
