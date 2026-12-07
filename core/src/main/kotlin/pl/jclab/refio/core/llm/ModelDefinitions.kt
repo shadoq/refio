@@ -178,6 +178,7 @@ object ModelDefinitions {
                 "top_p",
                 "temperature"
             ),
+            lowestReasoningEffort = "none",
             active = true
         ),
 
@@ -330,6 +331,7 @@ object ModelDefinitions {
                 "top_p",
                 "temperature"
             ),
+            lowestReasoningEffort = "none",
             active = true
         ),
 
@@ -509,6 +511,7 @@ object ModelDefinitions {
             removeParams = listOf(
                 "temperature"
             ),
+            lowestReasoningEffort = "none",
             active = true
         ),
         //
@@ -543,6 +546,7 @@ object ModelDefinitions {
             removeParams = listOf(
                 "temperature"
             ),
+            lowestReasoningEffort = "medium",
             active = true
         ),
         //
@@ -1070,6 +1074,7 @@ object ModelDefinitions {
             removeParams = listOf(
                 "temperature"
             ),
+            lowestReasoningEffort = "minimal",
             active = true
         ),
         "gpt-5-mini" to ModelDefinition(
@@ -1967,6 +1972,7 @@ object ModelDefinitions {
             supportsFunctionCalling = true,
             supportsThinking = true,
             removeParams = listOf("temperature"),
+            reasoningOffEffort = ReasoningEffort.LOW,
             active = true
         ),
         // Fable 5.1 (models.dev, 2026-11-20): thinking depth is set by effort only.
@@ -1992,6 +1998,7 @@ object ModelDefinitions {
             supportsFunctionCalling = true,
             supportsThinking = true,
             removeParams = listOf("temperature"),
+            reasoningOffEffort = ReasoningEffort.LOW,
             active = true
         ),
         "claude-fable-5" to ModelDefinition(
@@ -2016,6 +2023,7 @@ object ModelDefinitions {
             supportsFunctionCalling = true,
             supportsThinking = true,
             removeParams = listOf("temperature"),
+            reasoningOffEffort = ReasoningEffort.LOW,
             active = true
         ),
         // Thinks by default at high effort; thinking OFF maps to the lowest effort.
@@ -2092,6 +2100,7 @@ object ModelDefinitions {
             supportsFunctionCalling = true,
             supportsThinking = true,
             removeParams = listOf("temperature"),
+            reasoningOffEffort = ReasoningEffort.LOW,
             active = true
         ),
         "claude-opus-4-7" to ModelDefinition(
@@ -2360,7 +2369,7 @@ object ModelDefinitions {
             active = true
         ),
 
-        // Haiku 5.5 (models.dev, 2026-11-20): thinks only when asked, depth set by effort.
+        // Haiku 5.5 (models.dev, 2026-11-20): thinks by default at medium effort; thinking OFF maps to the lowest effort.
         // Above 100K input tokens Anthropic bills 5x; these are the short-context prices.
         "claude-haiku-5-5" to ModelDefinition(
             id = "claude-haiku-5-5",
@@ -2384,6 +2393,7 @@ object ModelDefinitions {
             supportsFunctionCalling = true,
             supportsThinking = true,
             removeParams = listOf("temperature"),
+            reasoningOffEffort = ReasoningEffort.LOW,
             active = true
         ),
 
@@ -3218,6 +3228,35 @@ object ModelDefinitions {
             costPer1MInput = 1.4,
             costPer1MOutput = 4.4,
             supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            supportsThinking = true,
+            reasoningTokensMultiplier = 2.5,
+            endpointType = ApiEndpointType.CHAT_COMPLETIONS,
+            apiFormat = ApiFormat.CHAT_COMPLETIONS,
+            active = true
+        ),
+        // GLM-5.4 (models.dev, 2026-11-23): flagship on a Loop Transformer architecture, native multimodal input.
+        "glm-5.4" to ModelDefinition(
+            id = "glm-5.4",
+            name = "GLM-5.4",
+            provider = "zai",
+            description = "Flagship GLM-5.4 model for agentic engineering and coding with native multimodal input, 1M context.",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.REASONING,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = 131_072,
+            costPer1MInput = 1.4,
+            costPer1MOutput = 4.4,
+            costPer1MCachedInput = 0.26,
+            supportsVision = true,
             supportsReasoning = true,
             supportsStreaming = true,
             supportsFunctionCalling = true,
@@ -6510,6 +6549,854 @@ object ModelDefinitions {
             active = true
         ),
 
+        // Ollama library additions (ollama.com/search?c=local, 2026-12-05). Windows as published on each tag page.
+        // Qwen 4 - 35B MoE (3B active), multimodal, thinking
+        "qwen4:latest" to ModelDefinition(
+            id = "qwen4:latest",
+            name = "Qwen 4 35B-A3B",
+            provider = "ollama",
+            description = "Alibaba's Qwen 4 open MoE model (35B, 3B active) for coding and agents, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "qwen4:35b-a3b" to ModelDefinition(
+            id = "qwen4:35b-a3b",
+            name = "Qwen 4 35B-A3B",
+            provider = "ollama",
+            description = "Alibaba's Qwen 4 open MoE model (35B, 3B active) for coding and agents, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // Inkling 2 Mini (Thinking Machines) - 26B MoE (5.4B active) with looped layers
+        "inkling-2-mini:latest" to ModelDefinition(
+            id = "inkling-2-mini:latest",
+            name = "Inkling 2 Mini 26B-A5B",
+            provider = "ollama",
+            description = "Thinking Machines' small open model (26B, 5.4B active) with vision and thinking, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "inkling-2-mini:26b-a5b" to ModelDefinition(
+            id = "inkling-2-mini:26b-a5b",
+            name = "Inkling 2 Mini 26B-A5B",
+            provider = "ollama",
+            description = "Thinking Machines' small open model (26B, 5.4B active) with vision and thinking, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // Flint (Recursive) - 40B MoE (~2.5B active) for coding agents
+        "flint-1.1:latest" to ModelDefinition(
+            id = "flint-1.1:latest",
+            name = "Flint 1.1 40B-A2B",
+            provider = "ollama",
+            description = "Recursive's MoE coding-agent model (39.8B, ~2.5B active), 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "flint-1.1:40b-a2b" to ModelDefinition(
+            id = "flint-1.1:40b-a2b",
+            name = "Flint 1.1 40B-A2B",
+            provider = "ollama",
+            description = "Recursive's MoE coding-agent model (39.8B, ~2.5B active), 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "flint:latest" to ModelDefinition(
+            id = "flint:latest",
+            name = "Flint 40B",
+            provider = "ollama",
+            description = "Recursive's MoE coding-agent model (39.8B, ~2.5B active), 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "flint:40b" to ModelDefinition(
+            id = "flint:40b",
+            name = "Flint 40B",
+            provider = "ollama",
+            description = "Recursive's MoE coding-agent model (39.8B, ~2.5B active), 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // Ripple Preview - 65B dense agentic coding model. The tag page says 2M, the model card 1M: the smaller one is declared.
+        "ripple-preview:latest" to ModelDefinition(
+            id = "ripple-preview:latest",
+            name = "Ripple Preview 65B",
+            provider = "ollama",
+            description = "65B dense model for agentic coding, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "ripple-preview:65b" to ModelDefinition(
+            id = "ripple-preview:65b",
+            name = "Ripple Preview 65B",
+            provider = "ollama",
+            description = "65B dense model for agentic coding, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // MiMo V2.6 (Xiaomi) - 9B distill for code and agents
+        "mimo-v2.6:latest" to ModelDefinition(
+            id = "mimo-v2.6:latest",
+            name = "MiMo V2.6 9B",
+            provider = "ollama",
+            description = "Xiaomi MiMo-V2.6 9B distilled model for code and agent workflows, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "mimo-v2.6:9b" to ModelDefinition(
+            id = "mimo-v2.6:9b",
+            name = "MiMo V2.6 9B",
+            provider = "ollama",
+            description = "Xiaomi MiMo-V2.6 9B distilled model for code and agent workflows, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // Bonsai 2 (Prism ML) - ternary-weight vision models
+        "bonsai-2:latest" to ModelDefinition(
+            id = "bonsai-2:latest",
+            name = "Bonsai 2 9B",
+            provider = "ollama",
+            description = "Prism ML Bonsai 2 9B ternary-weight vision model with tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "bonsai-2:2b" to ModelDefinition(
+            id = "bonsai-2:2b",
+            name = "Bonsai 2 2B",
+            provider = "ollama",
+            description = "Prism ML Bonsai 2 2B ternary-weight vision model with tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "bonsai-2:4b" to ModelDefinition(
+            id = "bonsai-2:4b",
+            name = "Bonsai 2 4B",
+            provider = "ollama",
+            description = "Prism ML Bonsai 2 4B ternary-weight vision model with tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "bonsai-2:9b" to ModelDefinition(
+            id = "bonsai-2:9b",
+            name = "Bonsai 2 9B",
+            provider = "ollama",
+            description = "Prism ML Bonsai 2 9B ternary-weight vision model with tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "bonsai-2:27b" to ModelDefinition(
+            id = "bonsai-2:27b",
+            name = "Bonsai 2 27B",
+            provider = "ollama",
+            description = "Prism ML Bonsai 2 27B ternary-weight vision model with tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // Ornith 1.5 - self-improving open models with vision (no :latest tag published)
+        "ornith-1.5:9b" to ModelDefinition(
+            id = "ornith-1.5:9b",
+            name = "Ornith 1.5 9B",
+            provider = "ollama",
+            description = "Ornith 1.5 9B open model with vision, tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "ornith-1.5:35b" to ModelDefinition(
+            id = "ornith-1.5:35b",
+            name = "Ornith 1.5 35B",
+            provider = "ollama",
+            description = "Ornith 1.5 35B open model with vision, tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "ornith-1.5:122b" to ModelDefinition(
+            id = "ornith-1.5:122b",
+            name = "Ornith 1.5 122B",
+            provider = "ollama",
+            description = "Ornith 1.5 122B open model with vision, tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "ornith-1.5:397b" to ModelDefinition(
+            id = "ornith-1.5:397b",
+            name = "Ornith 1.5 397B",
+            provider = "ollama",
+            description = "Ornith 1.5 397B open model with vision, tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // LFM3 (Liquid AI) - 1.7B tri-hybrid model for local agents
+        "lfm3:latest" to ModelDefinition(
+            id = "lfm3:latest",
+            name = "LFM3 1.7B",
+            provider = "ollama",
+            description = "Liquid AI LFM3 1.7B tri-hybrid model for local agents, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "lfm3:1.7b" to ModelDefinition(
+            id = "lfm3:1.7b",
+            name = "LFM3 1.7B",
+            provider = "ollama",
+            description = "Liquid AI LFM3 1.7B tri-hybrid model for local agents, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // MedGemma 2 (Google) - health AI; e4b ships 128K, 26b ships 256K
+        "medgemma2:latest" to ModelDefinition(
+            id = "medgemma2:latest",
+            name = "MedGemma 2 E4B",
+            provider = "ollama",
+            description = "Google's open health AI model (E4B) with vision, tools and thinking, 128K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 128_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "medgemma2:e4b" to ModelDefinition(
+            id = "medgemma2:e4b",
+            name = "MedGemma 2 E4B",
+            provider = "ollama",
+            description = "Google's open health AI model (E4B) with vision, tools and thinking, 128K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 128_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "medgemma2:26b" to ModelDefinition(
+            id = "medgemma2:26b",
+            name = "MedGemma 2 26B",
+            provider = "ollama",
+            description = "Google's open health AI model (26B MoE) with vision, tools and thinking, 256K context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        // Decision models for the completion judge: they answer typed questions with probabilities through
+        // the decision API. d3 and AutoTrust JEV cannot chat, so they carry only DECISION and stay out of chat lists.
+        "d3:latest" to ModelDefinition(
+            id = "d3:latest",
+            name = "D3 4B",
+            provider = "ollama",
+            description = "D3 4B decision model: scored choices, yes/no answers and ratings from text, data and images",
+            capabilities = listOf(
+                ModelCapability.VISION,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "d3:2b" to ModelDefinition(
+            id = "d3:2b",
+            name = "D3 2B",
+            provider = "ollama",
+            description = "D3 2B decision model: scored choices, yes/no answers and ratings from text, data and images",
+            capabilities = listOf(
+                ModelCapability.VISION,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "d3:4b" to ModelDefinition(
+            id = "d3:4b",
+            name = "D3 4B",
+            provider = "ollama",
+            description = "D3 4B decision model: scored choices, yes/no answers and ratings from text, data and images",
+            capabilities = listOf(
+                ModelCapability.VISION,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "d3:9b" to ModelDefinition(
+            id = "d3:9b",
+            name = "D3 9B",
+            provider = "ollama",
+            description = "D3 9B decision model: scored choices, yes/no answers and ratings from text, data and images",
+            capabilities = listOf(
+                ModelCapability.VISION,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "d3:27b" to ModelDefinition(
+            id = "d3:27b",
+            name = "D3 27B",
+            provider = "ollama",
+            description = "D3 27B decision model: scored choices, yes/no answers and ratings from text, data and images",
+            capabilities = listOf(
+                ModelCapability.VISION,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "autotrust-jev:latest" to ModelDefinition(
+            id = "autotrust-jev:latest",
+            name = "AutoTrust JEV 9B",
+            provider = "ollama",
+            description = "AutoTrust JEV 9B decision model: choices, yes/no probabilities and ratings",
+            capabilities = listOf(
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "autotrust-jev:9b" to ModelDefinition(
+            id = "autotrust-jev:9b",
+            name = "AutoTrust JEV 9B",
+            provider = "ollama",
+            description = "AutoTrust JEV 9B decision model: choices, yes/no probabilities and ratings",
+            capabilities = listOf(
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "autotrust-jev:27b-vl" to ModelDefinition(
+            id = "autotrust-jev:27b-vl",
+            name = "AutoTrust JEV 27B VL",
+            provider = "ollama",
+            description = "AutoTrust JEV 27B VL decision model: choices, yes/no probabilities and ratings",
+            capabilities = listOf(
+                ModelCapability.VISION,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "autotrust-jev:35b" to ModelDefinition(
+            id = "autotrust-jev:35b",
+            name = "AutoTrust JEV 35B",
+            provider = "ollama",
+            description = "AutoTrust JEV 35B decision model: choices, yes/no probabilities and ratings",
+            capabilities = listOf(
+                ModelCapability.VISION,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        // TEV1 (Together AI) - decision model for fast classification that also chats with tools and thinking
+        "tev1:latest" to ModelDefinition(
+            id = "tev1:latest",
+            name = "TEV1 4B",
+            provider = "ollama",
+            description = "Together AI TEV1 4B decision model for fast classification",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            active = true
+        ),
+        "tev1:0.8b" to ModelDefinition(
+            id = "tev1:0.8b",
+            name = "TEV1 0.8B",
+            provider = "ollama",
+            description = "Together AI TEV1 0.8B decision model for fast classification",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            active = true
+        ),
+        "tev1:4b" to ModelDefinition(
+            id = "tev1:4b",
+            name = "TEV1 4B",
+            provider = "ollama",
+            description = "Together AI TEV1 4B decision model for fast classification",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.TEXT_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.DECISION
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            active = true
+        ),
+
         // ═══════════════════════════════════════════════════════════════════
         // 2026 CLOUD/OPEN ADDITIONS (models.dev)
         // ═══════════════════════════════════════════════════════════════════
@@ -6795,6 +7682,304 @@ object ModelDefinitions {
             defaultParams = mapOf("temperature" to 0.7),
             active = true
         ),
+        // Cloud additions (models.dev ollama-cloud, 2026-12-05; tags checked on ollama.com)
+        "kimi-k3:cloud" to ModelDefinition(
+            id = "kimi-k3:cloud",
+            name = "Kimi K3 (Cloud)",
+            provider = "ollama",
+            description = "Moonshot AI open-weight native multimodal agentic model, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "kimi-k3.1-pro:cloud" to ModelDefinition(
+            id = "kimi-k3.1-pro:cloud",
+            name = "Kimi K3.1 Pro (Cloud)",
+            provider = "ollama",
+            description = "Moonshot AI 3T-class multimodal agentic model for coding and research, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "deepseek-v4.1-flash:cloud" to ModelDefinition(
+            id = "deepseek-v4.1-flash:cloud",
+            name = "DeepSeek V4.1 Flash (Cloud)",
+            provider = "ollama",
+            description = "DeepSeek V4.1 Flash with image input, fast and high-throughput, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "mimo-v2.6-flash:cloud" to ModelDefinition(
+            id = "mimo-v2.6-flash:cloud",
+            name = "MiMo V2.6 Flash (Cloud)",
+            provider = "ollama",
+            description = "Xiaomi MiMo-V2.6 Flash (309B, 15B active) omnimodal model, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "mimo-v2.6-pro:cloud" to ModelDefinition(
+            id = "mimo-v2.6-pro:cloud",
+            name = "MiMo V2.6 Pro (Cloud)",
+            provider = "ollama",
+            description = "Xiaomi flagship MiMo-V2.6 Pro (1.02T, 42B active) omnimodal model, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "mistral-large-4:cloud" to ModelDefinition(
+            id = "mistral-large-4:cloud",
+            name = "Mistral Large 4 (Cloud)",
+            provider = "ollama",
+            description = "Mistral open-weight multimodal MoE (1.05T, 52B active), 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "beam:cloud" to ModelDefinition(
+            id = "beam:cloud",
+            name = "Beam 1.0 (Cloud)",
+            provider = "ollama",
+            description = "Reflection's open MoE model (501B, 23B active) for agentic tool use and coding, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "muse-spark-open:cloud" to ModelDefinition(
+            id = "muse-spark-open:cloud",
+            name = "Muse Spark Open (Cloud)",
+            provider = "ollama",
+            description = "Meta's multimodal MoE (816B, 42B active) for coding and long-horizon agentic work, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "minimax-m3.1-flash:cloud" to ModelDefinition(
+            id = "minimax-m3.1-flash:cloud",
+            name = "MiniMax M3.1 Flash (Cloud)",
+            provider = "ollama",
+            description = "MiniMax M3.1 Flash for agentic tasks, coding and computer use, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "hy4:cloud" to ModelDefinition(
+            id = "hy4:cloud",
+            name = "Hy4 (Cloud)",
+            provider = "ollama",
+            description = "Tencent's 770B open-weight model for coding, office work and research with image input, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "inkling-2-small:cloud" to ModelDefinition(
+            id = "inkling-2-small:cloud",
+            name = "Inkling 2 Small (Cloud)",
+            provider = "ollama",
+            description = "Thinking Machines' MoE (594B, 17B active) with image input for agentic coding, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "glm-5.4:cloud" to ModelDefinition(
+            id = "glm-5.4:cloud",
+            name = "GLM-5.4 (Cloud)",
+            provider = "ollama",
+            description = "Z.ai flagship GLM-5.4 on a Loop Transformer architecture with image input, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE,
+                ModelCapability.VISION
+            ),
+            modelType = ModelType.MULTIMODAL,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = true,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
+        "ergo:cloud" to ModelDefinition(
+            id = "ergo:cloud",
+            name = "Ergo 1.0 (Cloud)",
+            provider = "ollama",
+            description = "Amazon's frontier open-weights model for software engineering and agentic workflows, 1M context",
+            capabilities = listOf(
+                ModelCapability.CHAT_COMPLETION,
+                ModelCapability.CODE_COMPLETION,
+                ModelCapability.TOOL_USE
+            ),
+            modelType = ModelType.TEXT,
+            maxContext = 1_000_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = true,
+            supportsStreaming = true,
+            supportsFunctionCalling = true,
+            defaultParams = mapOf("temperature" to 0.7),
+            active = true
+        ),
 
         // ═══════════════════════════════════════════════════════════════════
         // LIQUID AI FAMILY
@@ -7069,6 +8254,92 @@ object ModelDefinitions {
             capabilities = listOf(ModelCapability.EMBEDDINGS),
             modelType = ModelType.EMBEDDING,
             maxContext = 8_192,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        // EmbeddingGemma 2 (Google) - multimodal embeddings on the Gemma 4 architecture, 256K window per the tag page
+        "embeddinggemma-2:latest" to ModelDefinition(
+            id = "embeddinggemma-2:latest",
+            name = "Embedding Gemma 2 740M",
+            provider = "ollama",
+            description = "EmbeddingGemma 2 740M embedding model from Google",
+            capabilities = listOf(ModelCapability.EMBEDDINGS),
+            modelType = ModelType.EMBEDDING,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "embeddinggemma-2:270m" to ModelDefinition(
+            id = "embeddinggemma-2:270m",
+            name = "Embedding Gemma 2 270M",
+            provider = "ollama",
+            description = "EmbeddingGemma 2 270M embedding model from Google",
+            capabilities = listOf(ModelCapability.EMBEDDINGS),
+            modelType = ModelType.EMBEDDING,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "embeddinggemma-2:440m" to ModelDefinition(
+            id = "embeddinggemma-2:440m",
+            name = "Embedding Gemma 2 440M",
+            provider = "ollama",
+            description = "EmbeddingGemma 2 440M embedding model from Google",
+            capabilities = listOf(ModelCapability.EMBEDDINGS),
+            modelType = ModelType.EMBEDDING,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "embeddinggemma-2:570m" to ModelDefinition(
+            id = "embeddinggemma-2:570m",
+            name = "Embedding Gemma 2 570M",
+            provider = "ollama",
+            description = "EmbeddingGemma 2 570M embedding model from Google",
+            capabilities = listOf(ModelCapability.EMBEDDINGS),
+            modelType = ModelType.EMBEDDING,
+            maxContext = 256_000,
+            maxOutputTokens = null,
+            costPer1MInput = 0.0,
+            costPer1MOutput = 0.0,
+            supportsVision = false,
+            supportsReasoning = false,
+            supportsStreaming = false,
+            supportsFunctionCalling = false,
+            active = true
+        ),
+        "embeddinggemma-2:740m" to ModelDefinition(
+            id = "embeddinggemma-2:740m",
+            name = "Embedding Gemma 2 740M",
+            provider = "ollama",
+            description = "EmbeddingGemma 2 740M embedding model from Google",
+            capabilities = listOf(ModelCapability.EMBEDDINGS),
+            modelType = ModelType.EMBEDDING,
+            maxContext = 256_000,
             maxOutputTokens = null,
             costPer1MInput = 0.0,
             costPer1MOutput = 0.0,

@@ -42,13 +42,15 @@ jobs:
       - name: Run checks
         run: ./gradlew check
 
-      - name: Build plugin distribution
-        run: ./gradlew :intellij-plugin:buildPlugin
+      - name: Build plugin and CLI distributions
+        run: ./gradlew :intellij-plugin:buildPlugin :cli:distZip
 
-      - name: Create GitHub release with plugin ZIP
+      - name: Create GitHub release with plugin and CLI ZIPs
         uses: softprops/action-gh-release@v2
         with:
-          files: intellij-plugin/build/distributions/*.zip
+          files: |
+            intellij-plugin/build/distributions/*.zip
+            cli/build/distributions/*.zip
           generate_release_notes: true
 
       - name: Publish to JetBrains Marketplace
@@ -67,3 +69,40 @@ jobs:
             exit 0
           fi
           ./gradlew :intellij-plugin:publishPlugin
+
+  # Self-contained CLI: one archive per platform, each with a trimmed Java runtime built by jlink
+  # on that platform (jlink can only bundle the JDK it runs on). tools/install/install.sh and
+  # install.ps1 download these archives and their .sha256 files.
+  cli-standalone:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+          - os: macos-latest
+          - os: macos-15-intel
+          - os: windows-latest
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Build the self-contained CLI archive
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew :cli:refioArchive
+
+      - name: Attach the archive to the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            cli/build/refio-dist/*

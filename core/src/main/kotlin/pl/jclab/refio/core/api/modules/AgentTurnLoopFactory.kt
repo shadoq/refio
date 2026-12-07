@@ -118,8 +118,10 @@ internal class AgentTurnLoopFactory(
                 NextSpeakerJudgeGuardian.lastToolOutput(chatMessageRepository.findHistoryForInvocation(taskId, null))
             }
         )
+        // The before_turn_end hook runs first: it is the user's own rule and costs no LLM call,
+        // so when it sends the agent back the judge does not have to be asked at all.
         val completionGuardians = GuardianRegistry(
-            guardians = listOf(nextSpeakerJudge),
+            guardians = listOf(HookTurnEndGuardian(hookService), nextSpeakerJudge),
             maxReentries = NextSpeakerJudgeGuardian.MAX_JUDGE_REENTRIES
         )
 
@@ -159,6 +161,7 @@ internal class AgentTurnLoopFactory(
             hookService = hookService,
             toolPermissionsService = toolPermissionsService,
             turnVerifier = turnVerifier,
+            pendingUserMessageQueue = support.pendingUserMessageQueue,
             taskLease = persistence.taskLease
         )
     }

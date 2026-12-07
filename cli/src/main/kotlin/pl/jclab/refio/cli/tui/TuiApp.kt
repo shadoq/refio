@@ -30,11 +30,13 @@ fun launchTuiApp(
     mode: TaskMode?,
     model: String?,
     noEgress: Boolean,
-    runConfigOverrides: Map<String, String> = emptyMap()
+    runConfigOverrides: Map<String, String> = emptyMap(),
+    /** The session to open: the last one by default, or what `--resume`, `--fork` or `--new` asked for. */
+    start: pl.jclab.refio.cli.SessionStart = pl.jclab.refio.cli.SessionStart.Last
 ) {
     val mordantTerminal = Terminal()
-    val viewModel = TuiViewModel(projectPath, mode, model, noEgress, runConfigOverrides)
-    val inputHandler = TuiInputHandler(mordantTerminal)
+    val viewModel = TuiViewModel(projectPath, mode, model, noEgress, runConfigOverrides, start)
+    val inputHandler = TuiInputHandler(mordantTerminal, currentState = { it.currentState() })
 
     // --- Create JLine terminal for interactive mode ---
     var jlineTerminal: org.jline.terminal.Terminal? = null

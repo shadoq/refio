@@ -1,7 +1,9 @@
 package pl.jclab.refio.core.tools.implementations
 
 import pl.jclab.refio.core.db.TaskMode
+import pl.jclab.refio.core.prompts.ContextMentions
 import pl.jclab.refio.core.subagents.SubagentAlreadyExistsException
+import pl.jclab.refio.core.subagents.SubagentRegistry
 import pl.jclab.refio.core.subagents.SubagentRouter
 import pl.jclab.refio.core.subagents.SubagentToolFilter
 import pl.jclab.refio.core.subagents.models.SubagentDefinition
@@ -123,6 +125,9 @@ Actions: create, update, delete, list"""
 
         if (!name.matches(NAME_PATTERN)) {
             return ToolResult.error("Invalid name '$name'. Use kebab-case (e.g. 'csv-parser')")
+        }
+        if (ContextMentions.isReserved(name)) {
+            return ToolResult.error(SubagentRegistry.reservedNameMessage(name))
         }
 
         val definition = SubagentDefinition(

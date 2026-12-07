@@ -20,7 +20,9 @@ class RagIndexingStartup : ProjectActivity {
         }
 
         val coreManager = CoreConnectionManager.getInstance()
-        val configService = coreManager.getApiRouter().configService
+        // The project router reads the project's .refio/config.yaml and PROJECT rows too, so a
+        // project that turns RAG off is not indexed just because the user config leaves it on.
+        val configService = coreManager.getOrCreateProjectRouter(java.nio.file.Path.of(projectPath), project).configService
 
         if (!configService.getTyped<Boolean>(ConfigKeys.RAG_ENABLED) || !configService.getTyped<Boolean>(ConfigKeys.RAG_INDEX_ON_STARTUP)) {
             // Startup auto-indexing is OFF by default (grep-first navigation). Make the

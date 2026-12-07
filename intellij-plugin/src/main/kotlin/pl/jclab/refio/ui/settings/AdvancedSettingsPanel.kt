@@ -53,6 +53,12 @@ class AdvancedSettingsPanel(
     // Agent - sampling
     private lateinit var decisionTempField: JBTextField
 
+    // Attempts
+    private lateinit var attemptsCountCombo: JComboBox<Int>
+    private lateinit var attemptsIsolationCombo: JComboBox<String>
+    private lateinit var attemptsParallelCombo: JComboBox<Int>
+    private lateinit var attemptsCopyField: JBTextField
+
     // Flag to prevent triggering onSettingChanged during programmatic updates
     private var isUpdatingProgrammatically = false
 
@@ -158,6 +164,58 @@ class AdvancedSettingsPanel(
                         .component
                     autoOptimizeLabel = label("85%").component
                 }.rowComment("Automatically optimize context when it reaches this percentage of the limit")
+            }
+
+            group("Attempts") {
+                row("Attempts per message:") {
+                    attemptsCountCombo = comboBox((1..8).toList())
+                        .applyToComponent {
+                            selectedItem = ConfigKeys.ATTEMPTS_COUNT.default
+                            addActionListener {
+                                if (isUpdatingProgrammatically) return@addActionListener
+                                (selectedItem as? Int)?.let { save(ConfigKeys.ATTEMPTS_COUNT.key, it) }
+                            }
+                        }
+                        .component
+                }.rowComment(
+                    "Above 1, each AGENT message runs as that many independent attempts with different routes and the best " +
+                        "one is kept. 1 turns attempts off. In the chat, /attempts changes this for one session."
+                )
+                row("Where attempts run:") {
+                    attemptsIsolationCombo = comboBox(ISOLATION_LABELS.values.toList())
+                        .applyToComponent {
+                            selectedItem = ISOLATION_LABELS.getValue(ConfigKeys.ATTEMPTS_ISOLATION.default)
+                            addActionListener {
+                                if (isUpdatingProgrammatically) return@addActionListener
+                                ISOLATION_LABELS.entries.firstOrNull { it.value == selectedItem }?.let {
+                                    save(ConfigKeys.ATTEMPTS_ISOLATION.key, it.key)
+                                }
+                            }
+                        }
+                        .component
+                }.rowComment(
+                    "Git worktree: each attempt in its own copy of the repository, in parallel; the chosen change is applied with " +
+                        "git apply. Sequential: one after another in the project, each undone from a copy before the next. " +
+                        "A project that is not a git repository always runs sequentially."
+                )
+                row("Worktree attempts at once:") {
+                    attemptsParallelCombo = comboBox((1..8).toList())
+                        .applyToComponent {
+                            selectedItem = ConfigKeys.ATTEMPTS_MAX_PARALLEL.default
+                            addActionListener {
+                                if (isUpdatingProgrammatically) return@addActionListener
+                                (selectedItem as? Int)?.let { save(ConfigKeys.ATTEMPTS_MAX_PARALLEL.key, it) }
+                            }
+                        }
+                        .component
+                }
+                row("Sequential copy limit:") {
+                    attemptsCopyField = intField(
+                        ConfigKeys.ATTEMPTS_MAX_COPY_MB.default.toString(), ConfigKeys.ATTEMPTS_MAX_COPY_MB.key,
+                        ConfigKeys.ATTEMPTS_MAX_COPY_MB.default,
+                    )
+                    label("MB")
+                }.rowComment("A larger project cannot run sequential attempts; build directories do not count")
             }
         }
 
@@ -265,10 +323,12 @@ class AdvancedSettingsPanel(
             val advancedConfig = coreApiClient.configRouter.getConfig(section = "advanced", scope = "app")
             val limitsConfig = coreApiClient.configRouter.getConfig(section = "limits", scope = "app")
             val agentConfig = coreApiClient.configRouter.getConfig(section = "agent", scope = "app")
+            val attemptsConfig = coreApiClient.configRouter.getConfig(section = "attempts", scope = "app")
 
             applyAdvancedConfig(advancedConfig.settings)
             applyLimitsConfig(limitsConfig.settings)
             applyAgentConfig(agentConfig.settings)
+            applyAttemptsConfig(attemptsConfig.settings)
         } catch (e: Exception) {
             logger.error(e) { "Failed to load advanced config" }
         }
@@ -319,6 +379,19 @@ class AdvancedSettingsPanel(
         }
     }
 
+    private fun applyAttemptsConfig(settings: Map<String, Any>) {
+        isUpdatingProgrammatically = true
+        try {
+            attemptsCountCombo.selectedItem = parseInt(settings["count"], ConfigKeys.ATTEMPTS_COUNT.default).coerceIn(1, 8)
+            val isolation = settings["isolation"]?.toString()?.trim()?.lowercase()
+            attemptsIsolationCombo.selectedItem = ISOLATION_LABELS[isolation] ?: ISOLATION_LABELS.getValue(ConfigKeys.ATTEMPTS_ISOLATION.default)
+            attemptsParallelCombo.selectedItem = parseInt(settings["max_parallel"], ConfigKeys.ATTEMPTS_MAX_PARALLEL.default).coerceIn(1, 8)
+            attemptsCopyField.text = parseInt(settings["max_copy_mb"], ConfigKeys.ATTEMPTS_MAX_COPY_MB.default).toString()
+        } finally {
+            isUpdatingProgrammatically = false
+        }
+    }
+
     /** Render a temperature as canonical config text ("0.7", "0.55") regardless of UI locale. */
     private fun formatTemp(value: Double): String = value.toString()
 
@@ -344,5 +417,13 @@ class AdvancedSettingsPanel(
             is String -> raw.toDoubleOrNull() ?: defaultValue
             else -> defaultValue
         }
+    }
+
+    private companion object {
+        /** Config value of `attempts.isolation` to the label shown in the combo box. */
+        val ISOLATION_LABELS = linkedMapOf(
+            "worktree" to "Git worktree (parallel)",
+            "sequential" to "Sequential, undone after each",
+        )
     }
 }

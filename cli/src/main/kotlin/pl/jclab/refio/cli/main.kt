@@ -9,6 +9,7 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.enum
@@ -56,6 +57,11 @@ import kotlin.io.path.writeText
  *   refio -p . --headless --multi-agent agents.yaml
  */
 class RefioCommand : CliktCommand(name = "refio") {
+    init {
+        // The version comes from the jar manifest; a run from the IDE or a test has none.
+        versionOption(RefioCommand::class.java.`package`?.implementationVersion ?: "dev", names = setOf("--version", "-V"))
+    }
+
     val project by option("--project", "-p", help = "Path to project directory")
         .path(mustExist = true, canBeFile = false)
         .default(Path.of("."))
@@ -103,6 +109,14 @@ class RefioCommand : CliktCommand(name = "refio") {
         "--max-cost",
         help = "Hard per-session cost ceiling in USD (headless). Aborts the turn once reached. 0 disables."
     ).double()
+    val attempts by option(
+        "--attempts",
+        help = "Run each AGENT message as N independent attempts and keep the best (1-8). Sugar over attempts.count; holds for the whole run, /attempts cannot change it."
+    ).int()
+    val attemptIsolation by option(
+        "--attempt-isolation",
+        help = "Where attempts run: worktree (a git worktree each, in parallel) or sequential (one after another, undone from a copy). Sugar over attempts.isolation; holds for the whole run, /attempts cannot change it."
+    ).choice("worktree", "sequential")
     val autoApprove by option(
         "--auto-approve",
         help = "Headless only: auto-approve tool calls whose command matches this regex; others are rejected. E.g. --auto-approve \"^git \""
@@ -181,8 +195,20 @@ class RefioCommand : CliktCommand(name = "refio") {
     ).double().check("must be above 0 and at most 168") { it > 0 && it <= LongTaskCommand.MAX_HOURS }
     val resume by option(
         "--resume",
-        help = "Headless AGENT: continue the long task with this id with its next round, after the process stopped, Ctrl+C or a limit. It keeps its own request and end condition; --max-rounds and --max-hours raise its limits, and a task that ended on its round or time limit gets the same allowance again."
+        help = "Continue the task with this id (it must belong to --project). With --prompt or --prompt-file, headless sends the prompt as the task's next message; headless without a prompt continues a stopped long task with its next round (it keeps its own request and end condition; --max-rounds and --max-hours raise its limits); the TUI opens the task."
     )
+    val continueLast by option(
+        "--continue",
+        help = "Headless: send --prompt to the last session of this project instead of a new task. The TUI opens the last session anyway."
+    ).flag()
+    val fork by option(
+        "--fork",
+        help = "Copy the conversation of the task with this id into a new task and continue there (headless with --prompt, or in the TUI); the original stays as it was."
+    )
+    val newSession by option(
+        "--new",
+        help = "TUI: start a new session instead of reopening the last one."
+    ).flag()
 
     /** Parsed once in [run] so a broken file fails before any heavy initialization. */
     private var runScopeMcpServers: List<MCPServerConfig> = emptyList()
@@ -208,6 +234,12 @@ class RefioCommand : CliktCommand(name = "refio") {
         } catch (e: IllegalArgumentException) {
             throw UsageError(e.message ?: "Invalid --context-ref")
         }
+        contextRefs.filter { it.type == pl.jclab.refio.api.models.ContextType.IMAGE }.forEach { ref ->
+            val check = pl.jclab.refio.cli.tui.input.TuiContextValidator.validate("@image:${ref.path}", project.toAbsolutePath().toString())
+            if (!check.isValid) {
+                throw UsageError("--context-ref: ${check.warning}")
+            }
+        }
 
         // Parse run-scope config overrides up front so a bad key/value fails loud (non-zero exit)
         // before any heavy initialization.
@@ -220,9 +252,13 @@ class RefioCommand : CliktCommand(name = "refio") {
 
         // --max-cost is sugar over a run-scope override of agent.max_cost_usd.
         maxCost?.let { if (it < 0) throw UsageError("--max-cost must be >= 0") }
-        val effectiveOverrides = maxCost
-            ?.let { overrides + (ConfigKeys.AGENT_MAX_COST_USD.key to it.toString()) }
-            ?: overrides
+        attempts?.let { if (it !in 1..8) throw UsageError("--attempts must be between 1 and 8") }
+        val effectiveOverrides = overrides +
+            listOfNotNull(
+                maxCost?.let { ConfigKeys.AGENT_MAX_COST_USD.key to it.toString() },
+                attempts?.let { ConfigKeys.ATTEMPTS_COUNT.key to it.toString() },
+                attemptIsolation?.let { ConfigKeys.ATTEMPTS_ISOLATION.key to it },
+            )
 
         if (printConfig) {
             runPrintConfig(effectiveOverrides)
@@ -242,6 +278,9 @@ class RefioCommand : CliktCommand(name = "refio") {
                 "--multi-agent".takeIf { multiAgent != null },
                 "--auto-approve".takeIf { autoApprove != null },
                 "--resume".takeIf { resume != null },
+                "--continue".takeIf { continueLast },
+                "--fork".takeIf { fork != null },
+                "--new".takeIf { newSession },
                 "--until".takeIf { until != null },
                 "--goal".takeIf { goal != null },
             )
@@ -267,6 +306,7 @@ class RefioCommand : CliktCommand(name = "refio") {
         }
 
         val effectivePrompt = prompt ?: promptFile?.readText()
+        validateSessionFlags(effectivePrompt != null)
         validateLongTaskFlags()
 
         // --no-egress is a hard switch. The interactive TUI applies it via its own runtime
@@ -274,10 +314,10 @@ class RefioCommand : CliktCommand(name = "refio") {
         // headless / multi-agent paths, where it must reach the egress gate via config.
         if (headless && multiAgent != null) {
             runMultiAgent(withSelectedModel(withNoEgress(effectiveOverrides, noEgress), model), autoApproveRegex)
-        } else if (headless && resume != null) {
+        } else if (headless && resume != null && effectivePrompt == null) {
             runHeadless(withSelectedModel(withNoEgress(effectiveOverrides, noEgress), model), "", autoApproveRegex, resumeTaskId = resume)
         } else if (headless && effectivePrompt != null) {
-            runHeadless(withSelectedModel(withNoEgress(effectiveOverrides, noEgress), model), effectivePrompt, autoApproveRegex)
+            runHeadless(withSelectedModel(withNoEgress(effectiveOverrides, noEgress), model), effectivePrompt, autoApproveRegex, start = sessionStart(SessionStart.New))
         } else if (headless) {
             echo("Error: --headless requires --prompt, --prompt-file, --multi-agent <file> or --resume <taskId>", err = true)
             throw ProgramResult(HeadlessExit.FAILURE)
@@ -285,7 +325,7 @@ class RefioCommand : CliktCommand(name = "refio") {
             // Run-scope overrides apply to the interactive TUI too, so a user can point Ollama /
             // LM Studio at a different endpoint (or tweak any config key) for one session without
             // editing config.yaml or building a synthetic config. Same validated map as headless.
-            launchTuiApp(project, mode, model, noEgress, effectiveOverrides)
+            launchTuiApp(project, mode, model, noEgress, effectiveOverrides, sessionStart(SessionStart.Last))
         }
     }
 
@@ -584,7 +624,10 @@ class RefioCommand : CliktCommand(name = "refio") {
         runConfigOverrides: Map<String, String>,
         promptText: String,
         autoApproveRegex: Regex?,
+        /** Set to continue a stopped long task with its next round; [promptText] is then empty. */
         resumeTaskId: String? = null,
+        /** The task the prompt goes to when [resumeTaskId] is not set. */
+        start: SessionStart = SessionStart.New,
     ) {
         var exitCode = HeadlessExit.SUCCESS
         runBlocking {
@@ -605,7 +648,12 @@ class RefioCommand : CliktCommand(name = "refio") {
                     // Headless auto-approval so terminal-ASK tools don't hang on the timeout.
                     autoApproveListener = AutoApproveListener(router.toolApprovalService, autoApproveRegex, cliScope)
                 }
-                val headlessMode = mode ?: TaskMode.AGENT
+                // An existing task (--resume, --continue, --fork) keeps its own mode unless --mode says otherwise.
+                val existingTaskId = resumeTaskId?.also { checkResumable(router, it) } ?: existingTaskFor(router, start)
+                val existingMode = existingTaskId?.let { id ->
+                    router.taskRouter.getTask(id)?.mode?.let { m -> runCatching { TaskMode.valueOf(m) }.getOrNull() }
+                }
+                val headlessMode = mode ?: existingMode ?: TaskMode.AGENT
                 echo("Refio CLI — project: ${project.toAbsolutePath()}, mode: $headlessMode", err = true)
 
                 // Create task
@@ -614,11 +662,12 @@ class RefioCommand : CliktCommand(name = "refio") {
                     TaskMode.PLAN -> pl.jclab.refio.core.db.TaskMode.PLAN
                     TaskMode.AGENT -> pl.jclab.refio.core.db.TaskMode.AGENT
                 }
-                val taskId = resumeTaskId?.also { checkResumable(router, it) } ?: router.taskRouter.createTask(CreateTaskRequest(
+                val taskId = existingTaskId ?: router.taskRouter.createTask(CreateTaskRequest(
                     name = "headless-${System.currentTimeMillis()}",
                     mode = coreMode
                 )).id
                 headlessTaskId = taskId
+                echo("Task: $taskId (continue it with --resume $taskId)", err = true)
 
                 // Route exactly like the interactive TUI / IntelliJ plugin: PLAN/AGENT go through
                 // the AgentTurnLoop (agentRouter.runTurn) — the full agentic loop that actually
@@ -742,14 +791,47 @@ class RefioCommand : CliktCommand(name = "refio") {
         if (exitCode != HeadlessExit.SUCCESS) throw ProgramResult(exitCode)
     }
 
+    /** The flags that pick the session the run works in, given whether a prompt was passed. */
+    private fun sessionStart(default: SessionStart): SessionStart = when {
+        resume != null -> SessionStart.Resume(resume!!)
+        fork != null -> SessionStart.Fork(fork!!)
+        continueLast -> SessionStart.Last
+        newSession -> SessionStart.New
+        else -> default
+    }
+
+    /** `--resume`, `--continue`, `--fork` and `--new` each pick one session; together they contradict each other. */
+    private fun validateSessionFlags(hasPrompt: Boolean) {
+        val picked = listOfNotNull(
+            "--resume".takeIf { resume != null },
+            "--continue".takeIf { continueLast },
+            "--fork".takeIf { fork != null },
+            "--new".takeIf { newSession },
+        )
+        if (picked.size > 1) {
+            throw UsageError("${picked.joinToString(" and ")} cannot be combined: each picks the session to work in")
+        }
+        val flag = picked.firstOrNull() ?: return
+        if (multiAgent != null) {
+            throw UsageError("$flag cannot be combined with --multi-agent: a multi-agent run creates its own tasks")
+        }
+        if (!headless) {
+            return
+        }
+        if (newSession) {
+            throw UsageError("--new is for the TUI: a headless run starts a new task unless --resume, --continue or --fork is given")
+        }
+        if ((continueLast || fork != null) && !hasPrompt) {
+            throw UsageError("$flag needs --prompt or --prompt-file in headless mode: it is the message sent to the session")
+        }
+    }
+
     /** The loop flags only make sense for a single headless AGENT task. */
     private fun validateLongTaskFlags() {
-        if (resume != null) {
-            if (!headless || multiAgent != null || prompt != null || promptFile != null) {
-                throw UsageError("--resume <taskId> needs --headless and no --prompt or --multi-agent: the task goes on with its own request")
-            }
+        // Without a prompt, a headless --resume continues a stopped long task with its next round.
+        if (resume != null && headless && prompt == null && promptFile == null) {
             if ((mode ?: TaskMode.AGENT) != TaskMode.AGENT) {
-                throw UsageError("--resume continues a long task, which runs in AGENT mode")
+                throw UsageError("--resume without --prompt continues a long task, which runs in AGENT mode; add --prompt to send the task a message instead")
             }
         }
         val loopFlags = until != null || goal != null || maxRounds != null || maxHours != null
@@ -767,21 +849,34 @@ class RefioCommand : CliktCommand(name = "refio") {
         }
     }
 
-    /** A resumed task must exist in this Refio home and belong to --project: its tools work in that folder. */
+    /** A resumed long task must exist in this Refio home, belong to --project (its tools work in that folder) and be stopped. */
     private fun checkResumable(router: pl.jclab.refio.core.api.CoreApiRouter, taskId: String) {
-        val task = router.taskRepository.findById(taskId)
-            ?: throw UsageError("There is no task $taskId in this Refio home")
-        val taskProject = task.projectPath.takeIf { it.isNotBlank() && it != "unknown" }?.let { canonical(java.nio.file.Paths.get(it)) }
-        if (taskProject != null && taskProject != canonical(project)) {
-            throw UsageError("Task $taskId belongs to $taskProject; run it with --project $taskProject")
+        try {
+            SessionStart.requireInProject(router.taskRouter, taskId, project)
+        } catch (e: IllegalArgumentException) {
+            throw UsageError(e.message ?: "Task $taskId cannot be resumed")
         }
         if (!router.longTaskRouter.canResume(taskId)) {
-            throw UsageError("Task $taskId has no stopped long task to continue")
+            throw UsageError("Task $taskId has no stopped long task to continue; add --prompt to send it a message instead")
         }
     }
 
-    private fun canonical(path: java.nio.file.Path): java.nio.file.Path =
-        runCatching { path.toRealPath() }.getOrElse { path.toAbsolutePath().normalize() }
+    /** The task --resume, --continue or --fork points at for a headless prompt; null starts a new one. */
+    private fun existingTaskFor(router: pl.jclab.refio.core.api.CoreApiRouter, start: SessionStart): String? {
+        val projectId = ProjectIdGenerator.generate(project.toAbsolutePath().normalize())
+        val taskId = try {
+            SessionStart.taskFor(start, router.taskRouter, project, projectId)
+        } catch (e: IllegalArgumentException) {
+            throw UsageError(e.message ?: "Cannot open the session")
+        }
+        if (start == SessionStart.Last && taskId == null) {
+            throw UsageError("There is no earlier session in this project to continue; leave out --continue to start one")
+        }
+        if (start is SessionStart.Fork && taskId != null) {
+            echo("Forked task ${start.taskId} into $taskId", err = true)
+        }
+        return taskId
+    }
 
     /** Applies --until, --goal, --max-rounds and --max-hours the way /until, /goal and /long do in the TUI. */
     private fun applyLongTaskFlags(router: pl.jclab.refio.core.api.CoreApiRouter, taskId: String) {

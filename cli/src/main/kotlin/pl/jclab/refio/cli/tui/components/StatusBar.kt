@@ -6,6 +6,8 @@ import pl.jclab.refio.cli.tui.screens.TuiSettingsScreen
 import pl.jclab.refio.cli.tui.state.TuiScreen
 import pl.jclab.refio.cli.tui.state.TuiState
 import pl.jclab.refio.cli.tui.state.TuiTab
+import pl.jclab.refio.cli.tui.state.TranscriptBuilder
+import pl.jclab.refio.cli.tui.state.TranscriptUnit
 import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
@@ -135,14 +137,29 @@ object StatusBar {
             listOf("Enter" to "save", "Esc" to "cancel")
         state.screen == TuiScreen.SETTINGS && TuiSettingsScreen.tabTitle(state.settingsTab) == "Tools" ->
             listOf("↑↓" to "tool", "Enter" to "cycle", "Tab" to "group", "a/k/x" to "group ON/ASK/OFF", "Esc" to "back")
+        state.screen == TuiScreen.SETTINGS && TuiSettingsScreen.tabTitle(state.settingsTab) == "Theme" ->
+            listOf("↑↓" to "preview", "Enter" to "keep", "←→ 1-0" to "section", "Esc" to "back")
         state.screen == TuiScreen.SETTINGS ->
             listOf("↑↓" to "field", "Enter" to "toggle/edit", "←→ 1-0" to "section", "Esc" to "back")
         state.screen == TuiScreen.HELP -> listOf("↑↓" to "scroll", "Esc" to "back")
         state.screen == TuiScreen.HISTORY -> listOf("↑↓" to "select", "Enter" to "open", "Esc" to "back")
+        state.screen == TuiScreen.REWIND && state.rewindChoice != null ->
+            listOf("1-3" to "rewind", "↑↓ Enter" to "choose", "Esc" to "back")
+        state.screen == TuiScreen.CHANGES -> listOf("↑↓" to "file", "Enter" to "diff", "r" to "rewind", "Esc" to "back")
+        state.screen == TuiScreen.REWIND -> listOf("↑↓" to "turn", "Enter" to "rewind to before it", "Esc" to "back")
         state.isStreaming -> listOf("^C" to "cancel", "Tab" to "focus", "^O" to "model", "^Q" to "quit")
-        state.selectedMessageIndex >= 0 -> listOf("^P/^B" to "message", "^Y" to "copy", "Esc" to "prompt")
+        state.selectedMessageIndex >= 0 && selectedIsTool(state) ->
+            listOf("Space" to "expand", "o" to "open", "^P/^B" to "move", "^Y" to "copy", "Esc" to "prompt")
+        state.selectedMessageIndex >= 0 -> listOf("v" to "view", "^P/^B" to "message", "^Y" to "copy", "Esc" to "prompt")
         state.panelFocused && state.activeTab != TuiTab.CHAT ->
             listOf("Tab" to "prompt", "↑↓" to "select", "Enter" to "open", "F1" to "help")
+        state.messages.any { TranscriptBuilder.isToolMessage(it) } ->
+            listOf("Shift+Tab" to "mode", "Tab" to "focus", "^O" to "model", "^R" to "tools", "^Q" to "quit")
         else -> listOf("Shift+Tab" to "mode", "Tab" to "focus", "^O" to "model", "^C" to "cancel", "^Q" to "quit")
+    }
+
+    private fun selectedIsTool(state: TuiState): Boolean {
+        val items = TranscriptBuilder.build(TranscriptBuilder.visibleMessages(state.messages, state.agentFilter))
+        return TranscriptBuilder.units(items).getOrNull(state.selectedMessageIndex) is TranscriptUnit.Tool
     }
 }

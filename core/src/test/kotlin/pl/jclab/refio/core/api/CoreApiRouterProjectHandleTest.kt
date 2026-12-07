@@ -54,6 +54,19 @@ class CoreApiRouterProjectHandleTest {
     }
 
     @Test
+    fun `a router for an attempt's worktree asks for approvals in its parent's queue`() {
+        // The TUI, the IDE and --auto-approve listen to the parent's queue; a queue of its own
+        // would leave every approval request of the attempt unanswered until it times out.
+        val worktree = java.nio.file.Files.createTempDirectory("refio-attempt")
+        val parent = CoreApiRouter(projectRoot = Path.of("/tmp/project"))
+        val sibling = parent.createProjectRouter(worktree, toolApprovalService = parent.toolApprovalService)
+
+        assertTrue(sibling.toolApprovalService === parent.toolApprovalService)
+        sibling.close()
+        worktree.toFile().deleteRecursively()
+    }
+
+    @Test
     fun `projectHandle should be accessible`() {
         val handle = StandaloneProjectHandle(Path.of("/tmp/project"))
         val router = CoreApiRouter(

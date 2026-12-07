@@ -2,7 +2,8 @@ package pl.jclab.refio.core.config
 
 /**
  * Merges two [ConfigYaml] snapshots (user + project) using section-aware rules:
- * scalars use override-wins; visibility maps and hook command lists concatenate;
+ * scalars use override-wins; visibility maps concatenate; a project hook list replaces the user's
+ * list for the same event;
  * MCP servers dedupe by `id`.
  *
  * Lives outside [ConfigYaml] so the data class isn't burdened by 150 LOC of
@@ -140,6 +141,7 @@ internal object ConfigYamlMerger {
         return UiConfig(
             selectedMode = override.selectedMode ?: base.selectedMode,
             selectedModel = override.selectedModel ?: base.selectedModel,
+            tuiTheme = override.tuiTheme ?: base.tuiTheme,
         )
     }
 
@@ -183,6 +185,7 @@ internal object ConfigYamlMerger {
             afterTurnLoop = override.afterTurnLoop ?: base.afterTurnLoop,
             beforeTool = override.beforeTool ?: base.beforeTool,
             afterTool = override.afterTool ?: base.afterTool,
+            beforeTurnEnd = override.beforeTurnEnd ?: base.beforeTurnEnd,
             onAgentComplete = override.onAgentComplete ?: base.onAgentComplete,
             onAgentError = override.onAgentError ?: base.onAgentError,
         )

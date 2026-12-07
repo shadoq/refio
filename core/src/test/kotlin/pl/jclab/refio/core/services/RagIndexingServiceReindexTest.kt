@@ -62,16 +62,16 @@ class RagIndexingServiceReindexTest {
         indexOnce()
 
         val indexed = repository.getIndexedFiles(projectKey).single()
-        assertTrue(repository.getChunksForFile(indexed.id).isNotEmpty(), "Precondition: first pass indexes the file")
+        assertTrue(repository.getChunksForFile(projectKey, indexed.id).isNotEmpty(), "Precondition: first pass indexes the file")
 
         // The state an interrupted reindex leaves behind: fresh checksum on the file row,
         // no chunks under it.
-        repository.deleteChunksForFile(indexed.id)
+        repository.deleteChunksForFile(projectKey, indexed.id)
 
         indexOnce()
 
         assertTrue(
-            repository.getChunksForFile(indexed.id).isNotEmpty(),
+            repository.getChunksForFile(projectKey, indexed.id).isNotEmpty(),
             "A file with a current checksum but no chunks must be reindexed, not reported as unchanged"
         )
     }
@@ -88,7 +88,7 @@ class RagIndexingServiceReindexTest {
         indexOnce()
 
         val indexed = repository.getIndexedFiles(projectKey).single()
-        val chunks = repository.getChunksForFile(indexed.id)
+        val chunks = repository.getChunksForFile(projectKey, indexed.id)
 
         assertTrue(indexed.checksum != firstChecksum, "Checksum must follow the new content")
         assertTrue(chunks.isNotEmpty(), "Chunks must exist after reindexing")

@@ -322,13 +322,12 @@ class ConversationContextBuilder {
     fun convertChatMessageToLLMMessage(
         msg: ChatMessage,
         toolContentResolver: (ChatMessage) -> String,
-        toolNameByCallId: Map<String, String> = emptyMap()
+        toolNameByCallId: Map<String, String> = emptyMap(),
+        /** Which attached images this history sends as images (see [ConversationImages.plan]). */
+        images: ConversationImages.Plan = ConversationImages.Plan.NONE
     ): LLMMessage? {
         return when (msg.role) {
-            MessageRole.USER -> LLMMessage(
-                role = "user",
-                content = msg.content
-            )
+            MessageRole.USER -> images.userMessage(msg)
 
             MessageRole.ASSISTANT -> {
                 val responseText = extractResponseText(msg.content)

@@ -10,6 +10,10 @@ import java.util.UUID
 
 private val logger = dualLogger("TaskRepository")
 
+private const val MAX_NAME_LENGTH = 255
+private const val FORK_SUFFIX = " (fork)"
+private val ID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
 /**
  * Repository for Task database operations
  * Provides CRUD operations and queries for tasks
@@ -172,6 +176,105 @@ class TaskRepository {
             logger.info { "Incremented task metrics: id=$id, +$tokensIn/$tokensOut tokens, +\$${"%.6f".format(costUsd)}" }
 
             findById(id)
+        }
+    }
+
+    /**
+     * Copies a task's conversation into a new task of the same project and mode, named
+     * "<name> (fork)": every chat message in the same order and every subtask, all under new ids.
+     * A message's link to its subtask, and any message or subtask id its text or metadata names
+     * (a summary's last covered message, for one), point into the copy. Tool call ids and agent
+     * instance ids stay as they are: they only pair rows within one task. The goal, the long-task
+     * state, the plan, the spend and the file snapshots stay with the original.
+     *
+     * @return the new task, or null when [sourceId] does not exist
+     */
+    fun forkTask(sourceId: String): Task? {
+        return transaction {
+            val source = findById(sourceId) ?: return@transaction null
+            val newTaskId = UUID.randomUUID().toString()
+            TasksTable.insert {
+                it[TasksTable.id] = newTaskId
+                it[TasksTable.name] = source.name.take(MAX_NAME_LENGTH - FORK_SUFFIX.length) + FORK_SUFFIX
+                it[TasksTable.mode] = source.mode
+                it[TasksTable.readOnly] = source.readOnly
+                it[TasksTable.executionMode] = source.executionMode
+                it[TasksTable.requiresPlanApproval] = source.requiresPlanApproval
+                it[TasksTable.planApproved] = source.planApproved
+                it[TasksTable.uiState] = source.uiState
+                it[TasksTable.coreApiVersion] = source.coreApiVersion
+                it[TasksTable.projectId] = source.projectId
+                it[TasksTable.projectPath] = source.projectPath
+            }
+
+            val subtasks = SubtasksTable.selectAll().where { SubtasksTable.taskId eq sourceId }.toList()
+            val messages = ChatMessagesTable.selectAll().where { ChatMessagesTable.taskId eq sourceId }
+                .orderBy(ChatMessagesTable.seq to SortOrder.ASC)
+                .toList()
+            val newIds = HashMap<String, String>()
+            subtasks.forEach { newIds[it[SubtasksTable.id]] = UUID.randomUUID().toString() }
+            messages.forEach { newIds[it[ChatMessagesTable.id]] = UUID.randomUUID().toString() }
+            fun remap(text: String?): String? = text?.let { ID_PATTERN.replace(it) { m -> newIds[m.value] ?: m.value } }
+
+            subtasks.forEach { row ->
+                SubtasksTable.insert {
+                    it[SubtasksTable.id] = newIds.getValue(row[SubtasksTable.id])
+                    it[SubtasksTable.taskId] = newTaskId
+                    it[SubtasksTable.orderIndex] = row[SubtasksTable.orderIndex]
+                    it[SubtasksTable.kind] = row[SubtasksTable.kind]
+                    it[SubtasksTable.status] = row[SubtasksTable.status]
+                    it[SubtasksTable.description] = row[SubtasksTable.description]
+                    it[SubtasksTable.paramsJson] = row[SubtasksTable.paramsJson]
+                    it[SubtasksTable.stepPlanJson] = row[SubtasksTable.stepPlanJson]
+                    it[SubtasksTable.summary] = remap(row[SubtasksTable.summary])
+                    it[SubtasksTable.summaryIsResult] = row[SubtasksTable.summaryIsResult]
+                    it[SubtasksTable.requiresApproval] = row[SubtasksTable.requiresApproval]
+                    it[SubtasksTable.approvalStatus] = row[SubtasksTable.approvalStatus]
+                    it[SubtasksTable.approvedAt] = row[SubtasksTable.approvedAt]
+                    // Remapped like a message's raw output: a tool message reads its full output from here.
+                    it[SubtasksTable.result] = remap(row[SubtasksTable.result])
+                    it[SubtasksTable.errorMessage] = row[SubtasksTable.errorMessage]
+                    it[SubtasksTable.errorStacktrace] = row[SubtasksTable.errorStacktrace]
+                    it[SubtasksTable.llmModel] = row[SubtasksTable.llmModel]
+                    it[SubtasksTable.llmProvider] = row[SubtasksTable.llmProvider]
+                    it[SubtasksTable.inputTokens] = row[SubtasksTable.inputTokens]
+                    it[SubtasksTable.outputTokens] = row[SubtasksTable.outputTokens]
+                    it[SubtasksTable.costUsd] = row[SubtasksTable.costUsd]
+                    it[SubtasksTable.latencyMs] = row[SubtasksTable.latencyMs]
+                    it[SubtasksTable.agentInstanceId] = row[SubtasksTable.agentInstanceId]
+                    it[SubtasksTable.createdAt] = row[SubtasksTable.createdAt]
+                    it[SubtasksTable.updatedAt] = row[SubtasksTable.updatedAt]
+                    it[SubtasksTable.startedAt] = row[SubtasksTable.startedAt]
+                    it[SubtasksTable.completedAt] = row[SubtasksTable.completedAt]
+                }
+            }
+
+            messages.forEach { row ->
+                ChatMessagesTable.insert {
+                    it[ChatMessagesTable.id] = newIds.getValue(row[ChatMessagesTable.id])
+                    it[ChatMessagesTable.taskId] = newTaskId
+                    it[ChatMessagesTable.agentInstanceId] = row[ChatMessagesTable.agentInstanceId]
+                    it[ChatMessagesTable.agentName] = row[ChatMessagesTable.agentName]
+                    it[ChatMessagesTable.agentDepth] = row[ChatMessagesTable.agentDepth]
+                    it[ChatMessagesTable.role] = row[ChatMessagesTable.role]
+                    it[ChatMessagesTable.content] = remap(row[ChatMessagesTable.content]) ?: ""
+                    it[ChatMessagesTable.thinking] = row[ChatMessagesTable.thinking]
+                    it[ChatMessagesTable.metadata] = remap(row[ChatMessagesTable.metadata])
+                    it[ChatMessagesTable.toolCallsJson] = row[ChatMessagesTable.toolCallsJson]
+                    it[ChatMessagesTable.toolCallId] = row[ChatMessagesTable.toolCallId]
+                    it[ChatMessagesTable.subtaskId] = row[ChatMessagesTable.subtaskId]?.let { id -> newIds[id] ?: id }
+                    it[ChatMessagesTable.isSummarized] = row[ChatMessagesTable.isSummarized]
+                    it[ChatMessagesTable.rawOutput] = remap(row[ChatMessagesTable.rawOutput])
+                    it[ChatMessagesTable.tokensIn] = row[ChatMessagesTable.tokensIn]
+                    it[ChatMessagesTable.tokensOut] = row[ChatMessagesTable.tokensOut]
+                    it[ChatMessagesTable.cost] = row[ChatMessagesTable.cost]
+                    it[ChatMessagesTable.createdAt] = row[ChatMessagesTable.createdAt]
+                    it[ChatMessagesTable.seq] = row[ChatMessagesTable.seq]
+                }
+            }
+
+            logger.info { "Forked task $sourceId -> $newTaskId (${messages.size} messages, ${subtasks.size} subtasks)" }
+            findById(newTaskId)
         }
     }
 

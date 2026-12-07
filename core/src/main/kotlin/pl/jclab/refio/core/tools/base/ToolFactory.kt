@@ -40,7 +40,9 @@ class ToolFactory(
     private val userQuestionService: UserQuestionService = UserQuestionService(),
     private val fileLimits: FileLimits = FileLimits.DEFAULT,
     private val commandLimits: CommandLimits = CommandLimits.DEFAULT,
-    structuralRefactorer: StructuralRefactorer? = null
+    structuralRefactorer: StructuralRefactorer? = null,
+    /** Where `run_terminal_command` runs its commands; null keeps local processes. */
+    private val commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null
 ) {
     init {
         logger.info { "ToolFactory initializing with projectRoot=$projectRoot (absolute=${projectRoot.toAbsolutePath()})" }
@@ -126,7 +128,7 @@ class ToolFactory(
             FetchWebpageTool(llmClient, configService, networkPolicy, urlPolicy),
 
             // Code intelligence
-            CodeIntelligenceTool(sandbox, fileLimits),
+            CodeIntelligenceTool(sandbox, fileLimits, CommandRuleDefaults.createDefaultMatcher(), executionSandbox),
             FindUsagesTool(refactorer),
 
             // Process monitoring (read-only — only reads output)
@@ -160,7 +162,7 @@ class ToolFactory(
             RenameSymbolTool(refactorer),
 
             // Terminal operations
-            RunTerminalCommandTool(sandbox, commandLimits, CommandRuleDefaults.createDefaultMatcher(), executionSandbox),
+            RunTerminalCommandTool(sandbox, commandLimits, CommandRuleDefaults.createDefaultMatcher(), executionSandbox, commandRunner),
 
             // Network operations
             HttpRequestTool(sandbox = sandbox, networkPolicy = networkPolicy, urlPolicy = urlPolicy),

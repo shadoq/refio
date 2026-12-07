@@ -157,6 +157,19 @@ class TaskRouter(
         return taskRepository.getLastForProject(projectId)?.toResponse()
     }
 
+    /**
+     * Copy a task's conversation (messages and subtasks) into a new task of the same project and
+     * mode, to try another direction without touching the original.
+     *
+     * @return id of the new task
+     * @throws IllegalArgumentException when the task does not exist
+     */
+    fun forkTask(taskId: String): String {
+        val fork = taskRepository.forkTask(taskId) ?: throw IllegalArgumentException("Task not found: $taskId")
+        logger.info { "[TaskRouter] Forked task $taskId -> ${fork.id}" }
+        return fork.id
+    }
+
     // ===== Goal (`/goal`) Operations =====
 
     /**

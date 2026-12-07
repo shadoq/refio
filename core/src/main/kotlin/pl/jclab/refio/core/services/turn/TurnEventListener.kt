@@ -31,4 +31,10 @@ interface TurnEventListener : TurnCompletionListener {
     fun onLlmToolCallProgress(taskId: String, index: Int, toolName: String?, accumulatedArguments: String) {}
 
     fun onToolBatchCompleted(taskId: String, summary: ToolBatchSummary.BatchSummary) {}
+
+    /** A `notify` hook produced [message] during this turn; show it to the user. */
+    fun onHookNotice(taskId: String, message: String) {}
+
+    /** Refio itself has something the user should see during this turn (for example, images the model cannot read). */
+    fun onNotice(taskId: String, message: String) {}
 }

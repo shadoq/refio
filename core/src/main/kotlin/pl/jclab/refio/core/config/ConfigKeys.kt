@@ -317,6 +317,13 @@ object ConfigKeys {
         yamlAccessor = { it.getNativeToolsMode()?.trim()?.lowercase() }
     )
 
+    /** Offer the `batch` tool, which runs a short list of tool calls in one model call. */
+    val TOOLS_BATCH_ENABLED = ConfigKey(
+        key = "tools.batch_enabled",
+        parser = String::toBooleanStrictOrNull,
+        default = true
+    )
+
     val GENERAL_EXECUTION_MODE = ConfigKey(
         key = "general.execution_mode",
         parser = { it.trim().uppercase().takeIf { s -> s.isNotBlank() } },
@@ -337,6 +344,14 @@ object ConfigKeys {
         default = null,
         serializer = { it ?: "" },
         yamlAccessor = { it.getUiSelectedModel()?.trim()?.lowercase() }
+    )
+
+    /** Colour theme of the terminal UI; an unknown name falls back to the default theme. */
+    val UI_TUI_THEME = ConfigKey(
+        key = "ui.tui_theme",
+        parser = { it.trim().lowercase().takeIf { s -> s.isNotBlank() } },
+        default = "default",
+        yamlAccessor = { it.getUiTuiTheme()?.trim()?.lowercase() }
     )
 
     // ==================== MODELS ====================
@@ -955,6 +970,17 @@ object ConfigKeys {
         validator = { it > 0 }
     )
 
+    /**
+     * How many of the newest images the user attached (`@image:`, a pasted image) go to the model as
+     * images; older ones become a `[image: <path>]` line. Each image costs a lot of input tokens.
+     */
+    val IMAGES_MAX_IN_HISTORY = ConfigKey(
+        key = "images.max_in_history",
+        parser = String::toIntOrNull,
+        default = 3,
+        validator = { it >= 0 }
+    )
+
     /** Default round limit of a long task (`/until`, `/long`, `--until`); `/long rounds N` overrides it per task. */
     val LONG_TASK_MAX_ROUNDS = ConfigKey(
         key = "long_task.max_rounds",
@@ -990,6 +1016,71 @@ object ConfigKeys {
         validator = { it > 0 }
     )
 
+    /**
+     * Rounds of a long task in a row that fail their check on the same error before the next round
+     * is warned that its approach does not work.
+     */
+    val LONG_TASK_REPEAT_WARNING_ROUNDS = ConfigKey(
+        key = "long_task.repeat_warning_rounds",
+        parser = String::toIntOrNull,
+        default = 2,
+        validator = { it in 1..100 }
+    )
+
+    /** How many independent attempts one AGENT message runs, the best of which is kept; 1 turns attempts off. */
+    val ATTEMPTS_COUNT = ConfigKey(
+        key = "attempts.count",
+        parser = String::toIntOrNull,
+        default = 1,
+        validator = { it in 1..8 }
+    )
+
+    /**
+     * Where attempts run: `worktree` (a git worktree each, in parallel) or `sequential` (one after
+     * another in the project, each undone from a copy before the next). A project that is not a git
+     * repository runs `sequential` either way.
+     */
+    val ATTEMPTS_ISOLATION = ConfigKey(
+        key = "attempts.isolation",
+        parser = { value -> value.trim().lowercase().takeIf { it in setOf("worktree", "sequential") } },
+        default = "worktree",
+        validator = { it in setOf("worktree", "sequential") }
+    )
+
+    /** How many worktree attempts run at the same time. */
+    val ATTEMPTS_MAX_PARALLEL = ConfigKey(
+        key = "attempts.max_parallel",
+        parser = String::toIntOrNull,
+        default = 2,
+        validator = { it in 1..8 }
+    )
+
+    /** Largest project, in megabytes of files outside build directories, that `sequential` attempts copy. */
+    val ATTEMPTS_MAX_COPY_MB = ConfigKey(
+        key = "attempts.max_copy_mb",
+        parser = String::toIntOrNull,
+        default = 300,
+        validator = { it > 0 }
+    )
+
+    /**
+     * Put the memory files (`<project>/.refio/memory.md` and `memory.md` in the Refio home) into
+     * the agent's prompt and let it change them with the `project_memory` tool.
+     */
+    val MEMORY_ENABLED = ConfigKey(
+        key = "memory.enabled",
+        parser = String::toBooleanStrictOrNull,
+        default = true
+    )
+
+    /** Characters of each memory file put into the prompt; a longer file keeps its newest end. */
+    val MEMORY_MAX_CHARS = ConfigKey(
+        key = "memory.max_chars",
+        parser = String::toIntOrNull,
+        default = 4000,
+        validator = { it in 100..100_000 }
+    )
+
     /** Write `.refio/progress.md` in the project after every round of a long task. */
     val LONG_TASK_PROGRESS_FILE = ConfigKey(
         key = "long_task.progress_file",
@@ -1016,7 +1107,7 @@ object ConfigKeys {
     val LOGS_RETENTION_DAYS = ConfigKey(
         key = "logs.retention_days",
         parser = String::toIntOrNull,
-        default = 7,
+        default = 30,
         validator = { it >= 0 }
     )
 
@@ -1171,6 +1262,7 @@ object ConfigKeys {
             UI_INTENT_CLASSIFICATION_ENABLED,
             UI_SELECTED_MODE,
             UI_SELECTED_MODEL,
+            UI_TUI_THEME,
             // Models
             EMBEDDING_MODEL,
             MODELS_VISIBILITY,
@@ -1210,6 +1302,7 @@ object ConfigKeys {
             NATIVE_TOOLS_MODE,
             TOOLS_PERMISSIONS,
             TOOL_PERMISSION_RUN_TERMINAL,
+            TOOLS_BATCH_ENABLED,
             // Tool summary
             TOOL_SUMMARY_ENABLED,
             TOOL_SUMMARY_MIN_LENGTH,
@@ -1257,6 +1350,14 @@ object ConfigKeys {
             LONG_TASK_MAX_NO_PROGRESS_ROUNDS,
             LONG_TASK_CHECK_TIMEOUT_SECONDS,
             LONG_TASK_PROGRESS_FILE,
+            LONG_TASK_REPEAT_WARNING_ROUNDS,
+            ATTEMPTS_COUNT,
+            ATTEMPTS_ISOLATION,
+            ATTEMPTS_MAX_PARALLEL,
+            ATTEMPTS_MAX_COPY_MB,
+            MEMORY_ENABLED,
+            MEMORY_MAX_CHARS,
+            IMAGES_MAX_IN_HISTORY,
             LLM_RETRY_MAX_SECONDS,
             LOGS_RETENTION_DAYS,
             AGENT_MAX_FORMAT_NUDGES,

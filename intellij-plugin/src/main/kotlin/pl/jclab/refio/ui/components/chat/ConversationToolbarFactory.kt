@@ -1,5 +1,6 @@
 package pl.jclab.refio.ui.components.chat
 
+import com.intellij.icons.AllIcons
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationType
 import com.intellij.notification.Notifications
@@ -14,6 +15,7 @@ import pl.jclab.refio.ui.theme.LCATheme
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.FlowLayout
+import javax.swing.Icon
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
@@ -25,7 +27,8 @@ internal class ConversationToolbarFactory(
     private val sessionManager: SessionManager,
     private val scope: CoroutineScope,
     private val parentComponent: JComponent,
-    private val onContinueRequested: (() -> Unit)? = null
+    private val onContinueRequested: (() -> Unit)? = null,
+    private val onMessageRewound: ((String) -> Unit)? = null,
 ) {
 
     private val logger = dualLogger("ConversationToolbarFactory")
@@ -49,6 +52,14 @@ internal class ConversationToolbarFactory(
 
         toolbar.add(JSeparator(SwingConstants.VERTICAL).apply {
             preferredSize = Dimension(1, 16)
+        })
+
+        toolbar.add(createAllIconsButton(AllIcons.Actions.Undo, "Undo the last turn that changed files") {
+            undoActions.undoLastTurn()
+        })
+
+        toolbar.add(createAllIconsButton(AllIcons.Vcs.History, "Timeline: rewind files, conversation, or both") {
+            undoActions.openTimeline()
         })
 
         toolbar.add(createIconButton("⤵", "Continue from last point") {
@@ -91,6 +102,22 @@ internal class ConversationToolbarFactory(
         })
 
         return toolbar
+    }
+
+    private val undoActions = SessionUndoActions(project, sessionManager, scope, { text -> onMessageRewound?.invoke(text) }) { title, content, error ->
+        showNotification(title, content, if (error) NotificationType.ERROR else NotificationType.INFORMATION)
+    }
+
+    private fun createAllIconsButton(icon: Icon, tooltip: String, action: () -> Unit): JButton {
+        return JButton(icon).apply {
+            toolTipText = tooltip
+            isFocusPainted = false
+            isBorderPainted = false
+            isContentAreaFilled = false
+            preferredSize = Dimension(28, 24)
+            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            addActionListener { action() }
+        }
     }
 
     private fun createIconButton(

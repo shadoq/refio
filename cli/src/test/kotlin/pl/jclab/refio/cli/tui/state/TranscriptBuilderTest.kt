@@ -157,4 +157,17 @@ class TranscriptBuilderTest {
         assertEquals("c/D.kt", TranscriptBuilder.mainArgument("""{"edits":[{"path":"c/D.kt","old_string":"a"}]}"""))
         assertEquals("", TranscriptBuilder.mainArgument("not json"))
     }
+
+    @Test
+    fun `quick toggle expands the whole last tool group, then folds it, and leaves earlier groups alone`() {
+        fun row(key: String) = ToolCallRow(key, "read_file", "a.kt", "x", ToolRowStatus.DONE, 1, null, 0, null)
+        val answer = TuiChatMessage(id = "m", timestamp = 0, role = "assistant", content = "done")
+        val items = listOf(TranscriptItem.Tools(listOf(row("old"))), TranscriptItem.Message(answer), TranscriptItem.Tools(listOf(row("a"), row("b"))))
+
+        val opened = TranscriptBuilder.toggleLastToolGroup(items, setOf("old"))
+        assertEquals(setOf("old", "a", "b"), opened)
+        // One row of the group open (expanded by hand) is enough to fold the whole group.
+        assertEquals(setOf("old"), TranscriptBuilder.toggleLastToolGroup(items, setOf("old", "b")))
+        assertEquals(emptySet(), TranscriptBuilder.toggleLastToolGroup(listOf(TranscriptItem.Message(answer)), emptySet()))
+    }
 }

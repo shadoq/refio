@@ -112,6 +112,9 @@ class RefioContentPanel(
         chatView.setContinuePromptHandler {
             promptInputPanel.sendContinuePrompt()
         }
+        chatView.setMessageRewoundHandler { text ->
+            promptInputPanel.restoreRewoundPrompt(text)
+        }
         statusBar = StatusBar(project)
         stepsQueueView = StepsQueueView(project)
         historyPanel = HistoryPanel(project, autoLoadOnInit = false)
@@ -230,6 +233,17 @@ class RefioContentPanel(
 
         historyPanel.onNavigateToChat = { showChatView() }
 
+        // `/new`, `/config` and `/resume` typed in the prompt open what the toolbar buttons open.
+        promptInputPanel.onPanelCommand = { command ->
+            SwingUtilities.invokeLater {
+                when (command) {
+                    PromptInputPanel.PanelCommand.NEW_SESSION -> createNewSession()
+                    PromptInputPanel.PanelCommand.SETTINGS -> openSettings()
+                    PromptInputPanel.PanelCommand.HISTORY -> toggleHistoryPanel()
+                }
+            }
+        }
+
         historyPanel.addPropertyChangeListener("sessionLoaded", historySessionLoadedListener)
 
         historyPanel.addPropertyChangeListener("backToChat", historyBackToChatListener)
@@ -256,8 +270,16 @@ class RefioContentPanel(
         promptInputPanel.cycleMode()
     }
 
+    fun addCodeSnippet(snippet: pl.jclab.refio.api.models.CodeSnippet) {
+        promptInputPanel.addCodeSnippet(snippet)
+    }
+
     fun createNewSession() {
         logger.info { "Creating new session" }
+
+        // Read Swing dropdown values on EDT before launching background coroutine.
+        val currentMode = promptInputPanel.getSelectedMode()
+        val executionMode = promptInputPanel.getCurrentExecutionMode()
 
         cs.launch {
             try {
@@ -269,8 +291,6 @@ class RefioContentPanel(
                 logger.warn(e) { "Failed to cancel operations (may not be running)" }
             }
 
-            val currentMode = promptInputPanel.getSelectedMode()
-            val executionMode = promptInputPanel.getCurrentExecutionMode()
             sessionManager.createSession("Session (${currentMode.name})", currentMode, executionMode)
 
             SwingUtilities.invokeLater {
@@ -443,6 +463,9 @@ class RefioContentPanel(
         statusBar.dispose()
         logsPanel?.dispose()
         debugPanel?.dispose()
+        apiLogsPanel?.dispose()
+        ragViewPanel?.dispose()
+        agentExecutionPanel.dispose()
     }
 
     /**

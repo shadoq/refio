@@ -23,12 +23,13 @@ object Sidebar {
         NavItem("›_", "Chat", "Esc", { it.screen == TuiScreen.MAIN && it.activeTab == TuiTab.CHAT }, { "" }),
         NavItem("≡", "Steps", "F2", { it.isMain(TuiTab.STEPS) }, ::stepsBadge),
         NavItem("◔", "Context", "F3", { it.isMain(TuiTab.CONTEXT) }, ::contextBadge),
-        NavItem("⌕", "RAG", "F4", { it.isMain(TuiTab.RAG) }, { s -> pl.jclab.refio.cli.tui.views.TuiRagView.badge(s) }),
-        NavItem("☰", "Logs", "F5", { it.isMain(TuiTab.LOGS) }, { "" }),
+        NavItem("±", "Changes", "F4", { it.screen == TuiScreen.CHANGES }, { "" }),
+        NavItem("≣", "Logs", "F5", { it.isMain(TuiTab.LOGS) }, { "" }),
         NavItem("◇", "Debug", "F6", { it.isMain(TuiTab.DEBUG) }, { "" }),
         NavItem("⇄", "API", "F7", { it.isMain(TuiTab.API_LOGS) }, { s -> "${s.apiLogs.size}" }),
         NavItem("▤", "Files", "F8", { it.isMain(TuiTab.FILES) }, { "" }),
         NavItem("✱", "Settings", "F9", { it.screen == TuiScreen.SETTINGS }, { "" }),
+        NavItem("⌕", "RAG", "F10", { it.isMain(TuiTab.RAG) }, { s -> pl.jclab.refio.cli.tui.views.TuiRagView.badge(s) }),
         NavItem("?", "Help", "F1", { it.screen == TuiScreen.HELP }, { "" })
     )
 
@@ -81,7 +82,7 @@ object Sidebar {
         return listOf(
             "$dot ${theme.style(TextFit.truncateEnd(provider, width - 2, glyphs.ellipsis), fg = ThemeColor.INFO)}",
             row("core", if (state.coreConnected) "in-process" else "offline"),
-            row("rag", ragValue(state, width - 9, glyphs), "F4"),
+            row("rag", ragValue(state, width - 9, glyphs), "F10"),
             row("effort", state.reasoningEffort.name.lowercase(), "^T"),
             row("exec", state.executionMode.lowercase(), "^E"),
             row("egress", if (state.noEgressEnabled) theme.style("blocked", fg = ThemeColor.WARN) else "allowed", "^N")

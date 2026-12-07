@@ -93,6 +93,15 @@ object TuiChatView {
             }
         }
 
+        // While the model reasons before answering, show the newest words of its thinking.
+        state.liveThinking?.let { preview ->
+            val maxChars = (width - 14).coerceAtLeast(10)
+            val oneLine = preview.replace(Regex("\\s+"), " ").trim()
+            val tail = if (oneLine.length > maxChars) glyphs.ellipsis + oneLine.takeLast(maxChars) else oneLine
+            lines += ""
+            lines += theme.style("Thinking:", fg = ThemeColor.INFO) + " " + theme.style(tail, fg = ThemeColor.DIM)
+        }
+
         // While the model streams a native tool call's arguments, show which tool is coming.
         state.toolCallProgress?.let { progress ->
             val args = TextFit.truncateEnd(progress.accumulatedArguments.replace('\n', ' '), (width - 20).coerceAtLeast(10), glyphs.ellipsis)
@@ -169,7 +178,7 @@ object TuiChatView {
             msg.role == "system" -> systemLines(clean, width, theme, glyphs, selected)
             else -> {
                 // Agent events, plans, summaries and questions keep their own layout.
-                val own = TuiMessageBubble.renderToLines(terminal, clean).flatMap { wrapLine(it, width) }
+                val own = TuiMessageBubble.renderToLines(terminal, clean, width).flatMap { wrapLine(it, width) }
                 if (selected && own.isNotEmpty()) listOf(theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) + " " + own.first()) + own.drop(1) else own
             }
         }
@@ -194,7 +203,7 @@ object TuiChatView {
                 (if (msg.costUsd > 0) " · ${StatusBar.formatCost(msg.costUsd, isLocal = false)}" else "")
         }
         val label = (msg.agentName ?: "Refio").uppercase()
-        val body = TuiMessageBubble.assistantBody(terminal, msg).flatMap { wrapLine(it, width) }
+        val body = TuiMessageBubble.assistantBody(terminal, msg, width).flatMap { wrapLine(it, width) }
         val streaming = if (msg.isStreaming) listOf(theme.style("${glyphs.running} streaming${glyphs.ellipsis}", fg = ThemeColor.DIM)) else emptyList()
         return listOf(header(label, msg, width, theme, glyphs, selected, meta)) + body + streaming
     }

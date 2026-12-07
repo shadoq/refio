@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.services.turn
 
+import pl.jclab.refio.core.services.longtask.RoundLedger
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -178,7 +179,7 @@ class NextSpeakerJudgeGuardian(
             return GuardianDecision.Pass
         }
 
-        if (looksClearlyDone(response, hasGoal = context.completionCondition != null)) {
+        if (looksClearlyDone(RoundLedger.withoutNote(response), hasGoal = context.completionCondition != null)) {
             // A question ends the turn, but in a long task nobody answers it before the round's
             // check, which reads the judge's verdict on the goal: give that verdict anyway.
             if (context.completionCondition != null && context.runProfile != TurnRunProfile.SUBAGENT &&
@@ -448,6 +449,10 @@ class NextSpeakerJudgeGuardian(
                     append("\n\nLatest tool results (newest last), to check the reply against:\n")
                     append(evidence)
                 }
+                if (GoalVerdicts.isAwaited(context.taskId)) {
+                    append("\n\n")
+                    append(LONG_TASK_VERDICT_NOTE)
+                }
             }
         }
 
@@ -464,6 +469,9 @@ class NextSpeakerJudgeGuardian(
 
         val content = llmResponse.content.trim()
         val verdict = parseVerdict(content)
+        if (isGoalMode) {
+            GoalVerdicts.noteReason(context.taskId, parseReason(content))
+        }
         logger.info {
             "[JUDGE] taskId=${context.taskId} mode=${if (isGoalMode) "goal" else "generic"} verdict=$verdict " +
                 "(model=$providerName/$modelId, tokens=${llmResponse.usage.inputTokens}/${llmResponse.usage.outputTokens})"
@@ -484,6 +492,10 @@ class NextSpeakerJudgeGuardian(
         for (t in tools) counts[t] = (counts[t] ?: 0) + 1
         return counts.entries.joinToString(", ") { (name, n) -> if (n > 1) "$name ×$n" else name }
     }
+
+    private fun parseReason(content: String): String? =
+        runCatching { json.decodeFromString(JudgePayload.serializer(), extractJsonObject(content)).reason?.trim() }
+            .getOrNull()?.takeIf { it.isNotEmpty() }?.take(MAX_REASON_CHARS)
 
     private fun parseVerdict(content: String): NextSpeakerVerdict {
         if (content.isBlank()) return NextSpeakerVerdict.UNCERTAIN
@@ -836,6 +848,19 @@ TOOLS USED: read_file
 AGENT REPLY: "I reviewed gcd(). It implements Euclid's algorithm correctly — the loop terminates and edge cases hold. No bug, no change needed."
 → {"speaker": "user", "reason": "justified restraint: 'no change needed' with reasoning is the complete answer"}
 """
+
+        private const val MAX_REASON_CHARS = 400
+
+        /**
+         * Added for a long task's round check, where "user" ends the whole task: an unsure judge
+         * must keep the task going and say which part of the goal lacks evidence, because that
+         * reason is what the next round is told to work on.
+         */
+        private const val LONG_TASK_VERDICT_NOTE =
+            "This verdict decides whether a long-running task stops for good. Treat each part of the condition " +
+                "as unmet until a tool result above shows it met. Rules 7 and 8 do not apply here: nobody answers a " +
+                "question between rounds, and if you are not sure, answer \"model\". When you answer \"model\", the reason must name the part of the condition that " +
+                "still lacks evidence, in a few words, so the next round knows what to do."
 
         private const val GOAL_AWARE_JUDGE_PROMPT = """
 You decide whether a coding agent has met an explicit user-defined completion

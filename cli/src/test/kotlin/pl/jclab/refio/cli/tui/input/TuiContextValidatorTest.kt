@@ -69,7 +69,7 @@ class TuiContextValidatorTest {
 
     @Test
     fun `should pass through non-file context types`() {
-        val result = TuiContextValidator.validate("@git_diff", tempDir.toString())
+        val result = TuiContextValidator.validate("@diff", tempDir.toString())
         assertTrue(result.isValid)
     }
 

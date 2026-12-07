@@ -31,7 +31,7 @@ object TuiMessageBubble {
     }
 
     /** Render message to a list of lines (for buffer-based rendering). */
-    fun renderToLines(terminal: Terminal, msg: TuiChatMessage): List<String> {
+    fun renderToLines(terminal: Terminal, msg: TuiChatMessage, width: Int? = null): List<String> {
         // Special message types get dedicated rendering
         return when (msg.messageType) {
             TuiMessageType.EXECUTION_SUMMARY -> renderExecutionSummary(msg)
@@ -39,7 +39,7 @@ object TuiMessageBubble {
             TuiMessageType.PLAN -> renderPlanMessage(msg)
             else -> when (msg.role) {
                 "user" -> renderUserMessage(msg)
-                "assistant" -> renderAssistantMessage(terminal, msg)
+                "assistant" -> renderAssistantMessage(terminal, msg, width)
                 "system" -> renderSystemMessage(msg)
                 "agent_event" -> renderAgentEvent(msg)
                 else -> renderGenericMessage(msg)
@@ -59,7 +59,7 @@ object TuiMessageBubble {
 
     // --- Assistant messages (with content segment parsing) ---
 
-    private fun renderAssistantMessage(terminal: Terminal, msg: TuiChatMessage): List<String> {
+    private fun renderAssistantMessage(terminal: Terminal, msg: TuiChatMessage, width: Int?): List<String> {
         val result = mutableListOf<String>()
         val name = msg.agentName ?: "Refio"
         val time = timeFormat.format(Date(msg.timestamp))
@@ -69,7 +69,7 @@ object TuiMessageBubble {
             TuiColors.assistant
         }
         result.add(roleColor("[$name] $time"))
-        result.addAll(assistantBody(terminal, msg))
+        result.addAll(assistantBody(terminal, msg, width))
 
         if (msg.isStreaming) {
             result.add(TuiColors.streaming("  ... streaming ..."))
@@ -86,18 +86,21 @@ object TuiMessageBubble {
         return result
     }
 
-    /** An answer's text without header or metrics: thinking, code and Markdown segments. */
-    fun assistantBody(terminal: Terminal, msg: TuiChatMessage): List<String> {
+    /**
+     * An answer's text without header or metrics: thinking, code and Markdown segments. Markdown is laid out for
+     * [width] columns when given (the view it is drawn in), otherwise for the whole terminal.
+     */
+    fun assistantBody(terminal: Terminal, msg: TuiChatMessage, width: Int? = null): List<String> {
         val segments = TuiContentParser.parse(msg.content, isStreaming = msg.isStreaming)
-        return if (segments.isEmpty()) msg.content.lines() else segments.flatMap { renderSegment(terminal, it) }
+        return if (segments.isEmpty()) msg.content.lines() else segments.flatMap { renderSegment(terminal, it, width) }
     }
 
-    private fun renderSegment(terminal: Terminal, segment: TuiContentSegment): List<String> {
+    private fun renderSegment(terminal: Terminal, segment: TuiContentSegment, width: Int?): List<String> {
         return when (segment) {
             is TuiContentSegment.Thinking -> renderThinkingSegment(segment)
             is TuiContentSegment.Code -> renderCodeSegment(segment)
             is TuiContentSegment.Json -> renderJsonSegment(segment)
-            is TuiContentSegment.Markdown -> renderMarkdownSegment(terminal, segment)
+            is TuiContentSegment.Markdown -> renderMarkdownSegment(terminal, segment, width)
         }
     }
 
@@ -163,13 +166,13 @@ object TuiMessageBubble {
         return result
     }
 
-    private fun renderMarkdownSegment(terminal: Terminal, segment: TuiContentSegment.Markdown): List<String> {
+    private fun renderMarkdownSegment(terminal: Terminal, segment: TuiContentSegment.Markdown, width: Int?): List<String> {
         val text = segment.content.trim()
         if (text.isEmpty()) return emptyList()
 
         // Use Mordant for markdown rendering if content has formatting
         return if (text.contains("**") || text.contains("- ") || text.contains("# ") || text.contains("| ")) {
-            TuiMarkdown.renderToString(terminal, text).lines()
+            TuiMarkdown.renderToString(terminal, text, width).lines()
         } else {
             text.lines()
         }

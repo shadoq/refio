@@ -100,6 +100,26 @@ class TuiRenderBuffer(val maxWidth: Int, val maxHeight: Int) {
             return CONTROL_CHARS.replace(coloursOnly, "")
         }
 
+        /**
+         * [row] without the emoji selector (U+FE0F) after a symbol measured as one column. Rows are measured with
+         * the selector as zero columns, Mordant's tables included, but terminals draw such a pair (like U+26A0 U+FE0F)
+         * in two columns, pushing the rest of the row, frame borders too, one column to the right. Without the
+         * selector the terminal draws the symbol in the one column it was given.
+         */
+        fun textPresentation(row: String): String {
+            if (row.indexOf('️') < 0) return row
+            val sb = StringBuilder(row.length)
+            var previousWidth = 0
+            var i = 0
+            while (i < row.length) {
+                val cp = row.codePointAt(i)
+                if (!(cp == 0xFE0F && previousWidth == 1)) sb.appendCodePoint(cp)
+                previousWidth = charDisplayWidth(cp)
+                i += Character.charCount(cp)
+            }
+            return sb.toString()
+        }
+
         /** Code points below U+FFFF with default emoji presentation (East Asian Width "W" since Unicode 9). */
         private val BMP_EMOJI_PRESENTATION: List<IntRange> = listOf(
             0x231A..0x231B, 0x23E9..0x23EC, 0x23F0..0x23F0, 0x23F3..0x23F3, 0x25FD..0x25FE,
@@ -142,7 +162,8 @@ class TuiRenderBuffer(val maxWidth: Int, val maxHeight: Int) {
                 cp in 0x1F900..0x1F9FF || cp in 0x1FA00..0x1FA6F ||
                 cp in 0x1FA70..0x1FAFF) return 2
             // BMP symbols that terminals draw as emoji (2 columns). Their neighbours in the same blocks
-            // (✓ ◆ ▸ ⎿ ☰ ...) are plain text symbols and take 1 column.
+            // (✓ ◆ ▸ ⎿ ...) are plain text symbols and take 1 column. Avoid the trigrams U+2630-2637: Unicode 16
+            // made them wide, so newer terminals draw them in 2 columns while older ones use 1.
             if (BMP_EMOJI_PRESENTATION.any { cp in it }) return 2
             // CJK Unified Ideographs, Hangul, Katakana/Hiragana, fullwidth forms
             if (cp in 0x1100..0x115F || cp in 0x2E80..0x303E || cp in 0x3040..0x33BF ||

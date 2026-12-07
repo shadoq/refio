@@ -15,6 +15,7 @@ data class TuiState(
     val messages: List<TuiChatMessage> = emptyList(),
     val isStreaming: Boolean = false,
     val toolCallProgress: pl.jclab.refio.core.api.ToolCallProgress? = null,
+    val liveThinking: String? = null,
     val agents: List<TuiAgentState> = emptyList(),
     val subtasks: List<SubtaskResponse> = emptyList(),
     val activePlan: List<SubtaskResponse>? = null,
@@ -31,6 +32,16 @@ data class TuiState(
     val activeSessionId: String? = null,
     val selectedHistoryIndex: Int = 0,
     val historyFilter: String = "*", // *, CHAT, PLAN, AGENT
+    /** Turns of the session on the rewind screen, oldest first. */
+    val rewindTurns: List<pl.jclab.refio.core.services.SessionUndoService.UndoTurn> = emptyList(),
+    val rewindSelectedIndex: Int = 0,
+    /** The turn picked on the rewind screen, waiting for what to rewind; null on the list. */
+    val rewindChoice: TuiRewindChoice? = null,
+    /** The /changes list: the whole session, then each turn, files under their header. */
+    val changesRows: List<ChangesRow> = emptyList(),
+    /** Index in [changesRows] of the selected file, -1 when there is none. */
+    val changesSelected: Int = -1,
+    val changesDiffScroll: Int = 0,
     val mode: String = "CHAT",
     val model: String? = null,
     val executionMode: String = "AUTO", // AUTO or INTERACTIVE
@@ -94,6 +105,10 @@ data class TuiState(
     val selectedMessageIndex: Int = -1,
     /** Tool rows whose output is expanded, by row key. */
     val expandedToolRows: Set<String> = emptySet(),
+    /** Colour theme by name (`ui.tui_theme`); an unknown name draws with the default theme. */
+    val themeName: String = "default",
+    /** Theme shown instead of [themeName] while a theme row is selected in Settings > Theme, not saved. */
+    val themePreview: String? = null,
     /** Highlighted row of the approval choice list. */
     val approvalChoice: Int = 0,
     /** Session rules allowed with `a` (tool, optional argument pattern), as the core keeps them. */
@@ -142,7 +157,7 @@ data class TuiRagFile(
     val sizeBytes: Long
 )
 
-enum class TuiScreen { MAIN, HISTORY, SETTINGS, HELP }
+enum class TuiScreen { MAIN, HISTORY, SETTINGS, HELP, REWIND, CHANGES }
 
 enum class TuiTab(val label: String, val fKey: Int? = null) {
     CHAT("Chat"),

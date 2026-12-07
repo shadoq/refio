@@ -72,4 +72,28 @@ class ProgressFileWriterTest {
         assertTrue(text.contains("npm test -- tokenizer"), text)
         assertFalse(text.contains("Wire the CLI - next"), "only the first open step is next: $text")
     }
+
+    @Test
+    fun `progress file keeps what each round tried, what failed and what was dropped`() {
+        // The record later rounds and the user rely on: confirmed steps can be built on, dropped
+        // approaches should not be tried again.
+        val state = LongTaskState(
+            taskId = "t1",
+            spec = LongTaskSpec(untilCommand = "npm test", goal = null, maxRounds = 12, maxMinutes = 240, maxNoProgressRounds = 3, checkTimeoutSeconds = 600),
+            status = LongTaskStatus.RUNNING, roundsDone = 1,
+            rounds = listOf(
+                round(1, errorLines = 1, files = 1).copy(
+                    tried = "a streaming tokenizer", ruledOut = listOf("regex split, breaks on quotes"),
+                    failureLine = "FAILED tokenizer.test.ts",
+                )
+            ),
+        )
+        val steps = listOf(AgentPlanStep(index = 0, title = "Parse the input", status = PlanStepStatus.COMPLETED))
+
+        val text = Files.readString(ProgressFileWriter(project).write(state, goal = null, steps = steps))
+
+        assertTrue(text.contains("Tried: a streaming tokenizer") && text.contains("Failed on: FAILED tokenizer.test.ts"), text)
+        assertTrue(text.substringAfter("## Confirmed").substringBefore("## Ruled out").contains("Parse the input"), text)
+        assertTrue(text.substringAfter("## Ruled out").contains("regex split, breaks on quotes"), text)
+    }
 }

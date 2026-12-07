@@ -54,67 +54,42 @@ class SubagentRouterTest {
         )
     }
 
+    /**
+     * `!` runs a shell command now; a subagent is called with `@name`. A bare `@word` that is not a
+     * subagent stays ordinary text, and context references (`@file:...`) are never taken for one.
+     */
     @Nested
     inner class ParseSubagentCommandTests {
 
         @Test
-        fun `should parse valid subagent command`() {
-            // When
-            val result = router.parseSubagentCommand("!security-reviewer check this code")
+        fun `at-name of a subagent is a call with the rest as its prompt`() {
+            val result = router.parseSubagentCommand("@code-reviewer check this code")
 
-            // Then
-            assertNotNull(result)
-            assertEquals("security-reviewer", result.first)
-            assertEquals("check this code", result.second)
+            assertEquals(Pair("code-reviewer", "check this code"), result)
         }
 
         @Test
-        fun `should parse command without prompt`() {
-            // When
-            val result = router.parseSubagentCommand("!code-analyzer")
-
-            // Then
-            assertNotNull(result)
-            assertEquals("code-analyzer", result.first)
-            assertEquals("", result.second)
+        fun `a call without a prompt leaves the prompt empty`() {
+            assertEquals(Pair("code-reviewer", ""), router.parseSubagentCommand("  @Code-Reviewer"))
         }
 
         @Test
-        fun `should return null for non-subagent message`() {
-            // When
-            val result = router.parseSubagentCommand("hello world")
-
-            // Then
-            assertNull(result)
+        fun `at-word that names no subagent is ordinary text`() {
+            assertNull(router.parseSubagentCommand("@nonexistent do something"))
         }
 
         @Test
-        fun `should return null for empty message`() {
-            // When
-            val result = router.parseSubagentCommand("")
-
-            // Then
-            assertNull(result)
+        fun `context references and plain text are not subagent calls`() {
+            assertNull(router.parseSubagentCommand("@file:src/Main.kt explain"))
+            assertNull(router.parseSubagentCommand("hello world"))
+            assertNull(router.parseSubagentCommand(""))
         }
 
         @Test
-        fun `should handle leading whitespace`() {
-            // When
-            val result = router.parseSubagentCommand("  !test-agent do something")
-
-            // Then
-            assertNotNull(result)
-            assertEquals("test-agent", result.first)
-        }
-
-        @Test
-        fun `should lowercase agent name`() {
-            // When
-            val result = router.parseSubagentCommand("!MyAgent check")
-
-            // Then
-            assertNotNull(result)
-            assertEquals("myagent", result.first)
+        fun `the old bang form is not a call but is recognised to point the user to at-name`() {
+            assertNull(router.parseSubagentCommand("!code-reviewer check"))
+            assertEquals("code-reviewer", router.legacyBangSubagentName("!code-reviewer check"))
+            assertNull(router.legacyBangSubagentName("!git status"))
         }
     }
 
@@ -123,22 +98,12 @@ class SubagentRouterTest {
 
         @Test
         fun `should return null when subagent does not exist`() {
-            // Given - no subagents registered
-
-            // When
-            val result = router.parseSubagentInvocation("!nonexistent do something")
-
-            // Then
-            assertNull(result)
+            assertNull(router.parseSubagentInvocation("@nonexistent do something"))
         }
 
         @Test
         fun `should return null for regular messages`() {
-            // When
-            val result = router.parseSubagentInvocation("just a regular message")
-
-            // Then
-            assertNull(result)
+            assertNull(router.parseSubagentInvocation("just a regular message"))
         }
     }
 
@@ -205,6 +170,25 @@ class SubagentRouterTest {
                 )
             }
             assertTrue(Files.notExists(tempDir.resolve("outside.md")))
+        }
+
+        @Test
+        fun `a subagent may not take the name of a context reference`() {
+            assertThrows<IllegalArgumentException> {
+                router.createSubagent(name = "diff", description = "Test", systemPrompt = "Test", scope = SubagentScope.PROJECT)
+            }
+            assertTrue(Files.notExists(tempDir.resolve(".refio/agents/diff.md")))
+        }
+
+        @Test
+        fun `an agent file named like a context reference is skipped, so @file stays a context reference`() {
+            val agents = Files.createDirectories(tempDir.resolve(".refio/agents"))
+            Files.writeString(agents.resolve("file.md"), "---\nname: file\ndescription: Reads files\n---\nYou read files.\n")
+            Files.writeString(agents.resolve("reader.md"), "---\nname: reader\ndescription: Reads files\n---\nYou read files.\n")
+            router.refresh()
+
+            assertEquals(null, router.parseSubagentCommand("@file explain this"))
+            assertEquals("reader" to "explain this", router.parseSubagentCommand("@reader explain this"))
         }
 
         @Test

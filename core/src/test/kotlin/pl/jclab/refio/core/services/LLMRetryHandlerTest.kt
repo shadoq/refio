@@ -322,6 +322,48 @@ class LLMRetryHandlerTest {
 
             assertEquals(0, retryHandler.getStats().totalRetries)
         }
+
+        @Test
+        fun `a Gemini model Google reports as overloaded fails at once instead of retrying for minutes`() = runTest {
+            // Google's "high demand" 503 lasted ~13 minutes in a live IDE session; retrying through
+            // the whole retry window only kept the user waiting for a turn that failed anyway.
+            coEvery { llmClient.complete(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws
+                LLMErrorMapper.fromHttpStatus(
+                    "gemini", "gemini-3.8-flash", 503,
+                    """Gemini streaming error (HTTP 503): {"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}""",
+                )
+
+            assertFailsWith<RefioError.LLMError> {
+                retryHandler.callWithRetry(
+                    provider = "gemini",
+                    model = "gemini-3.8-flash",
+                    messages = testMessages,
+                    taskId = "task-1",
+                    source = "test",
+                    retryBudgetMs = 600_000,
+                )
+            }
+
+            coVerify(exactly = 1) { llmClient.complete(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `a 503 from another provider is still retried`() = runTest {
+            coEvery { llmClient.complete(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws
+                LLMErrorMapper.fromHttpStatus("ollama", "qwen3.5:9b", 503, "Ollama API error (HTTP 503): service unavailable") andThen
+                successResponse()
+
+            val response = retryHandler.callWithRetry(
+                provider = "ollama",
+                model = "qwen3.5:9b",
+                messages = testMessages,
+                taskId = "task-1",
+                source = "test",
+                baseDelayMs = 1,
+            )
+
+            assertEquals("response", response.content)
+        }
     }
 
     @Nested
@@ -351,6 +393,45 @@ class LLMRetryHandlerTest {
 
             assertEquals("response", response.content)
             assertEquals(1, retryHandler.getStats().totalRetries)
+        }
+
+        @Test
+        fun `does not resend a request a local model server sat on for the whole timeout`() = runTest {
+            // Ollama answered nothing for 520 s; the identical request then sat another 520 s and
+            // the turn failed anyway. A local server is up and busy with this exact request, so
+            // the same request gets the same outcome.
+            val timeout = RefioError.LLMTimeout("ollama", "qwen4:latest", 520_000)
+            coEvery { llmClient.complete(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws
+                timeout andThen successResponse()
+
+            assertFailsWith<RefioError.LLMTimeout> {
+                retryHandler.callWithRetry(
+                    provider = "ollama",
+                    model = "qwen4:latest",
+                    messages = testMessages,
+                    taskId = "task-1",
+                    source = "test",
+                    retryBudgetMs = 300_000
+                )
+            }
+            coVerify(exactly = 1) { llmClient.complete(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+        @Test
+        fun `still retries a timeout from a cloud provider`() = runTest {
+            coEvery { llmClient.complete(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws
+                RefioError.LLMTimeout("openai", "gpt-5", 120_000) andThen successResponse()
+
+            val response = retryHandler.callWithRetry(
+                provider = "openai",
+                model = "gpt-5",
+                messages = testMessages,
+                taskId = "task-1",
+                source = "test",
+                baseDelayMs = 1
+            )
+
+            assertEquals("response", response.content)
         }
 
         @Test

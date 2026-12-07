@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the composition root itself:
  *
  *  - [registerSystemTools] — installs `invoke_subagent`, `delegate_to_strong_model`,
- *    `tasks`, `memory`, `manage_subagent`, `send_message` into a project-scoped
+ *    `tasks`, `memory`, `manage_subagent`, `send_message`, `project_memory`, `skill`, `batch` into a project-scoped
  *    router's [pl.jclab.refio.core.tools.base.ToolRegistry]. No-op when
  *    `toolRegistry` or `projectRoot` is absent (app-level router).
  *  - [applyOllamaConcurrency] — sets the `OllamaRequestGate` global tuned from
@@ -63,6 +63,20 @@ internal object CoreApiRouterBootstrap {
                 )
             },
         ).register(toolRegistry)
+
+        val memoryTool = pl.jclab.refio.core.tools.implementations.ProjectMemoryTool(
+            store = router.projectMemoryStore,
+            enabled = { router.configService.getTyped(ConfigKeys.MEMORY_ENABLED) },
+        )
+        val skillTool = pl.jclab.refio.core.tools.implementations.SkillTool(router.skillRegistry)
+        val batchTool = pl.jclab.refio.core.tools.implementations.BatchTool(
+            enabled = { router.configService.getTyped(ConfigKeys.TOOLS_BATCH_ENABLED) },
+        )
+        listOf(memoryTool, skillTool, batchTool).forEach { tool ->
+            if (!toolRegistry.hasTool(tool.name)) {
+                toolRegistry.register(tool)
+            }
+        }
     }
 
     fun applyOllamaConcurrency(configService: ConfigService) {
@@ -85,6 +99,10 @@ internal object CoreApiRouterBootstrap {
         reconcileOnce(router)
         startLogRetentionOnce(router, dbPath)
         router.promptsService.initializeDefaults()
+        // Wire global MCP network policy so remote MCP HTTP/SSE servers obey --no-egress.
+        pl.jclab.refio.core.context.mcp.MCPManager.setNetworkPolicy(
+            pl.jclab.refio.core.security.NetworkPolicy(router.configService)
+        )
         // Project settings are stored per project, so this is the first point where they can be
         // applied - the app-level router has no project to apply them for. No-op without one.
         router.configService.materializeProjectConfig()

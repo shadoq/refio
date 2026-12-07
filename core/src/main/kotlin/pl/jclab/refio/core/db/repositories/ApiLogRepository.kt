@@ -4,6 +4,7 @@ import pl.jclab.refio.core.db.*
 import pl.jclab.refio.core.logging.dualLogger
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.greaterEq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
 import org.jetbrains.exposed.sql.transactions.transaction
@@ -37,16 +38,17 @@ class ApiLogRepository {
         errorType: String? = null
     ): ApiLog {
         return transaction {
-            // Error #15: Redact secrets before saving
+            val safeEndpoint = pl.jclab.refio.core.security.SecureLogger.redact(endpoint)
             val safeRequestPayload = pl.jclab.refio.core.security.SecureLogger.redact(requestPayload)
             val safeResponsePayload = responsePayload?.let { pl.jclab.refio.core.security.SecureLogger.redact(it) }
+            val safeErrorMessage = errorMessage?.let { pl.jclab.refio.core.security.SecureLogger.redact(it) }
 
             val logId = ApiLogsTable.insert {
                 it[ApiLogsTable.taskId] = taskId
                 it[ApiLogsTable.subtaskId] = subtaskId
                 it[ApiLogsTable.provider] = provider
                 it[ApiLogsTable.model] = model
-                it[ApiLogsTable.endpoint] = endpoint
+                it[ApiLogsTable.endpoint] = safeEndpoint
                 it[requestSource] = source
                 it[ApiLogsTable.requestPayload] = safeRequestPayload
                 it[ApiLogsTable.responsePayload] = safeResponsePayload
@@ -55,7 +57,7 @@ class ApiLogRepository {
                 it[ApiLogsTable.outputTokens] = outputTokens
                 it[ApiLogsTable.costUsd] = costUsd
                 it[ApiLogsTable.latencyMs] = latencyMs
-                it[ApiLogsTable.errorMessage] = errorMessage
+                it[ApiLogsTable.errorMessage] = safeErrorMessage
                 it[ApiLogsTable.errorType] = errorType
             } get ApiLogsTable.id
 
@@ -195,6 +197,15 @@ class ApiLogRepository {
         return transaction {
             val deleted = ApiLogsTable.deleteWhere { ApiLogsTable.taskId eq taskId }
             logger.info { "Deleted $deleted API logs for task: taskId=$taskId" }
+            deleted
+        }
+    }
+
+    /** Delete a task's API logs created at or after [fromMillis]. */
+    fun deleteByTaskIdFrom(taskId: String, fromMillis: Long): Int {
+        return transaction {
+            val deleted = ApiLogsTable.deleteWhere { (ApiLogsTable.taskId eq taskId) and (ApiLogsTable.createdAt greaterEq fromMillis) }
+            logger.info { "Deleted $deleted API logs from $fromMillis: taskId=$taskId" }
             deleted
         }
     }

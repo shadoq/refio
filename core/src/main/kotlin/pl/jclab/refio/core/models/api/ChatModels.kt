@@ -69,7 +69,9 @@ data class ChatResponse(
     val costs: ChatCosts,
     val toolCalls: List<Any> = emptyList(),  // No tools in CHAT mode
     val diffSummary: Map<String, Any>? = null,  // No file changes in CHAT mode
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    /** Something the user should be told about this reply, for example that the model could not read the attached images. */
+    val notice: String? = null,
 )
 
 /**

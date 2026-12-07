@@ -6,6 +6,7 @@ import pl.jclab.refio.core.llm.LLMClient
 import pl.jclab.refio.core.project.ProjectHandle
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.PromptsService
+import pl.jclab.refio.core.services.turn.ToolApprovalService
 import pl.jclab.refio.core.tools.base.ToolFactory
 import pl.jclab.refio.core.tools.base.ToolRegistry
 import pl.jclab.refio.core.tools.security.FileLimits
@@ -33,29 +34,38 @@ internal object ProjectRouterFactory {
         promptsService: PromptsService,
         taskRepository: TaskRepository,
         runConfigOverrides: Map<String, String> = emptyMap(),
+        toolApprovalService: ToolApprovalService? = null,
+        commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null,
     ): CoreApiRouter {
         val toolRegistry = ToolRegistry()
 
-        val maxFileSizeBytes = configService.getTyped(ConfigKeys.MAX_FILE_SIZE).toLong() * 1024 * 1024
-        val fileLimits = FileLimits(maxFileSize = maxFileSizeBytes)
-
-        val toolFactory = ToolFactory(
-            projectRoot = projectRoot,
-            toolRegistry = toolRegistry,
-            llmClient = llmClient,
-            configService = configService,
-            promptsService = promptsService,
-            taskRepository = taskRepository,
-            fileLimits = fileLimits,
-        )
-        toolFactory.createAllTools().forEach { toolRegistry.register(it) }
-
-        return CoreApiRouter(
+        // Build the project-scoped router first so ToolFactory receives the project's own
+        // ConfigService (.refio/config.yaml + PROJECT DB scope + runConfigOverrides), LLMClient,
+        // and PromptsService instead of the app-level parent instances.
+        val router = CoreApiRouter(
             toolRegistry = toolRegistry,
             projectRoot = projectRoot,
             platformProjectOverride = platformProject,
             projectHandle = projectHandle,
             runConfigOverrides = runConfigOverrides,
+            toolApprovalServiceOverride = toolApprovalService,
         )
+
+        val maxFileSizeBytes = router.configService.getTyped(ConfigKeys.MAX_FILE_SIZE).toLong() * 1024 * 1024
+        val fileLimits = FileLimits(maxFileSize = maxFileSizeBytes)
+
+        val toolFactory = ToolFactory(
+            projectRoot = projectRoot,
+            toolRegistry = toolRegistry,
+            llmClient = router.llmClient,
+            configService = router.configService,
+            promptsService = router.promptsService,
+            taskRepository = router.taskRepository,
+            fileLimits = fileLimits,
+            commandRunner = commandRunner,
+        )
+        toolFactory.createAllTools().forEach { toolRegistry.register(it) }
+
+        return router
     }
 }

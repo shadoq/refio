@@ -35,6 +35,7 @@ import pl.jclab.refio.core.errors.RefioError
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.AgentTurnLoop
 import pl.jclab.refio.core.services.ConfigService
+import pl.jclab.refio.core.services.SessionUndoService
 import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.longtask.LongTaskListener
 import pl.jclab.refio.core.services.longtask.LongTaskState
@@ -93,6 +94,67 @@ class CoreSessionService(
                     "contextRefs=${contextRefs.size}, model=${model ?: "auto"}, provider=${provider ?: "auto"}"
         }
         return sendMessageUsingWorkflow(currentSession, input, contextRefs, model, provider, resumeLongTask)
+    }
+
+    /**
+     * Truncate conversation history from [fromMessageId] (inclusive), together with the steps and
+     * file restore points of the removed turns; earlier turns keep theirs. API logs of the task are
+     * cleared. Shared by IntelliJ and CLI TUI.
+     *
+     * @param restoreFiles First put the files written by tools back to their state before
+     *        [fromMessageId]. Changes made by terminal commands are not undone.
+     * @return The file restore result when [restoreFiles] is set, otherwise null.
+     */
+    suspend fun rewindHistory(
+        taskId: String,
+        fromMessageId: String,
+        restoreFiles: Boolean = false,
+    ): SessionUndoService.TurnRestoreResult? {
+        val snapshotRouter = projectRouter.snapshotRouter
+        val restored = if (restoreFiles) snapshotRouter.restoreToBefore(taskId, fromMessageId) else null
+        snapshotRouter.deleteTurnDataFrom(taskId, fromMessageId)
+        val truncated = projectRouter.chatRouter.truncateHistoryFromMessage(
+            taskId = taskId,
+            fromMessageId = fromMessageId,
+        )
+        // Only the calls of the rewound turns go; the earlier turns keep their logs.
+        truncated.fromCreatedAt?.let { from -> projectRouter.apiLogsRouter.deleteApiLogsFrom(taskId, from) }
+        return restored
+    }
+
+    /**
+     * Auto-name a task if it still carries a default placeholder name.
+     * Shared by IntelliJ and CLI TUI so both surfaces use identical title sanitization and fallback.
+     */
+    fun scheduleAutoNameIfDefault(taskId: String, userInput: String) {
+        if (userInput.isBlank()) return
+        scope.launch {
+            try {
+                val task = projectRouter.taskRouter.getTask(taskId) ?: return@launch
+                if (!isDefaultSessionName(task.name)) return@launch
+
+                val rawTitle = projectRouter.chatRouter.generateSessionTitle(taskId, userInput)
+                val generatedName = sanitizeSessionTitle(rawTitle)
+                    .ifBlank { generateSessionNameFallback(userInput) }
+
+                projectRouter.taskRouter.updateTask(taskId, UpdateTaskRequest(name = generatedName))
+                if (stateManager.getActiveSession()?.id == taskId) {
+                    pushSessionRefresh(name = generatedName)
+                }
+                logger.info { "Auto-named: '$generatedName'" }
+            } catch (e: Exception) {
+                val fallback = generateSessionNameFallback(userInput)
+                try {
+                    projectRouter.taskRouter.updateTask(taskId, UpdateTaskRequest(name = fallback))
+                    if (stateManager.getActiveSession()?.id == taskId) {
+                        pushSessionRefresh(name = fallback)
+                    }
+                    logger.info { "Auto-named with fallback: '$fallback'" }
+                } catch (inner: Exception) {
+                    logger.warn(inner) { "Auto-name failed" }
+                }
+            }
+        }
     }
 
     private suspend fun sendMessageUsingWorkflow(
@@ -171,6 +233,7 @@ class CoreSessionService(
             // completion chunk, but a STOP/cancel or an error throws before that chunk arrives.
             // Clear it here so a "⚙ building <tool>" never outlives the turn that produced it.
             stateManager.setToolCallProgress(null)
+            stateManager.setLiveThinking(null)
         }
     }
 
@@ -208,98 +271,111 @@ class CoreSessionService(
             val streamStateMutex = Mutex()
             var streamUiFlushJob: Job? = null
             val streamFilter = IncrementalToolCallStreamFilter()
-
-            val streamCallback: StreamCallback? = if (stream) { chunk ->
+            // Ordered single-consumer channel prevents concurrent chunk coroutines from racing
+            // through streamFilter or creating ghost streaming bubbles after chunk.isComplete.
+            val streamChannel = if (stream) kotlinx.coroutines.channels.Channel<pl.jclab.refio.core.api.StreamChunk>(
+                kotlinx.coroutines.channels.Channel.UNLIMITED
+            ) else null
+            val streamConsumerJob = streamChannel?.let { channel ->
                 scope.launch {
-                    if (streamingClosed.get()) return@launch
+                    for (chunk in channel) {
+                        if (streamingClosed.get()) break
 
-                    streamStateMutex.withLock {
-                        val now = System.currentTimeMillis()
+                        streamStateMutex.withLock {
+                            if (streamingClosed.get()) return@withLock
+                            val now = System.currentTimeMillis()
 
-                        // Surface progressive native tool-call building to the UI. The
-                        // snapshot is transient: shown while arguments stream, cleared on completion.
-                        chunk.toolCallProgress?.let { stateManager.setToolCallProgress(it) }
+                            // Surface progressive native tool-call building to the UI.
+                            chunk.toolCallProgress?.let { stateManager.setToolCallProgress(it) }
+                            stateManager.trackLiveThinking(chunk)
 
-                        val filteredContent = streamFilter.filter(
-                            delta = chunk.delta,
-                            accumulated = chunk.accumulated,
-                            isComplete = chunk.isComplete,
-                        )
+                            val filteredContent = streamFilter.filter(
+                                delta = chunk.delta,
+                                accumulated = chunk.accumulated,
+                                isComplete = chunk.isComplete,
+                            )
 
-                        if (filteredContent.isNotBlank()) {
-                            if (streamingMessageId == null) {
-                                streamingMessageId = UUID.randomUUID().toString()
-                                stateManager.appendMessage(
-                                    Message(
-                                        id = streamingMessageId!!,
-                                        taskId = session.id,
-                                        role = "assistant",
-                                        content = "",
-                                        isStreaming = true,
-                                        streamStartedAt = now,
-                                        createdAt = now,
+                            if (filteredContent.isNotBlank()) {
+                                if (streamingMessageId == null) {
+                                    streamingMessageId = UUID.randomUUID().toString()
+                                    stateManager.appendMessage(
+                                        Message(
+                                            id = streamingMessageId!!,
+                                            taskId = session.id,
+                                            role = "assistant",
+                                            content = "",
+                                            isStreaming = true,
+                                            streamStartedAt = now,
+                                            createdAt = now,
+                                        )
                                     )
-                                )
+                                }
+                                pendingStreamContent.set(filteredContent)
                             }
-                            pendingStreamContent.set(filteredContent)
-                        }
 
-                        if (chunk.isComplete) {
-                            // The LLM stream ended — the tool call (if any) is now whole and about to
-                            // execute, so drop the transient "building…" indicator.
-                            stateManager.setToolCallProgress(null)
-                            val completedId = streamingMessageId
-                            val finalContent = pendingStreamContent.getAndSet(null)
-                            if (completedId != null) {
-                                stateManager.updateMessages { messages ->
-                                    messages.map { msg ->
-                                        if (msg.id == completedId) {
-                                            msg.copy(
-                                                content = finalContent ?: msg.content,
-                                                lastChunkAt = now,
-                                                isStreaming = false,
-                                            )
-                                        } else msg
+                            if (chunk.isComplete) {
+                                stateManager.setToolCallProgress(null)
+                                val completedId = streamingMessageId
+                                val finalContent = pendingStreamContent.getAndSet(null)
+                                if (completedId != null) {
+                                    stateManager.updateMessages { messages ->
+                                        messages.map { msg ->
+                                            if (msg.id == completedId) {
+                                                msg.copy(
+                                                    content = finalContent ?: msg.content,
+                                                    lastChunkAt = now,
+                                                    isStreaming = false,
+                                                )
+                                            } else msg
+                                        }
                                     }
                                 }
+                                streamingMessageId = null
+                                streamUiFlushJob?.cancel()
+                                streamUiFlushJob = null
+                                return@withLock
                             }
-                            streamingMessageId = null
-                            streamUiFlushJob?.cancel()
-                            streamUiFlushJob = null
-                            return@withLock
-                        }
 
-                        if (streamUiFlushJob?.isActive != true) {
-                            streamUiFlushJob = scope.launch {
-                                while (!streamingClosed.get()) {
-                                    val contentToFlush = streamStateMutex.withLock {
-                                        pendingStreamContent.getAndSet(null)
-                                    }
+                            if (streamUiFlushJob?.isActive != true) {
+                                streamUiFlushJob = scope.launch {
+                                    while (!streamingClosed.get()) {
+                                        val contentToFlush = streamStateMutex.withLock {
+                                            pendingStreamContent.getAndSet(null)
+                                        }
 
-                                    if (!contentToFlush.isNullOrBlank()) {
-                                        val activeMessageId = streamingMessageId
-                                        if (activeMessageId != null) {
-                                            stateManager.updateMessages { messages ->
-                                                messages.map { msg ->
-                                                    if (msg.id == activeMessageId) {
-                                                        msg.copy(
-                                                            content = contentToFlush,
-                                                            lastChunkAt = System.currentTimeMillis(),
-                                                            isStreaming = true,
-                                                        )
-                                                    } else msg
+                                        if (!contentToFlush.isNullOrBlank()) {
+                                            val activeMessageId = streamingMessageId
+                                            if (activeMessageId != null) {
+                                                stateManager.updateMessages { messages ->
+                                                    messages.map { msg ->
+                                                        if (msg.id == activeMessageId) {
+                                                            msg.copy(
+                                                                content = contentToFlush,
+                                                                lastChunkAt = System.currentTimeMillis(),
+                                                                isStreaming = true,
+                                                            )
+                                                        } else msg
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    delay(500)
+                                        delay(500)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } else null
+            }
+
+            val streamCallback: StreamCallback? = streamChannel?.let { channel ->
+                { chunk ->
+                    if (!streamingClosed.get()) {
+                        channel.trySend(chunk)
+                    }
+                }
+            }
 
             val turnListener = CoreMessageToolCallListener(
                 scope = scope,
@@ -308,6 +384,8 @@ class CoreSessionService(
                 onReloadMessages = { messageDispatcher.loadMessages() },
                 resolveToolDisplayType = ::resolveToolDisplayType,
                 parseToolParameters = ::parseToolParameters,
+                showHookNotice = { notice -> uiAdapter.showMessage("Hook: $notice") },
+                showNotice = { notice -> uiAdapter.showMessage(notice) },
             )
 
             val modeDb = pl.jclab.refio.core.db.TaskMode.valueOf(session.mode.name)
@@ -365,51 +443,8 @@ class CoreSessionService(
                 return assistantMessage
             }
 
-            val turnRequest = if (subagentInvocation != null) {
-                val (subagentName, subagentPrompt) = subagentInvocation
-                val definition = subagentRouter.getSubagent(subagentName)
-
-                if (definition != null) {
-                    val parentModel = if (model != null && provider != null) "$provider/$model" else model
-                    val (resolvedModel, resolvedProvider) = definition.resolveModel(configService, parentModel)
-
-                    logger.info {
-                        "[TURN_LOOP] subagentDetected=true, subagentName=$subagentName, " +
-                            "runProfile=SUBAGENT, model=$resolvedModel, provider=$resolvedProvider"
-                    }
-
-                    TurnRequest(
-                        taskId = session.id,
-                        userInput = subagentPrompt,
-                        mode = modeDb,
-                        executionMode = executionModeDb,
-                        model = resolvedModel,
-                        provider = resolvedProvider,
-                        userContextRefs = contextRefs,
-                        runProfile = TurnRunProfile.SUBAGENT,
-                        profileOverrides = TurnProfileOverrides(
-                            subagentName = subagentName,
-                            systemPromptOverride = definition.systemPrompt,
-                            allowedTools = definition.allowedTools,
-                            disallowedTools = definition.disallowedTools,
-                            modelOverride = resolvedModel,
-                            providerOverride = resolvedProvider,
-                            maxIterationsOverride = definition.maxSteps,
-                            depth = 0,
-                            subagentChain = emptyList(),
-                            contextProfile = definition.contextProfile,
-                            reasoningEffort = definition.reasoningEffort,
-                        ),
-                    )
-                } else {
-                    logger.warn {
-                        "[TURN_LOOP] subagentDetected=true but definition not found: name=$subagentName, falling back"
-                    }
-                    defaultTurnRequest
-                }
-            } else {
-                defaultTurnRequest
-            }
+            // `@name prompt` runs the subagent on its own prompt, tools and model.
+            val turnRequest = subagentRouter?.toSubagentTurnRequest(defaultTurnRequest) ?: defaultTurnRequest
 
             // Live-refresh the UI when the turn spawns subagent or tool activity. Without this,
             // messages persisted mid-turn by AgentTurnLoop (tool calls, sub-LLM responses) stay
@@ -534,6 +569,13 @@ class CoreSessionService(
                         }
                     }
                 }
+                // Always stop the flush loop and stream consumer even on cancel/error so no
+                // background coroutine leaks on `scope`.
+                streamingClosed.set(true)
+                streamChannel?.close()
+                streamConsumerJob?.cancel()
+                streamUiFlushJob?.cancel()
+                streamUiFlushJob = null
             }
 
             logger.info {
@@ -622,10 +664,14 @@ class CoreSessionService(
             ),
             stream = stream,
             onChunk = if (stream) {
-                { chunk -> listener.onStreamChunk(chunk.accumulated) }
+                { chunk ->
+                    stateManager.trackLiveThinking(chunk)
+                    listener.onStreamChunk(chunk.accumulated)
+                }
             } else null,
         )
         listener.onStreamComplete(response.output)
+        response.notice?.let { uiAdapter.showMessage(it) }
 
         logger.info { "[CHAT] Chat response: taskId=${response.taskId}, outputChars=${response.output.length}" }
 

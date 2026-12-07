@@ -14,7 +14,10 @@ import pl.jclab.refio.core.services.context.WorkingMemoryService
 import pl.jclab.refio.core.services.hooks.HookExecutor
 import pl.jclab.refio.core.services.hooks.HookService
 import pl.jclab.refio.core.services.orchestration.UserInteraction
+import pl.jclab.refio.core.logging.dualLogger
 import java.nio.file.Path
+
+private val logger = dualLogger("SupportServicesModule")
 
 /**
  * Supporting services that sit above [PersistenceModule] but below domain routers —
@@ -32,10 +35,12 @@ class SupportServicesModule(
     configService: ConfigService,
     planStore: PlanStore? = null,
 ) {
-    private val hookExecutor = HookExecutor()
+    // Hook commands run in the project root, so a relative script path in a project hook resolves there.
+    private val hookExecutor = HookExecutor(workingDir = projectRoot)
     val hookService = HookService(
         configProvider = { pl.jclab.refio.core.config.HierarchicalConfigLoader.getInstance(projectRoot).getHooks() },
         hookExecutor = hookExecutor,
+        notifyCallback = { message -> logger.info { "[HOOK] notify: $message" } },
     )
 
     val workingMemoryService = WorkingMemoryService(

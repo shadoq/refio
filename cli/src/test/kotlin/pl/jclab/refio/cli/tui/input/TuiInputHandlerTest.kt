@@ -51,6 +51,42 @@ class TuiInputHandlerTest {
     }
 
     @Test
+    fun `typing a slash opens the command list even before the next frame shows it`() {
+        // The state snapshot lags the typed text by one debounce; the list must not wait for it.
+        every { viewModel.stateFlow } returns mockk { every { value } returns TuiState(inputBuffer = "") }
+        every { viewModel.liveInputBuffer() } returns "/"
+        handler.dispatchAction(TuiAction.TypeChar('/'), viewModel)
+        verify { viewModel.triggerCommandAutocomplete() }
+    }
+
+    @Test
+    fun `Enter picks the suggestion the list holds now, not the one the last frame drew`() {
+        // "/status" typed fast: the last frame still shows the unfiltered list with /continue on top.
+        every { viewModel.stateFlow } returns mockk {
+            every { value } returns TuiState(inputBuffer = "/", autocompleteVisible = true, autocompleteCandidates = listOf("/continue", "/status"))
+        }
+        every { viewModel.liveAutocompleteSelection() } returns "/status"
+        every { viewModel.slashTemplateNames() } returns emptyList()
+        handler.dispatchAction(TuiAction.SendMessage, viewModel)
+        verify { viewModel.showStatus() }
+        verify(exactly = 0) { viewModel.continueConversation() }
+    }
+
+    @Test
+    fun `keys typed faster than a frame all reach a settings field`() {
+        // Typing or pasting "qwen4" into the model filter: the drawn snapshot still holds an empty field
+        // while the view model already has "qwen". Building on the snapshot kept only the last character.
+        val stale = TuiState(screen = TuiScreen.SETTINGS, settingsEditingField = "filter models", settingsEditBuffer = "")
+        val now = stale.copy(settingsEditBuffer = "qwen")
+        every { viewModel.stateFlow } returns mockk { every { value } returns stale }
+        val liveHandler = TuiInputHandler(terminal, currentState = { now })
+
+        liveHandler.dispatchAction(TuiAction.TypeChar('4'), viewModel)
+
+        verify { viewModel.settingsUpdateEditBuffer("qwen4") }
+    }
+
+    @Test
     fun `dispatchAction Backspace should delete at cursor`() {
         every { viewModel.stateFlow } returns mockk {
             every { value } returns TuiState(inputBuffer = "hello")
@@ -111,6 +147,7 @@ class TuiInputHandlerTest {
                 panelFocused = panelFocused, inputBuffer = input
             )
         }
+        every { viewModel.liveInputBuffer() } returns input
     }
 
     @Test

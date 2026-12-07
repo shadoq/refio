@@ -1,7 +1,7 @@
 package pl.jclab.refio.cli.tui.theme
 
 /**
- * Palette tokens with their fallbacks: exact RGB for truecolor terminals, the nearest xterm-256 index, and a
+ * Palette tokens with the default theme's values and their fallbacks: exact RGB for truecolor terminals, the nearest xterm-256 index, and a
  * basic 16-colour foreground code (`null` = terminal default). [boldIn16] makes up for the missing shade.
  */
 enum class ThemeColor(val rgb: Int, val xterm256: Int, val ansi16: Int?, val boldIn16: Boolean = false) {
@@ -25,7 +25,11 @@ enum class ThemeColor(val rgb: Int, val xterm256: Int, val ansi16: Int?, val bol
  * Mordant because styled strings reach the terminal through JLine without being reduced to what it supports.
  * With [ColorDepth.NONE] only bold and reverse video remain, so focus and selection stay visible.
  */
-class Theme(val depth: ColorDepth) {
+class Theme(val depth: ColorDepth, palette: ThemePalette = ThemePalette.DEFAULT) {
+
+    /** Colours of the chosen theme; the renderer sets it from `ui.tui_theme` before each frame. */
+    @Volatile
+    var palette: ThemePalette = palette
 
     fun style(
         text: String,
@@ -61,12 +65,13 @@ class Theme(val depth: ColorDepth) {
 
     private fun colourParams(color: ThemeColor, background: Boolean): List<String> = when (depth) {
         ColorDepth.TRUECOLOR -> {
-            val r = (color.rgb shr 16) and 0xFF
-            val g = (color.rgb shr 8) and 0xFF
-            val b = color.rgb and 0xFF
+            val rgb = palette.rgb(color)
+            val r = (rgb shr 16) and 0xFF
+            val g = (rgb shr 8) and 0xFF
+            val b = rgb and 0xFF
             listOf("${if (background) 48 else 38};2;$r;$g;$b")
         }
-        ColorDepth.ANSI256 -> listOf("${if (background) 48 else 38};5;${color.xterm256}")
+        ColorDepth.ANSI256 -> listOf("${if (background) 48 else 38};5;${palette.xterm256(color)}")
         ColorDepth.ANSI16 -> when {
             background && color == ThemeColor.SELECTION -> listOf("7")
             color.ansi16 == null -> emptyList()

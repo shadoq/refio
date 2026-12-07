@@ -28,6 +28,7 @@ data class ContextAutocompleteItem(
             ContextType.OPEN -> "All open files"
             ContextType.DOCS -> "Documentation: ${contextRef.path}"
             ContextType.RULES -> "Rules file"
+            ContextType.IMAGE -> "Image: ${contextRef.path}"
             ContextType.PROVIDER -> {
                 val providerId = contextRef.metadata["providerId"] as? String ?: "unknown"
                 if (contextRef.path.isNotEmpty()) {
@@ -55,6 +56,7 @@ data class ContextAutocompleteItem(
             ContextType.FOLDER -> "3"
             ContextType.RULES -> "4"
             ContextType.DOCS -> "5"
+            ContextType.IMAGE -> "3.5"
             ContextType.PROVIDER -> {
                 // MCP servers go last, built-in providers before DOCS
                 val providerId = contextRef.metadata["providerId"] as? String ?: "unknown"

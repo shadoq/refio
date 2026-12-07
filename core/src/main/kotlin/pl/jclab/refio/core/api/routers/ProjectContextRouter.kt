@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.api.routers
 
+import pl.jclab.refio.core.session.isUserRequest
 import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.core.api.*
 import pl.jclab.refio.core.db.*
@@ -143,7 +144,7 @@ class ProjectContextRouter(
             val chatHistory = chatMessageRepository.findByTaskId(taskId)
             val pendingUserInput = userInput?.takeIf { it.isNotBlank() }
             val effectiveQuery = pendingUserInput
-                ?: chatHistory.lastOrNull { it.role == MessageRole.USER }?.content
+                ?: chatHistory.lastOrNull { it.isUserRequest() }?.content
 
             val userContextRefs = contextService.collectAllUserContextRefs(taskId) + contextRefs
             val context = contextService.buildProjectContext(
@@ -363,11 +364,11 @@ class ProjectContextRouter(
         val effectiveContextPrompt: String
         if (nativeTools) {
             messages = buildAgentMessagesForPreview(task.id, chatHistory, pendingUserInput, userContextRefs,
-                pendingUserInput ?: chatHistory.lastOrNull { it.role == MessageRole.USER }?.content)
+                pendingUserInput ?: chatHistory.lastOrNull { it.isUserRequest() }?.content)
             effectiveContextPrompt = ""
         } else {
             val requestText = pendingUserInput
-                ?: chatHistory.lastOrNull { it.role == MessageRole.USER }?.content ?: ""
+                ?: chatHistory.lastOrNull { it.isUserRequest() }?.content ?: ""
             val userPrompt = buildString {
                 appendLine("User request:")
                 appendLine(requestText)
@@ -450,7 +451,7 @@ class ProjectContextRouter(
             baseSystemPrompt
         }
 
-        val query = pendingUserInput ?: chatHistory.lastOrNull { it.role == MessageRole.USER }?.content
+        val query = pendingUserInput ?: chatHistory.lastOrNull { it.isUserRequest() }?.content
         val messages = buildAgentMessagesForPreview(task.id, chatHistory, pendingUserInput, userContextRefs, query)
 
         val preparedPayload = LLMClient.prepareRequestPayload(

@@ -30,6 +30,14 @@ interface TurnCompletionGuardian {
     val name: String
 
     /**
+     * True for a guardian that limits its own re-entries (see [GuardianContext.priorHookReentries])
+     * and returns [GuardianDecision.Reenter] with `sharedBudget = false`: it still runs when the
+     * registry's shared budget is spent, and its re-entries do not spend that budget.
+     */
+    val hasOwnReentryLimit: Boolean
+        get() = false
+
+    /**
      * Inspect the turn state.
      *
      * Implementations MUST be idempotent and side-effect-free apart from logging — the same
@@ -80,6 +88,8 @@ data class GuardianContext(
      * and short-circuit further re-entries instead of wasting tokens on the same loop.
      */
     val toolsUsedSizeAtPriorReentry: Int,
+    /** Re-entries in this turn requested by `before_turn_end` hooks, counted apart from [priorReentries]. */
+    val priorHookReentries: Int = 0,
     /**
      * User-defined completion condition for `/goal`-style autonomous workflows. When non-null,
      * [pl.jclab.refio.core.services.turn.NextSpeakerJudgeGuardian] switches from generic
@@ -97,7 +107,9 @@ data class GuardianContext(
      * keep the strict "did you actually do something?" re-entry. Safe internal tools
      * (think/tasks/memory) do NOT count as write capability here.
      */
-    val subagentHasWriteTools: Boolean = true
+    val subagentHasWriteTools: Boolean = true,
+    /** The turn's listener, for a guardian that has something to tell the user (hook notices). */
+    val listener: TurnEventListener? = null,
 )
 
 /**
@@ -113,7 +125,12 @@ sealed class GuardianDecision {
      * @param nudge SYSTEM message to inject into history. Should be short and instructive.
      * @param reason Short human-readable reason for logging / metrics.
      */
-    data class Reenter(val nudge: String, val reason: String) : GuardianDecision()
+    data class Reenter(
+        val nudge: String,
+        val reason: String,
+        /** False for a guardian with its own limit: the re-entry is not charged to the shared budget. */
+        val sharedBudget: Boolean = true,
+    ) : GuardianDecision()
 
     /**
      * The guardian determined the turn is NOT complete — the user's request was not delivered —
@@ -148,14 +165,17 @@ class GuardianRegistry(
      */
     suspend fun runChecks(context: GuardianContext): GuardianDecision {
         if (guardians.isEmpty()) return GuardianDecision.Pass
-        if (context.priorReentries >= maxReentries) {
+        val sharedBudgetSpent = context.priorReentries >= maxReentries
+        if (sharedBudgetSpent) {
             logger.info {
                 "[GUARDIAN] taskId=${context.taskId} re-entry budget exhausted " +
-                    "(${context.priorReentries}/$maxReentries) — letting turn finish"
+                    "(${context.priorReentries}/$maxReentries) — only guardians with their own limit still run"
             }
-            return GuardianDecision.Pass
         }
         for (guardian in guardians) {
+            if (sharedBudgetSpent && !guardian.hasOwnReentryLimit) {
+                continue
+            }
             val decision = try {
                 guardian.check(context)
             } catch (e: Exception) {

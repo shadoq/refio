@@ -29,12 +29,13 @@ class SnapshotServiceTest {
     fun setup() {
         snapshotRepository = mockk(relaxed = true)
         snapshotGroupRepository = mockk(relaxed = true)
-        every { snapshotGroupRepository.create(any(), any()) } answers {
+        every { snapshotGroupRepository.create(any(), any(), any()) } answers {
             SnapshotGroup(
                 id = "group-generated",
                 taskId = firstArg(),
                 subtaskId = secondArg(),
-                createdAt = 0L
+                createdAt = 0L,
+                userMessageId = thirdArg()
             )
         }
         service = SnapshotService(snapshotRepository, snapshotGroupRepository, tempDir)
@@ -65,14 +66,15 @@ class SnapshotServiceTest {
         }
 
         @Test
-        fun `should return null when no existing files`() {
-            val result = service.createSnapshot("task-1", "subtask-1", listOf("nonexistent.kt"))
+        fun `should record a file that does not exist yet as absent, so undo can delete it`() {
+            val result = service.createSnapshot("task-1", "subtask-1", listOf("new-file.kt"), userMessageId = "msg-1")
 
-            assertNull(result)
-            verify(exactly = 0) {
-                snapshotGroupRepository.create(any(), any())
-                snapshotRepository.create(any(), any(), any(), any(), any())
+            assertEquals("group-generated", result)
+            verify {
+                snapshotGroupRepository.create(taskId = "task-1", subtaskId = "subtask-1", userMessageId = "msg-1")
+                snapshotRepository.createAbsent(taskId = "task-1", groupId = "group-generated", filePath = "new-file.kt")
             }
+            verify(exactly = 0) { snapshotRepository.create(any(), any(), any(), any(), any()) }
         }
 
         @Test
@@ -89,7 +91,7 @@ class SnapshotServiceTest {
             val groupId = service.createSnapshot("task-1", "sub-1", listOf("a.kt", "b.kt"))
 
             assertEquals("group-generated", groupId)
-            verify(exactly = 1) { snapshotGroupRepository.create(any(), any()) }
+            verify(exactly = 1) { snapshotGroupRepository.create(any(), any(), any()) }
             verify(exactly = 2) { snapshotRepository.create(any(), any(), any(), any(), any()) }
         }
 
@@ -195,6 +197,8 @@ class SnapshotServiceTest {
             val snapshot = mockk<Snapshot> {
                 every { filePath } returns "legacy.txt"
                 every { contentHash } returns sha256Hex(bytes)
+                every { absent } returns false
+                every { taskId } returns "task-1"
             }
             every { snapshotRepository.findByGroupId("grp-1") } returns listOf(snapshot)
             every { snapshotRepository.decompressContent(snapshot) } returns stored
@@ -322,6 +326,7 @@ class SnapshotServiceTest {
             every { filePath } returns path
             every { taskId } returns "task-1"
             every { contentHash } returns sha256Hex(content.toByteArray(Charsets.UTF_8))
+            every { absent } returns false
         }
         every { snapshotRepository.decompressContent(snapshot) } returns content
         return snapshot

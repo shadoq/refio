@@ -16,6 +16,8 @@ import pl.jclab.refio.core.context.mcp.MCPServerType
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.debug.TurnStopReason
 import pl.jclab.refio.core.services.TurnResult
+import pl.jclab.refio.core.services.context.ConversationContextBuilder
+import pl.jclab.refio.core.services.context.ConversationImages
 import pl.jclab.refio.core.services.turn.ProposedChange
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
 import java.net.URI
@@ -112,6 +114,10 @@ object AcpMappings {
         put("text", text)
     }
 
+    /** The answer text of a stored assistant message, without the JSON envelope some turns store. */
+    fun storedAnswerText(content: String): String =
+        runCatching { ConversationContextBuilder().extractResponseText(content) }.getOrDefault(content)
+
     fun clip(text: String, max: Int = MAX_TOOL_OUTPUT_CHARS): String =
         if (text.length <= max) text else text.take(max) + "\n... (${text.length - max} more characters)"
 
@@ -138,7 +144,11 @@ object AcpMappings {
         val contextRefs: List<ContextReference>,
         /** What was left out and why, for the log. */
         val skipped: List<String>,
+        /** Image blocks, still base64: the agent saves them into the project before the turn. */
+        val images: List<ImageBlock> = emptyList(),
     )
+
+    data class ImageBlock(val mimeType: String, val base64Data: String)
 
     /**
      * Turns ACP prompt blocks into Refio's turn input.
@@ -151,6 +161,7 @@ object AcpMappings {
         val text = StringBuilder()
         val refs = mutableListOf<ContextReference>()
         val skipped = mutableListOf<String>()
+        val images = mutableListOf<ImageBlock>()
 
         fun appendPart(part: String) {
             if (text.isNotEmpty()) text.append("\n\n")
@@ -180,10 +191,20 @@ object AcpMappings {
                         appendPart("Context from $uri:\n```\n$body\n```")
                     }
                 }
+                "image" -> {
+                    val mimeType = block.str("mimeType")
+                    val data = block.str("data")
+                    when {
+                        data.isNullOrBlank() -> skipped += "image without data: ${block.str("uri") ?: "inline"}"
+                        mimeType == null || ConversationImages.mediaTypeOf("image.${mimeType.substringAfter('/')}") != mimeType ->
+                            skipped += "unsupported image type: $mimeType"
+                        else -> images += ImageBlock(mimeType, data)
+                    }
+                }
                 else -> skipped += "unsupported content block: ${block.str("type")}"
             }
         }
-        return TurnInput(text.toString(), refs, skipped)
+        return TurnInput(text.toString(), refs, skipped, images)
     }
 
     private fun fileUriToPath(uri: String): Path? = try {

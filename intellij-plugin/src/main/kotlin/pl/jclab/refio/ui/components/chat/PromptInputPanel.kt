@@ -41,19 +41,17 @@ import pl.jclab.refio.api.models.ExecutionMode
 import pl.jclab.refio.api.models.SlashPrompt
 import pl.jclab.refio.api.models.TaskMode
 import pl.jclab.refio.core.context.ContextProviderRegistry
-import pl.jclab.refio.core.context.ContextSubmenuItem
-import pl.jclab.refio.core.context.LoadSubmenuItemsArgs
 import pl.jclab.refio.core.context.ProviderType
+import pl.jclab.refio.core.prompts.PromptInputProcessor
+import pl.jclab.refio.core.prompts.PromptTemplateContext
 import pl.jclab.refio.core.services.longtask.LongTaskCommand
+import pl.jclab.refio.core.services.attempts.AttemptsCommand
 import pl.jclab.refio.core.services.monitoring.GlobalMetrics
 import pl.jclab.refio.core.services.monitoring.OperationInfo
 import pl.jclab.refio.services.execution.StepExecutionService
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.services.session.SessionManager
 import pl.jclab.refio.ui.completion.RefioCompletionContributor
-import pl.jclab.refio.ui.components.autocomplete.AutocompletePopup
-import pl.jclab.refio.ui.components.autocomplete.PromptAutocompleteItem
-import pl.jclab.refio.ui.components.autocomplete.ContextAutocompleteItem
 import pl.jclab.refio.ui.components.autocomplete.ContextValidator
 import pl.jclab.refio.ui.components.input.InputPanelContainer
 import pl.jclab.refio.ui.components.input.SnippetsContainer
@@ -63,10 +61,6 @@ import java.awt.*
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.KeyEvent
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.*
 
@@ -86,15 +80,48 @@ class PromptInputPanel(
 
     companion object {
         private val KEY_LISTENERS_INSTALLED = Key.create<Boolean>("refio.promptEditor.listenersInstalled")
+        private const val MEMORY_NOTIFICATION_CHARS = 3000
+
+        /** `/` commands of the IDE chat, with what they do; the same names as in the terminal UI. */
+        val IDE_COMMANDS: Map<String, String> = linkedMapOf(
+            "new" to "Start a new session",
+            "clear" to "Start a new session",
+            "resume" to "Open the session history",
+            "continue" to "Continue the conversation, or a stopped long task",
+            "compact" to "Summarize the conversation; later turns start from the summary",
+            "summarize" to "Summarize the conversation; later turns start from the summary",
+            "mode" to "Switch the mode: /mode chat, /mode plan, /mode agent",
+            "plan" to "Switch to Plan mode",
+            "model" to "Choose the model",
+            "status" to "Model, mode, tokens and cost of this session",
+            "cost" to "Model, mode, tokens and cost of this session",
+            "config" to "Open the settings",
+            "settings" to "Open the settings",
+            "mcp" to "Open the settings (MCP servers)",
+            "agents" to "List the subagents; call one with @name",
+            "skills" to "List the skills; call one with /name",
+            "export" to "Export the conversation to a file",
+            "undo" to "Undo the last turn that changed files",
+            "rewind" to "Pick a turn and rewind files, conversation, or both",
+            "help" to "Prefixes and commands",
+        )
+
+        /** Commands that would clash with a running turn. */
+        private val BLOCKED_WHILE_RUNNING = setOf("continue", "compact", "summarize", "undo", "rewind", "export")
         private val ENTER_HANDLER_INSTALLED = AtomicBoolean(false)
         private val SEND_ON_ENTER_KEY = Key.create<() -> Unit>("refio.promptEditor.sendOnEnter")
         private val IS_AUTOCOMPLETE_VISIBLE_KEY = Key.create<() -> Boolean>("refio.promptEditor.isAutocompleteVisible")
+        private val PASTE_HANDLER_INSTALLED = AtomicBoolean(false)
+        /** Pastes a clipboard image into the prompt as an image reference; false when the clipboard holds none. */
+        private val PASTE_IMAGE_KEY = Key.create<() -> Boolean>("refio.promptEditor.pasteImage")
 
         // The Enter override is process-wide (EditorActionManager), so it is restored when
         // the last live panel is disposed instead of leaking for the rest of the IDE session.
         private val LIVE_PANEL_COUNT = java.util.concurrent.atomic.AtomicInteger(0)
         @Volatile
         private var originalEnterHandler: EditorActionHandler? = null
+        @Volatile
+        private var originalPasteHandler: EditorActionHandler? = null
     }
 
     init {
@@ -120,14 +147,6 @@ class PromptInputPanel(
     private var lastPreferredEditorHeight: Int = -1
     private val editorShortcutsDisposable = Disposer.newDisposable(project, "refio.promptInputPanel.editorShortcuts")
 
-    // Autocomplete
-    private var contextAutocomplete: AutocompletePopup<ContextAutocompleteItem>
-    private var promptAutocomplete: AutocompletePopup<PromptAutocompleteItem>
-
-    // Current submenu provider ID (for tracking which provider's submenu is shown)
-    private var currentSubmenuProviderId: String? = null
-    private val docsPlaceholderId = "__no_docs__"
-
     // Autocomplete debouncing using Swing Timer (lazy initialization to avoid memory leaks)
     private val autocompleteTimer: Timer by lazy {
         Timer(AUTOCOMPLETE_DEBOUNCE_MS) {
@@ -140,11 +159,9 @@ class PromptInputPanel(
     private val CONTEXT_LIMIT = 50
     private val continuePromptText = "Continue from where you left off."
 
-    // Job for autocomplete coroutines (cancel previous when starting new)
-    private var autocompleteJob: kotlinx.coroutines.Job? = null
-
-    // Cached slash prompts (loaded once, used for prepending templates)
-    private var cachedSlashPrompts: List<SlashPrompt> = emptyList()
+    // Cached slash prompts (loaded asynchronously on Dispatchers.IO, read on EDT)
+    @Volatile
+    private var cachedSlashPrompts: List<SlashPrompt> = SlashPrompt.BUILTINS
 
     // Context references
     private val contextReferences = mutableListOf<ContextReference>()
@@ -168,15 +185,6 @@ class PromptInputPanel(
 
         val gbc = GridBagConstraints()
 
-        // Initialize autocomplete popups
-        contextAutocomplete = AutocompletePopup { item ->
-            handleContextSelection(item)
-        }
-
-        promptAutocomplete = AutocompletePopup { item ->
-            insertSlashPrompt(item.slashPrompt)
-        }
-
         promptEditor = createPromptEditor()
         promptEditor.border = LCATheme.emptyBorder()
 
@@ -196,7 +204,7 @@ class PromptInputPanel(
             }
         }
 
-        // Subagents "!" autocomplete is handled by native IntelliJ completion (RefioCompletionContributor)
+        // Subagents ("@name") autocomplete is handled by native IntelliJ completion (RefioCompletionContributor)
 
         // === INPUT CONTAINER: Snippets + Context Tags + Editor ===
         snippetsContainer = SnippetsContainer { id ->
@@ -410,7 +418,7 @@ class PromptInputPanel(
 
                 if (session != null) {
                     logger.info { "Session changed: mode=${session.mode}, executionMode=${session.executionMode}" }
-                    updateSession(session)
+                    SwingUtilities.invokeLater { updateSession(session) }
                 }
             }
         }
@@ -469,6 +477,42 @@ class PromptInputPanel(
             return
         }
 
+        // /memory shows both memory files with their paths.
+        if (text == "/memory") {
+            showMemory()
+            promptEditor.text = ""
+            return
+        }
+
+        // /attempts sets how many independent attempts the next message runs and where.
+        val attemptsCommand = AttemptsCommand.parse(text)
+        if (attemptsCommand != null) {
+            handleAttemptsCommand(attemptsCommand)
+            promptEditor.text = ""
+            return
+        }
+
+        // !command runs in the project directory without the model; the output joins the conversation.
+        // !!command then asks the model about the output at once.
+        pl.jclab.refio.core.session.UserShellCommand.parseInput(text)?.let { shell ->
+            if (isOperationRunning) {
+                notifyCommand("A turn is running. Run the shell command when it ends.", NotificationType.WARNING)
+                return
+            }
+            promptEditor.text = ""
+            runShellCommand(shell.command, shell.askModel)
+            return
+        }
+
+        // /new, /mode, /status, /compact and the other commands the terminal UI has too.
+        if (handleIdeCommand(text)) return
+
+        // A /word nothing knows would reach the model as plain text; say so and keep it in the editor.
+        unknownCommand(text)?.let { name ->
+            notifyCommand("Unknown command /$name. Type / to see the commands, templates and skills, or /help.", NotificationType.WARNING)
+            return
+        }
+
         if (isOperationRunning) {
             // Agent is running — queue message for next iteration
             val activeSession = sessionManager.activeSession.value
@@ -519,6 +563,14 @@ class PromptInputPanel(
 
         logger.info { "[CONTEXT_DEBUG] Sending ${contextToSend.size} context references" }
 
+        // Snapshot Swing combo-box state on EDT before launching background coroutine.
+        val selectedMode = getSelectedMode()
+        val selectedExecutionMode = getCurrentExecutionMode()
+        val selectedItem = modelSelector.selectedItem as? ModelItem
+        val selectedModelId = selectedItem?.modelId
+        val selectedProvider = selectedItem?.provider
+        val isAutoMode = selectedModelId == "auto"
+
         val turnJob = cs.launch {
             try {
                 // Check if orchestrator is waiting for response
@@ -528,9 +580,11 @@ class PromptInputPanel(
                     // User is responding to orchestrator question
                     logger.info { "User responding to question: $questionId" }
                     sessionManager.answerQuestion(questionId, processedText)
-                    // Clear context and snippets after sending
-                    clearContext()
-                    clearSnippets()
+                    // Clear context and snippets on EDT after sending
+                    SwingUtilities.invokeLater {
+                        clearContext()
+                        clearSnippets()
+                    }
                 } else {
                     // Normal message flow
                     // Ensure we have an active session before sending message
@@ -538,35 +592,26 @@ class PromptInputPanel(
 
                     if (currentSession == null) {
                         logger.info { "No active session - creating new session before sending message" }
-                        val currentMode = getSelectedMode()
-                        val executionMode = getCurrentExecutionMode()
-                        sessionManager.createSession("Session (${currentMode.name})", currentMode, executionMode)
+                        sessionManager.createSession("Session (${selectedMode.name})", selectedMode, selectedExecutionMode)
                     }
-
-                    // Get currently selected model from dropdown
-                    val selectedItem = modelSelector.selectedItem as? ModelItem
-                    val modelId = selectedItem?.modelId
-                    val provider = selectedItem?.provider
-
-                    // If "Auto" is selected, pass null to use default model from settings
-                    // Otherwise, pass the selected model
-                    val isAutoMode = modelId == "auto"
 
                     sessionManager.sendMessage(
                         input = processedText,
                         contextRefs = contextToSend,
-                        model = if (!isAutoMode && modelId != null && provider != null) {
-                            modelId
+                        model = if (!isAutoMode && selectedModelId != null && selectedProvider != null) {
+                            selectedModelId
                         } else {
                             null  // Use default from Settings
                         },
-                        provider = if (!isAutoMode) provider?.lowercase() else null,
+                        provider = if (!isAutoMode) selectedProvider?.lowercase() else null,
                         resumeLongTask = resumeLongTask
                     )
 
-                    // Clear context and snippets after sending
-                    clearContext()
-                    clearSnippets()
+                    // Clear context and snippets on EDT after sending
+                    SwingUtilities.invokeLater {
+                        clearContext()
+                        clearSnippets()
+                    }
                 }
             } catch (e: Exception) {
                 logger.error(e) { "Failed to send message or answer question" }
@@ -642,7 +687,7 @@ class PromptInputPanel(
     }
 
     private fun notifyGoal(content: String, type: NotificationType) {
-        Notifications.Bus.notify(Notification("Refio", "Goal", content, type), project)
+        Notifications.Bus.notify(Notification("Refio.Notifications", "Goal", content, type), project)
     }
 
     /**
@@ -674,8 +719,209 @@ class PromptInputPanel(
         }
     }
 
+    /**
+     * Handles `/attempts N | off | worktree | sequential | parallel N`. A change before the first
+     * message creates the session, so that message already runs as attempts. The reply comes from
+     * the core, shared with the terminal UI.
+     */
+    private fun handleAttemptsCommand(command: AttemptsCommand) {
+        if (command is AttemptsCommand.Invalid) {
+            notifyAttempts(command.message, NotificationType.WARNING)
+            return
+        }
+        val api = coreApiClient ?: sessionManager.apiRouter
+        val activeTaskId = sessionManager.activeSession.value?.id
+        if (activeTaskId == null && command !is AttemptsCommand.Set) {
+            notifyAttempts("No session yet: the defaults from Settings > Advanced > Attempts apply.", NotificationType.INFORMATION)
+            return
+        }
+        val mode = getSelectedMode()
+        val executionMode = getCurrentExecutionMode()
+        cs.launch(Dispatchers.IO) {
+            try {
+                val taskId = activeTaskId ?: sessionManager.createSession("Session (${mode.name})", mode, executionMode).id
+                notifyAttempts("⟳ " + api.longTaskRouter.handleAttempts(taskId, command), NotificationType.INFORMATION)
+            } catch (e: Exception) {
+                logger.error(e) { "Failed to handle an attempts command" }
+                notifyAttempts("Failed to change the attempts settings: ${e.message}", NotificationType.ERROR)
+            }
+        }
+    }
+
+    /** `/memory`: the project and user memory files with their paths, in a notification. */
+    private fun showMemory() {
+        val api = coreApiClient ?: sessionManager.apiRouter
+        cs.launch(Dispatchers.IO) {
+            val text = api.projectMemoryStore.describe()
+            val shown = if (text.length > MEMORY_NOTIFICATION_CHARS) text.take(MEMORY_NOTIFICATION_CHARS) + "\n..." else text
+            val html = com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(shown).replace("\n", "<br>")
+            Notifications.Bus.notify(Notification("Refio.Notifications", "Memory", html, NotificationType.INFORMATION), project)
+        }
+    }
+
+    private fun notifyCommand(content: String, type: NotificationType) {
+        val html = com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(content).replace("\n", "<br>")
+        Notifications.Bus.notify(Notification("Refio.Notifications", "Refio", html, type), project)
+    }
+
+    /** Whether the hint after a plain `!command` was shown since the panel opened. */
+    private var shellHintShown = false
+
+    private fun runShellCommand(command: String, askModel: Boolean) {
+        val mode = getSelectedMode()
+        val executionMode = getCurrentExecutionMode()
+        cs.launch(Dispatchers.IO) {
+            try {
+                sessionManager.apiRouter.subagentRouter?.legacyBangSubagentName("!$command")?.let { name ->
+                    notifyCommand("Subagents are now called with @$name. ! runs a shell command.", NotificationType.INFORMATION)
+                    return@launch
+                }
+                val result = sessionManager.runShellCommand(command, mode, executionMode)
+                when {
+                    !result.ran -> notifyCommand("$ $command\n${result.output}", NotificationType.WARNING)
+                    askModel -> SwingUtilities.invokeLater {
+                        sendPrompt(pl.jclab.refio.core.session.UserShellCommand.followUpPrompt(command))
+                    }
+                    !shellHintShown -> {
+                        shellHintShown = true
+                        notifyCommand(pl.jclab.refio.core.session.UserShellCommand.NEXT_MESSAGE_HINT, NotificationType.INFORMATION)
+                    }
+                }
+            } catch (e: Exception) {
+                logger.warn(e) { "Shell command failed: $command" }
+                notifyCommand("Shell command failed: ${e.message ?: e.javaClass.simpleName}", NotificationType.ERROR)
+            }
+        }
+    }
+
+    /** The name of a `/word` at the start of [text] that no template, skill or command knows, else null. */
+    private fun unknownCommand(text: String): String? {
+        val first = text.trim().substringBefore(' ').substringBefore('\n')
+        val name = Regex("^/([A-Za-z][A-Za-z0-9_-]*)$").find(first)?.groupValues?.get(1) ?: return null
+        val known = PromptInputProcessor.withSkills(
+            prompts = cachedSlashPrompts,
+            skills = runCatching { (coreApiClient ?: sessionManager.apiRouter).skillRegistry.list() }.getOrDefault(emptyList()),
+            reservedNames = PromptInputProcessor.CONTROL_COMMANDS + pl.jclab.refio.ui.components.chat.PromptInputPanel.IDE_COMMANDS.keys,
+        ).map { it.name } + PromptInputProcessor.CONTROL_COMMANDS + IDE_COMMANDS.keys
+        return name.takeIf { n -> known.none { it.equals(n, ignoreCase = true) } }
+    }
+
+    /** Tool-window actions a `/` command needs: a new session, the settings, the session history. */
+    enum class PanelCommand { NEW_SESSION, SETTINGS, HISTORY }
+
+    /** Set by the tool window, which owns the session, settings and history views. */
+    var onPanelCommand: ((PanelCommand) -> Unit)? = null
+
+    private val undoActions by lazy {
+        SessionUndoActions(project, sessionManager, cs, ::restoreRewoundPrompt) { _, content, error ->
+            notifyCommand(content, if (error) NotificationType.ERROR else NotificationType.INFORMATION)
+        }
+    }
+
+    /**
+     * The `/` commands of [IDE_COMMANDS]; true when [text] was one. A prompt template or skill with
+     * the same name wins, as in the terminal UI.
+     */
+    private fun handleIdeCommand(text: String): Boolean {
+        if (!text.startsWith("/")) return false
+        val name = text.removePrefix("/").substringBefore(' ').lowercase()
+        if (name !in IDE_COMMANDS) return false
+        if (cachedSlashPrompts.any { it.name.equals(name, ignoreCase = true) }) return false
+        val arg = text.substringAfter(' ', "").trim()
+        if (isOperationRunning && name in BLOCKED_WHILE_RUNNING) {
+            notifyCommand("A turn is running. Use /$name when it ends.", NotificationType.WARNING)
+            return true
+        }
+        promptEditor.text = ""
+        when (name) {
+            "new", "clear" -> onPanelCommand?.invoke(PanelCommand.NEW_SESSION)
+            "config", "settings", "mcp" -> onPanelCommand?.invoke(PanelCommand.SETTINGS)
+            "resume" -> onPanelCommand?.invoke(PanelCommand.HISTORY)
+            "mode" -> when (arg.lowercase()) {
+                "chat" -> modeSelector.selectedIndex = 0
+                "plan" -> modeSelector.selectedIndex = 1
+                "agent" -> modeSelector.selectedIndex = 2
+                else -> notifyCommand("Usage: /mode chat|plan|agent", NotificationType.WARNING)
+            }
+            "plan" -> modeSelector.selectedIndex = 1
+            "model" -> SwingUtilities.invokeLater { modelSelector.showPopup() }
+            "continue" -> sendContinuePrompt()
+            "compact", "summarize" -> cs.launch {
+                try {
+                    sessionManager.generateSummary()
+                } catch (e: Exception) {
+                    notifyCommand("Summary failed: ${e.message ?: e.javaClass.simpleName}", NotificationType.ERROR)
+                }
+            }
+            "status", "cost" -> notifyCommand(statusText(), NotificationType.INFORMATION)
+            "agents" -> cs.launch(Dispatchers.IO) {
+                val agents = runCatching { sessionManager.apiRouter.subagentRouter?.listSubagents().orEmpty() }.getOrDefault(emptyList())
+                notifyCommand(
+                    if (agents.isEmpty()) "No subagents. Add one under .refio/agents/ or ~/.refio/agents/."
+                    else "Subagents (call with @name, in Plan or Agent mode):\n" +
+                        agents.sortedBy { it.name }.joinToString("\n") { "@${it.name} - ${it.description.lineSequence().first()}" },
+                    NotificationType.INFORMATION
+                )
+            }
+            "skills" -> {
+                val skills = runCatching { (coreApiClient ?: sessionManager.apiRouter).skillRegistry.list() }.getOrDefault(emptyList())
+                notifyCommand(
+                    if (skills.isEmpty()) "No skills. Add <name>/SKILL.md under .refio/skills/, .claude/skills/ or ~/.refio/skills/."
+                    else "Skills (call with /name):\n" + skills.sortedBy { it.name }.joinToString("\n") { "/${it.name} - ${it.description.lineSequence().first()}" },
+                    NotificationType.INFORMATION
+                )
+            }
+            "export" -> exportConversation()
+            "undo" -> undoActions.undoLastTurn()
+            "rewind" -> undoActions.openTimeline()
+            "help" -> notifyCommand(
+                "!<command> - run a shell command; the model reads the output with your next message\n!!<command> - run it and ask the model about the output\n@<subagent> <task> - run a subagent\n" +
+                    IDE_COMMANDS.entries.joinToString("\n") { "/${it.key} - ${it.value}" } +
+                    "\n/goal, /until, /long, /attempts, /memory - long tasks and memory",
+                NotificationType.INFORMATION
+            )
+        }
+        return true
+    }
+
+    private fun statusText(): String {
+        val session = sessionManager.activeSession.value
+        val model = (modelSelector.selectedItem as? ModelItem)?.fullDisplayName ?: "default"
+        return buildString {
+            append("Model: ").append(model).append('\n')
+            append("Mode: ").append(getSelectedMode().name.lowercase())
+            append(" · exec ").append(getCurrentExecutionMode().name.lowercase()).append('\n')
+            if (session == null) {
+                append("No active session.")
+            } else {
+                append("Tokens: ").append(session.tokensIn).append(" in, ").append(session.tokensOut).append(" out\n")
+                append("Cost: $").append(String.format(java.util.Locale.US, "%.4f", session.costUsd))
+            }
+        }
+    }
+
+    private fun exportConversation() {
+        val session = sessionManager.activeSession.value
+        val messages = sessionManager.messages.value
+        if (session == null || messages.isEmpty()) {
+            notifyCommand("No messages to export.", NotificationType.INFORMATION)
+            return
+        }
+        ChatConversationExportUtil.exportConversation(
+            parent = this,
+            session = session,
+            messages = messages,
+            onSuccess = { fileName -> notifyCommand("Conversation exported to $fileName", NotificationType.INFORMATION) },
+            onError = { error -> notifyCommand(error, NotificationType.ERROR) }
+        )
+    }
+
+    private fun notifyAttempts(content: String, type: NotificationType) {
+        Notifications.Bus.notify(Notification("Refio.Notifications", "Attempts", content, type), project)
+    }
+
     private fun notifyLongTask(content: String, type: NotificationType) {
-        Notifications.Bus.notify(Notification("Refio", "Long task", content, type), project)
+        Notifications.Bus.notify(Notification("Refio.Notifications", "Long task", content, type), project)
     }
 
     /**
@@ -707,51 +953,20 @@ class PromptInputPanel(
         return sb.toString()
     }
 
-    private fun processSlashPrompt(text: String): String? {
-        // Find all slash prompts using regex.
-        // Only match /name after whitespace or at start of text (not in URLs like https://example.com/path)
-        val slashRegex = Regex("""(?<=\s|^)/([\w-]+)""")
-        val matches = slashRegex.findAll(text).toList()
-
-        if (matches.isEmpty()) {
-            return text
-        }
-
-        var result = text
-        var offset = 0  // Track position shift after replacements
-
-        for (match in matches) {
-            val promptName = match.groupValues[1]
-            val slashPrompt = cachedSlashPrompts.find { it.name.equals(promptName, ignoreCase = true) }
-
-            if (slashPrompt == null) {
-                logger.warn { "Slash prompt not found: /$promptName, skipping" }
-                continue
+    private fun processSlashPrompt(text: String): String {
+        return PromptInputProcessor.expandSlashPrompts(
+            text = text,
+            // Skills are read at send time, so one added during the session expands without a restart.
+            slashPrompts = PromptInputProcessor.withSkills(
+                prompts = cachedSlashPrompts,
+                skills = runCatching { (coreApiClient ?: sessionManager.apiRouter).skillRegistry.list() }.getOrDefault(emptyList()),
+                reservedNames = PromptInputProcessor.CONTROL_COMMANDS + pl.jclab.refio.ui.components.chat.PromptInputPanel.IDE_COMMANDS.keys,
+            ),
+            selectionResolver = {
+                com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
+                    .selectedTextEditor?.selectionModel?.selectedText ?: ""
             }
-
-            // Build template with variable substitution
-            var template = slashPrompt.template
-
-            // Replace {selection} variable if present
-            if ("selection" in slashPrompt.variables) {
-                val editor = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).selectedTextEditor
-                val selection = editor?.selectionModel?.selectedText ?: ""
-                template = template.replace("{selection}", selection)
-            }
-
-            // Replace the slash prompt with its template
-            val originalStart = match.range.first + offset
-            val originalEnd = match.range.last + 1 + offset
-
-            result = result.substring(0, originalStart) + template + result.substring(originalEnd)
-
-            // Update offset for next replacement
-            offset += template.length - match.value.length
-
-            logger.info { "Replaced slash prompt /$promptName at position ${match.range.first} with template" }
-        }
-
-        return result
+        )
     }
 
     private fun showContextLimitError(count: Int) {
@@ -1021,6 +1236,20 @@ class PromptInputPanel(
 
     fun getPromptText(): String = promptEditor.text
 
+    /**
+     * Puts the text of a rewound user message back in the prompt, so it can be edited and sent
+     * again. Text the user is already typing is kept: the rewound message is not put in then.
+     */
+    fun restoreRewoundPrompt(text: String) {
+        SwingUtilities.invokeLater {
+            if (promptEditor.text.isNotBlank()) {
+                return@invokeLater
+            }
+            promptEditor.text = text
+            promptEditor.requestFocusInWindow()
+        }
+    }
+
     /** Continues a stopped long task with its next round, or asks the agent to continue. */
     fun sendContinuePrompt() {
         sendPrompt(continuePromptText, resumeLongTask = true)
@@ -1058,12 +1287,6 @@ class PromptInputPanel(
     private fun applyPromptTemplateVariables(text: String): String {
         if (!text.contains("{{")) return text
 
-        val now = LocalDateTime.now()
-        val mode = getSelectedMode().name
-        val executionMode = getCurrentExecutionMode().name
-        val projectNameSafe = sanitizeFileNameToken(project.name)
-        val sessionIdSafe = sanitizeFileNameToken(sessionManager.activeSession.value?.id ?: "no_session")
-
         val selectedItem = modelSelector.selectedItem as? ModelItem
         val modelRaw = when {
             selectedItem != null && !selectedItem.modelId.equals("auto", ignoreCase = true) ->
@@ -1071,38 +1294,16 @@ class PromptInputPanel(
             else -> sessionManager.selectedModel.value.ifBlank { "auto" }
         }
 
-        val providerRaw = modelRaw.substringBefore("/", missingDelimiterValue = "auto")
-        val modelIdSafe = sanitizeFileNameToken(modelRaw.replace("/", "_"))
-        val providerSafe = sanitizeFileNameToken(providerRaw)
-
-        val variables = mapOf(
-            "MODEL_ID" to modelIdSafe,
-            "MODEL_RAW" to modelRaw,
-            "PROVIDER" to providerSafe,
-            "MODE" to mode,
-            "EXECUTION_MODE" to executionMode,
-            "TIMESTAMP" to now.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")),
-            "DATE" to LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE),
-            "TIME" to LocalTime.now().format(DateTimeFormatter.ofPattern("HHmmss")),
-            "PROJECT_NAME" to projectNameSafe,
-            "SESSION_ID" to sessionIdSafe
+        return PromptInputProcessor.applyTemplateVariables(
+            text = text,
+            context = PromptTemplateContext(
+                modelRaw = modelRaw,
+                mode = getSelectedMode().name,
+                executionMode = getCurrentExecutionMode().name,
+                projectName = project.name,
+                sessionId = sessionManager.activeSession.value?.id ?: "no_session",
+            ),
         )
-
-        val placeholderRegex = Regex("""\{\{([A-Za-z0-9_]+)}}""")
-        return placeholderRegex.replace(text) { match ->
-            val key = match.groupValues[1].uppercase()
-            variables[key] ?: match.value
-        }
-    }
-
-    private fun sanitizeFileNameToken(input: String): String {
-        val sanitized = input
-            .trim()
-            .replace(Regex("""[\\/:*?"<>|\s]+"""), "_")
-            .replace(Regex("""_+"""), "_")
-            .trim('_', '.')
-
-        return sanitized.ifBlank { "unknown" }
     }
 
     fun clearPrompt() {
@@ -1121,9 +1322,10 @@ class PromptInputPanel(
 
     private fun createPromptEditor(): EditorTextField {
         ensureEnterActionHandlerInstalled()
+        ensurePasteActionHandlerInstalled()
         return EditorTextField(project, PlainTextFileType.INSTANCE).apply {
             setOneLineMode(false)
-            setPlaceholder("Type a message... (@context, /prompt, !subagent)")
+            setPlaceholder("Type a message... (@context or @subagent, /prompt, !shell command)")
             font = LCATheme.editorFont
             preferredSize = Dimension(0, 90)
             minimumSize = Dimension(0, 70)
@@ -1146,6 +1348,7 @@ class PromptInputPanel(
                 editorEx.putUserData(RefioCompletionContributor.PROMPT_EDITOR_KEY, true)
                 editorEx.putUserData(SEND_ON_ENTER_KEY) { handleSendMessage() }
                 editorEx.putUserData(IS_AUTOCOMPLETE_VISIBLE_KEY) { isAnyAutocompleteVisible() }
+                editorEx.putUserData(PASTE_IMAGE_KEY) { pasteClipboardImage() }
                 editorEx.putUserData(RefioCompletionContributor.ADD_CONTEXT_REFERENCE_KEY) { ref ->
                     insertContextReference(
                         ref
@@ -1154,9 +1357,6 @@ class PromptInputPanel(
                 editorEx.putUserData(RefioCompletionContributor.REPLACE_CONTEXT_PREFIX_KEY) { displayName ->
                     replaceContextPrefixInInput(displayName)
                 }
-
-                contextAutocomplete.attach(editorEx)
-                promptAutocomplete.attach(editorEx)
 
                 installEditorKeyBindings(editorEx)
                 updatePromptEditorHeight()
@@ -1215,6 +1415,87 @@ class PromptInputPanel(
                 send.invoke()
             }
         })
+    }
+
+    /**
+     * Paste in the prompt editor first offers the clipboard to [pasteClipboardImage]: an image there
+     * becomes an image reference instead of nothing. Every other editor pastes as before.
+     */
+    private fun ensurePasteActionHandlerInstalled() {
+        if (!PASTE_HANDLER_INSTALLED.compareAndSet(false, true)) return
+
+        val actionManager = EditorActionManager.getInstance()
+        val original = actionManager.getActionHandler(IdeActions.ACTION_EDITOR_PASTE)
+        originalPasteHandler = original
+
+        actionManager.setActionHandler(IdeActions.ACTION_EDITOR_PASTE, object : EditorActionHandler() {
+            override fun doExecute(
+                editor: com.intellij.openapi.editor.Editor,
+                caret: Caret?,
+                dataContext: DataContext
+            ) {
+                val pasteImage = editor.getUserData(PASTE_IMAGE_KEY)
+                if (pasteImage != null && pasteImage.invoke()) {
+                    return
+                }
+                original.execute(editor, caret, dataContext)
+            }
+
+            override fun isEnabledForCaret(
+                editor: com.intellij.openapi.editor.Editor,
+                caret: Caret,
+                dataContext: DataContext?
+            ): Boolean = original.isEnabled(editor, caret, dataContext)
+        })
+    }
+
+    /**
+     * Saves a clipboard image to `<project>/.refio/images/<timestamp>.png` and attaches it as an
+     * image reference. Returns false when the clipboard holds no image, so the paste goes on as text.
+     */
+    private fun pasteClipboardImage(): Boolean {
+        val image = try {
+            val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            if (!clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.imageFlavor)) return false
+            clipboard.getData(java.awt.datatransfer.DataFlavor.imageFlavor) as? java.awt.Image ?: return false
+        } catch (e: Exception) {
+            logger.debug { "Clipboard image not readable: ${e.message}" }
+            return false
+        }
+        val basePath = project.basePath ?: return false
+        return try {
+            val rendered = java.awt.image.BufferedImage(
+                image.getWidth(null).coerceAtLeast(1),
+                image.getHeight(null).coerceAtLeast(1),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB
+            )
+            rendered.createGraphics().apply {
+                drawImage(image, 0, 0, null)
+                dispose()
+            }
+            val bytes = java.io.ByteArrayOutputStream().use { out ->
+                javax.imageio.ImageIO.write(rendered, "png", out)
+                out.toByteArray()
+            }
+            val path = pl.jclab.refio.core.services.context.ConversationImages.save(
+                java.nio.file.Paths.get(basePath),
+                bytes,
+                "image/png"
+            )
+            insertContextReference(ContextReference.image(path))
+            true
+        } catch (e: Exception) {
+            logger.warn(e) { "Failed to paste the clipboard image" }
+            SwingUtilities.invokeLater {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "The pasted image could not be attached: ${e.message}",
+                    "Image",
+                    JOptionPane.ERROR_MESSAGE
+                )
+            }
+            true
+        }
     }
 
     private fun installEditorKeyBindings(editorEx: EditorEx) {
@@ -1299,11 +1580,7 @@ class PromptInputPanel(
 
     private fun isAnyAutocompleteVisible(): Boolean {
         val editor = promptEditor.editor
-        val isNativeLookupVisible = editor != null && LookupManager.getActiveLookup(editor) != null
-
-        return isNativeLookupVisible ||
-                (contextAutocomplete.isVisible()) ||
-                (promptAutocomplete.isVisible())
+        return editor != null && LookupManager.getActiveLookup(editor) != null
     }
 
     private fun getPromptCaretOffset(): Int {
@@ -1322,7 +1599,7 @@ class PromptInputPanel(
 
     private fun triggerNativeCompletionIfNeeded(event: DocumentEvent) {
         val inserted = event.newFragment.toString()
-        if (inserted != "/" && inserted != "@" && inserted != "!") return
+        if (inserted != "/" && inserted != "@") return
 
         val editor = promptEditor.editor ?: return
         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
@@ -1376,18 +1653,13 @@ class PromptInputPanel(
                 val prefix = beforeCaret.substring(lastAt)
 
                 // Space after @ - SUBMENU provider pattern like "@file query"
-                // Use native IntelliJ completion instead of custom SubmenuPopup
                 if (' ' in prefix) {
-                    contextAutocomplete.hide()
-
                     val spaceIndex = prefix.indexOf(' ')
                     val providerNameWithSpace = prefix.substring(1, spaceIndex).lowercase()
 
-                    // If this is a SUBMENU provider, trigger native completion
                     val provider = ContextProviderRegistry.getProvider(providerNameWithSpace)
                     if (provider?.description?.type == ProviderType.SUBMENU) {
                         promptEditor.editor?.let { editor ->
-                            // Close any active lookup first
                             if (LookupManager.getActiveLookup(editor) != null) {
                                 LookupManager.getInstance(project).hideActiveLookup()
                             }
@@ -1401,246 +1673,31 @@ class PromptInputPanel(
                 }
 
                 // Trigger native IntelliJ completion (RefioCompletionContributor)
-                // Shows providers + file search fallback
-                contextAutocomplete.hide()
                 promptEditor.editor?.let { editor ->
-                    // Close any active lookup first to ensure fresh autocomplete
                     if (LookupManager.getActiveLookup(editor) != null) {
                         LookupManager.getInstance(project).hideActiveLookup()
                     }
 
-                    // Schedule autocomplete with slight delay to ensure lookup is closed
                     SwingUtilities.invokeLater {
                         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
                     }
                 }
             }
-
-            // / autocomplete - only when "/" is the FIRST character in input
-            beforeCaret.startsWith("/") && beforeCaret.all { it.isLetterOrDigit() || it == '/' } -> {
-                // Use native IntelliJ completion (RefioCompletionContributor) instead of custom popup
-                promptAutocomplete.hide()
-            }
-
-            else -> {
-                contextAutocomplete.hide()
-                promptAutocomplete.hide()
-            }
         }
     }
 
-//    private fun showDocsAutocomplete(prefix: String) {
-//        autocompleteJob?.cancel()
-//
-//        autocompleteJob = cs.launch {
-//            try {
-//                kotlinx.coroutines.delay(100)
-//                val filterPrefix = normalizeDocsFilter(prefix)
-//                val items = withContext(Dispatchers.IO) {
-//                    buildDocsAutocompleteItems(prefix)
-//                }
-//
-//                SwingUtilities.invokeLater {
-//                    if (items.isNotEmpty()) {
-//                        // Use contextAutocomplete for consistent appearance
-//                        contextAutocomplete.show(items, filterPrefix)
-//                    } else {
-//                        contextAutocomplete.hide()
-//                    }
-//                }
-//            } catch (e: kotlinx.coroutines.CancellationException) {
-//                // ignore
-//            } catch (e: Exception) {
-//                logger.error(e) { "Failed to build docs autocomplete" }
-//            }
-//        }
-//    }
-
     /**
-     * Build context autocomplete items
-     *
-     * Uses ContextProviderRegistry to dynamically load all available providers
-     * including built-in providers and MCP servers.
-     */
-    private suspend fun buildContextAutocompleteItems(prefix: String): List<ContextAutocompleteItem> {
-        val items = mutableListOf<ContextAutocompleteItem>()
-        val cleanPrefix = prefix.removePrefix("@").lowercase()
-
-        // Legacy plugin-specific context types (not in provider registry)
-        // @selection (if editor has selection)
-        if ("selection".startsWith(cleanPrefix)) {
-            // Editor API requires read action
-            ApplicationManager.getApplication().runReadAction {
-                val editor = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).selectedTextEditor
-                if (editor?.selectionModel?.hasSelection() == true) {
-                    val selection = editor.selectionModel.selectedText ?: ""
-                    val fileName = editor.virtualFile?.name ?: "unknown"
-                    items.add(
-                        ContextAutocompleteItem(
-                            ContextReference.selection(selection, fileName),
-                            iconValue = "✂️"
-                        )
-                    )
-                }
-            }
-        }
-
-        // @rules
-        if ("rules".startsWith(cleanPrefix)) {
-            items.add(ContextAutocompleteItem(ContextReference.rules(), iconValue = "📋"))
-        }
-
-        // Get all registered context providers
-        val allProviders = ContextProviderRegistry.getAllProviders()
-
-        // Filter providers matching the prefix
-        val matchingProviders = allProviders.filter { provider ->
-            val title = provider.description.title.lowercase()
-            cleanPrefix.isEmpty() || title.startsWith(cleanPrefix)
-        }
-
-        // Create autocomplete items from matching providers
-        matchingProviders.forEach { provider ->
-            val desc = provider.description
-            val providerIcon = desc.icon ?: ""
-
-            // Create ContextReference based on provider type
-            val contextRef = when (desc.type) {
-                ProviderType.NORMAL -> {
-                    // For NORMAL providers, create simple provider reference
-                    // Examples: @open, @current, @clipboard, @diff, @problems
-                    ContextReference.provider(
-                        providerId = desc.title,
-                        query = "",
-                        displayName = desc.displayTitle
-                    )
-                }
-
-                ProviderType.QUERY -> {
-                    // For QUERY providers, show with colon to indicate query needed
-                    // Examples: @grep:pattern, @codebase:query
-                    // Note: This is just the autocomplete item, actual query will be typed by user
-                    ContextReference.provider(
-                        providerId = desc.title,
-                        query = "",
-                        displayName = "${desc.displayTitle} (type query)"
-                    )
-                }
-
-                ProviderType.SUBMENU -> {
-                    // For SUBMENU providers, mark for submenu loading
-                    // Examples: @file, @recent (will show submenu popup)
-                    ContextReference.provider(
-                        providerId = desc.title,
-                        query = "",
-                        displayName = "${desc.displayTitle} ↓",
-                        additionalMetadata = mapOf("needsSubmenu" to true)
-                    )
-                }
-            }
-
-            items.add(ContextAutocompleteItem(contextRef, iconValue = providerIcon))
-        }
-
-        // Fallback: if prefix doesn't match any provider, search files by name
-        if (cleanPrefix.isNotEmpty() && matchingProviders.isEmpty()) {
-            val fileItems = searchFilesForAutocomplete(cleanPrefix)
-            items.addAll(fileItems)
-        }
-
-        // Sort items: use existing getSortKey() logic from ContextAutocompleteItem
-        return items.sortedBy { it.getSortKey() }
-    }
-
-    /**
-     * Search files by name pattern for autocomplete fallback.
-     * Used when @prefix doesn't match any provider.
-     */
-    private fun searchFilesForAutocomplete(pattern: String): List<ContextAutocompleteItem> {
-        val result = mutableListOf<ContextAutocompleteItem>()
-        try {
-            // FilenameIndex requires read action
-            ApplicationManager.getApplication().runReadAction {
-                val scope = com.intellij.psi.search.GlobalSearchScope.projectScope(project)
-
-                com.intellij.psi.search.FilenameIndex.processAllFileNames(
-                    { fileName ->
-                        if (fileName.contains(pattern, ignoreCase = true)) {
-                            com.intellij.psi.search.FilenameIndex.getVirtualFilesByName(fileName, scope)
-                                .forEach { file ->
-                                    if (result.size < 15) {
-                                        val contextRef = ContextReference.provider(
-                                            providerId = "file",
-                                            query = file.path,
-                                            displayName = file.name  // Use file name only (consistent with context menu)
-                                        )
-                                        result.add(ContextAutocompleteItem(contextRef, iconValue = "📄"))
-                                    }
-                                }
-                        }
-                        result.size < 15
-                    },
-                    scope,
-                    null
-                )
-            }
-        } catch (e: Exception) {
-            logger.error(e) { "Failed to search files for autocomplete: $pattern" }
-        }
-
-        return result
-    }
-
-    /**
-     * Load slash prompts from backend and cache them
+     * Load slash prompts from backend via shared [PromptInputProcessor] and cache them.
      */
     private suspend fun loadSlashPrompts(): List<SlashPrompt> = withContext(Dispatchers.IO) {
-        val fallback = SlashPrompt.BUILTINS
-
-        return@withContext try {
-            val client = coreApiClient ?: sessionManager.apiRouter
-            val response = client.promptsRouter.getPromptsByType(pl.jclab.refio.core.db.PromptType.SLASH_PROMPT)
-
-            val slashPrompts = response.prompts
-                .filter { it.isEnabled }
-                .map { prompt ->
-                    SlashPrompt(
-                        id = prompt.id,
-                        name = prompt.name.removePrefix("/"),
-                        description = prompt.description ?: "Custom prompt",
-                        template = prompt.content,
-                        variables = extractVariablesFromTemplate(prompt.content),
-                        category = "custom",
-                        isBuiltin = false
-                    )
-                }
-
-            val resolved = if (slashPrompts.isEmpty()) {
-                fallback
-            } else {
-                slashPrompts
-            }
-
-            cachedSlashPrompts = resolved
-            logger.info { "Loaded ${slashPrompts.size} slash prompts from database (enabled only)" }
-            resolved
-        } catch (e: Exception) {
-            logger.error(e) { "Failed to load slash prompts from database, using built-ins" }
-            cachedSlashPrompts = fallback
-            fallback
-        }
+        val client = coreApiClient ?: sessionManager.apiRouter
+        val resolved = PromptInputProcessor.loadSlashPrompts(client.promptsRouter)
+        cachedSlashPrompts = resolved
+        logger.info { "Loaded ${resolved.size} slash prompts" }
+        resolved
     }
 
-    /**
-     * Extract template variables from a template string.
-     * Variables are in the format {variable_name}
-     */
-    private fun extractVariablesFromTemplate(template: String): List<String> {
-        val regex = Regex("""\{(\w+)\}""")
-        return regex.findAll(template).map { it.groupValues[1] }.toList()
-    }
-
-    // Subagent completion for "!" is provided by IntelliJ completion (RefioCompletionContributor).
+    // Subagent completion for "@name" is provided by IntelliJ completion (RefioCompletionContributor).
 
     /**
      * Insert context reference
@@ -1653,7 +1710,6 @@ class PromptInputPanel(
         val validationResult = ContextValidator.validateList(newList)
 
         if (!validationResult.isValid) {
-            // Show error dialog
             SwingUtilities.invokeLater {
                 JOptionPane.showMessageDialog(
                     this,
@@ -1666,7 +1722,6 @@ class PromptInputPanel(
             return
         }
 
-        // Show warnings if any
         if (validationResult.warnings.isNotEmpty()) {
             SwingUtilities.invokeLater {
                 val warningMessage = validationResult.warnings.joinToString("\n")
@@ -1679,104 +1734,10 @@ class PromptInputPanel(
             }
         }
 
-        // Add to context references FIRST
         contextReferences.add(ref)
         updateContextTags()
-
-        // Update SessionManager for live preview in ContextPanel
         sessionManager.updatePendingContextRefs(contextReferences.toList())
-
         logger.info { "Added context reference: ${ref.type}:${ref.path}" }
-    }
-
-    /**
-     * Handle context autocomplete item selection
-     *
-     * For SUBMENU providers: load and show submenu
-     * For docs placeholder: show info message
-     * For others: insert context reference directly
-     */
-    private fun handleContextSelection(item: ContextAutocompleteItem) {
-        val contextRef = item.contextRef
-        logger.info { "[CONTEXT_DEBUG] handleContextSelection: type=${contextRef.type}, providerId=${contextRef.metadata["providerId"]}, displayName=${contextRef.displayName}" }
-
-        // Check if this is a docs placeholder
-        val providerId = contextRef.metadata["providerId"] as? String
-        if (providerId == "docs" && contextRef.path == docsPlaceholderId) {
-            SwingUtilities.invokeLater {
-                Messages.showInfoMessage(
-                    this,
-                    "Brak zindeksowanej dokumentacji dla tego projektu.\nDodaj URL lub plik lokalny w Settings → Refio → Documentation, a następnie uruchom indeksowanie.",
-                    "Documentation"
-                )
-            }
-            return
-        }
-
-        // Check if this provider needs a submenu
-        val needsSubmenu = contextRef.metadata["needsSubmenu"] as? Boolean ?: false
-
-        if (needsSubmenu) {
-            val submenuProviderId = contextRef.metadata["providerId"] as? String ?: return
-
-            // Load and show submenu for this provider
-            // Store providerId for later use in handleSubmenuSelection
-            currentSubmenuProviderId = submenuProviderId
-
-            // Hide context autocomplete before showing submenu
-            contextAutocomplete.hide()
-        } else {
-            // No submenu needed, insert directly
-            insertContextReference(contextRef)
-            // Replace @... prefix with full display name in input
-            replaceContextPrefixInInput(contextRef.displayName)
-        }
-    }
-
-    /**
-     * Handle submenu item selection
-     *
-     * Creates a final ContextReference from the submenu item and inserts it
-     */
-    private fun handleSubmenuSelection(item: ContextSubmenuItem) {
-        // Use stored provider ID from handleContextSelection
-        val providerId = currentSubmenuProviderId
-        if (providerId == null) {
-            logger.error { "No provider ID stored for submenu selection" }
-            return
-        }
-
-        logger.info { "Submenu item selected: ${item.title} (id=${item.id}) for provider: $providerId" }
-
-        // Create final context reference using stored provider ID
-        // item.id contains the path/value (e.g., "/home/user/project/src/main.kt")
-        val contextRef = ContextReference.provider(
-            providerId = providerId,
-            query = item.id,  // Use full item.id as the query/path
-            displayName = item.title,
-            additionalMetadata = item.metadata
-        )
-
-        // Clear stored provider ID
-        currentSubmenuProviderId = null
-
-        insertContextReference(contextRef)
-        // Replace @... prefix with full display name in input
-        replaceContextPrefixInInput(contextRef.displayName)
-    }
-
-
-    /**
-     * Insert slash prompt name (not template).
-     * Template will be prepended when sending the message.
-     */
-    private fun insertSlashPrompt(slashPrompt: SlashPrompt) {
-        // Replace typed prefix with full prompt name + space
-        val promptText = "/${slashPrompt.name} "
-        promptEditor.text = promptText
-        promptEditor.editor?.caretModel?.moveToOffset(promptText.length)
-
-        logger.info { "Inserted slash prompt: /${slashPrompt.name}" }
     }
 
     /**
@@ -1862,6 +1823,7 @@ class PromptInputPanel(
                     pl.jclab.refio.api.models.ContextType.OPEN -> "📂"
                     pl.jclab.refio.api.models.ContextType.DOCS -> "📚"
                     pl.jclab.refio.api.models.ContextType.RULES -> "📋"
+                    pl.jclab.refio.api.models.ContextType.IMAGE -> "🖼️"
                     else -> ""
                 }
             }
@@ -2294,70 +2256,32 @@ class PromptInputPanel(
             }
             originalEnterHandler = null
         }
+        if (PASTE_HANDLER_INSTALLED.compareAndSet(true, false)) {
+            originalPasteHandler?.let {
+                EditorActionManager.getInstance().setActionHandler(IdeActions.ACTION_EDITOR_PASTE, it)
+            }
+            originalPasteHandler = null
+        }
     }
 
     private fun extractInlineProviderContextRefs(
         text: String,
         promptForMissingQuery: Boolean
     ): List<ContextReference> {
-        val refs = mutableListOf<ContextReference>()
-        val pattern = Regex("""(?<!\w)@([a-zA-Z0-9_]+)(?::([^\n@]+))?""")
-
-        pattern.findAll(text).forEach { match ->
-            val providerId = match.groupValues[1].lowercase()
-            val rawQuery = match.groupValues.getOrNull(2)?.trim().orEmpty()
-
-            when (providerId) {
-                "open", "open_files", "open_file" -> {
-                    refs.add(ContextReference.openFiles())
-                    return@forEach
+        return PromptInputProcessor.extractInlineContextRefs(
+            text = text,
+            selectionResolver = ::extractSelectionContextRef,
+            missingQueryPrompter = if (promptForMissingQuery) {
+                { title, displayTitle ->
+                    JOptionPane.showInputDialog(
+                        this@PromptInputPanel,
+                        "Enter query for $displayTitle:",
+                        title,
+                        JOptionPane.PLAIN_MESSAGE
+                    )
                 }
-                "rules" -> {
-                    refs.add(ContextReference.rules())
-                    return@forEach
-                }
-                "selection" -> {
-                    extractSelectionContextRef()?.let { refs.add(it) }
-                    return@forEach
-                }
-            }
-
-            val provider = ContextProviderRegistry.getProvider(providerId) ?: return@forEach
-            val desc = provider.description
-
-            var query = rawQuery
-            if (desc.type == ProviderType.QUERY && query.isBlank()) {
-                if (!promptForMissingQuery) {
-                    return@forEach
-                }
-                val input = JOptionPane.showInputDialog(
-                    this@PromptInputPanel,
-                    "Enter query for ${desc.displayTitle}:",
-                    desc.title,
-                    JOptionPane.PLAIN_MESSAGE
-                )
-                if (input.isNullOrBlank()) {
-                    return@forEach
-                }
-                query = input.trim()
-            }
-
-            val displayName = if (query.isNotBlank()) {
-                "${desc.displayTitle}: $query"
-            } else {
-                desc.displayTitle
-            }
-
-            refs.add(
-                ContextReference.provider(
-                    providerId = desc.title,
-                    query = query,
-                    displayName = displayName
-                )
-            )
-        }
-
-        return refs
+            } else null,
+        )
     }
 
     private fun extractSelectionContextRef(): ContextReference? {
@@ -2377,19 +2301,7 @@ class PromptInputPanel(
     private fun mergeContextRefs(
         base: List<ContextReference>,
         extras: List<ContextReference>
-    ): List<ContextReference> {
-        if (extras.isEmpty()) return base.toList()
-        val seen = mutableSetOf<String>()
-        val merged = mutableListOf<ContextReference>()
-        (base + extras).forEach { ref ->
-            val providerId = ref.metadata["providerId"]?.toString() ?: ""
-            val key = "${ref.type}:${ref.path}:$providerId"
-            if (seen.add(key)) {
-                merged.add(ref)
-            }
-        }
-        return merged
-    }
+    ): List<ContextReference> = PromptInputProcessor.mergeContextRefs(base, extras)
 }
 
 /**

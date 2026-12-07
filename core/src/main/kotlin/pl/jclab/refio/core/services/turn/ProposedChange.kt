@@ -104,7 +104,7 @@ class ProposedChangeBuilder(private val projectRoot: Path) {
         if (edits.isEmpty()) {
             return null
         }
-        val paths = edits.mapNotNull { it["path"] as? String }.distinct()
+        val paths = edits.mapNotNull { it["path"] as? String ?: arguments["path"] as? String }.distinct()
         // Multi-file batches have no single before/after pair to preview.
         if (paths.size != 1) {
             return null

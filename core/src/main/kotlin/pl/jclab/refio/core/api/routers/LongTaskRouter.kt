@@ -8,6 +8,7 @@ import pl.jclab.refio.core.api.Router
 import pl.jclab.refio.core.api.StreamCallback
 import pl.jclab.refio.core.api.TurnRequest
 import pl.jclab.refio.core.api.TurnRunProfile
+import pl.jclab.refio.core.config.ConfigKey
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.TaskStatus
@@ -19,6 +20,9 @@ import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.longtask.LongTaskCommand
+import pl.jclab.refio.core.services.attempts.AttemptsCommand
+import pl.jclab.refio.core.services.attempts.GitWorktreeIsolation
+import pl.jclab.refio.core.db.ConfigScope
 import pl.jclab.refio.core.services.longtask.LongTaskListener
 import pl.jclab.refio.core.services.longtask.LongTaskRunner
 import pl.jclab.refio.core.services.longtask.LongTaskSpec
@@ -52,6 +56,17 @@ data class LongTaskProgress(
     val line: String,
 )
 
+/** Runs a message as several independent attempts when the task is set up for that. */
+fun interface AttemptsEntry {
+    /** The combined result of the attempts, or null when the message should run once as usual. */
+    suspend fun runIfEnabled(
+        request: TurnRequest,
+        streamCallback: StreamCallback?,
+        listener: TurnEventListener?,
+        longTaskListener: LongTaskListener?,
+    ): TurnResult?
+}
+
 /**
  * Entry point for sending a message to the agent: a single turn, or a loop of rounds when the task
  * has an end condition (`/until`, or `/goal` with `/long on`). Also holds the per-task settings the
@@ -70,6 +85,8 @@ class LongTaskRouter(
     private val clock: () -> Long = System::currentTimeMillis,
     private val isCancelled: () -> Boolean = GlobalMetrics::isCancelled,
     private val taskLease: TaskLease? = null,
+    /** Set when `attempts.count` may turn a message into several attempts; see [AttemptsEntry]. */
+    private val attempts: AttemptsEntry? = null,
 ) : Router {
 
     private val _progress = MutableStateFlow<Map<String, LongTaskProgress>>(emptyMap())
@@ -157,9 +174,20 @@ class LongTaskRouter(
         listener: TurnEventListener? = null,
         longTaskListener: LongTaskListener? = null,
     ): TurnResult {
-        val loops = request.mode == TaskMode.AGENT && request.runProfile == TurnRunProfile.DEFAULT &&
-            request.profileOverrides?.subagentName == null
-        val spec = if (loops) {
+        if (isOwnAgentTurn(request)) {
+            attempts?.runIfEnabled(request, streamCallback, listener, longTaskListener)?.let { return it }
+        }
+        return runSingle(request, streamCallback, listener, longTaskListener)
+    }
+
+    /** Like [runTurnOrLoop], but always once: what each of several attempts runs. */
+    suspend fun runSingle(
+        request: TurnRequest,
+        streamCallback: StreamCallback? = null,
+        listener: TurnEventListener? = null,
+        longTaskListener: LongTaskListener? = null,
+    ): TurnResult {
+        val spec = if (isOwnAgentTurn(request)) {
             spec(request.taskId)
         } else {
             null
@@ -169,6 +197,80 @@ class LongTaskRouter(
         }
         return runLoop(request, spec, null, streamCallback, listener, longTaskListener)
     }
+
+    /**
+     * Applies `/attempts` to the task: its own count, isolation and parallelism, which override the
+     * settings for this task only. Returns the line to show the user.
+     */
+    fun handleAttempts(taskId: String, command: AttemptsCommand): String {
+        if (command is AttemptsCommand.Invalid) {
+            return command.message
+        }
+        val ignored = mutableListOf<String>()
+        if (command is AttemptsCommand.Set) {
+            command.count?.let { ignored += setAttempts(ConfigKeys.ATTEMPTS_COUNT, it, taskId) }
+            command.isolation?.let { ignored += setAttempts(ConfigKeys.ATTEMPTS_ISOLATION, it, taskId) }
+            command.parallel?.let { ignored += setAttempts(ConfigKeys.ATTEMPTS_MAX_PARALLEL, it, taskId) }
+        }
+        val description = describeAttempts(taskId)
+        if (ignored.isEmpty()) {
+            return description
+        }
+        // A value given when Refio was started (--attempts, --attempt-isolation, --config) outranks
+        // the task's own setting for the whole run, so the change would otherwise vanish silently.
+        return "$description Not changed: ${ignored.joinToString(", ")} was set when Refio was started " +
+            "(--attempts, --attempt-isolation or --config) and stays in effect until Refio is restarted without it."
+    }
+
+    /** Saves [value] for the task; returns the key's name when a setting above the task's keeps it from taking effect. */
+    private fun <T> setAttempts(key: ConfigKey<T>, value: T, taskId: String): List<String> {
+        configService.setTyped(key, value, ConfigScope.TASK, taskId)
+        return if (configService.getTyped(key, taskId) == value) emptyList() else listOf(key.key)
+    }
+
+    /** One line on how the task's next message runs: once, or as attempts, and where they run. */
+    fun describeAttempts(taskId: String): String {
+        val count = configService.getTyped(ConfigKeys.ATTEMPTS_COUNT, taskId)
+        if (count <= 1) {
+            return "Attempts are off: each message runs once. Turn them on with /attempts <2-${AttemptsCommand.MAX_ATTEMPTS}>."
+        }
+        val isolation = configService.getTyped(ConfigKeys.ATTEMPTS_ISOLATION, taskId)
+        val where = if (isolation == AttemptsCommand.WORKTREE) {
+            val parallel = configService.getTyped(ConfigKeys.ATTEMPTS_MAX_PARALLEL, taskId)
+            val gitNote = projectPath(taskId)?.takeIf { GitWorktreeIsolation.topLevel(it) == null }?.let {
+                " This project is not a git repository, so they will run one after another instead."
+            }.orEmpty()
+            "each in its own git worktree, up to $parallel at a time.$gitNote"
+        } else {
+            "one after another in the project, each undone before the next."
+        }
+        return "Attempts are on: the next message runs as $count independent attempts, $where The best one is kept."
+    }
+
+    /** Shows a message running as attempts in [progress], for the status bars. */
+    fun publishAttempts(taskId: String, done: Int, count: Int, startedAt: Long, line: String) {
+        val entry = LongTaskProgress(
+            taskId = taskId, status = LongTaskStatus.RUNNING, round = done, maxRounds = count,
+            activeMs = clock() - startedAt, maxMinutes = 0, condition = "the attempts", lastCheck = null, line = line,
+        )
+        _progress.update { it + (taskId to entry) }
+    }
+
+    fun finishAttempts(taskId: String) {
+        _progress.update { it - taskId }
+    }
+
+    private fun projectPath(taskId: String): java.nio.file.Path? =
+        runCatching { taskRepository.findById(taskId)?.projectPath?.let { java.nio.file.Path.of(it) } }.getOrNull()
+
+    /** An AGENT turn of the task itself, not a subagent's turn. */
+    private fun isOwnAgentTurn(request: TurnRequest): Boolean =
+        request.mode == TaskMode.AGENT && request.runProfile == TurnRunProfile.DEFAULT &&
+            request.profileOverrides?.subagentName == null
+
+    /** The long-task settings of [spec] for a child task, so an attempt runs the same loop as its parent. */
+    fun childState(childId: String, spec: LongTaskSpec): TaskStateRow =
+        TaskStateRow(taskId = childId, untilCommand = spec.untilCommand, maxRounds = spec.maxRounds, maxMinutes = spec.maxMinutes)
 
     private suspend fun runLoop(
         request: TurnRequest,
@@ -300,6 +402,7 @@ class LongTaskRouter(
         maxMinutes = row.maxMinutes ?: configService.getTyped(ConfigKeys.LONG_TASK_MAX_MINUTES, taskId),
         maxNoProgressRounds = configService.getTyped(ConfigKeys.LONG_TASK_MAX_NO_PROGRESS_ROUNDS, taskId),
         checkTimeoutSeconds = configService.getTyped(ConfigKeys.LONG_TASK_CHECK_TIMEOUT_SECONDS, taskId),
+        repeatWarningRounds = configService.getTyped(ConfigKeys.LONG_TASK_REPEAT_WARNING_ROUNDS, taskId),
     )
 
     private fun enabled(row: TaskStateRow) = row.untilCommand != null || row.maxRounds != null || row.maxMinutes != null

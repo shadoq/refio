@@ -181,6 +181,15 @@ object TranscriptBuilder {
         }
     }
 
+    /**
+     * The expanded rows after the quick toggle of the last tool group: if any of its rows is expanded the
+     * whole group folds, otherwise every row of it expands. Rows of other groups keep their state.
+     */
+    fun toggleLastToolGroup(items: List<TranscriptItem>, expanded: Set<String>): Set<String> {
+        val keys = items.filterIsInstance<TranscriptItem.Tools>().lastOrNull()?.rows?.map { it.key } ?: return expanded
+        return if (keys.any { it in expanded }) expanded - keys.toSet() else expanded + keys
+    }
+
     private fun rowOf(msg: TuiChatMessage): ToolCallRow = ToolCallRow(
         key = msg.toolCallId ?: msg.id,
         toolName = msg.toolName ?: "tool",

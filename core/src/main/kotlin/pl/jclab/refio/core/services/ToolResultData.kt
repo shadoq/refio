@@ -1,5 +1,7 @@
 package pl.jclab.refio.core.services
 
+import pl.jclab.refio.core.db.ToolCallData
+
 /**
  * Tool result data for summarization.
  *
@@ -53,6 +55,10 @@ data class ToolResultData(
     // want, so denials must not inflate the tool-error rate that aborts a turn. Counted by
     // TurnGuardrails.ConsecutiveDeniedToolTracker instead.
     val notPermitted: Boolean = false,
+    // True when a command ran and exited with a non-zero code: a failing test or build reported
+    // its result, the tool itself worked. Kept out of the tool-error rate for the same reason as
+    // denials, or a fix-and-rerun loop ends the turn while it is converging.
+    val commandFailed: Boolean = false,
     // Sub-LLM usage from tools that internally call an LLM (advance_code_editing,
     // multi_line_editor). Persisted on the TOOL ChatMessage so SessionStatsBar
     // and per-message stats include these tokens — they are real LLM cost.
@@ -61,6 +67,11 @@ data class ToolResultData(
     val subCost: Double? = null,
     /** Files the tool reported changing; for a subagent, every file its run changed. */
     val filesChanged: List<String> = emptyList(),
+    /**
+     * For a `batch` call, each step that ran with its own result, so the turn counts the tools the
+     * steps used and the files they wrote. Empty for every other call.
+     */
+    val batchSteps: List<Pair<ToolCallData, ToolResultData>> = emptyList(),
 )
 
 /**

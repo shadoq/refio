@@ -117,6 +117,7 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
     private val logger = dualLogger("ChatView")
     @Volatile
     private var onContinueRequested: (() -> Unit)? = null
+    private var onMessageRewound: ((String) -> Unit)? = null
 
     // Format markdown setting (loaded from config)
     @Volatile
@@ -242,7 +243,8 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
         sessionManager = sessionManager,
         scope = cs,
         parentComponent = this,
-        onContinueRequested = { onContinueRequested?.invoke() }
+        onContinueRequested = { onContinueRequested?.invoke() },
+        onMessageRewound = { text -> onMessageRewound?.invoke(text) },
     )
 
     private val userBubbleRenderer by lazy(LazyThreadSafetyMode.NONE) {
@@ -254,7 +256,8 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
             override fun rewindAndResendFromMessage(messageId: String, newContent: String) {
                 cs.launch {
                     try {
-                        sessionManager.rewindAndResendFromMessage(messageId, newContent)
+                        val restoreFiles = askRestoreFilesOnResend(project, sessionManager, messageId)
+                        sessionManager.rewindAndResendFromMessage(messageId, newContent, restoreFiles)
                     } catch (e: Exception) {
                         logger.error(e) { "Failed to rewind and resend from message $messageId" }
                         showNotification("Error", e.message ?: "Failed to rewind conversation", NotificationType.ERROR)
@@ -354,6 +357,8 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
     private val busyIndicatorLabel: JLabel
     private val toolCallProgressLabel: JLabel
     private val toolCallProgressPanel: JPanel
+    private val liveThinkingLabel: JLabel
+    private val liveThinkingPanel: JPanel
     private val busyIndicatorFrames = arrayOf("|", " ")
     private var busyIndicatorFrame = 0
     private var busyIndicatorTimer: Timer? = null
@@ -481,9 +486,24 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
             add(toolCallProgressLabel)
         }
 
+        // Transient "model is reasoning" indicator. Visible only while sessionManager.liveThinking is
+        // non-null, i.e. while thinking deltas stream before the answer text or a tool call starts.
+        liveThinkingLabel = JLabel("").apply {
+            font = LCATheme.smallFont.deriveFont(Font.ITALIC)
+            foreground = LCATheme.descriptionForeground
+        }
+        liveThinkingPanel = JBPanel<JBPanel<*>>().apply {
+            layout = FlowLayout(FlowLayout.LEFT, 6, 0)
+            border = LCATheme.paddedBorder(2, 8)
+            isOpaque = false
+            isVisible = false
+            add(liveThinkingLabel)
+        }
+
         val busyAndToolCallPanel = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = false
+            add(liveThinkingPanel)
             add(toolCallProgressPanel)
             add(busyIndicatorPanel)
         }
@@ -551,6 +571,14 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
             sessionManager.toolCallProgress.collect { progress ->
                 SwingUtilities.invokeLater {
                     updateToolCallProgress(progress)
+                }
+            }
+        }
+
+        cs.launch {
+            sessionManager.liveThinking.collect { preview ->
+                SwingUtilities.invokeLater {
+                    updateLiveThinking(preview)
                 }
             }
         }
@@ -650,6 +678,24 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
 
         busyIndicatorPanel.revalidate()
         busyIndicatorPanel.repaint()
+    }
+
+    @Suppress("MagicNumber")
+    private fun updateLiveThinking(preview: String?) {
+        if (preview == null) {
+            liveThinkingLabel.text = ""
+            liveThinkingPanel.isVisible = false
+        } else {
+            // One line, newest words last: the label must not grow the panel or wrap.
+            val oneLine = preview.replace(Regex("\\s+"), " ").trim()
+            val tail = if (oneLine.length > 100) "…" + oneLine.takeLast(100) else oneLine
+            liveThinkingLabel.text = "Thinking: $tail"
+            liveThinkingLabel.toolTipText = preview
+            liveThinkingPanel.isVisible = true
+        }
+
+        liveThinkingPanel.revalidate()
+        liveThinkingPanel.repaint()
     }
 
     @Suppress("MagicNumber")
@@ -919,7 +965,7 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
         type: NotificationType = NotificationType.INFORMATION
     ) {
         Notifications.Bus.notify(
-            Notification("Refio", title, content, type),
+            Notification("Refio.Notifications", title, content, type),
             project
         )
     }
@@ -947,6 +993,8 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
 
     fun dispose() {
         resizeDebounceTimer.stop()
+        busyIndicatorTimer?.stop()
+        busyIndicatorTimer = null
         disposeMessagePanels(messagePanelCache.values.map { it.panel })
         messagePanelCache.clear()
         cs.cancel()
@@ -954,6 +1002,11 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
 
     fun setContinuePromptHandler(handler: () -> Unit) {
         onContinueRequested = handler
+    }
+
+    /** Called with the text of a user message the timeline or Undo removed from the conversation. */
+    fun setMessageRewoundHandler(handler: (String) -> Unit) {
+        onMessageRewound = handler
     }
 
     /** The transcript the timeline projects; the same snapshot this view last rendered. */

@@ -157,11 +157,13 @@ class ChatRouter(
      */
     fun truncateHistoryFromMessage(taskId: String, fromMessageId: String): TruncateHistoryResponse {
         logger.info { "[ChatRouter] Truncating history from message: taskId=$taskId, fromMessageId=$fromMessageId" }
+        val fromCreatedAt = chatMessageRepository.findById(fromMessageId)?.createdAt
         val deletedCount = chatMessageRepository.deleteFromMessageInclusive(taskId, fromMessageId)
         return TruncateHistoryResponse(
             taskId = taskId,
             fromMessageId = fromMessageId,
-            deletedCount = deletedCount
+            deletedCount = deletedCount,
+            fromCreatedAt = fromCreatedAt,
         )
     }
 }
@@ -169,5 +171,7 @@ class ChatRouter(
 data class TruncateHistoryResponse(
     val taskId: String,
     val fromMessageId: String,
-    val deletedCount: Int
+    val deletedCount: Int,
+    /** When the first removed message was written; what happened from then on belongs to the removed turns. */
+    val fromCreatedAt: Long? = null,
 )

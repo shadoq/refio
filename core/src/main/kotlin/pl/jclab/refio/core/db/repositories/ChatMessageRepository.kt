@@ -37,6 +37,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
         agentDepth: Int? = null
     ): ChatMessage {
         return transaction {
+            val storedRawOutput = rawOutput?.takeUnless { role == MessageRole.TOOL && repeatsSubtaskResult(subtaskId, it) }
             val messageId = ChatMessagesTable.insert {
                 it[ChatMessagesTable.taskId] = taskId
                 it[ChatMessagesTable.agentInstanceId] = agentInstanceId
@@ -50,7 +51,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
                 it[ChatMessagesTable.toolCallId] = toolCallId
                 it[ChatMessagesTable.subtaskId] = subtaskId
                 it[ChatMessagesTable.isSummarized] = isSummarized
-                it[ChatMessagesTable.rawOutput] = rawOutput
+                it[ChatMessagesTable.rawOutput] = storedRawOutput
                 it[ChatMessagesTable.tokensIn] = tokensIn
                 it[ChatMessagesTable.tokensOut] = tokensOut
                 it[ChatMessagesTable.cost] = cost
@@ -130,7 +131,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
      */
     fun findById(id: String): ChatMessage? {
         return transaction {
-            ChatMessagesTable.selectAll()
+            messages()
                 .where { ChatMessagesTable.id eq id }
                 .map { rowToChatMessage(it) }
                 .singleOrNull()
@@ -142,7 +143,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
      */
     fun findByTaskId(taskId: String): List<ChatMessage> {
         return transaction {
-            ChatMessagesTable.selectAll()
+            messages()
                 .where { ChatMessagesTable.taskId eq taskId }
                 .orderBy(ChatMessagesTable.seq to SortOrder.ASC)
                 .map { rowToChatMessage(it) }
@@ -154,7 +155,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
      */
     fun findByRole(taskId: String, role: MessageRole): List<ChatMessage> {
         return transaction {
-            ChatMessagesTable.selectAll()
+            messages()
                 .where { (ChatMessagesTable.taskId eq taskId) and (ChatMessagesTable.role eq role) }
                 .orderBy(ChatMessagesTable.seq to SortOrder.ASC)
                 .map { rowToChatMessage(it) }
@@ -241,7 +242,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
      */
     fun findByAgentInstanceId(agentInstanceId: String): List<ChatMessage> {
         return transaction {
-            ChatMessagesTable.selectAll()
+            messages()
                 .where { ChatMessagesTable.agentInstanceId eq agentInstanceId }
                 .orderBy(ChatMessagesTable.seq to SortOrder.ASC)
                 .map { rowToChatMessage(it) }
@@ -262,7 +263,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
      */
     fun findHistoryForInvocation(taskId: String, agentInstanceId: String?): List<ChatMessage> {
         return transaction {
-            val query = ChatMessagesTable.selectAll().where {
+            val query = messages().where {
                 if (agentInstanceId == null) {
                     (ChatMessagesTable.taskId eq taskId) and ChatMessagesTable.agentInstanceId.isNull()
                 } else {
@@ -286,6 +287,23 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
     }
 
     /**
+     * A tool message's full output is the result its subtask already holds, so it is stored once,
+     * in the subtask, and the message's `raw_output` is left NULL. Every read joins the subtask back.
+     * Unambiguous because a tool message without a full output (an error, a refusal) always has a
+     * subtask without a result too.
+     */
+    private fun repeatsSubtaskResult(subtaskId: String?, rawOutput: String): Boolean {
+        if (subtaskId == null) return false
+        return SubtasksTable.select(SubtasksTable.result).where { SubtasksTable.id eq subtaskId }
+            .singleOrNull()?.get(SubtasksTable.result) == rawOutput
+    }
+
+    /** Messages with their subtask's result, which stands in for a `raw_output` left NULL. */
+    private fun messages(): Query =
+        ChatMessagesTable.join(SubtasksTable, JoinType.LEFT, onColumn = ChatMessagesTable.subtaskId, otherColumn = SubtasksTable.id)
+            .select(ChatMessagesTable.columns + SubtasksTable.result)
+
+    /**
      * Map database row to ChatMessage data class
      */
     private fun rowToChatMessage(row: ResultRow): ChatMessage {
@@ -303,7 +321,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
             toolCallId = row[ChatMessagesTable.toolCallId],
             subtaskId = row[ChatMessagesTable.subtaskId],
             isSummarized = row[ChatMessagesTable.isSummarized],
-            rawOutput = row[ChatMessagesTable.rawOutput],
+            rawOutput = row[ChatMessagesTable.rawOutput] ?: row.getOrNull(SubtasksTable.result),
             tokensIn = row[ChatMessagesTable.tokensIn],
             tokensOut = row[ChatMessagesTable.tokensOut],
             cost = row[ChatMessagesTable.cost],

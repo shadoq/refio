@@ -252,9 +252,13 @@ class LLMRetryHandler(
         // what actually recovers the call.
         if (pl.jclab.refio.core.errors.NativeToolTemplateError.matches(e)) return false
 
+        if (pl.jclab.refio.core.errors.TransientErrorClassifier.isGeminiOverloaded(e)) return false
+
         // Always retry rate limits and timeouts (typed)
         if (e is RefioError.LLMRateLimit) return true
-        if (e is RefioError.LLMTimeout) return true
+        // Except a local model server: it is up and was busy with this very request for the whole
+        // timeout, so sending it again costs another full timeout for the same outcome.
+        if (e is RefioError.LLMTimeout) return e.provider.lowercase() !in LOCAL_PROVIDERS
 
         // Connection failures carry the original cause only in `cause`: their message is a
         // user-facing hint ("Is Ollama running?") that matches none of the transient patterns.
@@ -338,6 +342,9 @@ data class RetryStats(
 
 /** Pauses between attempts in time-limited mode; the last one repeats. */
 private val BUDGET_PAUSES_MS = listOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L)
+
+/** Providers that run the model on the user's own machine. */
+private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio")
 
 /** How often a pause looks at the Stop flag. */
 private const val STOP_CHECK_MS = 1_000L

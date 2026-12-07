@@ -2,9 +2,12 @@ package pl.jclab.refio.cli.tui.state
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mu.KotlinLogging
@@ -35,7 +38,9 @@ class TuiSessionViewModel(
     internal val model: MutableStateFlow<String?>,
     internal val projectPath: Path,
     internal val projectId: String,
-    internal val stateManager: pl.jclab.refio.core.session.SessionStateManager
+    internal val stateManager: pl.jclab.refio.core.session.SessionStateManager,
+    /** A model picked in the session; it replaces `--model` for every slot of this run. */
+    internal val onModelPicked: (String?) -> Unit = {},
 ) {
     // --- StateFlows owned by this sub-VM ---
 
@@ -99,6 +104,28 @@ class TuiSessionViewModel(
      */
     private val _reasoningEffort = MutableStateFlow(ReasoningEffort.OFF)
     val reasoningEffort: StateFlow<ReasoningEffort> = _reasoningEffort.asStateFlow()
+
+    internal fun stateSignals(): Flow<Unit> = merge(
+        subtasks.map { Unit },
+        activePlan.map { Unit },
+        isPaused.map { Unit },
+        pendingPlanApproval.map { Unit },
+        selectedStepIndex.map { Unit },
+        executionStatus.map { Unit },
+        executionMode.map { Unit },
+        sessions.map { Unit },
+        selectedHistoryIndex.map { Unit },
+        historyFilter.map { Unit },
+        modelSelectorVisible.map { Unit },
+        modelSelectorCandidates.map { Unit },
+        modelSelectorIndex.map { Unit },
+        totalCost.map { Unit },
+        cachedTokens.map { Unit },
+        totalTokens.map { Unit },
+        thinkingEnabled.map { Unit },
+        reasoningEffort.map { Unit },
+        noEgressEnabled.map { Unit },
+    )
 
     // --- Callbacks to parent TuiViewModel ---
 
@@ -275,6 +302,25 @@ class TuiSessionViewModel(
             } catch (e: Exception) {
                 logger.warn(e) { "Failed to switch session: $sessionId" }
                 addSystemMessage("Failed to switch session: ${e.message}")
+            }
+        }
+    }
+
+    /** `/fork`: copies the current session's conversation into a new session and switches to the copy. */
+    fun forkSession() {
+        val r = getRouter() ?: return
+        val current = getTaskId() ?: run {
+            addSystemMessage("No session to fork")
+            return
+        }
+        scope.launch {
+            try {
+                val forkId = r.taskRouter.forkTask(current)
+                switchSession(forkId)
+                addSystemMessage("Forked into a new session (ID: ${forkId.take(8)}...); the original stays as it was")
+            } catch (e: Exception) {
+                logger.warn(e) { "Failed to fork session: $current" }
+                addSystemMessage("Failed to fork the session: ${e.message}")
             }
         }
     }
@@ -527,6 +573,7 @@ class TuiSessionViewModel(
             model.value = selected.ifBlank { null }
             resolveContextWindow(selected)
             addSystemMessage("Model set to: $selected")
+            onModelPicked(selected.ifBlank { null })
             // Persist to config (same key as IntelliJ: ui.selected_model)
             try {
                 getRouter()?.configRouter?.updateConfig("ui", "app", null, mapOf("selected_model" to selected))

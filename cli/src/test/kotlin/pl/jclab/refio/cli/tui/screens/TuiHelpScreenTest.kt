@@ -19,7 +19,7 @@ class TuiHelpScreenTest {
 
     @Test
     fun `three columns on a wide screen show everything without scrolling`() {
-        val out = text(TuiState(), 200, 49)
+        val out = text(TuiState(), 200, 50)
         assertEquals(3, TuiHelpScreen.columnsFor(200))
         assertTrue(out.last().contains("/ filter · Esc or F1 close"), out.last())
         assertTrue(out.any { it.contains("NAVIGATION") } && out.any { it.contains("STATUS BAR") }, out.joinToString("\n"))
@@ -36,7 +36,7 @@ class TuiHelpScreenTest {
     fun `slash filters the rows and keeps only matching sections`() {
         val out = text(TuiState(helpFilter = "diff"), 200, 49)
         assertTrue(out.any { it.contains("Open the full diff first") }, out.joinToString("\n"))
-        assertTrue(out.any { it.contains("@git_diff") })
+        assertTrue(out.any { it.contains("@diff") })
         assertFalse(out.any { it.contains("Ctrl+Q") })
         assertTrue(out.last().startsWith("/ diff_"))
     }

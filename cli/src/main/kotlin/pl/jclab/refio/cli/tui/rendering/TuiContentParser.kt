@@ -29,13 +29,13 @@ object TuiContentParser {
 
     // Closed fenced code block
     private val CODE_FENCE_REGEX = Regex(
-        """```(\w*)(?::([^\n]+))?\s*(.*?)```""",
+        """```(\w*)(?::([^\n]+))?[ \t]*\r?\n?(.*?)```""",
         setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.MULTILINE)
     )
 
     // Unclosed code fence (streaming)
     private val UNCLOSED_FENCE_REGEX = Regex(
-        """```(\w*)(?::([^\n]+))?\s*(.*)$""",
+        """```(\w*)(?::([^\n]+))?[ \t]*\r?\n?(.*)$""",
         setOf(RegexOption.DOT_MATCHES_ALL)
     )
 
@@ -57,8 +57,7 @@ object TuiContentParser {
         CODE_FENCE_REGEX.findAll(content).forEach { match ->
             val language = match.groupValues[1].takeIf { it.isNotBlank() } ?: "text"
             val filePath = match.groupValues[2].takeIf { it.isNotBlank() }?.trim()
-            val codeContent = match.groupValues[3].trim()
-                .replace("\r\n", "\n").replace("\r", "\n")
+            val codeContent = codeBody(match.groupValues[3], fenceIndent(content, match.range.first))
 
             anchors.add(AnchorMatch(
                 type = AnchorType.CODE,
@@ -149,13 +148,31 @@ object TuiContentParser {
             anchors.add(AnchorMatch(
                 type = AnchorType.CODE,
                 range = absoluteStart..contentLastIndex,
-                innerContent = unclosedFence.groupValues[3].trim()
-                    .replace("\r\n", "\n").replace("\r", "\n"),
+                innerContent = codeBody(unclosedFence.groupValues[3], fenceIndent(remaining, unclosedFence.range.first)),
                 language = unclosedFence.groupValues[1].takeIf { it.isNotBlank() } ?: "text",
                 filePath = unclosedFence.groupValues[2].takeIf { it.isNotBlank() }?.trim()
             ))
         }
     }
+
+    /** Spaces before a fence that starts its line, e.g. the three of a fence under "1. ". */
+    private fun fenceIndent(text: String, fenceStart: Int): Int {
+        val lineStart = text.lastIndexOf('\n', fenceStart - 1) + 1
+        val before = text.substring(lineStart, fenceStart)
+        return if (before.all { it == ' ' }) before.length else 0
+    }
+
+    /**
+     * The code between the fences: the fence's own indentation taken off every line (it belongs to the
+     * list the block sits in), the code's indentation kept, blank lines around it dropped.
+     */
+    private fun codeBody(raw: String, indent: Int): String =
+        raw.replace("\r\n", "\n").replace("\r", "\n")
+            .lines()
+            .map { line -> line.drop(line.takeWhile { it == ' ' }.length.coerceAtMost(indent)) }
+            .dropWhile { it.isBlank() }
+            .joinToString("\n")
+            .trimEnd()
 
     private fun addGapSegments(text: String, segments: MutableList<TuiContentSegment>) {
         val trimmed = text.trim()

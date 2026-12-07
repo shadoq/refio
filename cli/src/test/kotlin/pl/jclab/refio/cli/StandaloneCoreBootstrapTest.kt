@@ -44,6 +44,10 @@ class StandaloneCoreBootstrapTest {
     @Test
     fun `should initialize and shutdown full lifecycle`() {
         val tempDir = Files.createTempDirectory("refio-test-")
+        // A home of its own: starting the core migrates and compacts the database it opens, and a
+        // test must never do that to the developer's real ~/.refio.
+        val home = Files.createTempDirectory("refio-home-")
+        pl.jclab.refio.core.config.RefioHome.override(home)
         try {
             val bootstrap = StandaloneCoreBootstrap(tempDir)
 
@@ -56,15 +60,16 @@ class StandaloneCoreBootstrapTest {
             val refioDir = tempDir.resolve(".refio").toFile()
             assertTrue(refioDir.exists(), ".refio directory should be created")
 
-            // Database should be created in ~/.refio/data/
-            val userHome = System.getProperty("user.home")
-            val dbFile = java.io.File(userHome, ".refio/data/database.sqlite")
-            assertTrue(dbFile.exists(), "database.sqlite should be created in ~/.refio/data/")
+            // Database should be created in <refio home>/data/
+            val dbFile = home.resolve("data/database.sqlite").toFile()
+            assertTrue(dbFile.exists(), "database.sqlite should be created in <refio home>/data/")
 
             // Shutdown
             bootstrap.shutdown()
         } finally {
+            pl.jclab.refio.core.config.RefioHome.override(null)
             tempDir.toFile().deleteRecursively()
+            home.toFile().deleteRecursively()
         }
     }
 }

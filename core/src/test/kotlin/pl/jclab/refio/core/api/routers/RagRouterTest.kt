@@ -109,8 +109,8 @@ class RagRouterTest {
         )
         every { ragRepository.getIndexedFiles(projectRoot) } returns listOf(projectFile)
         every { documentationRepository.getDocSources(projectRoot) } returns listOf(docSource)
-        every { ragRepository.getIndexedFilesBySourceUrls(listOf(docSource.url)) } returns listOf(docFile)
-        every { ragRepository.getChunksForFile(1) } returns listOf(
+        every { ragRepository.getIndexedFilesBySourceUrls(any(), listOf(docSource.url)) } returns listOf(docFile)
+        every { ragRepository.getChunksForFile(any(), 1) } returns listOf(
             IndexChunk(
                 id = 101,
                 fileId = 1,
@@ -125,7 +125,7 @@ class RagRouterTest {
                 createdAt = 1L
             )
         )
-        every { ragRepository.getChunksForFile(2) } returns listOf(
+        every { ragRepository.getChunksForFile(any(), 2) } returns listOf(
             IndexChunk(
                 id = 102,
                 fileId = 2,
@@ -140,7 +140,7 @@ class RagRouterTest {
                 createdAt = 1L
             )
         )
-        every { ragRepository.getEmbeddingsForFile(1) } returns listOf(
+        every { ragRepository.getEmbeddingsForFile(any(), 1) } returns listOf(
             Embedding(
                 id = 201,
                 chunkId = 101,
@@ -150,7 +150,7 @@ class RagRouterTest {
                 createdAt = 1L
             )
         )
-        every { ragRepository.getEmbeddingsForFile(2) } returns listOf(
+        every { ragRepository.getEmbeddingsForFile(any(), 2) } returns listOf(
             Embedding(
                 id = 202,
                 chunkId = 102,
@@ -191,8 +191,8 @@ class RagRouterTest {
             )
         )
         every { documentationRepository.getDocSources(projectRoot) } returns emptyList()
-        every { ragRepository.getIndexedFilesBySourceUrls(any()) } returns emptyList()
-        every { ragRepository.getChunksForFile(1) } returns listOf(
+        every { ragRepository.getIndexedFilesBySourceUrls(any(), any()) } returns emptyList()
+        every { ragRepository.getChunksForFile(any(), 1) } returns listOf(
             IndexChunk(
                 id = 101,
                 fileId = 1,
@@ -207,7 +207,7 @@ class RagRouterTest {
                 createdAt = 1L
             )
         )
-        every { ragRepository.getEmbeddingsForFile(1) } returns listOf(
+        every { ragRepository.getEmbeddingsForFile(any(), 1) } returns listOf(
             Embedding(
                 id = 201,
                 chunkId = 101,

@@ -41,7 +41,8 @@ class EmbeddingInsert(
  * - Chunks
  * - Embeddings
  *
- * All operations are isolated per project via projectRoot (not taskId).
+ * All operations are isolated per project via projectRoot (not taskId); each project's rows live
+ * in that project's own database file.
  */
 class RagRepository {
 
@@ -53,6 +54,10 @@ class RagRepository {
          */
         private const val MAX_IN_LIST_SIZE = 900
     }
+
+    /** Every query runs against the file that holds [projectRoot]'s index (see [RagDatabases]). */
+    private fun <T> tx(projectRoot: String, block: Transaction.() -> T): T =
+        transaction(RagDatabases.forProject(projectRoot)) { block() }
 
     // ========== Indexed Files Operations ==========
 
@@ -70,7 +75,7 @@ class RagRepository {
         contentType: RagContentType = RagContentType.PROJECT_CODE,
         sourceUrl: String? = null,
         metadata: String? = null
-    ): Int = transaction {
+    ): Int = tx(projectRoot) {
         IndexFilesTable.insertAndGetId {
             it[IndexFilesTable.projectRoot] = projectRoot
             it[IndexFilesTable.filePath] = filePath
@@ -89,13 +94,14 @@ class RagRepository {
      * Update indexed file (for incremental reindexing)
      */
     fun updateIndexedFile(
+        projectRoot: String,
         fileId: Int,
         fileHash: String,
         checksum: String? = null,
         fileSize: Long,
         lastModified: Long,
         metadata: String? = null
-    ): Int = transaction {
+    ): Int = tx(projectRoot) {
         IndexFilesTable.update({ IndexFilesTable.id eq fileId }) {
             it[IndexFilesTable.fileHash] = fileHash
             it[IndexFilesTable.checksum] = checksum
@@ -144,9 +150,10 @@ class RagRepository {
         sourceUrl: String? = null,
         metadata: String? = null,
         chunks: (fileId: Int) -> List<ChunkInsert>
-    ): Int = transaction {
+    ): Int = tx(projectRoot) {
         val fileId = if (existingFileId != null) {
             updateIndexedFile(
+                projectRoot = projectRoot,
                 fileId = existingFileId,
                 fileHash = fileHash,
                 checksum = checksum,
@@ -154,7 +161,7 @@ class RagRepository {
                 lastModified = lastModified,
                 metadata = metadata
             )
-            deleteChunksForFile(existingFileId)
+            deleteChunksForFile(projectRoot, existingFileId)
             existingFileId
         } else {
             createIndexedFile(
@@ -171,14 +178,14 @@ class RagRepository {
             )
         }
 
-        createChunksBatch(chunks(fileId))
+        createChunksBatch(projectRoot, chunks(fileId))
         fileId
     }
 
     /**
      * Update indexed file metadata JSON (nullable to allow clearing).
      */
-    fun updateIndexedFileMetadata(fileId: Int, metadata: String?) = transaction {
+    fun updateIndexedFileMetadata(projectRoot: String, fileId: Int, metadata: String?) = tx(projectRoot) {
         IndexFilesTable.update({ IndexFilesTable.id eq fileId }) {
             it[IndexFilesTable.metadata] = metadata
         }
@@ -190,7 +197,7 @@ class RagRepository {
     fun getIndexedFiles(
         projectRoot: String,
         contentType: RagContentType? = null
-    ): List<IndexFile> = transaction {
+    ): List<IndexFile> = tx(projectRoot) {
         var query = IndexFilesTable.selectAll().where { IndexFilesTable.projectRoot eq projectRoot }
 
         if (contentType != null) {
@@ -203,7 +210,7 @@ class RagRepository {
     /**
      * Get indexed file by ID
      */
-    fun getIndexedFile(fileId: Int): IndexFile? = transaction {
+    fun getIndexedFile(projectRoot: String, fileId: Int): IndexFile? = tx(projectRoot) {
         IndexFilesTable.selectAll().where { IndexFilesTable.id eq fileId }
             .map { mapIndexFile(it) }
             .firstOrNull()
@@ -213,9 +220,9 @@ class RagRepository {
      * Get indexed files by IDs in batch (OPTIMIZATION for RAG search)
      * Fetches multiple files in a single query instead of N individual queries
      */
-    fun getFilesBatch(fileIds: List<Int>): List<IndexFile> = transaction {
+    fun getFilesBatch(projectRoot: String, fileIds: List<Int>): List<IndexFile> = tx(projectRoot) {
         if (fileIds.isEmpty()) {
-            return@transaction emptyList()
+            return@tx emptyList()
         }
 
         fileIds.chunked(MAX_IN_LIST_SIZE).flatMap { window ->
@@ -227,7 +234,7 @@ class RagRepository {
     /**
      * Get indexed file by path (for checking if already indexed)
      */
-    fun getIndexedFileByPath(projectRoot: String, filePath: String): IndexFile? = transaction {
+    fun getIndexedFileByPath(projectRoot: String, filePath: String): IndexFile? = tx(projectRoot) {
         IndexFilesTable.selectAll()
             .where { (IndexFilesTable.projectRoot eq projectRoot) and (IndexFilesTable.filePath eq filePath) }
             .map { mapIndexFile(it) }
@@ -237,9 +244,9 @@ class RagRepository {
     /**
      * Get indexed files by source URLs (for documentation)
      */
-    fun getIndexedFilesBySourceUrls(sourceUrls: List<String>): List<IndexFile> = transaction {
+    fun getIndexedFilesBySourceUrls(projectRoot: String, sourceUrls: List<String>): List<IndexFile> = tx(projectRoot) {
         if (sourceUrls.isEmpty()) {
-            return@transaction emptyList()
+            return@tx emptyList()
         }
 
         IndexFilesTable.selectAll()
@@ -251,21 +258,21 @@ class RagRepository {
     /**
      * Delete indexed file and cascading chunks/embeddings
      */
-    fun deleteIndexedFile(fileId: Int) = transaction {
+    fun deleteIndexedFile(projectRoot: String, fileId: Int) = tx(projectRoot) {
         IndexFilesTable.deleteWhere { IndexFilesTable.id eq fileId }
     }
 
     /**
      * Delete all indexed files for project (cleanup)
      */
-    fun deleteIndexedFilesForProject(projectRoot: String) = transaction {
+    fun deleteIndexedFilesForProject(projectRoot: String) = tx(projectRoot) {
         IndexFilesTable.deleteWhere { IndexFilesTable.projectRoot eq projectRoot }
     }
 
     /**
      * Delete indexed files by sourceUrl (for documentation cleanup)
      */
-    fun deleteIndexedFilesBySourceUrl(sourceUrl: String) = transaction {
+    fun deleteIndexedFilesBySourceUrl(projectRoot: String, sourceUrl: String) = tx(projectRoot) {
         IndexFilesTable.deleteWhere {
             (contentType eq RagContentType.DOCUMENTATION) and
             (IndexFilesTable.sourceUrl eq sourceUrl)
@@ -278,6 +285,7 @@ class RagRepository {
      * Create chunk
      */
     fun createChunk(
+        projectRoot: String,
         fileId: Int,
         chunkIndex: Int,
         content: String,
@@ -286,7 +294,7 @@ class RagRepository {
         startChar: Int? = null,
         endChar: Int? = null,
         metadata: String? = null
-    ): Int = transaction {
+    ): Int = tx(projectRoot) {
         val contentHash = calculateContentHash(content)
 
         IndexChunksTable.insertAndGetId {
@@ -308,8 +316,8 @@ class RagRepository {
      * lock acquisition — cuts the SQLite write pressure that contends with agent tool
      * writes during background indexing. Returns the number of rows inserted.
      */
-    fun createChunksBatch(chunks: List<ChunkInsert>): Int = transaction {
-        if (chunks.isEmpty()) return@transaction 0
+    fun createChunksBatch(projectRoot: String, chunks: List<ChunkInsert>): Int = tx(projectRoot) {
+        if (chunks.isEmpty()) return@tx 0
         IndexChunksTable.batchInsert(chunks) { c ->
             this[IndexChunksTable.fileId] = c.fileId
             this[IndexChunksTable.chunkIndex] = c.chunkIndex
@@ -326,7 +334,7 @@ class RagRepository {
     /**
      * Update chunk metadata JSON (nullable to allow clearing).
      */
-    fun updateChunkMetadata(chunkId: Int, metadata: String?) = transaction {
+    fun updateChunkMetadata(projectRoot: String, chunkId: Int, metadata: String?) = tx(projectRoot) {
         IndexChunksTable.update({ IndexChunksTable.id eq chunkId }) {
             it[IndexChunksTable.metadata] = metadata
         }
@@ -335,7 +343,7 @@ class RagRepository {
     /**
      * Get chunk by ID
      */
-    fun getChunk(chunkId: Int): IndexChunk? = transaction {
+    fun getChunk(projectRoot: String, chunkId: Int): IndexChunk? = tx(projectRoot) {
         IndexChunksTable.selectAll().where { IndexChunksTable.id eq chunkId }
             .map { mapIndexChunk(it) }
             .firstOrNull()
@@ -345,9 +353,9 @@ class RagRepository {
      * Get chunks by IDs in batch (OPTIMIZATION for RAG search)
      * Fetches multiple chunks in a single query instead of N individual queries
      */
-    fun getChunksBatch(chunkIds: List<Int>): List<IndexChunk> = transaction {
+    fun getChunksBatch(projectRoot: String, chunkIds: List<Int>): List<IndexChunk> = tx(projectRoot) {
         if (chunkIds.isEmpty()) {
-            return@transaction emptyList()
+            return@tx emptyList()
         }
 
         chunkIds.chunked(MAX_IN_LIST_SIZE).flatMap { window ->
@@ -367,7 +375,7 @@ class RagRepository {
     fun getFileIdsWithChunks(
         projectRoot: String,
         contentType: RagContentType? = null
-    ): Set<Int> = transaction {
+    ): Set<Int> = tx(projectRoot) {
         val query = IndexChunksTable
             .innerJoin(IndexFilesTable, { fileId }, { IndexFilesTable.id })
             .select(IndexChunksTable.fileId)
@@ -385,7 +393,7 @@ class RagRepository {
     /**
      * Get chunks for file
      */
-    fun getChunksForFile(fileId: Int): List<IndexChunk> = transaction {
+    fun getChunksForFile(projectRoot: String, fileId: Int): List<IndexChunk> = tx(projectRoot) {
         IndexChunksTable.selectAll().where { IndexChunksTable.fileId eq fileId }
             .orderBy(IndexChunksTable.chunkIndex to SortOrder.ASC)
             .map { mapIndexChunk(it) }
@@ -394,7 +402,7 @@ class RagRepository {
     /**
      * Get chunks for project
      */
-    fun getChunksForProject(projectRoot: String): List<IndexChunk> = transaction {
+    fun getChunksForProject(projectRoot: String): List<IndexChunk> = tx(projectRoot) {
         IndexChunksTable
             .innerJoin(IndexFilesTable, { fileId }, { IndexFilesTable.id })
             .selectAll().where { IndexFilesTable.projectRoot eq projectRoot }
@@ -404,7 +412,7 @@ class RagRepository {
     /**
      * Get chunks without embeddings for specific model
      */
-    fun getChunksWithoutEmbeddings(projectRoot: String, model: String): List<IndexChunk> = transaction {
+    fun getChunksWithoutEmbeddings(projectRoot: String, model: String): List<IndexChunk> = tx(projectRoot) {
         // SQL anti-join: LEFT JOIN embeddings (per model) and keep rows without a match.
         // Avoids materializing every embedded chunk id in memory and shipping a giant
         // NOT IN list back to SQLite.
@@ -428,7 +436,7 @@ class RagRepository {
      * Lightweight chunkIndex -> chunk id lookup for one file (no content column loaded).
      * Used to attach batch-inserted embeddings to their freshly batch-inserted chunks.
      */
-    fun getChunkIdsByIndexForFile(fileId: Int): Map<Int, Int> = transaction {
+    fun getChunkIdsByIndexForFile(projectRoot: String, fileId: Int): Map<Int, Int> = tx(projectRoot) {
         IndexChunksTable
             .select(IndexChunksTable.id, IndexChunksTable.chunkIndex)
             .where { IndexChunksTable.fileId eq fileId }
@@ -438,14 +446,14 @@ class RagRepository {
     /**
      * Delete chunks for file (for reindexing)
      */
-    fun deleteChunksForFile(fileId: Int) = transaction {
+    fun deleteChunksForFile(projectRoot: String, fileId: Int) = tx(projectRoot) {
         IndexChunksTable.deleteWhere { IndexChunksTable.fileId eq fileId }
     }
 
     /**
      * Delete all chunks for project (cleanup)
      */
-    fun deleteChunksForProject(projectRoot: String) = transaction {
+    fun deleteChunksForProject(projectRoot: String) = tx(projectRoot) {
         val fileIds = IndexFilesTable
             .selectAll()
             .where { IndexFilesTable.projectRoot eq projectRoot }
@@ -469,11 +477,12 @@ class RagRepository {
      * may have evicted the file row).
      */
     fun createEmbedding(
+        projectRoot: String,
         chunkId: Int,
         model: String,
         vector: ByteArray,
         dimensions: Int
-    ): Int? = transaction {
+    ): Int? = tx(projectRoot) {
         EmbeddingsTable.insertIgnoreAndGetId {
             it[EmbeddingsTable.chunkId] = chunkId
             it[EmbeddingsTable.model] = model
@@ -488,8 +497,8 @@ class RagRepository {
      * background embedding generation with a single writer-lock acquisition. Returns the
      * number of rows the batch attempted (duplicates ignored by SQLite are not subtracted).
      */
-    fun createEmbeddingsBatch(items: List<EmbeddingInsert>): Int = transaction {
-        if (items.isEmpty()) return@transaction 0
+    fun createEmbeddingsBatch(projectRoot: String, items: List<EmbeddingInsert>): Int = tx(projectRoot) {
+        if (items.isEmpty()) return@tx 0
         EmbeddingsTable.batchInsert(items, ignore = true) { e ->
             this[EmbeddingsTable.chunkId] = e.chunkId
             this[EmbeddingsTable.model] = e.model
@@ -501,7 +510,7 @@ class RagRepository {
     /**
      * Get embedding for chunk and model
      */
-    fun getEmbedding(chunkId: Int, model: String): Embedding? = transaction {
+    fun getEmbedding(projectRoot: String, chunkId: Int, model: String): Embedding? = tx(projectRoot) {
         EmbeddingsTable.selectAll().where { (EmbeddingsTable.chunkId eq chunkId) and (EmbeddingsTable.model eq model) }
             .map { mapEmbedding(it) }
             .firstOrNull()
@@ -514,7 +523,7 @@ class RagRepository {
         projectRoot: String,
         model: String,
         contentType: RagContentType? = null
-    ): List<Embedding> = transaction {
+    ): List<Embedding> = tx(projectRoot) {
         val query = EmbeddingsTable
             .innerJoin(IndexChunksTable, { chunkId }, { IndexChunksTable.id })
             .innerJoin(IndexFilesTable, { IndexChunksTable.fileId }, { IndexFilesTable.id })
@@ -533,7 +542,7 @@ class RagRepository {
         projectRoot: String,
         model: String,
         contentType: RagContentType? = null
-    ): Int = transaction {
+    ): Int = tx(projectRoot) {
         val query = EmbeddingsTable
             .innerJoin(IndexChunksTable, { chunkId }, { IndexChunksTable.id })
             .innerJoin(IndexFilesTable, { IndexChunksTable.fileId }, { IndexFilesTable.id })
@@ -554,7 +563,7 @@ class RagRepository {
         contentType: RagContentType? = null,
         afterId: Int = 0,
         limit: Int
-    ): List<Embedding> = transaction {
+    ): List<Embedding> = tx(projectRoot) {
         // Keyset pagination (id > afterId) instead of OFFSET so paging over a large
         // embedding table stays O(page) per query rather than scanning skipped rows.
         val query = EmbeddingsTable
@@ -581,14 +590,14 @@ class RagRepository {
     /**
      * Get embeddings for file
      */
-    fun getEmbeddingsForFile(fileId: Int, model: String? = null): List<Embedding> = transaction {
+    fun getEmbeddingsForFile(projectRoot: String, fileId: Int, model: String? = null): List<Embedding> = tx(projectRoot) {
         val chunks = IndexChunksTable
             .selectAll()
             .where { IndexChunksTable.fileId eq fileId }
             .map { it[IndexChunksTable.id].value }
 
         if (chunks.isEmpty()) {
-            return@transaction emptyList()
+            return@tx emptyList()
         }
 
         var query = EmbeddingsTable.selectAll().where { EmbeddingsTable.chunkId inList chunks }
@@ -603,14 +612,14 @@ class RagRepository {
     /**
      * Delete embeddings for chunk
      */
-    fun deleteEmbeddingsForChunk(chunkId: Int) = transaction {
+    fun deleteEmbeddingsForChunk(projectRoot: String, chunkId: Int) = tx(projectRoot) {
         EmbeddingsTable.deleteWhere { EmbeddingsTable.chunkId eq chunkId }
     }
 
     /**
      * Delete all embeddings for project (cleanup)
      */
-    fun deleteEmbeddingsForProject(projectRoot: String) = transaction {
+    fun deleteEmbeddingsForProject(projectRoot: String) = tx(projectRoot) {
         val chunkIds = IndexChunksTable
             .innerJoin(IndexFilesTable, { fileId }, { IndexFilesTable.id })
             .selectAll()
@@ -625,7 +634,7 @@ class RagRepository {
     /**
      * Get the contentHash for a specific chunk.
      */
-    fun getChunkContentHash(chunkId: Int): String? = transaction {
+    fun getChunkContentHash(projectRoot: String, chunkId: Int): String? = tx(projectRoot) {
         IndexChunksTable.selectAll().where { IndexChunksTable.id eq chunkId }
             .map { it[IndexChunksTable.contentHash] }
             .firstOrNull()
@@ -634,7 +643,7 @@ class RagRepository {
     /**
      * Get all chunk IDs that have embeddings for a given model in a project.
      */
-    fun getEmbeddingChunkIds(projectRoot: String, model: String): Set<Int> = transaction {
+    fun getEmbeddingChunkIds(projectRoot: String, model: String): Set<Int> = tx(projectRoot) {
         EmbeddingsTable
             .innerJoin(IndexChunksTable, { chunkId }, { IndexChunksTable.id })
             .innerJoin(IndexFilesTable, { IndexChunksTable.fileId }, { IndexFilesTable.id })
@@ -649,7 +658,7 @@ class RagRepository {
     /**
      * Get RAG statistics for project
      */
-    fun getStatistics(projectRoot: String): RagStatistics = transaction {
+    fun getStatistics(projectRoot: String): RagStatistics = tx(projectRoot) {
         val filesCount = IndexFilesTable
             .selectAll().where { IndexFilesTable.projectRoot eq projectRoot }
             .count()

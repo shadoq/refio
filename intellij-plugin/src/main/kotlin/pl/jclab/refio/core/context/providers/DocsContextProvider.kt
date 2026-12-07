@@ -128,7 +128,7 @@ class DocsContextProvider(
             }
 
             val sourceKey = sourceKey(selectedSource)
-            val files = ragRepository.getIndexedFilesBySourceUrls(listOf(sourceKey))
+            val files = ragRepository.getIndexedFilesBySourceUrls(projectRoot, listOf(sourceKey))
             if (files.isEmpty()) {
                 return@withContext listOf(
                     errorItem(
@@ -139,7 +139,7 @@ class DocsContextProvider(
             }
 
             val chunks = files.flatMap { file ->
-                ragRepository.getChunksForFile(file.id).map { chunk -> chunk to file }
+                ragRepository.getChunksForFile(projectRoot, file.id).map { chunk -> chunk to file }
             }
 
             if (chunks.isEmpty()) {
@@ -199,7 +199,7 @@ class DocsContextProvider(
             }
 
             val filtered = ragResults.filter { result ->
-                ragRepository.getIndexedFile(result.fileId)?.sourceUrl == sourceKey
+                ragRepository.getIndexedFile(projectRoot, result.fileId)?.sourceUrl == sourceKey
             }
 
             if (filtered.isEmpty()) {
@@ -309,13 +309,7 @@ class DocsContextProvider(
             add(projectRoot.uppercase())
         }.filter { it.isNotBlank() }
 
-        val results = mutableMapOf<Int, pl.jclab.refio.core.db.DocumentationSource>()
-        variants.forEach { root ->
-            documentationRepository.getDocSources(root).forEach { source ->
-                results[source.id] = source
-            }
-        }
-        return results.values.sortedByDescending { it.createdAt }
+        return documentationRepository.getDocSourcesMatching(projectRoot, variants)
     }
 
     private fun createRagSearchService(): Pair<RagSearchService, String>? {

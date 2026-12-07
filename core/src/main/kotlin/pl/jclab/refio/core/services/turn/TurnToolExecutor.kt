@@ -42,7 +42,9 @@ import pl.jclab.refio.core.tools.base.ToolCategory
 import pl.jclab.refio.core.tools.base.ToolMode
 import pl.jclab.refio.core.tools.base.ToolRegistry
 import pl.jclab.refio.core.tools.base.ToolResult
+import pl.jclab.refio.core.tools.implementations.BatchTool
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.services.hooks.HookInput
 import pl.jclab.refio.core.utils.GsonInstance.gson
 import org.jetbrains.exposed.sql.transactions.transaction
 
@@ -466,6 +468,12 @@ class TurnToolExecutor(
         val EXECUTION_TOOL_NAMES = setOf("run_code", "run_terminal_command")
 
         /**
+         * WRITE tools that change Refio's own files rather than the project (`project_memory` edits
+         * `.refio/memory.md`), so a call to them is not a delivered edit.
+         */
+        val NON_PROJECT_WRITE_TOOL_NAMES = setOf("project_memory")
+
+        /**
          * Count the calls in a batch that BOTH match [matches] and actually landed - i.e. their
          * execution did not report a failure.
          *
@@ -524,7 +532,9 @@ class TurnToolExecutor(
             "run_code",
             "run_process_background",
             "ask_user",
-            "sleep"
+            "sleep",
+            // Each step is a normal call with its own budget; the batch itself only waits for them.
+            BatchTool.NAME
         )
 
         /** Longest command shown in the approval line before it is cut short. */
@@ -655,6 +665,8 @@ class TurnToolExecutor(
         agentName: String? = null,
         /** Multi-agent session id used by send_message / answer_message + inbox lookups. Defaults to taskId. */
         sessionId: String? = null,
+        /** Per-turn phase callback; falls back to legacy [turnStateUpdater] property if omitted. */
+        stateUpdater: ((TurnPhase) -> Unit)? = this.turnStateUpdater,
     ): List<Pair<ToolCallData, ToolResultData>> = coroutineScope {
         // Create subtasks for all tool calls (PENDING status).
         // Allocate each order_index via createNext: parallel subagents share this parent taskId,
@@ -698,7 +710,7 @@ class TurnToolExecutor(
                 "taskId" to taskId,
                 "success" to "false",
                 "mode" to mode.name
-            ))
+            ), listener)
             logger.warn {
                 "[TOOL_BLOCKED] runId=$runId, depth=$depth, tool=${toolCall.name}, " +
                     "subagent=${profileOverrides?.subagentName ?: "-"}"
@@ -737,7 +749,9 @@ class TurnToolExecutor(
         // that writes files, or one served by a one-slot Ollama, runs in order like a write tool.
         if (config.parallelReadTools && allowedIndexed.size > 1 && !shouldDisableParallel) {
             val (readOnlyIndexed, writeIndexed) = allowedIndexed.partition { (_, tc) ->
-                toolRegistry.getTool(tc.name)?.mode == ToolMode.READ_ONLY && !subagentRunsInOrder(tc, mode)
+                toolRegistry.getTool(tc.name)?.mode == ToolMode.READ_ONLY && !subagentRunsInOrder(tc, mode) &&
+                    // A batch may hold writes and approvals, so it never runs beside other calls.
+                    tc.name != BatchTool.NAME
             }
 
             if (readOnlyIndexed.isNotEmpty() && writeIndexed.isEmpty()) {
@@ -774,42 +788,17 @@ class TurnToolExecutor(
                                 depth = depth,
                                 profileOverrides = profileOverrides,
                                 _subtaskIds = subtaskIds,
-                                taskStep = subtaskSteps[toolCall.id] ?: iteration
+                                taskStep = subtaskSteps[toolCall.id] ?: iteration,
+                                agentName = agentName,
+                                sessionId = sessionId,
+                                stateUpdater = stateUpdater,
                             )
                             originalIndex to (toolCall to result)
                         }
                     }.awaitAll()
                 }
 
-                val writeResults = writeIndexed.map { (originalIndex, toolCall) ->
-                    if (GlobalMetrics.isCancelled()) {
-                        throw kotlinx.coroutines.CancellationException("Operation cancelled by user")
-                    }
-                    val subtaskId = subtaskIds[toolCall.id]!!
-
-                    // Snapshot-before-write is centralized in executeSingleTool (covers the
-                    // non-streaming write path uniformly), so the parallel branch needs no extra block.
-                    val result = executeSingleTool(
-                        taskId = taskId,
-                        toolCall = toolCall,
-                        subtaskId = subtaskId,
-                        listener = listener,
-                        iteration = iteration,
-                        _config = config,
-                        mode = mode,
-                        executionMode = executionMode,
-                        runId = runId,
-                        depth = depth,
-                        profileOverrides = profileOverrides,
-                        _subtaskIds = subtaskIds,
-                        taskStep = subtaskSteps[toolCall.id] ?: iteration,
-                        agentName = agentName,
-                        sessionId = sessionId,
-                    )
-                    originalIndex to (toolCall to result)
-                }
-
-                val allResults = (blockedResults + readOnlyResults + writeResults)
+                val allResults = (blockedResults + readOnlyResults)
                     .sortedBy { it.first }
                     .map { it.second }
 
@@ -824,7 +813,7 @@ class TurnToolExecutor(
         // Sequential execution
         val sequentialResults = mutableListOf<Pair<Int, Pair<ToolCallData, ToolResultData>>>()
         for ((index, toolCall) in allowedIndexed) {
-            if (GlobalMetrics.isCancelled()) {
+            if (GlobalMetrics.isCancelled(taskId)) {
                 throw kotlinx.coroutines.CancellationException("Operation cancelled by user")
             }
             val subtaskId = subtaskIds[toolCall.id]!!
@@ -841,7 +830,10 @@ class TurnToolExecutor(
                 depth = depth,
                 profileOverrides = profileOverrides,
                 _subtaskIds = subtaskIds,
-                taskStep = subtaskSteps[toolCall.id] ?: iteration
+                taskStep = subtaskSteps[toolCall.id] ?: iteration,
+                agentName = agentName,
+                sessionId = sessionId,
+                stateUpdater = stateUpdater,
             )
             sequentialResults.add(index to (toolCall to resultData))
         }
@@ -880,9 +872,10 @@ class TurnToolExecutor(
      * Snapshot a write tool's target file before execution so the edit can be rolled back.
      * Covers the non-streaming execution path (toolExecutor.executeTool); streaming editors
      * already snapshot inside ToolExecutor.executeToolsWithStreaming. No-op for reads, for
-     * disabled snapshots, or when no path / snapshot service is available.
+     * disabled snapshots, or when no path / snapshot service is available. The group is tagged with
+     * the user message of the running turn, so undo can restore the files turn by turn.
      */
-    private fun maybeSnapshotBeforeWrite(
+    private suspend fun maybeSnapshotBeforeWrite(
         taskId: String,
         subtaskId: String,
         toolCall: ToolCallData,
@@ -906,7 +899,7 @@ class TurnToolExecutor(
                 }
                 return
             }
-            val snapshotId = snapshotService.createSnapshot(taskId, subtaskId, paths)
+            val snapshotId = snapshotService.createSnapshot(taskId, subtaskId, paths, currentTurnUserMessageId())
             if (snapshotId != null) {
                 subtaskRepository.linkSnapshot(subtaskId, snapshotId)
             }
@@ -1045,6 +1038,8 @@ class TurnToolExecutor(
         sessionId: String? = null,
         /** The call's position in the whole task (its subtask's order index). */
         taskStep: Int = iteration,
+        /** Per-turn phase callback; falls back to legacy [turnStateUpdater] property if omitted. */
+        stateUpdater: ((TurnPhase) -> Unit)? = this.turnStateUpdater,
     ): ToolResultData {
         if (toolCall.error != null) {
             val errorText = "Error: ${toolCall.error}"
@@ -1054,7 +1049,7 @@ class TurnToolExecutor(
                 "taskId" to taskId,
                 "success" to "false",
                 "mode" to mode.name
-            ))
+            ), listener)
             subtaskRepository.updateStatus(subtaskId, TaskStatus.FAILED)
             subtaskRepository.updateResult(subtaskId, result = null, errorMessage = errorText)
             logger.debug { "[SUBTASK_FAILED] subtaskId=$subtaskId, tool=${toolCall.name}, error=$errorText" }
@@ -1074,7 +1069,7 @@ class TurnToolExecutor(
             val permissionLevel = permissionsService.getPermission(toolCall.name, mode)
             if (permissionLevel == PermissionLevel.ASK) {
                 val argumentsMap = TurnJsonUtils.parseJsonToMap(toolCall.arguments)
-                turnStateUpdater?.invoke(TurnPhase.WAITING_FOR_PERMISSION)
+                stateUpdater?.invoke(TurnPhase.WAITING_FOR_PERMISSION)
 
                 val request = ToolApprovalService.ApprovalRequest(
                     requestId = "${taskId}_${toolCall.id}",
@@ -1087,7 +1082,7 @@ class TurnToolExecutor(
 
                 val decision = approvalService.requestApproval(request)
 
-                turnStateUpdater?.invoke(TurnPhase.EXECUTING_TOOLS)
+                stateUpdater?.invoke(TurnPhase.EXECUTING_TOOLS)
 
                 when (decision) {
                     is ToolApprovalService.ApprovalDecision.Approved -> { /* continue */ }
@@ -1144,6 +1139,25 @@ class TurnToolExecutor(
         }
         // --- end ASK permission check ---
 
+        if (toolCall.name == BatchTool.NAME) {
+            return executeBatch(
+                taskId = taskId,
+                toolCall = toolCall,
+                subtaskId = subtaskId,
+                listener = listener,
+                iteration = iteration,
+                config = _config,
+                mode = mode,
+                executionMode = executionMode,
+                runId = runId,
+                depth = depth,
+                profileOverrides = profileOverrides,
+                agentName = agentName,
+                sessionId = sessionId,
+                stateUpdater = stateUpdater,
+            )
+        }
+
         // --- Re-read-after-write suppression ---
         // If this read_file targets a path a write tool already produced this turn (with no failure
         // since), return a short in-band notice instead of the file content. The write's diff is
@@ -1177,7 +1191,7 @@ class TurnToolExecutor(
                     "taskId" to taskId,
                     "success" to "true",
                     "mode" to mode.name
-                ))
+                ), listener)
                 subtaskRepository.updateStatus(subtaskId, TaskStatus.SUCCESS)
                 subtaskRepository.updateResult(subtaskId, result = notice, summary = notice)
                 return ToolResultData(
@@ -1202,11 +1216,37 @@ class TurnToolExecutor(
             logger.debug { "[SUBTASK_RUNNING] subtaskId=$subtaskId, tool=${toolCall.name}" }
 
             listener?.onToolExecutionStarted(taskId, toolCall)
-            hookService?.trigger("before_tool", mapOf(
-                "toolName" to toolCall.name,
-                "taskId" to taskId,
-                "mode" to mode.name
-            ))
+            val hookDecision = hookService?.decide(
+                "before_tool",
+                mapOf(
+                    "toolName" to toolCall.name,
+                    "taskId" to taskId,
+                    "mode" to mode.name
+                ),
+                listener = listener,
+                input = HookInput(toolArgs = toolCall.arguments),
+            )
+            if (hookDecision != null && hookDecision.blocked) {
+                // Same shape as a call a permission rule refused: the turn goes on and the model is
+                // told why this call did not run. The finally block below closes the tool operation.
+                val reason = hookDecision.reason ?: "no reason given"
+                val errorText = "Error: Blocked by a hook: $reason. This call did not run; " +
+                    "retrying it unchanged will be blocked again."
+                listener?.onToolExecutionCompleted(taskId, toolCall, errorText, false)
+                subtaskRepository.updateStatus(subtaskId, TaskStatus.FAILED)
+                subtaskRepository.updateResult(subtaskId, result = null, errorMessage = "Blocked by a hook: $reason")
+                logger.info { "[HOOK_BLOCKED] tool='${toolCall.name}': $reason" }
+                return ToolResultData(
+                    toolCallId = toolCall.id,
+                    subtaskId = subtaskId,
+                    content = errorText,
+                    isSummarized = false,
+                    success = false,
+                    rawOutput = null,
+                    metadata = null,
+                    notPermitted = true,
+                )
+            }
 
             val argumentsMap = TurnJsonUtils.parseJsonToMap(toolCall.arguments).toMutableMap()
             injectNestedSubagentMetadata(
@@ -1462,12 +1502,7 @@ class TurnToolExecutor(
                 }
 
                 listener?.onToolExecutionCompleted(taskId, toolCall, summaryResult.summary, true)
-                hookService?.trigger("after_tool", mapOf(
-                    "toolName" to toolCall.name,
-                    "taskId" to taskId,
-                    "success" to "true",
-                    "mode" to mode.name
-                ))
+                val hookNote = afterToolHookNote(taskId, toolCall, mode, success = true, listener, outputWithWarnings)
 
                 subtaskRepository.updateStatus(subtaskId, TaskStatus.SUCCESS)
                 subtaskRepository.updateResult(subtaskId, result = outputWithWarnings, summary = summaryResult.summary)
@@ -1522,7 +1557,7 @@ class TurnToolExecutor(
                 val resultData = ToolResultData(
                     toolCallId = toolCall.id,
                     subtaskId = subtaskId,
-                    content = effectiveContent,
+                    content = hookNote?.let { "$effectiveContent\n\n$it" } ?: effectiveContent,
                     isSummarized = effectivelySummarized,
                     success = true,
                     rawOutput = outputWithWarnings,
@@ -1565,12 +1600,7 @@ class TurnToolExecutor(
                     }
                 }
                 listener?.onToolExecutionCompleted(taskId, toolCall, errorText, false)
-                hookService?.trigger("after_tool", mapOf(
-                    "toolName" to toolCall.name,
-                    "taskId" to taskId,
-                    "success" to "false",
-                    "mode" to mode.name
-                ))
+                val hookNote = afterToolHookNote(taskId, toolCall, mode, success = false, listener, errorText)
 
                 subtaskRepository.updateStatus(subtaskId, TaskStatus.FAILED)
                 subtaskRepository.updateResult(subtaskId, result = null, errorMessage = errorText)
@@ -1581,7 +1611,7 @@ class TurnToolExecutor(
                 return ToolResultData(
                     toolCallId = toolCall.id,
                     subtaskId = subtaskId,
-                    content = errorText,
+                    content = hookNote?.let { "$errorText\n\n$it" } ?: errorText,
                     isSummarized = false,
                     success = false,
                     rawOutput = null,
@@ -1591,7 +1621,9 @@ class TurnToolExecutor(
                         gson.toJson(buildToolResultMetadata(toolCall.name, argumentsMap, it))
                     },
                     // A subagent that failed half-way has still changed these.
-                    filesChanged = toolResult.filesChanged.orEmpty()
+                    filesChanged = toolResult.filesChanged.orEmpty(),
+                    // Negative codes mean the command timed out or never started.
+                    commandFailed = (toolResult.exitCode ?: 0) > 0
                 )
             }
         } catch (e: CancellationException) {
@@ -1609,7 +1641,7 @@ class TurnToolExecutor(
                 "taskId" to taskId,
                 "success" to "false",
                 "mode" to mode.name
-            ))
+            ), listener)
 
             subtaskRepository.updateStatus(subtaskId, TaskStatus.FAILED)
             subtaskRepository.updateResult(
@@ -1632,6 +1664,173 @@ class TurnToolExecutor(
         } finally {
             GlobalMetrics.endOperation(toolToken)
         }
+    }
+
+    /**
+     * Runs the `after_tool` hooks. A hook that blocks cannot undo a call that already ran, so its
+     * reason comes back as a note to append to the result the model sees; null when none blocked.
+     */
+    private suspend fun afterToolHookNote(
+        taskId: String,
+        toolCall: ToolCallData,
+        mode: TaskMode,
+        success: Boolean,
+        listener: TurnEventListener?,
+        resultText: String,
+    ): String? {
+        val decision = hookService?.decide(
+            "after_tool",
+            mapOf(
+                "toolName" to toolCall.name,
+                "taskId" to taskId,
+                "success" to success.toString(),
+                "mode" to mode.name
+            ),
+            listener = listener,
+            input = HookInput(toolArgs = toolCall.arguments, toolResult = resultText),
+        ) ?: return null
+        return if (decision.blocked) "Hook note: ${decision.reason ?: "no reason given"}" else null
+    }
+
+    /**
+     * Runs the steps of a `batch` call in order. Each step becomes its own tool call (id
+     * `<batch id>-<n>`) and goes through [executeToolCalls] exactly like a call the model made, so
+     * mode permissions, the profile filter, approval, snapshots, hooks and subtasks all apply. A user
+     * who rejects a step ends the turn as for any call; the rejection is reported under the batch
+     * call's id, the one the model knows.
+     */
+    private suspend fun executeBatch(
+        taskId: String,
+        toolCall: ToolCallData,
+        subtaskId: String,
+        listener: TurnEventListener?,
+        iteration: Int,
+        config: TurnLoopConfig,
+        mode: TaskMode,
+        executionMode: ExecutionMode,
+        runId: String,
+        depth: Int,
+        profileOverrides: TurnProfileOverrides?,
+        agentName: String?,
+        sessionId: String?,
+        stateUpdater: ((TurnPhase) -> Unit)?,
+    ): ToolResultData {
+        subtaskRepository.updateStatus(subtaskId, TaskStatus.RUNNING)
+        listener?.onToolExecutionStarted(taskId, toolCall)
+
+        fun finish(content: String, success: Boolean, steps: List<Pair<ToolCallData, ToolResultData>>): ToolResultData {
+            listener?.onToolExecutionCompleted(taskId, toolCall, content, success)
+            subtaskRepository.updateStatus(subtaskId, if (success) TaskStatus.SUCCESS else TaskStatus.FAILED)
+            if (success) {
+                subtaskRepository.updateResult(subtaskId, result = content, summary = content)
+            } else {
+                subtaskRepository.updateResult(subtaskId, result = content, errorMessage = content.lineSequence().first())
+            }
+            return ToolResultData(
+                toolCallId = toolCall.id,
+                subtaskId = subtaskId,
+                content = content,
+                isSummarized = false,
+                success = success,
+                rawOutput = content,
+                loopSignature = content,
+                metadata = null,
+                filesChanged = steps.flatMap { it.second.filesChanged }.distinct(),
+                batchSteps = steps,
+            )
+        }
+
+        if (toolRegistry.getTool(BatchTool.NAME)?.isAvailable == false) {
+            return finish("Error: batch is turned off (tools.batch_enabled=false). Make the calls one by one.", false, emptyList())
+        }
+        val request = BatchTool.parse(toolCall.arguments).getOrElse {
+            return finish("Error: ${it.message}", false, emptyList())
+        }
+
+        val stepCap = (BatchTool.TOTAL_OUTPUT_MAX_CHARS / request.steps.size)
+            .coerceAtMost(BatchTool.STEP_OUTPUT_MAX_CHARS)
+        val report = StringBuilder()
+        val ranSteps = mutableListOf<Pair<ToolCallData, ToolResultData>>()
+        val stepResults = mutableMapOf<Int, String>()
+        var succeeded = 0
+        var failed = 0
+        var stopped = false
+
+        for ((index, step) in request.steps.withIndex()) {
+            val number = index + 1
+            if (stopped) {
+                report.append("\n[$number] ${step.tool}: skipped, an earlier step failed")
+                continue
+            }
+            if (GlobalMetrics.isCancelled(taskId)) {
+                throw CancellationException("Operation cancelled by user")
+            }
+            val refusal = batchStepRefusal(step.tool, mode, taskId)
+            val arguments = if (refusal == null) BatchTool.substitute(step.args, stepResults, number) else null
+            val problem = refusal ?: arguments?.exceptionOrNull()?.message
+            val (ok, text) = if (problem != null) {
+                false to "Error: $problem"
+            } else {
+                val stepCall = ToolCallData(id = "${toolCall.id}-$number", name = step.tool, arguments = arguments!!.getOrThrow())
+                val stepResult = try {
+                    executeToolCalls(
+                        taskId = taskId,
+                        toolCalls = listOf(stepCall),
+                        mode = mode,
+                        executionMode = executionMode,
+                        listener = listener,
+                        iteration = iteration,
+                        config = config,
+                        profileOverrides = profileOverrides,
+                        runId = runId,
+                        depth = depth,
+                        agentName = agentName,
+                        sessionId = sessionId,
+                        stateUpdater = stateUpdater,
+                    ).single().second
+                } catch (e: ToolRejectedException) {
+                    val text = "Error: User rejected step $number (${step.tool}) - ${e.reason ?: "no reason"}"
+                    listener?.onToolExecutionCompleted(taskId, toolCall, text, false)
+                    subtaskRepository.updateStatus(subtaskId, TaskStatus.FAILED)
+                    subtaskRepository.updateResult(subtaskId, result = null, errorMessage = text)
+                    throw ToolRejectedException(toolName = e.toolName, toolCallId = toolCall.id, reason = e.reason)
+                }
+                ranSteps += stepCall to stepResult
+                if (stepResult.success) {
+                    stepResults[number] = stepResult.loopSignature ?: stepResult.rawOutput ?: stepResult.content
+                }
+                stepResult.success to stepResult.content
+            }
+            if (ok) succeeded++ else failed++
+            report.append("\n[$number] ${step.tool}: ${if (ok) "ok" else "failed"}\n")
+            report.append(pl.jclab.refio.core.services.context.ToolResultCompression.headTailTruncate(text.trim(), stepCap))
+            if (!ok && !request.continueOnError) {
+                stopped = true
+            }
+        }
+
+        val skipped = request.steps.size - succeeded - failed
+        val header = "batch: ${request.steps.size} step(s), $succeeded succeeded, $failed failed, $skipped skipped"
+        logger.info { "[BATCH] taskId=$taskId call=${toolCall.id} $header" }
+        return finish(header + "\n" + report.toString(), failed == 0, ranSteps)
+    }
+
+    /**
+     * Why a step cannot run as part of a batch, or null when it may. Mirrors what the model is
+     * offered in this mode, so a batch never reaches a tool the model could not call directly.
+     */
+    private fun batchStepRefusal(toolName: String, mode: TaskMode, taskId: String): String? {
+        if (toolName == BatchTool.NAME || isDelegationTool(toolName)) {
+            return "'$toolName' cannot be a batch step; call it on its own"
+        }
+        val tool = toolRegistry.getTool(toolName) ?: return "Unknown tool '$toolName'"
+        if (mode != TaskMode.AGENT && tool.mode != ToolMode.READ_ONLY) {
+            return "Tool '$toolName' changes files or runs commands and is not allowed in ${mode.name} mode"
+        }
+        if (permissionsService?.getPermission(toolName, mode, taskId) == PermissionLevel.OFF) {
+            return "Tool '$toolName' is turned off in ${mode.name} mode"
+        }
+        return null
     }
 
     /**
@@ -1742,7 +1941,7 @@ class TurnToolExecutor(
      * no file - so a loop of failing commands with no real edit is never mistaken for a delivered turn.
      */
     fun isFileWriteTool(toolName: String): Boolean =
-        isWriteTool(toolName) && toolName !in EXECUTION_TOOL_NAMES
+        isWriteTool(toolName) && toolName !in EXECUTION_TOOL_NAMES && toolName !in NON_PROJECT_WRITE_TOOL_NAMES
 
     /**
      * Count information-gathering calls (reads/searches) in a batch. Feeds the consolidation

@@ -23,6 +23,9 @@ fun interface TurnRunner {
 interface LongTaskListener {
     fun onRoundStarted(round: Int, state: LongTaskState) {}
     fun onRoundFinished(record: RoundRecord, state: LongTaskState) {}
+
+    /** A message running as several attempts moved on; [line] says where it stands, e.g. "attempts 1/3 done · worktree". */
+    fun onAttemptsProgress(line: String) {}
 }
 
 /** What the runner needs to know about a round beyond the turn's own result. */
@@ -144,6 +147,8 @@ class LongTaskRunner(
         val checkable = turn != null && !stopped && turn.stopReason !in UNCHECKED
         val result = if (checkable && turn != null) check.check(turn) else null
         val steps = safeSteps(state.taskId)
+        val note = RoundLedger.parseNote(turn?.response)
+        val failure = result?.takeIf { !it.passed }?.let { RoundLedger.failureOf(it.failure) }
         val draft = RoundRecord(
             round = round,
             durationMs = clock() - startedAt,
@@ -155,6 +160,10 @@ class LongTaskRunner(
             filesWritten = runCatching { facts.filesWritten(state.taskId, startedAt) }.getOrDefault(0),
             planStepsDone = steps.count { it.status == PlanStepStatus.COMPLETED },
             progress = false,
+            tried = note.tried,
+            ruledOut = note.ruledOut.takeIf { it.isNotEmpty() },
+            failureLine = failure?.line,
+            failureSignature = failure?.signature,
         )
         val record = draft.copy(progress = checkable && RoundProgress.madeProgress(state.rounds.lastOrNull(), draft))
         val counted = state.copy(

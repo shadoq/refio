@@ -1284,5 +1284,6 @@ internal class BubbleComponentFactory(
         ContextType.DOCS -> "\uD83D\uDCDA"
         ContextType.RULES -> "\uD83D\uDCCB"
         ContextType.OPEN -> "\uD83D\uDC41\uFE0F"
+        ContextType.IMAGE -> "\uD83D\uDDBC\uFE0F"
     }
 }

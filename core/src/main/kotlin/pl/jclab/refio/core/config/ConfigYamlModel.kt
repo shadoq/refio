@@ -173,7 +173,9 @@ data class RagConfig(
 @Serializable
 data class UiConfig(
     val selectedMode: String? = null,
-    val selectedModel: String? = null
+    val selectedModel: String? = null,
+    /** Colour theme of the terminal UI, by name (`default`, `nord`, ...). */
+    val tuiTheme: String? = null
 )
 
 @Serializable
@@ -287,6 +289,8 @@ data class HooksConfig(
     val beforeTool: List<HookDefinition>? = null,
     @SerialName("after_tool")
     val afterTool: List<HookDefinition>? = null,
+    @SerialName("before_turn_end")
+    val beforeTurnEnd: List<HookDefinition>? = null,
     @SerialName("on_agent_complete")
     val onAgentComplete: List<HookDefinition>? = null,
     @SerialName("on_agent_error")

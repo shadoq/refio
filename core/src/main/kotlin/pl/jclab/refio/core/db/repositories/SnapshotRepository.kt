@@ -6,8 +6,8 @@ import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.statements.api.ExposedBlob
 import org.jetbrains.exposed.sql.transactions.transaction
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
@@ -49,6 +49,26 @@ class SnapshotRepository {
                 "originalSize=$originalSize, compressedSize=${compressed.size}, ratio=$compressionRatio"
             }
 
+            findById(snapshotId) ?: throw IllegalStateException("Failed to retrieve created snapshot")
+        }
+    }
+
+    /**
+     * Record that [filePath] did not exist before the write: restoring this snapshot deletes the file.
+     */
+    fun createAbsent(taskId: String, groupId: String, filePath: String): Snapshot {
+        return transaction {
+            val snapshotId = SnapshotsTable.insert {
+                it[SnapshotsTable.taskId] = taskId
+                it[SnapshotsTable.groupId] = groupId
+                it[SnapshotsTable.filePath] = filePath
+                it[contentHash] = ""
+                it[contentCompressed] = ExposedBlob(ByteArray(0))
+                it[originalSize] = 0L
+                it[absent] = true
+            } get SnapshotsTable.id
+
+            logger.info { "Created absent-file snapshot: id=$snapshotId, file=$filePath" }
             findById(snapshotId) ?: throw IllegalStateException("Failed to retrieve created snapshot")
         }
     }
@@ -120,9 +140,12 @@ class SnapshotRepository {
     }
 
     /**
-     * Decompress snapshot content
+     * Decompress snapshot content. A file that did not exist before the write reads as empty.
      */
     fun decompressContent(snapshot: Snapshot): String {
+        if (snapshot.absent) {
+            return ""
+        }
         return decompress(snapshot.contentCompressed)
     }
 
@@ -164,19 +187,20 @@ class SnapshotRepository {
     private fun compress(content: String): ByteArray {
         val input = content.toByteArray(Charsets.UTF_8)
         val deflater = Deflater()
-        deflater.setInput(input)
-        deflater.finish()
+        try {
+            deflater.setInput(input)
+            deflater.finish()
 
-        val outputStream = ByteArrayOutputStream()
-        val buffer = ByteArray(1024)
-        while (!deflater.finished()) {
-            val count = deflater.deflate(buffer)
-            outputStream.write(buffer, 0, count)
+            val outputStream = ByteArrayOutputStream()
+            val buffer = ByteArray(1024)
+            while (!deflater.finished()) {
+                val count = deflater.deflate(buffer)
+                outputStream.write(buffer, 0, count)
+            }
+            return outputStream.toByteArray()
+        } finally {
+            deflater.end()
         }
-        outputStream.close()
-        deflater.end()
-
-        return outputStream.toByteArray()
     }
 
     /**
@@ -184,18 +208,27 @@ class SnapshotRepository {
      */
     private fun decompress(compressed: ByteArray): String {
         val inflater = Inflater()
-        inflater.setInput(compressed)
+        try {
+            inflater.setInput(compressed)
 
-        val outputStream = ByteArrayOutputStream()
-        val buffer = ByteArray(1024)
-        while (!inflater.finished()) {
-            val count = inflater.inflate(buffer)
-            outputStream.write(buffer, 0, count)
+            val outputStream = ByteArrayOutputStream()
+            val buffer = ByteArray(1024)
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buffer)
+                if (count == 0) {
+                    if (inflater.needsDictionary()) {
+                        throw DataFormatException("Snapshot payload requires an unsupported zlib dictionary")
+                    }
+                    if (inflater.needsInput()) {
+                        throw DataFormatException("Truncated or corrupted snapshot zlib payload (${compressed.size} bytes)")
+                    }
+                }
+                outputStream.write(buffer, 0, count)
+            }
+            return outputStream.toByteArray().toString(Charsets.UTF_8)
+        } finally {
+            inflater.end()
         }
-        outputStream.close()
-        inflater.end()
-
-        return outputStream.toByteArray().toString(Charsets.UTF_8)
     }
 
     /**
@@ -211,7 +244,8 @@ class SnapshotRepository {
             contentCompressed = row[SnapshotsTable.contentCompressed].bytes,
             originalSize = row[SnapshotsTable.originalSize],
             compressionRatio = row[SnapshotsTable.compressionRatio],
-            createdAt = row[SnapshotsTable.createdAt]
+            createdAt = row[SnapshotsTable.createdAt],
+            absent = row[SnapshotsTable.absent]
         )
     }
 }

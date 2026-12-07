@@ -557,3 +557,14 @@ data class MultiAgentInstanceResponse(
     /** Files the agent's turn changed. */
     val filesChanged: List<String> = emptyList(),
 )
+
+/** A config value the engine resolves without a database row; see ConfigRouter.getUnstoredValues. */
+data class UnstoredConfigValue(val value: String, val fromYaml: Boolean)
+
+/** Outcome of ConfigRouter.applyModelPreset: models of the preset that are not available here. */
+data class ApplyModelPresetResult(
+    val presetName: String,
+    val missingModels: List<String>,
+    /** False when the preset's default model is not available: nothing was changed then. */
+    val applied: Boolean = true,
+)

@@ -428,6 +428,20 @@ class ContextServiceTest {
         }
 
         @Test
+        fun `project instructions reach the first prompt of a session on a large context window`() {
+            // AGENTS.md had no budget of its own: below ~12k tokens it slipped in on the small-window
+            // headroom, above it the first turn of every session went out without the instructions.
+            every { configService.getContextBudget(any(), any(), any()) } returns
+                pl.jclab.refio.core.services.context.ContextBudget.forContextSize(128_000)
+            val context = createMinimalProjectContextDTO().copy(projectInstructions = "## AGENTS.md\nBuild with gradlew.bat -p")
+
+            val prompt = service.buildLLMContextPrompt(context)
+
+            assertTrue(prompt.contains("<PROJECT_INSTRUCTIONS>"), prompt)
+            assertTrue(prompt.contains("Build with gradlew.bat -p"))
+        }
+
+        @Test
         fun `should include project context section tag`() {
             val context = createMinimalProjectContextDTO()
             val prompt = service.buildLLMContextPrompt(context)

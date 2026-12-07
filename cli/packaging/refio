@@ -1,0 +1,18 @@
+#!/bin/sh
+# Starts Refio with the Java runtime shipped in this folder, so no Java has to be installed.
+# Works when called through a symlink (for example ~/.local/bin/refio).
+
+app_path=$0
+while [ -h "$app_path" ]; do
+    ls=$( ls -ld "$app_path" )
+    link=${ls#*' -> '}
+    case $link in
+      /*)   app_path=$link ;;
+      *)    app_path="${app_path%/*}/$link" ;;
+    esac
+done
+APP_HOME=$( cd -P "${app_path%/*}/.." > /dev/null && pwd )
+
+JAVA_HOME="$APP_HOME/runtime"
+export JAVA_HOME
+exec "$APP_HOME/libexec/refio" "$@"

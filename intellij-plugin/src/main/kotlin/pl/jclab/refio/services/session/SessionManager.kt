@@ -39,7 +39,7 @@ import pl.jclab.refio.ui.components.toolbar.StatusBar
 import java.util.*
 
 @Service(Service.Level.PROJECT)
-class SessionManager(private val project: Project) {
+class SessionManager(private val project: Project) : com.intellij.openapi.Disposable {
 
     private val logger = dualLogger("SessionManager")
 
@@ -62,10 +62,8 @@ class SessionManager(private val project: Project) {
             content = "Error: ${exception.message}\n\nStack trace: ${exception.stackTraceToString()}",
             createdAt = System.currentTimeMillis()
         )
-        // We can't use `cs` here because it's not yet initialized (exceptionHandler is
-        // defined before cs). GlobalScope is acceptable here as a last-resort error reporter.
-        @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-        kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+        // Show error message in chat without GlobalScope by dispatching on our error-safe scope
+        errorReporterScope.launch {
             try {
                 stateManager.appendMessage(errorMessage)
             } catch (e: Exception) {
@@ -74,6 +72,7 @@ class SessionManager(private val project: Project) {
         }
     }
 
+    private val errorReporterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cs = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     private val stateManager = SessionStateManager()
@@ -90,6 +89,7 @@ class SessionManager(private val project: Project) {
     val isPaused: StateFlow<Boolean> = stateManager.isPaused
     val isGenerating: StateFlow<Boolean> = stateManager.isGenerating
     val toolCallProgress: StateFlow<pl.jclab.refio.core.api.ToolCallProgress?> = stateManager.toolCallProgress
+    val liveThinking: StateFlow<String?> = stateManager.liveThinking
     val pendingContextRefs: StateFlow<List<ContextReference>> = stateManager.pendingContextRefs
     val pendingUserInput: StateFlow<String> = stateManager.pendingUserInput
     val contextSectionTokens: StateFlow<Map<String, pl.jclab.refio.core.api.ContextSectionTokenInfo>> =
@@ -392,12 +392,17 @@ class SessionManager(private val project: Project) {
     }
 
     /**
-     * Rewind conversation to the given message (inclusive), delete all related execution/planning data,
-     * and re-send as a fresh message using the standard flow of the current mode.
+     * Rewind conversation to the given message (inclusive), delete the execution/planning data of the
+     * removed turns, and re-send as a fresh message using the standard flow of the current mode.
      *
-     * No confirmation dialog is shown by design (per UX spec).
+     * @param restoreFiles Also put the files written by tools back to their state before the message.
+     *        The caller asks the user; by default the files stay as they are.
      */
-    suspend fun rewindAndResendFromMessage(fromMessageId: String, newContent: String): Message {
+    suspend fun rewindAndResendFromMessage(
+        fromMessageId: String,
+        newContent: String,
+        restoreFiles: Boolean = false,
+    ): Message {
         val trimmed = newContent.trim()
         if (trimmed.isBlank()) {
             throw IllegalArgumentException("Message content cannot be blank")
@@ -411,16 +416,8 @@ class SessionManager(private val project: Project) {
         cancelStreaming()
         cancelExecution()
 
-        // 1) Truncate chat history from pivot (inclusive)
-        projectRouter.chatRouter.truncateHistoryFromMessage(
-            taskId = session.id,
-            fromMessageId = fromMessageId
-        )
-
-        // 2) Clear related execution data (subtasks/logs/snapshots)
-        projectRouter.subtaskRouter.deleteAllSubtasks(session.id)
-        projectRouter.apiLogsRouter.deleteApiLogsByTaskId(session.id)
-        projectRouter.snapshotRouter.deleteSnapshotsByTaskId(session.id)
+        // 1-2) Truncate chat history from pivot (inclusive) and clear related execution data
+        coreSessionService.rewindHistory(session.id, fromMessageId, restoreFiles = restoreFiles)
 
         // 3) Clear planning state if in PLAN mode (plans are tied to session)
         if (session.mode == TaskMode.PLAN) {
@@ -434,6 +431,37 @@ class SessionManager(private val project: Project) {
 
         // 5) Re-send using standard path for the active mode
         return sendMessage(trimmed, contextRefs = emptyList())
+    }
+
+    /**
+     * Rewind the active session to before the turn of [userMessageId]: put the files written by tools
+     * back ([restoreFiles]), remove the turn and everything after it from the conversation
+     * ([rewindConversation]), or both. Terminal commands are not undone.
+     *
+     * @return The file restore result when files were restored, otherwise null.
+     */
+    suspend fun rewindToTurn(
+        userMessageId: String,
+        restoreFiles: Boolean,
+        rewindConversation: Boolean,
+    ): pl.jclab.refio.core.services.SessionUndoService.TurnRestoreResult? {
+        val session = modeSwitchMutex.withLock {
+            stateManager.getActiveSession() ?: throw IllegalStateException("No active session")
+        }
+        if (!rewindConversation) {
+            return if (restoreFiles) apiRouter.snapshotRouter.restoreToBefore(session.id, userMessageId) else null
+        }
+
+        cancelStreaming()
+        cancelExecution()
+        val result = coreSessionService.rewindHistory(session.id, userMessageId, restoreFiles = restoreFiles)
+        if (session.mode == TaskMode.PLAN) {
+            stateManager.setActivePlan(null)
+            stateManager.setPlanSteps(emptyList())
+        }
+        messageDispatcher.loadMessages()
+        subtaskTracker.loadSubtasks()
+        return result
     }
 
     /**
@@ -609,8 +637,9 @@ class SessionManager(private val project: Project) {
     /**
      * Dispose resources.
      */
-    fun dispose() {
+    override fun dispose() {
         cs.cancel()
+        errorReporterScope.cancel()
     }
 
     /**
@@ -629,6 +658,17 @@ class SessionManager(private val project: Project) {
     /**
      * Request conversation summary generation for the active session.
      */
+    /**
+     * `!command` typed in the chat: runs in the project directory without the model; the command and
+     * its output join the conversation of the active session, which is created when there is none.
+     */
+    suspend fun runShellCommand(command: String, mode: TaskMode, executionMode: ExecutionMode?): pl.jclab.refio.core.session.UserShellCommand.Result {
+        val session = stateManager.getActiveSession() ?: createSession("Session (${mode.name})", mode, executionMode)
+        val result = projectRouter.userShellCommand.run(session.id, command)
+        if (result.ran) messageDispatcher.loadMessages()
+        return result
+    }
+
     suspend fun generateSummary() {
         val currentSession = stateManager.getActiveSession()
             ?: throw IllegalStateException("No active session to summarize")

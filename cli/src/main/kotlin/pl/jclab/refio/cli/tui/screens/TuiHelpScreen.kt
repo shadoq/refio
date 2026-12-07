@@ -26,11 +26,11 @@ object TuiHelpScreen {
     val SECTIONS: List<Section> = listOf(
         Section("Navigation", listOf(
             Row("F1", "Help (this screen)"),
-            Row("F2-F8", "Panels: steps, context, RAG, logs, debug, API, files"),
-            Row("F2-F8 again", "Close the panel and the right column"),
+            Row("F2 F3 F5-F8 F10", "Panels: steps, context, logs, debug, API, files, RAG; again closes"),
+            Row("F4", "Changes: diffs per turn and for the session"),
             Row("F9", "Settings"),
             Row("Alt+H", "Session history"),
-            Row("Esc", "Close the panel, back to the chat"),
+            Row("Esc", "Close the panel or the selection, back to the chat"),
             Row("Tab", "Focus: panel or prompt"),
         )),
         Section("Chat & input", listOf(
@@ -51,7 +51,8 @@ object TuiHelpScreen {
         Section("Messages", listOf(
             Row("↑/↓ PgUp/PgDn", "Scroll the chat"),
             Row("Ctrl+P / Ctrl+B", "Select the previous / next message or tool"),
-            Row("Space / Enter", "Expand the selected tool's output"),
+            Row("Space / Enter", "Expand or fold the selected tool's output"),
+            Row("Ctrl+R", "Expand or fold the last tools, or the selected one"),
             Row("o", "Open the selected tool's whole output"),
             Row("v", "Show the whole selected message"),
             Row("Ctrl+Y", "Copy the selection (or the last message)"),
@@ -86,7 +87,7 @@ object TuiHelpScreen {
             Row("↑/↓", "Select a section"),
             Row("Enter / i", "Show the section's content"),
         )),
-        Section("RAG panel (F4)", listOf(
+        Section("RAG panel (F10)", listOf(
             Row("↑/↓ Enter", "Select and open a file"),
             Row("v", "Chunks of the selected file"),
             Row("r / e / s / c", "Reindex / embeddings / stop / clear"),
@@ -111,17 +112,21 @@ object TuiHelpScreen {
         Section("In the prompt", listOf(
             Row("@file:<path>", "Attach a file"),
             Row("@folder:<path>", "Attach a directory tree"),
-            Row("@git_diff", "Attach uncommitted changes"),
+            Row("@diff", "Attach uncommitted changes"),
             Row("@codebase:<query>", "Search the index (RAG)"),
             Row("@docs:<query>", "Search indexed documentation"),
-            Row("!<agent>", "Run a subagent"),
-            Row("/<template>", "Prompt template, e.g. /explain /fix /test"),
+            Row("@<subagent> <task>", "Run a subagent (PLAN or AGENT mode)"),
+            Row("!<cmd> · !!<cmd>", "Shell command; the model reads it next message, !! asks it at once"),
+            Row("/<template>", "Prompt template, e.g. /explain /fix /test /init"),
+            Row("/<skill>", "Insert a skill's instructions (SKILL.md)"),
         )),
-        Section("Commands", SlashActions.ALL.map { Row("/${it.name}", "${it.description} (${it.shortcut})") } + listOf(
+        Section("Commands", SlashActions.helpRows().map { (names, text) -> Row(names, text) } + listOf(
             Row("/until <command>", "Rounds until the command exits with 0"),
             Row("/goal <condition>", "Goal the judge checks after a turn"),
-            Row("/long on | off", "Run the goal in rounds / single turns"),
-            Row("/long rounds | hours", "Limits of a long task"),
+            Row("/long on|off|rounds|hours", "Run the goal in rounds; limits of a long task"),
+            Row("/attempts N|off|worktree|sequential", "Run each message as N attempts, keep the best"),
+            Row("/memory", "Show the memory files and their paths"),
+            Row("/undo /rewind /changes", "Undo the last turn; pick a turn to rewind; diffs per turn and session"),
         )),
         Section("Modes", listOf(
             Row("CHAT", "Conversation only, no tools"),
@@ -163,8 +168,10 @@ object TuiHelpScreen {
         val colWidths = List(columns) { i -> (width - (columns - 1)) / columns + if (i == columns - 1) (width - (columns - 1)) % columns else 0 }
         val framed = sections.map { section -> sectionFrame(section, colWidths.first(), frame, theme, glyphs) }
 
-        // Fill the columns in order, moving on once a column reaches its share of the total height.
-        val target = (framed.sumOf { it.size } + columns - 1) / columns
+        // Fill the columns in order, moving on once the next section would pass the target height. The target
+        // is the lowest one at which every section fits in the columns, so no column is left far taller.
+        val sizes = framed.map { it.size }
+        val target = ((sizes.maxOrNull() ?: 0)..sizes.sum()).first { columnsNeeded(sizes, it) <= columns }
         val stacks = List(columns) { mutableListOf<String>() }
         var col = 0
         for ((i, lines) in framed.withIndex()) {
@@ -186,6 +193,17 @@ object TuiHelpScreen {
             else -> theme.style("/ filter · Esc or F1 close", fg = ThemeColor.DIM)
         }
         return (shown + List(bodyHeight - shown.size) { "" } + footer).map { TuiRenderBuffer.fitToWidth(it, width) }
+    }
+
+    /** Columns the sections take, in order, when a column may hold [height] lines. */
+    private fun columnsNeeded(sizes: List<Int>, height: Int): Int {
+        var columns = 1
+        var used = 0
+        for (size in sizes) {
+            if (used > 0 && used + size > height) { columns++; used = 0 }
+            used += size
+        }
+        return columns
     }
 
     private fun sectionFrame(section: Section, width: Int, frame: Frame, theme: Theme, glyphs: Glyphs): List<String> {

@@ -25,6 +25,7 @@ import pl.jclab.refio.cli.tui.state.TuiTab
  * CHAT:
  *   Enter        → Send message
  *   Shift+Tab    → Cycle mode (Chat→Plan→Agent)
+ *   Ctrl+R       → Expand/fold the selected tool row, or the last tool group
  *   Ctrl+C       → Cancel current operation
  *   Ctrl+Q       → Quit
  */
@@ -55,9 +56,13 @@ sealed class TuiAction {
     data object ToggleExecutionMode : TuiAction()
     data object SelectModel : TuiAction()
     data object NewSession : TuiAction()
+    data object ForkSession : TuiAction()
     data object ContinueConversation : TuiAction()
     data object SummarizeConversation : TuiAction()
     data object CopyLastMessage : TuiAction()
+
+    /** Save the clipboard image to `.refio/images` and add an `@image:` reference to the prompt. */
+    data object PasteImage : TuiAction()
     data object CycleAgentFilter : TuiAction()
     data object MessageSelectionUp : TuiAction()
     data object MessageSelectionDown : TuiAction()
@@ -125,26 +130,28 @@ object TuiKeybindings {
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.HELP), "\u001bOP")         // F1
         keyMap.bind(TuiAction.SwitchTab(TuiTab.STEPS), "\u001bOQ")              // F2
         keyMap.bind(TuiAction.SwitchTab(TuiTab.CONTEXT), "\u001bOR")            // F3
-        keyMap.bind(TuiAction.SwitchTab(TuiTab.RAG), "\u001bOS")                // F4
+        keyMap.bind(TuiAction.SwitchScreen(TuiScreen.CHANGES), "\u001bOS")     // F4
         keyMap.bind(TuiAction.SwitchTab(TuiTab.LOGS), "\u001b[15~")             // F5
         keyMap.bind(TuiAction.SwitchTab(TuiTab.DEBUG), "\u001b[17~")            // F6
         keyMap.bind(TuiAction.SwitchTab(TuiTab.API_LOGS), "\u001b[18~")         // F7
         keyMap.bind(TuiAction.SwitchTab(TuiTab.FILES), "\u001b[19~")            // F8
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.SETTINGS), "\u001b[20~")   // F9
+        keyMap.bind(TuiAction.SwitchTab(TuiTab.RAG), "\u001b[21~")              // F10
         // Alternative xterm F-key sequences (some terminals use \u001b[11~ for F1, etc.)
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.HELP), "\u001b[11~")       // F1 alt
         keyMap.bind(TuiAction.SwitchTab(TuiTab.STEPS), "\u001b[12~")            // F2 alt
         keyMap.bind(TuiAction.SwitchTab(TuiTab.CONTEXT), "\u001b[13~")          // F3 alt
-        keyMap.bind(TuiAction.SwitchTab(TuiTab.RAG), "\u001b[14~")              // F4 alt
+        keyMap.bind(TuiAction.SwitchScreen(TuiScreen.CHANGES), "\u001b[14~")   // F4 alt
         bindCapability(keyMap, terminal, Capability.key_f1, TuiAction.SwitchScreen(TuiScreen.HELP))
         bindCapability(keyMap, terminal, Capability.key_f2, TuiAction.SwitchTab(TuiTab.STEPS))
         bindCapability(keyMap, terminal, Capability.key_f3, TuiAction.SwitchTab(TuiTab.CONTEXT))
-        bindCapability(keyMap, terminal, Capability.key_f4, TuiAction.SwitchTab(TuiTab.RAG))
+        bindCapability(keyMap, terminal, Capability.key_f4, TuiAction.SwitchScreen(TuiScreen.CHANGES))
         bindCapability(keyMap, terminal, Capability.key_f5, TuiAction.SwitchTab(TuiTab.LOGS))
         bindCapability(keyMap, terminal, Capability.key_f6, TuiAction.SwitchTab(TuiTab.DEBUG))
         bindCapability(keyMap, terminal, Capability.key_f7, TuiAction.SwitchTab(TuiTab.API_LOGS))
         bindCapability(keyMap, terminal, Capability.key_f8, TuiAction.SwitchTab(TuiTab.FILES))
         bindCapability(keyMap, terminal, Capability.key_f9, TuiAction.SwitchScreen(TuiScreen.SETTINGS))
+        bindCapability(keyMap, terminal, Capability.key_f10, TuiAction.SwitchTab(TuiTab.RAG))
 
         // --- Shift+Tab → Cycle mode ---
         keyMap.bind(TuiAction.CycleMode, "\u001b[Z")                            // Shift+Tab (reverse tab / CSI Z)
@@ -164,14 +171,19 @@ object TuiKeybindings {
         keyMap.bind(TuiAction.SelectModel, KeyMap.ctrl('O'))                    // Ctrl+O
         keyMap.bind(TuiAction.MessageSelectionUp, KeyMap.ctrl('P'))             // Ctrl+P
         keyMap.bind(TuiAction.Quit, KeyMap.ctrl('Q'))                           // Ctrl+Q
+        keyMap.bind(TuiAction.ToggleExpand, KeyMap.ctrl('R'))                   // Ctrl+R: expand/fold the last tools
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.SETTINGS), KeyMap.ctrl('S')) // Ctrl+S
         keyMap.bind(TuiAction.ToggleThinking, KeyMap.ctrl('T'))                 // Ctrl+T
         keyMap.bind(TuiAction.NewSession, KeyMap.ctrl('W'))                     // Ctrl+W
         keyMap.bind(TuiAction.CopyLastMessage, KeyMap.ctrl('Y'))                // Ctrl+Y
+        keyMap.bind(TuiAction.PasteImage, KeyMap.ctrl('V'))                     // Ctrl+V: clipboard image (Cmd+V still pastes text)
 
         // --- Alt combinations ---
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.HISTORY), KeyMap.alt('h')) // Alt+H
         keyMap.bind(TuiAction.SwitchScreen(TuiScreen.HISTORY), KeyMap.alt('H'))
+        // Alt+V: clipboard image where the terminal keeps Ctrl+V for its own paste (Windows Terminal)
+        keyMap.bind(TuiAction.PasteImage, KeyMap.alt('v'))
+        keyMap.bind(TuiAction.PasteImage, KeyMap.alt('V'))
 
         // --- Escape (pure ESC, not start of a sequence) ---
         // JLine's KeyMap uses ambiguousTimeout to distinguish ESC from escape sequences.
@@ -224,6 +236,7 @@ object TuiKeybindings {
             "\u001b[6~" -> TuiAction.PageDown
             "\u001b[Z" -> TuiAction.CycleMode                                   // Shift+Tab
             "\u001bh", "\u001bH" -> TuiAction.SwitchScreen(TuiScreen.HISTORY)
+            "\u001bv", "\u001bV" -> TuiAction.PasteImage
             else -> null
         }
     }
@@ -244,8 +257,10 @@ object TuiKeybindings {
             15 -> TuiAction.SelectModel
             16 -> TuiAction.MessageSelectionUp
             17 -> TuiAction.Quit
+            18 -> TuiAction.ToggleExpand
             19 -> TuiAction.SwitchScreen(TuiScreen.SETTINGS)
             20 -> TuiAction.ToggleThinking
+            22 -> TuiAction.PasteImage             // Ctrl+V
             23 -> TuiAction.NewSession
             25 -> TuiAction.CopyLastMessage
             27 -> TuiAction.BackToMain

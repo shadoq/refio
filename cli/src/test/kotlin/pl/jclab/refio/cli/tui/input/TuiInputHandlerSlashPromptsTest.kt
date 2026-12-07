@@ -21,6 +21,7 @@ class TuiInputHandlerSlashPromptsTest {
             every { value } returns TuiState()
         }
         every { viewModel.getSlashPrompts() } returns SlashPrompt.BUILTINS
+        every { viewModel.slashTemplateNames() } returns SlashPrompt.BUILTINS.map { it.name }
     }
 
     @Test
@@ -40,20 +41,38 @@ class TuiInputHandlerSlashPromptsTest {
     }
 
     @Test
-    fun `handleCommand should not handle unknown slash prompt`() {
-        val result = handler.handleCommand("/nonexistent-prompt", viewModel)
-        assert(!result) { "Should not handle unknown prompt" }
+    fun `an unknown command is reported and never reaches the model`() {
+        // Typing /command used to go to the model as text with no feedback at all.
+        assert(handler.handleCommand("/command", viewModel))
+        verify { viewModel.addSystemMessage(match { it.startsWith("Unknown command /command") }) }
         verify(exactly = 0) { viewModel.sendMessage(any()) }
     }
 
     @Test
-    fun `only slash actions are handled, old system commands go to the model as text`() {
-        // /help is a slash action now (same as F1); the old system commands stay removed.
-        assert(handler.handleCommand("/help", viewModel))
-        assert(!handler.handleCommand("/quit", viewModel))
-        assert(!handler.handleCommand("/clear", viewModel))
-        assert(!handler.handleCommand("/resend", viewModel))
-        assert(!handler.handleCommand("/export /tmp/chat.md", viewModel))
+    fun `a path at the start of a message is text, not an unknown command`() {
+        assert(!handler.handleCommand("/home/user/Main.kt explain this file", viewModel))
+    }
+
+    @Test
+    fun `commands known from other coding agents are handled here`() {
+        listOf("/help", "/quit", "/exit", "/clear", "/compact", "/resume", "/config", "/status", "/cost", "/agents", "/skills")
+            .forEach { assert(handler.handleCommand(it, viewModel)) { "$it should be handled" } }
+        verify(exactly = 0) { viewModel.sendMessage(any()) }
+    }
+
+    @Test
+    fun `mode switches straight to the named mode and explains a wrong one`() {
+        assert(handler.handleCommand("/mode agent", viewModel))
+        verify { viewModel.switchMode("AGENT") }
+        assert(handler.handleCommand("/mode fast", viewModel))
+        verify { viewModel.addSystemMessage("Usage: /mode chat|plan|agent") }
+    }
+
+    @Test
+    fun `bang runs the rest as a shell command`() {
+        assert(handler.handleCommand("!git status", viewModel))
+        verify { viewModel.runShellCommand("git status") }
+        verify(exactly = 0) { viewModel.sendMessage(any()) }
     }
 
     @Test

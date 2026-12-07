@@ -3,11 +3,15 @@ package pl.jclab.refio.cli.tui.state
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mu.KotlinLogging
+import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.api.models.SlashPrompt
 import pl.jclab.refio.cli.tui.input.TuiContextValidator
 import pl.jclab.refio.core.agents.events.AgentEvent
@@ -19,6 +23,9 @@ import pl.jclab.refio.core.db.ExecutionMode as CoreExecutionMode
 import pl.jclab.refio.core.models.api.ChatRequest
 import pl.jclab.refio.core.models.api.LLMParams
 import pl.jclab.refio.core.db.ToolCallData
+import pl.jclab.refio.core.prompts.ContextMentions
+import pl.jclab.refio.core.prompts.PromptInputProcessor
+import pl.jclab.refio.core.prompts.PromptTemplateContext
 import pl.jclab.refio.core.services.AgentTurnLoop
 import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.longtask.LongTaskListener
@@ -26,6 +33,7 @@ import pl.jclab.refio.core.services.longtask.LongTaskState
 import pl.jclab.refio.core.services.longtask.LongTaskStatusLine
 import pl.jclab.refio.core.services.longtask.RoundRecord
 import pl.jclab.refio.core.services.monitoring.GlobalMetrics
+import pl.jclab.refio.core.session.CoreSessionService
 import kotlin.coroutines.cancellation.CancellationException
 import java.nio.file.Path
 import java.time.Instant
@@ -45,7 +53,8 @@ class TuiChatViewModel(
     internal val mode: StateFlow<String>,
     internal val model: StateFlow<String?>,
     internal val executionMode: StateFlow<String>,
-    internal val agentEventBus: AgentEventBus
+    internal val agentEventBus: AgentEventBus,
+    internal val getCoreSession: () -> CoreSessionService? = { null },
 ) {
     /** Set by coordinator after construction (breaks circular dependency with TuiWorkflowListener). */
     internal lateinit var workflowListener: TuiWorkflowListener
@@ -85,8 +94,36 @@ class TuiChatViewModel(
     private val PASTE_THRESHOLD_CHARS = 20 // chars in rapid succession to detect paste
     private val PASTE_THRESHOLD_MS = 100L // time window for rapid insertion
 
-    // --- Agent trust (auto-approve) ---
-    private val trustedAgents = mutableSetOf<String>()
+    // --- Agent trust (auto-approve, thread-safe) ---
+    private val trustedAgents: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    // --- Cached slash prompts (custom from DB + built-in fallback) ---
+    @Volatile private var cachedSlashPrompts: List<SlashPrompt> = SlashPrompt.BUILTINS
+    @Volatile private var slashPromptsLoadedAt: Long = 0L
+
+    internal fun stateSignals(): Flow<Unit> = merge(
+        _messages.map { Unit },
+        _isStreaming.map { Unit },
+        _inputBuffer.map { Unit },
+        _cursorPosition.map { Unit },
+        _scrollOffset.map { Unit },
+        _selectedMessageIndex.map { Unit },
+        _expandedToolRows.map { Unit },
+        _approvalChoice.map { Unit },
+        _trustRules.map { Unit },
+        _pastedContent.map { Unit },
+        _pendingQuestionId.map { Unit },
+        _longTaskLine.map { Unit },
+        _pendingQuestionOptions.map { Unit },
+        _pendingApprovals.map { Unit },
+        _pendingToolApproval.map { Unit },
+        _agentFilter.map { Unit },
+        _agents.map { Unit },
+        _panelFocused.map { Unit },
+        _autocompleteVisible.map { Unit },
+        _autocompleteCandidates.map { Unit },
+        _autocompleteSelectedIndex.map { Unit },
+    )
 
     // --- Current operation job ---
     internal var currentJob: kotlinx.coroutines.Job? = null
@@ -226,6 +263,12 @@ class TuiChatViewModel(
         _expandedToolRows.update { if (key in it) it - key else it + key }
     }
 
+    /** Expands every row of the last tool group, or folds them when one is already expanded. */
+    fun toggleLastToolGroup() {
+        val items = TranscriptBuilder.build(TranscriptBuilder.visibleMessages(_messages.value, _agentFilter.value))
+        _expandedToolRows.update { TranscriptBuilder.toggleLastToolGroup(items, it) }
+    }
+
     // --- Answer question ---
 
     fun answerQuestion(answer: String) {
@@ -253,54 +296,48 @@ class TuiChatViewModel(
     // --- Slash prompts (prompt templates) ---
 
     fun getSlashPrompts(): List<SlashPrompt> {
-        return SlashPrompt.BUILTINS
+        val router = getRouter() ?: return SlashPrompt.BUILTINS
+        val now = System.currentTimeMillis()
+        if (now - slashPromptsLoadedAt > 5_000L) {
+            // Skills follow the templates and never take the name of a template or a command.
+            cachedSlashPrompts = PromptInputProcessor.withSkills(
+                prompts = PromptInputProcessor.loadSlashPrompts(router.promptsRouter),
+                skills = runCatching { router.skillRegistry.list() }.getOrDefault(emptyList()),
+                reservedNames = pl.jclab.refio.cli.tui.input.SlashActions.RESERVED_NAMES,
+            )
+            slashPromptsLoadedAt = now
+            pl.jclab.refio.cli.tui.components.CommandPopup.updateTemplates(cachedSlashPrompts)
+        }
+        return cachedSlashPrompts
     }
 
     /**
-     * Expand slash prompts inline (same as plugin's PromptInputPanel.processSlashPrompt).
-     * Replaces each "/name" with its template, supporting multiple occurrences anywhere in text.
-     * Only matches /name after whitespace or at start (not in URLs like https://example.com).
+     * Expand slash prompts inline and substitute all 10 standard template variables
+     * using the shared [PromptInputProcessor] in `:core`.
      */
     fun processSlashPrompts(text: String): String {
-        val slashRegex = Regex("""(?<=\s|^)/([\w-]+)""")
-        val matches = slashRegex.findAll(text).toList()
-        if (matches.isEmpty()) return text
-
-        val slashPrompts = getSlashPrompts()
-        var result = text
-        var offset = 0
-
-        for (match in matches) {
-            val promptName = match.groupValues[1]
-            val sp = slashPrompts.find { it.name.equals(promptName, ignoreCase = true) } ?: continue
-
-            var template = sp.template
-
-            // Substitute template variables
-            template = template
-                .replace("{{MODEL_ID}}", model.value ?: "default")
-                .replace("{{PROJECT_NAME}}", projectPath.fileName?.toString() ?: "project")
-                .replace("{{MODE}}", mode.value)
-                .replace("{{EXECUTION_MODE}}", executionMode.value)
-
-            val originalStart = match.range.first + offset
-            val originalEnd = match.range.last + 1 + offset
-
-            result = result.substring(0, originalStart) + template + result.substring(originalEnd)
-            offset += template.length - match.value.length
-        }
-
-        return result
+        val expanded = PromptInputProcessor.expandSlashPrompts(text, getSlashPrompts())
+        return PromptInputProcessor.applyTemplateVariables(
+            expanded,
+            PromptTemplateContext(
+                modelRaw = model.value ?: "auto",
+                mode = mode.value,
+                executionMode = executionMode.value,
+                projectName = projectPath.fileName?.toString() ?: "project",
+                sessionId = getTaskId() ?: "no_session",
+            ),
+        )
     }
 
     // --- Approve / Reject ---
 
     fun approve(approvalId: String) {
+        val sid = getTaskId() ?: ""
         scope.launch {
             agentEventBus.emit(
                 AgentEvent.ApprovalDecision(
                     id = UUID.randomUUID().toString(),
-                    sessionId = "",
+                    sessionId = sid,
                     sourceAgentId = "user",
                     timestamp = System.currentTimeMillis(),
                     correlationId = approvalId,
@@ -313,11 +350,12 @@ class TuiChatViewModel(
     }
 
     fun reject(approvalId: String) {
+        val sid = getTaskId() ?: ""
         scope.launch {
             agentEventBus.emit(
                 AgentEvent.ApprovalDecision(
                     id = UUID.randomUUID().toString(),
-                    sessionId = "",
+                    sessionId = sid,
                     sourceAgentId = "user",
                     timestamp = System.currentTimeMillis(),
                     correlationId = approvalId,
@@ -436,19 +474,22 @@ class TuiChatViewModel(
         }
     }
 
-    // --- Rewind, resend, edit ---
+    // --- Resend, edit ---
 
-    fun rewindToMessage(messageIndex: Int) {
-        val messages = _messages.value
-        if (messageIndex < 0 || messageIndex >= messages.size) return
-        val targetMsg = messages[messageIndex]
-        if (targetMsg.role != "user") {
-            addSystemMessage("Can only rewind to user messages")
+    private suspend fun truncatePersistedHistoryFrom(messageId: String) {
+        val tid = getTaskId() ?: return
+        val coreSession = getCoreSession()
+        if (coreSession != null) {
+            runCatching { coreSession.rewindHistory(tid, messageId) }
+                .onFailure { logger.warn(it) { "Failed to rewind history via CoreSessionService for task=$tid" } }
             return
         }
-        // Keep messages up to (not including) the target, then resend it
-        _messages.value = messages.take(messageIndex)
-        sendMessage(targetMsg.content)
+        val r = getRouter() ?: return
+        runCatching {
+            r.snapshotRouter.deleteTurnDataFrom(tid, messageId)
+            val truncated = r.chatRouter.truncateHistoryFromMessage(tid, messageId)
+            truncated.fromCreatedAt?.let { from -> r.apiLogsRouter.deleteApiLogsFrom(tid, from) }
+        }.onFailure { logger.warn(it) { "Failed to rewind history in DB for task=$tid" } }
     }
 
     fun resendLastMessage() {
@@ -480,9 +521,18 @@ class TuiChatViewModel(
             addSystemMessage("Can only edit user messages. Message $messageIndex is a ${targetMsg.role} message.")
             return
         }
-        // Truncate conversation to before this message and pre-fill input
+        // Truncate conversation in memory + SQLite to before this message and pre-fill input
         _messages.value = messages.take(idx)
         _inputBuffer.value = targetMsg.content
+        _cursorPosition.value = targetMsg.content.length
+        scope.launch {
+            truncatePersistedHistoryFrom(targetMsg.id)
+            val r = getRouter()
+            val tid = getTaskId()
+            if (r != null && tid != null) {
+                onLoadSubtasksFromDb(r, tid)
+            }
+        }
         addSystemMessage("Editing message ${idx + 1}. Modify and press Enter to resend.")
     }
 
@@ -515,6 +565,56 @@ class TuiChatViewModel(
                 logger.warn(e) { "Failed to summarize conversation" }
                 addSystemMessage("Failed to summarize: ${e.message}")
             }
+        }
+    }
+
+    // --- Shell command typed as !command ---
+
+    /**
+     * Runs `!command` in the project directory without the model. Its output shows in the chat and
+     * stays in the conversation for the next turn. `!name` of a subagent points to `@name`.
+     */
+    /** Whether the hint after a plain `!command` was shown in this run. */
+    private var shellHintShown = false
+
+    /** `!command`: run it and keep the output in the conversation; [askModel] (`!!command`) then asks the model about it. */
+    fun runShellCommand(command: String, askModel: Boolean = false) {
+        val r = getRouter() ?: run { addSystemMessage("Core not initialized"); return }
+        _inputBuffer.value = ""
+        _cursorPosition.value = 0
+        r.subagentRouter?.legacyBangSubagentName("!$command")?.let { name ->
+            addSystemMessage("Subagents are now called with @$name. ! runs a shell command.")
+            return
+        }
+        if (_isStreaming.value) {
+            addSystemMessage("A turn is running. Run the shell command when it ends.")
+            return
+        }
+        currentJob = scope.launch {
+            _isStreaming.value = true
+            onUpdateExecutionStatus("$ $command")
+            var ran = false
+            try {
+                val tid = getTaskId() ?: onCreateNewTaskInDb(r).also { onSetTaskId(it) }
+                val result = r.userShellCommand.run(tid, command)
+                ran = result.ran
+                if (result.ran) {
+                    onLoadMessagesFromDb(r, tid)
+                    if (!askModel && !shellHintShown) {
+                        shellHintShown = true
+                        addSystemMessage(pl.jclab.refio.core.session.UserShellCommand.NEXT_MESSAGE_HINT)
+                    }
+                } else {
+                    addSystemMessage("$ $command\n${result.output}")
+                }
+            } catch (e: Exception) {
+                logger.warn(e) { "Shell command failed: $command" }
+                addSystemMessage("Shell command failed: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                _isStreaming.value = false
+                onUpdateExecutionStatus("Idle")
+            }
+            if (askModel && ran) sendMessage(pl.jclab.refio.core.session.UserShellCommand.followUpPrompt(command))
         }
     }
 
@@ -571,10 +671,12 @@ class TuiChatViewModel(
 
     /**
      * Validate @file: and @folder: references in user input.
-     * Returns warning message if invalid, null if OK.
+     * Returns warning message if invalid, null if OK. Pasted code (code blocks, inline code) is skipped:
+     * an annotation such as `@file:JvmName("X")` there is not a reference.
      */
-    private fun validateContextReferences(input: String): String? {
-        val allRefRegex = Regex("""@\w+[:\S]*""")
+    private fun validateContextReferences(text: String): String? {
+        val input = ContextMentions.outsideCode(text)
+        val allRefRegex = Regex("""(?<!\w)@\w+[:\S]*""")
         val allRefs = allRefRegex.findAll(input).toList()
 
         // P12: Context ref count limit
@@ -582,7 +684,7 @@ class TuiChatViewModel(
             return "Too many context references (${allRefs.size}/50). Remove some to continue."
         }
 
-        val fileRefRegex = Regex("""@(file|folder):(\S+)""")
+        val fileRefRegex = Regex("""@(file|folder|image):(\S+)""")
         val root = projectPath.toAbsolutePath().toString()
         for (match in fileRefRegex.findAll(input)) {
             val fullRef = match.value
@@ -607,6 +709,7 @@ class TuiChatViewModel(
             if (router != null && taskId != null) {
                 router.pendingUserMessageQueue.enqueue(taskId, input)
                 _inputBuffer.value = ""
+                _cursorPosition.value = 0
                 addSystemMessage("Message queued for next iteration")
             }
             return
@@ -617,11 +720,12 @@ class TuiChatViewModel(
         // If orchestrator is waiting for a question response, route as answer
         if (_pendingQuestionId.value != null) {
             _inputBuffer.value = ""
+            _cursorPosition.value = 0
             answerQuestion(input)
             return
         }
 
-        // Expand slash prompts inline (like the plugin does)
+        // Expand slash prompts inline and substitute template variables
         val processedInput = processSlashPrompts(input)
 
         // Validate context references before sending
@@ -631,6 +735,8 @@ class TuiChatViewModel(
             return
         }
 
+        val extractedRefs = PromptInputProcessor.extractInlineContextRefs(processedInput)
+
         val userMsg = TuiChatMessage(
             id = UUID.randomUUID().toString(),
             timestamp = System.currentTimeMillis(),
@@ -639,7 +745,8 @@ class TuiChatViewModel(
         )
         _messages.update { it + userMsg }
         _inputBuffer.value = ""
-        launchTurn(processedInput, resume = false)
+        _cursorPosition.value = 0
+        launchTurn(processedInput, resume = false, contextRefs = extractedRefs)
     }
 
     /**
@@ -647,7 +754,11 @@ class TuiChatViewModel(
      * [resume] is set. A task with `/until` or `/long on` runs in rounds, and each round's messages
      * show up as soon as the round ends.
      */
-    private fun launchTurn(processedInput: String, resume: Boolean) {
+    private fun launchTurn(
+        processedInput: String,
+        resume: Boolean,
+        contextRefs: List<ContextReference> = emptyList(),
+    ) {
         currentJob = scope.launch {
             val r = getRouter() ?: run {
                 addSystemMessage("Core not initialized")
@@ -661,6 +772,7 @@ class TuiChatViewModel(
 
                 // Ensure we have a valid DB-persisted task
                 val tid = getTaskId() ?: onCreateNewTaskInDb(r).also { onSetTaskId(it) }
+                GlobalMetrics.resetCancellation(tid)
                 var loopSummary: String? = null
 
                 val taskMode = try {
@@ -687,6 +799,7 @@ class TuiChatViewModel(
                             taskId = tid,
                             mode = taskMode,
                             input = processedInput,
+                            contextRefs = contextRefs,
                             params = LLMParams(
                                 model = selectedModel,
                                 provider = selectedProvider
@@ -697,6 +810,7 @@ class TuiChatViewModel(
                         }
                         // Finalize stream with the full response
                         workflowListener.onStreamComplete(response.output)
+                        response.notice?.let { addSystemMessage(it) }
                         // Update metrics
                         response.costs.let { costs ->
                             onUpdateTotalTokens((costs.tokensIn + costs.tokensOut).toLong())
@@ -716,16 +830,21 @@ class TuiChatViewModel(
                                 try { onLoadSubtasksFromDb(r, tid) } catch (_: Exception) {}
                             },
                             toolDurations = toolDurations,
+                            showHookNotice = { notice -> onUpdateExecutionStatus("⚑ hook: $notice") },
+                            showNotice = { notice -> addSystemMessage(notice) },
                         )
 
-                        val turnRequest = TurnRequest(
+                        val baseRequest = TurnRequest(
                             taskId = tid,
                             userInput = processedInput,
                             mode = taskMode,
                             executionMode = execMode,
                             model = selectedModel,
-                            provider = selectedProvider
+                            provider = selectedProvider,
+                            userContextRefs = contextRefs,
                         )
+                        // `@name prompt` runs that subagent on its own prompt, tools and model.
+                        val turnRequest = (if (resume) null else r.subagentRouter?.toSubagentTurnRequest(baseRequest)) ?: baseRequest
                         val rounds = RoundListener(r, tid)
                         val streamCallback: (pl.jclab.refio.core.api.StreamChunk) -> Unit = { chunk -> workflowListener.onStreamChunk(chunk.delta) }
                         // A single turn, or rounds until the task's /until or /goal condition holds.
@@ -760,9 +879,14 @@ class TuiChatViewModel(
 
                 onUpdateDebugInfo(_messages.value.size)
 
-                // Auto-name session if still using default name
+                // Auto-name session via shared CoreSessionService if still using default name
                 if (processedInput.isNotBlank()) {
-                    autoNameSessionIfNeeded(r, tid, processedInput)
+                    val coreSession = getCoreSession()
+                    if (coreSession != null) {
+                        coreSession.scheduleAutoNameIfDefault(tid, processedInput)
+                    } else {
+                        autoNameSessionIfNeeded(r, tid, processedInput)
+                    }
                 }
 
                 // Refresh API logs from database
@@ -789,7 +913,9 @@ class TuiChatViewModel(
                         messageType = TuiMessageType.AGENT_FAILED
                     )
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable, not Exception: an Error (e.g. the program's files replaced under the running process)
+                // would otherwise end the turn silently and leave the prompt busy for good.
                 logger.error(e) { "Workflow error" }
                 _isStreaming.value = false
                 _longTaskLine.value = null
@@ -799,7 +925,8 @@ class TuiChatViewModel(
                         id = UUID.randomUUID().toString(),
                         timestamp = System.currentTimeMillis(),
                         role = "system",
-                        content = "Error: ${e.message}",
+                        content = if (e is Exception) "Error: ${e.message}"
+                            else "Error: ${e::class.simpleName}: ${e.message}. Restart Refio; details in ~/.refio/refio-cli.log",
                         messageType = TuiMessageType.AGENT_FAILED
                     )
                 }
@@ -825,6 +952,11 @@ class TuiChatViewModel(
             // The next round streams into a fresh bubble; the loop itself is still running.
             workflowListener.reset()
             _isStreaming.value = true
+        }
+
+        override fun onAttemptsProgress(line: String) {
+            _longTaskLine.value = line
+            onUpdateExecutionStatus(line.replaceFirstChar { it.uppercase() })
         }
 
         /** One line on how the loop ended, or null when the message ran as a single turn. */
@@ -884,47 +1016,46 @@ class TuiChatViewModel(
         }
     }
 
-    // --- Autocomplete (@context, !subagent, /command) ---
+    // --- Autocomplete (@context and @subagent, /command) ---
 
+    // CLI-supported context prefixes only (IDE-only providers like @selection/@current/@open_files/@recent/@problems/@terminal are excluded)
     private val allContextPrefixes = listOf(
-        "@file:", "@folder:", "@selection", "@current", "@open_files",
-        "@recent", "@problems", "@terminal", "@git_diff", "@git_commit:",
+        "@file:", "@folder:", "@image:", "@diff", "@commit:",
         "@grep:", "@codebase:", "@docs:", "@url:"
     )
 
-    /** Which trigger char started the autocomplete: '@', '!', '/' */
+    /** Which trigger char started the autocomplete: '@' or '/' */
     private var autocompleteTrigger: Char = '@'
 
     /** Cache for subagent names (refreshed on trigger) */
     private var cachedSubagentNames: List<String> = emptyList()
     private var subagentCacheTime: Long = 0
 
-    /** Built-in slash prompts for autocomplete */
-    private val builtinCommandNames: List<String> by lazy {
-        try {
-            // Actions first (unless a template takes the name), then task controls, then the prompt templates.
+    /** Slash commands for autocomplete; read again each time so a new skill or prompt shows up. */
+    private val builtinCommandNames: List<String> get() {
+        return try {
+            // Actions first (unless a template takes the name), then task controls, then the prompt templates and skills.
             val templates = getSlashPrompts().map { it.name }
             val actions = pl.jclab.refio.cli.tui.input.SlashActions.ALL.map { it.name }.filter { name -> templates.none { it.equals(name, ignoreCase = true) } }
-            actions.map { "/$it" } + listOf("/goal", "/until", "/long") + templates.map { "/$it" }
+            val commands = pl.jclab.refio.cli.tui.input.SlashActions.COMMANDS.map { it.name }.filter { name -> templates.none { it.equals(name, ignoreCase = true) } }
+            actions.map { "/$it" } + commands.map { "/$it" } +
+                listOf("/goal", "/until", "/long", "/attempts", "/memory", "/undo", "/rewind") + templates.map { "/$it" }
         } catch (_: Exception) {
             listOf("/explain", "/fix", "/test", "/refactor", "/optimize", "/simplify",
                 "/document", "/security-review", "/translate", "/implement")
         }
     }
 
-    fun triggerAutocomplete() {
-        autocompleteTrigger = '@'
-        // Include agent names when multi-agent session is active
+    /** `@`: context references, the agents of a multi-agent session, then the subagents (`@name prompt`). */
+    private fun atCandidates(): List<String> {
+        refreshSubagentCache()
         val agentNames = _agents.value.map { "@${it.name}" }
-        _autocompleteCandidates.value = allContextPrefixes + agentNames
-        _autocompleteSelectedIndex.value = 0
-        _autocompleteVisible.value = true
+        return allContextPrefixes + agentNames + cachedSubagentNames.filter { it !in agentNames }
     }
 
-    fun triggerSubagentAutocomplete() {
-        autocompleteTrigger = '!'
-        refreshSubagentCache()
-        _autocompleteCandidates.value = cachedSubagentNames.ifEmpty { listOf("(no subagents available)") }
+    fun triggerAutocomplete() {
+        autocompleteTrigger = '@'
+        _autocompleteCandidates.value = atCandidates()
         _autocompleteSelectedIndex.value = 0
         _autocompleteVisible.value = true
     }
@@ -942,7 +1073,7 @@ class TuiChatViewModel(
         try {
             val r = getRouter() ?: return
             val subagents = r.subagentRouter?.listSubagents() ?: emptyList()
-            cachedSubagentNames = subagents.map { "!${it.name}" }
+            cachedSubagentNames = subagents.map { "@${it.name}" }
             subagentCacheTime = now
         } catch (e: Exception) {
             logger.debug(e) { "Failed to list subagents" }
@@ -952,10 +1083,14 @@ class TuiChatViewModel(
     /**
      * Provide file/folder listing for @file: or @folder: autocomplete.
      */
-    private fun listFilesForAutocomplete(prefix: String, isFolder: Boolean): List<String> {
+    private fun listFilesForAutocomplete(
+        prefix: String,
+        isFolder: Boolean,
+        tag: String = if (isFolder) "@folder:" else "@file:",
+    ): List<String> {
         return try {
             val root = projectPath.toFile()
-            val partial = prefix.substringAfter(if (isFolder) "@folder:" else "@file:")
+            val partial = prefix.substringAfter(tag)
             val searchDir = if (partial.contains('/') || partial.contains('\\')) {
                 val parentPath = partial.substringBeforeLast('/')
                 java.io.File(root, parentPath)
@@ -976,7 +1111,6 @@ class TuiChatViewModel(
                 ?.sortedWith(compareBy<java.io.File> { !it.isDirectory }.thenBy { it.name })
                 ?.take(15)
                 ?.map { file ->
-                    val tag = if (isFolder) "@folder:" else "@file:"
                     val suffix = if (file.isDirectory) "/" else ""
                     "$tag$parentPrefix${file.name}$suffix"
                 } ?: emptyList()
@@ -1002,6 +1136,15 @@ class TuiChatViewModel(
                         return
                     }
                 }
+                if (filter.startsWith("@image:") && filter.length > 7) {
+                    val images = listFilesForAutocomplete(filter, isFolder = false, tag = "@image:")
+                        .filter { it.endsWith("/") || pl.jclab.refio.core.services.context.ConversationImages.mediaTypeOf(it) != null }
+                    if (images.isNotEmpty()) {
+                        _autocompleteCandidates.value = images
+                        _autocompleteSelectedIndex.value = 0
+                        return
+                    }
+                }
                 if (filter.startsWith("@folder:") && filter.length > 8) {
                     val folders = listFilesForAutocomplete(filter, isFolder = true)
                     if (folders.isNotEmpty()) {
@@ -1011,18 +1154,7 @@ class TuiChatViewModel(
                     }
                 }
 
-                val filtered = allContextPrefixes.filter { it.lowercase().startsWith(filter) }
-                if (filtered.isEmpty()) { autocompleteDismiss() }
-                else {
-                    _autocompleteCandidates.value = filtered
-                    _autocompleteSelectedIndex.value = _autocompleteSelectedIndex.value.coerceIn(0, filtered.size - 1)
-                }
-            }
-            '!' -> {
-                val bangIdx = input.lastIndexOf('!')
-                if (bangIdx < 0) { autocompleteDismiss(); return }
-                val filter = input.substring(bangIdx).lowercase()
-                val filtered = cachedSubagentNames.filter { it.lowercase().startsWith(filter) }
+                val filtered = atCandidates().filter { it.lowercase().startsWith(filter) }
                 if (filtered.isEmpty()) { autocompleteDismiss() }
                 else {
                     _autocompleteCandidates.value = filtered
@@ -1058,16 +1190,16 @@ class TuiChatViewModel(
         val idx = _autocompleteSelectedIndex.value
         if (idx in candidates.indices) {
             val selected = candidates[idx]
-            if (selected.startsWith("(")) return // placeholder like "(no subagents available)"
             val input = _inputBuffer.value
             val triggerIdx = when (autocompleteTrigger) {
                 '@' -> input.lastIndexOf('@')
-                '!' -> input.lastIndexOf('!')
                 '/' -> input.lastIndexOf('/')
                 else -> -1
             }
             if (triggerIdx >= 0) {
-                _inputBuffer.value = input.substring(0, triggerIdx) + selected + " "
+                val updated = input.substring(0, triggerIdx) + selected + " "
+                _inputBuffer.value = updated
+                _cursorPosition.value = updated.length
             }
         }
         autocompleteDismiss()

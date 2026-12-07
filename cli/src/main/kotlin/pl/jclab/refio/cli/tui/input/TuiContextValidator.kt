@@ -1,10 +1,12 @@
 package pl.jclab.refio.cli.tui.input
 
 import pl.jclab.refio.core.config.RefioHome
+import pl.jclab.refio.core.services.ImagePreparationService
+import pl.jclab.refio.core.services.context.ConversationImages
 import java.io.File
 
 /**
- * Validates context references (@file, @folder, @codebase, @docs, @git_diff, etc.)
+ * Validates context references (@file, @folder, @codebase, @docs, @diff, etc.)
  * before adding to prompt.
  * Adapted from plugin's ContextValidator (ui/components/autocomplete/ContextValidator.kt).
  *
@@ -28,10 +30,11 @@ object TuiContextValidator {
         return when {
             reference.startsWith("@file:") -> validateFile(reference.removePrefix("@file:"), projectRoot)
             reference.startsWith("@folder:") -> validateFolder(reference.removePrefix("@folder:"), projectRoot)
+            reference.startsWith("@image:") -> validateImage(reference.removePrefix("@image:"), projectRoot)
             reference.startsWith("@codebase:") -> validateCodebase(reference.removePrefix("@codebase:"), projectRoot)
             reference.startsWith("@docs:") -> validateDocs(reference.removePrefix("@docs:"), projectRoot)
-            reference == "@git_diff" -> validateGitDiff(projectRoot)
-            reference.startsWith("@git_commit:") -> validateGitCommit(reference.removePrefix("@git_commit:"), projectRoot)
+            reference == "@diff" -> validateGitDiff(projectRoot)
+            reference.startsWith("@commit:") -> validateGitCommit(reference.removePrefix("@commit:"), projectRoot)
             reference.startsWith("@url:") -> validateUrl(reference.removePrefix("@url:"))
             reference.startsWith("@grep:") -> validateGrep(reference.removePrefix("@grep:"))
             // Simple refs that don't need validation
@@ -67,6 +70,28 @@ object TuiContextValidator {
             )
         }
 
+        return ValidationResult(isValid = true)
+    }
+
+    /** An image must exist, be png, jpg, gif or webp, and fit the size the model may be sent. */
+    private fun validateImage(path: String, projectRoot: String): ValidationResult {
+        val file = resolveFile(path, projectRoot)
+        if (!file.isFile) {
+            return ValidationResult(isValid = false, warning = "Image not found: $path")
+        }
+        if (ConversationImages.mediaTypeOf(file.name) == null) {
+            return ValidationResult(
+                isValid = false,
+                warning = "Not a supported image: $path (use ${ConversationImages.EXTENSIONS.sorted().joinToString(", ")})"
+            )
+        }
+        val size = file.length()
+        if (size > ImagePreparationService.MAX_IMAGE_BYTES) {
+            return ValidationResult(
+                isValid = false,
+                warning = "Image too large: ${formatBytes(size)} (max ${formatBytes(ImagePreparationService.MAX_IMAGE_BYTES.toLong())})"
+            )
+        }
         return ValidationResult(isValid = true)
     }
 
@@ -115,18 +140,18 @@ object TuiContextValidator {
     private fun validateGitDiff(projectRoot: String): ValidationResult {
         val gitDir = File(projectRoot, ".git")
         if (!gitDir.exists()) {
-            return ValidationResult(isValid = true, warning = "Not a git repository — @git_diff may not work")
+            return ValidationResult(isValid = true, warning = "Not a git repository — @diff may not work")
         }
         return ValidationResult(isValid = true)
     }
 
     private fun validateGitCommit(ref: String, projectRoot: String): ValidationResult {
         if (ref.isBlank()) {
-            return ValidationResult(isValid = false, warning = "@git_commit: requires a commit reference (hash, branch, tag)")
+            return ValidationResult(isValid = false, warning = "@commit: requires a commit reference (hash, branch, tag)")
         }
         val gitDir = File(projectRoot, ".git")
         if (!gitDir.exists()) {
-            return ValidationResult(isValid = true, warning = "Not a git repository — @git_commit may not work")
+            return ValidationResult(isValid = true, warning = "Not a git repository — @commit may not work")
         }
         return ValidationResult(isValid = true)
     }

@@ -71,6 +71,7 @@ class ChatServiceTest {
         every { configService.getTyped(ConfigKeys.READ_ONLY_MODE) } returns false
         every { configService.getTyped(ConfigKeys.AUTO_OPTIMIZE_PERCENTAGE) } returns 0  // Disable auto-optimize for tests
         every { configService.getTyped(ConfigKeys.MAX_CONTEXT_SIZE, any<String>()) } returns 128000
+        every { configService.getTyped(ConfigKeys.IMAGES_MAX_IN_HISTORY) } returns ConfigKeys.IMAGES_MAX_IN_HISTORY.default
         every { promptsService.getSystemPrompt(any(), any()) } returns "You are a helpful assistant."
 
         coEvery { llmClient.complete(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns testLLMResponse
