@@ -286,7 +286,7 @@ function uploadPlugin(): Plugin {
 
 // Apply an inbox promote/discard to the CURRENT results.json server-side, instead of
 // letting the client POST a whole-file snapshot built from its (possibly stale) cache.
-// That snapshot clobbers entries another writer (e.g. the import-runs catalog importer)
+// That snapshot clobbers entries another writer (e.g. npm run bench)
 // appended after the client loaded - the observed lost-update. Read-mutate-write here
 // shrinks the race window to this handler and reuses the same tested pure helpers.
 function mutateResultsPlugin(): Plugin {

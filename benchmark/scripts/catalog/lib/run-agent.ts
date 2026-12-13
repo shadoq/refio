@@ -1,7 +1,7 @@
 // Thin wrapper that runs ONE task through an external coding agent (Claude Code,
 // Codex or Gemini CLI) in a throwaway work dir and returns the produced run.json, the
 // deliverable path and the agent's own event stream - the same contract as
-// runHeadless() in ./run-cli.ts, so import-runs can treat both the same way.
+// runHeadless() in ./run-cli.ts, so bench can treat both the same way.
 // Executing this spends tokens, so only the --run path calls it.
 //
 // Every agent runs with write access confined to the work dir. Network access is left

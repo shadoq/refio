@@ -6,7 +6,7 @@ export const agents: Translation<typeof en> = {
   intro:
     "Te same zadania obok Refio rozwiązują zewnętrzne agenty programistyczne: Claude Code, Codex i Gemini CLI. Każdy z nich sam planuje pracę, używa własnych narzędzi i sam sprawdza wynik. Oceniamy je według tych samych kryteriów, ale nie wliczamy do rankingu. Ta strona pokazuje, ile pętli agenta Refio brakuje do narzędzi, z których programiści już korzystają, i czy mocny model zachowuje się inaczej, gdy prowadzi go inny agent. Modele o nazwie zaczynającej się od ollama/ uruchamialiśmy lokalnie w obu narzędziach - właśnie takie pary zestawia tabela różnic poniżej.",
   emptyExternal:
-    "Nie ma jeszcze przebiegów zewnętrznych agentów. Zaimportuj je poleceniem import-runs --harness claude-code.",
+    "Nie ma jeszcze przebiegów zewnętrznych agentów. Uruchom je poleceniem npm run bench -- <zadanie> --model <m> --harness claude-code.",
   version: "wersja {version}",
   leaderboardTitle: "Ranking agentów",
   colAgent: "Agent",

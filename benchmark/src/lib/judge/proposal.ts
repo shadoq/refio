@@ -9,7 +9,7 @@
 // both a human score and judge scores.
 import { snapToScale } from "./scoring";
 
-// Not a strong judge: a plain measurement written by import-runs. Used as a
+// Not a strong judge: a plain measurement written by bench. Used as a
 // fallback for criteria the strong judges do not score (e.g. agent_logic).
 const DETERMINISTIC_JUDGE = "e2e-deterministic";
 

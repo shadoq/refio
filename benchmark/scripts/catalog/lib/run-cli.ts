@@ -1,7 +1,7 @@
 // Thin wrapper that runs ONE headless Refio turn into a throwaway work dir and
 // returns the produced run.json plus the deliverable path. It never asserts and
 // never fails on a non-zero exit - the run status is read from run.json. Executing
-// this spends tokens / local GPU time, so import-runs only calls it in --run mode.
+// this spends tokens / local GPU time, so bench never calls it on a dry run.
 import { spawn } from "node:child_process";
 import { mkdtemp, cp, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";

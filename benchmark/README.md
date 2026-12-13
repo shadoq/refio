@@ -134,12 +134,14 @@ already writes to each `results.jsonl` record. `--out <file>` also writes the re
 This branch **extends** `main`; the dependency never points the other way. `main` owns the e2e
 toolchain in `tools/e2e/` (the case schema, the case loader, the case -> scenario emitter, the
 runner scripts) and the case catalog itself in `test_data/e2e_catalog/`. The benchmark adds the
-viewer, the result data, the strong judges and the case -> review-task half of the generator,
-importing the shared pieces through the `@e2e/*` alias (`../tools/e2e/src`).
+viewer, its own tasks (`data/tasks.json`), the result data, the strong judges and the `bench`
+runner, importing the shared pieces through the `@e2e/*` alias (`../tools/e2e/src`). It only
+reads the catalog, for the automatic checks of a task that has a case of the same id; it never
+writes to it, and nothing in the catalog writes to `data/tasks.json`.
 
 Practical consequences:
 
-- `npm ci` in `../tools/e2e` is required before `gen-tasks` / `import-runs` / `gen-all`.
+- `npm ci` in `../tools/e2e` is required before `npm run bench`.
 - `benchmark/src/schema/tasks.ts` re-exports `CriterionSchema` from `@e2e/schema/criterion`;
   there is exactly one definition of it in the repo.
 - `zod` is pinned to this app's copy in `vite.config.ts` / `vitest.config.ts` / `tsconfig.json`,
@@ -164,61 +166,52 @@ git diff --cached "$TIP" -- benchmark   # must print nothing
 git commit
 ```
 
-## Generating result data (catalog -> queue -> results)
+## Running the benchmark (tasks -> queue -> judges -> results)
 
-Result rows come from the case catalog, not from hand-edited JSON. A case lives under
-`../test_data/e2e_catalog/<category>/<name>/` as a `<id>.case.json` + `<id>.prompt.md` pair and is
-the single source for both an e2e scenario and an admin review task, so the prompt never drifts
-between them. The tools below turn a case into a reviewable result; they need the CLI dist built
-first (`sh gradlew :cli:installDist`).
+The benchmark is the tasks in `data/tasks.json`, and it is always run the same way, with one
+command. It needs the CLI dist built first (`sh gradlew :cli:installDist`), `refio` / `refio.bat`
+reachable from the repo root or `REFIO_CLI` pointing at the CLI launcher, and the model's provider
+up (e.g. Ollama).
 
-### 1. Emit the scenario and task from a case (no LLM call)
-
-```bash
-npm run gen-all -- --all      # both halves: e2e artifacts (tools/e2e) + data/tasks.json
-npm run gen-tasks -- <id>     # this branch's half only
-npm run gen-all:check         # CI-style drift check over both halves
-```
-
-`gen-tasks` upserts the admin task in `data/tasks.json`; the e2e scenario, prompt copy and
-fixture stub come from `tools/e2e/gen-catalog.ts`, substituting the deliverable's `{{MODEL_ID}}`
-token. Idempotent - an unchanged case produces no diff. `--check` reports drift (for CI),
-`--dry-run` writes nothing.
-
-### 2. Run a case on the model(s) and fill the review inbox (spends tokens / GPU)
-
-`import-runs` invokes the headless CLI for a case, copies the produced artifact, renders a
-screenshot, computes the deterministic judge (compliance / works_out_of_box / agent_logic)
-and appends a schema-valid entry to `inbox[]` in `data/results.json`. It never writes
-`results[]` or manual scores. It needs `refio.bat` reachable, or `REFIO_CLI` pointing at the
-CLI launcher, and the target provider up (e.g. Ollama).
+### 1. Run tasks on models and fill the review inbox (spends tokens / GPU)
 
 ```bash
-# one model, one attempt
-npm run import-runs -- demoscene-effect-gouraud-shaded-cube \
-  --model ollama/qwen3.5:9b --attempts 1 --max-cost 0.5
+# every visible task, one model, six attempts each
+npm run bench -- --all --model ollama/qwen4:latest --attempts 6 --ollama-host 192.168.5.60
+
+# chosen tasks, several models in one go
+npm run bench -- snake todo-app --model ollama/qwen3.5:9b --model ollama/qwen3.6:27b --attempts 6
+
+# what would run, without starting any agent or writing anything
+npm run bench -- --all --model ollama/qwen4:latest --attempts 6 --dry-run
 ```
 
-`import-runs` takes one `--model` per call, so run several selected models in a loop
-(PowerShell on Windows):
+For every task x model x attempt `bench` sends the task's `systemPrompt` (with `{{MODEL_ID}}`
+replaced by the model) to the agent, copies the produced artifact, renders a screenshot, computes
+the deterministic judge (compliance / works_out_of_box / agent_logic) and appends a schema-valid
+entry to `inbox[]` in `data/results.json`, saved after each attempt. It never writes `results[]`
+or manual scores.
 
-```powershell
-$env:REFIO_CLI = "D:\_work\Saas\refio\refio.bat"
-foreach ($m in @("ollama/qwen3.5:9b", "ollama/qwen3.6:27b")) {
-  npm run import-runs -- demoscene-effect-gouraud-shaded-cube --model $m --attempts 1 --max-cost 0.5
-}
-```
+When the e2e catalog (`../test_data/e2e_catalog`) has a case with the same id as the task, `bench`
+also takes from it what the automatic score checks (needles and the expected tool order), the
+starting files and the expected deliverable name. The case's own prompt is never
+sent: the prompt is always the one in `data/tasks.json`. A task without a case runs in an empty
+work dir, its artifact is the single html file the run produced, and compliance is left to the
+judges and to you.
 
-Flags: `--all | <id>...`, `--attempts N` (repeat the same model for stability), `--env <id>`
-(default `local`), `--max-cost <usd>`, `--no-render` (skip the screenshot). To score an
-existing run without calling a model, use `--from-run <run.json> --artifact <html>`;
-`--dry-run` builds and validates the entries and prints them without writing.
+Every benchmark task produces one html page, kept with its screenshots, so every result can be
+opened and looked at. A case that is scored only by a test suite, or a read-only analysis, has
+nothing to show and stays in the e2e tests; `bench` refuses such a case.
 
-`import-runs` has no `--config` flag - the headless CLI it spawns reads `~/.refio/config.yaml`,
-so target a remote Ollama box (e.g. a DGX Spark) by setting `providers.ollama.ollama_endpoint`
-there.
+Flags: `--all | <taskId>...` (`--all` = every task that is not hidden), `--model <m>` (repeat for
+several models), `--attempts N`, `--start-attempt N` (continue numbering above existing results),
+`--env <id>` (default `local`), `--max-cost <usd>`, `--ollama-host <host>` (the Ollama server the
+run uses and records), `--ollama-ctx N`, `--native-tools auto|always|never`, `--thinking on|off`,
+`--thinking-level low|medium|high`, `--max-output-tokens N`, `--no-render` (skip the screenshot).
+To score an existing run without calling a model, use `--from-run <run.json> --artifact <html>`
+with one task and one model. `--dry-run` lists what would run and starts nothing.
 
-### 3. Let the strong judges score the queue (spends judge CLI calls)
+### 2. On request: let the strong judges score the queue (spends judge CLI calls)
 
 ```bash
 npm run judge -- --inbox --limit 0
@@ -231,7 +224,7 @@ mean is used). A criterion the judges do not score takes the deterministic check
 Judges two or more points apart are marked "judges disagree". Skipping this step leaves only
 the deterministic hints.
 
-### 4. Promote an inbox entry to a visible result
+### 3. Review and promote an inbox entry to a visible result
 
 Open `/admin/queue` in the dev server (`npm run dev`), check the pre-filled scores, correct
 what you disagree with and promote the entry into `results[]` (or discard it). Only a promoted
@@ -239,18 +232,18 @@ entry becomes a visible result.
 
 ### External agents (the Agents page)
 
-The same catalog cases can be driven by an external coding agent instead of the Refio CLI.
+The same tasks can be driven by an external coding agent instead of the Refio CLI.
 Those runs land in the same queue and the same `results.json`, tell themselves apart by
 `harnessId`, and stay out of the leaderboard, Results, Compare and Pareto - the `/agents`
 page is where they are shown.
 
 ```bash
 # Claude Code on its own cloud model
-npm run import-runs -- <case-id> --model anthropic/claude-opus-5 --harness claude-code \
+npm run bench -- <task-id> --model anthropic/claude-opus-5 --harness claude-code \
   --harness-model opus --attempts 1
 
 # the same local model Refio was measured on, through Claude Code
-npm run import-runs -- <case-id> --model ollama/qwen3.8:27b --harness claude-code \
+npm run bench -- <task-id> --model ollama/qwen3.8:27b --harness claude-code \
   --ollama-host 192.168.5.60 --attempts 1
 ```
 
@@ -405,3 +398,55 @@ The evidence folder holds `artifact.html`, `console-errors.json`,
 - **Cost:** every non-`--dry-run` run calls paid/agentic CLIs. `--limit` (default 20)
   caps scope; `--re-judge` re-scores. Model overrides: `JUDGE_CLAUDE_MODEL`,
   `JUDGE_CODEX_MODEL`.
+
+### Codex judge
+
+**Model.** Without `JUDGE_CODEX_MODEL` the judge runs whatever model and reasoning effort
+`~/.codex/config.toml` names, so a changed Codex default silently changes the judge. The
+existing Codex scores were produced by `gpt-6-luna`; pin it so new scores stay comparable
+(the same goes for `JUDGE_CLAUDE_MODEL=claude-sonnet-5-5`):
+
+```bash
+JUDGE_CLAUDE_MODEL=claude-sonnet-5-5 JUDGE_CODEX_MODEL=gpt-6-luna npm run judge -- --inbox --limit 0
+```
+
+The reasoning effort still comes from `config.toml` (`model_reasoning_effort`), and it is not
+recorded with the score. The model name is recorded as `judgeModel`.
+
+**Linux sandbox.** `codex exec --sandbox read-only` isolates itself with bubblewrap (`bwrap`),
+which needs unprivileged user namespaces. Ubuntu blocks them through AppArmor
+(`kernel.apparmor_restrict_unprivileged_userns = 1`). Codex then cannot open any file in the
+evidence folder, not even `INSTRUCTIONS.md`. Every Codex verdict fails with
+`no JSON verdict with a scores array after retry`, while the Claude judge keeps working. The
+stderr shows `Codex's Linux sandbox uses bubblewrap and needs access to create user
+namespaces`. Fix it with an AppArmor profile for `bwrap`, rather than turning the restriction
+off system-wide or running Codex without a sandbox (the judge opens model-generated code):
+
+```
+# /etc/apparmor.d/bwrap
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /{usr/bin/bwrap,home/*/.codex/packages/**/codex-resources/bwrap} flags=(unconfined) {
+  userns,
+}
+```
+
+```bash
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
+Codex ships its own `bwrap` under `~/.codex/packages/.../codex-resources/` (a new directory
+per Codex version). It currently falls back to `/usr/bin/bwrap` when its own copy is blocked,
+so a profile for `/usr/bin/bwrap` alone is enough today. The profile above covers both, so a
+Codex update does not break the judge again. To check that Codex can read files before
+spending a judge run:
+
+```bash
+d=$(mktemp -d); echo "secret word: banana" > "$d/INSTRUCTIONS.md"
+codex exec --sandbox read-only --skip-git-repo-check --cd "$d" -m gpt-6-luna \
+  "Read INSTRUCTIONS.md and reply with the secret word only."   # must print: banana
+```
+
+A failed Codex verdict never overwrites an earlier good one. The next run picks up every
+result without a good Codex score, so after fixing the sandbox just run the judge again, for
+example with `--judges codex`.

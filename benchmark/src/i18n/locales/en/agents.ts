@@ -4,7 +4,7 @@ export const agents = {
   title: "Agents",
   intro:
     "The same tasks run by external coding agents - Claude Code, Codex, Gemini CLI - on their own planning, tools and self-checking, next to Refio. Measured on the same criteria and kept off the leaderboard: this page answers how far Refio's agent loop is from what is already on people's desks, and whether a strong model behaves differently when a different agent drives it. A model id starting with ollama/ was run locally under both, which is the pairing the delta table below is for.",
-  emptyExternal: "No external agent runs yet. Import one with import-runs --harness claude-code.",
+  emptyExternal: "No external agent runs yet. Run one with npm run bench -- <task> --model <m> --harness claude-code.",
   version: "version {version}",
   leaderboardTitle: "Agents leaderboard",
   colAgent: "Agent",

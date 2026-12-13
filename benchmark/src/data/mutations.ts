@@ -177,7 +177,7 @@ export function useDeleteTask() {
 
 // Promote/discard go through the server-side merge endpoint (see mutateResults): the
 // operation is applied to the latest results.json on disk, never a stale client snapshot,
-// so a concurrent writer (import-runs) can't be clobbered.
+// so a concurrent writer (npm run bench) can't be clobbered.
 export function usePromoteInboxEntry() {
   const qc = useQueryClient();
   return useMutation({
