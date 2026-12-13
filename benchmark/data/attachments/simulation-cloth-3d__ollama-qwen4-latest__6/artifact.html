@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Cloth Simulation</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+            overflow: hidden;
+            display: flex;
+            height: 100vh;
+        }
+        #container {
+            flex: 1;
+            position: relative;
+        }
+        canvas {
+            display: block;
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+        #sidebar {
+            width: 280px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: -2px 0 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            font-size: 18px;
+            margin-bottom: 20px;
+            color: #333;
+        }
+        h2 {
+            font-size: 14px;
+            margin-top: 20px;
+            margin-bottom: 10px;
+            color: #555;
+            border-bottom: 2px solid #4CAF50;
+            padding-bottom: 5px;
+        }
+        .control-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            font-size: 12px;
+            margin-bottom: 5px;
+            color: #666;
+        }
+        input[type="range"] {
+            width: 100%;
+            margin-bottom: 5px;
+        }
+        input[type="checkbox"] {
+            margin-right: 5px;
+        }
+        .value-display {
+            font-size: 11px;
+            color: #999;
+            float: right;
+        }
+        button {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 8px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:active {
+            background: #3d8b40;
+        }
+        button.secondary {
+            background: #2196F3;
+        }
+        button.secondary:hover {
+            background: #1976D2;
+        }
+        button.danger {
+            background: #f44336;
+        }
+        button.danger:hover {
+            background: #da382c;
+        }
+        select {
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+            line-height: 1.6;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px;
+            border-radius: 4px;
+            font-size: 11px;
+            max-width: 300px;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <canvas id="canvas"></canvas>
+        <div id="hud"></div>
+        <div id="instructions">
+            <strong>Controls:</strong><br>
+            • Left drag: Grab cloth<br>
+            • Right drag: Orbit camera<br>
+            • Shift + Right drag: Pan<br>
+            • Mouse wheel: Zoom<br>
+            • C + drag: Cut constraints<br>
+            • Double-click: Release all pins<br>
+            • Alt + drag: Move sphere
+        </div>
+    </div>
+    <div id="sidebar">
+        <h1>3D Cloth Simulation</h1>
+        
+        <h2>Presets</h2>
+        <button onclick="preset('curtain')">Curtain (Default)</button>
+        <button onclick="preset('flag')">Flag on Pole</button>
+        <button onclick="preset('tablecloth')">Tablecloth on Sphere</button>
+        <button onclick="preset('hammock')">Hammock</button>
+        
+        <h2>Grid Size</h2>
+        <select id="gridSize" onchange="updateGridSize()">
+            <option value="30,24">30 x 24</option>
+            <option value="40,32">40 x 32</option>
+            <option value="50,40" selected>50 x 40 (Default)</option>
+            <option value="60,48">60 x 48</option>
+            <option value="70,56">70 x 56</option>
+            <option value="80,64">80 x 64</option>
+        </select>
+        
+        <h2>Physics</h2>
+        <div class="control-group">
+            <label>Gravity: <span class="value-display" id="gravityValue">9.81</span></label>
+            <input type="range" id="gravity" min="0" max="20" step="0.1" value="9.81" oninput="updateParam('gravity', this.value)">
+        </div>
+        
+        <div class="control-group">
+            <label>Sub-steps: <span class="value-display" id="substepsValue">4</span></label>
+            <input type="range" id="substeps" min="1" max="10" step="1" value="4" oninput="updateParam('substeps', this.value)">
+        </div>
+        
+        <div class="control-group">
+            <label>Iterations: <span class="value-display" id="iterationsValue">8</span></label>
+            <input type="range" id="iterations" min="1" max="20" step="1" value="8" oninput="updateParam('iterations', this.value)">
+        </div>
+        
+        <h2>Wind</h2>
+        <div class="control-group">
+            <label>Strength: <span class="value-display" id="windStrengthValue">50</span></label>
+            <input type="range" id="windStrength" min="0" max="200" step="1" value="50" oninput="updateParam('windStrength', this.value)">
+        </div>
+        
+        <div class="control-group">
+            <label>Direction X: <span class="value-display" id="windDirXValue">1</span></label>
+            <input type="range" id="windDirX" min="-1" max="1" step="0.1" value="1" oninput="updateParam('windDirX', this.value)">
+        </div>
+        
+        <div class="control-group">
+            <label>Direction Z: <span class="value-display" id="windDirZValue">0</span></label>
+            <input type="range" id="windDirZ" min="-1" max="1" step="0.1" value="0" oninput="updateParam('windDirZ', this.value)">
+        </div>
+        
+        <h2>Constraint Stiffness</h2>
+        <div class="control-group">
+            <label>Structural: <span class="value-display" id="structuralStiffnessValue">0.5</span></label>
+            <input type="range" id="structuralStiffness" min="0" max="1" step="0.05" value="0.5" oninput="updateParam('structuralStiffness', this.value)">
+        </div>
+        
+        <div class="control-group">
+            <label>Shear: <span class="value-display" id="shearStiffnessValue">0.3</span></label>
+            <input type="range" id="shearStiffness" min="0" max="1" step="0.05" value="0.3" oninput="updateParam('shearStiffness', this.value)">
+        </div>
+        
+        <div class="control-group">
+            <label>Bending: <span class="value-display" id="bendingStiffnessValue">0.1</span></label>
+            <input type="range" id="bendingStiffness" min="0" max="1" step="0.05" value="0.1" oninput="updateParam('bendingStiffness', this.value)">
+        </div>
+        
+        <h2>Tearing</h2>
+        <div class="control-group">
+            <label>Tear Factor: <span class="value-display" id="tearFactorValue">3</span></label>
+            <input type="range" id="tearFactor" min="1.5" max="10" step="0.5" value="3" oninput="updateParam('tearFactor', this.value)">
+        </div>
+        
+        <h2>Collisions</h2>
+        <div class="control-group">
+            <label>
+                <input type="checkbox" id="enableSphere" checked onchange="updateCollision()">
+                Sphere Collision
+            </label>
+        </div>
+        
+        <div class="control-group">
+            <label>
+                <input type="checkbox" id="enableGround" checked onchange="updateCollision()">
+                Ground Collision
+            </label>
+        </div>
+        
+        <div class="control-group">
+            <label>
+                <input type="checkbox" id="enableSelfCollision" onchange="updateCollision()">
+                Self-Collision (slow)
+            </label>
+        </div>
+        
+        <h2>Rendering</h2>
+        <div class="control-group">
+            <label>
+                <input type="checkbox" id="wireframe" onchange="updateRendering()">
+                Wireframe
+            </label>
+        </div>
+        
+        <div class="control-group">
+            <label>
+                <input type="checkbox" id="showParticles" onchange="updateRendering()">
+                Show Particles
+            </label>
+        </div>
+        
+        <h2>Simulation</h2>
+        <button class="secondary" onclick="togglePause()">Pause / Resume</button>
+        <button class="danger" onclick="reset()">Reset Simulation</button>
+    </div>
+
+    <script>
+        // ============ MATH UTILITIES ============
+        class Vec3 {
+            constructor(x = 0, y = 0, z = 0) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+            }
+            
+            add(v) { return new Vec3(this.x + v.x, this.y + v.y, this.z + v.z); }
+            sub(v) { return new Vec3(this.x - v.x, this.y - v.y, this.z - v.z); }
+            mul(s) { return new Vec3(this.x * s, this.y * s, this.z * s); }
+            dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+            cross(v) {
+                return new Vec3(
+                    this.y * v.z - this.z * v.y,
+                    this.z * v.x - this.x * v.z,
+                    this.x * v.y - this.y * v.x
+                );
+            }
+            length() { return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z); }
+            normalize() {
+                const len = this.length();
+                return len > 0 ? this.mul(1 / len) : new Vec3(0, 0, 0);
+            }
+            clone() { return new Vec3(this.x, this.y, this.z); }
+        }
+        
+        class Mat4 {
+            constructor() {
+                this.m = new Float32Array(16);
+                this.identity();
+            }
+            
+            identity() {
+                this.m.fill(0);
+                this.m[0] = this.m[5] = this.m[10] = this.m[15] = 1;
+                return this;
+            }
+            
+            perspective(fov, aspect, near, far) {
+                const f = Math.tan(fov * 0.5);
+                const sf = 1 / f;
+                const range = 1 / (near - far);
+                
+                this.m.fill(0);
+                this.m[0] = aspect * sf;
+                this.m[5] = sf;
+                this.m[10] = (far + near) * range;
+                this.m[11] = -1;
+                this.m[14] = 2 * far * near * range;
+                this.m[15] = 0;
+                return this;
+            }
+            
+            lookAt(eye, target, up) {
+                const z = eye.sub(target).normalize();
+                const x = up.cross(z).normalize();
+                const y = z.cross(x);
+                
+                const result = new Float32Array([
+                    x.x, y.x, z.x, 0,
+                    x.y, y.y, z.y, 0,
+                    x.z, y.z, z.z, 0,
+                    -x.dot(eye), -y.dot(eye), -z.dot(eye), 1
+                ]);
+                
+                this.m.set(result);
+                return this;
+            }
+            
+            multiply(other) {
+                const result = new Float32Array(16);
+                for (let i = 0; i < 4; i++) {
+                    for (let j = 0; j < 4; j++) {
+                        result[i * 4 + j] = 
+                            this.m[i * 4] * other.m[j] +
+                            this.m[i * 4 + 1] * other.m[4 + j] +
+                            this.m[i * 4 + 2] * other.m[8 + j] +
+                            this.m[i * 4 + 3] * other.m[12 + j];
+                    }
+                }
+                this.m = result;
+                return this;
+            }
+            
+            transformPoint(v) {
+                const w = this.m[3] * v.x + this.m[7] * v.y + this.m[11] * v.z + this.m[15];
+                return new Vec3(
+                    (this.m[0] * v.x + this.m[4] * v.y + this.m[8] * v.z + this.m[12]) / w,
+                    (this.m[1] * v.x + this.m[5] * v.y + this.m[9] * v.z + this.m[13]) / w,
+                    (this.m[2] * v.x + this.m[6] * v.y + this.m[10] * v.z + this.m[14]) / w
+                );
+            }
+        }
+        
+        // ============ SIMULATION STATE ============
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const hud = document.getElementById('hud');
+        
+        let width, height;
+        let particles = [];
+        let constraints = [];
+        let triangles = [];
+        let brokenConstraints = 0;
+        
+        // Camera
+        let cameraAngleX = 0;
+        let cameraAngleY = 0.3;
+        let cameraDistance = 5;
+        let cameraTarget = new Vec3(0, 0, 0);
+        
+        // Physics parameters
+        let params = {
+            gravity: 9.81,
+            substeps: 4,
+            iterations: 8,
+            windStrength: 50,
+            windDirX: 1,
+            windDirZ: 0,
+            structuralStiffness: 0.5,
+            shearStiffness: 0.3,
+            bendingStiffness: 0.1,
+            tearFactor: 3,
+            enableSphere: true,
+            enableGround: true,
+            enableSelfCollision: false,
+            wireframe: false,
+            showParticles: false,
+            paused: false
+        };
+        
+        let gridSize = { x: 50, y: 40 };
+        let clothWidth = 2;
+        let clothHeight = 1.6;
+        let spacing = clothWidth / (gridSize.x - 1);
+        
+        // Interaction
+        let isDragging = false;
+        let isRightDragging = false;
+        let isCutting = false;
+        let lastMouse = { x: 0, y: 0 };
+        let grabbedParticle = null;
+        let cutPath = [];
+        
+        // Sphere
+        let sphere = {
+            pos: new Vec3(0, 0.5, 0),
+            radius: 0.4
+        };
+        
+        // Noise for wind
+        let noiseTime = 0;
+        
+        // Performance
+        let fps = 0;
+        let frameCount = 0;
+        let lastFpsTime = Date.now();
+        
+        // ============ PARTICLE & CONSTRAINT ============
+        class Particle {
+            constructor(x, y, z) {
+                this.pos = new Vec3(x, y, z);
+                this.prev = this.pos.clone();
+                this.acc = new Vec3(0, 0, 0);
+                this.pinned = false;
+                this.mass = 1;
+            }
+            
+            update(dt) {
+                if (this.pinned) return;
+                
+                const vel = this.pos.sub(this.prev);
+                const damping = 0.99;
+                
+                this.prev = this.pos.clone();
+                this.pos = this.pos.add(vel.mul(damping)).add(this.acc.mul(dt * dt));
+                this.acc = new Vec3(0, 0, 0);
+            }
+            
+            applyForce(force) {
+                this.acc = this.acc.add(force.mul(1 / this.mass));
+            }
+        }
+        
+        class Constraint {
+            constructor(p1, p2, type, restLength) {
+                this.p1 = p1;
+                this.p2 = p2;
+                this.type = type; // 'structural', 'shear', 'bending'
+                this.restLength = restLength;
+                this.active = true;
+            }
+            
+            solve() {
+                if (!this.active) return;
+                
+                const delta = this.p2.pos.sub(this.p1.pos);
+                const currentLength = delta.length();
+                
+                if (currentLength === 0) return;
+                
+                const diff = (currentLength - this.restLength) / currentLength;
+                
+                // Check tearing for structural constraints
+                if (this.type === 'structural') {
+                    const tearThreshold = this.restLength * params.tearFactor;
+                    if (currentLength > tearThreshold) {
+                        this.active = false;
+                        brokenConstraints++;
+                        return;
+                    }
+                }
+                
+                let stiffness;
+                switch(this.type) {
+                    case 'structural': stiffness = params.structuralStiffness; break;
+                    case 'shear': stiffness = params.shearStiffness; break;
+                    case 'bending': stiffness = params.bendingStiffness; break;
+                }
+                
+                const correction = delta.mul(diff * stiffness * 0.5);
+                
+                if (!this.p1.pinned) {
+                    this.p1.pos = this.p1.pos.add(correction);
+                }
+                if (!this.p2.pinned) {
+                    this.p2.pos = this.p2.pos.sub(correction);
+                }
+            }
+        }
+        
+        class Triangle {
+            constructor(p1, p2, p3) {
+                this.p1 = p1;
+                this.p2 = p2;
+                this.p3 = p3;
+                this.active = true;
+            }
+            
+            getNormal() {
+                const v1 = this.p2.pos.sub(this.p1.pos);
+                const v2 = this.p3.pos.sub(this.p1.pos);
+                return v1.cross(v2).normalize();
+            }
+            
+            getCentroid() {
+                return new Vec3(
+                    (this.p1.pos.x + this.p2.pos.x + this.p3.pos.x) / 3,
+                    (this.p1.pos.y + this.p2.pos.y + this.p3.pos.y) / 3,
+                    (this.p1.pos.z + this.p2.pos.z + this.p3.pos.z) / 3
+                );
+            }
+        }
+        
+        // ============ 3D NOISE ============
+        function noise3D(x, y, z) {
+            // Simple value noise
+            const X = Math.floor(x) & 255;
+            const Y = Math.floor(y) & 255;
+            const Z = Math.floor(z) & 255;
+            
+            x -= Math.floor(x);
+            y -= Math.floor(y);
+            z -= Math.floor(z);
+            
+            const u = x * x * (3 - 2 * x);
+            const v = y * y * (3 - 2 * y);
+            const w = z * z * (3 - 2 * z);
+            
+            const A = (X * 13 + Y * 7 + Z * 3) & 255;
+            const B = ((X + 1) * 13 + Y * 7 + Z * 3) & 255;
+            const C = (X * 13 + (Y + 1) * 7 + Z * 3) & 255;
+            const D = ((X + 1) * 13 + (Y + 1) * 7 + Z * 3) & 255;
+            const E = (X * 13 + Y * 7 + (Z + 1) * 3) & 255;
+            const F = ((X + 1) * 13 + Y * 7 + (Z + 1) * 3) & 255;
+            const G = (X * 13 + (Y + 1) * 7 + (Z + 1) * 3) & 255;
+            const H = ((X + 1) * 13 + (Y + 1) * 7 + (Z + 1) * 3) & 255;
+            
+            const lerp = (t, a, b) => a + t * (b - a);
+            const hash = (n) => (Math.sin(n * 12.9898) * 43758.5453) % 1;
+            
+            const aa = hash(A);
+            const ab = hash(B);
+            const ba = hash(C);
+            const bb = hash(D);
+            const ae = hash(E);
+            const be = hash(F);
+            const ga = hash(G);
+            const gb = hash(H);
+            
+            const x1 = lerp(u, aa, ab);
+            const x2 = lerp(u, ba, bb);
+            const x3 = lerp(u, ae, be);
+            const x4 = lerp(u, ga, gb);
+            
+            const y1 = lerp(v, x1, x2);
+            const y2 = lerp(v, x3, x4);
+            
+            return lerp(w, y1, y2);
+        }
+        
+        // ============ INITIALIZATION ============
+        function init() {
+            resize();
+            window.addEventListener('resize', resize);
+            
+            canvas.addEventListener('mousedown', onMouseDown);
+            canvas.addEventListener('mousemove', onMouseMove);
+            canvas.addEventListener('mouseup', onMouseUp);
+            canvas.addEventListener('wheel', onMouseWheel);
+            canvas.addEventListener('dblclick', onDoubleClick);
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+            
+            preset('curtain');
+            animate();
+        }
+        
+        function resize() {
+            width = canvas.parentElement.clientWidth;
+            height = canvas.parentElement.clientHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        
+        function createCloth() {
+            particles = [];
+            constraints = [];
+            triangles = [];
+            brokenConstraints = 0;
+            
+            spacing = clothWidth / (gridSize.x - 1);
+            clothHeight = spacing * (gridSize.y - 1);
+            
+            // Create particles
+            for (let y = 0; y < gridSize.y; y++) {
+                for (let x = 0; x < gridSize.x; x++) {
+                    const px = (x - gridSize.x / 2) * spacing;
+                    const py = (gridSize.y / 2 - y) * spacing;
+                    const p = new Particle(px, py, 0);
+                    particles.push(p);
+                }
+            }
+            
+            // Create structural constraints
+            for (let y = 0; y < gridSize.y; y++) {
+                for (let x = 0; x < gridSize.x; x++) {
+                    const idx = y * gridSize.x + x;
+                    
+                    // Right
+                    if (x < gridSize.x - 1) {
+                        constraints.push(new Constraint(particles[idx], particles[idx + 1], 'structural', spacing));
+                    }
+                    
+                    // Down
+                    if (y < gridSize.y - 1) {
+                        constraints.push(new Constraint(particles[idx], particles[idx + gridSize.x], 'structural', spacing));
+                    }
+                    
+                    // Shear diagonals
+                    if (x < gridSize.x - 1 && y < gridSize.y - 1) {
+                        const diagLen = spacing * Math.sqrt(2);
+                        constraints.push(new Constraint(particles[idx], particles[idx + gridSize.x + 1], 'shear', diagLen));
+                        constraints.push(new Constraint(particles[idx + 1], particles[idx + gridSize.x], 'shear', diagLen));
+                    }
+                    
+                    // Bending
+                    if (x < gridSize.x - 2) {
+                        constraints.push(new Constraint(particles[idx], particles[idx + 2], 'bending', spacing * 2));
+                    }
+                    if (y < gridSize.y - 2) {
+                        constraints.push(new Constraint(particles[idx], particles[idx + gridSize.x * 2], 'bending', spacing * 2));
+                    }
+                }
+            }
+            
+            // Create triangles
+            for (let y = 0; y < gridSize.y - 1; y++) {
+                for (let x = 0; x < gridSize.x - 1; x++) {
+                    const tl = y * gridSize.x + x;
+                    const tr = tl + 1;
+                    const bl = tl + gridSize.x;
+                    const br = bl + 1;
+                    
+                    triangles.push(new Triangle(particles[tl], particles[bl], particles[tr]));
+                    triangles.push(new Triangle(particles[tr], particles[bl], particles[br]));
+                }
+            }
+        }
+        
+        function preset(type) {
+            createCloth();
+            
+            const [cols, rows] = document.getElementById('gridSize').value.split(',').map(Number);
+            gridSize = { x: cols, y: rows };
+            createCloth();
+            
+            switch(type) {
+                case 'curtain':
+                    // Pin top edge
+                    for (let x = 0; x < gridSize.x; x++) {
+                        particles[x].pinned = true;
+                    }
+                    sphere.pos = new Vec3(0, 0.5, 0);
+                    break;
+                    
+                case 'flag':
+                    // Pin left edge
+                    for (let y = 0; y < gridSize.y; y++) {
+                        particles[y * gridSize.x].pinned = true;
+                    }
+                    params.windStrength = 150;
+                    document.getElementById('windStrength').value = 150;
+                    document.getElementById('windStrengthValue').textContent = '150';
+                    break;
+                    
+                case 'tablecloth':
+                    // No pins, drop over sphere
+                    sphere.pos = new Vec3(0, 0.4, 0);
+                    sphere.radius = 0.4;
+                    break;
+                    
+                case 'hammock':
+                    // Pin four corners
+                    particles[0].pinned = true;
+                    particles[gridSize.x - 1].pinned = true;
+                    particles[(gridSize.y - 1) * gridSize.x].pinned = true;
+                    particles[gridSize.x * gridSize.y - 1].pinned = true;
+                    
+                    // Add a ball in the middle
+                    const midIdx = Math.floor(gridSize.y / 2) * gridSize.x + Math.floor(gridSize.x / 2);
+                    particles[midIdx].applyForce(new Vec3(0, -50, 0));
+                    break;
+            }
+        }
+        
+        // ============ PHYSICS UPDATE ============
+        function updatePhysics(dt) {
+            if (params.paused) return;
+            
+            noiseTime += dt * 0.5;
+            
+            // Apply gravity
+            const gravityForce = new Vec3(0, -params.gravity, 0);
+            particles.forEach(p => p.applyForce(gravityForce));
+            
+            // Apply wind
+            if (params.windStrength > 0) {
+                triangles.forEach(tri => {
+                    if (!tri.active) return;
+                    
+                    const normal = tri.getNormal();
+                    const centroid = tri.getCentroid();
+                    
+                    // Noise-based gust
+                    const noiseX = noise3D(centroid.x * 0.5, centroid.y * 0.5, noiseTime);
+                    const noiseZ = noise3D(centroid.x * 0.5 + 100, centroid.y * 0.5 + 100, noiseTime);
+                    
+                    const windDir = new Vec3(
+                        params.windDirX + noiseX * 0.3,
+                        0,
+                        params.windDirZ + noiseZ * 0.3
+                    ).normalize();
+                    
+                    const windForce = windDir.mul(params.windStrength * Math.abs(normal.dot(windDir)));
+                    
+                    tri.p1.applyForce(windForce.mul(0.33));
+                    tri.p2.applyForce(windForce.mul(0.33));
+                    tri.p3.applyForce(windForce.mul(0.33));
+                });
+            }
+            
+            // Update particles
+            particles.forEach(p => p.update(dt / params.substeps));
+            
+            // Solve constraints
+            for (let i = 0; i < params.iterations; i++) {
+                constraints.forEach(c => c.solve());
+                
+                // Sphere collision
+                if (params.enableSphere) {
+                    particles.forEach(p => {
+                        if (p.pinned) return;
+                        const delta = p.pos.sub(sphere.pos);
+                        const dist = delta.length();
+                        if (dist < sphere.radius) {
+                            const correction = delta.normalize().mul(sphere.radius - dist);
+                            p.pos = p.pos.add(correction);
+                        }
+                    });
+                }
+                
+                // Ground collision
+                if (params.enableGround) {
+                    particles.forEach(p => {
+                        if (p.pinned) return;
+                        if (p.pos.y < 0) {
+                            p.pos.y = 0;
+                            p.prev.y = p.pos.y;
+                        }
+                    });
+                }
+                
+                // Self-collision (simple repulsion)
+                if (params.enableSelfCollision && i === params.iterations - 1) {
+                    for (let a = 0; a < particles.length; a++) {
+                        for (let b = a + 1; b < particles.length; b++) {
+                            const delta = particles[b].pos.sub(particles[a].pos);
+                            const dist = delta.length();
+                            const minDist = spacing * 0.5;
+                            
+                            if (dist < minDist && dist > 0) {
+                                const correction = delta.normalize().mul((minDist - dist) * 0.1);
+                                if (!particles[a].pinned) particles[a].pos = particles[a].pos.sub(correction);
+                                if (!particles[b].pinned) particles[b].pos = particles[b].pos.add(correction);
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Update triangles based on active constraints
+            updateTriangles();
+        }
+        
+        function updateTriangles() {
+            // Remove triangles with broken structural constraints
+            triangles = triangles.filter(tri => {
+                const idx1 = particles.indexOf(tri.p1);
+                const idx2 = particles.indexOf(tri.p2);
+                const idx3 = particles.indexOf(tri.p3);
+                
+                // Check if any structural constraint between these particles is broken
+                for (const c of constraints) {
+                    if (!c.active && c.type === 'structural') {
+                        if ((c.p1 === tri.p1 && c.p2 === tri.p2) ||
+                            (c.p1 === tri.p2 && c.p2 === tri.p1) ||
+                            (c.p1 === tri.p2 && c.p2 === tri.p3) ||
+                            (c.p1 === tri.p3 && c.p2 === tri.p2) ||
+                            (c.p1 === tri.p1 && c.p2 === tri.p3) ||
+                            (c.p1 === tri.p3 && c.p2 === tri.p1)) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            });
+        }
+        
+        // ============ RENDERING ============
+        function render() {
+            // Clear
+            const gradient = ctx.createLinearGradient(0, 0, 0, height);
+            gradient.addColorStop(0, '#87CEEB');
+            gradient.addColorStop(1, '#E0F6FF');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+            
+            // Setup camera
+            const aspect = width / height;
+            const fov = Math.PI / 3;
+            
+            const projection = new Mat4();
+            projection.perspective(fov, aspect, 0.1, 100);
+            
+            const view = new Mat4();
+            const eye = new Vec3(
+                cameraDistance * Math.sin(cameraAngleX) * Math.cos(cameraAngleY),
+                cameraDistance * Math.sin(cameraAngleY),
+                cameraDistance * Math.cos(cameraAngleX) * Math.cos(cameraAngleY)
+            ).add(cameraTarget);
+            view.lookAt(eye, cameraTarget, new Vec3(0, 1, 0));
+            
+            const viewProj = new Mat4();
+            viewProj.m = new Float32Array(16);
+            viewProj.m.set(projection.m);
+            const temp = new Mat4();
+            temp.m.set(view.m);
+            viewProj.multiply(temp);
+            
+            // Transform particles to screen space
+            const screenParticles = particles.map(p => {
+                const viewPos = viewProj.transformPoint(p.pos);
+                return {
+                    x: (viewPos.x * 0.5 + 0.5) * width,
+                    y: (1 - (viewPos.y * 0.5 + 0.5)) * height,
+                    z: viewPos.z,
+                    particle: p
+                };
+            });
+            
+            // Draw ground
+            if (params.enableGround) {
+                ctx.fillStyle = 'rgba(100, 150, 100, 0.3)';
+                ctx.fillRect(0, height * 0.7, width, height * 0.3);
+            }
+            
+            // Draw sphere
+            if (params.enableSphere) {
+                const sphereScreen = viewProj.transformPoint(sphere.pos);
+                const sx = (sphereScreen.x * 0.5 + 0.5) * width;
+                const sy = (1 - (sphereScreen.y * 0.5 + 0.5)) * height;
+                const sr = (sphere.radius / cameraDistance) * width * 0.5;
+                
+                const sphereGradient = ctx.createRadialGradient(sx - sr * 0.3, sy - sr * 0.3, 0, sx, sy, sr);
+                sphereGradient.addColorStop(0, '#ff6b6b');
+                sphereGradient.addColorStop(1, '#c92a2a');
+                
+                ctx.fillStyle = sphereGradient;
+                ctx.beginPath();
+                ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            // Sort triangles by depth
+            const sortedTriangles = triangles.map(tri => {
+                const centroid = viewProj.transformPoint(tri.getCentroid());
+                return { tri, depth: centroid.z };
+            }).sort((a, b) => a.depth - b.depth);
+            
+            // Draw triangles
+            sortedTriangles.forEach(({ tri }) => {
+                if (!tri.active) return;
+                
+                const p1 = screenParticles[particles.indexOf(tri.p1)];
+                const p2 = screenParticles[particles.indexOf(tri.p2)];
+                const p3 = screenParticles[particles.indexOf(tri.p3)];
+                
+                const normal = tri.getNormal();
+                const lightDir = new Vec3(1, 1, 1).normalize();
+                const lighting = Math.max(0.3, normal.dot(lightDir));
+                
+                // Check if triangle has any broken constraints
+                let hasBroken = false;
+                for (const c of constraints) {
+                    if (!c.active && c.type === 'structural') {
+                        if ((c.p1 === tri.p1 || c.p1 === tri.p2 || c.p1 === tri.p3) &&
+                            (c.p2 === tri.p1 || c.p2 === tri.p2 || c.p2 === tri.p3)) {
+                            hasBroken = true;
+                            break;
+                        }
+                    }
+                }
+                
+                if (hasBroken) return;
+                
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+                ctx.lineTo(p3.x, p3.y);
+                ctx.closePath();
+                
+                if (params.wireframe) {
+                    ctx.strokeStyle = `rgba(0, 0, 0, ${lighting})`;
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                } else {
+                    // Front face color with lighting
+                    const baseColor = 200 + lighting * 55;
+                    ctx.fillStyle = `rgb(${baseColor}, ${baseColor * 0.8}, ${baseColor * 0.6})`;
+                    ctx.fill();
+                    
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.1)';
+                    ctx.lineWidth = 0.5;
+                    ctx.stroke();
+                }
+            });
+            
+            // Draw particles
+            if (params.showParticles) {
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
+                screenParticles.forEach(p => {
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+            
+            // Update HUD
+            frameCount++;
+            const now = Date.now();
+            if (now - lastFpsTime > 1000) {
+                fps = frameCount * 1000 / (now - lastFpsTime);
+                frameCount = 0;
+                lastFpsTime = now;
+            }
+            
+            const activeConstraints = constraints.filter(c => c.active).length;
+            hud.innerHTML = `
+                FPS: ${fps.toFixed(1)}<br>
+                Particles: ${particles.length}<br>
+                Constraints: ${activeConstraints}<br>
+                Broken: ${brokenConstraints}<br>
+                Triangles: ${triangles.length}
+            `;
+        }
+        
+        function animate() {
+            const dt = 1 / 60;
+            
+            for (let i = 0; i < params.substeps; i++) {
+                updatePhysics(dt);
+            }
+            
+            render();
+            requestAnimationFrame(animate);
+        }
+        
+        // ============ INTERACTION ============
+        function onMouseDown(e) {
+            if (e.button === 2) {
+                // Right click - orbit/pan
+                isRightDragging = true;
+                lastMouse = { x: e.clientX, y: e.clientY };
+            } else if (e.button === 0) {
+                // Left click - grab or cut
+                if (e.shiftKey && isCutting) {
+                    // Add to cut path
+                    cutPath.push({ x: e.clientX, y: e.clientY });
+                } else {
+                    isDragging = true;
+                    grabbedParticle = findNearestParticle(e.clientX, e.clientY);
+                }
+            }
+        }
+        
+        function onMouseMove(e) {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            if (isRightDragging) {
+                const dx = e.clientX - lastMouse.x;
+                const dy = e.clientY - lastMouse.y;
+                
+                if (e.shiftKey) {
+                    // Pan
+                    const panSpeed = 0.01;
+                    cameraTarget.x -= dx * panSpeed;
+                    cameraTarget.y += dy * panSpeed;
+                } else {
+                    // Orbit
+                    cameraAngleX += dx * 0.01;
+                    cameraAngleY += dy * 0.01;
+                    cameraAngleY = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cameraAngleY));
+                }
+                
+                lastMouse = { x: e.clientX, y: e.clientY };
+            }
+            
+            if (isDragging && grabbedParticle) {
+                // Project mouse to 3D space (simplified - move in camera plane)
+                const target = particles.find(p => p === grabbedParticle);
+                if (target && !target.pinned) {
+                    const dx = (e.clientX - lastMouse.x) * 0.01;
+                    const dy = (e.clientY - lastMouse.y) * 0.01;
+                    
+                    // Move in camera plane
+                    const right = new Vec3(Math.cos(cameraAngleX), 0, -Math.sin(cameraAngleX));
+                    const up = new Vec3(0, 1, 0);
+                    
+                    target.pos = target.pos.add(right.mul(dx)).add(up.mul(-dy));
+                }
+            }
+            
+            lastMouse = { x: e.clientX, y: e.clientY };
+        }
+        
+        function onMouseUp(e) {
+            if (e.button === 2) {
+                isRightDragging = false;
+            } else if (e.button === 0) {
+                isDragging = false;
+                grabbedParticle = null;
+                
+                if (cutPath.length > 0) {
+                    cutConstraintsAlongPath();
+                    cutPath = [];
+                }
+            }
+        }
+        
+        function onMouseWheel(e) {
+            e.preventDefault();
+            cameraDistance *= e.deltaY > 0 ? 1.1 : 0.9;
+            cameraDistance = Math.max(1, Math.min(20, cameraDistance));
+        }
+        
+        function onDoubleClick(e) {
+            // Release all pins
+            particles.forEach(p => p.pinned = false);
+        }
+        
+        function findNearestParticle(screenX, screenY) {
+            let nearest = null;
+            let minDist = Infinity;
+            
+            particles.forEach(p => {
+                const viewProj = getViewProjectionMatrix();
+                const viewPos = viewProj.transformPoint(p.pos);
+                const sx = (viewPos.x * 0.5 + 0.5) * width;
+                const sy = (1 - (viewPos.y * 0.5 + 0.5)) * height;
+                
+                const dist = Math.sqrt((sx - screenX) ** 2 + (sy - screenY) ** 2);
+                if (dist < minDist) {
+                    minDist = dist;
+                    nearest = p;
+                }
+            });
+            
+            return minDist < 50 ? nearest : null;
+        }
+        
+        function cutConstraintsAlongPath() {
+            // Simple cut - deactivate constraints near the path
+            constraints.forEach(c => {
+                if (!c.active) return;
+                
+                const p1Screen = worldToScreen(c.p1.pos);
+                const p2Screen = worldToScreen(c.p2.pos);
+                
+                for (const point of cutPath) {
+                    const dist = Math.min(
+                        Math.sqrt((p1Screen.x - point.x) ** 2 + (p1Screen.y - point.y) ** 2),
+                        Math.sqrt((p2Screen.x - point.x) ** 2 + (p2Screen.y - point.y) ** 2)
+                    );
+                    
+                    if (dist < 30) {
+                        c.active = false;
+                        brokenConstraints++;
+                        break;
+                    }
+                }
+            });
+        }
+        
+        function worldToScreen(pos) {
+            const viewProj = getViewProjectionMatrix();
+            const viewPos = viewProj.transformPoint(pos);
+            return {
+                x: (viewPos.x * 0.5 + 0.5) * width,
+                y: (1 - (viewPos.y * 0.5 + 0.5)) * height
+            };
+        }
+        
+        function getViewProjectionMatrix() {
+            const aspect = width / height;
+            const fov = Math.PI / 3;
+            
+            const projection = new Mat4();
+            projection.perspective(fov, aspect, 0.1, 100);
+            
+            const view = new Mat4();
+            const eye = new Vec3(
+                cameraDistance * Math.sin(cameraAngleX) * Math.cos(cameraAngleY),
+                cameraDistance * Math.sin(cameraAngleY),
+                cameraDistance * Math.cos(cameraAngleX) * Math.cos(cameraAngleY)
+            ).add(cameraTarget);
+            view.lookAt(eye, cameraTarget, new Vec3(0, 1, 0));
+            
+            const viewProj = new Mat4();
+            viewProj.m = new Float32Array(16);
+            viewProj.m.set(projection.m);
+            const temp = new Mat4();
+            temp.m.set(view.m);
+            viewProj.multiply(temp);
+            
+            return viewProj;
+        }
+        
+        // ============ UI CONTROLS ============
+        function updateParam(param, value) {
+            params[param] = parseFloat(value);
+            document.getElementById(param + 'Value').textContent = value;
+        }
+        
+        function updateGridSize() {
+            const [cols, rows] = document.getElementById('gridSize').value.split(',').map(Number);
+            gridSize = { x: cols, y: rows };
+            createCloth();
+        }
+        
+        function updateCollision() {
+            params.enableSphere = document.getElementById('enableSphere').checked;
+            params.enableGround = document.getElementById('enableGround').checked;
+            params.enableSelfCollision = document.getElementById('enableSelfCollision').checked;
+        }
+        
+        function updateRendering() {
+            params.wireframe = document.getElementById('wireframe').checked;
+            params.showParticles = document.getElementById('showParticles').checked;
+        }
+        
+        function togglePause() {
+            params.paused = !params.paused;
+        }
+        
+        function reset() {
+            preset('curtain');
+        }
+        
+        // Start
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>3D Cloth Simulation</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#1a1a2e;font-family:'Segoe UI',Arial,sans-serif;display:flex;height:100vh}
+#sidebar{width:280px;background:rgba(20,20,40,0.95);color:#ccc;padding:12px;overflow-y:auto;flex-shrink:0;border-right:1px solid #333}
+#sidebar h2{color:#7af;font-size:14px;margin:10px 0 5px;border-bottom:1px solid #333;padding-bottom:3px}
+#sidebar h2:first-child{margin-top:0}
+.ctrl{display:flex;align-items:center;margin:2px 0;font-size:12px}
+.ctrl label{flex:0 0 90px;color:#aaa}
+.ctrl input[type=range]{flex:1;margin:0 6px;accent-color:#7af}
+.ctrl .val{flex:0 0 40px;text-align:right;color:#7af;font-size:11px}
+.btn-row{display:flex;flex-wrap:wrap;gap:3px;margin:5px 0}
+.btn-row button{flex:1 1 calc(50% - 3px);padding:5px 3px;background:#2a2a4a;color:#ccc;border:1px solid #444;border-radius:3px;cursor:pointer;font-size:11px;transition:all .15s}
+.btn-row button:hover{background:#3a3a6a;border-color:#7af}
+.btn-row button.active{background:#4a4a8a;border-color:#7af;color:#fff}
+#hud{position:fixed;top:8px;left:290px;color:#7af;font-size:11px;pointer-events:none;text-shadow:0 0 4px rgba(0,0,0,.8);line-height:1.5}
+canvas{display:block;flex:1}
+</style>
+</head>
+<body>
+<div id="sidebar">
+<h2>Presets</h2>
+<div class="btn-row" id="presetRow"></div>
+<h2>Grid</h2>
+<div class="ctrl"><label>Width</label><input type="range" id="gridW" min="30" max="80" value="50"><span class="val" id="gridWv">50</span></div>
+<div class="ctrl"><label>Height</label><input type="range" id="gridH" min="24" max="64" value="40"><span class="val" id="gridHv">40</span></div>
+<h2>Physics</h2>
+<div class="ctrl"><label>Gravity</label><input type="range" id="gravity" min="0" max="30" step="0.1" value="9.81"><span class="val" id="gravityv">9.81</span></div>
+<div class="ctrl"><label>Damping</label><input type="range" id="damping" min="0.9" max="1" step="0.001" value="0.995"><span class="val" id="dampingv">0.995</span></div>
+<div class="ctrl"><label>Sub-steps</label><input type="range" id="substeps" min="1" max="10" value="4"><span class="val" id="substepsv">4</span></div>
+<div class="ctrl"><label>Iterations</label><input type="range" id="iterations" min="1" max="20" value="8"><span class="val" id="iterationsv">8</span></div>
+<h2>Constraints</h2>
+<div class="ctrl"><label>Structural</label><input type="range" id="structStiff" min="0" max="1" step="0.01" value="0.9"><span class="val" id="structStiffv">0.90</span></div>
+<div class="ctrl"><label>Shear</label><input type="range" id="shearStiff" min="0" max="1" step="0.01" value="0.6"><span class="val" id="shearStiffv">0.60</span></div>
+<div class="ctrl"><label>Bending</label><input type="range" id="bendStiff" min="0" max="1" step="0.01" value="0.3"><span class="val" id="bendStiffv">0.30</span></div>
+<div class="ctrl"><label>Tear Factor</label><input type="range" id="tearFactor" min="1.5" max="10" step="0.1" value="3"><span class="val" id="tearFactorv">3.0</span></div>
+<h2>Wind</h2>
+<div class="ctrl"><label>Strength</label><input type="range" id="windStr" min="0" max="50" step="0.5" value="10"><span class="val" id="windStrv">10.0</span></div>
+<div class="ctrl"><label>Dir X</label><input type="range" id="windDx" min="-1" max="1" step="0.05" value="0.5"><span class="val" id="windDxv">0.50</span></div>
+<div class="ctrl"><label>Dir Z</label><input type="range" id="windDz" min="-1" max="1" step="0.05" value="0.3"><span class="val" id="windDzv">0.30</span></div>
+<div class="ctrl"><label>Gust Speed</label><input type="range" id="gustSpeed" min="0" max="5" step="0.1" value="1.5"><span class="val" id="gustSpeedv">1.5</span></div>
+<h2>Collision</h2>
+<div class="ctrl"><label>Sphere R</label><input type="range" id="sphereR" min="0.1" max="1.5" step="0.05" value="0.5"><span class="val" id="sphereRv">0.50</span></div>
+<div class="ctrl"><label>Self-Coll</label><input type="range" id="selfColl" min="0" max="1" step="0.05" value="0"><span class="val" id="selfCollv">0.00</span></div>
+<div class="ctrl"><label>Ground Y</label><input type="range" id="groundY" min="-3" max="0" step="0.1" value="-1.5"><span class="val" id="groundYv">-1.5</span></div>
+<h2>Rendering</h2>
+<div class="ctrl"><label>Pattern</label></div>
+<div class="btn-row"><button id="patChecks" class="active">Checks</button><button id="patStripes">Stripes</button><button id="patNone">None</button></div>
+<div class="ctrl"><label>Specular</label><input type="range" id="specular" min="0" max="1" step="0.05" value="0.3"><span class="val" id="specularv">0.30</span></div>
+<div class="ctrl"><label>Shadow</label><input type="range" id="shadowOpacity" min="0" max="1" step="0.05" value="0.5"><span class="val" id="shadowOpacityv">0.50</span></div>
+<h2>Actions</h2>
+<div class="btn-row">
+<button id="btnWireframe">Wireframe</button>
+<button id="btnShowParticles">Show Particles</button>
+<button id="btnPause">Pause</button>
+<button id="btnReset">Reset</button>
+<button id="btnUnpin">Unpin All</button>
+<button id="btnTear">Tear Mode</button>
+</div>
+</div>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<script>
+(function(){
+"use strict";
+
+var canvas=document.getElementById('c');
+var ctx=canvas.getContext('2d');
+var hud=document.getElementById('hud');
+
+/* ===== Parameters ===== */
+var P={
+    gridW:50,gridH:40,
+    gravity:9.81,damping:0.995,substeps:4,iterations:8,
+    structStiff:0.9,shearStiff:0.6,bendStiff:0.3,tearFactor:3,
+    windStr:10,windDx:0.5,windDz:0.3,gustSpeed:1.5,
+    sphereR:0.5,selfColl:0,groundY:-1.5,
+    pattern:'checks',specular:0.3,shadowOpacity:0.5
+};
+
+/* ===== 3D Vector Math ===== */
+function v3(x,y,z){return{x:x||0,y:y||0,z:z||0}}
+function v3add(a,b){return{x:a.x+b.x,y:a.y+b.y,z:a.z+b.z}}
+function v3sub(a,b){return{x:a.x-b.x,y:a.y-b.y,z:a.z-b.z}}
+function v3scale(a,s){return{x:a.x*s,y:a.y*s,z:a.z*s}}
+function v3dot(a,b){return a.x*b.x+a.y*b.y+a.z*b.z}
+function v3cross(a,b){return{x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x}}
+function v3len(a){return Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z)}
+function v3norm(a){var l=v3len(a);return l>1e-10?v3scale(a,1/l):v3(0,0,0)}
+
+/* ===== 3D Value Noise ===== */
+var noiseTable=new Float64Array(512);
+(function(){
+    for(var i=0;i<512;i++){
+        var s=Math.sin(i*127.1+i*i*0.013)*43758.5453;
+        noiseTable[i]=s-Math.floor(s);
+    }
+})();
+
+function hashInt(x,y,z){
+    var n=(x*73856093)^(y*19349663)^(z*83492791);
+    n=((n>>>16)^n)&0xFF;
+    return noiseTable[n];
+}
+
+function smoothstep(t){return t*t*(3-2*t)}
+
+function noise3D(x,y,z){
+    var ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z);
+    var fx=x-ix,fy=y-iy,fz=z-iz;
+    var u=smoothstep(fx),v=smoothstep(fy),w=smoothstep(fz);
+    var n000=hashInt(ix,iy,iz),n100=hashInt(ix+1,iy,iz);
+    var n010=hashInt(ix,iy+1,iz),n110=hashInt(ix+1,iy+1,iz);
+    var n001=hashInt(ix,iy,iz+1),n101=hashInt(ix+1,iy,iz+1);
+    var n011=hashInt(ix,iy+1,iz+1),n111=hashInt(ix+1,iy+1,iz+1);
+    var nx00=n000+(n100-n000)*u;
+    var nx10=n010+(n110-n010)*u;
+    var nx01=n001+(n101-n001)*u;
+    var nx11=n011+(n111-n011)*u;
+    var nxy0=nx00+(nx10-nx00)*v;
+    var nxy1=nx01+(nx11-nx01)*v;
+    return nxy0+(nxy1-nxy0)*w;
+}
+
+function fbm(x,y,z){
+    var val=0,amp=1,freq=1,maxAmp=0;
+    for(var i=0;i<4;i++){
+        val+=amp*noise3D(x*freq,y*freq,z*freq);
+        maxAmp+=amp;
+        amp*=0.5;
+        freq*=2;
+    }
+    return val/maxAmp;
+}
+
+/* ===== Camera ===== */
+var cam={theta:0.3,phi:0.8,dist:5,target:v3(0,0,0),fov:1.2};
+var camRight=v3(1,0,0),camUp=v3(0,1,0),camFwd=v3(0,0,1);
+
+function updateCamera(){
+    var sp=Math.sin(cam.phi),cp=Math.cos(cam.phi);
+    var st=Math.sin(cam.theta),ct=Math.cos(cam.theta);
+    camFwd=v3norm(v3(sp*st,cp,sp*ct));
+    var up=v3(0,1,0);
+    camRight=v3norm(v3cross(camFwd,up));
+    if(v3len(camRight)<0.001) camRight=v3(1,0,0);
+    camUp=v3norm(v3cross(camRight,camFwd));
+}
+
+function project(p){
+    var rel=v3sub(p,cam.target);
+    var x=v3dot(rel,camRight);
+    var y=v3dot(rel,camUp);
+    var z=v3dot(rel,camFwd);
+    if(z<0.05) return null;
+    var scale=(Math.min(canvas.width,canvas.height)*0.5)/Math.tan(cam.fov*0.5);
+    return{x:canvas.width/2+x*scale/z, y:canvas.height/2-y*scale/z, z:z};
+}
+
+/* ===== Simulation State ===== */
+var particles=[],constraints=[],triangles=[];
+var spherePos=v3(0,0,0);
+var simTime=0;
+var tearMode=false;
+var grabbedParticle=-1;
+var cutPath=[];
+var paused=false;
+var wireframe=false;
+var showParticles=false;
+var currentPreset='curtain';
+
+/* ===== Cloth Creation ===== */
+function createCloth(gw,gh,preset){
+    particles=[];constraints=[];triangles=[];
+    var clothW=2.0;
+    var spacing=clothW/gw;
+    var offX=-clothW/2;
+    var offY=gh*spacing/2;
+
+    for(var j=0;j<=gh;j++){
+        for(var i=0;i<=gw;i++){
+            var x=offX+i*spacing;
+            var y=offY-j*spacing;
+            var z=0;
+            particles.push({x:x,y:y,z:z,ox:x,oy:y,oz:z,fx:0,fy:0,fz:0,pinned:false,mass:1});
+        }
+    }
+
+    function idx(i,j){return j*(gw+1)+i}
+
+    /* Structural constraints */
+    for(var j=0;j<=gh;j++) for(var i=0;i<=gw;i++){
+        if(i<gw) constraints.push({a:idx(i,j),b:idx(i+1,j),rest:spacing,type:'struct',alive:true});
+        if(j<gh) constraints.push({a:idx(i,j),b:idx(i,j+1),rest:spacing,type:'struct',alive:true});
+    }
+    /* Shear constraints */
+    var diag=spacing*Math.SQRT2;
+    for(var j=0;j<gh;j++) for(var i=0;i<gw;i++){
+        constraints.push({a:idx(i,j),b:idx(i+1,j+1),rest:diag,type:'shear',alive:true});
+        constraints.push({a:idx(i+1,j),b:idx(i,j+1),rest:diag,type:'shear',alive:true});
+    }
+    /* Bending constraints */
+    for(var j=0;j<=gh;j++) for(var i=0;i<=gw;i++){
+        if(i+2<=gw) constraints.push({a:idx(i,j),b:idx(i+2,j),rest:spacing*2,type:'bend',alive:true});
+        if(j+2<=gh) constraints.push({a:idx(i,j),b:idx(i,j+2),rest:spacing*2,type:'bend',alive:true});
+    }
+    /* Triangles */
+    for(var j=0;j<gh;j++) for(var i=0;i<gw;i++){
+        triangles.push({a:idx(i,j),b:idx(i+1,j),c:idx(i,j+1),alive:true});
+        triangles.push({a:idx(i+1,j),b:idx(i+1,j+1),c:idx(i,j+1),alive:true});
+    }
+
+    applyPreset(preset,gw,gh,spacing);
+}
+
+function applyPreset(preset,gw,gh,spacing){
+    function idx(i,j){return j*(gw+1)+i}
+    switch(preset){
+        case 'curtain':
+            for(var i=0;i<=gw;i++) particles[idx(i,0)].pinned=true;
+            spherePos=v3(0,-0.3,0);
+            break;
+        case 'flag':
+            for(var j=0;j<=gh;j++) particles[idx(0,j)].pinned=true;
+            spherePos=v3(0.5,-0.5,0);
+            break;
+        case 'tablecloth':
+            /* No pins — cloth drapes over sphere */
+            spherePos=v3(0,0,0);
+            break;
+        case 'hammock':
+            /* Pin four corners */
+            particles[idx(0,0)].pinned=true;
+            particles[idx(gw,0)].pinned=true;
+            particles[idx(0,gh)].pinned=true;
+            particles[idx(gw,gh)].pinned=true;
+            spherePos=v3(0,-0.5,0);
+            break;
+        case 'free':
+            spherePos=v3(0,0,0);
+            break;
+        case 'torn':
+            for(var i=0;i<=gw;i++) particles[idx(i,0)].pinned=true;
+            for(var c=0;c<constraints.length;c++){
+                if(constraints[c].type==='struct'&&Math.random()<0.3){
+                    constraints[c].alive=false;
+                    killTrianglesForConstraint(constraints[c]);
+                }
+            }
+            spherePos=v3(0,-0.3,0);
+            break;
+    }
+}
+
+function killTrianglesForConstraint(c){
+    var pa=c.a, pb=c.b;
+    for(var t=0;t<triangles.length;t++){
+        var tri=triangles[t];
+        if(!tri.alive) continue;
+        /* Check if triangle has edge connecting pa and pb */
+        if(triHasEdge(tri,pa,pb)) tri.alive=false;
+    }
+}
+
+function triHasEdge(tri,a,b){
+    var verts=[tri.a,tri.b,tri.c];
+    for(var i=0;i<3;i++){
+        var va=verts[i], vb=verts[(i+1)%3];
+        if((va===a&&vb===b)||(va===b&&vb===a)) return true;
+    }
+    return false;
+}
+
+/* ===== Simulation Step ===== */
+function simulate(dt){
+    var subDt=dt/P.substeps;
+    var subDt2=subDt*subDt;
+
+    for(var s=0;s<P.substeps;s++){
+        /* Reset forces: gravity */
+        for(var i=0;i<particles.length;i++){
+            var p=particles[i];
+            p.fx=0;
+            p.fy=-P.gravity*p.mass;
+            p.fz=0;
+        }
+
+        /* Wind per alive triangle */
+        var t=simTime;
+        var gs=P.gustSpeed;
+        for(var ti=0;ti<triangles.length;ti++){
+            var tri=triangles[ti];
+            if(!tri.alive) continue;
+            var pa=particles[tri.a], pb=particles[tri.b], pc=particles[tri.c];
+            var e1=v3sub(pb,pa), e2=v3sub(pc,pa);
+            var n=v3norm(v3cross(e1,e2));
+            var cx=(pa.x+pb.x+pc.x)/3, cy=(pa.y+pb.y+pc.y)/3, cz=(pa.z+pb.z+pc.z)/3;
+            var nv=fbm(cx*2+t*gs, cy*2+t*gs*0.7, cz*2+t*gs*0.3);
+            var gust=P.windStr*(0.5+0.5*nv);
+            var wx=P.windDx*gust, wy=0, wz=P.windDz*gust;
+            var windVec=v3(wx,wy,wz);
+            var dotNW=v3dot(n,windVec);
+            /* Force along normal proportional to dot(n,wind) */
+            var coeff=0.5;
+            var f3=v3scale(n, dotNW*coeff);
+            /* Add as acceleration (NOT pre-multiplied by subDt^2) */
+            pa.fx+=f3.x; pa.fy+=f3.y; pa.fz+=f3.z;
+            pb.fx+=f3.x; pb.fy+=f3.y; pb.fz+=f3.z;
+            pc.fx+=f3.x; pc.fy+=f3.y; pc.fz+=f3.z;
+        }
+
+        /* Verlet integration: nx = x + (x-ox)*damping + fx*subDt^2 */
+        for(var i=0;i<particles.length;i++){
+            var p=particles[i];
+            if(p.pinned) continue;
+            var nx=p.x+(p.x-p.ox)*P.damping+p.fx*subDt2;
+            var ny=p.y+(p.y-p.oy)*P.damping+p.fy*subDt2;
+            var nz=p.z+(p.z-p.oz)*P.damping+p.fz*subDt2;
+            p.ox=p.x; p.oy=p.y; p.oz=p.z;
+            p.x=nx; p.y=ny; p.z=nz;
+        }
+
+        /* Constraint relaxation */
+        for(var iter=0;iter<P.iterations;iter++){
+            for(var ci=0;ci<constraints.length;ci++){
+                var c=constraints[ci];
+                if(!c.alive) continue;
+                var pa=particles[c.a], pb=particles[c.b];
+                var dx=pb.x-pa.x, dy=pb.y-pa.y, dz=pb.z-pa.z;
+                var dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+                if(dist<1e-8) continue;
+
+                /* Tear check for structural constraints */
+                if(c.type==='struct'&&dist>c.rest*P.tearFactor){
+                    c.alive=false;
+                    killTrianglesForConstraint(c);
+                    continue;
+                }
+
+                var stiff;
+                if(c.type==='struct') stiff=P.structStiff;
+                else if(c.type==='shear') stiff=P.shearStiff;
+                else stiff=P.bendStiff;
+
+                var diff=(dist-c.rest)/dist*stiff;
+                var mx=dx*diff*0.5, my=dy*diff*0.5, mz=dz*diff*0.5;
+                if(!pa.pinned){pa.x+=mx;pa.y+=my;pa.z+=mz;}
+                if(!pb.pinned){pb.x-=mx;pb.y-=my;pb.z-=mz;}
+            }
+
+            /* Sphere collision */
+            for(var i=0;i<particles.length;i++){
+                var p=particles[i];
+                if(p.pinned) continue;
+                var dx=p.x-spherePos.x, dy=p.y-spherePos.y, dz=p.z-spherePos.z;
+                var dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+                if(dist<P.sphereR&&dist>1e-6){
+                    var f=P.sphereR/dist;
+                    p.x=spherePos.x+dx*f;
+                    p.y=spherePos.y+dy*f;
+                    p.z=spherePos.z+dz*f;
+                }
+            }
+
+            /* Ground collision */
+            for(var i=0;i<particles.length;i++){
+                var p=particles[i];
+                if(p.pinned) continue;
+                if(p.y<P.groundY){
+                    p.y=P.groundY;
+                    p.oy=p.y+(p.oy-p.y)*0.3;
+                }
+            }
+
+            /* Self-collision (approximate repulsion) */
+            if(P.selfColl>0){
+                var step=Math.max(1,Math.floor(particles.length/500));
+                for(var i=0;i<particles.length;i+=step){
+                    var pa=particles[i];
+                    for(var j=i+step;j<particles.length;j+=step){
+                        var pb=particles[j];
+                        var dx=pb.x-pa.x, dy=pb.y-pa.y, dz=pb.z-pa.z;
+                        var d2=dx*dx+dy*dy+dz*dz;
+                        var minD=0.03;
+                        if(d2<minD*minD&&d2>1e-10){
+                            var d=Math.sqrt(d2);
+                            var f=(minD-d)/d*P.selfColl*0.5;
+                            var mx=dx*f, my=dy*f, mz=dz*f;
+                            if(!pa.pinned){pa.x-=mx;pa.y-=my;pa.z-=mz;}
+                            if(!pb.pinned){pb.x+=mx;pb.y+=my;pb.z+=mz;}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    simTime+=dt;
+}
+
+/* ===== Rendering ===== */
+function resize(){
+    canvas.width=canvas.clientWidth*devicePixelRatio;
+    canvas.height=canvas.clientHeight*devicePixelRatio;
+}
+
+function render(){
+    var w=canvas.width, h=canvas.height;
+
+    /* Sky gradient */
+    var grad=ctx.createLinearGradient(0,0,0,h);
+    grad.addColorStop(0,'#4a6fa1');
+    grad.addColorStop(0.6,'#8bacc4');
+    grad.addColorStop(1,'#c9d6df');
+    ctx.fillStyle=grad;
+    ctx.fillRect(0,0,w,h);
+
+    updateCamera();
+
+    /* Project all particles */
+    var projected=new Array(particles.length);
+    for(var i=0;i<particles.length;i++){
+        projected[i]=project(particles[i]);
+    }
+
+    /* Ground plane */
+    renderGround();
+
+    /* Shadow */
+    if(P.shadowOpacity>0) renderShadow(projected);
+
+    /* Sphere */
+    renderSphere();
+
+    /* Cloth triangles sorted back-to-front */
+    var triList=[];
+    for(var i=0;i<triangles.length;i++){
+        if(!triangles[i].alive) continue;
+        var t=triangles[i];
+        var pa=projected[t.a], pb=projected[t.b], pc=projected[t.c];
+        if(!pa||!pb||!pc) continue;
+        var avgZ=(pa.z+pb.z+pc.z)/3;
+        triList.push({i:i,avgZ:avgZ,pa:pa,pb:pb,pc:pc});
+    }
+    triList.sort(function(a,b){return b.avgZ-a.avgZ});
+
+    var lightDir=v3norm(v3(0.5,0.8,0.3));
+
+    for(var ti=0;ti<triList.length;ti++){
+        var td=triList[ti];
+        var t=triangles[td.i];
+        var pa=particles[t.a], pb=particles[t.b], pc=particles[t.c];
+
+        /* Face normal */
+        var e1=v3sub(pb,pa), e2=v3sub(pc,pa);
+        var normal=v3norm(v3cross(e1,e2));
+
+        /* Backface detection */
+        var centroid=v3((pa.x+pb.x+pc.x)/3,(pa.y+pb.y+pc.y)/3,(pa.z+pb.z+pc.z)/3);
+        var toCamera=v3norm(v3sub(cam.target,centroid));
+        var facing=v3dot(normal,toCamera)>0;
+
+        /* Diffuse lighting */
+        var diff=Math.max(0,v3dot(normal,lightDir));
+        diff=0.15+0.85*diff;
+
+        /* Specular (Blinn-Phong) */
+        var spec=0;
+        if(P.specular>0){
+            var refl=v3sub(v3scale(normal,2*v3dot(normal,lightDir)),lightDir);
+            var view=v3norm(v3sub(cam.target,centroid));
+            spec=Math.pow(Math.max(0,v3dot(refl,view)),16)*P.specular;
+        }
+
+        /* Pattern color from grid coords */
+        var gi=Math.floor((t.a%(P.gridW+1)+t.b%(P.gridW+1)+t.c%(P.gridW+1))/3);
+        var gj=Math.floor((Math.floor(t.a/(P.gridW+1))+Math.floor(t.b/(P.gridW+1))+Math.floor(t.c/(P.gridW+1)))/3);
+
+        var r,g,b;
+        if(facing){
+            if(P.pattern==='checks'){
+                var check=((gi>>2)+(gj>>2))&1;
+                if(check){r=0.85;g=0.25;b=0.25;}else{r=0.95;g=0.9;b=0.85;}
+            }else if(P.pattern==='stripes'){
+                var stripe=(gj>>2)&1;
+                if(stripe){r=0.2;g=0.4;b=0.8;}else{r=0.9;g=0.9;b=0.95;}
+            }else{
+                r=0.7;g=0.7;b=0.8;
+            }
+        }else{
+            if(P.pattern==='checks'){
+                var check=((gi>>2)+(gj>>2))&1;
+                if(check){r=0.6;g=0.15;b=0.15;}else{r=0.7;g=0.65;b=0.6;}
+            }else if(P.pattern==='stripes'){
+                var stripe=(gj>>2)&1;
+                if(stripe){r=0.15;g=0.25;b=0.5;}else{r=0.6;g=0.6;b=0.65;}
+            }else{
+                r=0.5;g=0.5;b=0.6;
+            }
+        }
+
+        var sr=Math.min(255,Math.floor((r*diff+spec)*255));
+        var sg=Math.min(255,Math.floor((g*diff+spec)*255));
+        var sb=Math.min(255,Math.floor((b*diff+spec)*255));
+
+        ctx.fillStyle='rgb('+sr+','+sg+','+sb+')';
+        ctx.beginPath();
+        ctx.moveTo(td.pa.x,td.pa.y);
+        ctx.lineTo(td.pb.x,td.pb.y);
+        ctx.lineTo(td.pc.x,td.pc.y);
+        ctx.closePath();
+        ctx.fill();
+
+        if(wireframe){
+            ctx.strokeStyle='rgba(0,0,0,0.3)';
+            ctx.lineWidth=0.5;
+            ctx.stroke();
+        }
+    }
+
+    /* Show particles */
+    if(showParticles){
+        ctx.fillStyle='rgba(255,255,255,0.6)';
+        for(var i=0;i<projected.length;i++){
+            var p=projected[i];
+            if(p){
+                ctx.beginPath();
+                ctx.arc(p.x,p.y,2,0,Math.PI*2);
+                ctx.fill();
+            }
+        }
+    }
+
+    /* Cut path visualization */
+    if(tearMode&&cutPath.length>1){
+        ctx.strokeStyle='rgba(255,50,50,0.8)';
+        ctx.lineWidth=2;
+        ctx.beginPath();
+        for(var i=0;i<cutPath.length;i++){
+            var p=project(cutPath[i]);
+            if(p){if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);}
+        }
+        ctx.stroke();
+    }
+}
+
+function renderGround(){
+    var gy=P.groundY;
+    var corners=[v3(-3,gy,-3),v3(3,gy,-3),v3(3,gy,3),v3(-3,gy,3)];
+    var proj=[];
+    for(var i=0;i<corners.length;i++) proj.push(project(corners[i]));
+    if(proj.some(function(p){return !p})) return;
+    ctx.fillStyle='rgba(60,80,60,0.3)';
+    ctx.beginPath();
+    ctx.moveTo(proj[0].x,proj[0].y);
+    for(var i=1;i<proj.length;i++) ctx.lineTo(proj[i].x,proj[i].y);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function renderShadow(projected){
+    var gy=P.groundY;
+    var alpha=P.shadowOpacity*0.3;
+    ctx.fillStyle='rgba(0,0,0,'+alpha+')';
+    for(var i=0;i<triangles.length;i++){
+        var tri=triangles[i];
+        if(!tri.alive) continue;
+        var pa=projected[tri.a], pb=projected[tri.b], pc=projected[tri.c];
+        if(!pa||!pb||!pc) continue;
+        var spa=particles[tri.a], spb=particles[tri.b], spc=particles[tri.c];
+        var sp1=project(v3(spa.x,gy,spa.z));
+        var sp2=project(v3(spb.x,gy,spb.z));
+        var sp3=project(v3(spc.x,gy,spc.z));
+        if(!sp1||!sp2||!sp3) continue;
+        ctx.beginPath();
+        ctx.moveTo(sp1.x,sp1.y);
+        ctx.lineTo(sp2.x,sp2.y);
+        ctx.lineTo(sp3.x,sp3.y);
+        ctx.closePath();
+        ctx.fill();
+    }
+}
+
+function renderSphere(){
+    var center=project(spherePos);
+    if(!center) return;
+    var r=P.sphereR;
+    var edge=project(v3(spherePos.x+r,spherePos.y,spherePos.z));
+    if(!edge) return;
+    var screenR=Math.abs(edge.x-center.x);
+    if(screenR<1) return;
+
+    var grad=ctx.createRadialGradient(
+        center.x-screenR*0.3,center.y-screenR*0.3,0,
+        center.x,center.y,screenR
+    );
+    grad.addColorStop(0,'rgba(200,200,220,0.9)');
+    grad.addColorStop(0.7,'rgba(100,100,140,0.9)');
+    grad.addColorStop(1,'rgba(40,40,80,0.9)');
+    ctx.fillStyle=grad;
+    ctx.beginPath();
+    ctx.arc(center.x,center.y,screenR,0,Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle='rgba(150,150,200,0.5)';
+    ctx.lineWidth=1;
+    ctx.stroke();
+}
+
+/* ===== Interaction ===== */
+var mouseX=0,mouseY=0,mouseDown=false,rightDown=false,shiftRight=false;
+var lastMouseX=0,lastMouseY=0;
+var altDown=false;
+
+canvas.addEventListener('mousedown',function(e){
+    e.preventDefault();
+    if(e.button===0){
+        mouseDown=true;
+        if(altDown){
+            /* Alt+left drag moves sphere */
+        }else if(tearMode){
+            cutPath=[];
+        }else{
+            grabbedParticle=findNearestParticle(e);
+        }
+    }
+    if(e.button===2){
+        rightDown=true;
+        shiftRight=e.shiftKey;
+    }
+    lastMouseX=e.clientX;
+    lastMouseY=e.clientY;
+});
+
+canvas.addEventListener('mousemove',function(e){
+    mouseX=e.clientX;
+    mouseY=e.clientY;
+    var dx=e.clientX-lastMouseX, dy=e.clientY-lastMouseY;
+
+    if(rightDown){
+        if(shiftRight){
+            var panSpeed=0.003*cam.dist;
+            cam.target=v3add(cam.target,v3scale(camRight,-dx*panSpeed));
+            cam.target=v3add(cam.target,v3scale(camUp,dy*panSpeed));
+        }else{
+            cam.theta+=dx*0.005;
+            cam.phi=Math.max(0.1,Math.min(Math.PI-0.1,cam.phi+dy*0.005));
+        }
+    }
+
+    if(mouseDown&&grabbedParticle>=0&&!tearMode&&!altDown){
+        var p=particles[grabbedParticle];
+        var worldPos=screenToWorld(e.clientX,e.clientY);
+        if(worldPos){
+            p.x=worldPos.x; p.y=worldPos.y; p.z=worldPos.z;
+            p.ox=p.x; p.oy=p.y; p.oz=p.z;
+        }
+    }
+
+    if(mouseDown&&tearMode){
+        var worldPos=screenToWorld(e.clientX,e.clientY);
+        if(worldPos){
+            cutPath.push(worldPos);
+            /* Cut constraints near mouse path */
+            for(var i=0;i<constraints.length;i++){
+                var c=constraints[i];
+                if(!c.alive) continue;
+                var pa=particles[c.a], pb=particles[c.b];
+                var mx=(pa.x+pb.x)/2, my=(pa.y+pb.y)/2, mz=(pa.z+pb.z)/2;
+                var d=Math.sqrt((mx-worldPos.x)*(mx-worldPos.x)+(my-worldPos.y)*(my-worldPos.y)+(mz-worldPos.z)*(mz-worldPos.z));
+                if(d<0.15){
+                    c.alive=false;
+                    if(c.type==='struct') killTrianglesForConstraint(c);
+                }
+            }
+        }
+    }
+
+    if(altDown&&mouseDown){
+        var worldPos=screenToWorld(e.clientX,e.clientY);
+        if(worldPos) spherePos=worldPos;
+    }
+
+    lastMouseX=e.clientX;
+    lastMouseY=e.clientY;
+});
+
+canvas.addEventListener('mouseup',function(e){
+    if(e.button===0){mouseDown=false;grabbedParticle=-1;cutPath=[];}
+    if(e.button===2){rightDown=false;shiftRight=false;}
+});
+
+canvas.addEventListener('wheel',function(e){
+    e.preventDefault();
+    cam.dist*=(1+e.deltaY*0.001);
+    cam.dist=Math.max(0.5,Math.min(20,cam.dist));
+},{passive:false});
+
+canvas.addEventListener('contextmenu',function(e){e.preventDefault();});
+
+canvas.addEventListener('dblclick',function(e){
+    for(var i=0;i<particles.length;i++) particles[i].pinned=false;
+});
+
+document.addEventListener('keydown',function(e){
+    if(e.key==='Alt'){altDown=true;e.preventDefault();}
+    if(e.key==='c'||e.key==='C'){
+        if(!e.repeat){
+            tearMode=!tearMode;
+            cutPath=[];
+            document.getElementById('btnTear').classList.toggle('active',tearMode);
+        }
+    }
+});
+
+document.addEventListener('keyup',function(e){
+    if(e.key==='Alt') altDown=false;
+});
+
+function screenToWorld(sx,sy){
+    var rect=canvas.getBoundingClientRect();
+    var px=(sx-rect.left)*devicePixelRatio;
+    var py=(sy-rect.top)*devicePixelRatio;
+    var ndcX=(px-canvas.width/2)/(canvas.width/2);
+    var ndcY=-(py-canvas.height/2)/(canvas.height/2);
+    var fovScale=Math.tan(cam.fov*0.5);
+    var dir=v3norm(v3add(v3add(v3scale(camRight,ndcX*fovScale),v3scale(camUp,ndcY*fovScale)),camFwd));
+    /* Intersect with plane through cam.target perpendicular to camFwd */
+    var t=v3dot(v3sub(cam.target,v3(0,0,0)),camFwd)/v3dot(dir,camFwd);
+    if(Math.abs(t)>100||Math.abs(v3dot(dir,camFwd))<1e-6) return null;
+    return v3add(v3(0,0,0),v3scale(dir,t));
+}
+
+function findNearestParticle(e){
+    var rect=canvas.getBoundingClientRect();
+    var px=(e.clientX-rect.left)*devicePixelRatio;
+    var py=(e.clientY-rect.top)*devicePixelRatio;
+    var best=-1, bestD=Infinity;
+    for(var i=0;i<particles.length;i++){
+        var p=project(particles[i]);
+        if(!p) continue;
+        var d=(p.x-px)*(p.x-px)+(p.y-py)*(p.y-py);
+        if(d<bestD){bestD=d;best=i;}
+    }
+    return bestD<900?best:-1;
+}
+
+/* ===== UI Bindings ===== */
+function bindSlider(id,param,isFloat){
+    var el=document.getElementById(id);
+    var valEl=document.getElementById(id+'v');
+    el.addEventListener('input',function(){
+        var v=isFloat?parseFloat(el.value):parseInt(el.value);
+        P[param]=v;
+        valEl.textContent=isFloat?v.toFixed(2):v;
+    });
+    /* Grid sliders rebuild on change */
+    if(param==='gridW'||param==='gridH'){
+        el.addEventListener('change',function(){
+            rebuildCloth();
+        });
+    }
+}
+
+bindSlider('gridW','gridW',false);
+bindSlider('gridH','gridH',false);
+bindSlider('gravity','gravity',true);
+bindSlider('damping','damping',true);
+bindSlider('substeps','substeps',false);
+bindSlider('iterations','iterations',false);
+bindSlider('structStiff','structStiff',true);
+bindSlider('shearStiff','shearStiff',true);
+bindSlider('bendStiff','bendStiff',true);
+bindSlider('tearFactor','tearFactor',true);
+bindSlider('windStr','windStr',true);
+bindSlider('windDx','windDx',true);
+bindSlider('windDz','windDz',true);
+bindSlider('gustSpeed','gustSpeed',true);
+bindSlider('sphereR','sphereR',true);
+bindSlider('selfColl','selfColl',true);
+bindSlider('groundY','groundY',true);
+bindSlider('specular','specular',true);
+bindSlider('shadowOpacity','shadowOpacity',true);
+
+/* Pattern buttons */
+document.getElementById('patChecks').addEventListener('click',function(){
+    P.pattern='checks';
+    this.classList.add('active');
+    document.getElementById('patStripes').classList.remove('active');
+    document.getElementById('patNone').classList.remove('active');
+});
+document.getElementById('patStripes').addEventListener('click',function(){
+    P.pattern='stripes';
+    this.classList.add('active');
+    document.getElementById('patChecks').classList.remove('active');
+    document.getElementById('patNone').classList.remove('active');
+});
+document.getElementById('patNone').addEventListener('click',function(){
+    P.pattern='none';
+    this.classList.add('active');
+    document.getElementById('patChecks').classList.remove('active');
+    document.getElementById('patStripes').classList.remove('active');
+});
+
+/* Preset buttons */
+var presetRow=document.getElementById('presetRow');
+var presetList=[
+    {name:'Curtain',id:'curtain'},
+    {name:'Flag',id:'flag'},
+    {name:'Tablecloth',id:'tablecloth'},
+    {name:'Hammock',id:'hammock'},
+    {name:'Free Fall',id:'free'},
+    {name:'Pre-torn',id:'torn'}
+];
+presetList.forEach(function(pr){
+    var btn=document.createElement('button');
+    btn.textContent=pr.name;
+    if(pr.id==='curtain') btn.classList.add('active');
+    btn.addEventListener('click',function(){
+        currentPreset=pr.id;
+        presetRow.querySelectorAll('button').forEach(function(b){b.classList.remove('active');});
+        btn.classList.add('active');
+        rebuildCloth();
+    });
+    presetRow.appendChild(btn);
+});
+
+/* Action buttons */
+document.getElementById('btnWireframe').addEventListener('click',function(){
+    wireframe=!wireframe;
+    this.classList.toggle('active',wireframe);
+});
+document.getElementById('btnShowParticles').addEventListener('click',function(){
+    showParticles=!showParticles;
+    this.classList.toggle('active',showParticles);
+});
+document.getElementById('btnPause').addEventListener('click',function(){
+    paused=!paused;
+    this.textContent=paused?'Resume':'Pause';
+    this.classList.toggle('active',paused);
+});
+document.getElementById('btnReset').addEventListener('click',rebuildCloth);
+document.getElementById('btnUnpin').addEventListener('click',function(){
+    for(var i=0;i<particles.length;i++) particles[i].pinned=false;
+});
+document.getElementById('btnTear').addEventListener('click',function(){
+    tearMode=!tearMode;
+    this.classList.toggle('active',tearMode);
+    cutPath=[];
+});
+
+function rebuildCloth(){
+    createCloth(P.gridW,P.gridH,currentPreset);
+    simTime=0;
+}
+
+/* ===== Main Loop ===== */
+var lastTime=0, fps=0, frameCount=0, fpsTime=0;
+
+function loop(timestamp){
+    requestAnimationFrame(loop);
+    var dt=Math.min((timestamp-lastTime)/1000,0.05);
+    if(lastTime===0) dt=1/60;
+    lastTime=timestamp;
+
+    frameCount++;
+    fpsTime+=dt;
+    if(fpsTime>=1){fps=frameCount;frameCount=0;fpsTime=0;}
+
+    if(!paused) simulate(1/60);
+    render();
+
+    /* HUD update */
+    var aliveC=0;
+    for(var i=0;i<constraints.length;i++) if(constraints[i].alive) aliveC++;
+    var aliveT=0;
+    for(var i=0;i<triangles.length;i++) if(triangles[i].alive) aliveT++;
+    hud.innerHTML='Particles: '+particles.length+' | Constraints: '+aliveC+'/'+constraints.length+' | Triangles: '+aliveT+'<br>FPS: '+fps+' | Time: '+simTime.toFixed(1)+'s';
+}
+
+/* ===== Init ===== */
+window.addEventListener('resize',resize);
+resize();
+createCloth(P.gridW,P.gridH,'curtain');
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>

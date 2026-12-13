@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sorting Symphony</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#c9d1d9;overflow-x:hidden;min-height:100vh}
+#app{display:flex;flex-direction:column;height:100vh}
+#top-bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;background:#161b22;border-bottom:1px solid #30363d;align-items:center;font-size:12px}
+#top-bar label{color:#8b949e;display:flex;align-items:center;gap:4px}
+#top-bar select,#top-bar input[type=range]{background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:2px 6px;font-size:12px}
+#top-bar input[type=range]{width:90px;cursor:pointer}
+#top-bar button{background:#238636;color:#fff;border:none;border-radius:4px;padding:4px 12px;cursor:pointer;font-size:12px;font-weight:600}
+#top-bar button:hover{background:#2ea043}
+.sep{width:1px;height:24px;background:#30363d;margin:0 2px}
+#info-bar{display:flex;flex-wrap:wrap;gap:10px;padding:6px 12px;background:#161b22;border-bottom:1px solid #30363d;font-size:11px;align-items:center;min-height:30px}
+#algo-info .name{font-weight:700;color:#58a6ff;font-size:14px}
+#algo-info .desc{color:#8b949e;margin-left:8px}
+#algo-info .cx{color:#8b949e;margin-left:8px}
+#counters{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.ctr{background:#21262d;padding:2px 8px;border-radius:4px}
+.ctr span{color:#58a6ff;font-weight:700}
+#main-area{flex:1;display:flex;overflow:hidden;position:relative}
+#canvas-wrap{flex:1;position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+#controls{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px;background:#161b22;border-top:1px solid #30363d;align-items:center}
+#controls label{font-size:12px;color:#8b949e;display:flex;align-items:center;gap:4px}
+#controls input[type=range]{cursor:pointer}
+#controls button{background:#238636;color:#fff;border:none;border-radius:4px;padding:4px 14px;cursor:pointer;font-size:13px;font-weight:600}
+#controls button:hover{background:#2ea043}
+#controls button.sec{background:#30363d}
+#controls button.sec:hover{background:#484f58}
+#hint{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#58a6ff;font-size:18px;font-weight:700;pointer-events:none;z-index:10;text-shadow:0 0 10px rgba(88,166,255,0.5)}
+#race-panel{display:none;flex:1;overflow-y:auto;padding:8px}
+#race-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px}
+.race-cell{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:4px;position:relative;min-height:200px;display:flex;flex-direction:column}
+.race-cell canvas{flex:1;width:100%;min-height:160px}
+.race-cell .rl{font-size:11px;font-weight:700;color:#58a6ff;padding:2px 4px}
+.race-cell .rs{font-size:10px;color:#8b949e;padding:0 4px}
+.race-cell .rp{position:absolute;top:4px;right:8px;font-size:14px;font-weight:700;color:#f0883e}
+#ranking{margin-top:12px;padding:8px;background:#161b22;border:1px solid #30363d;border-radius:6px;display:none}
+#ranking table{width:100%;border-collapse:collapse;font-size:12px}
+#ranking th,#ranking td{padding:4px 8px;border-bottom:1px solid #30363d;text-align:left}
+#ranking th{color:#58a6ff}
+@media(max-width:700px){#race-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:400px){#race-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="top-bar">
+<label>Algorithm:
+<select id="algo-select">
+<option value="bubble">Bubble Sort</option>
+<option value="insertion">Insertion Sort</option>
+<option value="selection">Selection Sort</option>
+<option value="merge">Merge Sort</option>
+<option value="quick" selected>Quick Sort</option>
+<option value="heap">Heap Sort</option>
+<option value="shell">Shell Sort</option>
+<option value="radix">Radix Sort</option>
+</select></label>
+<div class="sep"></div>
+<label>Size: <span id="size-val">96</span>
+<input type="range" id="size-slider" min="16" max="512" value="96"></label>
+<label>Shape:
+<select id="shape-select">
+<option value="random" selected>Random</option>
+<option value="nearly">Nearly Sorted</option>
+<option value="reversed">Reversed</option>
+<option value="fewunique">Few Unique</option>
+</select></label>
+<button id="btn-shuffle">Shuffle</button>
+<div class="sep"></div>
+<label>View:
+<select id="view-select">
+<option value="single" selected>Single</option>
+<option value="race">Race All</option>
+</select></label>
+<div class="sep"></div>
+<label>Vol: <input type="range" id="vol-slider" min="0" max="100" value="50" style="width:60px"></label>
+<button id="btn-mute" class="sec">Mute</button>
+</div>
+<div id="info-bar">
+<div id="algo-info">
+<span class="name" id="info-name">Quick Sort</span>
+<span class="desc" id="info-desc"></span>
+<span class="cx" id="info-cx"></span>
+</div>
+<div id="counters">
+<div class="ctr">Cmp: <span id="ctr-cmp">0</span></div>
+<div class="ctr">Swap: <span id="ctr-swp">0</span></div>
+<div class="ctr">Write: <span id="ctr-wrt">0</span></div>
+<div class="ctr">Access: <span id="ctr-acc">0</span></div>
+<div class="ctr">Step: <span id="ctr-step">0</span></div>
+<div class="ctr">Time: <span id="ctr-time">0.0s</span></div>
+</div>
+</div>
+<div id="main-area">
+<div id="canvas-wrap">
+<div id="hint">Press Space to start</div>
+<canvas id="main-canvas"></canvas>
+</div>
+<div id="race-panel">
+<div id="race-grid"></div>
+<div id="ranking"></div>
+</div>
+</div>
+<div id="controls">
+<button id="btn-start">Start</button>
+<button id="btn-pause" class="sec">Pause</button>
+<button id="btn-step" class="sec">Step</button>
+<button id="btn-reset" class="sec">Reset</button>
+<label>Speed: <span id="speed-val">50</span> ops/s
+<input type="range" id="speed-slider" min="1" max="2000" value="50"></label>
+</div>
+</div>
+<script>
+(function(){
+"use strict";
+
+// ===== ALGORITHM DEFINITIONS =====
+const ALGOS = {
+  bubble: {
+    name: 'Bubble Sort',
+    desc: 'Repeatedly swap adjacent elements if they are in wrong order. Early exit if no swap in a pass.',
+    cx: 'Best: O(n) | Avg: O(n\u00B2) | Worst: O(n\u00B2) | Memory: O(1)',
+    gen: function*(arr) {
+      const n = arr.length;
+      for (let i = 0; i < n - 1; i++) {
+        let swapped = false;
+        for (let j = 0; j < n - 1 - i; j++) {
+          yield {type:'compare', indices:[j, j+1]};
+          if (arr[j] > arr[j+1]) {
+            yield {type:'swap', indices:[j, j+1]};
+            let tmp = arr[j]; arr[j] = arr[j+1]; arr[j+1] = tmp;
+            swapped = true;
+          }
+        }
+        yield {type:'sorted', index: n-1-i};
+        if (!swapped) {
+          for (let k = 0; k < n-1-i; k++) yield {type:'sorted', index: k};
+          break;
+        }
+      }
+      yield {type:'sorted', index: 0};
+      yield {type:'done'};
+    }
+  },
+  insertion: {
+    name: 'Insertion Sort',
+    desc: 'Build sorted array one element at a time by inserting each into its correct position.',
+    cx: 'Best: O(n) | Avg: O(n\u00B2) | Worst: O(n\u00B2) | Memory: O(1)',
+    gen: function*(arr) {
+      const n = arr.length;
+      yield {type:'sorted', index:0};
+      for (let i = 1; i < n; i++) {
+        let j = i;
+        while (j > 0) {
+          yield {type:'compare', indices:[j-1, j]};
+          if (arr[j-1] > arr[j]) {
+            yield {type:'swap', indices:[j-1, j]};
+            let tmp = arr[j-1]; arr[j-1] = arr[j]; arr[j] = tmp;
+            j--;
+          } else { break; }
+        }
+        yield {type:'sorted', index:i};
+      }
+      yield {type:'done'};
+    }
+  },
+  selection: {
+    name: 'Selection Sort',
+    desc: 'Divide into sorted/unsorted regions; repeatedly find minimum of unsorted and move to end of sorted.',
+    cx: 'Best: O(n\u00B2) | Avg: O(n\u00B2) | Worst: O(n\u00B2) | Memory: O(1)',
+    gen: function*(arr) {
+      const n = arr.length;
+      for (let i = 0; i < n; i++) {
+        let minIdx = i;
+        for (let j = i + 1; j < n; j++) {
+          yield {type:'compare', indices:[minIdx, j]};
+          if (arr[j] < arr[minIdx]) minIdx = j;
+        }
+        if (minIdx !== i) {
+          yield {type:'swap', indices:[i, minIdx]};
+          let tmp = arr[i]; arr[i] = arr[minIdx]; arr[minIdx] = tmp;
+        }
+        yield {type:'sorted', index:i};
+      }
+      yield {type:'done'};
+    }
+  },
+  merge: {
+    name: 'Merge Sort',
+    desc: 'Top-down divide and conquer. Split array, sort halves, merge using auxiliary array.',
+    cx: 'Best: O(n log n) | Avg: O(n log n) | Worst: O(n log n) | Memory: O(n)',
+    gen: function*(arr) {
+      const aux = new Array(arr.length);
+      function* mergeSort(lo, hi) {
+        if (hi - lo <= 1) return;
+        const mid = (lo + hi) >> 1;
+        yield* mergeSort(lo, mid);
+        yield* mergeSort(mid, hi);
+        yield* merge(lo, mid, hi);
+      }
+      function* merge(lo, mid, hi) {
+        let i = lo, j = mid, k = lo;
+        for (let idx = lo; idx < hi; idx++) aux[idx] = arr[idx];
+        while (i < mid && j < hi) {
+          yield {type:'compare', indices:[i, j]};
+          if (aux[i] <= aux[j]) {
+            arr[k] = aux[i];
+            yield {type:'write', indices:[k]};
+            i++;
+          } else {
+            arr[k] = aux[j];
+            yield {type:'write', indices:[k]};
+            j++;
+          }
+          k++;
+        }
+        while (i < mid) {
+          arr[k] = aux[i];
+          yield {type:'write', indices:[k]};
+          i++; k++;
+        }
+        while (j < hi) {
+          arr[k] = aux[j];
+          yield {type:'write', indices:[k]};
+          j++; k++;
+        }
+        for (let idx = lo; idx < hi; idx++) yield {type:'sorted', index:idx};
+      }
+      yield* mergeSort(0, arr.length);
+      yield {type:'done'};
+    }
+  },
+  quick: {
+    name: 'Quick Sort',
+    desc: 'Partition around pivot (median-of-three), recursively sort partitions. In-place.',
+    cx: 'Best: O(n log n) | Avg: O(n log n) | Worst: O(n\u00B2) | Memory: O(log n)',
+    gen: function*(arr) {
+      function* qs(lo, hi) {
+        if (lo >= hi) {
+          if (lo === hi) yield {type:'sorted', index:lo};
+          return;
+        }
+        // Median of three
+        let mid = (lo + hi) >> 1;
+        yield {type:'compare', indices:[lo, mid]};
+        if (arr[mid] < arr[lo]) { let t=arr[mid]; arr[mid]=arr[lo]; arr[lo]=t; }
+        yield {type:'compare', indices:[lo, hi]};
+        if (arr[hi] < arr[lo]) { let t=arr[hi]; arr[hi]=arr[lo]; arr[lo]=t; }
+        yield {type:'compare', indices:[mid, hi]};
+        if (arr[hi] < arr[mid]) { let t=arr[hi]; arr[hi]=arr[mid]; arr[mid]=t; }
+        // Place median at hi-1 as pivot
+        { let t=arr[mid]; arr[mid]=arr[hi-1]; arr[hi-1]=t; }
+        let pv = arr[hi-1];
+        let i = lo;
+        for (let k = lo; k < hi - 1; k++) {
+          yield {type:'compare', indices:[k, hi-1]};
+          if (arr[k] < pv) {
+            if (i !== k) {
+              yield {type:'swap', indices:[i, k]};
+              let t=arr[i]; arr[i]=arr[k]; arr[k]=t;
+            }
+            i++;
+          }
+        }
+        { let t=arr[i]; arr[i]=arr[hi-1]; arr[hi-1]=t; }
+        yield {type:'sorted', index:i};
+        yield* qs(lo, i - 1);
+        yield* qs(i + 1, hi);
+      }
+      yield* qs(0, arr.length - 1);
+      yield {type:'done'};
+    }
+  },
+  heap: {
+    name: 'Heap Sort',
+    desc: 'Build max-heap, then repeatedly extract max to end. In-place, stable O(n log n).',
+    cx: 'Best: O(n log n) | Avg: O(n log n) | Worst: O(n log n) | Memory: O(1)',
+    gen: function*(arr) {
+      const n = arr.length;
+      function* siftDown(start, end) {
+        let root = start;
+        while (true) {
+          let child = 2 * root + 1;
+          if (child > end) break;
+          if (child + 1 <= end) {
+            yield {type:'compare', indices:[child, child+1]};
+            if (arr[child] < arr[child+1]) child++;
+          }
+          yield {type:'compare', indices:[root, child]};
+          if (arr[root] < arr[child]) {
+            yield {type:'swap', indices:[root, child]};
+            let t=arr[root]; arr[root]=arr[child]; arr[child]=t;
+            root = child;
+          } else break;
+        }
+      }
+      for (let i = (n >> 1) - 1; i >= 0; i--) yield* siftDown(i, n - 1);
+      for (let end = n - 1; end > 0; end--) {
+        yield {type:'swap', indices:[0, end]};
+        let t=arr[0]; arr[0]=arr[end]; arr[end]=t;
+        yield {type:'sorted', index:end};
+        yield* siftDown(0, end - 1);
+      }
+      yield {type:'sorted', index:0};
+      yield {type:'done'};
+    }
+  },
+  shell: {
+    name: 'Shell Sort',
+    desc: 'Generalization of insertion sort using Ciura gap sequence for better performance.',
+    cx: 'Best: O(n log n) | Avg: O(n\u00B2) | Worst: O(n log\u00B2 n) | Memory: O(1)',
+    gen: function*(arr) {
+      const n = arr.length;
+      function gaps(len) {
+        const base = [1, 2, 3, 4, 6, 10, 15, 22, 33, 50, 73, 109, 163, 245, 367, 548, 821, 1233, 1849, 2774, 4160];
+        const g = [];
+        for (let i = 0; i < base.length; i++) {
+          if (base[i] < len) g.push(base[i]);
+          else break;
+        }
+        if (g.length === 0 || g[g.length-1] < len) g.push(len);
+        return g.reverse();
+      }
+      const gapList = gaps(n);
+      for (let gi = 0; gi < gapList.length; gi++) {
+        const gap = gapList[gi];
+        for (let i = gap; i < n; i++) {
+          let temp = arr[i];
+          let j = i;
+          while (j >= gap) {
+            yield {type:'compare', indices:[j - gap, j]};
+            if (arr[j - gap] > temp) {
+              arr[j] = arr[j - gap];
+              yield {type:'write', indices:[j]};
+              j -= gap;
+            } else break;
+          }
+          arr[j] = temp;
+          yield {type:'write', indices:[j]};
+        }
+      }
+      for (let i = 0; i < n; i++) yield {type:'sorted', index:i};
+      yield {type:'done'};
+    }
+  },
+  radix: {
+    name: 'Radix Sort (LSD)',
+    desc: 'Non-comparison sort. Process digits from least significant to most significant using buckets.',
+    cx: 'Best: O(d\u00B7n) | Avg: O(d\u00B7n) | Worst: O(d\u00B7n) | Memory: O(n+b)',
+    gen: function*(arr) {
+      const n = arr.length;
+      let maxVal = 0;
+      for (let i = 0; i < n; i++) if (arr[i] > maxVal) maxVal = arr[i];
+      let exp = 1;
+      let pass = 0;
+      while (Math.floor(maxVal / exp) > 0) {
+        const buckets = new Array(10);
+        for (let b = 0; b < 10; b++) buckets[b] = [];
+        for (let i = 0; i < n; i++) {
+          const digit = Math.floor(arr[i] / exp) % 10;
+          buckets[digit].push(arr[i]);
+        }
+        let idx = 0;
+        for (let b = 0; b < 10; b++) {
+          for (let j = 0; j < buckets[b].length; j++) {
+            arr[idx] = buckets[b][j];
+            yield {type:'write', indices:[idx]};
+            idx++;
+          }
+        }
+        yield {type:'pass', pass: pass, digit: exp};
+        exp *= 10;
+        pass++;
+      }
+      for (let i = 0; i < n; i++) yield {type:'sorted', index:i};
+      yield {type:'done'};
+    }
+  }
+};
+
+// ===== DATA GENERATION =====
+function generateData(size, shape) {
+  const arr = new Array(size);
+  if (shape === 'random') {
+    for (let i = 0; i < size; i++) arr[i] = Math.floor(Math.random() * size) + 1;
+  } else if (shape === 'reversed') {
+    for (let i = 0; i < size; i++) arr[i] = size - i;
+  } else if (shape === 'nearly') {
+    for (let i = 0; i < size; i++) arr[i] = i + 1;
+    const swaps = Math.max(1, Math.floor(size * 0.05));
+    for (let s = 0; s < swaps; s++) {
+      const a = Math.floor(Math.random() * size);
+      const b = Math.floor(Math.random() * size);
+      let t = arr[a]; arr[a] = arr[b]; arr[b] = t;
+    }
+  } else if (shape === 'fewunique') {
+    const vals = [1, 2, 3, 4, 5];
+    for (let i = 0; i < size; i++) arr[i] = vals[Math.floor(Math.random() * vals.length)];
+  }
+  return arr;
+}
+
+// ===== STATE =====
+let currentData = [];
+let currentAlgo = 'quick';
+let currentSize = 96;
+let currentShape = 'random';
+let viewMode = 'single';
+let paused = true;
+let ops = [];
+let opIndex = 0;
+let sortedSet = new Set();
+let activeIndices = new Set();
+let writeIndices = new Set();
+let comparisons = 0, swaps = 0, writes = 0, accesses = 0;
+let animStartTime = 0;
+let animElapsed = 0;
+let speed = 50;
+let lastOpTime = 0;
+let finished = false;
+let audioStarted = false;
+let muted = false;
+let volume = 0.5;
+let audioCtx = null;
+let gainNode = null;
+let finalSweepPlaying = false;
+
+// Race state
+let raceOps = {};
+let raceOpIndex = {};
+let raceSorted = {};
+let raceActive = {};
+let raceWrite = {};
+let raceComparisons = {};
+let raceSwaps = {};
+let raceWrites = {};
+let raceAccesses = {};
+let raceFinished = {};
+let racePlace = {};
+let raceStartTime = 0;
+let raceFinishedCount = 0;
+let raceData = {};
+
+// ===== AUDIO =====
+function initAudio() {
+  if (audioStarted) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  gainNode = audioCtx.createGain();
+  gainNode.gain.value = volume;
+  gainNode.connect(audioCtx.destination);
+  audioStarted = true;
+}
+
+function playTone(value, minVal, maxVal) {
+  if (muted || !audioStarted) return;
+  const freq = 200 + (value - minVal) / (maxVal - minVal || 1) * 1000;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  g.gain.setValueAtTime(0, audioCtx.currentTime);
+  g.gain.linearRampToValueAtTime(0.3, audioCtx.currentTime + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+  osc.connect(g);
+  g.connect(gainNode);
+  osc.start(audioCtx.currentTime);
+  osc.stop(audioCtx.currentTime + 0.1);
+}
+
+function playSweep(arr) {
+  if (muted || !audioStarted) return;
+  const n = arr.length;
+  const minV = Math.min(...arr);
+  const maxV = Math.max(...arr);
+  for (let i = 0; i < n; i++) {
+    setTimeout(() => {
+      playTone(arr[i], minV, maxV);
+    }, i * 30);
+  }
+}
+
+// ===== UI REFS =====
+const algoSelect = document.getElementById('algo-select');
+const sizeSlider = document.getElementById('size-slider');
+const sizeVal = document.getElementById('size-val');
+const shapeSelect = document.getElementById('shape-select');
+const viewSelect = document.getElementById('view-select');
+const volSlider = document.getElementById('vol-slider');
+const btnMute = document.getElementById('btn-mute');
+const btnShuffle = document.getElementById('btn-shuffle');
+const btnStart = document.getElementById('btn-start');
+const btnPause = document.getElementById('btn-pause');
+const btnStep = document.getElementById('btn-step');
+const btnReset = document.getElementById('btn-reset');
+const speedSlider = document.getElementById('speed-slider');
+const speedVal = document.getElementById('speed-val');
+const canvas = document.getElementById('main-canvas');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+const racePanel = document.getElementById('race-panel');
+const raceGrid = document.getElementById('race-grid');
+const rankingDiv = document.getElementById('ranking');
+const canvasWrap = document.getElementById('canvas-wrap');
+
+// ===== COUNTER DISPLAY =====
+function updateCounters() {
+  document.getElementById('ctr-cmp').textContent = comparisons;
+  document.getElementById('ctr-swp').textContent = swaps;
+  document.getElementById('ctr-wrt').textContent = writes;
+  document.getElementById('ctr-acc').textContent = accesses;
+  document.getElementById('ctr-step').textContent = opIndex;
+  if (animStartTime > 0 && !paused) {
+    animElapsed = (performance.now() - animStartTime) / 1000;
+  }
+  document.getElementById('ctr-time').textContent = animElapsed.toFixed(1) + 's';
+}
+
+function updateAlgoInfo() {
+  const a = ALGOS[currentAlgo];
+  document.getElementById('info-name').textContent = a.name;
+  document.getElementById('info-desc').textContent = a.desc;
+  document.getElementById('info-cx').textContent = a.cx;
+}
+
+// ===== RENDERING =====
+function resizeCanvas() {
+  const rect = canvasWrap.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+
+function drawBars(context, arr, width, height, sorted, active, writeSet) {
+  const n = arr.length;
+  if (n === 0 || width === 0 || height === 0) return;
+  const maxVal = Math.max(...arr);
+  const minVal = Math.min(...arr);
+  const range = maxVal - minVal || 1;
+  const barW = width / n;
+  
+  context.clearRect(0, 0, width, height);
+  
+  for (let i = 0; i < n; i++) {
+    const barH = ((arr[i] - minVal) / range) * (height * 0.9);
+    const x = i * barW;
+    const y = height - barH;
+    
+    let color = '#1f6feb';
+    if (sorted.has(i)) color = '#3fb950';
+    if (active.has(i)) color = '#d29922';
+    if (writeSet.has(i)) color = '#f85149';
+    
+    context.fillStyle = color;
+    context.fillRect(x + 1, y, Math.max(1, barW - 2), barH);
+  }
+}
+
+// ===== PROCESS OPS =====
+function processOps(arr, ops, opIdx, sorted, active, writeSet) {
+  let processed = 0;
+  const maxPerFrame = Math.max(1, speed);
+  while (opIdx < ops.length && processed < maxPerFrame) {
+    const op = ops[opIdx];
+    processed++;
+    opIdx++;
+    
+    if (op.type === 'compare') {
+      comparisons++;
+      accesses += 2;
+      active.clear();
+      active.add(op.indices[0]);
+      active.add(op.indices[1]);
+      writeSet.clear();
+      playTone(Math.max(arr[op.indices[0]], arr[op.indices[1]]), 0, 512);
+    } else if (op.type === 'swap') {
+      swaps++;
+      accesses += 2;
+      const [a, b] = op.indices;
+      let t = arr[a]; arr[a] = arr[b]; arr[b] = t;
+      writeSet.clear();
+      writeSet.add(a);
+      writeSet.add(b);
+      active.clear();
+      playTone(Math.max(arr[a], arr[b]), 0, 512);
+    } else if (op.type === 'write') {
+      writes++;
+      accesses++;
+      writeSet.clear();
+      writeSet.add(op.indices[0]);
+      active.clear();
+      playTone(arr[op.indices[0]], 0, 512);
+    } else if (op.type === 'sorted') {
+      sorted.add(op.index);
+    } else if (op.type === 'pass') {
+      // Radix pass info
+    } else if (op.type === 'done') {
+      for (let i = 0; i < arr.length; i++) sorted.add(i);
+      finished = true;
+      if (!finalSweepPlaying) {
+        finalSweepPlaying = true;
+        playSweep(arr);
+        setTimeout(() => { finalSweepPlaying = false; }, arr.length * 30 + 200);
+      }
+      return opIdx;
+    }
+  }
+  return opIdx;
+}
+
+// ===== MAIN LOOP =====
+function mainLoop() {
+  if (!paused && !finished) {
+    const now = performance.now();
+    if (now - lastOpTime >= 1000 / speed) {
+      opIndex = processOps(currentData, ops, opIndex, sortedSet, activeIndices, writeIndices);
+      lastOpTime = now;
+      updateCounters();
+    }
+  }
+  
+  if (viewMode === 'single') {
+    resizeCanvas();
+    const rect = canvasWrap.getBoundingClientRect();
+    drawBars(ctx, currentData, rect.width, rect.height, sortedSet, activeIndices, writeIndices);
+  }
+  
+  requestAnimationFrame(mainLoop);
+}
+
+// ===== RESET =====
+function resetSort() {
+  currentData = generateData(currentSize, currentShape);
+  ops = [];
+  opIndex = 0;
+  sortedSet = new Set();
+  activeIndices = new Set();
+  writeIndices = new Set();
+  comparisons = 0;
+  swaps = 0;
+  writes = 0;
+  accesses = 0;
+  animStartTime = 0;
+  animElapsed = 0;
+  finished = false;
+  paused = true;
+  hint.style.display = 'block';
+  updateCounters();
+  
+  const algo = ALGOS[currentAlgo];
+  const gen = algo.gen(currentData);
+  for (const op of gen) {
+    ops.push(op);
+    if (ops.length > 1000000) break;
+  }
+  
+  updateAlgoInfo();
+}
+
+// ===== RACE VIEW =====
+function buildRaceView() {
+  raceGrid.innerHTML = '';
+  rankingDiv.innerHTML = '';
+  rankingDiv.style.display = 'none';
+  raceFinishedCount = 0;
+  racePlace = {};
+  
+  const algoKeys = Object.keys(ALGOS);
+  for (const key of algoKeys) {
+    const cell = document.createElement('div');
+    cell.className = 'race-cell';
+    cell.id = 'race-' + key;
+    
+    const label = document.createElement('div');
+    label.className = 'rl';
+    label.textContent = ALGOS[key].name;
+    cell.appendChild(label);
+    
+    const stats = document.createElement('div');
+    stats.className = 'rs';
+    stats.id = 'race-stats-' + key;
+    stats.textContent = 'Cmp: 0 | Swap: 0 | Write: 0 | Step: 0';
+    cell.appendChild(stats);
+    
+    const place = document.createElement('div');
+    place.className = 'rp';
+    place.id = 'race-place-' + key;
+    place.textContent = '';
+    cell.appendChild(place);
+    
+    const cvs = document.createElement('canvas');
+    cvs.id = 'race-canvas-' + key;
+    cvs.width = 200;
+    cvs.height = 160;
+    cell.appendChild(cvs);
+    
+    raceGrid.appendChild(cell);
+  }
+}
+
+function resetRace() {
+  const baseData = generateData(currentSize, currentShape);
+  const algoKeys = Object.keys(ALGOS);
+  
+  for (const key of algoKeys) {
+    raceOps[key] = [];
+    raceOpIndex[key] = 0;
+    raceSorted[key] = new Set();
+    raceActive[key] = new Set();
+    raceWrite[key] = new Set();
+    raceComparisons[key] = 0;
+    raceSwaps[key] = 0;
+    raceWrites[key] = 0;
+    raceAccesses[key] = 0;
+    raceFinished[key] = false;
+    racePlace[key] = 0;
+    raceData[key] = baseData.slice();
+    
+    const gen = ALGOS[key].gen(raceData[key]);
+    for (const op of gen) {
+      raceOps[key].push(op);
+      if (raceOps[key].length > 1000000) break;
+    }
+  }
+  raceStartTime = performance.now();
+}
+
+function raceLoop() {
+  if (viewMode !== 'race') return;
+  
+  const algoKeys = Object.keys(ALGOS);
+  let allFinished = true;
+  
+  for (const key of algoKeys) {
+    if (raceFinished[key]) continue;
+    allFinished = false;
+    
+    const arr = raceData[key];
+    const ops = raceOps[key];
+    const opIdx = raceOpIndex[key];
+    
+    // Process ops for this algorithm
+    const maxPerFrame = Math.max(1, speed);
+    let processed = 0;
+    while (opIdx < ops.length && processed < maxPerFrame) {
+      const op = ops[opIdx];
+      processed++;
+      opIdx++;
+      
+      if (op.type === 'compare') {
+        raceComparisons[key]++;
+        raceAccesses[key] += 2;
+        raceActive[key].clear();
+        raceActive[key].add(op.indices[0]);
+        raceActive[key].add(op.indices[1]);
+        raceWrite[key].clear();
+      } else if (op.type === 'swap') {
+        raceSwaps[key]++;
+        raceAccesses[key] += 2;
+        const [a, b] = op.indices;
+        let t = arr[a]; arr[a] = arr[b]; arr[b] = t;
+        raceWrite[key].clear();
+        raceWrite[key].add(a);
+        raceWrite[key].add(b);
+        raceActive[key].clear();
+      } else if (op.type === 'write') {
+        raceWrites[key]++;
+        raceAccesses[key]++;
+        raceWrite[key].clear();
+        raceWrite[key].add(op.indices[0]);
+        raceActive[key].clear();
+      } else if (op.type === 'sorted') {
+        raceSorted[key].add(op.index);
+      } else if (op.type === 'pass') {
+        // Radix pass
+      } else if (op.type === 'done') {
+        for (let i = 0; i < arr.length; i++) raceSorted[key].add(i);
+        raceFinished[key] = true;
+        raceFinishedCount++;
+        racePlace[key] = raceFinishedCount;
+        break;
+      }
+    }
+    
+    raceOpIndex[key] = opIdx;
+    
+    // Update stats display
+    const statsEl = document.getElementById('race-stats-' + key);
+    if (statsEl) {
+      statsEl.textContent = 'Cmp: ' + raceComparisons[key] + ' | Swap: ' + raceSwaps[key] + ' | Write: ' + raceWrites[key] + ' | Step: ' + opIdx;
+    }
+    
+    // Update place display
+    const placeEl = document.getElementById('race-place-' + key);
+    if (placeEl && racePlace[key] > 0) {
+      const suffix = racePlace[key] === 1 ? 'st' : racePlace[key] === 2 ? 'nd' : racePlace[key] === 3 ? 'rd' : 'th';
+      placeEl.textContent = racePlace[key] + suffix;
+    }
+    
+    // Render this algorithm's canvas
+    const cvs = document.getElementById('race-canvas-' + key);
+    if (cvs) {
+      const cctx = cvs.getContext('2d');
+      drawBars(cctx, arr, cvs.width, cvs.height, raceSorted[key], raceActive[key], raceWrite[key]);
+    }
+  }
+  
+  // Show ranking when all finished
+  if (allFinished && raceFinishedCount === algoKeys.length) {
+    showRanking();
+  }
+  
+  requestAnimationFrame(raceLoop);
+}
+
+function showRanking() {
+  const algoKeys = Object.keys(ALGOS);
+  const results = [];
+  
+  for (const key of algoKeys) {
+    results.push({
+      name: ALGOS[key].name,
+      steps: raceOpIndex[key],
+      comparisons: raceComparisons[key],
+      place: racePlace[key]
+    });
+  }
+  
+  results.sort((a, b) => a.place - b.place);
+  
+  let html = '<h3 style="color:#58a6ff;margin-bottom:8px">Final Ranking</h3>';
+  html += '<table><tr><th>Place</th><th>Algorithm</th><th>Steps</th><th>Comparisons</th></tr>';
+  
+  for (const r of results) {
+    const suffix = r.place === 1 ? 'st' : r.place === 2 ? 'nd' : r.place === 3 ? 'rd' : 'th';
+    html += '<tr><td>' + r.place + suffix + '</td><td>' + r.name + '</td><td>' + r.steps + '</td><td>' + r.comparisons + '</td></tr>';
+  }
+  
+  html += '</table>';
+  rankingDiv.innerHTML = html;
+  rankingDiv.style.display = 'block';
+}
+
+// ===== EVENT HANDLERS =====
+algoSelect.addEventListener('change', () => {
+  currentAlgo = algoSelect.value;
+  resetSort();
+});
+
+sizeSlider.addEventListener('input', () => {
+  currentSize = parseInt(sizeSlider.value);
+  sizeVal.textContent = currentSize;
+  resetSort();
+});
+
+shapeSelect.addEventListener('change', () => {
+  currentShape = shapeSelect.value;
+  resetSort();
+});
+
+viewSelect.addEventListener('change', () => {
+  viewMode = viewSelect.value;
+  if (viewMode === 'race') {
+    canvasWrap.style.display = 'none';
+    racePanel.style.display = 'block';
+    buildRaceView();
+    resetRace();
+    paused = true;
+    requestAnimationFrame(raceLoop);
+  } else {
+    canvasWrap.style.display = 'block';
+    racePanel.style.display = 'none';
+    resetSort();
+  }
+});
+
+btnShuffle.addEventListener('click', () => {
+  resetSort();
+  if (viewMode === 'race') resetRace();
+});
+
+btnStart.addEventListener('click', () => {
+  initAudio();
+  paused = false;
+  if (animStartTime === 0) animStartTime = performance.now();
+  hint.style.display = 'none';
+});
+
+btnPause.addEventListener('click', () => {
+  paused = !paused;
+  if (!paused && animStartTime === 0) animStartTime = performance.now();
+});
+
+btnStep.addEventListener('click', () => {
+  initAudio();
+  if (paused) {
+    opIndex = processOps(currentData, ops, opIndex, sortedSet, activeIndices, writeIndices);
+    updateCounters();
+  }
+});
+
+btnReset.addEventListener('click', () => {
+  resetSort();
+  if (viewMode === 'race') resetRace();
+});
+
+volSlider.addEventListener('input', () => {
+  volume = parseInt(volSlider.value) / 100;
+  if (gainNode) gainNode.gain.value = volume;
+});
+
+btnMute.addEventListener('click', () => {
+  muted = !muted;
+  btnMute.textContent = muted ? 'Unmute' : 'Mute';
+});
+
+speedSlider.addEventListener('input', () => {
+  speed = parseInt(speedSlider.value);
+  speedVal.textContent = speed;
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    initAudio();
+    paused = !paused;
+    if (!paused && animStartTime === 0) animStartTime = performance.now();
+    hint.style.display = paused ? 'block' : 'none';
+  } else if (e.code === 'ArrowRight') {
+    e.preventDefault();
+    initAudio();
+    if (paused) {
+      opIndex = processOps(currentData, ops, opIndex, sortedSet, activeIndices, writeIndices);
+      updateCounters();
+    }
+  } else if (e.code === 'KeyR') {
+    resetSort();
+    if (viewMode === 'race') resetRace();
+  } else if (e.code === 'KeyM') {
+    muted = !muted;
+    btnMute.textContent = muted ? 'Unmute' : 'Mute';
+  }
+});
+
+// ===== INIT =====
+updateAlgoInfo();
+resetSort();
+requestAnimationFrame(mainLoop);
+
+})();
+</script>
+</body>
+</html>

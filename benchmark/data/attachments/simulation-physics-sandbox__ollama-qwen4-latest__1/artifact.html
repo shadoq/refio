@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2D Physics Sandbox</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{display:flex;height:100vh;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;background:#1a1a2e;color:#e0e0e0}
+#sidebar{width:220px;min-width:220px;background:#16213e;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;border-right:1px solid #0f3460}
+#sidebar h2{font-size:13px;color:#e94560;text-transform:uppercase;letter-spacing:1px;margin-top:8px}
+#sidebar h2:first-child{margin-top:0}
+.btn{display:block;width:100%;padding:7px 10px;background:#0f3460;color:#e0e0e0;border:1px solid #1a1a4e;border-radius:4px;cursor:pointer;font-size:12px;text-align:left;transition:background .15s}
+.btn:hover{background:#1a4a7a}
+.btn.active{background:#e94560;color:#fff;border-color:#e94560}
+.chk{display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;padding:2px 0}
+.chk input{accent-color:#e94560}
+#hud{font-size:11px;line-height:1.6;color:#8899aa;padding:6px;background:#0a0a1a;border-radius:4px}
+#sparkline{width:100%;height:40px;background:#0a0a1a;border-radius:4px}
+#canvasWrap{flex:1;position:relative}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<div id="sidebar">
+<h2>Scenes</h2>
+<button class="btn active" onclick="loadScene(0)">1 · Pyramid (12 rows)</button>
+<button class="btn" onclick="loadScene(1)">2 · Newton's Cradle</button>
+<button class="btn" onclick="loadScene(2)">3 · Chain Bridge</button>
+<button class="btn" onclick="loadScene(3)">4 · Ragdoll Stairs</button>
+<button class="btn" onclick="loadScene(4)">5 · Domino Run</button>
+<h2>Spawn Shape</h2>
+<button class="btn active" id="shapeCircle" onclick="setShape(0)">Circle</button>
+<button class="btn" id="shapeBox" onclick="setShape(1)">Box</button>
+<button class="btn" id="shapeTri" onclick="setShape(2)">Triangle</button>
+<button class="btn" id="shapePoly" onclick="setShape(3)">Random Poly</button>
+<h2>Debug</h2>
+<label class="chk"><input type="checkbox" id="dbgContacts"> Contact points</label>
+<label class="chk"><input type="checkbox" id="dbgAABB"> Bounding boxes</label>
+<label class="chk"><input type="checkbox" id="dbgVelocity"> Velocity vectors</label>
+<label class="chk"><input type="checkbox" id="dbgJoints"> Joint anchors</label>
+<label class="chk"><input type="checkbox" id="dbgSleeping"> Grey sleeping</label>
+<label class="chk"><input type="checkbox" id="dbgSlowmo"> Slow motion 0.25×</label>
+<h2>Stats</h2>
+<div id="hud"></div>
+<canvas id="sparkline"></canvas>
+</div>
+<div id="canvasWrap"><canvas id="canvas"></canvas></div>
+
+<script>
+// ===================== MATH =====================
+function v2(x,y){return{x:x||0,y:y||0}}
+function v2add(a,b){return{x:a.x+b.x,y:a.y+b.y}}
+function v2sub(a,b){return{x:a.x-b.x,y:a.y-b.y}}
+function v2scale(v,s){return{x:v.x*s,y:v.y*s}}
+function v2dot(a,b){return a.x*b.x+a.y*b.y}
+function v2cross(a,b){return a.x*b.y-a.y*b.x}
+function v2crossSV(s,v){return{x:-s*v.y,y:s*v.x}}
+function v2len(v){return Math.sqrt(v.x*v.x+v.y*v.y)}
+function v2lenSq(v){return v.x*v.x+v.y*v.y}
+function v2norm(v){var l=v2len(v);return l>1e-12?{x:v.x/l,y:v.y/l}:v2()}
+function v2perp(v){return{x:-v.y,y:v.x}}
+function v2rot(v,a){var c=Math.cos(a),s=Math.sin(a);return{x:v.x*c-v.y*s,y:v.x*s+v.y*c}}
+function v2neg(v){return{x:-v.x,y:-v.y}}
+function clamp(v,lo,hi){return v<lo?lo:v>hi?hi:v}
+
+// ===================== BODY =====================
+const CIRCLE=0,BOX=1,POLY=2;
+let _bodyId=0;
+
+function computePolygonMassProperties(vertices,density){
+  let area=0,cx=0,cy=0,inertia=0;
+  const n=vertices.length;
+  for(let i=0;i<n;i++){
+    const j=(i+1)%n;
+    const cross=vertices[i].x*vertices[j].y-vertices[j].x*vertices[i].y;
+    area+=cross;
+    cx+=(vertices[i].x+vertices[j].x)*cross;
+    cy+=(vertices[i].y+vertices[j].y)*cross;
+  }
+  area*=0.5;
+  if(Math.abs(area)<1e-10)area=1e-10;
+  cx/=(6*area);cy/=(6*area);
+  for(let i=0;i<n;i++){
+    const j=(i+1)%n;
+    const cross=vertices[i].x*vertices[j].y-vertices[j].x*vertices[i].y;
+    const ix=vertices[i].x*vertices[i].x+vertices[i].x*vertices[j].x+vertices[j].x*vertices[j].x;
+    const iy=vertices[i].y*vertices[i].y+vertices[i].y*vertices[j].y+vertices[j].y*vertices[j].y;
+    inertia+=cross*(ix+iy);
+  }
+  inertia*=density/12;
+  const mass=Math.abs(density*area);
+  const I=Math.abs(inertia);
+  return{area:Math.abs(area),mass:mass,I:I,centroid:{x:cx,y:cy}};
+}
+
+function makeBody(type,x,y,opts){
+  opts=opts||{};
+  const b={
+    id:_bodyId++,type:type,
+    pos:v2(x,y),angle:opts.angle||0,
+    linvel:v2(),angvel:0,
+    restitution:opts.restitution!==undefined?opts.restitution:0.3,
+    friction:opts.friction!==undefined?opts.friction:0.5,
+    isStatic:!!opts.isStatic,
+    color:opts.color||'#7eb8da',
+    sleeping:false,sleepTimer:0,
+    radius:0,vertices:null,localVerts:null,
+    mass:0,invMass:0,I:0,invI:0,
+    aabb:{minX:0,minY:0,maxX:0,maxY:0},
+    worldVerts:null,
+    density:opts.density||1
+  };
+  if(type===CIRCLE){
+    b.radius=opts.radius||20;
+    b.mass=b.density*Math.PI*b.radius*b.radius;
+    b.I=0.5*b.mass*b.radius*b.radius;
+  }else if(type===BOX){
+    const w=opts.width||40,h=opts.height||40;
+    b.localVerts=[v2(-w/2,-h/2),v2(w/2,-h/2),v2(w/2,h/2),v2(-w/2,h/2)];
+    b.worldVerts=b.localVerts.map(v=>({...v}));
+    const mp=computePolygonMassProperties(b.localVerts,b.density);
+    b.mass=mp.mass;b.I=mp.I;
+  }else if(type===POLY){
+    b.localVerts=opts.vertices.map(v=>({...v}));
+    b.worldVerts=b.localVerts.map(v=>({...v}));
+    const mp=computePolygonMassProperties(b.localVerts,b.density);
+    b.mass=mp.mass;b.I=mp.I;
+  }
+  if(b.isStatic){b.mass=Infinity;b.invMass=0;b.I=Infinity;b.invI=0;}
+  else{b.invMass=1/b.mass;b.invI=1/b.I;}
+  updateAABB(b);
+  return b;
+}
+
+function updateWorldVerts(b){
+  if(!b.localVerts)return;
+  const c=Math.cos(b.angle),s=Math.sin(b.angle);
+  for(let i=0;i<b.localVerts.length;i++){
+    const lv=b.localVerts[i];
+    b.worldVerts[i].x=b.pos.x+lv.x*c-lv.y*s;
+    b.worldVerts[i].y=b.pos.y+lv.x*s+lv.y*c;
+  }
+}
+
+function updateAABB(b){
+  if(b.type===CIRCLE){
+    b.aabb.minX=b.pos.x-b.radius;b.aabb.minY=b.pos.y-b.radius;
+    b.aabb.maxX=b.pos.x+b.radius;b.aabb.maxY=b.pos.y+b.radius;
+  }else{
+    updateWorldVerts(b);
+    let mnx=Infinity,mny=Infinity,mxx=-Infinity,mxy=-Infinity;
+    for(const v of b.worldVerts){
+      if(v.x<mnx)mnx=v.x;if(v.y<mny)mny=v.y;
+      if(v.x>mxx)mxx=v.x;if(v.y>mxy)mxy=v.y;
+    }
+    b.aabb.minX=mnx;b.aabb.minY=mny;b.aabb.maxX=mxx;b.aabb.maxY=mxy;
+  }
+}
+
+function wakeBody(b){b.sleeping=false;b.sleepTimer=0;}
+
+// ===================== CONTACT =====================
+function makeContactPoint(){return{pos:v2(),normal:v2(),separation:0,Pn:0,Pt:0,featureId:0}}
+function makeManifold(a,b){return{a:a,b:b,points:[makeContactPoint(),makeContactPoint()],numPoints:0,friction:Math.sqrt(a.friction*b.friction),restitution:Math.max(a.restitution,b.restitution)}}
+
+// ===================== WORLD =====================
+const world={
+  bodies:[],contacts:[],joints:[],
+  gravity:v2(0,400),
+  fixedDt:1/120,
+  accumulator:0,
+  velocityIterations:10,
+  slop:0.01,
+  baumgarte:0.2,
+  sleepThreshold:15,
+  sleepTime:0.5,
+  contactMap:{},
+  time:0
+};
+
+function addBody(b){world.bodies.push(b);return b;}
+function addJoint(j){world.joints.push(j);}
+
+function clearWorld(){
+  world.bodies=[];world.contacts=[];world.joints=[];
+  world.contactMap={};world.accumulator=0;world.time=0;_bodyId=0;
+}
+
+// ===================== BROAD PHASE (sort-and-sweep) =====================
+function broadPhase(){
+  const bodies=world.bodies;
+  const n=bodies.length;
+  // sort by minX
+  const indices=[];
+  for(let i=0;i<n;i++)indices.push(i);
+  indices.sort((a,b)=>bodies[a].aabb.minX-bodies[a].aabb.minX);
+
+  const newContacts=[];
+  const newMap={};
+
+  for(let i=0;i<n;i++){
+    const ai=bodies[indices[i]];
+    for(let j=i+1;j<n;j++){
+      const bj=bodies[indices[j]];
+      if(bj.aabb.minX>ai.aabb.maxX)break;
+      if(ai.aabb.minY>=bj.aabb.maxY||bj.aabb.minY>=ai.aabb.maxY)continue;
+      if(ai.isStatic&&bj.isStatic)continue;
+      if(ai.sleeping&&bj.sleeping)continue;
+
+      let manifold=null;
+      if(ai.type===CIRCLE&&bj.type===CIRCLE){
+        manifold=testCircleCircle(ai,bj);
+      }else if(ai.type===CIRCLE&&bj.type!==CIRCLE){
+        manifold=testCirclePolygon(ai,bj);
+        if(manifold&&manifold.a!==ai){/*swap handled inside*/}
+      }else if(bj.type===CIRCLE&&ai.type!==CIRCLE){
+        manifold=testCirclePolygon(bj,ai);
+      }else{
+        manifold=testPolygonPolygon(ai,bj);
+      }
+      if(manifold&&manifold.numPoints>0){
+        const key=ai.id+'_'+bj.id;
+        newMap[key]=manifold;
+        newContacts.push(manifold);
+      }
+    }
+  }
+  world.contacts=newContacts;
+  world.contactMap=newMap;
+}
+
+// ===================== NARROW PHASE =====================
+function testCircleCircle(a,b){
+  const d=v2sub(b.pos,a.pos);
+  const distSq=v2lenSq(d);
+  const rSum=a.radius+b.radius;
+  if(distSq>=rSum*rSum)return null;
+  const dist=Math.sqrt(distSq);
+  const m=makeManifold(a,b);
+  const normal=dist>1e-8?v2scale(d,1/dist):v2(0,-1);
+  const pt=m.points[0];
+  pt.pos=v2add(a.pos,v2scale(normal,a.radius));
+  pt.normal=normal;
+  pt.separation=dist-rSum;
+  pt.featureId=0;
+  m.numPoints=1;
+  return m;
+}
+
+function getPolygonNormals(verts){
+  const normals=[];
+  const n=verts.length;
+  for(let i=0;i<n;i++){
+    const j=(i+1)%n;
+    const edge=v2sub(verts[j],verts[i]);
+    normals.push(v2norm(v2perp(edge)));
+  }
+  return normals;
+}
+
+function findMaxSeparation(vertsA,vertsB){
+  let bestSep=-Infinity,bestIdx=0;
+  const normalsA=getPolygonNormals(vertsA);
+  for(let i=0;i<vertsA.length;i++){
+    const n=normalsA[i];
+    const v=vertsA[i];
+    let minSep=Infinity;
+    for(const vb of vertsB){
+      const sep=v2dot(v2sub(vb,v),n);
+      if(sep<minSep)minSep=sep;
+    }
+    if(minSep>bestSep){bestSep=minSep;bestIdx=i;}
+  }
+  return{separation:bestSep,index:bestIdx};
+}
+
+function clipSegment(nx,ny,c,pts){
+  const out=[];
+  if(pts.length<2)return out;
+  const d1=nx*pts[0].x+ny*pts[0].y-c;
+  const d2=nx*pts[1].x+ny*pts[1].y-c;
+  if(d1<=0)out.push(pts[0]);
+  if(d2<=0)out.push(pts[1]);
+  if(d1*d2<0){
+    const t=d1/(d1-d2);
+    out.push({x:pts[0].x+t*(pts[1].x-pts[0].x),y:pts[0].y+t*(pts[1].y-pts[0].y)});
+  }
+  return out;
+}
+
+function testPolygonPolygon(a,b){
+  const va=a.worldVerts,vb=b.worldVerts;
+  const sepA=findMaxSeparation(va,vb);
+  if(sepA.separation>0)return null;
+  const sepB=findMaxSeparation(vb,va);
+  if(sepB.separation>0)return null;
+
+  let refVerts,incVerts,refIdx,flip;
+  if(sepA.separation>=sepB.separation-0.01*sepA.separation){
+    refVerts=va;incVerts=vb;refIdx=sepA.index;flip=false;
+  }else{
+    refVerts=vb;incVerts=va;refIdx=sepB.index;flip=true;
+  }
+
+  const refNormals=getPolygonNormals(refVerts);
+  const refNormal=refNormals[refIdx];
+  const refV1=refVerts[refIdx];
+  const refV2=refVerts[(refIdx+1)%refVerts.length];
+
+  // find incident edge
+  const incNormals=getPolygonNormals(incVerts);
+  let minDot=Infinity,incIdx=0;
+  for(let i=0;i<incVerts.length;i++){
+    const d=v2dot(refNormal,incNormals[i]);
+    if(d<minDot){minDot=d;incIdx=i;}
+  }
+
+  let clipPts=[{...incVerts[incIdx]},{...incVerts[(incIdx+1)%incVerts.length]}];
+
+  // clip to reference face side planes
+  const refEdge=v2sub(refV2,refV1);
+  const refEdgeLen=v2len(refEdge);
+  if(refEdgeLen<1e-10)return null;
+  const refTangent=v2scale(refEdge,1/refEdgeLen);
+
+  clipPts=clipSegment(v2neg(refTangent).x,v2neg(refTangent).y,-v2dot(refTangent,refV1),clipPts);
+  if(clipPts.length<1)return null;
+  clipPts=clipSegment(refTangent.x,refTangent.y,v2dot(refTangent,refV2),clipPts);
+  if(clipPts.length<1)return null;
+
+  const m=makeManifold(flip?b:a,flip?a:b);
+  m.numPoints=0;
+  const refFaceC=v2dot(refNormal,refV1);
+
+  for(let i=0;i<clipPts.length&&i<2;i++){
+    const sep=v2dot(refNormal,clipPts[i])-refFaceC;
+    if(sep<=0){
+      const pt=m.points[m.numPoints];
+      pt.pos={...clipPts[i]};
+      pt.normal=flip?v2neg(refNormal):refNormal;
+      pt.separation=sep;
+      pt.featureId=i;
+      m.numPoints++;
+    }
+  }
+  return m.numPoints>0?m:null;
+}
+
+function testCirclePolygon(circle,poly){
+  const verts=poly.worldVerts;
+  const n=verts.length;
+  const normals=getPolygonNormals(verts);
+
+  // find closest edge to circle center
+  let minSep=-Infinity,bestIdx=0;
+  for(let i=0;i<n;i++){
+    const sep=v2dot(v2sub(circle.pos,verts[i]),normals[i]);
+    if(sep>circle.radius)return null;
+    if(sep>minSep){minSep=sep;bestIdx=i;}
+  }
+
+  const e1=verts[bestIdx],e2=verts[(bestIdx+1)%n];
+  const normal=normals[bestIdx];
+  const m=makeManifold(circle,poly);
+
+  // check if center is within the edge face
+  const edge=v2sub(e2,e1);
+  const edgeLen=v2len(edge);
+  if(edgeLen<1e-10)return null;
+  const tangent=v2scale(edge,1/edgeLen);
+  const d1=v2dot(v2sub(circle.pos,e1),tangent);
+  const d2=v2dot(v2sub(circle.pos,e2),tangent);
+
+  if(d1<=0){
+    // closest to e1
+    const dist=v2len(v2sub(circle.pos,e1));
+    if(dist<1e-8){
+      const pt=m.points[0];
+      pt.pos={...e1};pt.normal=v2neg(normal);pt.separation=-circle.radius;pt.featureId=0;
+      m.numPoints=1;return m;
+    }
+    const cn=v2norm(v2sub(circle.pos,e1));
+    const pt=m.points[0];
+    pt.pos={...e1};pt.normal=cn;pt.separation=v2len(v2sub(circle.pos,e1))-circle.radius;pt.featureId=0;
+    m.numPoints=1;return m;
+  }
+  if(d2>=0){
+    const dist=v2len(v2sub(circle.pos,e2));
+    if(dist<1e-8){
+      const pt=m.points[0];
+      pt.pos={...e2};pt.normal=v2neg(normal);pt.separation=-circle.radius;pt.featureId=1;
+      m.numPoints=1;return m;
+    }
+    const cn=v2norm(v2sub(circle.pos,e2));
+    const pt=m.points[0];
+    pt.pos={...e2};pt.normal=cn;pt.separation=v2len(v2sub(circle.pos,e2))-circle.radius;pt.featureId=1;
+    m.numPoints=1;return m;
+  }
+
+  // inside edge face
+  const pt=m.points[0];
+  pt.pos=v2sub(circle.pos,v2scale(normal,circle.radius));
+  pt.normal=v2neg(normal);
+  pt.separation=minSep-circle.radius;
+  pt.featureId=0;
+  m.numPoints=1;
+  return m;
+}
+
+// ===================== SOLVER =====================
+function prepareContacts(){
+  // warm starting: match contacts by body pair
+  const oldMap=world.contactMap;
+  for(const m of world.contacts){
+    const key=m.a.id+'_'+m.b.id;
+    const old=oldMap[key];
+    for(let i=0;i<m.numPoints;i++){
+      const pt=m.points[i];
+      pt.Pn=0;pt.Pt=0;
+      if(old&&old.numPoints>0){
+        // find closest old point
+        let bestD=Infinity,bestJ=0;
+        for(let j=0;j<old.numPoints;j++){
+          const dx=pt.pos.x-old.points[j].pos.x,dy=pt.pos.y-old.points[j].pos.y;
+          const d=dx*dx+dy*dy;
+          if(d<bestD){bestD=d;bestJ=j;}
+        }
+        pt.Pn=old.points[bestJ].Pn;
+        pt.Pt=old.points[bestJ].Pt;
+      }
+    }
+  }
+}
+
+function applyImpulse(a,b,normal,tangent,Pn,Pt){
+  const ix=normal.x*Pn+tangent.x*Pt;
+  const iy=normal.y*Pn+tangent.y*Pt;
+  if(!a.isStatic&&!a.sleeping){
+    a.linvel.x-=ix*a.invMass;a.linvel.y-=iy*a.invMass;
+  }
+  if(!b.isStatic&&!b.sleeping){
+    b.linvel.x+=ix*b.invMass;b.linvel.y+=iy*b.invMass;
+  }
+}
+
+function solveContacts(){
+  for(const m of world.contacts){
+    const a=m.a,b=m.b;
+    if(a.sleeping&&b.sleeping)continue;
+    const normal=m.points[0].normal;
+    const tangent=v2perp(normal);
+
+    for(let i=0;i<m.numPoints;i++){
+      const pt=m.points[i];
+      const ra=v2sub(pt.pos,a.pos);
+      const rb=v2sub(pt.pos,b.pos);
+
+      // restitution bias
+      const relVel=v2(v2add(b.linvel,v2crossSV(b.angvel,rb)).x-v2add(a.linvel,v2crossSV(a.angvel,ra)).x,
+                      v2add(b.linvel,v2crossSV(b.angvel,rb)).y-v2add(a.linvel,v2crossSV(a.angvel,ra)).y);
+      const vn=v2dot(relVel,normal);
+      const restitutionBias=m.restitution*Math.max(0,-vn-1);
+
+      // Baumgarte positional correction
+      const penetration=Math.max(0,-pt.separation-world.slop);
+      const bias=-world.baumgarte/world.fixedDt*Math.min(penetration,3)*0.2;
+
+      const rnA=v2cross(ra,normal);
+      const rnB=v2cross(rb,normal);
+      const effMass=1/(a.invMass+b.invMass+a.invI*rnA*rnA+b.invI*rnB*rnB);
+
+      // normal impulse
+      let dPn=effMass*(-vn+bias+restitutionBias);
+      const oldPn=pt.Pn;
+      pt.Pn=Math.max(oldPn+dPn,0);
+      dPn=pt.Pn-oldPn;
+
+      applyImpulse(a,b,normal,tangent,dPn,0);
+
+      // friction
+      const relVel2=v2(v2add(b.linvel,v2crossSV(b.angvel,rb)).x-v2add(a.linvel,v2crossSV(a.angvel,ra)).x,
+                        v2add(b.linvel,v2crossSV(b.angvel,rb)).y-v2add(a.linvel,v2crossSV(a.angvel,ra)).y);
+      const vt=v2dot(relVel2,tangent);
+      const rtA=v2cross(ra,tangent);
+      const rtB=v2cross(rb,tangent);
+      const effMassT=1/(a.invMass+b.invMass+a.invI*rtA*rtA+b.invI*rtB*rtB);
+      let dPt=-vt*effMassT;
+      const maxPt=m.friction*pt.Pn;
+      const oldPt=pt.Pt;
+      pt.Pt=clamp(oldPt+dPt,-maxPt,maxPt);
+      dPt=pt.Pt-oldPt;
+
+      applyImpulse(a,b,normal,tangent,0,dPt);
+    }
+  }
+}
+
+function solveJoints(){
+  for(const j of world.joints){
+    j.solve(world.fixedDt);
+  }
+}
+
+function integrate(dt){
+  for(const b of world.bodies){
+    if(b.isStatic||b.sleeping)continue;
+    b.linvel.x+=world.gravity.x*dt;
+    b.linvel.y+=world.gravity.y*dt;
+    b.pos.x+=b.linvel.x*dt;
+    b.pos.y+=b.linvel.y*dt;
+    b.angle+=b.angvel*dt;
+    updateAABB(b);
+  }
+}
+
+function updateSleeping(dt){
+  for(const b of world.bodies){
+    if(b.isStatic)continue;
+    const speed=v2len(b.linvel)+Math.abs(b.angvel)*10;
+    if(speed<world.sleepThreshold){
+      b.sleepTimer+=dt;
+      if(b.sleepTimer>=world.sleepTime){
+        b.sleeping=true;
+        b.linvel=v2();b.angvel=0;
+      }
+    }else{
+      b.sleepTimer=0;
+      b.sleeping=false;
+    }
+  }
+}
+
+function wakeBodiesInContact(){
+  for(const m of world.contacts){
+    if(m.a.sleeping&&!m.b.sleeping)wakeBody(m.a);
+    if(m.b.sleeping&&!m.a.sleeping)wakeBody(m.b);
+  }
+}
+
+function physicsStep(dt){
+  broadPhase();
+  prepareContacts();
+  wakeBodiesInContact();
+  integrate(dt);
+  for(let i=0;i<world.velocityIterations;i++){
+    solveContacts();
+    solveJoints();
+  }
+  updateSleeping(dt);
+  world.time+=dt;
+}
+
+// ===================== JOINTS =====================
+function makeDistanceJoint(bodyA,bodyB,anchorA,anchorB,length){
+  if(length===undefined){
+    const wa=v2add(bodyA.pos,anchorA);
+    const wb=v2add(bodyB.pos,anchorB);
+    length=v2len(v2sub(wb,wa));
+  }
+  return{
+    bodyA,bodyB,localA:{...anchorA},localB:{...anchorB},length,
+    solve:function(dt){
+      const a=this.bodyA,b=this.bodyB;
+      if(a.sleeping&&b.sleeping)return;
+      const wa=v2add(a.pos,v2rot(this.localA,a.angle));
+      const wb=v2add(b.pos,v2rot(this.localB,b.angle));
+      const d=v2sub(wb,wa);
+      const dist=v2len(d);
+      if(dist<1e-8)return;
+      const n=v2scale(d,1/dist);
+      const ra=v2sub(wa,a.pos);
+      const rb=v2sub(wb,b.pos);
+      const relVel=v2(
+        (b.linvel.x-v2crossSV(b.angvel,rb).x)-(a.linvel.x-v2crossSV(a.angvel,ra).x),
+        (b.linvel.y-v2crossSV(b.angvel,rb).y)-(a.linvel.y-v2crossSV(a.angvel,ra).y)
+      );
+      const velAlongNormal=v2dot(relVel,n);
+      const rnA=v2cross(ra,n);
+      const rnB=v2cross(rb,n);
+      const effMass=1/(a.invMass+b.invMass+a.invI*rnA*rnA+b.invI*rnB*rnB);
+      const bias=0.3*(dist-this.length)/dt;
+      let impulse=effMass*(-velAlongNormal+bias);
+      if(!a.isStatic&&!a.sleeping){
+        a.linvel.x-=n.x*impulse*a.invMass;a.linvel.y-=n.y*impulse*a.invMass;
+        a.angvel-=a.invI*v2cross(ra,v2scale(n,impulse));
+      }
+      if(!b.isStatic&&!b.sleeping){
+        b.linvel.x+=n.x*impulse*b.invMass;b.linvel.y+=n.y*impulse*b.invMass;
+        b.angvel+=b.invI*v2cross(rb,v2scale(n,impulse));
+      }
+    }
+  };
+}
+
+function makeRevoluteJoint(bodyA,bodyB,anchorA,anchorB,motor){
+  return{
+    bodyA,bodyB,localA:{...anchorA},localB:{...anchorB},
+    motor:motor||null,
+    solve:function(dt){
+      const a=this.bodyA,b=this.bodyB;
+      if(a.sleeping&&b.sleeping)return;
+      const wa=v2add(a.pos,v2rot(this.localA,a.angle));
+      const wb=v2add(b.pos,v2rot(this.localB,b.angle));
+      const d=v2sub(wb,wa);
+      const ra=v2sub(wa,a.pos);
+      const rb=v2sub(wb,b.pos);
+      const relVel=v2(
+        (b.linvel.x-v2crossSV(b.angvel,rb).x)-(a.linvel.x-v2crossSV(a.angvel,ra).x),
+        (b.linvel.y-v2crossSV(b.angvel,rb).y)-(a.linvel.y-v2crossSV(a.angvel,ra).y)
+      );
+      // position correction
+      const bias=v2scale(d,0.3/dt);
+      const corr=v2add(relVel,bias);
+      // solve using effective mass matrix (2x2)
+      const k11=a.invMass+b.invMass+a.invI*ra.y*ra.y+b.invI*rb.y*rb.y;
+      const k12=-a.invI*ra.x*ra.y-b.invI*rb.x*rb.y;
+      const k22=a.invMass+b.invMass+a.invI*ra.x*ra.x+b.invI*rb.x*rb.x;
+      const det=k11*k22-k12*k12;
+      if(Math.abs(det)<1e-12)return;
+      const ix=-(k22*corr.x-k12*corr.y)/det;
+      const iy=(-k12*corr.x+k11*corr.y)/det;
+      if(!a.isStatic&&!a.sleeping){
+        a.linvel.x-=ix*a.invMass;a.linvel.y-=iy*a.invMass;
+        a.angvel-=a.invI*(ra.x*iy-ra.y*ix);
+      }
+      if(!b.isStatic&&!b.sleeping){
+        b.linvel.x+=ix*b.invMass;b.linvel.y+=iy*b.invMass;
+        b.angvel+=b.invI*(rb.x*iy-rb.y*ix);
+      }
+      // motor
+      if(this.motor!==null){
+        const target=this.motor;
+        const currentAngVel=b.angvel-a.angvel;
+        const error=target-currentAngVel;
+        const angImpulse=error*0.1;
+        if(!a.isStatic&&!a.sleeping)a.angvel-=angImpulse*0.5;
+        if(!b.isStatic&&!b.sleeping)b.angvel+=angImpulse*0.5;
+      }
+    }
+  };
+}
+
+function makeRope(bodies,anchorBody,anchorLocal){
+  const joints=[];
+  if(anchorBody){
+    joints.push(makeRevoluteJoint(anchorBody,bodies[0],anchorLocal,v2()));
+  }
+  for(let i=0;i<bodies.length-1;i++){
+    joints.push(makeRevoluteJoint(bodies[i],bodies[i+1],v2(0,0),v2()));
+  }
+  return joints;
+}
+
+// ===================== CAMERA =====================
+const camera={x:0,y:0,zoom:1,targetZoom:1};
+
+function worldToScreen(wx,wy){
+  return{
+    x:(wx-camera.x)*camera.zoom+canvas.width/2,
+    y:(wy-camera.y)*camera.zoom+canvas.height/2
+  };
+}
+function screenToWorld(sx,sy){
+  return{
+    x:(sx-canvas.width/2)/camera.zoom+camera.x,
+    y:(sy-canvas.height/2)/camera.zoom+camera.y
+  };
+}
+
+// ===================== RENDERING =====================
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const sparkCanvas=document.getElementById('sparkline');
+const sparkCtx=sparkCanvas.getContext('2d');
+
+function resizeCanvas(){
+  const wrap=document.getElementById('canvasWrap');
+  canvas.width=wrap.clientWidth*devicePixelRatio;
+  canvas.height=wrap.clientHeight*devicePixelRatio;
+  sparkCanvas.width=sparkCanvas.clientWidth*devicePixelRatio;
+  sparkCanvas.height=40*devicePixelRatio;
+}
+window.addEventListener('resize',resizeCanvas);
+
+const pastelColors=['#7eb8da','#da7e7e','#7eda7e','#dada7e','#da7eda','#7edada','#dab87e','#b87eda','#8fda7e','#da7eb8'];
+function randomPastel(){return pastelColors[Math.floor(Math.random()*pastelColors.length)];}
+
+function drawGrid(){
+  const gridSize=100;
+  const tl=screenToWorld(0,0);
+  const br=screenToWorld(canvas.width,canvas.height);
+  ctx.strokeStyle='rgba(255,255,255,0.06)';
+  ctx.lineWidth=1;
+  const startX=Math.floor(tl.x/gridSize)*gridSize;
+  const startY=Math.floor(tl.y/gridSize)*gridSize;
+  for(let x=startX;x<=br.x;x+=gridSize){
+    const s=worldToScreen(x,0);
+    ctx.beginPath();ctx.moveTo(s.x,0);ctx.lineTo(s.x,canvas.height);ctx.stroke();
+  }
+  for(let y=startY;y<=br.y;y+=gridSize){
+    const s=worldToScreen(0,y);
+    ctx.beginPath();ctx.moveTo(0,s.y);ctx.lineTo(canvas.width,s.y);ctx.stroke();
+  }
+}
+
+function drawBody(b){
+  const showSleeping=document.getElementById('dbgSleeping').checked;
+  let fillColor=b.color;
+  if(showSleeping&&b.sleeping&&!b.isStatic){
+    fillColor='#666';
+  }
+  ctx.save();
+  if(b.type===CIRCLE){
+    const s=worldToScreen(b.pos.x,b.pos.y);
+    ctx.beginPath();
+    ctx.arc(s.x,s.y,b.radius*camera.zoom,0,Math.PI*2);
+    ctx.fillStyle=fillColor;ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,0.3)';ctx.lineWidth=1.5;ctx.stroke();
+    // rotation line
+    ctx.beginPath();
+    ctx.moveTo(s.x,s.y);
+    ctx.lineTo(s.x+b.radius*camera.zoom*Math.cos(b.angle),s.y+b.radius*camera.zoom*Math.sin(b.angle));
+    ctx.strokeStyle='rgba(0,0,0,0.2)';ctx.lineWidth=1;ctx.stroke();
+  }else{
+    const verts=b.worldVerts;
+    ctx.beginPath();
+    const s0=worldToScreen(verts[0].x,verts[0].y);
+    ctx.moveTo(s0.x,s0.y);
+    for(let i=1;i<verts.length;i++){
+      const s=worldToScreen(verts[i].x,verts[i].y);
+      ctx.lineTo(s.x,s.y);
+    }
+    ctx.closePath();
+    ctx.fillStyle=fillColor;ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,0.3)';ctx.lineWidth=1.5;ctx.stroke();
+    // rotation line from center to first vertex
+    const sc=worldToScreen(b.pos.x,b.pos.y);
+    ctx.beginPath();ctx.moveTo(sc.x,sc.y);ctx.lineTo(s0.x,s0.y);
+    ctx.strokeStyle='rgba(0,0,0,0.15)';ctx.lineWidth=1;ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawDebug(){
+  if(document.getElementById('dbgContacts').checked){
+    for(const m of world.contacts){
+      for(let i=0;i<m.numPoints;i++){
+        const pt=m.points[i];
+        const s=worldToScreen(pt.pos.x,pt.pos.y);
+        ctx.fillStyle='red';
+        ctx.beginPath();ctx.arc(s.x,s.y,3,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle='blue';ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(s.x,s.y);
+        ctx.lineTo(s.x+m.points[i].normal.x*20,s.y+m.points[i].normal.y*20);
+        ctx.stroke();
+      }
+    }
+  }
+  if(document.getElementById('dbgAABB').checked){
+    ctx.strokeStyle='rgba(255,255,0,0.3)';ctx.lineWidth=1;
+    for(const b of world.bodies){
+      const tl=worldToScreen(b.aabb.minX,b.aabb.minY);
+      const br=worldToScreen(b.aabb.maxX,b.aabb.maxY);
+      ctx.strokeRect(tl.x,tl.y,br.x-tl.x,br.y-tl.y);
+    }
+  }
+  if(document.getElementById('dbgVelocity').checked){
+    ctx.strokeStyle='lime';ctx.lineWidth=1.5;
+    for(const b of world.bodies){
+      if(b.isStatic)continue;
+      const s=worldToScreen(b.pos.x,b.pos.y);
+      ctx.beginPath();ctx.moveTo(s.x,s.y);
+      ctx.lineTo(s.x+b.linvel.x*0.1*camera.zoom,s.y+b.linvel.y*0.1*camera.zoom);
+      ctx.stroke();
+    }
+  }
+  if(document.getElementById('dbgJoints').checked){
+    ctx.fillStyle='orange';
+    for(const j of world.joints){
+      if(j.localA){
+        const wa=v2add(j.bodyA.pos,v2rot(j.localA,j.bodyA.angle));
+        const s=worldToScreen(wa.x,wa.y);
+        ctx.beginPath();ctx.arc(s.x,s.y,4,0,Math.PI*2);ctx.fill();
+      }
+      if(j.localB){
+        const wb=v2add(j.bodyB.pos,v2rot(j.localB,j.bodyB.angle));
+        const s=worldToScreen(wb.x,wb.y);
+        ctx.beginPath();ctx.arc(s.x,s.y,4,0,Math.PI*2);ctx.fill();
+      }
+    }
+  }
+}
+
+function drawSparkline(){
+  const w=sparkCanvas.width,h=sparkCanvas.height;
+  sparkCtx.fillStyle='#0a0a1a';
+  sparkCtx.fillRect(0,0,w,h);
+  if(stepTimes.length<2)return;
+  sparkCtx.strokeStyle='#e94560';
+  sparkCtx.lineWidth=1;
+  sparkCtx.beginPath();
+  const maxSamples=120;
+  const start=Math.max(0,stepTimes.length-maxSamples);
+  for(let i=start;i<stepTimes.length;i++){
+    const x=(i-start)/(maxSamples-1)*w;
+    const y=h-clamp(stepTimes[i]/16,0,1)*h;
+    if(i===start)sparkCtx.moveTo(x,y);else sparkCtx.lineTo(x,y);
+  }
+  sparkCtx.stroke();
+}
+
+// ===================== HUD =====================
+const stepTimes=[];
+let fps=0,frameCount=0,lastFpsTime=0;
+
+function updateHUD(){
+  const hud=document.getElementById('hud');
+  const avgStep=stepTimes.length>0?stepTimes.slice(-30).reduce((a,b)=>a+b,0)/Math.min(stepTimes.length,30):0;
+  hud.innerHTML=`Bodies: ${world.bodies.length}<br>Contacts: ${world.contacts.length}<br>Step: ${avgStep.toFixed(2)} ms<br>FPS: ${fps}`;
+}
+
+// ===================== INTERACTION =====================
+let mouseDown={left:false,right:false,middle:false};
+let mouseWorld=v2();
+let mouseScreen=v2();
+let dragBody=null;
+let dragSpring=null;
+let panStart=null;
+let cameraStart=v2();
+let currentShape=0;
+let currentScene=0;
+let paused=false;
+
+function setShape(s){
+  currentShape=s;
+  document.querySelectorAll('[id^=shape]').forEach(el=>el.classList.remove('active'));
+  document.getElementById(['shapeCircle','shapeBox','shapeTri','shapePoly'][s]).classList.add('active');
+}
+
+function findBodyAtPoint(wx,wy){
+  for(let i=world.bodies.length-1;i>=0;i--){
+    const b=world.bodies[i];
+    if(b.isStatic)continue;
+    if(b.type===CIRCLE){
+      const dx=wx-b.pos.x,dy=wy-b.pos.y;
+      if(dx*dx+dy*dy<=b.radius*b.radius)return b;
+    }else{
+      // point in polygon test
+      if(pointInPolygon(wx,wy,b.worldVerts))return b;
+    }
+  }
+  return null;
+}
+
+function pointInPolygon(px,py,verts){
+  let inside=false;
+  const n=verts.length;
+  for(let i=0,j=n-1;i<n;j=i++){
+    const vi=verts[i],vj=verts[j];
+    if((vi.y>py)!==(vj.y>py)&&px<(vj.x-vi.x)*(py-vi.y)/(vj.y-vi.y)+vi.x)inside=!inside;
+  }
+  return inside;
+}
+
+function spawnShape(wx,wy){
+  const color=randomPastel();
+  let b;
+  if(currentShape===0){
+    b=makeBody(CIRCLE,wx,wy,{radius:15+Math.random()*10,color:color,friction:0.5,restitution:0.3});
+  }else if(currentShape===1){
+    const w=20+Math.random()*30,h=20+Math.random()*30;
+    b=makeBody(BOX,wx,wy,{width:w,height:h,color:color,friction:0.5,restitution:0.3});
+  }else if(currentShape===2){
+    const r=20;
+    const verts=[v2(0,-r),v2(r*0.866,r*0.5),v2(-r*0.866,r*0.5)];
+    b=makeBody(POLY,wx,wy,{vertices:verts,color:color,friction:0.5,restitution:0.3});
+  }else{
+    const n=3+Math.floor(Math.random()*6);
+    const r=15+Math.random()*15;
+    const verts=[];
+    for(let i=0;i<n;i++){
+      const a=Math.PI*2*i/n+Math.random()*0.3;
+      verts.push(v2(Math.cos(a)*r,Math.sin(a)*r));
+    }
+    b=makeBody(POLY,wx,wy,{vertices:verts,color:color,friction:0.5,restitution:0.3});
+  }
+  addBody(b);
+  wakeBody(b);
+}
+
+canvas.addEventListener('mousedown',function(e){
+  e.preventDefault();
+  const rect=canvas.getBoundingClientRect();
+  const sx=(e.clientX-rect.left)*devicePixelRatio;
+  const sy=(e.clientY-rect.top)*devicePixelRatio;
+  const w=screenToWorld(sx,sy);
+  mouseScreen={x:sx,y:sy};
+  mouseWorld=w;
+
+  if(e.button===0){
+    mouseDown.left=true;
+    const b=findBodyAtPoint(w.x,w.y);
+    if(b){
+      dragBody=b;
+      wakeBody(b);
+      // create spring joint
+      const localAnchor=v2rot(v2sub(w,b.pos),-b.angle);
+      dragSpring={body:b,localAnchor:localAnchor,target:w,stiffness:200,damping:20};
+    }
+  }else if(e.button===1){
+    mouseDown.middle=true;
+    panStart={x:e.clientX,y:e.clientY};
+    cameraStart={x:camera.x,y:camera.y};
+  }else if(e.button===2){
+    mouseDown.right=true;
+    spawnShape(w.x,w.y);
+  }
+});
+
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+
+canvas.addEventListener('mousemove',function(e){
+  const rect=canvas.getBoundingClientRect();
+  const sx=(e.clientX-rect.left)*devicePixelRatio;
+  const sy=(e.clientY-rect.top)*devicePixelRatio;
+  mouseScreen={x:sx,y:sy};
+  mouseWorld=screenToWorld(sx,sy);
+
+  if(mouseDown.middle&&panStart){
+    const dx=(e.clientX-panStart.x)*devicePixelRatio/camera.zoom;
+    const dy=(e.clientY-panStart.y)*devicePixelRatio/camera.zoom;
+    camera.x=cameraStart.x-dx;
+    camera.y=cameraStart.y-dy;
+  }
+  if(dragSpring){
+    dragSpring.target=mouseWorld;
+    wakeBody(dragSpring.body);
+  }
+});
+
+canvas.addEventListener('mouseup',function(e){
+  if(e.button===0){mouseDown.left=false;dragBody=null;dragSpring=null;}
+  if(e.button===1){mouseDown.middle=false;panStart=null;}
+  if(e.button===2){mouseDown.right=false;}
+});
+
+canvas.addEventListener('wheel',function(e){
+  e.preventDefault();
+  const factor=e.deltaY>0?0.9:1.1;
+  camera.zoom*=factor;
+  camera.zoom=clamp(camera.zoom,0.1,10);
+},{passive:false});
+
+document.addEventListener('keydown',function(e){
+  if(e.target.tagName==='INPUT')return;
+  if(e.key===' '){
+    e.preventDefault();
+    if(!e.repeat){paused=!paused;}
+  }
+  if(e.key==='s'||e.key==='S'){
+    if(!paused){paused=true;physicsStep(world.fixedDt);}
+  }
+  if(e.key==='r'||e.key==='R'){loadScene(currentScene);}
+  if(e.key>='1'&&e.key<='5'){loadScene(parseInt(e.key)-1);}
+});
+
+// ===================== SPRING SOLVER =====================
+function solveSpring(dt){
+  if(!dragSpring)return;
+  const b=dragSpring.body;
+  if(b.isStatic)return;
+  const wa=v2add(b.pos,v2rot(dragSpring.localAnchor,b.angle));
+  const d=v2sub(dragSpring.target,wa);
+  const force=v2scale(d,dragSpring.stiffness);
+  // damping
+  const vel=v2add(b.linvel,v2crossSV(b.angvel,v2sub(wa,b.pos)));
+  const damp=v2scale(vel,-dragSpring.damping);
+  const total=v2add(force,damp);
+  b.linvel.x+=total.x*b.invMass*dt;
+  b.linvel.y+=total.y*b.invMass*dt;
+  const torque=v2cross(v2sub(wa,b.pos),total);
+  b.angvel+=torque*b.invI*dt;
+}
+
+// ===================== SCENES =====================
+function makeGround(y){
+  const b=makeBody(BOX,0,y,{width:4000,height:40,isStatic:true,color:'#3a3a5c',friction:0.8,restitution:0.2});
+  return addBody(b);
+}
+
+function loadScene(n){
+  currentScene=n;
+  clearWorld();
+  camera.x=0;camera.y=0;camera.zoom=1;
+  document.querySelectorAll('.btn').forEach((el,i)=>{
+    if(el.parentElement.querySelector('h2')&&el.parentElement.querySelector('h2').textContent==='Scenes'){
+      el.classList.remove('active');
+    }
+  });
+  const sceneButtons=document.querySelectorAll('#sidebar > .btn');
+  sceneButtons.forEach((el,i)=>{if(i<5){el.classList.toggle('active',i===n);}});
+
+  switch(n){
+    case 0:scenePyramid();break;
+    case 1:sceneNewtonsCradle();break;
+    case 2:sceneChainBridge();break;
+    case 3:sceneRagdollStairs();break;
+    case 4:sceneDominoRun();break;
+  }
+}
+
+function scenePyramid(){
+  makeGround(350);
+  const boxSize=28;
+  const rows=12;
+  for(let row=0;row<rows;row++){
+    const count=rows-row;
+    const startX=-(count-1)*boxSize*0.55;
+    for(let i=0;i<count;i++){
+      const x=startX+i*boxSize*1.1;
+      const y=350-20-boxSize/2-row*(boxSize+1);
+      const b=makeBody(BOX,x,y,{width:boxSize,height:boxSize,color:randomPastel(),friction:0.7,restitution:0.05,density:1});
+      addBody(b);
+    }
+  }
+  camera.y=150;camera.zoom=1.2;
+}
+
+function sceneNewtonsCradle(){
+  makeGround(400);
+  const numBalls=5;
+  const ballRadius=20;
+  const stringLength=200;
+  const spacing=ballRadius*2.05;
+  const pivotY=-100;
+
+  // static bar
+  const bar=makeBody(BOX,0,pivotY-10,{width:numBalls*spacing+40,height:10,isStatic:true,color:'#555',friction:0,restitution:0});
+  addBody(bar);
+
+  for(let i=0;i<numBalls;i++){
+    const px=(i-(numBalls-1)/2)*spacing;
+    const ball=makeBody(CIRCLE,px,pivotY+stringLength,{radius:ballRadius,color:'#7eb8da',friction:0,restitution:0.95,density:2});
+    addBody(ball);
+    // constrain with distance joint (pendulum)
+    const anchor=makeBody(CIRCLE,px,pivotY,{radius:1,isStatic:true,color:'#555'});
+    addBody(anchor);
+    addJoint(makeDistanceJoint(anchor,ball,v2(),v2(),stringLength));
+  }
+
+  // pull first ball to the side
+  const firstBall=world.bodies[1]; // first ball after bar
+  firstBall.pos.x-=120;
+  firstBall.pos.y-=30;
+  updateAABB(firstBall);
+
+  camera.y=50;camera.zoom=1.5;
+}
+
+function sceneChainBridge(){
+  makeGround(400);
+  // platforms
+  const leftPlat=makeBody(BOX,-300,200,{width:200,height:20,isStatic:true,color:'#3a3a5c',friction:0.8});
+  addBody(leftPlat);
+  const rightPlat=makeBody(BOX,300,200,{width:200,height:20,isStatic:true,color:'#3a3a5c',friction:0.8});
+  addBody(rightPlat);
+
+  // chain bridge
+  const segments=15;
+  const segLen=30;
+  const chainBodies=[];
+  for(let i=0;i<=segments;i++){
+    const x=-200+i*segLen*(400/segments);
+    const b=makeBody(CIRCLE,x,200,{radius:5,color:'#da7e7e',friction:0.5,density:0.5});
+    addBody(b);
+    chainBodies.push(b);
+  }
+  // pin first to left platform
+  addJoint(makeRevoluteJoint(leftPlat,chainBodies[0],v2(100,0),v2()));
+  // pin last to right platform
+  addJoint(makeRevoluteJoint(chainBodies[segments],rightPlat,v2(),v2(-100,0)));
+  // connect chain segments
+  for(let i=0;i<segments;i++){
+    addJoint(makeDistanceJoint(chainBodies[i],chainBodies[i+1],v2(),v2(),segLen*(400/segments)));
+  }
+
+  // crates on bridge
+  for(let i=0;i<3;i++){
+    const x=-80+i*80;
+    const crate=makeBody(BOX,x,100,{width:35,height:35,color:'#dada7e',friction:0.6,density:1.5});
+    addBody(crate);
+  }
+
+  camera.y=200;camera.zoom=1;
+}
+
+function sceneRagdollStairs(){
+  makeGround(500);
+  // stairs
+  for(let i=0;i<8;i++){
+    const step=makeBody(BOX,-200+i*80,400-i*50,{width:80,height:20,isStatic:true,color:'#3a3a5c',friction:0.7});
+    addBody(step);
+  }
+
+  // ragdoll
+  function createRagdoll(x,y){
+    const headR=12;
+    const head=makeBody(CIRCLE,x,y-60,{radius:headR,color:'#ffccaa',friction:0.5,density:0.8});
+    const torso=makeBody(BOX,x,y-20,{width:20,height:40,color:'#7eb8da',friction:0.5,density:1});
+    const pelvis=makeBody(BOX,x,y+15,{width:22,height:15,color:'#7eb8da',friction:0.5,density:1});
+    const upperArmL=makeBody(BOX,x-25,y-25,{width:8,height:30,color:'#da7e7e',friction:0.5,density:0.5});
+    const upperArmR=makeBody(BOX,x+25,y-25,{width:8,height:30,color:'#da7e7e',friction:0.5,density:0.5});
+    const lowerArmL=makeBody(BOX,x-25,y+5,{width:8,height:25,color:'#da7e7e',friction:0.5,density:0.5});
+    const lowerArmR=makeBody(BOX,x+25,y+5,{width:8,height:25,color:'#da7e7e',friction:0.5,density:0.5});
+    const upperLegL=makeBody(BOX,x-8,y+45,{width:10,height:35,color:'#7eda7e',friction:0.5,density:0.7});
+    const upperLegR=makeBody(BOX,x+8,y+45,{width:10,height:35,color:'#7eda7e',friction:0.5,density:0.7});
+    const lowerLegL=makeBody(BOX,x-8,y+80,{width:8,height:30,color:'#7eda7e',friction:0.5,density:0.5});
+    const lowerLegR=makeBody(BOX,x+8,y+80,{width:8,height:30,color:'#7eda7e',friction:0.5,density:0.5});
+
+    [head,torso,pelvis,upperArmL,upperArmR,lowerArmL,lowerArmR,upperLegL,upperLegR,lowerLegL,lowerLegR].forEach(b=>addBody(b));
+
+    // joints
+    addJoint(makeRevoluteJoint(torso,head,v2(0,-20),v2(0,headR)));
+    addJoint(makeRevoluteJoint(torso,pelvis,v2(0,20),v2(0,-7)));
+    addJoint(makeRevoluteJoint(torso,upperArmL,v2(-10,-15),v2(0,-15)));
+    addJoint(makeRevoluteJoint(torso,upperArmR,v2(10,-15),v2(0,-15)));
+    addJoint(makeRevoluteJoint(upperArmL,lowerArmL,v2(0,15),v2(0,-12)));
+    addJoint(makeRevoluteJoint(upperArmR,lowerArmR,v2(0,15),v2(0,-12)));
+    addJoint(makeRevoluteJoint(pelvis,upperLegL,v2(-6,7),v2(0,-17)));
+    addJoint(makeRevoluteJoint(pelvis,upperLegR,v2(6,7),v2(0,-17)));
+    addJoint(makeRevoluteJoint(upperLegL,lowerLegL,v2(0,17),v2(0,-15)));
+    addJoint(makeRevoluteJoint(upperLegR,lowerLegR,v2(0,17),v2(0,-15)));
+  }
+
+  createRagdoll(-100,200);
+  createRagdoll(0,150);
+  createRagdoll(100,100);
+
+  camera.y=250;camera.zoom=0.8;
+}
+
+function sceneDominoRun(){
+  makeGround(350);
+  const numDominoes=30;
+  const dw=8,dh=50;
+  for(let i=0;i<numDominoes;i++){
+    const x=-400+i*35;
+    const b=makeBody(BOX,x,350-20-dh/2,{width:dw,height:dh,color:randomPastel(),friction:0.6,restitution:0.1,density:0.8});
+    addBody(b);
+  }
+  // ball at end
+  const ball=makeBody(CIRCLE,-400+numDominoes*35+60,350-20-30,{radius:25,color:'#e94560',friction:0.5,restitution:0.5,density:1.5});
+  addBody(ball);
+  // ramp for ball
+  const ramp=makeBody(BOX,-400+numDominoes*35+120,350-60,{width:100,height:10,isStatic:true,color:'#3a3a5c',friction:0.5,angle:0.15});
+  addBody(ramp);
+
+  camera.x=-100;camera.y=200;camera.zoom=0.7;
+}
+
+// ===================== MAIN LOOP =====================
+let lastTime=0;
+
+function gameLoop(timestamp){
+  requestAnimationFrame(gameLoop);
+
+  if(lastTime===0){lastTime=timestamp;return;}
+  let dt=(timestamp-lastTime)/1000;
+  lastTime=timestamp;
+  dt=Math.min(dt,0.05);
+
+  // FPS
+  frameCount++;
+  if(timestamp-lastFpsTime>=1000){fps=frameCount;frameCount=0;lastFpsTime=timestamp;}
+
+  // physics
+  if(!paused){
+    const timeScale=document.getElementById('dbgSlowmo').checked?0.25:1;
+    world.accumulator+=dt*timeScale;
+    const maxSteps=8;
+    let steps=0;
+    while(world.accumulator>=world.fixedDt&&steps<maxSteps){
+      const t0=performance.now();
+      solveSpring(world.fixedDt);
+      physicsStep(world.fixedDt);
+      const elapsed=performance.now()-t0;
+      stepTimes.push(elapsed);
+      if(stepTimes.length>200)stepTimes.shift();
+      world.accumulator-=world.fixedDt;
+      steps++;
+    }
+    if(world.accumulator>world.fixedDt*maxSteps)world.accumulator=0;
+  }
+
+  // render
+  ctx.fillStyle='#1a1a2e';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  drawGrid();
+
+  for(const b of world.bodies){
+    drawBody(b);
+  }
+
+  drawDebug();
+
+  // draw spring line
+  if(dragSpring){
+    const b=dragSpring.body;
+    const wa=v2add(b.pos,v2rot(dragSpring.localAnchor,b.angle));
+    const s1=worldToScreen(wa.x,wa.y);
+    const s2=worldToScreen(dragSpring.target.x,dragSpring.target.y);
+    ctx.strokeStyle='rgba(233,69,96,0.6)';ctx.lineWidth=2;
+    ctx.setLineDash([5,5]);
+    ctx.beginPath();ctx.moveTo(s1.x,s1.y);ctx.lineTo(s2.x,s2.y);ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  updateHUD();
+  drawSparkline();
+}
+
+// ===================== INIT =====================
+resizeCanvas();
+loadScene(0);
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>

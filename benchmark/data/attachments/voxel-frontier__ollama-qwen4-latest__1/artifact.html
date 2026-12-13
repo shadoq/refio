@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voxel Frontier</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:100vw; height:100vh; overflow:hidden; background:#000; font-family:'Segoe UI',Arial,sans-serif; }
+#glcanvas { position:fixed; top:0; left:0; width:100vw; height:100vh; display:block; }
+#hud { position:fixed; top:0; left:0; width:100vw; height:100vh; pointer-events:none; z-index:10; }
+#crosshair {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  width:20px; height:20px; pointer-events:none;
+}
+#crosshair::before, #crosshair::after {
+  content:''; position:absolute; background:rgba(255,255,255,0.85);
+}
+#crosshair::before { width:2px; height:20px; left:9px; top:0; }
+#crosshair::after { width:20px; height:2px; top:9px; left:0; }
+#debug {
+  position:absolute; top:8px; left:8px; color:#fff; font-size:13px;
+  text-shadow:1px 1px 2px #000; line-height:1.5; white-space:pre;
+}
+#statusbars {
+  position:absolute; bottom:70px; left:50%; transform:translateX(-50%);
+  display:flex; gap:24px; align-items:center;
+}
+.bar-wrap { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.bar-label { color:#fff; font-size:11px; text-shadow:1px 1px 2px #000; }
+.bar-outer {
+  width:160px; height:14px; background:rgba(0,0,0,0.6);
+  border:1px solid rgba(255,255,255,0.4); border-radius:3px; overflow:hidden;
+}
+.bar-inner { height:100%; transition:width 0.2s; }
+#healthbar .bar-inner { background:linear-gradient(to right,#c0392b,#e74c3c); }
+#hungerbar .bar-inner { background:linear-gradient(to right,#d35400,#f39c12); }
+#hotbar {
+  position:absolute; bottom:12px; left:50%; transform:translateX(-50%);
+  display:flex; gap:4px; pointer-events:auto;
+}
+.slot {
+  width:48px; height:48px; background:rgba(0,0,0,0.55);
+  border:2px solid rgba(255,255,255,0.3); border-radius:4px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  cursor:pointer; position:relative; user-select:none;
+}
+.slot.selected { border-color:#fff; background:rgba(255,255,255,0.15); }
+.slot .swatch { width:26px; height:26px; border-radius:3px; }
+.slot .count {
+  position:absolute; bottom:2px; right:3px; color:#fff; font-size:11px;
+  text-shadow:1px 1px 1px #000;
+}
+.slot .keyhint {
+  position:absolute; top:1px; left:3px; color:rgba(255,255,255,0.5); font-size:9px;
+}
+#overlay {
+  position:fixed; top:0; left:0; width:100vw; height:100vh;
+  background:rgba(0,0,0,0.75); display:flex; flex-direction:column;
+  align-items:center; justify-content:center; z-index:20; color:#fff;
+}
+#overlay h1 { font-size:42px; margin-bottom:16px; letter-spacing:2px; }
+#overlay p { font-size:15px; line-height:1.8; text-align:center; max-width:560px; }
+#overlay .start-btn {
+  margin-top:24px; padding:12px 40px; font-size:18px; background:#27ae60;
+  color:#fff; border:none; border-radius:6px; cursor:pointer;
+}
+#overlay .start-btn:hover { background:#2ecc71; }
+#msglog {
+  position:absolute; top:8px; right:8px; color:#fff; font-size:12px;
+  text-shadow:1px 1px 2px #000; text-align:right; max-width:280px;
+}
+.msg { margin-bottom:2px; opacity:0.9; }
+</style>
+</head>
+<body>
+<canvas id="glcanvas"></canvas>
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="debug"></div>
+  <div id="msglog"></div>
+  <div id="statusbars">
+    <div class="bar-wrap">
+      <div class="bar-label">❤ Health</div>
+      <div class="bar-outer" id="healthbar"><div class="bar-inner" id="healthfill" style="width:100%"></div></div>
+    </div>
+    <div class="bar-wrap">
+      <div class="bar-label">🍗 Hunger</div>
+      <div class="bar-outer" id="hungerbar"><div class="bar-inner" id="hungerfill" style="width:100%"></div></div>
+    </div>
+  </div>
+  <div id="hotbar"></div>
+</div>
+<div id="overlay">
+  <h1>⛏ Voxel Frontier</h1>
+  <p>
+    <b>WASD</b> — move &nbsp;|&nbsp; <b>Space</b> — jump &nbsp;|&nbsp; <b>Shift</b> — sprint<br>
+    <b>Mouse</b> — look &nbsp;|&nbsp; <b>Left click</b> — mine &nbsp;|&nbsp; <b>Right click</b> — place<br>
+    <b>1–9</b> — select hotbar slot &nbsp;|&nbsp; <b>E</b> — toggle third person<br>
+    <b>F</b> — eat food (restores hunger) &nbsp;|&nbsp; <b>Esc</b> — release mouse<br>
+    Explore the world, mine blocks, gather food from trees and build!
+  </p>
+  <button class="start-btn" id="startbtn">Click to Play</button>
+</div>
+<script>
+"use strict";
+// =====================================================================
+// VOXEL FRONTIER — single-file voxel game
+// =====================================================================
+
+// ---------- Constants ----------
+const CHUNK_SIZE = 16;
+const CHUNK_HEIGHT = 64;
+const RENDER_DIST = 4; // chunks
+const WORLD_SEED = 133337;
+
+// Block IDs
+const B_AIR=0, B_GRASS=1, B_DIRT=2, B_STONE=3, B_SAND=4, B_WATER=5,
+      B_WOOD=6, B_LEAVES=7, B_SNOW=8, B_PLANKS=9, B_COBBLE=10, B_CACTUS=11,
+      B_GLASS=12, B_BEDROCK=13;
+
+const BLOCK_INFO = {
+  [B_GRASS]:  {name:"Grass",  top:"#5da33a", side:"#6b8f3a", bottom:"#7a5230", solid:true, breakable:true},
+  [B_DIRT]:   {name:"Dirt",   top:"#7a5230", side:"#7a5230", bottom:"#7a5230", solid:true, breakable:true},
+  [B_STONE]:  {name:"Stone",  top:"#8a8a8a", side:"#8a8a8a", bottom:"#8a8a8a", solid:true, breakable:true},
+  [B_SAND]:   {name:"Sand",   top:"#d9cf8f", side:"#d9cf8f", bottom:"#d9cf8f", solid:true, breakable:true},
+  [B_WATER]:  {name:"Water",  top:"#3a6fd9", side:"#3a6fd9", bottom:"#3a6fd9", solid:false, breakable:true},
+  [B_WOOD]:   {name:"Wood",   top:"#9c7a48", side:"#7a5a30", bottom:"#9c7a48", solid:true, breakable:true},
+  [B_LEAVES]: {name:"Leaves", top:"#3e8f3e", side:"#3e8f3e", bottom:"#3e8f3e", solid:true, breakable:true},
+  [B_SNOW]:   {name:"Snow",   top:"#f0f4f8", side:"#dfe8f0", bottom:"#c8d4e0", solid:true, breakable:true},
+  [B_PLANKS]: {name:"Planks", top:"#b8935a", side:"#b8935a", bottom:"#b8935a", solid:true, breakable:true},
+  [B_COBBLE]: {name:"Cobble", top:"#7d7d7d", side:"#7d7d7d", bottom:"#7d7d7d", solid:true, breakable:true},
+  [B_CACTUS]: {name:"Cactus", top:"#4a9f4a", side:"#3d8f3d", bottom:"#4a9f4a", solid:true, breakable:true},
+  [B_GLASS]:  {name:"Glass",  top:"#cfe8f5", side:"#cfe8f5", bottom:"#cfe8f5", solid:true, breakable:true},
+  [B_BEDROCK]:{name:"Bedrock",top:"#333333",side:"#333333",bottom:"#333333",solid:true,breakable:false},
+};
+
+// ---------- Math helpers ----------
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+
+// ---------- Noise ----------
+class Noise {
+  constructor(seed) {
+    this.p = new Uint8Array(512);
+    const perm = new Uint8Array(256);
+    for (let i=0;i<256;i++) perm[i]=i;
+    let s = seed>>>0;
+    const rand = () => { s = (s*1664525 + 1013904223)>>>0; return s/4294967296; };
+    for (let i=255;i>0;i--) {
+      const j = Math.floor(rand()*(i+1));
+      const t = perm[i]; perm[i]=perm[j]; perm[j]=t;
+    }
+    for (let i=0;i<512;i++) this.p[i]=perm[i&255];
+  }
+  fade(t){ return t*t*t*(t*(t*6-15)+10); }
+  grad(hash,x,y,z){
+    const h = hash & 15;
+    const u = h<8?x:y;
+    const v = h<4?y:(h===12||h===14?x:z);
+    return ((h&1)===0?u:-u)+((h&2)===0?v:-v);
+  }
+  noise3(x,y,z){
+    const X=Math.floor(x)&255, Y=Math.floor(y)&255, Z=Math.floor(z)&255;
+    x-=Math.floor(x); y-=Math.floor(y); z-=Math.floor(z);
+    const u=this.fade(x), v=this.fade(y), w=this.fade(z);
+    const p=this.p;
+    const A=p[X]+Y, AA=p[A&255]+Z, AB=p[(A+1)&255]+Z;
+    const B=p[(X+1)&255]+Y, BA=p[B&255]+Z, BB=p[(B+1)&255]+Z;
+    const l=(a,b,t)=>a+t*(b-a);
+    return l(
+      l(l(this.grad(p[AA&255],x,y,z), this.grad(p[BA&255],x-1,y,z),u),
+        l(this.grad(p[AB&255],x,y-1,z), this.grad(p[BB&255],x-1,y-1,z),u),v),
+      l(l(this.grad(p[(AA+1)&255],x,y,z-1), this.grad(p[(BA+1)&255],x-1,y,z-1),u),
+        l(this.grad(p[(AB+1)&255],x,y-1,z-1), this.grad(p[(BB+1)&255],x-1,y-1,z-1),u),v),
+      w);
+  }
+  noise2(x,y){ return this.noise3(x,y,0.5); }
+  fbm2(x,y,octaves,lac,gain){
+    let amp=1, freq=1, sum=0, max=0;
+    for(let i=0;i<octaves;i++){
+      sum += amp*this.noise2(x*freq,y*freq);
+      max += amp; amp*=gain; freq*=lac;
+    }
+    return sum/max;
+  }
+}
+const noise = new Noise(WORLD_SEED);
+const noise2 = new Noise(WORLD_SEED+777);
+
+// ---------- Color utils ----------
+function hexToRgb(hex){
+  const n = parseInt(hex.slice(1),16);
+  return [(n>>16)&255,(n>>8)&255,n&255];
+}
+function shadeColor(hex, mult){
+  const [r,g,b]=hexToRgb(hex);
+  const f=(c)=>clamp(Math.round(c*mult),0,255);
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+
+// ---------- Texture atlas (procedural) ----------
+// Each block face gets a tile in an atlas. Tile layout: 16 cols x rows.
+const TILE = 16; // pixels per tile
+const atlasFaces = {}; // blockId -> {top,side,bottom} tile indices
+let atlasCanvas=null;
+
+function makeTile(drawFn){
+  const c=document.createElement('canvas'); c.width=TILE; c.height=TILE;
+  const ctx=c.getContext('2d');
+  drawFn(ctx);
+  return c;
+}
+function noiseFill(ctx, base, variance, density){
+  const [r,g,b]=hexToRgb(base);
+  const img=ctx.createImageData(TILE,TILE);
+  let s=987654321;
+  const rand=()=>{ s=(s*1103515245+12345)>>>0; return (s>>>16)/65536; };
+  for(let i=0;i<TILE*TILE;i++){
+    const n=(rand()-0.5)*2*variance;
+    const d=rand()<density? -variance*0.5 : 0;
+    img.data[i*4]=clamp(r+n+d,0,255);
+    img.data[i*4+1]=clamp(g+n+d,0,255);
+    img.data[i*4+2]=clamp(b+n+d,0,255);
+    img.data[i*4+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+}
+function buildAtlas(){
+  // Collect unique face colors -> tiles
+  const faceMap = new Map(); // colorKey -> tileIndex
+  const tiles = [];
+  function getTile(color, pattern){
+    const key = color+'|'+pattern;
+    if(faceMap.has(key)) return faceMap.get(key);
+    const idx = tiles.length;
+    faceMap.set(key, idx);
+    tiles.push(makeTile(ctx=>{
+      if(pattern==='grassTop'){
+        noiseFill(ctx,color,30,0.3);
+        ctx.fillStyle='rgba(255,255,255,0.08)';
+        for(let i=0;i<6;i++){ ctx.fillRect((i*5)%16,(i*7)%16,2,2); }
+      } else if(pattern==='woodSide'){
+        noiseFill(ctx,color,12,0.2);
+        ctx.fillStyle='rgba(0,0,0,0.15)';
+        ctx.fillRect(3,0,2,16); ctx.fillRect(9,0,2,16); ctx.fillRect(13,0,1,16);
+      } else if(pattern==='planks'){
+        noiseFill(ctx,color,10,0.15);
+        ctx.fillStyle='rgba(0,0,0,0.2)';
+        ctx.fillRect(0,3,16,1); ctx.fillRect(0,8,16,1); ctx.fillRect(0,13,16,1);
+        ctx.fillRect(5,0,1,4); ctx.fillRect(11,4,1,4); ctx.fillRect(3,8,1,5); ctx.fillRect(13,8,1,8);
+      } else if(pattern==='cobble'){
+        noiseFill(ctx,color,25,0.5);
+        ctx.fillStyle='rgba(0,0,0,0.25)';
+        ctx.fillRect(0,0,7,1); ctx.fillRect(0,0,1,7); ctx.fillRect(9,2,6,1); ctx.fillRect(9,2,1,5);
+        ctx.fillRect(2,9,5,1); ctx.fillRect(2,9,1,5); ctx.fillRect(10,10,5,1); ctx.fillRect(10,10,1,5);
+      } else if(pattern==='glass'){
+        ctx.fillStyle=color; ctx.fillRect(0,0,16,16);
+        ctx.strokeStyle='rgba(255,255,255,0.7)'; ctx.lineWidth=1;
+        ctx.strokeRect(0.5,0.5,15,15);
+        ctx.beginPath(); ctx.moveTo(2,14); ctx.lineTo(14,2); ctx.stroke();
+      } else if(pattern==='water'){
+        noiseFill(ctx,color,18,0.2);
+        ctx.fillStyle='rgba(255,255,255,0.12)';
+        ctx.fillRect(0,4,16,1); ctx.fillRect(0,10,16,1);
+      } else if(pattern==='leaves'){
+        noiseFill(ctx,color,35,0.6);
+        ctx.fillStyle='rgba(0,60,0,0.3)';
+        for(let i=0;i<10;i++){ ctx.fillRect((i*7)%16,(i*11)%16,2,2); }
+      } else if(pattern==='cactus'){
+        noiseFill(ctx,color,15,0.2);
+        ctx.fillStyle='rgba(0,0,0,0.2)';
+        ctx.fillRect(0,0,1,16); ctx.fillRect(15,0,1,16);
+        ctx.fillStyle='rgba(255,255,255,0.15)';
+        for(let i=0;i<4;i++){ ctx.fillRect(3+i*4,2,1,1); ctx.fillRect(5+i*4,9,1,1); }
+      } else if(pattern==='sand'){
+        noiseFill(ctx,color,14,0.35);
+      } else if(pattern==='snow'){
+        noiseFill(ctx,color,6,0.1);
+        ctx.fillStyle='rgba(255,255,255,0.25)';
+        for(let i=0;i<5;i++){ ctx.fillRect((i*9)%16,(i*5)%16,1,1); }
+      } else if(pattern==='stone'){
+        noiseFill(ctx,color,18,0.3);
+        ctx.fillStyle='rgba(0,0,0,0.12)';
+        ctx.fillRect(2,3,4,1); ctx.fillRect(9,8,5,1); ctx.fillRect(4,12,3,1);
+      } else if(pattern==='dirt'){
+        noiseFill(ctx,color,20,0.3);
+        ctx.fillStyle='rgba(0,0,0,0.15)';
+        ctx.fillRect(3,2,2,2); ctx.fillRect(10,7,2,2); ctx.fillRect(6,12,2,2);
+      } else if(pattern==='bedrock'){
+        noiseFill(ctx,color,20,0.6);
+      } else {
+        noiseFill(ctx,color,10,0.1);
+      }
+    }));
+    return idx;
+  }
+  // Assign tiles for each block
+  for(const idStr of Object.keys(BLOCK_INFO)){
+    const id=parseInt(idStr);
+    const info=BLOCK_INFO[id];
+    if(id===B_AIR) continue;
+    let topPattern,sidePattern,bottomPattern;
+    switch(id){
+      case B_GRASS: topPattern='grassTop'; sidePattern='dirt'; bottomPattern='dirt'; break;
+      case B_DIRT: topPattern=sidePattern=bottomPattern='dirt'; break;
+      case B_STONE: topPattern=sidePattern=bottomPattern='stone'; break;
+      case B_SAND: topPattern=sidePattern=bottomPattern='sand'; break;
+      case B_WATER: topPattern=sidePattern=bottomPattern='water'; break;
+      case B_WOOD: topPattern=bottomPattern='woodSide'; sidePattern='woodSide'; break;
+      case B_LEAVES: topPattern=sidePattern=bottomPattern='leaves'; break;
+      case B_SNOW: topPattern=sidePattern=bottomPattern='snow'; break;
+      case B_PLANKS: topPattern=sidePattern=bottomPattern='planks'; break;
+      case B_COBBLE: topPattern=sidePattern=bottomPattern='cobble'; break;
+      case B_CACTUS: topPattern=sidePattern=bottomPattern='cactus'; break;
+      case B_GLASS: topPattern=sidePattern=bottomPattern='glass'; break;
+      case B_BEDROCK: topPattern=sidePattern=bottomPattern='bedrock'; break;
+      default: topPattern=sidePattern=bottomPattern='flat'; break;
+    }
+    atlasFaces[id]={
+      top: getTile(info.top, topPattern),
+      side: getTile(info.side, sidePattern),
+      bottom: getTile(info.bottom, bottomPattern),
+    };
+  }
+  // Build atlas canvas: 16 tiles wide, fixed grid
+  const cols=ATLAS_COLS;
+  const rows=ATLAS_ROWS;
+  atlasCanvas=document.createElement('canvas');
+  atlasCanvas.width=cols*TILE; atlasCanvas.height=rows*TILE;
+  const actx=atlasCanvas.getContext('2d');
+  actx.imageSmoothingEnabled=false;
+  tiles.forEach((t,i)=>{
+    actx.drawImage(t,(i%cols)*TILE, Math.floor(i/cols)*TILE);
+  });
+}
+buildAtlas();
+
+// ---------- WebGL setup ----------
+const canvas = document.getElementById('glcanvas');
+const gl = canvas.getContext('webgl', {antialias:false, alpha:false}) || canvas.getContext('experimental-webgl');
+if(!gl){
+  document.getElementById('overlay').innerHTML='<h1>WebGL not supported</h1>';
+  throw new Error('No WebGL');
+}
+
+const VS = `
+attribute vec3 aPos;
+attribute vec2 aUV;
+attribute float aLight;
+uniform mat4 uProj;
+uniform mat4 uView;
+varying vec2 vUV;
+varying float vLight;
+varying float vFog;
+void main(){
+  vec4 viewPos = uView * vec4(aPos,1.0);
+  gl_Position = uProj * viewPos;
+  vUV = aUV;
+  vLight = aLight;
+  vFog = clamp(length(viewPos.xyz)/90.0, 0.0, 1.0);
+}`;
+const FS = `
+precision mediump float;
+varying vec2 vUV;
+varying float vLight;
+varying float vFog;
+uniform sampler2D uTex;
+uniform vec3 uFogColor;
+uniform float uAlpha;
+void main(){
+  vec4 c = texture2D(uTex, vUV);
+  if(c.a < 0.1) discard;
+  c.rgb *= vLight;
+  c.rgb = mix(c.rgb, uFogColor, vFog*0.85);
+  gl_FragColor = vec4(c.rgb, c.a * uAlpha);
+}`;
+
+function compileShader(src, type){
+  const s=gl.createShader(type);
+  gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compileShader(VS, gl.VERTEX_SHADER));
+gl.attachShader(prog, compileShader(FS, gl.FRAGMENT_SHADER));
+gl.linkProgram(prog);
+if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+
+const locPos = gl.getAttribLocation(prog,'aPos');
+const locUV = gl.getAttribLocation(prog,'aUV');
+const locLight = gl.getAttribLocation(prog,'aLight');
+const locProj = gl.getUniformLocation(prog,'uProj');
+const locView = gl.getUniformLocation(prog,'uView');
+const locFogColor = gl.getUniformLocation(prog,'uFogColor');
+const locTex = gl.getUniformLocation(prog,'uTex');
+const locAlpha = gl.getUniformLocation(prog,'uAlpha');
+
+gl.enableVertexAttribArray(locPos);
+gl.enableVertexAttribArray(locUV);
+gl.enableVertexAttribArray(locLight);
+gl.enable(gl.DEPTH_TEST);
+gl.depthFunc(gl.LEQUAL);
+gl.clearColor(0.5,0.7,0.9,1);
+
+// Texture from atlas
+const tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlasCanvas);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+gl.uniform1i(locTex,0);
+
+const ATLAS_COLS = 16;
+const ATLAS_ROWS = 64; // fixed grid size for stable UV mapping
+function tileUV(tileIndex){
+  const col = tileIndex % ATLAS_COLS;
+  const row = Math.floor(tileIndex / ATLAS_COLS);
+  const u0 = col/ATLAS_COLS, v0 = row/ATLAS_ROWS;
+  const u1 = (col+1)/ATLAS_COLS, v1 = (row+1)/ATLAS_ROWS;
+  // tiny inset to avoid bleeding
+  const e=0.001;
+  return [u0+e, v0+e, u1-e, v1-e];
+}
+
+// ---------- Matrix math ----------
+function mat4Perspective(out, fovY, aspect, near, far){
+  const f=1/Math.tan(fovY/2);
+  out[0]=f/aspect; out[1]=0; out[2]=0; out[3]=0;
+  out[4]=0; out[5]=f; out[6]=0; out[7]=0;
+  out[8]=0; out[9]=0; out[10]=(far+near)/(near-far); out[11]=-1;
+  out[12]=0; out[13]=0; out[14]=2*far*near/(near-far); out[15]=0;
+}
+function mat4LookAt(out, eye, center, up){
+  let zx=eye[0]-center[0], zy=eye[1]-center[1], zz=eye[2]-center[2];
+  let len=Math.hypot(zx,zy,zz)||1; zx/=len; zy/=len; zz/=len;
+  let xx=up[1]*zz-up[2]*zy, xy=up[2]*zx-up[0]*zz, xz=up[0]*zy-up[1]*zx;
+  len=Math.hypot(xx,xy,xz)||1; xx/=len; xy/=len; xz/=len;
+  const yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+  out[0]=xx; out[1]=yx; out[2]=zx; out[3]=0;
+  out[4]=xy; out[5]=yy; out[6]=zy; out[7]=0;
+  out[8]=xz; out[9]=yz; out[10]=zz; out[11]=0;
+  out[12]=-(xx*eye[0]+xy*eye[1]+xz*eye[2]);
+  out[13]=-(yx*eye[0]+yy*eye[1]+yz*eye[2]);
+  out[14]=-(zx*eye[0]+zy*eye[1]+zz*eye[2]);
+  out[15]=1;
+}
+
+// ---------- Chunk ----------
+class Chunk {
+  constructor(cx,cz){
+    this.cx=cx; this.cz=cz;
+    this.blocks = new Uint8Array(CHUNK_SIZE*CHUNK_SIZE*CHUNK_HEIGHT);
+    this.dirty = true;
+    this.vbo = gl.createBuffer();
+    this.meshCount = 0;
+    this.waterCount = 0;
+    this.hasWater = false;
+    this.generated = false;
+  }
+  idx(x,y,z){ return (y*CHUNK_SIZE + z)*CHUNK_SIZE + x; }
+  get(x,y,z){
+    if(x<0||x>=CHUNK_SIZE||y<0||y>=CHUNK_HEIGHT||z<0||z>=CHUNK_SIZE) return B_AIR;
+    return this.blocks[this.idx(x,y,z)];
+  }
+  set(x,y,z,id){
+    if(x<0||x>=CHUNK_SIZE||y<0||y>=CHUNK_HEIGHT||z<0||z>=CHUNK_SIZE) return;
+    this.blocks[this.idx(x,y,z)]=id;
+    this.dirty=true;
+  }
+}
+
+// ---------- World ----------
+const chunks = new Map(); // key "cx,cz" -> Chunk
+const chunkQueue = [];    // pending generation
+
+function chunkKey(cx,cz){ return cx+','+cz; }
+
+function getChunk(cx,cz){ return chunks.get(chunkKey(cx,cz)); }
+
+function worldGet(x,y,z){
+  if(y<0||y>=CHUNK_HEIGHT) return B_AIR;
+  const cx=Math.floor(x/CHUNK_SIZE), cz=Math.floor(z/CHUNK_SIZE);
+  const c=getChunk(cx,cz);
+  if(!c) return B_AIR;
+  return c.get(x-cx*CHUNK_SIZE, y, z-cz*CHUNK_SIZE);
+}
+function worldSet(x,y,z,id){
+  if(y<0||y>=CHUNK_HEIGHT) return;
+  const cx=Math.floor(x/CHUNK_SIZE), cz=Math.floor(z/CHUNK_SIZE);
+  const lx=x-cx*CHUNK_SIZE, lz=z-cz*CHUNK_SIZE;
+  const c=getChunk(cx,cz);
+  if(!c) return;
+  c.set(lx,y,lz,id);
+  // mark neighbor chunks dirty if on border
+  if(lx===0){ const n=getChunk(cx-1,cz); if(n) n.dirty=true; }
+  if(lx===CHUNK_SIZE-1){ const n=getChunk(cx+1,cz); if(n) n.dirty=true; }
+  if(lz===0){ const n=getChunk(cx,cz-1); if(n) n.dirty=true; }
+  if(lz===CHUNK_SIZE-1){ const n=getChunk(cx,cz+1); if(n) n.dirty=true; }
+}
+
+// ---------- Terrain generation ----------
+function biomeAt(x,z){
+  // Returns biome id: 0=plains, 1=desert, 2=snow, 3=forest
+  const t = noise.fbm2(x*0.004, z*0.004, 3, 2, 0.5); // temperature
+  const m = noise.fbm2(x*0.004+100, z*0.004+100, 3, 2, 0.5); // moisture
+  if(t < -0.35) return 2; // snow
+  if(t > 0.3 && m < 0.05) return 1; // desert
+  if(m > 0.25) return 3; // forest
+  return 0; // plains
+}
+
+function generateChunk(chunk){
+  const ox=chunk.cx*CHUNK_SIZE, oz=chunk.cz*CHUNK_SIZE;
+  const blocks=chunk.blocks;
+  const SEA=20;
+  for(let x=0;x<CHUNK_SIZE;x++){
+    for(let z=0;z<CHUNK_SIZE;z++){
+      const wx=ox+x, wz=oz+z;
+      const biome=biomeAt(wx,wz);
+      let height;
+      const base = noise.fbm2(wx*0.015, wz*0.015, 4, 2, 0.5);
+      const hills = noise.fbm2(wx*0.05, wz*0.05, 2, 2, 0.5)*4;
+      height = Math.floor(SEA + base*14 + hills);
+      height = clamp(height, 4, CHUNK_HEIGHT-8);
+
+      // caves: 3D noise carve
+      const caveNoise = noise.noise3(wx*0.08, 0, wz*0.08);
+      const caveNoise2 = noise2.noise3(wx*0.06, 1.7, wz*0.06);
+
+      for(let y=0;y<CHUNK_HEIGHT;y++){
+        let id=B_AIR;
+        if(y===0){
+          id=B_BEDROCK;
+        } else if(y<height-3){
+          id=B_STONE;
+          // caves
+          if(y<height-1 && y>2){
+            const cv = caveNoise*0.6 + caveNoise2*0.4;
+            if(cv > 0.42) id=B_AIR;
+          }
+        } else if(y<height){
+          id = (biome===1)? B_SAND : B_DIRT;
+        } else if(y===height){
+          if(biome===2) id=B_SNOW;
+          else if(biome===1) id=B_SAND;
+          else id=B_GRASS;
+          if(height<=SEA && id!==B_SAND) id=B_DIRT; // underwater floor
+        }
+        // water fill
+        if(id===B_AIR && y<=SEA && y>0){
+          id=B_WATER;
+        }
+        blocks[chunk.idx(x,y,z)]=id;
+      }
+      // Trees / cacti
+      const surfaceY = height;
+      if(surfaceY>SEA+1){
+        const treeNoise = noise2.noise2(wx*0.8, wz*0.8);
+        if(treeNoise > 0.82 && biome!==1){
+          // tree
+          const th = 4 + Math.floor(Math.abs(treeNoise)*3);
+          const tx=x, tz=z;
+          for(let i=1;i<=th && surfaceY+i<CHUNK_HEIGHT-1;i++){
+            blocks[chunk.idx(tx,surfaceY+i,tz)]=B_WOOD;
+          }
+          // leaves blob
+          for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=0;dy<=2;dy++){
+            const lx=tx+dx, lz=tz+dz, ly=surfaceY+th-1+dy;
+            if(lx<0||lx>=CHUNK_SIZE||lz<0||lz>=CHUNK_SIZE||ly>=CHUNK_HEIGHT) continue;
+            const dist=Math.abs(dx)+Math.abs(dz)+dy;
+            if(dist<=3 && blocks[chunk.idx(lx,ly,lz)]===B_AIR){
+              blocks[chunk.idx(lx,ly,lz)]=B_LEAVES;
+            }
+          }
+        } else if(treeNoise < -0.85 && biome===1){
+          // cactus
+          const ch2=2+Math.floor(Math.abs(treeNoise)*2);
+          for(let i=1;i<=ch2 && surfaceY+i<CHUNK_HEIGHT-1;i++){
+            blocks[chunk.idx(x,surfaceY+i,z)]=B_CACTUS;
+          }
+        }
+      }
+    }
+  }
+  chunk.generated=true;
+  chunk.dirty=true;
+}
+
+// ---------- Meshing ----------
+// Face definitions: [dx,dy,dz, corners(4 verts offsets), normalType]
+// We build per-face quads with AO-ish lighting baked via face direction + random jitter.
+const FACES = [
+  // +Y top
+  {dir:[0,1,0], corners:[[0,1,1],[1,1,1],[1,1,0],[0,1,0]], light:1.0},
+  // -Y bottom
+  {dir:[0,-1,0], corners:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]], light:0.5},
+  // +X
+  {dir:[1,0,0], corners:[[1,0,1],[1,0,0],[1,1,0],[1,1,1]], light:0.8},
+  // -X
+  {dir:[-1,0,0], corners:[[0,0,0],[0,0,1],[0,1,1],[0,1,0]], light:0.8},
+  // +Z
+  {dir:[0,0,1], corners:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]], light:0.65},
+  // -Z
+  {dir:[0,0,-1], corners:[[1,0,0],[0,0,0],[0,1,0],[1,1,0]], light:0.65},
+];
+
+let meshBufferPool = [];
+function getMeshBuffer(){
+  if(meshBufferPool.length>0) return meshBufferPool.pop();
+  return gl.createBuffer();
+}
+function releaseMeshBuffer(buf){ meshBufferPool.push(buf); }
+
+// ---------- Player ----------
+const player = {
+  x: 8, y: 40, z: 8,
+  vx:0, vy:0, vz:0,
+  yaw: 0, pitch: 0,
+  onGround: false,
+  health: 20, maxHealth: 20,
+  hunger: 20, maxHunger: 20,
+  hungerTimer: 0,
+  thirdPerson: false,
+  dead: false,
+  width: 0.6, height: 1.8, eye: 1.62,
+};
+
+// Inventory: map blockId -> count
+const inventory = new Map();
+inventory.set(B_DIRT, 32);
+inventory.set(B_STONE, 16);
+inventory.set(B_PLANKS, 16);
+inventory.set(B_COBBLE, 16);
+inventory.set(B_GLASS, 8);
+inventory.set(B_SAND, 8);
+
+const hotbar = [B_DIRT, B_STONE, B_PLANKS, B_COBBLE, B_GLASS, B_SAND, B_AIR, B_AIR, B_AIR];
+let selectedSlot = 0;
+
+// ---------- Input ----------
+const keys = {};
+let mouseLocked = false;
+let gameStarted = false;
+
+document.addEventListener('keydown', e=>{
+  keys[e.code]=true;
+  if(e.code==='KeyE'){ player.thirdPerson=!player.thirdPerson; addMsg(player.thirdPerson?'Third person':'First person'); }
+  if(e.code==='KeyF'){ eatFood(); }
+  if(e.code.startsWith('Digit')){
+    const n=parseInt(e.code.slice(5));
+    if(n>=1&&n<=9){ selectedSlot=n-1; updateHotbarUI(); }
+  }
+  if(e.code==='Escape'){ /* browser handles unlock */ }
+});
+document.addEventListener('keyup', e=>{ keys[e.code]=false; });
+
+canvas.addEventListener('click', ()=>{
+  if(!gameStarted) return;
+  canvas.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', ()=>{
+  mouseLocked = document.pointerLockElement===canvas;
+});
+document.addEventListener('mousemove', e=>{
+  if(!mouseLocked) return;
+  player.yaw -= e.movementX*0.0025;
+  player.pitch -= e.movementY*0.0025;
+  player.pitch = clamp(player.pitch, -Math.PI/2+0.01, Math.PI/2-0.01);
+});
+canvas.addEventListener('mousedown', e=>{
+  if(!mouseLocked) return;
+  if(e.button===0) mineBlock();
+  else if(e.button===2) placeBlock();
+});
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+
+// ---------- Messages ----------
+const msglog = document.getElementById('msglog');
+function addMsg(text){
+  const d=document.createElement('div');
+  d.className='msg'; d.textContent=text;
+  msglog.appendChild(d);
+  while(msglog.children.length>5) msglog.removeChild(msglog.firstChild);
+  setTimeout(()=>{ if(d.parentNode) d.parentNode.removeChild(d); }, 3000);
+}
+
+// ---------- HUD ----------
+function updateHotbarUI(){
+  const hb=document.getElementById('hotbar');
+  hb.innerHTML='';
+  for(let i=0;i<9;i++){
+    const id=hotbar[i];
+    const slot=document.createElement('div');
+    slot.className='slot'+(i===selectedSlot?' selected':'');
+    const kh=document.createElement('div'); kh.className='keyhint'; kh.textContent=(i+1);
+    slot.appendChild(kh);
+    if(id!==B_AIR){
+      const info=BLOCK_INFO[id];
+      const sw=document.createElement('div'); sw.className='swatch';
+      sw.style.background=info.side;
+      slot.appendChild(sw);
+      const cnt=inventory.get(id)||0;
+      const c=document.createElement('div'); c.className='count'; c.textContent=cnt;
+      slot.appendChild(c);
+    }
+    slot.addEventListener('click', ()=>{ selectedSlot=i; updateHotbarUI(); });
+    hb.appendChild(slot);
+  }
+}
+updateHotbarUI();
+
+function updateBars(){
+  document.getElementById('healthfill').style.width=(player.health/player.maxHealth*100)+'%';
+  document.getElementById('hungerfill').style.width=(player.hunger/player.maxHunger*100)+'%';
+}
+
+// ---------- Raycast (DDA) ----------
+function raycast(origin, dir, maxDist){
+  let x=Math.floor(origin[0]), y=Math.floor(origin[1]), z=Math.floor(origin[2]);
+  const stepX=dir[0]>0?1:-1, stepY=dir[1]>0?1:-1, stepZ=dir[2]>0?1:-1;
+  const tDeltaX=Math.abs(1/(dir[0]||1e-9)), tDeltaY=Math.abs(1/(dir[1]||1e-9)), tDeltaZ=Math.abs(1/(dir[2]||1e-9));
+  let tMaxX = dir[0]>0 ? (x+1-origin[0])/dir[0] : (origin[0]-x)/-dir[0];
+  let tMaxY = dir[1]>0 ? (y+1-origin[1])/dir[1] : (origin[1]-y)/-dir[1];
+  let tMaxZ = dir[2]>0 ? (z+1-origin[2])/dir[2] : (origin[2]-z)/-dir[2];
+  if(dir[0]===0) tMaxX=Infinity;
+  if(dir[1]===0) tMaxY=Infinity;
+  if(dir[2]===0) tMaxZ=Infinity;
+  let face=[0,0,0];
+  let dist=0;
+  while(dist<maxDist){
+    const id=worldGet(x,y,z);
+    if(id!==B_AIR && id!==B_WATER){
+      return {x,y,z,id,face};
+    }
+    // step
+    if(tMaxX<tMaxY){
+      if(tMaxX<tMaxZ){ x+=stepX; dist=tMaxX; tMaxX+=tDeltaX; face=[-stepX,0,0]; }
+      else { z+=stepZ; dist=tMaxZ; tMaxZ+=tDeltaZ; face=[0,0,-stepZ]; }
+    } else {
+      if(tMaxY<tMaxZ){ y+=stepY; dist=tMaxY; tMaxY+=tDeltaY; face=[0,-stepY,0]; }
+      else { z+=stepZ; dist=tMaxZ; tMaxZ+=tDeltaZ; face=[0,0,-stepZ]; }
+    }
+  }
+  return null;
+}
+
+function getLookDir(){
+  const cp=Math.cos(player.pitch);
+  return [
+    -Math.sin(player.yaw)*cp,
+    Math.sin(player.pitch),
+    -Math.cos(player.yaw)*cp
+  ];
+}
+// forward vector used for movement (horizontal only)
+
+function mineBlock(){
+  const dir=getLookDir();
+  const hit=raycast([player.x,player.y+player.eye,player.z], dir, 6);
+  if(!hit) return;
+  const id=worldGet(hit.x,hit.y,hit.z);
+  if(id===B_BEDROCK){ addMsg("Bedrock can't be broken"); return; }
+  worldSet(hit.x,hit.y,hit.z,B_AIR);
+  // add to inventory
+  let drop=id;
+  if(id===B_GRASS) drop=B_DIRT;
+  if(id===B_STONE) drop=B_COBBLE;
+  if(id===B_LEAVES){
+    // leaves sometimes drop food (berry) -> represented as extra hunger item? We'll give dirt-like food via special: use B_LEAVES as food source
+    // simpler: leaves give nothing but 30% chance food
+    if(Math.random()<0.3){ player.hunger=clamp(player.hunger+2,0,player.maxHunger); addMsg("+2 hunger (berries)"); }
+  }
+  if(id===B_CACTUS){ player.health=clamp(player.health-1,0,player.maxHealth); addMsg("Ouch! Cactus hurts"); }
+  if(drop!==B_AIR){
+    inventory.set(drop,(inventory.get(drop)||0)+1);
+    // auto-add to hotbar if empty slot
+    const emptyIdx=hotbar.indexOf(B_AIR);
+    if(emptyIdx>=0) hotbar[emptyIdx]=drop;
+    // ensure in hotbar
+    if(!hotbar.includes(drop)){
+      const e2=hotbar.indexOf(B_AIR);
+      if(e2>=0) hotbar[e2]=drop;
+    }
+    updateHotbarUI();
+  }
+  addMsg("Mined "+BLOCK_INFO[id].name);
+}
+
+function placeBlock(){
+  const dir=getLookDir();
+  const hit=raycast([player.x,player.y+player.eye,player.z], dir, 6);
+  if(!hit) return;
+  const id=hotbar[selectedSlot];
+  if(id===B_AIR){ addMsg("Empty hand"); return; }
+  const cnt=inventory.get(id)||0;
+  if(cnt<=0){ addMsg("No "+BLOCK_INFO[id].name+" left"); return; }
+  const px=hit.x+hit.face[0], py=hit.y+hit.face[1], pz=hit.z+hit.face[2];
+  // don't place inside player
+  const pb={x0:player.x-player.width/2, x1:player.x+player.width/2,
+            y0:player.y, y1:player.y+player.height,
+            z0:player.z-player.width/2, z1:player.z+player.width/2};
+  if(px+1>pb.x0 && px<pb.x1 && py+1>pb.y0 && py<pb.y1 && pz+1>pb.z0 && pz<pb.z1){
+    addMsg("Can't place inside yourself"); return;
+  }
+  worldSet(px,py,pz,id);
+  inventory.set(id,cnt-1);
+  if((inventory.get(id)||0)<=0){
+    const hi=hotbar.indexOf(id);
+    if(hi>=0 && hotbar.filter(h=>h===id).length===1) hotbar[hi]=B_AIR;
+  }
+  updateHotbarUI();
+}
+
+function eatFood(){
+  // Eat leaves or wood as food? Use dedicated: leaves=berries. Also allow eating "food" from leaves inventory
+  if((inventory.get(B_LEAVES)||0)>0){
+    inventory.set(B_LEAVES, inventory.get(B_LEAVES)-1);
+    player.hunger=clamp(player.hunger+4,0,player.maxHunger);
+    addMsg("Ate leaves (+4 hunger)");
+    updateHotbarUI();
+  } else if(player.hunger>0){
+    player.hunger=clamp(player.hunger-1,0,player.maxHunger);
+    player.health=clamp(player.health+1,0,player.maxHealth);
+    addMsg("Ate stored food (+1 health)");
+  } else {
+    addMsg("Nothing to eat!");
+  }
+}
+
+// ---------- Physics / collision ----------
+function isSolid(x,y,z){
+  const id=worldGet(Math.floor(x),Math.floor(y),Math.floor(z));
+  return id!==B_AIR && id!==B_WATER;
+}
+
+function collideAxis(axis, delta){
+  // Move player along one axis by delta and resolve collisions
+  const w=player.width/2;
+  if(axis===0){
+    player.x+=delta;
+    // check collision
+    const minX=Math.floor(player.x-w), maxX=Math.floor(player.x+w);
+    const minY=Math.floor(player.y), maxY=Math.floor(player.y+player.height);
+    const minZ=Math.floor(player.z-w), maxZ=Math.floor(player.z+w);
+    for(let bx=minX;bx<=maxX;bx++)for(let by=minY;by<=maxY;by++)for(let bz=minZ;bz<=maxZ;bz++){
+      if(isSolid(bx,by,bz)){
+        if(delta>0) player.x=bx-w-0.001;
+        else player.x=bx+1+w+0.001;
+        player.vx=0;
+        return;
+      }
+    }
+  } else if(axis===1){
+    player.y+=delta;
+    const minX=Math.floor(player.x-w), maxX=Math.floor(player.x+w);
+    const minY=Math.floor(player.y), maxY=Math.floor(player.y+player.height);
+    const minZ=Math.floor(player.z-w), maxZ=Math.floor(player.z+w);
+    let collided=false;
+    for(let bx=minX;bx<=maxX;bx++)for(let by=minY;by<=maxY;by++)for(let bz=minZ;bz<=maxZ;bz++){
+      if(isSolid(bx,by,bz)){
+        if(delta>0){ player.y=by-player.height-0.001; }
+        else { player.y=by+1+0.001; player.onGround=true; }
+        player.vy=0;
+        collided=true;
+      }
+    }
+    if(!collided && delta<0) player.onGround=false;
+  } else {
+    player.z+=delta;
+    const minX=Math.floor(player.x-w), maxX=Math.floor(player.x+w);
+    const minY=Math.floor(player.y), maxY=Math.floor(player.y+player.height);
+    const minZ=Math.floor(player.z-w), maxZ=Math.floor(player.z+w);
+    for(let bx=minX;bx<=maxX;bx++)for(let by=minY;by<=maxY;by++)for(let bz=minZ;bz<=maxZ;bz++){
+      if(isSolid(bx,by,bz)){
+        if(delta>0) player.z=bz-w-0.001;
+        else player.z=bz+1+w+0.001;
+        player.vz=0;
+        return;
+      }
+    }
+  }
+}
+
+function updatePlayer(dt){
+  if(player.dead) return;
+  // movement input
+  const speed = keys['ShiftLeft']||keys['ShiftRight'] ? 8 : 5;
+  let mx=0, mz=0;
+  if(keys['KeyW']) mz-=1;
+  if(keys['KeyS']) mz+=1;
+  if(keys['KeyA']) mx-=1;
+  if(keys['KeyD']) mx+=1;
+  const len=Math.hypot(mx,mz);
+  if(len>0){ mx/=len; mz/=len; }
+  // rotate by yaw
+  const sin=Math.sin(player.yaw), cos=Math.cos(player.yaw);
+  const wx = mx*cos - mz*sin;
+  const wz = mx*sin + mz*cos;
+  player.vx = wx*speed;
+  player.vz = wz*speed;
+
+  // gravity
+  player.vy -= 24*dt;
+  player.vy = clamp(player.vy, -50, 50);
+
+  // jump
+  if(keys['Space'] && player.onGround){
+    player.vy = 8.5;
+    player.onGround=false;
+  }
+
+  player.onGround=false;
+  collideAxis(0, player.vx*dt);
+  collideAxis(2, player.vz*dt);
+  collideAxis(1, player.vy*dt);
+
+  // fall damage
+  if(player.vy < -18 && player.onGround){
+    const dmg=Math.floor((-player.vy-18)/4)+1;
+    player.health=clamp(player.health-dmg,0,player.maxHealth);
+    addMsg("Fall damage! -"+dmg+" HP");
+    if(player.health<=0) playerDeath();
+  }
+
+  // void death
+  if(player.y<-10) playerDeath();
+
+  // hunger drain
+  player.hungerTimer+=dt;
+  if(player.hungerTimer>8){
+    player.hungerTimer=0;
+    player.hunger=clamp(player.hunger-1,0,player.maxHunger);
+    if(player.hunger<=0){
+      player.health=clamp(player.health-1,0,player.maxHealth);
+      if(player.health<=0) playerDeath();
+    } else if(player.hunger>=18 && player.health<player.maxHealth){
+      player.health=clamp(player.health+1,0,player.maxHealth);
+    }
+  }
+  updateBars();
+}
+
+function playerDeath(){
+  player.dead=true;
+  addMsg("You died! Respawning...");
+  setTimeout(()=>{
+    player.dead=false;
+    player.health=player.maxHealth;
+    player.hunger=player.maxHunger;
+    respawnPlayer();
+  }, 1500);
+}
+
+function respawnPlayer(){
+  // find safe spawn
+  for(let attempt=0;attempt<50;attempt++){
+    const x=8+Math.floor(Math.random()*16-8);
+    const z=8+Math.floor(Math.random()*16-8);
+    const y= findSurface(x,z);
+    if(y>0){ player.x=x+0.5; player.y=y+1; player.z=z+0.5; player.vy=0; return; }
+  }
+  player.x=8; player.y=50; player.z=8;
+}
+
+function findSurface(x,z){
+  for(let y=CHUNK_HEIGHT-2;y>0;y--){
+    const id=worldGet(x,y,z);
+    if(id!==B_AIR && id!==B_WATER){
+      // check air above
+      if(worldGet(x,y+1,z)===B_AIR) return y+1;
+    }
+  }
+  return -1;
+}
+
+// ---------- Chunk management ----------
+function updateChunks(){
+  const pcx=Math.floor(player.x/CHUNK_SIZE);
+  const pcz=Math.floor(player.z/CHUNK_SIZE);
+  // request new chunks
+  for(let dx=-RENDER_DIST;dx<=RENDER_DIST;dx++){
+    for(let dz=-RENDER_DIST;dz<=RENDER_DIST;dz++){
+      const cx=pcx+dx, cz=pcz+dz;
+      const key=chunkKey(cx,cz);
+      if(!chunks.has(key) && !chunkQueue.find(q=>q.cx===cx&&q.cz===cz)){
+        chunkQueue.push({cx,cz});
+      }
+    }
+  }
+  // generate up to 2 per frame
+  let gen=0;
+  while(chunkQueue.length>0 && gen<2){
+    const job=chunkQueue.shift();
+    if(!chunks.has(chunkKey(job.cx,job.cz))){
+      const c=new Chunk(job.cx,job.cz);
+      chunks.set(chunkKey(job.cx,job.cz),c);
+      generateChunk(c);
+      gen++;
+    }
+  }
+  // unload far chunks
+  for(const [key,c] of chunks){
+    if(Math.abs(c.cx-pcx)>RENDER_DIST+1 || Math.abs(c.cz-pcz)>RENDER_DIST+1){
+      releaseMeshBuffer(c.vbo);
+      chunks.delete(key);
+    }
+  }
+  // rebuild dirty meshes (limit per frame)
+  let rebuilt=0;
+  for(const c of chunks.values()){
+    if(c.dirty && rebuilt<3){
+      buildChunkMesh(c);
+      rebuilt++;
+    }
+  }
+}
+
+// ---------- Day/night & weather ----------
+let worldTime = 0.25; // 0..1, 0.25=sunrise
+const DAY_LENGTH = 240; // seconds per full cycle
+let weather = 'clear'; // clear, rain, snow
+let weatherTimer = 0;
+let weatherIntensity = 0;
+
+function updateWorldTime(dt){
+  worldTime = (worldTime + dt/DAY_LENGTH) % 1;
+  weatherTimer -= dt;
+  if(weatherTimer<=0){
+    // change weather occasionally
+    const r=Math.random();
+    if(r<0.5) weather='clear';
+    else if(r<0.8) weather='rain';
+    else weather='snow';
+    weatherTimer = 30+Math.random()*60;
+    addMsg("Weather: "+weather);
+  }
+  weatherIntensity = lerp(weatherIntensity, weather==='clear'?0:1, dt*0.5);
+}
+
+function getSkyColor(){
+  // day factor: 1 at noon, 0 at midnight
+  const t=worldTime;
+  const sunAngle = t*Math.PI*2 - Math.PI/2;
+  const sunHeight = Math.sin(sunAngle); // -1..1
+  const day = clamp(sunHeight*2+0.5, 0, 1);
+  const r=lerp(10,135,day), g=lerp(15,190,day), b=lerp(35,235,day);
+  return [r/255,g/255,b/255];
+}
+
+// ---------- Rain/snow particles (2D overlay canvas) ----------
+const overlayCanvas=document.createElement('canvas');
+overlayCanvas.style.cssText='position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:5;';
+document.body.appendChild(overlayCanvas);
+const octx=overlayCanvas.getContext('2d');
+const particles=[];
+function initParticles(){
+  particles.length=0;
+  for(let i=0;i<300;i++){
+    particles.push({
+      x:Math.random()*window.innerWidth,
+      y:Math.random()*window.innerHeight,
+      speed:300+Math.random()*400,
+      len:8+Math.random()*12,
+    });
+  }
+}
+initParticles();
+
+function drawWeather(dt){
+  overlayCanvas.width=window.innerWidth;
+  overlayCanvas.height=window.innerHeight;
+  octx.clearRect(0,0,overlayCanvas.width,overlayCanvas.height);
+  if(weatherIntensity<0.05) return;
+  const count=Math.floor(particles.length*weatherIntensity);
+  if(weather==='rain'){
+    octx.strokeStyle='rgba(180,200,255,0.5)';
+    octx.lineWidth=1.5;
+    octx.beginPath();
+    for(let i=0;i<count;i++){
+      const p=particles[i];
+      p.y+=p.speed*dt;
+      p.x-=p.speed*0.3*dt;
+      if(p.y>overlayCanvas.height){ p.y=-20; p.x=Math.random()*overlayCanvas.width; }
+      if(p.x<0) p.x=overlayCanvas.width;
+      octx.moveTo(p.x,p.y);
+      octx.lineTo(p.x+p.len*0.3, p.y+p.len);
+    }
+    octx.stroke();
+  } else {
+    octx.fillStyle='rgba(255,255,255,0.8)';
+    for(let i=0;i<count;i++){
+      const p=particles[i];
+      p.y+=p.speed*0.3*dt;
+      p.x+=Math.sin(p.y*0.01)*30*dt;
+      if(p.y>overlayCanvas.height){ p.y=-10; p.x=Math.random()*overlayCanvas.width; }
+      octx.beginPath();
+      octx.arc(p.x,p.y,2,0,Math.PI*2);
+      octx.fill();
+    }
+  }
+}
+
+// ---------- Render ----------
+const projMatrix=new Float32Array(16);
+const viewMatrix=new Float32Array(16);
+let fps=0, frameCount=0, fpsTimer=0;
+
+function resize(){
+  canvas.width=window.innerWidth;
+  canvas.height=window.innerHeight;
+  gl.viewport(0,0,canvas.width,canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+function render(){
+  const sky=getSkyColor();
+  gl.clearColor(sky[0],sky[1],sky[2],1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniform3f(locFogColor, sky[0],sky[1],sky[2]);
+
+  // camera
+  const eyeX=player.x, eyeY=player.y+player.eye, eyeZ=player.z;
+  const dir=getLookDir();
+  if(player.thirdPerson){
+    // orbit camera behind and above the player (opposite of look direction)
+    const dist=6;
+    const cx=eyeX-dir[0]*dist, cy=eyeY-dir[1]*dist+2, cz=eyeZ-dir[2]*dist;
+    mat4LookAt(viewMatrix,[cx,cy,cz],[eyeX,eyeY,eyeZ],[0,1,0]);
+  } else {
+    mat4LookAt(viewMatrix,[eyeX,eyeY,eyeZ],[eyeX+dir[0],eyeY+dir[1],eyeZ+dir[2]],[0,1,0]);
+  }
+  mat4Perspective(projMatrix, 1.2, canvas.width/canvas.height, 0.1, 200);
+  gl.uniformMatrix4fv(locProj,false,projMatrix);
+  gl.uniformMatrix4fv(locView,false,viewMatrix);
+
+  // draw chunks (opaque pass)
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1f(locAlpha, 1.0);
+  gl.disable(gl.BLEND);
+  for(const c of chunks.values()){
+    if(c.meshCount===0) continue;
+    gl.bindBuffer(gl.ARRAY_BUFFER, c.vbo);
+    const stride=6*4;
+    gl.vertexAttribPointer(locPos,3,gl.FLOAT,false,stride,0);
+    gl.vertexAttribPointer(locUV,2,gl.FLOAT,false,stride,12);
+    gl.vertexAttribPointer(locLight,1,gl.FLOAT,false,stride,20);
+    gl.drawArrays(gl.TRIANGLES,0,c.meshCount);
+  }
+  // water pass: blend, no depth write
+  gl.uniform1f(locAlpha, 0.65);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  for(const c of chunks.values()){
+    if(c.meshCount===0 || !c.hasWater) continue;
+    gl.bindBuffer(gl.ARRAY_BUFFER, c.vbo);
+    const stride=6*4;
+    gl.vertexAttribPointer(locPos,3,gl.FLOAT,false,stride,0);
+    gl.vertexAttribPointer(locUV,2,gl.FLOAT,false,stride,12);
+    gl.vertexAttribPointer(locLight,1,gl.FLOAT,false,stride,20);
+    gl.drawArrays(gl.TRIANGLES,0,c.waterCount);
+  }
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+}
+
+// We used 6 verts per face but drawArrays TRIANGLES needs indices; fix: use drawArrays with 6 verts per quad as two triangles via gl.TRIANGLES requires 3 or 6. 6 works (two triangles) if order is correct: corners [0,1,2] and [0,2,3]. Our corner order is a quad loop; drawing 6 consecutive verts as TRIANGLES would draw (0,1,2),(3,4,5) which is wrong.
+// Solution: emit indices via element array, or reorder corners. We'll build an index buffer per chunk too. Simpler: change meshing to emit 6 verts in triangle order.
+
+function buildChunkMesh(chunk){
+  if(!chunk.dirty) return;
+  chunk.dirty=false;
+  const verts=[];
+  const ox=chunk.cx*CHUNK_SIZE, oz=chunk.cz*CHUNK_SIZE;
+  const blocks=chunk.blocks;
+
+  function getBlock(x,y,z){
+    if(y<0||y>=CHUNK_HEIGHT) return B_AIR;
+    if(x>=0&&x<CHUNK_SIZE&&z>=0&&z<CHUNK_SIZE) return blocks[chunk.idx(x,y,z)];
+    const wx=ox+x, wz=oz+z;
+    const ncx=Math.floor(wx/CHUNK_SIZE), ncz=Math.floor(wz/CHUNK_SIZE);
+    const nc=getChunk(ncx,ncz);
+    if(nc) return nc.get(wx-ncx*CHUNK_SIZE, y, wz-ncz*CHUNK_SIZE);
+    return B_AIR;
+  }
+
+  for(let y=0;y<CHUNK_HEIGHT;y++){
+    for(let z=0;z<CHUNK_SIZE;z++){
+      for(let x=0;x<CHUNK_SIZE;x++){
+        const id=blocks[chunk.idx(x,y,z)];
+        if(id===B_AIR) continue;
+        const info=BLOCK_INFO[id];
+        if(!info) continue;
+        const isWater=id===B_WATER;
+        for(let f=0;f<6;f++){
+          const face=FACES[f];
+          const nx=x+face.dir[0], ny=y+face.dir[1], nz=z+face.dir[2];
+          const neighbor=getBlock(nx,ny,nz);
+          let drawFace=false;
+          if(neighbor===B_AIR) drawFace=true;
+          else if(neighbor===B_WATER && !isWater) drawFace=true;
+          if(!drawFace) continue;
+          if(isWater && neighbor===B_WATER) continue;
+
+          let tile;
+          if(f===0) tile=atlasFaces[id].top;
+          else if(f===1) tile=atlasFaces[id].bottom;
+          else tile=atlasFaces[id].side;
+          const [u0,v0,u1,v1]=tileUV(tile);
+          const uvs=[[u0,v1],[u1,v1],[u1,v0],[u0,v0]];
+          const lightBase=face.light;
+
+          // compute AO per corner
+          const aoVals=[];
+          for(let i=0;i<4;i++){
+            const c=face.corners[i];
+            const axis=face.dir[0]!==0?0:(face.dir[1]!==0?1:2);
+            const t1=(axis+1)%3, t2=(axis+2)%3;
+            const cx2=c[0]?1:-1, cy2=c[1]?1:-1, cz2=c[2]?1:-1;
+            const n1=[0,0,0]; n1[t1]=cx2;
+            const n2=[0,0,0]; n2[t2]=cz2;
+            const s1=getBlock(x+n1[0],y+n1[1],z+n1[2])!==B_AIR?1:0;
+            const s2=getBlock(x+n2[0],y+n2[1],z+n2[2])!==B_AIR?1:0;
+            const sc=getBlock(x+n1[0]+n2[0],y+n1[1]+n2[1],z+n1[2]+n2[2])!==B_AIR?1:0;
+            let ao;
+            if(s1&&s2) ao=0.6;
+            else ao=1-(s1+s2+sc)*0.12;
+            aoVals.push(lightBase*ao);
+          }
+          // emit two triangles: corners 0,1,2 and 0,2,3 (triangle order)
+          const order=[0,1,2,0,2,3];
+          const target=isWater?water:opaque;
+          for(const oi of order){
+            const c=face.corners[oi];
+            target.push(x+ox+c[0], y+c[1], z+oz+c[2]);
+            target.push(uvs[oi][0], uvs[oi][1]);
+            target.push(aoVals[oi]);
+          }
+        }
+      }
+    }
+  }
+
+  // water verts go after opaque verts in the same buffer
+  const data=new Float32Array(opaque.length+water.length);
+  data.set(opaque,0);
+  data.set(water,opaque.length);
+  chunk.meshCount=opaque.length/6;
+  chunk.waterCount=water.length/6;
+  chunk.hasWater=water.length>0;
+  if(data.length===0){ chunk.meshCount=0; chunk.waterCount=0; chunk.hasWater=false; return; }
+  gl.bindBuffer(gl.ARRAY_BUFFER, chunk.vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+}
+
+// ---------- Main loop ----------
+let lastTime=performance.now();
+let fpsAccum=0, fpsCount=0;
+
+function gameLoop(now){
+  requestAnimationFrame(gameLoop);
+  let dt=(now-lastTime)/1000;
+  lastTime=now;
+  dt=Math.min(dt,0.1);
+
+  // FPS
+  fpsAccum+=dt; fpsCount++;
+  if(fpsAccum>=0.5){
+    fps=Math.round(fpsCount/fpsAccum);
+    fpsAccum=0; fpsCount=0;
+  }
+
+  if(gameStarted){
+    updatePlayer(dt);
+    updateWorldTime(dt);
+    updateChunks();
+  }
+  drawWeather(dt);
+  render();
+
+  // debug overlay
+  const dbg=document.getElementById('debug');
+  const pcx=Math.floor(player.x/CHUNK_SIZE), pcz=Math.floor(player.z/CHUNK_SIZE);
+  dbg.textContent=
+    `FPS: ${fps}\n`+
+    `XYZ: ${player.x.toFixed(1)} ${player.y.toFixed(1)} ${player.z.toFixed(1)}\n`+
+    `Chunk: ${pcx}, ${pcz}\n`+
+    `Chunks loaded: ${chunks.size}\n`+
+    `Time: ${(worldTime*24).toFixed(1)}h\n`+
+    `Weather: ${weather}\n`+
+    `HP: ${player.health}/${player.maxHealth}  Food: ${player.hunger}/${player.maxHunger}`;
+}
+
+// ---------- Start ----------
+document.getElementById('startbtn').addEventListener('click', ()=>{
+  document.getElementById('overlay').style.display='none';
+  gameStarted=true;
+  canvas.requestPointerLock();
+  // initial chunk load around spawn
+  updateChunks();
+  // force-generate a few immediately
+  for(let i=0;i<9;i++) updateChunks();
+  respawnPlayer();
+  addMsg("Welcome to Voxel Frontier!");
+});
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>

@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eternal Masters — Virtual Museum</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+--bg:#0a0a0f;--bg2:#12121a;--bg3:#1a1a25;--gold:#c9a84c;--gold2:#e8d48b;
+--text:#e8e4d8;--text2:#a09880;--accent:#8b0000;--frame:#3a2a10;
+--serif:'Georgia','Times New Roman',serif;--sans:'Segoe UI','Helvetica Neue',Arial,sans-serif;
+}
+html{font-size:16px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important}}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);overflow-x:hidden;min-height:100vh}
+a{color:var(--gold);text-decoration:none}a:hover{text-decoration:underline}
+button{cursor:pointer;font-family:inherit;border:none;background:none;color:inherit;font-size:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+
+/* Landing */
+#landing{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg);transition:opacity .8s,visibility .8s}
+#landing.hidden{opacity:0;visibility:hidden;pointer-events:none}
+#landing-bg{position:absolute;inset:0;overflow:hidden}
+#landing-bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 2s}
+#landing-bg img.active{opacity:.18}
+#landing-content{position:relative;z-index:1;text-align:center;padding:2rem}
+#landing-content h1{font-family:var(--serif);font-size:clamp(2.5rem,8vw,5rem);color:var(--gold);letter-spacing:.15em;text-transform:uppercase;margin-bottom:.5rem;text-shadow:0 0 60px rgba(201,168,76,.3)}
+#landing-content p{font-size:1.1rem;color:var(--text2);margin-bottom:2rem;font-style:italic}
+#enter-btn{font-family:var(--serif);font-size:1.2rem;padding:.8rem 2.5rem;border:1px solid var(--gold);color:var(--gold);background:transparent;letter-spacing:.1em;transition:all .3s}
+#enter-btn:hover,#enter-btn:focus{background:var(--gold);color:var(--bg)}
+
+/* Nav */
+#main-nav{position:fixed;top:0;left:0;right:0;z-index:100;background:linear-gradient(180deg,rgba(10,10,15,.95),rgba(10,10,15,.8));backdrop-filter:blur(8px);border-bottom:1px solid rgba(201,168,76,.2);padding:.6rem 1rem;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:center;transform:translateY(-100%);transition:transform .4s}
+#main-nav.visible{transform:translateY(0)}
+#main-nav button{padding:.4rem 1rem;font-size:.85rem;color:var(--text2);border:1px solid transparent;border-radius:2px;transition:all .2s}
+#main-nav button:hover,#main-nav button:focus{color:var(--gold);border-color:var(--gold)}
+#main-nav button.active{color:var(--gold);border-color:var(--gold)}
+
+/* Sections */
+.section{display:none;min-height:100vh;padding:5rem 1rem 2rem}
+.section.active{display:block}
+.section-title{font-family:var(--serif);font-size:clamp(1.5rem,4vw,2.5rem);color:var(--gold);text-align:center;margin-bottom:.5rem;letter-spacing:.08em}
+.section-subtitle{text-align:center;color:var(--text2);margin-bottom:2rem;font-style:italic}
+
+/* Rooms */
+.room{margin-bottom:3rem}
+.room-title{font-family:var(--serif);font-size:1.4rem;color:var(--gold2);margin-bottom:1rem;padding-left:1rem;border-left:3px solid var(--gold)}
+.room-scroller{display:flex;gap:2rem;overflow-x:auto;padding:1.5rem 1rem;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:var(--gold) var(--bg3)}
+.room-scroller::-webkit-scrollbar{height:6px}
+.room-scroller::-webkit-scrollbar-track{background:var(--bg3)}
+.room-scroller::-webkit-scrollbar-thumb{background:var(--gold);border-radius:3px}
+.painting-card{flex:0 0 auto;scroll-snap-align:center;cursor:pointer;transition:transform .3s}
+.painting-card:hover,.painting-card:focus{transform:scale(1.03)}
+.painting-card:focus{outline:2px solid var(--gold);outline-offset:4px;border-radius:2px}
+.painting-frame{background:linear-gradient(135deg,#5a4a20,#3a2a10,#5a4a20);padding:12px;border:3px solid #6a5a30;box-shadow:0 4px 30px rgba(0,0,0,.6),inset 0 0 20px rgba(0,0,0,.3);position:relative}
+.painting-frame img{display:block;max-width:280px;max-height:350px;width:100%;height:auto;object-fit:cover}
+.painting-frame .placeholder{width:280px;height:350px;background:var(--bg3);display:flex;align-items:center;justify-content:center;color:var(--text2);font-style:italic;text-align:center;padding:1rem}
+.painting-label{text-align:center;padding:.6rem .3rem;max-width:300px;margin:0 auto}
+.painting-label .artist{font-size:.8rem;color:var(--gold);text-transform:uppercase;letter-spacing:.1em}
+.painting-label .title{font-family:var(--serif);font-size:1rem;color:var(--text);margin:.2rem 0}
+.painting-label .meta{font-size:.75rem;color:var(--text2)}
+.fav-heart{position:absolute;top:8px;right:8px;font-size:1.4rem;z-index:2;background:rgba(0,0,0,.5);border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;transition:transform .2s}
+.fav-heart:hover{transform:scale(1.2)}
+.fav-heart.faved{color:#e44}
+
+/* Viewer */
+#viewer{position:fixed;inset:0;z-index:500;background:rgba(5,5,10,.97);display:none;flex-direction:column}
+#viewer.open{display:flex}
+#viewer-header{display:flex;align-items:center;justify-content:space-between;padding:.5rem 1rem;background:rgba(0,0,0,.5);flex-shrink:0}
+#viewer-title{font-family:var(--serif);font-size:1.1rem;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#viewer-controls{display:flex;gap:.5rem;align-items:center}
+#viewer-controls button{padding:.4rem .7rem;font-size:1rem;color:var(--text2);border:1px solid rgba(201,168,76,.3);border-radius:3px;transition:all .2s}
+#viewer-controls button:hover{color:var(--gold);border-color:var(--gold)}
+#viewer-body{flex:1;display:flex;position:relative;overflow:hidden}
+#viewer-canvas-wrap{flex:1;position:relative;overflow:hidden;cursor:grab;display:flex;align-items:center;justify-content:center}
+#viewer-canvas-wrap.dragging{cursor:grabbing}
+#viewer-img{max-width:none;transform-origin:0 0;user-select:none;-webkit-user-drag:none;transition:none}
+#viewer-img.loading{opacity:.3}
+#minimap{position:absolute;bottom:10px;right:10px;width:150px;height:120px;background:rgba(0,0,0,.7);border:1px solid var(--gold);overflow:hidden;z-index:10}
+#minimap img{width:100%;height:100%;object-fit:contain;opacity:.6}
+#minimap-viewport{position:absolute;border:2px solid var(--gold);background:rgba(201,168,76,.15);pointer-events:none}
+#hotspot-tooltip{position:absolute;background:rgba(10,10,20,.92);border:1px solid var(--gold);color:var(--text);padding:.8rem 1rem;max-width:300px;font-size:.85rem;line-height:1.5;border-radius:4px;z-index:20;display:none;pointer-events:none}
+.hotspot{position:absolute;width:24px;height:24px;border-radius:50%;background:rgba(201,168,76,.6);border:2px solid var(--gold);cursor:pointer;z-index:5;animation:pulse 2s infinite;transform:translate(-50%,-50%)}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(201,168,76,.4)}50%{box-shadow:0 0 0 10px rgba(201,168,76,0)}}
+#viewer-sidebar{width:320px;background:var(--bg2);border-left:1px solid rgba(201,168,76,.2);padding:1.5rem;overflow-y:auto;flex-shrink:0;display:flex;flex-direction:column;gap:1rem}
+#viewer-sidebar h3{font-family:var(--serif);color:var(--gold);font-size:1.1rem}
+#viewer-sidebar .desc{font-size:.9rem;line-height:1.7;color:var(--text)}
+#viewer-sidebar .desc .sentence{transition:background .3s}
+#viewer-sidebar .desc .sentence.highlight{background:rgba(201,168,76,.2)}
+#audio-btn{padding:.5rem 1rem;border:1px solid var(--gold);color:var(--gold);border-radius:3px;transition:all .2s;align-self:flex-start}
+#audio-btn:hover{background:var(--gold);color:var(--bg)}
+#audio-btn.playing{background:var(--gold);color:var(--bg)}
+#viewer-fav{font-size:1.5rem;padding:.3rem}
+#viewer-fav.faved{color:#e44}
+
+/* Timeline */
+#timeline-section .timeline-wrap{overflow-x:auto;padding:2rem 1rem;scrollbar-width:thin;scrollbar-color:var(--gold) var(--bg3)}
+.timeline-track{display:flex;align-items:flex-start;gap:0;min-width:max-content;position:relative;padding-top:3rem}
+.timeline-track::before{content:'';position:absolute;top:3rem;left:0;right:0;height:2px;background:var(--gold)}
+.timeline-item{flex:0 0 auto;width:180px;text-align:center;position:relative;padding:0 .5rem;cursor:pointer}
+.timeline-item:hover .tl-dot{transform:scale(1.5)}
+.tl-dot{width:14px;height:14px;border-radius:50%;background:var(--gold);margin:0 auto .8rem;position:relative;top:-7px;transition:transform .2s}
+.tl-year{font-size:.8rem;color:var(--gold);margin-bottom:.3rem}
+.tl-thumb{width:120px;height:90px;object-fit:cover;margin:0 auto .5rem;border:2px solid var(--frame);display:block}
+.tl-title{font-size:.75rem;color:var(--text);font-family:var(--serif)}
+.tl-artist{font-size:.7rem;color:var(--text2)}
+
+/* Compare */
+#compare-section .compare-controls{text-align:center;margin-bottom:1.5rem}
+#compare-section select{padding:.4rem .8rem;margin:0 .5rem;background:var(--bg3);color:var(--text);border:1px solid var(--gold);font-size:.9rem}
+#compare-section .compare-btn{padding:.4rem 1rem;border:1px solid var(--gold);color:var(--gold);margin:0 .3rem;border-radius:3px}
+#compare-section .compare-btn:hover,#compare-section .compare-btn.active{background:var(--gold);color:var(--bg)}
+#compare-display{display:flex;gap:0;justify-content:center;align-items:flex-start;min-height:60vh;position:relative}
+.compare-pane{flex:1;max-width:50%;display:flex;flex-direction:column;align-items:center;padding:1rem}
+.compare-pane img{max-width:100%;max-height:70vh;object-fit:contain}
+.compare-pane .compare-label{text-align:center;margin-top:.5rem;font-family:var(--serif);color:var(--gold)}
+#split-slider{position:absolute;top:0;bottom:0;width:4px;background:var(--gold);cursor:col-resize;z-index:10;left:50%}
+#split-slider::after{content:'⟨ ⟩';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--gold);color:var(--bg);padding:.2rem .4rem;border-radius:3px;font-size:.8rem;white-space:nowrap}
+#compare-split-wrap{position:relative;overflow:hidden;display:flex;justify-content:center;align-items:flex-start;min-height:60vh}
+#compare-split-wrap .split-img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain}
+#compare-split-wrap .split-left{clip-path:inset(0 50% 0 0)}
+#compare-split-wrap .split-right{clip-path:inset(0 0 0 50%)}
+
+/* Favorites */
+.fav-grid{display:flex;flex-wrap:wrap;gap:2rem;justify-content:center;padding:2rem 1rem}
+.no-favs{text-align:center;color:var(--text2);font-style:italic;padding:3rem}
+
+/* Credits */
+#credits-section .credits-list{max-width:800px;margin:0 auto;list-style:none}
+#credits-section .credits-list li{padding:1rem 0;border-bottom:1px solid rgba(201,168,76,.15);display:flex;gap:1rem;align-items:flex-start}
+#credits-section .credits-list li img{width:60px;height:60px;object-fit:cover;border:1px solid var(--frame);flex-shrink:0}
+#credits-section .credits-info{font-size:.85rem;line-height:1.6}
+#credits-section .credits-info strong{color:var(--gold)}
+
+/* Responsive */
+@media(max-width:768px){
+#viewer-sidebar{display:none}
+#viewer-sidebar.mobile-open{display:flex;position:absolute;right:0;top:0;bottom:0;width:100%;max-width:360px;z-index:20}
+.painting-frame img{max-width:200px;max-height:260px}
+.compare-pane{max-width:100%}
+#compare-display{flex-direction:column;align-items:center}
+}
+@media(max-width:480px){
+#main-nav button{padding:.3rem .6rem;font-size:.75rem}
+.painting-frame img{max-width:160px;max-height:200px}
+}
+</style>
+</head>
+<body>
+
+<!-- Landing Screen -->
+<div id="landing" role="dialog" aria-label="Exhibition entrance">
+<div id="landing-bg" aria-hidden="true"></div>
+<div id="landing-content">
+<h1>Eternal Masters</h1>
+<p>An Immersive Exhibition of Public-Domain Masterpieces</p>
+<button id="enter-btn" onclick="enterExhibition()">Enter Exhibition</button>
+</div>
+</div>
+
+<!-- Navigation -->
+<nav id="main-nav" role="navigation" aria-label="Main navigation">
+<button onclick="showSection('rooms')" data-section="rooms" class="active">Rooms</button>
+<button onclick="showSection('timeline')" data-section="timeline">Timeline</button>
+<button onclick="showSection('compare')" data-section="compare">Compare</button>
+<button onclick="showSection('favorites')" data-section="favorites">Favorites</button>
+<button onclick="showSection('credits')" data-section="credits">Credits</button>
+</nav>
+
+<!-- Rooms Section -->
+<main id="rooms" class="section active" role="region" aria-label="Themed rooms">
+<h2 class="section-title">Exhibition Rooms</h2>
+<p class="section-subtitle">Explore masterpieces grouped by theme</p>
+<div id="rooms-container"></div>
+</main>
+
+<!-- Timeline Section -->
+<section id="timeline" class="section" role="region" aria-label="Timeline view">
+<h2 class="section-title">Chronological Timeline</h2>
+<p class="section-subtitle">Masterpieces arranged by creation date</p>
+<div class="timeline-wrap"><div class="timeline-track" id="timeline-track"></div></div>
+</section>
+
+<!-- Compare Section -->
+<section id="compare" class="section" role="region" aria-label="Compare view">
+<h2 class="section-title">Compare Paintings</h2>
+<p class="section-subtitle">View two masterpieces side by side or with a split slider</p>
+<div class="compare-controls">
+<label for="cmp1" class="sr-only">First painting</label>
+<select id="cmp1" onchange="updateCompare()"></select>
+<select id="cmp2" onchange="updateCompare()"></select>
+<button class="compare-btn active" onclick="setCompareMode('side')" data-mode="side">Side by Side</button>
+<button class="compare-btn" onclick="setCompareMode('split')" data-mode="split">Split Slider</button>
+</div>
+<div id="compare-display"></div>
+</section>
+
+<!-- Favorites Section -->
+<section id="favorites" class="section" role="region" aria-label="Favorites">
+<h2 class="section-title">Your Favorites</h2>
+<p class="section-subtitle">Paintings you've marked as favorites</p>
+<div id="fav-grid" class="fav-grid"></div>
+</section>
+
+<!-- Credits Section -->
+<section id="credits" class="section" role="region" aria-label="Credits">
+<h2 class="section-title">Image Credits</h2>
+<p class="section-subtitle">All images are in the public domain via Wikimedia Commons</p>
+<ul class="credits-list" id="credits-list"></ul>
+</section>
+
+<!-- Painting Viewer Overlay -->
+<div id="viewer" role="dialog" aria-label="Painting viewer" aria-modal="true">
+<div id="viewer-header">
+<span id="viewer-title"></span>
+<div id="viewer-controls">
+<button onclick="viewerZoom(1.3)" aria-label="Zoom in" title="Zoom in">+</button>
+<button onclick="viewerZoom(0.77)" aria-label="Zoom out" title="Zoom out">−</button>
+<button onclick="resetViewerZoom()" aria-label="Reset zoom" title="Reset">⟲</button>
+<button id="viewer-fav" onclick="toggleViewerFav()" aria-label="Toggle favorite" title="Favorite">♡</button>
+<button id="viewer-sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle info panel" title="Info" style="display:none">ℹ</button>
+<button onclick="closeViewer()" aria-label="Close viewer" title="Close (Esc)">✕</button>
+</div>
+</div>
+<div id="viewer-body">
+<div id="viewer-canvas-wrap" tabindex="0" aria-label="Painting display area">
+<img id="viewer-img" alt="" draggable="false">
+<div id="minimap"><img id="minimap-img" alt=""><div id="minimap-viewport"></div></div>
+<div id="hotspot-tooltip"></div>
+</div>
+<div id="viewer-sidebar">
+<h3 id="sidebar-title"></h3>
+<p id="sidebar-meta" style="color:var(--text2);font-size:.85rem"></p>
+<div id="sidebar-desc" class="desc"></div>
+<button id="audio-btn" onclick="toggleAudio()">🔊 Listen to Guide</button>
+</div>
+</div>
+</div>
+
+<script>
+// ===== PAINTING DATA =====
+const paintings = [
+{
+id:0, title:"Girl with a Pearl Earring", artist:"Johannes Vermeer", year:"c. 1665", yearNum:1665,
+collection:"Mauritshuis, The Hague",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/1665_Girl_with_a_Pearl_Earring.jpg/1280px-1665_Girl_with_a_Pearl_Earring.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:1665_Girl_with_a_Pearl_Earring.jpg",
+alt:"A young girl in a blue and gold turban turns toward the viewer, wearing a large pearl earring that catches the light.",
+room:"Light and Silence",
+desc:"Girl with a Pearl Earring is Johannes Vermeer's most celebrated work, often called the 'Mona Lisa of the North.' Painted around 1665 during the Dutch Golden Age, this tronie — a study of an exotic head rather than a commissioned portrait — showcases Vermeer's masterful handling of light. The girl's luminous skin, the pearl catching a single point of light, and the deep blue of her turban demonstrate Vermeer's revolutionary use of ultramarine pigment. The composition draws the viewer into an intimate moment: the girl parts her lips slightly, as if about to turn back. Vermeer employs chiaroscuro to create dramatic tension between the shadowed background and the illuminated face. The painting's ambiguity — is she mid-conversation, caught in thought? — has fascinated viewers for centuries. Its intimate scale and the directness of the girl's gaze create an unprecedented sense of proximity between subject and viewer, breaking the conventional portrait conventions of the 17th century.",
+hotspots:[
+{x:52,y:38,zoom:3,text:"The pearl earring catches a single highlight, rendered with remarkable economy — just two brushstrokes of white paint on a dark ground."},
+{x:48,y:55,zoom:2.5,text:"The girl's lips are slightly parted, a detail that creates the enigmatic sense of a moment paused between words."},
+{x:40,y:25,zoom:2,text:"The blue turban uses natural ultramarine, one of the most expensive pigments available to Vermeer, applied in thick impasto against thinner passages."},
+{x:55,y:70,zoom:2,text:"The white collar dissolves into shadow with subtle gradations, demonstrating Vermeer's mastery of tonal transition."}
+]
+},
+{
+id:1, title:"Wanderer above the Sea of Fog", artist:"Caspar David Friedrich", year:"c. 1818", yearNum:1818,
+collection:"Hamburger Kunsthalle",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg/1280px-Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg",
+alt:"A lone figure in a dark coat stands on a rocky precipice, gazing out over a vast landscape shrouded in fog.",
+room:"Romantic Landscapes",
+desc:"Wanderer above the Sea of Fog is Caspar David Friedrich's defining masterpiece of German Romanticism, painted around 1818. The painting depicts a solitary figure seen from behind, standing atop a rocky crag and contemplating a landscape of receding mountain ridges dissolved in mist. This composition — the Rückenfigur, or figure seen from behind — invites the viewer to identify with the wanderer, sharing his contemplative gaze into the infinite. Friedrich was a pivotal figure in the Dresden Romantic circle, and this work embodies the movement's central concerns: the sublime power of nature, the individual's emotional response to the landscape, and the tension between human finitude and natural vastness. The elk skull and broken tree trunk in the foreground serve as memento mori symbols. The painting has become an icon of Romanticism itself, representing humanity's encounter with the overwhelming grandeur and mystery of the natural world.",
+hotspots:[
+{x:50,y:30,zoom:2.5,text:"The Rückenfigur technique — figure seen from behind — places the viewer in the wanderer's position, inviting identification and contemplation."},
+{x:50,y:65,zoom:2,text:"The layered mountain ridges recede into atmospheric perspective, creating an almost infinite depth that evokes the Romantic concept of the sublime."},
+{x:30,y:80,zoom:3,text:"In the foreground, a broken tree stump and rock fragments serve as memento mori, reminding viewers of mortality amid nature's permanence."},
+{x:50,y:15,zoom:2,text:"The pale sky merges with the fog below, eliminating the horizon line and creating a sense of boundless atmosphere."}
+]
+},
+{
+id:2, title:"The Kiss", artist:"Gustav Klimt", year:"1907–1908", yearNum:1907,
+collection:"Belvedere, Vienna",
+url:"https://upload.wikimedia.org/wikipedia/commons/f/f3/Gustav_Klimt_016.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:Gustav_Klimt_016.jpg",
+alt:"A couple embraces on a flowery meadow, wrapped in gold-leaf garments decorated with geometric and organic patterns.",
+room:"Gold and Myth",
+desc:"The Kiss is Gustav Klimt's most iconic work, the centerpiece of his so-called 'Golden Phase' during the early years of the Vienna Secession. Painted between 1907 and 1908, the canvas is covered in genuine gold leaf, creating a shimmering, Byzantine-inspired surface that envelops the embracing couple. Klimt drew inspiration from his 1903 visit to Ravenna, where he studied the glittering mosaics of San Vitale. The couple stands at the edge of a flowery meadow above a cliff, their embrace suggesting both physical passion and spiritual transcendence. The man's garment features bold rectangular patterns symbolizing masculine strength, while the woman's flowing organic forms represent femininity and nature. As the final panel of the so-called 'philosophical pictures,' The Kiss represents the union of flesh and spirit, earthly love and celestial rapture. The painting's extraordinary material richness and its emotional intensity have made it perhaps the most beloved image of Austrian modernism.",
+hotspots:[
+{x:50,y:40,zoom:2,text:"The gold leaf covering creates an actual luminous surface that shifts with ambient light, connecting the painting to Byzantine and medieval devotional traditions."},
+{x:35,y:35,zoom:2.5,text:"The man's garment is decorated with bold rectilinear patterns — eyes, spirals, and rectangles — symbolizing masculine energy and cosmic order."},
+{x:60,y:55,zoom:2.5,text:"The woman's dress features flowing circular and organic motifs, representing femininity, water, and the receptive principle."},
+{x:50,y:85,zoom:1.5,text:"Below the couple, a field of stylized flowers blooms at the cliff's edge, each blossom rendered as a distinct symbolic form."}
+]
+},
+{
+id:3, title:"The Battle of Grunwald", artist:"Jan Matejko", year:"1878", yearNum:1878,
+collection:"National Museum in Warsaw",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Jan_Matejko%2C_Bitwa_pod_Grunwaldem.jpg/1280px-Jan_Matejko%2C_Bitwa_pod_Grunwaldem.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:Jan_Matejko,_Bitwa_pod_Grunwaldem.jpg",
+alt:"A vast panoramic battle scene depicting knights and soldiers in combat, with banners, fallen horses, and a dramatic sky.",
+room:"Drama and History",
+desc:"The Battle of Grunwald is Jan Matejko's monumental history painting depicting the decisive 1410 battle in which the Polish-Lithuanian alliance defeated the Teutonic Order. Completed in 1878, the enormous canvas measures over nine metres wide and was created during Poland's period of partition, when history painting served a crucial nationalistic purpose. Matejko populated the scene with over a hundred identifiable portraits of historical figures, including kings, knights, and commanders, arranged in a dramatic composition that balances historical accuracy with theatrical spectacle. The painting exemplifies 19th-century academic history painting, with its carefully staged arrangement, dramatic lighting, and panoramic scope. Matejko worked on the painting while imprisoned briefly by Austrian authorities after participating in the January Uprising. The work became an instant national symbol, celebrated when it was finally displayed in Kraków's Cloth Hall in 1893 before a massive crowd, serving as a testament to Polish cultural resilience.",
+hotspots:[
+{x:50,y:50,zoom:1.5,text:"The central melee shows the clash between Polish-Lithuanian forces and Teutonic knights, with Matejko including over 100 identifiable portraits."},
+{x:25,y:40,zoom:2,text:"The black standard of the Teutonic Order is visible among the falling banners, symbolizing the order's catastrophic defeat."},
+{x:70,y:60,zoom:2,text:"Fallen horses and scattered armor litter the foreground, creating a dramatic memento of battle's chaos and carnage."},
+{x:50,y:15,zoom:1.5,text:"The sky transitions from storm clouds to golden light, a theatrical device suggesting divine approval of the victory."}
+]
+},
+{
+id:4, title:"The Milkmaid", artist:"Johannes Vermeer", year:"c. 1658", yearNum:1658,
+collection:"Rijksmuseum, Amsterdam",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/Johannes_Vermeer_-_Het_melkmeisje_-_Google_Art_Project.jpg/1280px-Johannes_Vermeer_-_Het_melkmeisje_-_Google_Art_Project.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:Johannes_Vermeer_-_Het_melkmeisje_-_Google_Art_Project.jpg",
+alt:"A domestic servant stands at a table, pouring milk from a jug, bathed in soft daylight from a window on the left.",
+room:"Light and Silence",
+desc:"The Milkmaid is Johannes Vermeer's profound meditation on domestic labor and the dignity of everyday life. Painted around 1658 in Delft, the work depicts a young maidservant standing at a table, pouring milk from a ceramic jug. Unlike Vermeer's more famous society scenes, this painting elevates a moment of humble routine into something timeless and monumental. The artist's signature technique — the careful modulation of daylight streaming through the leaded window — creates a luminous atmosphere that imbues the scene with spiritual stillness. Vermeer uses pointillé highlights (small dots of bright paint) on the bread and the linen to suggest the play of light on different textures. The composition's geometric rigor — the tiled floor, the wall map, the careful proportions — reflects Vermeer's possible use of a camera obscura. The painting transcends its genre subject to become a universal statement about the sacredness of ordinary moments, a quality that has moved viewers from the 17th century to the present day.",
+hotspots:[
+{x:35,y:55,zoom:2.5,text:"The stream of milk is rendered with astonishing economy — a single thick white line that captures the fluid's movement and lightness."},
+{x:20,y:35,zoom:2,text:"Light enters through the leaded window on the left, creating Vermeer's characteristic luminous atmosphere with subtle tonal gradations."},
+{x:50,y:75,zoom:2,text:"The bread on the table features Vermeer's pointillé technique — small dots of bright paint suggesting the texture of crust and crumb."},
+{x:65,y:25,zoom:2,text:"A wall map hangs behind the maid, anchoring the scene in the prosperous Dutch Republic and adding spatial depth."}
+]
+},
+{
+id:5, title:"Mona Lisa", artist:"Leonardo da Vinci", year:"c. 1503–1519", yearNum:1503,
+collection:"Louvre, Paris",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ec/Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg/1280px-Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF_retouched.jpg",
+alt:"A woman sits with an enigmatic smile, her hands folded, against a hazy landscape background of water and mountains.",
+room:"Light and Silence",
+desc:"The Mona Lisa is Leonardo da Vinci's most famous painting and arguably the most recognized artwork in history. Painted in oil on a single poplar panel beginning around 1503, it portrays Lisa Gherardini, wife of Florentine merchant Francesco del Giocondo. Leonardo employed his revolutionary technique of sfumato — the imperceptible transition between colors and tones — to create the sitter's famously enigmatic smile, which seems to shift and change depending on where the viewer focuses. The painting's background, a fantastical landscape of bridges, lakes, and mountains, was rendered in Leonardo's characteristic atmospheric perspective, with colors shifting toward blue with distance. Leonardo spent years refining the work, never declaring it complete. After his death, it was acquired by King Francis I of France and has hung in the Louvre since 1797. The painting's cultural mythology — including its 1911 theft by Vincenzo Peruggia, which made it globally famous — has elevated it far beyond its status as a portrait into a universal icon of artistic achievement.",
+hotspots:[
+{x:50,y:42,zoom:3,text:"The famous smile exists in Leonardo's sfumato — no clear outline defines the lips, creating an ambiguity that shifts with the viewer's focus."},
+{x:50,y:70,zoom:2,text:"The sitter's hands are folded in a composed, geometric arrangement that was a conventional pose for Renaissance portrait commissions."},
+{x:50,y:15,zoom:1.5,text:"The imaginary landscape behind her dissolves into atmospheric haze, using blue-toned aerial perspective to create immense depth."},
+{x:42,y:50,zoom:2.5,text:"Leonardo's extraordinary glazing technique — dozens of translucent oil layers, each microns thick — creates the painting's luminous, almost living flesh tones."}
+]
+},
+{
+id:6, title:"The Birth of Venus", artist:"Sandro Botticelli", year:"c. 1485", yearNum:1485,
+collection:"Uffizi Gallery, Florence",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0b/Sandro_Botticelli_-_La_nascita_di_Venere_-_Google_Art_Project_-_edited.jpg/1280px-Sandro_Botticelli_-_La_nascita_di_Venere_-_Google_Art_Project_-_edited.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:Sandro_Botticelli_-_La_nascita_di_Venere_-_Google_Art_Project_-_edited.jpg",
+alt:"A nude female figure stands on a giant shell, blown ashore by wind gods, as a winged figure offers her a cloak on the right.",
+room:"Gold and Myth",
+desc:"The Birth of Venus is Sandro Botticelli's celebrated depiction of the goddess Venus emerging from the sea, painted around 1485 for the Medici family. Inspired by classical mythology and possibly Poliziano's poem 'Stanze per la giostra,' the painting shows Venus (or Zephyr's breath) arriving at shore on a giant scallop shell. Unlike the solemn religious imagery typical of the period, Botticelli's Venus recalls ancient representations of the goddess but remains deliberately non-naturalistic — her elongated neck, sloping shoulders, and the impossibly flowing hair create an idealized, almost decorative beauty. The painting was likely displayed outdoors or in a garden setting, which may explain its pale, luminous palette. Botticelli's linear style — emphasizing elegant contour over volumetric modeling — reflects his training under Filippo Lippi and the Quattrocento Florentine tradition. The work sparked debate about whether a nude subject could be displayed without shame, a question the Medici resolved by commissioning it as a mythological allegory. It remains one of the most reproduced images in Western art.",
+hotspots:[
+{x:50,y:40,zoom:2,text:"Venus's pose deliberately echoes ancient Greek representations of the goddess, particularly the Medici Venus sculpture that Botticelli would have known."},
+{x:20,y:50,zoom:2,text:"Zephyr, the god of wind, blows Venus toward shore from the left, his face pressed close to the wind nymph's cheek."},
+{x:80,y:45,zoom:2,text:"On the right, the Hora, goddess of seasons, extends a flowered cloak to receive Venus — an offering that bridges the pagan and Christian worlds."},
+{x:50,y:75,zoom:1.5,text:"The shell floats on an impossibly flat sea, with tiny figures of nymphs visible on the shore — Botticelli's characteristic flattening of perspective."}
+]
+},
+{
+id:7, title:"The Night Watch", artist:"Rembrandt van Rijn", year:"1642", yearNum:1642,
+collection:"Rijksmuseum, Amsterdam",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/The_Nightwatch_by_Rembrandt_-_Rijksmuseum.jpg/1280px-The_Nightwatch_by_Rembrandt_-_Rijksmuseum.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:The_Nightwatch_by_Rembrandt_-_Rijksmuseum.jpg",
+alt:"A large group portrait of a civic militia company, with dramatic lighting illuminating figures emerging from shadow.",
+room:"Drama and History",
+desc:"The Night Watch is Rembrandt van Rijn's monumental group portrait of the Amsterdam civic militia, officially titled 'The Company of Captain Frans Banning Cocq.' Painted in 1642, the work revolutionized the group portrait genre by replacing the static, row-on-row arrangement conventional in Dutch civic painting with dynamic movement and dramatic lighting. Rembrandt depicted the company marching out, creating a sense of arrested action — figures step forward, weapons are loaded, drums beat, and a flag unfurls. The painting's title is misleading: it was originally set in daylight, and only centuries of darkened varnish created the nocturnal effect that gave it its famous name. The dramatic chiaroscuro — light streaming from the upper left to illuminate key figures while others recede into shadow — reflects Rembrandt's lifelong exploration of light as an expressive tool. The work's enormous scale (over three by four metres) and its complex compositional geometry, organized around two central figures, demonstrate Rembrandt's supreme confidence. Despite being poorly received initially, it is now regarded as one of the greatest paintings in Western art.",
+hotspots:[
+{x:45,y:45,zoom:2,text:"Captain Banning Cocq in black and Lieutenant Willem van Ruytenburch in yellow are the two illuminated central figures around whom the composition radiates."},
+{x:25,y:55,zoom:2,text:"A young girl carrying a dead musket and a cannon glows like an angel — possibly the famous mysterious figure often interpreted as a symbol or mascot."},
+{x:70,y:35,zoom:2,text:"Rembrandt's dramatic use of light creates pools of illumination that guide the eye through the composition, anticipating Baroque theatricality."},
+{x:50,y:80,zoom:1.5,text:"The dark foreground figures — including a drummer and a halberdier — emerge from deep shadow, creating powerful contrast with the lit background."}
+]
+},
+{
+id:8, title:"The Fighting Temeraire", artist:"J. M. W. Turner", year:"1839", yearNum:1839,
+collection:"National Gallery, London",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/3/30/The_Fighting_Temeraire%2C_JMW_Turner%2C_National_Gallery.jpg/1280px-The_Fighting_Temeraire%2C_JMW_Turner%2C_National_Gallery.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:The_Fighting_Temeraire,_JMW_Turner,_National_Gallery.jpg",
+alt:"A ghostly white warship is towed by a dark steam tug across a golden sunset sea, with the sun setting behind.",
+room:"Romantic Landscapes",
+desc:"The Fighting Temeraire tugged to her last Berth to be broken, 1838 is J. M. W. Turner's haunting elegy to the age of fighting sail. Painted in 1839, it depicts the HMS Temeraire — a hero of the Battle of Trafalgar (1805) — being towed by a black steam tug to the scrapyard on the Thames. Turner himself called it 'the best picture I ever painted' and his 'tenderest and most melancholy production.' The painting embodies the Romantic tension between the past and the industrial future: the ghostly, ethereal warship, rendered in luminous whites and golds, contrasts with the dark, compact steam tug that will lead her to destruction. The setting sun mirrors the end of an era. Turner's late style, with its dissolution of form into pure light and color, anticipates Impressionism and abstraction. The painting's emotional power lies in this duality — it is simultaneously a celebration of sail-powered heroism and an acknowledgment of technological progress. Turner donated the painting to the nation in his will, and it hangs in the National Gallery, where it is one of the museum's most beloved works.",
+hotspots:[
+{x:55,y:45,zoom:2,text:"The Temeraire's tattered sails glow like a spectre in the sunset light, rendered in Turner's signature luminous whites and golds."},
+{x:30,y:55,zoom:2.5,text:"The dark steam tug, small and compact, represents the industrial future that will replace the age of fighting sail."},
+{x:50,y:20,zoom:1.5,text:"The enormous setting sun dominates the sky, its golden light reflecting on the water — a metaphor for the end of an era."},
+{x:75,y:70,zoom:2,text:"Turner's swirling atmosphere dissolves the boundary between sea, sky, and ship, creating a vision that borders on pure abstraction."}
+]
+},
+{
+id:9, title:"Indian Summer", artist:"Józef Chełmoński", year:"1875", yearNum:1875,
+collection:"National Museum in Warsaw",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/J%C3%B3zef_Che%C5%82mo%C5%84ski_-_Indian_summer_-_Google_Art_Project.jpg/1280px-J%C3%B3zef_Che%C5%82mo%C5%84ski_-_Indian_summer_-_Google_Art_Project.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:J%C3%B3zef_Che%C5%82mo%C5%84ski_-_Indian_summer_-_Google_Art_Project.jpg",
+alt:"A rural landscape with a horse-drawn cart crossing a marshy field under a vast sky, with autumn colors and distant village.",
+room:"Romantic Landscapes",
+desc:"Indian Summer is Józef Chełmoński's masterful landscape painting from 1875, depicting a quintessentially Polish scene of rural life in autumn. The painting shows a horse-drawn cart crossing a vast, marshy plain under an expansive sky, with a village church visible in the distance. Chełmoński (1849–1914) was one of Poland's most celebrated painters of the late 19th century, known for his realistic yet poetic depictions of the Polish countryside. Trained in Warsaw, Munich, and Paris, he brought a French realism sensibility to distinctly Polish subjects. The painting exemplifies the young Poland's cultural awakening during the period of partitions, when landscape painting served as a vehicle for national identity. The vast, open landscape and the solitary cart evoke the rhythm of rural life and the deep connection between the Polish people and their land. Chełmoński's masterful handling of atmosphere — the golden light of an Indian summer day, the stillness of the air, the play of reflections in the marshy water — creates a mood of melancholic beauty that resonates with the Polish spirit of endurance and quiet dignity.",
+hotspots:[
+{x:50,y:60,zoom:2,text:"The horse-drawn cart, the central motif of Polish rural painting, moves across the marshy landscape in a gesture of timeless continuity."},
+{x:70,y:30,zoom:2,text:"The vast sky occupies more than half the canvas, a characteristic feature of Polish landscape painting that emphasizes the grandeur of nature."},
+{x:30,y:70,zoom:2,text:"The marshy foreground reflects the sky's colors, creating a shimmering surface that blurs the boundary between earth and atmosphere."},
+{x:80,y:50,zoom:1.5,text:"A distant village church spire rises above the trees, anchoring the scene in the spiritual life of the Polish countryside."}
+]
+},
+{
+id:10, title:"Planty at Dawn", artist:"Stanisław Wyspiański", year:"1894", yearNum:1894,
+collection:"National Museum in Kraków",
+url:"https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Wyspianski%2C_Planty_o_swicie%2C_1894.jpg/1280px-Wyspianski%2C_Planty_o_swicie%2C_1894.jpg",
+commons:"https://commons.wikimedia.org/wiki/File:Wyspianski,_Planty_o_swicie,_1894.jpg",
+alt:"A pastel landscape showing the Kraków Planty promenade at dawn, with trees, soft light, and the city walls visible.",
+room:"Romantic Landscapes",
+desc:"Planty at Dawn is Stanisław Wyspiański's luminous pastel painting from 1894, depicting the tree-lined promenade encircling Kraków's old town at the soft light of daybreak. Wyspiański (1869–1907) was Poland's greatest multifaceted artist of the Modernist period — a painter, playwright, designer, and poet who sought to create a total work of art uniting visual beauty with national purpose. Trained in Kraków and Paris, he developed a distinctive style that combined Art Nouveau elegance with a deeply personal vision of Polish cultural heritage. This pastel demonstrates his revolutionary approach to landscape: rather than topographical accuracy, Wyspiański sought the essential character of a place through simplified forms, decorative color harmonies, and an almost mystical sensitivity to atmospheric effects. The dawn light suffusing the Planty trees creates a mood of transfiguration — the ordinary urban space becomes a vision of paradise. The painting reflects the Young Poland movement's search for spiritual renewal through art and connection to the land, making it both a masterpiece of Secessionist design and a profound expression of Polish cultural identity at the fin de siècle.",
+hotspots:[
+{x:50,y:50,zoom:1.5,text:"Wyspiański's pastel technique creates a velvety, atmospheric surface — the medium itself seems to breathe with the light of dawn."},
+{x:30,y:40,zoom:2,text:"The simplified tree forms echo Art Nouveau decorative principles, reducing nature to elegant rhythmic patterns of trunk and canopy."},
+{x:65,y:65,zoom:2,text:"The path through the Planty trees creates a vanishing point that draws the viewer into the misty dawn atmosphere."},
+{x:50,y:20,zoom:1.5,text:"The pale sky merges with the treetops in a wash of soft color, eliminating hard boundaries between earth and atmosphere."}
+]
+}
+];
+
+// ===== ROOMS DEFINITION =====
+const rooms = [
+{name:"Light and Silence", ids:[0,4,5]},
+{name:"Drama and History", ids:[3,7]},
+{name:"Gold and Myth", ids:[2,6]},
+{name:"Romantic Landscapes", ids:[1,8,9,10]}
+];
+
+// ===== STATE =====
+let currentViewerPainting = null;
+let zoomLevel = 1, panX = 0, panY = 0;
+let isDragging = false, dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
+let speechUtterance = null, speechPaused = false, speechSentences = [];
+let compareMode = 'side';
+let pinchStartDist = 0, pinchStartZoom = 1;
+
+// ===== FAVORITES =====
+function getFavorites(){ try{ return JSON.parse(localStorage.getItem('vm_favs')||'[]'); }catch(e){ return []; } }
+function setFavorites(favs){ localStorage.setItem('vm_favs', JSON.stringify(favs)); }
+function isFav(id){ return getFavorites().includes(id); }
+function toggleFav(id, e){
+if(e) e.stopPropagation();
+let favs = getFavorites();
+if(favs.includes(id)){ favs = favs.filter(f=>f!==id); } else { favs.push(id); }
+setFavorites(favs);
+updateFavHearts();
+if(document.getElementById('favorites').classList.contains('active')) renderFavorites();
+}
+
+function updateFavHearts(){
+document.querySelectorAll('.fav-heart').forEach(el=>{
+const id = parseInt(el.dataset.id);
+el.textContent = isFav(id) ? '♥' : '♡';
+el.classList.toggle('faved', isFav(id));
+});
+}
+
+// ===== LANDING =====
+function initLanding(){
+const bg = document.getElementById('landing-bg');
+const imgs = [];
+const shuffled = [...paintings].sort(()=>Math.random()-.5).slice(0,6);
+shuffled.forEach((p,i)=>{
+const img = document.createElement('img');
+img.src = p.url; img.alt = ''; img.loading = 'eager';
+img.onerror = ()=>{ img.style.display='none'; };
+bg.appendChild(img);
+imgs.push(img);
+});
+let idx = 0;
+if(imgs.length){
+imgs[0].classList.add('active');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(!reducedMotion){
+setInterval(()=>{
+imgs[idx].classList.remove('active');
+idx = (idx+1)%imgs.length;
+imgs[idx].classList.add('active');
+},4000);
+}
+}
+}
+
+function enterExhibition(){
+document.getElementById('landing').classList.add('hidden');
+document.getElementById('main-nav').classList.add('visible');
+document.getElementById('rooms').classList.add('active');
+}
+
+// ===== SECTIONS =====
+function showSection(name){
+document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+document.querySelectorAll('#main-nav button').forEach(b=>b.classList.remove('active'));
+const sec = document.getElementById(name);
+if(sec) sec.classList.add('active');
+const btn = document.querySelector(`#main-nav button[data-section="${name}"]`);
+if(btn) btn.classList.add('active');
+if(name==='favorites') renderFavorites();
+if(name==='compare') updateCompare();
+}
+
+// ===== RENDER ROOMS =====
+function renderRooms(){
+const container = document.getElementById('rooms-container');
+rooms.forEach(room=>{
+const div = document.createElement('div');
+div.className = 'room';
+div.innerHTML = `<h3 class="room-title">${room.name}</h3>`;
+const scroller = document.createElement('div');
+scroller.className = 'room-scroller';
+room.ids.forEach(id=>{
+scroller.appendChild(createPaintingCard(paintings[id]));
+});
+div.appendChild(scroller);
+container.appendChild(div);
+});
+}
+
+function createPaintingCard(p){
+const card = document.createElement('div');
+card.className = 'painting-card';
+card.tabIndex = 0;
+card.setAttribute('role','button');
+card.setAttribute('aria-label',`View ${p.title} by ${p.artist}`);
+card.onclick = ()=>openViewer(p.id);
+card.onkeydown = e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openViewer(p.id); }};
+
+const frame = document.createElement('div');
+frame.className = 'painting-frame';
+
+const heart = document.createElement('button');
+heart.className = 'fav-heart';
+heart.dataset.id = p.id;
+heart.textContent = isFav(p.id)?'♥':'♡';
+heart.setAttribute('aria-label', isFav(p.id)?'Remove from favorites':'Add to favorites');
+heart.onclick = e=>toggleFav(p.id, e);
+heart.onkeydown = e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleFav(p.id, e); }};
+frame.appendChild(heart);
+
+const img = document.createElement('img');
+img.src = p.url; img.alt = p.alt; img.loading = 'lazy';
+img.style.aspectRatio = 'auto';
+img.onerror = function(){
+this.style.display='none';
+const ph = document.createElement('div');
+ph.className='placeholder';
+ph.textContent = p.title + ' — ' + p.artist;
+frame.appendChild(ph);
+};
+frame.appendChild(img);
+
+const label = document.createElement('div');
+label.className = 'painting-label';
+label.innerHTML = `<div class="artist">${p.artist}</div><div class="title">${p.title}</div><div class="meta">${p.year} · ${p.collection}</div>`;
+
+card.appendChild(frame);
+card.appendChild(label);
+return card;
+}
+
+// ===== TIMELINE =====
+function renderTimeline(){
+const track = document.getElementById('timeline-track');
+const sorted = [...paintings].sort((a,b)=>a.yearNum - b.yearNum);
+sorted.forEach(p=>{
+const item = document.createElement('div');
+item.className = 'timeline-item';
+item.tabIndex = 0;
+item.setAttribute('role','button');
+item.setAttribute('aria-label',`${p.title}, ${p.year}`);
+item.onclick = ()=>openViewer(p.id);
+item.onkeydown = e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openViewer(p.id); }};
+item.innerHTML = `<div class="tl-dot"></div><div class="tl-year">${p.year}</div>`;
+const img = document.createElement('img');
+img.className='tl-thumb'; img.src=p.url; img.alt=p.alt; img.loading='lazy';
+img.onerror=function(){ this.style.display='none'; };
+item.appendChild(img);
+item.innerHTML += `<div class="tl-title">${p.title}</div><div class="tl-artist">${p.artist}</div>`;
+track.appendChild(item);
+});
+}
+
+// ===== COMPARE =====
+function initCompare(){
+const s1 = document.getElementById('cmp1');
+const s2 = document.getElementById('cmp2');
+paintings.forEach(p=>{
+s1.appendChild(new Option(p.title, p.id));
+s2.appendChild(new Option(p.title, p.id));
+});
+s2.value = 1;
+updateCompare();
+}
+
+function setCompareMode(mode){
+compareMode = mode;
+document.querySelectorAll('.compare-btn').forEach(b=>b.classList.toggle('active', b.dataset.mode===mode));
+updateCompare();
+}
+
+function updateCompare(){
+const id1 = parseInt(document.getElementById('cmp1').value);
+const id2 = parseInt(document.getElementById('cmp2').value);
+const display = document.getElementById('compare-display');
+display.innerHTML = '';
+if(compareMode==='side'){
+const p1 = paintings[id1], p2 = paintings[id2];
+const pane1 = document.createElement('div'); pane1.className='compare-pane';
+const img1 = document.createElement('img'); img1.src=p1.url; img1.alt=p1.alt; img1.loading='lazy';
+img1.onerror=function(){ this.style.display='none'; };
+pane1.appendChild(img1);
+pane1.innerHTML += `<div class="compare-label">${p1.artist}<br>${p1.title} (${p1.year})</div>`;
+const pane2 = document.createElement('div'); pane2.className='compare-pane';
+const img2 = document.createElement('img'); img2.src=p2.url; img2.alt=p2.alt; img2.loading='lazy';
+img2.onerror=function(){ this.style.display='none'; };
+pane2.appendChild(img2);
+pane2.innerHTML += `<div class="compare-label">${p2.artist}<br>${p2.title} (${p2.year})</div>`;
+display.appendChild(pane1); display.appendChild(pane2);
+} else {
+const p1 = paintings[id1], p2 = paintings[id2];
+const wrap = document.createElement('div');
+wrap.id = 'compare-split-wrap';
+wrap.style.height = '70vh';
+const img1 = document.createElement('img'); img1.src=p1.url; img1.alt=p1.alt; img1.className='split-img split-left'; img1.loading='lazy';
+const img2 = document.createElement('img'); img2.src=p2.url; img2.alt=p2.alt; img2.className='split-img split-right'; img2.loading='lazy';
+const slider = document.createElement('div'); slider.id='split-slider';
+wrap.appendChild(img1); wrap.appendChild(img2); wrap.appendChild(slider);
+display.appendChild(wrap);
+
+let dragging = false;
+slider.onmousedown = slider.ontouchstart = e=>{ dragging=true; e.preventDefault(); };
+const onMove = e=>{
+if(!dragging) return;
+const rect = wrap.getBoundingClientRect();
+const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+let pct = ((clientX - rect.left)/rect.width)*100;
+pct = Math.max(5, Math.min(95, pct));
+img1.style.clipPath = `inset(0 ${100-pct}% 0 0)`;
+img2.style.clipPath = `inset(0 0 0 ${pct}%)`;
+slider.style.left = pct+'%';
+};
+document.addEventListener('mousemove', onMove);
+document.addEventListener('touchmove', onMove);
+document.addEventListener('mouseup', ()=>dragging=false);
+document.addEventListener('touchend', ()=>dragging=false);
+}
+}
+
+// ===== FAVORITES =====
+function renderFavorites(){
+const grid = document.getElementById('fav-grid');
+grid.innerHTML = '';
+const favs = getFavorites();
+if(!favs.length){
+grid.innerHTML = '<p class="no-favs">No favorites yet. Click the heart on any painting to add it.</p>';
+return;
+}
+favs.forEach(id=>{ grid.appendChild(createPaintingCard(paintings[id])); });
+}
+
+// ===== CREDITS =====
+function renderCredits(){
+const list = document.getElementById('credits-list');
+paintings.forEach(p=>{
+const li = document.createElement('li');
+const img = document.createElement('img'); img.src=p.url; img.alt=''; img.loading='lazy';
+img.onerror=function(){ this.style.display='none'; };
+li.appendChild(img);
+const info = document.createElement('div');
+info.className='credits-info';
+info.innerHTML = `<strong>${p.artist}</strong>, <em>${p.title}</em>, ${p.year}. ${p.collection}. License: Public Domain. <a href="${p.commons}" target="_blank" rel="noopener">Wikimedia Commons</a>`;
+li.appendChild(info);
+list.appendChild(li);
+});
+}
+
+// ===== VIEWER =====
+function openViewer(id){
+const p = paintings[id];
+currentViewerPainting = p;
+zoomLevel = 1; panX = 0; panY = 0;
+
+const viewer = document.getElementById('viewer');
+viewer.classList.add('open');
+document.body.style.overflow = 'hidden';
+
+document.getElementById('viewer-title').textContent = `${p.artist} — ${p.title} (${p.year})`;
+const img = document.getElementById('viewer-img');
+img.src = p.url; img.alt = p.alt; img.classList.remove('loading');
+img.onerror = function(){ this.alt = 'Image failed to load: ' + p.title; };
+
+document.getElementById('minimap-img').src = p.url;
+
+// Sidebar
+document.getElementById('sidebar-title').textContent = p.title;
+document.getElementById('sidebar-meta').textContent = `${p.artist} · ${p.year} · ${p.collection}`;
+const descEl = document.getElementById('sidebar-desc');
+descEl.innerHTML = '';
+const sentences = p.desc.match(/[^.!?]+[.!?]+/g) || [p.desc];
+sentences.forEach((s,i)=>{
+const span = document.createElement('span');
+span.className='sentence'; span.dataset.idx=i; span.textContent=s.trim()+' ';
+descEl.appendChild(span);
+});
+speechSentences = sentences.map(s=>s.trim());
+
+// Fav button
+const favBtn = document.getElementById('viewer-fav');
+favBtn.textContent = isFav(p.id)?'♥':'♡';
+favBtn.classList.toggle('faved', isFav(p.id));
+
+// Hotspots
+clearHotspots();
+setTimeout(()=>{
+placeHotspots(p);
+resetViewerZoom();
+document.getElementById('viewer-canvas-wrap').focus();
+}, 100);
+
+// Responsive sidebar toggle
+if(window.innerWidth<=768){
+document.getElementById('viewer-sidebar-toggle').style.display='';
+} else {
+document.getElementById('viewer-sidebar-toggle').style.display='none';
+document.getElementById('viewer-sidebar').classList.remove('mobile-open');
+}
+
+stopSpeech();
+}
+
+function closeViewer(){
+document.getElementById('viewer').classList.remove('open');
+document.body.style.overflow = '';
+stopSpeech();
+clearHotspots();
+currentViewerPainting = null;
+}
+
+function clearHotspots(){
+document.querySelectorAll('.hotspot').forEach(h=>h.remove());
+document.getElementById('hotspot-tooltip').style.display='none';
+}
+
+function placeHotspots(p){
+clearHotspots();
+const wrap = document.getElementById('viewer-canvas-wrap');
+p.hotspots.forEach((h,i)=>{
+const dot = document.createElement('div');
+dot.className='hotspot';
+dot.style.left = h.x+'%';
+dot.style.top = h.y+'%';
+dot.tabIndex = 0;
+dot.setAttribute('role','button');
+dot.setAttribute('aria-label', h.text);
+dot.onclick = e=>{ e.stopPropagation(); zoomToHotspot(h); };
+dot.onkeydown = e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); zoomToHotspot(h); }};
+wrap.appendChild(dot);
+});
+}
+
+function zoomToHotspot(h){
+const wrap = document.getElementById('viewer-canvas-wrap');
+const img = document.getElementById('viewer-img');
+const rect = wrap.getBoundingClientRect();
+const imgRect = img.getBoundingClientRect();
+
+zoomLevel = h.zoom;
+const newW = img.naturalWidth * zoomLevel;
+const newH = img.naturalHeight * zoomLevel;
+
+// Center on hotspot
+const targetX = (h.x/100) * newW;
+const targetY = (h.y/100) * newH;
+panX = rect.width/2 - targetX;
+panY = rect.height/2 - targetY;
+
+applyTransform();
+
+// Show tooltip
+const tooltip = document.getElementById('hotspot-tooltip');
+tooltip.textContent = h.text;
+tooltip.style.display = 'block';
+tooltip.style.left = '50%';
+tooltip.style.top = '10px';
+tooltip.style.transform = 'translateX(-50%)';
+setTimeout(()=>{ tooltip.style.display='none'; }, 5000);
+}
+
+function applyTransform(){
+const img = document.getElementById('viewer-img');
+img.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
+updateMinimap();
+}
+
+function viewerZoom(factor){
+const wrap = document.getElementById('viewer-canvas-wrap');
+const rect = wrap.getBoundingClientRect();
+const oldZoom = zoomLevel;
+zoomLevel = Math.max(0.5, Math.min(10, zoomLevel * factor));
+
+// Zoom toward center
+const cx = rect.width/2;
+const cy = rect.height/2;
+panX = cx - (cx - panX) * (zoomLevel/oldZoom);
+panY = cy - (cy - panY) * (zoomLevel/oldZoom);
+
+applyTransform();
+}
+
+function resetViewerZoom(){
+const wrap = document.getElementById('viewer-canvas-wrap');
+const img = document.getElementById('viewer-img');
+const rect = wrap.getBoundingClientRect();
+
+if(!img.naturalWidth) return;
+
+const scaleW = rect.width / img.naturalWidth;
+const scaleH = rect.height / img.naturalHeight;
+zoomLevel = Math.min(scaleW, scaleH, 1);
+panX = (rect.width - img.naturalWidth * zoomLevel)/2;
+panY = (rect.height - img.naturalHeight * zoomLevel)/2;
+applyTransform();
+}
+
+function updateMinimap(){
+const wrap = document.getElementById('viewer-canvas-wrap');
+const img = document.getElementById('viewer-img');
+const mm = document.getElementById('minimap');
+const mmvp = document.getElementById('minimap-viewport');
+if(!img.naturalWidth) return;
+
+const wrapRect = wrap.getBoundingClientRect();
+const mmRect = mm.getBoundingClientRect();
+const mmImgW = mmRect.width;
+const mmImgH = mmRect.height;
+
+// Scale factor from image natural size to minimap
+const scaleX = mmImgW / img.naturalWidth;
+const scaleY = mmImgH / img.naturalHeight;
+const s = Math.min(scaleX, scaleY);
+
+// Viewport in image coordinates
+const vpLeft = -panX / zoomLevel;
+const vpTop = -panY / zoomLevel;
+const vpW = wrapRect.width / zoomLevel;
+const vpH = wrapRect.height / zoomLevel;
+
+mmvp.style.left = (vpLeft * s) + 'px';
+mmvp.style.top = (vpTop * s) + 'px';
+mmvp.style.width = (vpW * s) + 'px';
+mmvp.style.height = (vpH * s) + 'px';
+}
+
+// ===== VIEWER INTERACTIONS =====
+function initViewerInteractions(){
+const wrap = document.getElementById('viewer-canvas-wrap');
+const img = document.getElementById('viewer-img');
+
+// Mouse drag
+wrap.addEventListener('mousedown', e=>{
+if(e.target.classList.contains('hotspot')) return;
+isDragging = true;
+dragStartX = e.clientX; dragStartY = e.clientY;
+panStartX = panX; panStartY = panY;
+wrap.classList.add('dragging');
+e.preventDefault();
+});
+document.addEventListener('mousemove', e=>{
+if(!isDragging) return;
+panX = panStartX + (e.clientX - dragStartX);
+panY = panStartY + (e.clientY - dragStartY);
+applyTransform();
+});
+document.addEventListener('mouseup', ()=>{
+if(isDragging){ isDragging=false; wrap.classList.remove('dragging'); }
+});
+
+// Wheel zoom
+wrap.addEventListener('wheel', e=>{
+e.preventDefault();
+const factor = e.deltaY < 0 ? 1.15 : 0.87;
+const rect = wrap.getBoundingClientRect();
+const oldZoom = zoomLevel;
+zoomLevel = Math.max(0.5, Math.min(10, zoomLevel * factor));
+
+// Zoom toward mouse position
+const mx = e.clientX - rect.left;
+const my = e.clientY - rect.top;
+panX = mx - (mx - panX) * (zoomLevel/oldZoom);
+panY = my - (my - panY) * (zoomLevel/oldZoom);
+
+applyTransform();
+}, {passive:false});
+
+// Double-click zoom
+wrap.addEventListener('dblclick', e=>{
+if(zoomLevel > 1.5){
+resetViewerZoom();
+} else {
+const rect = wrap.getBoundingClientRect();
+const oldZoom = zoomLevel;
+zoomLevel = Math.min(10, zoomLevel * 2.5);
+const mx = e.clientX - rect.left;
+const my = e.clientY - rect.top;
+panX = mx - (mx - panX) * (zoomLevel/oldZoom);
+panY = my - (my - panY) * (zoomLevel/oldZoom);
+applyTransform();
+}
+});
+
+// Touch pinch zoom
+wrap.addEventListener('touchstart', e=>{
+if(e.touches.length===2){
+e.preventDefault();
+const dx = e.touches[0].clientX - e.touches[1].clientX;
+const dy = e.touches[0].clientY - e.touches[1].clientY;
+pinchStartDist = Math.sqrt(dx*dx+dy*dy);
+pinchStartZoom = zoomLevel;
+} else if(e.touches.length===1){
+isDragging = true;
+dragStartX = e.touches[0].clientX; dragStartY = e.touches[0].clientY;
+panStartX = panX; panStartY = panY;
+}
+},{passive:false});
+
+wrap.addEventListener('touchmove', e=>{
+if(e.touches.length===2){
+e.preventDefault();
+const dx = e.touches[0].clientX - e.touches[1].clientX;
+const dy = e.touches[0].clientY - e.touches[1].clientY;
+const dist = Math.sqrt(dx*dx+dy*dy);
+const oldZoom = zoomLevel;
+zoomLevel = Math.max(0.5, Math.min(10, pinchStartZoom * (dist/pinchStartDist)));
+
+const rect = wrap.getBoundingClientRect();
+const cx = (e.touches[0].clientX + e.touches[1].clientX)/2 - rect.left;
+const cy = (e.touches[0].clientY + e.touches[1].clientY)/2 - rect.top;
+panX = cx - (cx - panX) * (zoomLevel/oldZoom);
+panY = cy - (cy - panY) * (zoomLevel/oldZoom);
+applyTransform();
+} else if(e.touches.length===1 && isDragging){
+e.preventDefault();
+panX = panStartX + (e.touches[0].clientX - dragStartX);
+panY = panStartY + (e.touches[0].clientY - dragStartY);
+applyTransform();
+}
+},{passive:false});
+
+wrap.addEventListener('touchend', ()=>{ isDragging=false; });
+
+// Keyboard
+document.addEventListener('keydown', e=>{
+if(!document.getElementById('viewer').classList.contains('open')) return;
+const panStep = 50;
+switch(e.key){
+case 'Escape': closeViewer(); break;
+case 'ArrowLeft': panX += panStep; applyTransform(); e.preventDefault(); break;
+case 'ArrowRight': panX -= panStep; applyTransform(); e.preventDefault(); break;
+case 'ArrowUp': panY += panStep; applyTransform(); e.preventDefault(); break;
+case 'ArrowDown': panY -= panStep; applyTransform(); e.preventDefault(); break;
+case '+': case '=': viewerZoom(1.3); e.preventDefault(); break;
+case '-': viewerZoom(0.77); e.preventDefault(); break;
+}
+});
+}
+
+function toggleSidebar(){
+document.getElementById('viewer-sidebar').classList.toggle('mobile-open');
+}
+
+function toggleViewerFav(){
+if(!currentViewerPainting) return;
+toggleFav(currentViewerPainting.id);
+const favBtn = document.getElementById('viewer-fav');
+favBtn.textContent = isFav(currentViewerPainting.id)?'♥':'♡';
+favBtn.classList.toggle('faved', isFav(currentViewerPainting.id));
+}
+
+// ===== AUDIO GUIDE =====
+function toggleAudio(){
+const btn = document.getElementById('audio-btn');
+if(speechPaused){
+window.speechSynthesis.resume();
+speechPaused = false;
+btn.textContent = '🔊 Listening…';
+btn.classList.add('playing');
+return;
+}
+if(window.speechSynthesis.speaking){
+window.speechSynthesis.cancel();
+stopSpeech();
+return;
+}
+startSpeech();
+}
+
+function startSpeech(){
+if(!currentViewerPainting) return;
+window.speechSynthesis.cancel();
+
+const btn = document.getElementById('audio-btn');
+btn.textContent = '⏸ Pause';
+btn.classList.add('playing');
+
+speechSentences.forEach((text, i)=>{
+const utter = new SpeechSynthesisUtterance(text);
+utter.rate = 0.9;
+utter.onstart = ()=>{
+document.querySelectorAll('#sidebar-desc .sentence').forEach(s=>s.classList.remove('highlight'));
+const el = document.querySelector(`#sidebar-desc .sentence[data-idx="${i}"]`);
+if(el){ el.classList.add('highlight'); el.scrollIntoView({block:'nearest',behavior:'smooth'}); }
+};
+utter.onend = ()=>{
+if(i === speechSentences.length-1) stopSpeech();
+};
+utter.onerror = ()=>{ stopSpeech(); };
+window.speechSynthesis.speak(utter);
+});
+}
+
+function stopSpeech(){
+window.speechSynthesis.cancel();
+speechPaused = false;
+const btn = document.getElementById('audio-btn');
+btn.textContent = '🔊 Listen to Guide';
+btn.classList.remove('playing');
+document.querySelectorAll('#sidebar-desc .sentence').forEach(s=>s.classList.remove('highlight'));
+}
+
+// ===== INIT =====
+document.addEventListener('DOMContentLoaded', ()=>{
+initLanding();
+renderRooms();
+renderTimeline();
+initCompare();
+renderCredits();
+initViewerInteractions();
+updateFavHearts();
+
+// Handle resize
+window.addEventListener('resize', ()=>{
+if(currentViewerPainting) resetViewerZoom();
+});
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Observatory - Interactive Analysis Workbench</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; color: #333; overflow: hidden; }
+        .app-container { display: flex; height: 100vh; flex-direction: column; }
+        .header { background: #2c3e50; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 4px rgba(0,0,0,0.2); z-index: 100; }
+        .header h1 { font-size: 18px; font-weight: 600; }
+        .toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+        .btn { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; transition: all 0.2s; white-space: nowrap; }
+        .btn-primary { background: #3498db; color: white; }
+        .btn-primary:hover { background: #2980b9; }
+        .btn-success { background: #27ae60; color: white; }
+        .btn-success:hover { background: #229954; }
+        .btn-danger { background: #e74c3c; color: white; }
+        .btn-danger:hover { background: #c0392b; }
+        .btn-warning { background: #f39c12; color: white; }
+        .btn-warning:hover { background: #e67e22; }
+        .btn-sm { padding: 4px 8px; font-size: 11px; }
+        .main-content { display: flex; flex: 1; overflow: hidden; }
+        .sidebar { width: 280px; min-width: 280px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; overflow: hidden; }
+        .sidebar-scroll { flex: 1; overflow-y: auto; }
+        .sidebar-section { padding: 12px; border-bottom: 1px solid #eee; }
+        .sidebar-section h3 { font-size: 13px; margin-bottom: 8px; color: #555; text-transform: uppercase; letter-spacing: 0.5px; }
+        .workspace { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+        .panel-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; padding: 10px; flex: 1; overflow-y: auto; background: #ecf0f1; }
+        .panel { background: white; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.12); display: flex; flex-direction: column; min-height: 280px; position: relative; overflow: hidden; }
+        .panel.resizing { opacity: 0.8; }
+        .panel-header { padding: 8px 12px; background: #34495e; color: white; display: flex; justify-content: space-between; align-items: center; cursor: move; user-select: none; }
+        .panel-title { font-size: 13px; font-weight: 500; }
+        .panel-controls { display: flex; gap: 4px; }
+        .panel-btn { background: rgba(255,255,255,0.2); border: none; color: white; padding: 3px 7px; border-radius: 3px; cursor: pointer; font-size: 11px; }
+        .panel-btn:hover { background: rgba(255,255,255,0.4); }
+        .panel-content { flex: 1; padding: 10px; overflow: auto; position: relative; }
+        .panel-resize-handle { position: absolute; bottom: 0; right: 0; width: 16px; height: 16px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, #ccc 50%); }
+        textarea { width: 100%; height: 100px; padding: 8px; border: 1px solid #ddd; border-radius: 4px; font-family: 'Courier New', monospace; font-size: 11px; resize: vertical; }
+        select, input[type="text"], input[type="number"] { width: 100%; padding: 6px 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 12px; margin-bottom: 6px; }
+        .data-table-wrapper { overflow: auto; max-height: 100%; }
+        .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .data-table th { background: #34495e; color: white; padding: 8px 6px; text-align: left; position: sticky; top: 0; cursor: pointer; user-select: none; white-space: nowrap; z-index: 1; }
+        .data-table th:hover { background: #4a6777; }
+        .data-table td { padding: 5px 6px; border-bottom: 1px solid #eee; white-space: nowrap; }
+        .data-table tr:hover { background: #f0f7ff; }
+        .data-table tr.null-row td { color: #999; font-style: italic; }
+        .chart-container { width: 100%; height: 100%; position: relative; }
+        canvas { display: block; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+        .stat-card { background: #f8f9fa; padding: 8px; border-radius: 4px; border-left: 3px solid #3498db; }
+        .stat-label { font-size: 10px; color: #666; text-transform: uppercase; margin-bottom: 2px; }
+        .stat-value { font-size: 14px; font-weight: bold; color: #2c3e50; }
+        .column-info { background: #f8f9fa; padding: 8px; border-radius: 4px; margin-bottom: 4px; border-left: 3px solid #95a5a6; display: flex; justify-content: space-between; align-items: center; }
+        .column-name { font-weight: 600; color: #2c3e50; font-size: 12px; }
+        .column-type { font-size: 10px; color: #7f8c8d; }
+        .type-select { width: auto; padding: 2px 4px; font-size: 10px; margin: 0; }
+        .filter-controls { display: flex; flex-direction: column; gap: 4px; }
+        .tooltip { position: fixed; background: rgba(0,0,0,0.85); color: white; padding: 6px 10px; border-radius: 4px; font-size: 11px; pointer-events: none; z-index: 10000; display: none; max-width: 300px; white-space: pre-line; }
+        .loading { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: none; z-index: 9999; justify-content: center; align-items: center; }
+        .loading.active { display: flex; }
+        .loading-inner { background: white; padding: 30px 50px; border-radius: 8px; text-align: center; }
+        .spinner { border: 3px solid #eee; border-top: 3px solid #3498db; border-radius: 50%; width: 30px; height: 30px; animation: spin 0.8s linear infinite; margin: 0 auto 10px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .legend { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; font-size: 11px; }
+        .legend-item { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+        .legend-color { width: 12px; height: 12px; border-radius: 2px; }
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: none; z-index: 5000; justify-content: center; align-items: center; }
+        .modal-overlay.active { display: flex; }
+        .modal { background: white; border-radius: 8px; padding: 20px; max-width: 500px; width: 90%; max-height: 80vh; overflow-y: auto; }
+        .modal h2 { font-size: 16px; margin-bottom: 15px; }
+        .modal .form-group { margin-bottom: 10px; }
+        .modal label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #555; }
+        .badge { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: 600; }
+        .badge-number { background: #e8f4fd; color: #2980b9; }
+        .badge-string { background: #fdf2e8; color: #e67e22; }
+        .badge-date { background: #e8fdf2; color: #27ae60; }
+        .tab-bar { display: flex; gap: 0; border-bottom: 2px solid #eee; margin-bottom: 10px; }
+        .tab-btn { padding: 6px 12px; border: none; background: none; cursor: pointer; font-size: 12px; color: #666; border-bottom: 2px solid transparent; margin-bottom: -2px; }
+        .tab-btn.active { color: #3498db; border-bottom-color: #3498db; }
+        .pivot-table { font-size: 11px; }
+        .pivot-table th, .pivot-table td { padding: 4px 8px; border: 1px solid #ddd; }
+        .pivot-table th { background: #f0f0f0; font-weight: 600; }
+        .corr-matrix { font-size: 10px; }
+        .corr-matrix td, .corr-matrix th { padding: 3px 6px; text-align: center; border: 1px solid #ddd; }
+        .corr-matrix th { background: #f0f0f0; }
+        .corr-positive { background: rgba(46,204,113,0.2); }
+        .corr-negative { background: rgba(231,76,60,0.2); }
+        .drag-over { outline: 2px dashed #3498db; outline-offset: -2px; }
+        .panel-dragging { opacity: 0.5; }
+        .missing-indicator { color: #e74c3c; font-size: 10px; }
+        .row-count { font-size: 11px; color: #999; padding: 4px 0; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="header">
+            <h1>📊 Data Observatory</h1>
+            <div class="toolbar">
+                <button class="btn btn-primary" onclick="app.showImportModal()">📥 Import</button>
+                <button class="btn btn-success" onclick="app.generateSampleData()">🎲 Sample Data</button>
+                <button class="btn btn-primary" onclick="app.exportCSV()">📤 Export CSV</button>
+                <button class="btn btn-primary" onclick="app.exportJSON()">📤 Export JSON</button>
+                <button class="btn btn-warning" onclick="app.importDashboardJSON()">📋 Import Dashboard</button>
+                <button class="btn btn-warning" onclick="app.exportDashboardJSON()">📋 Export Dashboard</button>
+                <button class="btn btn-danger" onclick="app.clearAll()">🗑️ Clear</button>
+            </div>
+        </div>
+        <div class="main-content">
+            <div class="sidebar">
+                <div class="sidebar-scroll">
+                    <div class="sidebar-section">
+                        <h3>Data Input</h3>
+                        <textarea id="dataInput" placeholder="Paste CSV data here (header row required)&#10;Or paste JSON array..."></textarea>
+                        <button class="btn btn-primary" style="width:100%;margin-top:6px;" onclick="app.loadData()">Load Pasted Data</button>
+                        <input type="file" id="fileInput" style="display:none;" accept=".csv,.json" onchange="app.handleFileUpload(event)">
+                        <button class="btn btn-success" style="width:100%;margin-top:4px;" onclick="document.getElementById('fileInput').click()">Upload File</button>
+                    </div>
+                    <div class="sidebar-section">
+                        <h3>Columns <span class="row-count" id="rowCount"></span></h3>
+                        <div id="columnList"></div>
+                    </div>
+                    <div class="sidebar-section">
+                        <h3>Missing Values</h3>
+                        <div id="missingInfo" style="font-size:11px;color:#666;"></div>
+                        <div style="margin-top:6px;">
+                            <select id="missingAction" style="margin-bottom:4px;">
+                                <option value="">Select action...</option>
+                                <option value="drop">Drop rows with missing</option>
+                                <option value="fill-zero">Fill numeric with 0</option>
+                                <option value="fill-mean">Fill numeric with mean</option>
+                                <option value="fill-mode">Fill categorical with mode</option>
+                            </select>
+                            <button class="btn btn-warning btn-sm" style="width:100%;" onclick="app.handleMissingValues()">Apply</button>
+                        </div>
+                    </div>
+                    <div class="sidebar-section">
+                        <h3>Filters & Search</h3>
+                        <div class="filter-controls">
+                            <input type="text" id="searchFilter" placeholder="Search all columns..." oninput="app.applyFilters()">
+                            <select id="columnFilter" onchange="app.onColumnFilterChange()">
+                                <option value="">All Columns</option>
+                            </select>
+                            <input type="text" id="valueFilter" placeholder="Filter value..." oninput="app.applyFilters()">
+                            <button class="btn btn-sm btn-danger" style="width:100%;" onclick="app.clearFilters()">Clear Filters</button>
+                        </div>
+                    </div>
+                    <div class="sidebar-section">
+                        <h3>Calculated Column</h3>
+                        <input type="text" id="calcColumnName" placeholder="New column name">
+                        <input type="text" id="calcExpression" placeholder="Expression: [col1] + [col2]">
+                        <div style="font-size:10px;color:#999;margin-bottom:6px;">Use [colname] for references. Supports: +,-,*,/,%,abs,sqrt,min,max,round,floor,ceil,log,exp,pow</div>
+                        <button class="btn btn-primary" style="width:100%;" onclick="app.addCalculatedColumn()">Add Column</button>
+                    </div>
+                    <div class="sidebar-section">
+                        <h3>Group & Aggregate</h3>
+                        <div class="filter-controls">
+                            <select id="groupByCol"><option value="">Select group by...</option></select>
+                            <select id="aggCol"><option value="">Select aggregate col...</option></select>
+                            <select id="aggType">
+                                <option value="sum">Sum</option>
+                                <option value="mean">Mean</option>
+                                <option value="median">Median</option>
+                                <option value="count">Count</option>
+                                <option value="min">Min</option>
+                                <option value="max">Max</option>
+                                <option value="stddev">Std Dev</option>
+                            </select>
+                            <button class="btn btn-primary btn-sm" style="width:100%;" onclick="app.performAggregation()">Aggregate</button>
+                            <button class="btn btn-warning btn-sm" style="width:100%;" onclick="app.buildPivot()">Build Pivot Table</button>
+                        </div>
+                    </div>
+                    <div class="sidebar-section">
+                        <h3>Descriptive Statistics</h3>
+                        <div id="statsContainer" class="stats-grid"></div>
+                    </div>
+                    <div class="sidebar-section">
+                        <h3>Correlation Matrix</h3>
+                        <div id="corrContainer" style="overflow-x:auto;"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="workspace">
+                <div class="panel-container" id="panelContainer"></div>
+            </div>
+        </div>
+    </div>
+    <div class="tooltip" id="tooltip"></div>
+    <div class="loading" id="loading">
+        <div class="loading-inner">
+            <div class="spinner"></div>
+            <div>Processing...</div>
+        </div>
+    </div>
+    <div class="modal-overlay" id="importModal">
+        <div class="modal">
+            <h2>Import Data</h2>
+            <div class="form-group">
+                <label>Paste CSV/JSON:</label>
+                <textarea id="modalDataInput" style="height:200px;" placeholder="Paste data here..."></textarea>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+                <button class="btn btn-primary" onclick="app.loadModalData()">Load</button>
+                <button class="btn btn-danger" onclick="app.closeImportModal()">Cancel</button>
+            </div>
+        </div>
+    </div>
+    <script>
+    // ===== SAFE EXPRESSION EVALUATOR =====
+    class SafeEvaluator {
+        constructor(data, columns, columnTypes) {
+            this.data = data;
+            this.columns = columns;
+            this.columnTypes = columnTypes;
+        }
+        evaluateExpression(expression, rowIndex) {
+            const row = this.data[rowIndex];
+            if (!row) return null;
+            let expr = expression;
+            const colRefs = [];
+            const processed = expr.replace(/\[([^\]]+)\]/g, (match, colName) => {
+                colName = colName.trim();
+                const val = row[colName];
+                colRefs.push({ name: colName, val: val });
+                return '__COL_' + (colRefs.length - 1) + '__';
+            });
+            const safeProcessed = processed.replace(/__COL_(\d+)__/g, (m, idx) => {
+                const ref = colRefs[parseInt(idx)];
+                if (!ref) return '0';
+                if (this.columnTypes[ref.name] === 'number') {
+                    const n = parseFloat(ref.val);
+                    return isNaN(n) ? '0' : n.toString();
+                }
+                return JSON.stringify(String(ref.val || ''));
+            });
+            const allowedFns = {
+                abs: Math.abs, sqrt: Math.sqrt, pow: Math.pow, min: Math.min, max: Math.max,
+                round: Math.round, floor: Math.floor, ceil: Math.ceil, log: Math.log, exp: Math.exp,
+                sin: Math.sin, cos: Math.cos, tan: Math.tan, log10: Math.log10, log2: Math.log2
+            };
+            try {
+                const fn = new Function(...Object.keys(allowedFns), 'return (' + safeProcessed + ')');
+                const result = fn(...Object.values(allowedFns));
+                return result;
+            } catch (e) {
+                return null;
+            }
+        }
+        evaluateColumn(expression) {
+            const results = [];
+            const chunkSize = 2000;
+            for (let i = 0; i < this.data.length; i += chunkSize) {
+                const end = Math.min(i + chunkSize, this.data.length);
+                for (let j = i; j < end; j++) {
+                    results.push(this.evaluateExpression(expression, j));
+                }
+            }
+            return results;
+        }
+    }
+
+    // ===== MAIN APPLICATION =====
+    class DataObservatory {
+        constructor() {
+            this.rawData = [];
+            this.filteredData = [];
+            this.columns = [];
+            this.columnTypes = {};
+            this.panels = [];
+            this.chartInstances = {};
+            this.sortColumn = null;
+            this.sortDirection = 'asc';
+            this.chunkSize = 2000;
+            this.panelIdCounter = 0;
+            this.loadFromStorage();
+            this._resizeObserver = null;
+            window.addEventListener('resize', () => this.onResize());
+        }
+
+        // ===== DATA LOADING =====
+        showImportModal() {
+            document.getElementById('importModal').classList.add('active');
+            document.getElementById('modalDataInput').value = '';
+            document.getElementById('modalDataInput').focus();
+        }
+        closeImportModal() {
+            document.getElementById('importModal').classList.remove('active');
+        }
+        loadModalData() {
+            const input = document.getElementById('modalDataInput').value.trim();
+            if (!input) { alert('Please enter data'); return; }
+            this.closeImportModal();
+            this.ingestData(input);
+        }
+        async loadData() {
+            const input = document.getElementById('dataInput').value.trim();
+            if (!input) { alert('Please enter data'); return; }
+            this.ingestData(input);
+        }
+        ingestData(input) {
+            this.showLoading(true);
+            setTimeout(() => {
+                try {
+                    let parsed;
+                    try {
+                        parsed = JSON.parse(input);
+                        this.rawData = Array.isArray(parsed) ? parsed : [parsed];
+                    } catch {
+                        this.rawData = this.parseCSV(input);
+                    }
+                    this.inferTypes();
+                    this.filteredData = [...this.rawData];
+                    this.updateUI();
+                    this.saveToStorage();
+                    this.showLoading(false);
+                } catch (error) {
+                    this.showLoading(false);
+                    alert('Error loading data: ' + error.message);
+                }
+            }, 50);
+        }
+        parseCSV(text) {
+            const lines = text.split('\n').filter(l => l.trim());
+            if (lines.length === 0) return [];
+            const headers = this.parseCSVLine(lines[0]);
+            const data = [];
+            for (let i = 1; i < lines.length; i++) {
+                const values = this.parseCSVLine(lines[i]);
+                const row = {};
+                headers.forEach((h, idx) => { row[h] = values[idx] !== undefined ? values[idx] : ''; });
+                data.push(row);
+            }
+            return data;
+        }
+        parseCSVLine(line) {
+            const result = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < line.length; i++) {
+                const ch = line[i];
+                if (inQuotes) {
+                    if (ch === '"' && line[i + 1] === '"') { current += '"'; i++; }
+                    else if (ch === '"') { inQuotes = false; }
+                    else { current += ch; }
+                } else {
+                    if (ch === '"') { inQuotes = true; }
+                    else if (ch === ',') { result.push(current.trim()); current = ''; }
+                    else { current += ch; }
+                }
+            }
+            result.push(current.trim());
+            return result;
+        }
+        handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                document.getElementById('dataInput').value = e.target.result;
+                this.ingestData(e.target.result);
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+        generateSampleData() {
+            this.showLoading(true);
+            setTimeout(() => {
+                const rows = 10000;
+                const categories = ['Electronics', 'Clothing', 'Food', 'Books', 'Sports', 'Home', 'Toys', 'Health'];
+                const regions = ['North', 'South', 'East', 'West'];
+                const data = [];
+                for (let i = 0; i < rows; i++) {
+                    const base = Math.random() * 100;
+                    data.push({
+                        id: i + 1,
+                        name: 'Item_' + (i + 1),
+                        category: categories[Math.floor(Math.random() * categories.length)],
+                        region: regions[Math.floor(Math.random() * regions.length)],
+                        price: Math.round((base + Math.random() * 50) * 100) / 100,
+                        quantity: Math.floor(Math.random() * 200),
+                        rating: Math.round((1 + Math.random() * 4) * 10) / 10,
+                        revenue: 0,
+                        discount: Math.round(Math.random() * 30) / 100,
+                        date: new Date(2023, Math.floor(Math.random() * 12), Math.floor(Math.random() * 28) + 1).toISOString().slice(0, 10)
+                    });
+                    data[i].revenue = Math.round(data[i].price * data[i].quantity * (1 - data[i].discount) * 100) / 100;
+                }
+                this.rawData = data;
+                this.filteredData = [...data];
+                this.inferTypes();
+                this.updateUI();
+                this.saveToStorage();
+                this.showLoading(false);
+            }, 50);
+        }
+
+        // ===== TYPE INFERENCE =====
+        inferTypes() {
+            if (this.rawData.length === 0) return;
+            const sampleSize = Math.min(this.rawData.length, 500);
+            const sample = this.rawData.slice(0, sampleSize);
+            const allCols = new Set();
+            sample.forEach(row => Object.keys(row).forEach(k => allCols.add(k)));
+            this.columns = Array.from(allCols);
+            this.columnTypes = {};
+            this.columns.forEach(col => {
+                const values = sample.map(r => r[col]).filter(v => v !== '' && v != null && v !== undefined);
+                if (values.length === 0) { this.columnTypes[col] = 'string'; return; }
+                const numCount = values.filter(v => !isNaN(parseFloat(v)) && isFinite(v)).length;
+                if (numCount / values.length > 0.8) {
+                    this.columnTypes[col] = 'number';
+                } else {
+                    const datePattern = /^\d{4}-\d{2}-\d{2}/;
+                    const dateCount = values.filter(v => datePattern.test(String(v))).length;
+                    if (dateCount / values.length > 0.8) {
+                        this.columnTypes[col] = 'date';
+                    } else {
+                        this.columnTypes[col] = 'string';
+                    }
+                }
+            });
+        }
+        setColumnType(col, type) {
+            this.columnTypes[col] = type;
+            this.updateColumnList();
+            this.updateStatistics();
+            this.saveToStorage();
+        }
+
+        // ===== UI UPDATES =====
+        updateUI() {
+            this.updateColumnList();
+            this.updateFilterDropdowns();
+            this.updateStatistics();
+            this.updateCorrelationMatrix();
+            this.updateMissingInfo();
+            this.createDefaultPanels();
+            document.getElementById('rowCount').textContent = '(' + this.rawData.length + ' rows)';
+        }
+        updateColumnList() {
+            const container = document.getElementById('columnList');
+            container.innerHTML = this.columns.map(col => {
+                const type = this.columnTypes[col];
+                const badgeClass = type === 'number' ? 'badge-number' : type === 'date' ? 'badge-date' : 'badge-string';
+                return `<div class="column-info">
+                    <div><span class="column-name">${col}</span> <span class="badge ${badgeClass}">${type}</span></div>
+                    <select class="type-select" onchange="app.setColumnType('${col.replace(/'/g, "\\'")}', this.value)">
+                        <option value="number" ${type === 'number' ? 'selected' : ''}>number</option>
+                        <option value="string" ${type === 'string' ? 'selected' : ''}>string</option>
+                        <option value="date" ${type === 'date' ? 'selected' : ''}>date</option>
+                    </select>
+                </div>`;
+            }).join('');
+        }
+        updateFilterDropdowns() {
+            const colFilter = document.getElementById('columnFilter');
+            const groupByCol = document.getElementById('groupByCol');
+            const aggCol = document.getElementById('aggCol');
+            colFilter.innerHTML = '<option value="">All Columns</option>' + this.columns.map(c => `<option value="${c}">${c}</option>`).join('');
+            groupByCol.innerHTML = '<option value="">Select group by...</option>' + this.columns.map(c => `<option value="${c}">${c}</option>`).join('');
+            aggCol.innerHTML = '<option value="">Select aggregate col...</option>' + this.columns.filter(c => this.columnTypes[c] === 'number').map(c => `<option value="${c}">${c}</option>`).join('');
+        }
+        onColumnFilterChange() { this.applyFilters(); }
+        clearFilters() {
+            document.getElementById('searchFilter').value = '';
+            document.getElementById('columnFilter').value = '';
+            document.getElementById('valueFilter').value = '';
+            this.applyFilters();
+        }
+
+        // ===== FILTERING =====
+        applyFilters() {
+            const searchTerm = document.getElementById('searchFilter').value.toLowerCase();
+            const filterColumn = document.getElementById('columnFilter').value;
+            const filterValue = document.getElementById('valueFilter').value.toLowerCase();
+            this.filteredData = this.rawData.filter(row => {
+                if (searchTerm) {
+                    const matches = this.columns.some(col => String(row[col] || '').toLowerCase().includes(searchTerm));
+                    if (!matches) return false;
+                }
+                if (filterColumn && filterValue) {
+                    const cellValue = String(row[filterColumn] || '').toLowerCase();
+                    if (!cellValue.includes(filterValue)) return false;
+                }
+                return true;
+            });
+            this.updateStatistics();
+            this.updateCorrelationMatrix();
+            this.updateMissingInfo();
+            this.refreshAllPanels();
+            this.saveToStorage();
+        }
+
+        // ===== MISSING VALUES =====
+        updateMissingInfo() {
+            const container = document.getElementById('missingInfo');
+            if (this.rawData.length === 0) { container.innerHTML = ''; return; }
+            let html = '';
+            this.columns.forEach(col => {
+                let missing = 0;
+                const chunkSize = this.chunkSize;
+                for (let i = 0; i < this.rawData.length; i += chunkSize) {
+                    const end = Math.min(i + chunkSize, this.rawData.length);
+                    for (let j = i; j < end; j++) {
+                        const v = this.rawData[j][col];
+                        if (v === '' || v === null || v === undefined || (this.columnTypes[col] === 'number' && isNaN(parseFloat(v)))) missing++;
+                    }
+                }
+                if (missing > 0) html += `<div>${col}: <span class="missing-indicator">${missing} missing</span></div>`;
+            });
+            container.innerHTML = html || '<div style="color:#27ae60;">No missing values</div>';
+        }
+        handleMissingValues() {
+            const action = document.getElementById('missingAction').value;
+            if (!action) { alert('Select an action'); return; }
+            this.showLoading(true);
+            setTimeout(() => {
+                if (action === 'drop') {
+                    this.rawData = this.rawData.filter(row => {
+                        return this.columns.every(col => {
+                            const v = row[col];
+                            if (v === '' || v === null || v === undefined) return false;
+                            if (this.columnTypes[col] === 'number' && isNaN(parseFloat(v))) return false;
+                            return true;
+                        });
+                    });
+                } else if (action === 'fill-zero') {
+                    const numCols = this.columns.filter(c => this.columnTypes[c] === 'number');
+                    this.rawData.forEach(row => {
+                        numCols.forEach(col => {
+                            if (row[col] === '' || row[col] === null || row[col] === undefined || isNaN(parseFloat(row[col]))) row[col] = 0;
+                        });
+                    });
+                } else if (action === 'fill-mean') {
+                    const numCols = this.columns.filter(c => this.columnTypes[c] === 'number');
+                    const means = {};
+                    numCols.forEach(col => {
+                        let sum = 0, count = 0;
+                        this.rawData.forEach(row => {
+                            const v = parseFloat(row[col]);
+                            if (!isNaN(v)) { sum += v; count++; }
+                        });
+                        means[col] = count > 0 ? sum / count : 0;
+                    });
+                    this.rawData.forEach(row => {
+                        numCols.forEach(col => {
+                            if (row[col] === '' || row[col] === null || row[col] === undefined || isNaN(parseFloat(row[col]))) row[col] = means[col];
+                        });
+                    });
+                } else if (action === 'fill-mode') {
+                    const strCols = this.columns.filter(c => this.columnTypes[c] !== 'number');
+                    const modes = {};
+                    strCols.forEach(col => {
+                        const freq = {};
+                        this.rawData.forEach(row => {
+                            const v = String(row[col] || '');
+                            if (v) freq[v] = (freq[v] || 0) + 1;
+                        });
+                        let maxF = 0, mode = '';
+                        Object.entries(freq).forEach(([k, v]) => { if (v > maxF) { maxF = v; mode = k; } });
+                        modes[col] = mode;
+                    });
+                    this.rawData.forEach(row => {
+                        strCols.forEach(col => {
+                            if (row[col] === '' || row[col] === null || row[col] === undefined) row[col] = modes[col];
+                        });
+                    });
+                }
+                this.filteredData = [...this.rawData];
+                this.inferTypes();
+                this.updateUI();
+                this.saveToStorage();
+                this.showLoading(false);
+            }, 50);
+        }
+
+        // ===== SORTING =====
+        sortBy(column) {
+            if (this.sortColumn === column) {
+                this.sortDirection = this.sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                this.sortColumn = column;
+                this.sortDirection = 'asc';
+            }
+            this.filteredData.sort((a, b) => {
+                const aVal = a[column], bVal = b[column];
+                if (this.columnTypes[column] === 'number') {
+                    const aNum = parseFloat(aVal) || 0, bNum = parseFloat(bVal) || 0;
+                    return this.sortDirection === 'asc' ? aNum - bNum : bNum - aNum;
+                }
+                return this.sortDirection === 'asc' ? String(aVal || '').localeCompare(String(bVal || '')) : String(bVal || '').localeCompare(String(aVal || ''));
+            });
+            this.refreshAllPanels();
+        }
+
+        // ===== CALCULATED COLUMNS =====
+        addCalculatedColumn() {
+            const name = document.getElementById('calcColumnName').value.trim();
+            const expression = document.getElementById('calcExpression').value.trim();
+            if (!name || !expression) { alert('Please provide column name and expression'); return; }
+            this.showLoading(true);
+            setTimeout(() => {
+                const evaluator = new SafeEvaluator(this.rawData, this.columns, this.columnTypes);
+                const results = evaluator.evaluateColumn(expression);
+                this.rawData.forEach((row, idx) => { row[name] = results[idx]; });
+                this.columns = Object.keys(this.rawData[0] || {});
+                this.inferTypes();
+                this.filteredData = [...this.rawData];
+                this.updateUI();
+                this.saveToStorage();
+                document.getElementById('calcColumnName').value = '';
+                document.getElementById('calcExpression').value = '';
+                this.showLoading(false);
+            }, 50);
+        }
+
+        // ===== GROUP & AGGREGATE =====
+        performAggregation() {
+            const groupCol = document.getElementById('groupByCol').value;
+            const aggCol = document.getElementById('aggCol').value;
+            const aggType = document.getElementById('aggType').value;
+            if (!groupCol) { alert('Select a group by column'); return; }
+            if (!aggCol && aggType !== 'count') { alert('Select an aggregate column'); return; }
+            this.showLoading(true);
+            setTimeout(() => {
+                const groups = {};
+                this.filteredData.forEach(row => {
+                    const key = String(row[groupCol] || '');
+                    if (!groups[key]) groups[key] = [];
+                    groups[key].push(row);
+                });
+                const result = [];
+                Object.entries(groups).forEach(([key, rows]) => {
+                    const entry = { [groupCol]: key };
+                    if (aggType === 'count') {
+                        entry['count'] = rows.length;
+                    } else {
+                        const values = rows.map(r => parseFloat(r[aggCol])).filter(v => !isNaN(v));
+                        if (aggType === 'sum') entry[aggCol + '_sum'] = values.reduce((a, b) => a + b, 0);
+                        else if (aggType === 'mean') entry[aggCol + '_mean'] = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+                        else if (aggType === 'median') { const s = [...values].sort((a, b) => a - b); entry[aggCol + '_median'] = s.length ? s[Math.floor(s.length / 2)] : 0; }
+                        else if (aggType === 'min') entry[aggCol + '_min'] = values.length ? Math.min(...values) : 0;
+                        else if (aggType === 'max') entry[aggCol + '_max'] = values.length ? Math.max(...values) : 0;
+                        else if (aggType === 'stddev') { const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0; entry[aggCol + '_stddev'] = values.length ? Math.sqrt(values.reduce((a, v) => a + (v - mean) ** 2, 0) / values.length) : 0; }
+                    }
+                    result.push(entry);
+                });
+                this.rawData = result;
+                this.filteredData = [...result];
+                this.inferTypes();
+                this.updateUI();
+                this.saveToStorage();
+                this.showLoading(false);
+            }, 50);
+        }
+        buildPivot() {
+            const groupCol = document.getElementById('groupByCol').value;
+            const aggCol = document.getElementById('aggCol').value;
+            if (!groupCol || !aggCol) { alert('Select both group by and aggregate columns'); return; }
+            this.showLoading(true);
+            setTimeout(() => {
+                const rowGroups = {};
+                const colValues = new Set();
+                this.filteredData.forEach(row => {
+                    const rk = String(row[groupCol] || '');
+                    const ck = String(row[this.columns[0] !== groupCol ? this.columns[0] : this.columns[1] || this.columns[0]] || '');
+                    colValues.add(ck);
+                    if (!rowGroups[rk]) rowGroups[rk] = {};
+                    const v = parseFloat(row[aggCol]) || 0;
+                    rowGroups[rk][ck] = (rowGroups[rk][ck] || 0) + v;
+                });
+                const cols = Array.from(colValues).sort();
+                const pivotData = [];
+                Object.entries(rowGroups).forEach(([rk, colData]) => {
+                    const entry = { [groupCol]: rk };
+                    cols.forEach(c => { entry[c] = colData[c] || 0; });
+                    pivotData.push(entry);
+                });
+                this.rawData = pivotData;
+                this.filteredData = [...pivotData];
+                this.inferTypes();
+                this.updateUI();
+                this.saveToStorage();
+                this.showLoading(false);
+            }, 50);
+        }
+
+        // ===== STATISTICS =====
+        updateStatistics() {
+            if (this.filteredData.length === 0) { document.getElementById('statsContainer').innerHTML = ''; return; }
+            const container = document.getElementById('statsContainer');
+            const numericColumns = this.columns.filter(col => this.columnTypes[col] === 'number');
+            let html = '';
+            numericColumns.forEach(col => {
+                const values = [];
+                const chunkSize = this.chunkSize;
+                for (let i = 0; i < this.filteredData.length; i += chunkSize) {
+                    const end = Math.min(i + chunkSize, this.filteredData.length);
+                    for (let j = i; j < end; j++) {
+                        const v = parseFloat(this.filteredData[j][col]);
+                        if (!isNaN(v)) values.push(v);
+                    }
+                }
+                if (values.length === 0) return;
+                const stats = this.calculateStats(values);
+                html += `<div class="stat-card"><div class="stat-label">${col}</div><div class="stat-value" style="font-size:11px;">Min: ${this.fmt(stats.min)}<br>Max: ${this.fmt(stats.max)}<br>Mean: ${this.fmt(stats.mean)}<br>Med: ${this.fmt(stats.median)}<br>StdDev: ${this.fmt(stats.stdDev)}<br>P25: ${this.fmt(stats.p25)}<br>P75: ${this.fmt(stats.p75)}<br>N: ${stats.count}</div></div>`;
+            });
+            container.innerHTML = html;
+        }
+        calculateStats(values) {
+            const sorted = [...values].sort((a, b) => a - b);
+            const n = sorted.length;
+            const sum = sorted.reduce((a, b) => a + b, 0);
+            const mean = sum / n;
+            const variance = sorted.reduce((acc, v) => acc + (v - mean) ** 2, 0) / n;
+            return {
+                min: sorted[0], max: sorted[n - 1], mean, median: sorted[Math.floor(n / 2)],
+                stdDev: Math.sqrt(variance), p25: sorted[Math.floor(n * 0.25)], p75: sorted[Math.floor(n * 0.75)],
+                count: n, unique: new Set(sorted).size
+            };
+        }
+        fmt(v) { return typeof v === 'number' ? (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2)) : v; }
+
+        updateCorrelationMatrix() {
+            const container = document.getElementById('corrContainer');
+            const numCols = this.columns.filter(c => this.columnTypes[c] === 'number');
+            if (numCols.length < 2) { container.innerHTML = '<div style="font-size:11px;color:#999;">Need 2+ numeric columns</div>'; return; }
+            const cols = numCols.slice(0, 8);
+            const matrices = cols.map(c1 => cols.map(c2 => {
+                if (c1 === c2) return 1;
+                const v1 = [], v2 = [];
+                const step = Math.max(1, Math.floor(this.filteredData.length / 2000));
+                for (let i = 0; i < this.filteredData.length; i += step) {
+                    const a = parseFloat(this.filteredData[i][c1]), b = parseFloat(this.filteredData[i][c2]);
+                    if (!isNaN(a)) v1.push(a);
+                    if (!isNaN(b)) v2.push(b);
+                }
+                const len = Math.min(v1.length, v2.length);
+                if (len === 0) return 0;
+                const m1 = v1.slice(0, len).reduce((a, b) => a + b, 0) / len;
+                const m2 = v2.slice(0, len).reduce((a, b) => a + b, 0) / len;
+                let num = 0, d1 = 0, d2 = 0;
+                for (let i = 0; i < len; i++) {
+                    const x = v1[i] - m1, y = v2[i] - m2;
+                    num += x * y; d1 += x * x; d2 += y * y;
+                }
+                const denom = Math.sqrt(d1 * d2);
+                return denom === 0 ? 0 : num / denom;
+            }));
+            let html = '<table class="corr-matrix"><tr><th></th>';
+            cols.forEach(c => html += '<th>' + c.slice(0, 6) + '</th>');
+            html += '</tr>';
+            cols.forEach((c, i) => {
+                html += '<tr><th>' + c.slice(0, 8) + '</th>';
+                cols.forEach((c2, j) => {
+                    const v = matrices[i][j];
+                    const cls = v > 0.3 ? 'corr-positive' : v < -0.3 ? 'corr-negative' : '';
+                    html += `<td class="${cls}">${v.toFixed(2)}</td>`;
+                });
+                html += '</tr>';
+            });
+            html += '</table>';
+            container.innerHTML = html;
+        }
+
+        // ===== PANELS =====
+        createDefaultPanels() {
+            const container = document.getElementById('panelContainer');
+            container.innerHTML = '';
+            this.panels = [];
+            this.panelIdCounter = 0;
+            if (this.rawData.length === 0) return;
+            this.addPanel('Data Table', 'table');
+            this.addPanel('Bar Chart', 'barchart');
+            this.addPanel('Line Chart', 'linechart');
+            this.addPanel('Stacked Bar', 'stackedbar');
+            this.addPanel('Scatter Plot', 'scatter');
+            this.addPanel('Histogram', 'histogram');
+            this.addPanel('Heat Map', 'heatmap');
+            this.addPanel('Pie / Donut', 'pie');
+        }
+        addPanel(title, type) {
+            const container = document.getElementById('panelContainer');
+            const id = 'panel_' + (++this.panelIdCounter);
+            const panel = document.createElement('div');
+            panel.className = 'panel';
+            panel.id = id;
+            panel.dataset.type = type;
+            panel.innerHTML = `<div class="panel-header" data-panel-id="${id}">
+                <div class="panel-title">${title}</div>
+                <div class="panel-controls">
+                    <button class="panel-btn" onclick="app.movePanelUp('${id}')" title="Move Up">↑</button>
+                    <button class="panel-btn" onclick="app.movePanelDown('${id}')" title="Move Down">↓</button>
+                    <button class="panel-btn" onclick="app.removePanel('${id}')" title="Remove">✕</button>
+                </div>
+            </div>
+            <div class="panel-content" id="${id}_content"></div>
+            <div class="panel-resize-handle" data-panel-id="${id}"></div>`;
+            container.appendChild(panel);
+            this.panels.push({ id, type, title });
+            this.renderPanelContent(id, type);
+            this.initPanelDrag(panel);
+            this.initPanelResize(panel);
+        }
+        removePanel(id) {
+            const panel = document.getElementById(id);
+            if (panel) { panel.remove(); this.panels = this.panels.filter(p => p.id !== id); }
+        }
+        movePanelUp(id) {
+            const container = document.getElementById('panelContainer');
+            const panel = document.getElementById(id);
+            const prev = panel.previousElementSibling;
+            if (prev) container.insertBefore(panel, prev);
+        }
+        movePanelDown(id) {
+            const container = document.getElementById('panelContainer');
+            const panel = document.getElementById(id);
+            const next = panel.nextElementSibling;
+            if (next) container.insertBefore(next, panel);
+        }
+        initPanelDrag(panel) {
+            const header = panel.querySelector('.panel-header');
+            let dragging = false;
+            header.addEventListener('mousedown', (e) => {
+                if (e.target.tagName === 'BUTTON') return;
+                dragging = true;
+                panel.classList.add('panel-dragging');
+                const container = document.getElementById('panelContainer');
+                const onMouseMove = (e2) => {
+                    if (!dragging) return;
+                    const panels = Array.from(container.querySelectorAll('.panel'));
+                    const rect = panel.getBoundingClientRect();
+                    const cx = e2.clientX, cy = e2.clientY;
+                    panels.forEach(p => {
+                        if (p === panel) return;
+                        const pr = p.getBoundingClientRect();
+                        if (cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom) {
+                            const midX = pr.left + pr.width / 2;
+                            const midY = pr.top + pr.height / 2;
+                            if (cy < midY) container.insertBefore(panel, p);
+                            else container.insertBefore(panel, p.nextSibling);
+                        }
+                    });
+                };
+                const onMouseUp = () => {
+                    dragging = false;
+                    panel.classList.remove('panel-dragging');
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                };
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            });
+        }
+        initPanelResize(panel) {
+            const handle = panel.querySelector('.panel-resize-handle');
+            if (!handle) return;
+            let resizing = false, startY, startHeight;
+            handle.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                resizing = true;
+                startY = e.clientY;
+                startHeight = panel.offsetHeight;
+                panel.classList.add('resizing');
+                const onMouseMove = (e2) => {
+                    if (!resizing) return;
+                    const diff = e2.clientY - startY;
+                    panel.style.minHeight = Math.max(200, startHeight + diff) + 'px';
+                    panel.style.height = Math.max(200, startHeight + diff) + 'px';
+                };
+                const onMouseUp = () => {
+                    resizing = false;
+                    panel.classList.remove('resizing');
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                    this.onResize();
+                };
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            });
+        }
+        refreshAllPanels() {
+            this.panels.forEach(p => this.renderPanelContent(p.id, p.type));
+        }
+        renderPanelContent(id, type) {
+            const contentEl = document.getElementById(id + '_content');
+            if (!contentEl) return;
+            switch (type) {
+                case 'table': this.renderTable(contentEl); break;
+                case 'barchart': this.renderBarChart(contentEl, id); break;
+                case 'linechart': this.renderLineChart(contentEl, id); break;
+                case 'stackedbar': this.renderStackedBar(contentEl, id); break;
+                case 'scatter': this.renderScatterPlot(contentEl, id); break;
+                case 'histogram': this.renderHistogram(contentEl, id); break;
+                case 'heatmap': this.renderHeatMap(contentEl, id); break;
+                case 'pie': this.renderPieChart(contentEl, id); break;
+            }
+        }
+        onResize() {
+            clearTimeout(this._resizeTimer);
+            this._resizeTimer = setTimeout(() => this.refreshAllPanels(), 200);
+        }
+
+        // ===== TABLE RENDERING =====
+        renderTable(container) {
+            if (this.filteredData.length === 0) { container.innerHTML = '<p style="color:#999;">No data loaded</p>'; return; }
+            const headers = this.columns;
+            const maxRows = 200;
+            const rows = this.filteredData.slice(0, maxRows);
+            let html = `<div class="data-table-wrapper"><table class="data-table"><thead><tr>`;
+            headers.forEach(h => {
+                const arrow = this.sortColumn === h ? (this.sortDirection === 'asc' ? ' ↑' : ' ↓') : '';
+                html += `<th onclick="app.sortBy('${h.replace(/'/g, "\\'")}')">${h}${arrow}</th>`;
+            });
+            html += '</tr></thead><tbody>';
+            rows.forEach(row => {
+                html += '<tr>';
+                headers.forEach(h => {
+                    const v = row[h];
+                    const isNull = v === '' || v === null || v === undefined;
+                    html += `<td${isNull ? ' style="color:#ccc;font-style:italic;"' : ''}>${isNull ? 'null' : this.escapeHtml(String(v))}</td>`;
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table></div>';
+            if (this.filteredData.length > maxRows) html += `<div class="row-count">Showing ${maxRows} of ${this.filteredData.length} rows</div>`;
+            container.innerHTML = html;
+        }
+        escapeHtml(str) { return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+        // ===== CHART HELPERS =====
+        getCanvasDims(container) {
+            const w = container.clientWidth - 20;
+            const h = container.clientHeight - 20;
+            return { width: Math.max(200, w), height: Math.max(150, h) };
+        }
+        createCanvas(container, id) {
+            container.innerHTML = '';
+            const canvas = document.createElement('canvas');
+            canvas.id = id + '_canvas';
+            const dims = this.getCanvasDims(container);
+            canvas.width = dims.width;
+            canvas.height = dims.height;
+            canvas.style.width = dims.width + 'px';
+            canvas.style.height = dims.height + 'px';
+            container.appendChild(canvas);
+            const legend = document.createElement('div');
+            legend.className = 'legend';
+            legend.id = id + '_legend';
+            container.appendChild(legend);
+            return canvas;
+        }
+        showTooltip(e, text) {
+            const tip = document.getElementById('tooltip');
+            tip.style.display = 'block';
+            tip.textContent = text;
+            tip.style.left = (e.clientX + 12) + 'px';
+            tip.style.top = (e.clientY - 10) + 'px';
+        }
+        hideTooltip() { document.getElementById('tooltip').style.display = 'none'; }
+        getNumericCols() { return this.columns.filter(c => this.columnTypes[c] === 'number'); }
+        getCategoricalCols() { return this.columns.filter(c => this.columnTypes[c] === 'string'); }
+
+        // ===== BAR CHART =====
+        renderBarChart(container, id) {
+            const numCols = this.getNumericCols();
+            const catCols = this.getCategoricalCols();
+            if (numCols.length === 0) { container.innerHTML = '<p style="color:#999;">No numeric columns</p>'; return; }
+            const canvas = this.createCanvas(container, id);
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const pad = { top: 20, right: 20, bottom: 50, left: 60 };
+            const cw = W - pad.left - pad.right, ch = H - pad.top - pad.bottom;
+            let labels, values;
+            if (catCols.length > 0) {
+                const groups = {};
+                this.filteredData.forEach(row => { const k = String(row[catCols[0]] || ''); groups[k] = (groups[k] || 0) + (parseFloat(row[numCols[0]]) || 0); });
+                labels = Object.keys(groups).slice(0, 30);
+                values = labels.map(l => groups[l]);
+            } else {
+                values = this.filteredData.slice(0, 30).map(r => parseFloat(r[numCols[0]]) || 0);
+                labels = values.map((_, i) => i.toString());
+            }
+            const maxVal = Math.max(...values, 1);
+            const barW = cw / values.length;
+            const colors = ['#3498db', '#e74c3c', '#2ecc71', '#f39c12', '#9b59b6', '#1abc9c', '#e67e22', '#34495e'];
+            ctx.clearRect(0, 0, W, H);
+            // Y axis
+            ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1;
+            for (let i = 0; i <= 5; i++) {
+                const y = pad.top + ch - (i / 5) * ch;
+                ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+                ctx.fillStyle = '#666'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+                ctx.fillText(this.fmt(maxVal * i / 5), pad.left - 5, y + 3);
+            }
+            // Bars
+            const barRects = [];
+            values.forEach((val, idx) => {
+                const barH = (val / maxVal) * ch;
+                const x = pad.left + idx * barW;
+                const y = pad.top + ch - barH;
+                ctx.fillStyle = colors[idx % colors.length];
+                ctx.fillRect(x + 1, y, barW - 2, barH);
+                barRects.push({ x, y, w: barW, h: barH, label: labels[idx], value: val });
+            });
+            // X labels
+            ctx.fillStyle = '#333'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+            labels.forEach((l, idx) => {
+                if (labels.length <= 20 || idx % Math.ceil(labels.length / 20) === 0) {
+                    ctx.save();
+                    ctx.translate(pad.left + idx * barW + barW / 2, H - pad.bottom + 10);
+                    ctx.rotate(labels.length > 10 ? -0.5 : 0);
+                    ctx.fillText(String(l).slice(0, 12), 0, 0);
+                    ctx.restore();
+                }
+            });
+            // Tooltip
+            canvas.onmousemove = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+                const hit = barRects.find(r => mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h);
+                if (hit) { this.showTooltip(e, hit.label + ': ' + this.fmt(hit.value)); canvas.style.cursor = 'pointer'; }
+                else { this.hideTooltip(); canvas.style.cursor = 'default'; }
+            };
+            canvas.onmouseleave = () => this.hideTooltip();
+            document.getElementById(id + '_legend').innerHTML = labels.slice(0, 10).map((l, i) => `<span class="legend-item"><span class="legend-color" style="background:${colors[i % colors.length]}"></span>${String(l).slice(0, 10)}</span>`).join('');
+        }
+
+        // ===== LINE CHART =====
+        renderLineChart(container, id) {
+            const numCols = this.getNumericCols();
+            if (numCols.length === 0) { container.innerHTML = '<p style="color:#999;">No numeric columns</p>'; return; }
+            const canvas = this.createCanvas(container, id);
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const pad = { top: 20, right: 20, bottom: 40, left: 60 };
+            const cw = W - pad.left - pad.right, ch = H - pad.top - pad.bottom;
+            const series = numCols.slice(0, 4);
+            const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f39c12'];
+            let allVals = [];
+            const seriesData = series.map(col => {
+                const vals = this.filteredData.slice(0, 100).map(r => parseFloat(r[col]) || 0);
+                allVals = allVals.concat(vals);
+                return vals;
+            });
+            const maxVal = Math.max(...allVals, 1);
+            const minVal = Math.min(...allVals, 0);
+            const range = maxVal - minVal || 1;
+            ctx.clearRect(0, 0, W, H);
+            // Grid
+            ctx.strokeStyle = '#eee'; ctx.lineWidth = 1;
+            for (let i = 0; i <= 5; i++) {
+                const y = pad.top + ch - (i / 5) * ch;
+                ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+                ctx.fillStyle = '#666'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+                ctx.fillText(this.fmt(minVal + range * i / 5), pad.left - 5, y + 3);
+            }
+            // Lines
+            seriesData.forEach((vals, si) => {
+                ctx.strokeStyle = colors[si]; ctx.lineWidth = 2; ctx.beginPath();
+                const stepX = cw / (vals.length - 1 || 1);
+                vals.forEach((val, idx) => {
+                    const x = pad.left + idx * stepX;
+                    const y = pad.top + ch - ((val - minVal) / range) * ch;
+                    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+            });
+            // Legend
+            document.getElementById(id + '_legend').innerHTML = series.map((s, i) => `<span class="legend-item"><span class="legend-color" style="background:${colors[i]}"></span>${s}</span>`).join('');
+            // Tooltip
+            canvas.onmousemove = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left;
+                const stepX = cw / (seriesData[0].length - 1 || 1);
+                const idx = Math.round((mx - pad.left) / stepX);
+                if (idx >= 0 && idx < seriesData[0].length) {
+                    const tip = series.map((s, si) => s[idx] !== undefined ? s[si] + ': ' + this.fmt(seriesData[si][idx]) : '').filter(Boolean).join('\n');
+                    this.showTooltip(e, 'Point ' + idx + '\n' + tip);
+                } else this.hideTooltip();
+            };
+            canvas.onmouseleave = () => this.hideTooltip();
+        }
+
+        // ===== STACKED BAR =====
+        renderStackedBar(container, id) {
+            const numCols = this.getNumericCols();
+            const catCols = this.getCategoricalCols();
+            if (numCols.length === 0 || catCols.length === 0) { container.innerHTML = '<p style="color:#999;">Need numeric + categorical columns</p>'; return; }
+            const canvas = this.createCanvas(container, id);
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const pad = { top: 20, right: 20, bottom: 50, left: 60 };
+            const cw = W - pad.left - pad.right, ch = H - pad.top - pad.bottom;
+            const stackCols = numCols.slice(0, 4);
+            const groups = {};
+            this.filteredData.forEach(row => {
+                const k = String(row[catCols[0]] || '');
+                if (!groups[k]) groups[k] = {};
+                stackCols.forEach(c => { groups[k][c] = (groups[k][c] || 0) + (parseFloat(row[c]) || 0); });
+            });
+            const labels = Object.keys(groups).slice(0, 20);
+            const totals = labels.map(l => stackCols.reduce((sum, c) => sum + (groups[l][c] || 0), 0));
+            const maxTotal = Math.max(...totals, 1);
+            const colors = ['#3498db', '#e74c3c', '#2ecc71', '#f39c12'];
+            const barW = cw / labels.length;
+            ctx.clearRect(0, 0, W, H);
+            // Grid
+            ctx.strokeStyle = '#eee';
+            for (let i = 0; i <= 5; i++) {
+                const y = pad.top + ch - (i / 5) * ch;
+                ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+                ctx.fillStyle = '#666'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+                ctx.fillText(this.fmt(maxTotal * i / 5), pad.left - 5, y + 3);
+            }
+            labels.forEach((label, idx) => {
+                let cumY = 0;
+                stackCols.forEach((c, si) => {
+                    const val = groups[label][c] || 0;
+                    const barH = (val / maxTotal) * ch;
+                    const x = pad.left + idx * barW;
+                    const y = pad.top + ch - cumY - barH;
+                    ctx.fillStyle = colors[si % colors.length];
+                    ctx.fillRect(x + 1, y, barW - 2, barH);
+                    cumY += barH;
+                });
+            });
+            ctx.fillStyle = '#333'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+            labels.forEach((l, idx) => {
+                ctx.save(); ctx.translate(pad.left + idx * barW + barW / 2, H - pad.bottom + 10);
+                ctx.rotate(labels.length > 8 ? -0.5 : 0);
+                ctx.fillText(String(l).slice(0, 10), 0, 0); ctx.restore();
+            });
+            document.getElementById(id + '_legend').innerHTML = stackCols.map((s, i) => `<span class="legend-item"><span class="legend-color" style="background:${colors[i]}"></span>${s}</span>`).join('');
+        }
+
+        // ===== SCATTER PLOT =====
+        renderScatterPlot(container, id) {
+            const numCols = this.getNumericCols();
+            if (numCols.length < 2) { container.innerHTML = '<p style="color:#999;">Need 2+ numeric columns</p>'; return; }
+            const canvas = this.createCanvas(container, id);
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const pad = { top: 20, right: 20, bottom: 40, left: 60 };
+            const cw = W - pad.left - pad.right, ch = H - pad.top - pad.bottom;
+            const xCol = numCols[0], yCol = numCols[1];
+            const points = [];
+            const step = Math.max(1, Math.floor(this.filteredData.length / 2000));
+            for (let i = 0; i < this.filteredData.length; i += step) {
+                const x = parseFloat(this.filteredData[i][xCol]) || 0;
+                const y = parseFloat(this.filteredData[i][yCol]) || 0;
+                points.push({ x, y });
+            }
+            const maxX = Math.max(...points.map(p => p.x), 1);
+            const maxY = Math.max(...points.map(p => p.y), 1);
+            const minX = Math.min(...points.map(p => p.x), 0);
+            const minY = Math.min(...points.map(p => p.y), 0);
+            const rangeX = maxX - minX || 1, rangeY = maxY - minY || 1;
+            ctx.clearRect(0, 0, W, H);
+            // Grid
+            ctx.strokeStyle = '#eee'; ctx.lineWidth = 1;
+            for (let i = 0; i <= 5; i++) {
+                const y = pad.top + ch - (i / 5) * ch;
+                ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+                ctx.fillStyle = '#666'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+                ctx.fillText(this.fmt(minY + rangeY * i / 5), pad.left - 5, y + 3);
+            }
+            for (let i = 0; i <= 5; i++) {
+                const x = pad.left + (i / 5) * cw;
+                ctx.fillStyle = '#666'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(this.fmt(minX + rangeX * i / 5), x, H - pad.bottom + 15);
+            }
+            // Points
+            const pointPositions = [];
+            points.forEach(p => {
+                const px = pad.left + ((p.x - minX) / rangeX) * cw;
+                const py = pad.top + ch - ((p.y - minY) / rangeY) * ch;
+                ctx.fillStyle = 'rgba(231,76,60,0.6)';
+                ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+                pointPositions.push({ px, py, x: p.x, y: p.y });
+            });
+            document.getElementById(id + '_legend').innerHTML = `<span class="legend-item">X: ${xCol} | Y: ${yCol} (${points.length} pts)</span>`;
+            canvas.onmousemove = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+                const hit = pointPositions.find(p => Math.abs(p.px - mx) < 5 && Math.abs(p.py - my) < 5);
+                if (hit) this.showTooltip(e, `X: ${this.fmt(hit.x)}\nY: ${this.fmt(hit.y)}`);
+                else this.hideTooltip();
+            };
+            canvas.onmouseleave = () => this.hideTooltip();
+        }
+
+        // ===== HISTOGRAM =====
+        renderHistogram(container, id) {
+            const numCols = this.getNumericCols();
+            if (numCols.length === 0) { container.innerHTML = '<p style="color:#999;">No numeric columns</p>'; return; }
+            const canvas = this.createCanvas(container, id);
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const pad = { top: 20, right: 20, bottom: 50, left: 60 };
+            const cw = W - pad.left - pad.right, ch = H - pad.top - pad.bottom;
+            const col = numCols[0];
+            const values = [];
+            const step = Math.max(1, Math.floor(this.filteredData.length / 5000));
+            for (let i = 0; i < this.filteredData.length; i += step) {
+                const v = parseFloat(this.filteredData[i][col]);
+                if (!isNaN(v)) values.push(v);
+            }
+            if (values.length === 0) { container.innerHTML = '<p>No data</p>'; return; }
+            const binCount = Math.min(30, Math.max(10, Math.floor(Math.sqrt(values.length))));
+            const min = Math.min(...values), max = Math.max(...values);
+            const binWidth = (max - min) / binCount || 1;
+            const bins = new Array(binCount).fill(0);
+            values.forEach(v => { const bi = Math.min(Math.floor((v - min) / binWidth), binCount - 1); bins[bi]++; });
+            const maxCount = Math.max(...bins, 1);
+            const barW = cw / binCount;
+            ctx.clearRect(0, 0, W, H);
+            // Grid
+            ctx.strokeStyle = '#eee';
+            for (let i = 0; i <= 5; i++) {
+                const y = pad.top + ch - (i / 5) * ch;
+                ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+                ctx.fillStyle = '#666'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+                ctx.fillText(Math.round(maxCount * i / 5), pad.left - 5, y + 3);
+            }
+            const barRects = [];
+            bins.forEach((count, idx) => {
+                const barH = (count / maxCount) * ch;
+                const x = pad.left + idx * barW;
+                const y = pad.top + ch - barH;
+                ctx.fillStyle = '#9b59b6';
+                ctx.fillRect(x + 1, y, barW - 1, barH);
+                barRects.push({ x, y, w: barW, h: barH, count, rangeStart: min + idx * binWidth, rangeEnd: min + (idx + 1) * binWidth });
+            });
+            ctx.fillStyle = '#333'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+            for (let i = 0; i <= binCount; i += Math.max(1, Math.floor(binCount / 10))) {
+                const x = pad.left + i * barW;
+                ctx.fillText(this.fmt(min + i * binWidth), x, H - pad.bottom + 15);
+            }
+            document.getElementById(id + '_legend').innerHTML = `<span class="legend-item">${col} (${values.length} values, ${binCount} bins)</span>`;
+            canvas.onmousemove = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+                const hit = barRects.find(r => mx >= r.x && mx <= r.x + r.w && my >= r.y);
+                if (hit) this.showTooltip(e, `Range: [${this.fmt(hit.rangeStart)}, ${this.fmt(hit.rangeEnd)})\nCount: ${hit.count}`);
+                else this.hideTooltip();
+            };
+            canvas.onmouseleave = () => this.hideTooltip();
+        }
+
+        // ===== HEAT MAP =====
+        renderHeatMap(container, id) {
+            const numCols = this.getNumericCols();
+            if (numCols.length < 2) { container.innerHTML = '<p style="color:#999;">Need 2+ numeric columns</p>'; return; }
+            const canvas = this.createCanvas(container, id);
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const cols = numCols.slice(0, 8);
+            const n = cols.length;
+            const pad = { top: 60, right: 20, bottom: 20, left: 80 };
+            const cw = W - pad.left - pad.right, ch = H - pad.top - pad.bottom;
+            const cellW = cw / n, cellH = ch / n;
+            // Compute correlation matrix
+            const matrix = cols.map(c1 => cols.map(c2 => {
+                if (c1 === c2) return 1;
+                const v1 = [], v2 = [];
+                const step = Math.max(1, Math.floor(this.filteredData.length / 1000));
+                for (let i = 0; i < this.filteredData.length; i += step) {
+                    const a = parseFloat(this.filteredData[i][c1]), b = parseFloat(this.filteredData[i][c2]);
+                    if (!isNaN(a)) v1.push(a);
+                    if (!isNaN(b)) v2.push(b);
+                }
+                const len = Math.min(v1.length, v2.length);
+                if (len === 0) return 0;
+                const m1 = v1.slice(0, len).reduce((a, b) => a + b, 0) / len;
+                const m2 = v2.slice(0, len).reduce((a, b) => a + b, 0) / len;
+                let num = 0, d1 = 0, d2 = 0;
+                for (let i = 0; i < len; i++) { const x = v1[i] - m1, y = v2[i] - m2; num += x * y; d1 += x * x; d2 += y * y; }
+                const denom = Math.sqrt(d1 * d2);
+                return denom === 0 ? 0 : num / denom;
+            }));
+            ctx.clearRect(0, 0, W, H);
+            const cellPositions = [];
+            for (let i = 0; i < n; i++) {
+                for (let j = 0; j < n; j++) {
+                    const v = matrix[i][j];
+                    const x = pad.left + j * cellW;
+                    const y = pad.top + i * cellH;
+                    // Color: blue for negative, white for 0, red for positive
+                    const intensity = Math.abs(v);
+                    if (v > 0) {
+                        ctx.fillStyle = `rgba(231,76,60,${intensity * 0.8 + 0.1})`;
+                    } else {
+                        ctx.fillStyle = `rgba(52,152,219,${intensity * 0.8 + 0.1})`;
+                    }
+                    ctx.fillRect(x, y, cellW - 1, cellH - 1);
+                    // Value text
+                    if (cellW > 30 && cellH > 20) {
+                        ctx.fillStyle = intensity > 0.5 ? 'white' : '#333';
+                        ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+                        ctx.fillText(v.toFixed(2), x + cellW / 2, y + cellH / 2 + 4);
+                    }
+                    cellPositions.push({ x, y, w: cellW, h: cellH, row: cols[i], col: cols[j], value: v });
+                }
+            }
+            // Labels
+            ctx.fillStyle = '#333'; ctx.font = '10px sans-serif';
+            cols.forEach((c, i) => {
+                ctx.save(); ctx.translate(pad.left + i * cellW + cellW / 2, pad.top - 5);
+                ctx.rotate(-0.7); ctx.textAlign = 'right';
+                ctx.fillText(c.slice(0, 10), 0, 0); ctx.restore();
+                ctx.textAlign = 'right';
+                ctx.fillText(c.slice(0, 10), pad.left - 5, pad.top + i * cellH + cellH / 2 + 4);
+            });
+            document.getElementById(id + '_legend').innerHTML = '<span class="legend-item">Correlation Heat Map</span>';
+            canvas.onmousemove = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+                const hit = cellPositions.find(c => mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h);
+                if (hit) this.showTooltip(e, `${hit.row} × ${hit.col}\nr = ${hit.value.toFixed(3)}`);
+                else this.hideTooltip();
+            };
+            canvas.onmouseleave = () => this.hideTooltip();
+        }
+
+        // ===== PIE / DONUT =====
+        renderPieChart(container, id) {
+            const catCols = this.getCategoricalCols();
+            const numCols = this.getNumericCols();
+            if (catCols.length === 0) { container.innerHTML = '<p style="color:#999;">No categorical column</p>'; return; }
+            const canvas = this.createCanvas(container, id);
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height;
+            const groups = {};
+            const col = catCols[0];
+            const step = Math.max(1, Math.floor(this.filteredData.length / 5000));
+            for (let i = 0; i < this.filteredData.length; i += step) {
+                const k = String(this.filteredData[i][col] || 'Unknown');
+                if (numCols.length > 0) {
+                    groups[k] = (groups[k] || 0) + (parseFloat(this.filteredData[i][numCols[0]]) || 0);
+                } else {
+                    groups[k] = (groups[k] || 0) + 1;
+                }
+            }
+            let entries = Object.entries(groups).sort((a, b) => b[1] - a[1]);
+            if (entries.length > 12) {
+                const top = entries.slice(0, 11);
+                const otherVal = entries.slice(11).reduce((s, e) => s + e[1], 0);
+                top.push(['Other', otherVal]);
+                entries = top;
+            }
+            const total = entries.reduce((s, e) => s + e[1], 0);
+            if (total === 0) { container.innerHTML = '<p>No data</p>'; return; }
+            const centerX = W / 2, centerY = H / 2;
+            const radius = Math.min(centerX, centerY) - 30;
+            const innerRadius = radius * 0.4;
+            const colors = ['#3498db', '#e74c3c', '#2ecc71', '#f39c12', '#9b59b6', '#1abc9c', '#e67e22', '#34495e', '#16a085', '#c0392b', '#8e44ad', '#27ae60'];
+            ctx.clearRect(0, 0, W, H);
+            let startAngle = -Math.PI / 2;
+            const slices = [];
+            entries.forEach(([label, count], idx) => {
+                const sliceAngle = (count / total) * Math.PI * 2;
+                const endAngle = startAngle + sliceAngle;
+                ctx.fillStyle = colors[idx % colors.length];
+                ctx.beginPath();
+                ctx.moveTo(centerX + Math.cos(startAngle) * innerRadius, centerY + Math.sin(startAngle) * innerRadius);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.arc(centerX, centerY, innerRadius, endAngle, startAngle, true);
+                ctx.closePath();
+                ctx.fill();
+                slices.push({ startAngle, endAngle, label, count, pct: ((count / total) * 100).toFixed(1) });
+                startAngle = endAngle;
+            });
+            document.getElementById(id + '_legend').innerHTML = entries.slice(0, 12).map(([l, c], i) => `<span class="legend-item"><span class="legend-color" style="background:${colors[i % colors.length]}"></span>${String(l).slice(0, 12)} (${((c / total) * 100).toFixed(1)}%)</span>`).join('');
+            canvas.onmousemove = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left - centerX, my = e.clientY - rect.top - centerY;
+                const dist = Math.sqrt(mx * mx + my * my);
+                if (dist >= innerRadius && dist <= radius) {
+                    let angle = Math.atan2(my, mx);
+                    if (angle < -Math.PI / 2) angle += Math.PI * 2;
+                    const hit = slices.find(s => angle >= s.startAngle && angle < s.startAngle + (s.endAngle - s.startAngle));
+                    if (hit) this.showTooltip(e, `${hit.label}\nValue: ${this.fmt(hit.count)}\nShare: ${hit.pct}%`);
+                    else this.hideTooltip();
+                } else this.hideTooltip();
+            };
+            canvas.onmouseleave = () => this.hideTooltip();
+        }
+
+        // ===== EXPORT =====
+        exportCSV() {
+            if (this.filteredData.length === 0) { alert('No data to export'); return; }
+            const headers = this.columns.join(',');
+            const rows = this.filteredData.map(row => this.columns.map(col => {
+                const v = row[col];
+                if (v === null || v === undefined) return '';
+                const s = String(v);
+                return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g, '""') + '"' : s;
+            }).join(',')).join('\n');
+            const csv = headers + '\n' + rows;
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'exported_data.csv'; a.click();
+            URL.revokeObjectURL(url);
+        }
+        exportJSON() {
+            if (this.filteredData.length === 0) { alert('No data to export'); return; }
+            const json = JSON.stringify(this.filteredData, null, 2);
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'exported_data.json'; a.click();
+            URL.revokeObjectURL(url);
+        }
+        exportDashboardJSON() {
+            const state = {
+                columns: this.columns,
+                columnTypes: this.columnTypes,
+                panels: this.panels,
+                timestamp: new Date().toISOString()
+            };
+            const json = JSON.stringify(state, null, 2);
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'dashboard_config.json'; a.click();
+            URL.revokeObjectURL(url);
+        }
+        importDashboardJSON() {
+            const input = document.createElement('input');
+            input.type = 'file'; input.accept = '.json';
+            input.onchange = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    try {
+                        const state = JSON.parse(ev.target.result);
+                        if (state.columnTypes) this.columnTypes = state.columnTypes;
+                        if (state.columns) this.columns = state.columns;
+                        this.updateUI();
+                        this.saveToStorage();
+                        alert('Dashboard configuration imported');
+                    } catch (err) { alert('Invalid dashboard JSON: ' + err.message); }
+                };
+                reader.readAsText(file);
+            };
+            input.click();
+        }
+
+        // ===== CLEAR =====
+        clearAll() {
+            if (!confirm('Clear all data and panels?')) return;
+            this.rawData = []; this.filteredData = []; this.columns = []; this.columnTypes = {}; this.panels = [];
+            document.getElementById('dataInput').value = '';
+            document.getElementById('searchFilter').value = '';
+            document.getElementById('valueFilter').value = '';
+            document.getElementById('columnFilter').value = '';
+            localStorage.removeItem('dataObservatory');
+            this.updateUI();
+        }
+
+        // ===== LOADING =====
+        showLoading(show) { document.getElementById('loading').classList.toggle('active', show); }
+
+        // ===== PERSISTENCE =====
+        saveToStorage() {
+            try {
+                const state = {
+                    rawData: this.rawData.slice(0, 2000),
+                    columns: this.columns,
+                    columnTypes: this.columnTypes,
+                    panels: this.panels
+                };
+                localStorage.setItem('dataObservatory', JSON.stringify(state));
+            } catch (e) { console.warn('Storage save failed:', e); }
+        }
+        loadFromStorage() {
+            try {
+                const saved = localStorage.getItem('dataObservatory');
+                if (saved) {
+                    const state = JSON.parse(saved);
+                    this.rawData = state.rawData || [];
+                    this.columns = state.columns || [];
+                    this.columnTypes = state.columnTypes || {};
+                    this.filteredData = [...this.rawData];
+                    if (this.rawData.length > 0) {
+                        setTimeout(() => this.updateUI(), 100);
+                    }
+                }
+            } catch (e) { console.warn('Storage load failed:', e); }
+        }
+    }
+
+    const app = new DataObservatory();
+    </script>
+</body>
+</html>

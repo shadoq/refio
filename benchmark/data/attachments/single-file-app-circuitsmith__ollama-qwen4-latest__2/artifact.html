@@ -1,0 +1,1465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CircuitSmith — Digital Logic Simulator</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#0f141b;color:#cfd8e3;
+ font:12px/1.45 "Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+#toolbar{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#182230;
+ border-bottom:1px solid #26313f;flex-wrap:wrap}
+#toolbar .grp{display:flex;align-items:center;gap:4px;padding-right:8px;margin-right:2px;border-right:1px solid #26313f}
+#toolbar .grp:last-child{border-right:none}
+.btn{background:#22303f;border:1px solid #33455a;color:#cfd8e3;border-radius:4px;padding:4px 9px;cursor:pointer}
+.btn:hover{background:#2c3d50;border-color:#46617f}
+.btn:hover{background:#2c3d50;border-color:#46617f}
+.btn:active{transform:translateY(1px)}
+.btn.on{background:#1f6feb;border-color:#3b82f6;color:#fff}
+.btn.danger{background:#3a2029;border-color:#5c2b36}
+.btn.danger:hover{background:#4d2733}
+.btn:disabled{opacity:.45;cursor:default}
+#toolbar label{color:#8b9bb0}
+#toolbar select,#toolbar input[type=number]{background:#101822;border:1px solid #33455a;border-radius:4px;padding:3px 5px}
+#toolbar input[type=number]{width:70px}
+#toolbar .title{font-weight:700;letter-spacing:.5px;color:#7fd1ff;margin-right:6px}
+#main{flex:1;display:flex;min-height:0}
+#sidebar{width:172px;background:#141c26;border-right:1px solid #26313f;overflow-y:auto;padding:6px}
+#sidebar h4{margin:8px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#6f8199}
+.libitem{display:flex;align-items:center;gap:6px;padding:4px 6px;margin-bottom:2px;background:#1b2531;
+ border:1px solid #26313f;border-radius:4px;cursor:grab;user-select:none}
+.libitem:hover{background:#243244;border-color:#3b82f6}
+.libitem .sw{width:10px;height:10px;border-radius:2px;background:#4b6b8f;flex:none}
+#viewport{flex:1;position:relative;overflow:hidden;background:#0b1017;touch-action:none}
+#canvas{position:absolute;left:0;top:0;cursor:crosshair}
+#panel{width:320px;background:#141c26;border-left:1px solid #26313f;display:flex;flex-direction:column;min-height:0}
+#tabs{display:flex;background:#182230;border-bottom:1px solid #26313f}
+#tabs button{flex:1;background:none;border:none;border-bottom:2px solid transparent;padding:7px 4px;
+ color:#8b9bb0;cursor:pointer;font-size:11px}
+#tabs button.on{color:#7fd1ff;border-bottom-color:#1f6feb;background:#1b2531}
+.tabpage{display:none;flex:1;overflow:auto;padding:8px;min-height:0}
+.tabpage.on{display:block}
+table{border-collapse:collapse;width:100%;font-size:11px}
+th,td{border:1px solid #26313f;padding:2px 5px;text-align:center;white-space:nowrap}
+th{background:#1b2531;color:#9fb3cc;position:sticky;top:0}
+td.v1{color:#4ade80;font-weight:700}
+td.v0{color:#f87171}
+td.vx{color:#fbbf24}
+td.vz{color:#60a5fa}
+tr.sel{background:#1f2f42}
+.row{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.row label{width:88px;color:#8b9bb0;flex:none}
+.row input[type=text],.row input[type=number],.row select{flex:1;background:#101822;border:1px solid #33455a;border-radius:3px;padding:3px 5px;min-width:0}
+.row input[type=range]{flex:1}
+.sec{margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#6f8199;border-bottom:1px solid #26313f;padding-bottom:2px}
+.hint{color:#6f8199;font-size:11px}
+.msg{padding:4px 6px;border-radius:3px;margin-bottom:4px;font-size:11px}
+.msg.err{background:#2a1a1e;border-left:3px solid #ef4444}
+.msg.warn{background:#2a2418;border-left:3px solid #f59e0b}
+.msg.ok{background:#16261d;border-left:3px solid #22c55e}
+#status{display:flex;gap:14px;padding:3px 8px;background:#182230;border-top:1px solid #26313f;font-size:11px;color:#8b9bb0}
+#status b{color:#cfd8e3;font-weight:600}
+#ttCanvas{width:100%;background:#0d131c;border:1px solid #26313f;border-radius:3px}
+.kv{display:flex;justify-content:space-between;gap:8px;padding:1px 0}
+.kv span:first-child{color:#8b9bb0}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{padding:2px 6px;border-radius:3px;background:#1b2531;border:1px solid #26313f;cursor:pointer;font-family:monospace}
+.chip:hover{border-color:#3b82f6}
+.chip.s1{color:#4ade80;border-color:#22693c}
+.chip.s0{color:#f87171}
+.chip.sz{color:#60a5fa}
+.chip.sx{color:#fbbf24}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#2c3a4b;border-radius:5px}
+::-webkit-scrollbar-track{background:#101822}
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <span class="title">CIRCUITSMITH</span>
+  <span class="grp">
+    <button class="btn" id="btnNew" title="New circuit (clears canvas)">New</button>
+    <button class="btn" id="btnSave" title="Save to browser storage">Save</button>
+    <button class="btn" id="btnLoad" title="Load from browser storage">Load</button>
+    <button class="btn" id="btnExport" title="Download circuit as JSON">Export JSON</button>
+    <button class="btn" id="btnImport" title="Load circuit from JSON file">Import JSON</button>
+    <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+  </span>
+  <span class="grp">
+    <button class="btn" id="btnRun" title="Run / pause simulation">▶ Run</button>
+    <button class="btn" id="btnStep" title="Advance one simulation step">⏭ Step</button>
+    <label>Clock <input type="number" id="clkPeriod" min="10" step="10" value="500"> ms</label>
+    <button class="btn" id="btnGrid" title="Toggle snap to grid">Snap</button>
+    <button class="btn" id="btnZoomIn" title="Zoom in">＋</button>
+    <button class="btn" id="btnZoomOut" title="Zoom out">－</button>
+    <button class="btn" id="btnZoomFit" title="Fit circuit to view">Fit</button>
+    <button class="btn" id="btnZoom100" title="Reset zoom to 100%">100%</button>
+  </span>
+  <span class="grp">
+    <label>Example</label>
+    <select id="exampleSel">
+      <option value="">— choose —</option>
+      <option value="halfadder">Half Adder</option>
+      <option value="fulladder">Full Adder</option>
+      <option value="adder4">4-bit Ripple Carry Adder</option>
+      <option value="counter">4-bit Binary Counter</option>
+      <option value="mux">4:1 Multiplexer</option>
+      <option value="sr">SR Latch (NOR)</option>
+    </select>
+  </span>
+  <span class="grp">
+    <button class="btn" id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button class="btn" id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
+    <button class="btn" id="btnCopy" title="Copy (Ctrl+C)">Copy</button>
+    <button class="btn" id="btnPaste" title="Paste (Ctrl+V)">Paste</button>
+    <button class="btn" id="btnDel" title="Delete selection (Del)">Delete</button>
+    <button class="btn" id="btnRotate" title="Rotate selection (R)">Rotate</button>
+    <button class="btn danger" id="btnValidate" title="Check circuit for problems">Validate</button>
+  </span>
+</div>
+<div id="main">
+  <div id="sidebar"></div>
+  <div id="viewport"><canvas id="canvas"></canvas></div>
+  <div id="panel">
+    <div id="tabs">
+      <button data-tab="inspector" class="on">Inspector</button>
+      <button data-tab="truth">Truth Table</button>
+      <button data-tab="timing">Timing</button>
+      <button data-tab="valid">Validation</button>
+    </div>
+    <div class="tabpage on" id="tab-inspector"></div>
+    <div class="tabpage" id="tab-truth"></div>
+    <div class="tabpage" id="tab-timing"></div>
+    <div class="tabpage" id="tab-valid"></div>
+  </div>
+</div>
+<div id="status">
+  <span>State: <b id="stRun">stopped</b></span>
+  <span>Step: <b id="stStep">0</b></span>
+  <span>Iter: <b id="stIter">0</b></span>
+  <span>Components: <b id="stComp">0</b></span>
+  <span>Wires: <b id="stWire">0</b></span>
+  <span>Selection: <b id="stSel">0</b></span>
+  <span>Zoom: <b id="stZoom">100%</b></span>
+  <span id="stMsg"></span>
+</div>
+<script>
+"use strict";
+/* ============================== constants ============================== */
+var GRID=20, PIN=8, PINR=7, MAXITER=200, MAXSTEPS=4000;
+var WIRECOL={'0':'#ef4444','1':'#22c55e','Z':'#3b82f6','X':'#f59e0b'};
+var WIRELBL={'0':'0','1':'1','Z':'Z','X':'X'};
+var VALS=['0','1','Z','X'];
+var VIDX={'0':0,'1':1,'Z':2,'X':3};
+var VCOL={'0':'#f87171','1':'#4ade80','Z':'#60a5fa','X':'#fbbf24'};
+var VNAME={'0':'LOW','1':'HIGH','Z':'Hi-Z','X':'UNDEF'};
+var GATE_IN={'NOT':1,'AND':2,'NAND':2,'OR':2,'NOR':2,'XOR':2,'XNOR':2,'BUF':1,'TS':2,
+ 'MUX':4,'DEMUX':3,'HALFADD':2,'FULLADD':3,'DFF':3,'JKFF':3,'REGISTER':4,'COUNTER':3};
+var GATE_OUT={'NOT':1,'AND':1,'NAND':1,'OR':1,'NOR':1,'XOR':1,'XNOR':1,'BUF':1,'TS':1,'MUX':1,
+ 'DEMUX':1,'HALFADD':2,'FULLADD':2,'DFF':2,'JKFF':2,'REGISTER':4,'COUNTER':4};
+var GATE_LABEL={NOT:'NOT',AND:'AND',NAND:'NAND',OR:'OR',NOR:'NOR',XOR:'XOR',XNOR:'XNOR',
+ TS:'TRI-STATE',MUX:'MUX',DEMUX:'DEMUX',HALFADD:'HALF ADD',FULLADD:'FULL ADD',
+ DFF:'D-FF',JKFF:'JK-FF',REGISTER:'REG',COUNTER:'CNT'};
+var LIB=[
+ {cat:'Sources',items:[
+  {type:'SWITCH',name:'Input Switch',w:60,h:40},
+  {type:'BUTTON',name:'Push Button',w:60,h:40},
+  {type:'CLOCK',name:'Clock',w:60,h:40},
+  {type:'CONST',name:'Constant 0/1',w:60,h:40}]},
+ {cat:'Gates',items:[
+  {type:'NOT',name:'NOT (Inverter)',w:60,h:40},
+  {type:'AND',name:'AND',w:70,h:50},
+  {type:'NAND',name:'NAND',w:70,h:50},
+  {type:'OR',name:'OR',w:70,h:50},
+  {type:'NOR',name:'NOR',w:70,h:50},
+  {type:'XOR',name:'XOR',w:70,h:50},
+  {type:'XNOR',name:'XNOR',w:70,h:50},
+  {type:'TS',name:'Tri-State Buffer',w:80,h:50}]},
+ {cat:'Storage',items:[
+  {type:'DFF',name:'D Flip-Flop',w:80,h:60},
+  {type:'JKFF',name:'JK Flip-Flop',w:80,h:60},
+  {type:'REGISTER',name:'4-bit Register',w:100,h:80},
+  {type:'COUNTER',name:'4-bit Counter',w:100,h:80}]},
+ {cat:'Misc',items:[
+  {type:'LED',name:'LED',w:50,h:40},
+  {type:'SEG7',name:'7-Segment Display',w:70,h:80},
+  {type:'MUX',name:'4:1 Multiplexer',w:90,h:80},
+  {type:'DEMUX',name:'1:4 Demultiplexer',w:90,h:80},
+  {type:'HALFADD',name:'Half Adder',w:80,h:60},
+  {type:'FULLADD',name:'Full Adder',w:80,h:70},
+  {type:'PROBE',name:'Logic Probe',w:70,h:30}]}
+];
+var TYPE2CAT={};
+LIB.forEach(function(g){g.items.forEach(function(it){TYPE2CAT[it.type]=g.cat;});});
+
+/* ============================== state ============================== */
+var comps=[], wires=[], nextId=1;
+var selComps=new Set(), selWires=new Set();
+var running=false, simStep=0, lastIter=0, unstable=false;
+var clockPeriod=500, clockAcc=0, lastTs=0;
+var snap=true, zoom=1, panX=40, panY=40;
+var undoStack=[], redoStack=[], clip=null;
+var ttData=null, ttSel=null, tdData=null;
+var probeLog={};
+var msgTimer=null;
+
+/* ============================== helpers ============================== */
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function clamp(v,a,b){return v<a?a:(v>b?b:v);}
+function snapv(v){return snap?Math.round(v/GRID)*GRID:Math.round(v);}
+function msg(t){$('stMsg').textContent=t;if(msgTimer)clearTimeout(msgTimer);msgTimer=setTimeout(function(){$('stMsg').textContent='';},4000);}
+function compById(id){for(var i=0;i<comps.length;i++)if(comps[i].id===id)return comps[i];return null;}
+function wireById(id){for(var i=0;i<wires.length;i++)if(wires[i].id===id)return wires[i];return null;}
+function inSel(c){return selComps.has(c.id);}
+
+/* ============================== component model ============================== */
+function makeComp(type,x,y){
+  var c={id:nextId++,type:type,x:x,y:y,rot:0,ins:[],outs:[],props:{},state:{},val:null};
+  var ni=(GATE_IN[type]||0), no=(GATE_OUT[type]||0);
+  for(var i=0;i<ni;i++)c.ins.push({name:'I'+i,val:'X'});
+  for(var j=0;j<no;j++)c.outs.push({name:'O'+j,val:'X'});
+  switch(type){
+    case 'SWITCH': c.props.on=false; c.state.on=false; c.outs[0].val='0'; break;
+    case 'BUTTON': c.props.mode='push'; c.props.level='1'; c.state.on=false; c.outs[0].val='0'; break;
+    case 'CLOCK': c.props.period=500; c.props.duty=50; c.state.phase=0; c.state.on=false; c.outs[0].val='0'; break;
+    case 'CONST': c.props.value='0'; c.outs[0].val='0'; break;
+    case 'LED': c.props.on='0'; c.state.on='0'; break;
+    case 'SEG7': c.props.value='0'; c.state.value='0'; break;
+    case 'DFF': c.props.mode='rising'; c.state.clk=0; c.state.clkPrev=0; c.state.q='0'; c.state.qn='0'; break;
+    case 'JKFF': c.props.mode='rising'; c.state.clk=0; c.state.clkPrev=0; c.state.q='0'; c.state.qn='0'; break;
+    case 'REGISTER': c.props.width=4; c.props.mode='rising'; c.state.clk=0; c.state.clkPrev=0; c.state.q='0000'; break;
+    case 'COUNTER': c.props.mode='rising'; c.props.max=15; c.state.clk=0; c.state.clkPrev=0; c.state.count=0; break;
+    case 'MUX': c.props.sel='00'; c.state.sel='00'; break;
+    case 'DEMUX': c.props.sel='00'; c.state.sel='00'; break;
+    case 'PROBE': c.state.value='X'; break;
+  }
+  if(type==='TS'){c.ins[1].val='1';}
+  return c;
+}
+function compSize(c){
+  var it=findLib(c.type); var w=it?it.w:70, h=it?it.h:50;
+  return (c.rot%2===0)?{w:w,h:h}:{w:h,h:w};
+}
+function findLib(type){
+  for(var i=0;i<LIB.length;i++){var its=LIB[i].items;for(var j=0;j<its.length;j++)if(its[j].type===type)return its[j];}
+  return null;
+}
+function pinPos(c,idx){
+  var s=compSize(c), lx, ly;
+  if(c.rot===0){lx=0;ly=s.h*(idx+0.5)/(c.ins.length+1);}
+  else if(c.rot===1){lx=s.w*(idx+0.5)/(c.ins.length+1);ly=s.h;}
+  else if(c.rot===2){lx=s.w;ly=s.h*(idx+0.5)/(c.ins.length+1);}
+  else {lx=s.w*(idx+0.5)/(c.ins.length+1);ly=0;}
+  return {x:c.x+lx,y:c.y+ly};
+}
+function outPos(c,idx){
+  var s=compSize(c), lx, ly;
+  if(c.rot===0){lx=s.w;ly=s.h*(idx+0.5)/(c.outs.length+1);}
+  else if(c.rot===1){lx=s.w*(idx+0.5)/(c.outs.length+1);ly=0;}
+  else if(c.rot===2){lx=0;ly=s.h*(idx+0.5)/(c.outs.length+1);}
+  else {lx=s.w*(idx+0.5)/(c.outs.length+1);ly=s.h;}
+  return {x:c.x+lx,y:c.y+ly};
+}
+function pinAt(wx,wy){
+  for(var i=comps.length-1;i>=0;i--){
+    var c=comps[i], n=c.ins.length;
+    for(var k=0;k<n;k++){var p=pinPos(c,k);
+      if(Math.abs(p.x-wx)<=PINR&&Math.abs(p.y-wy)<=PINR)return{comp:c,idx:k,dir:'in'};}
+    n=c.outs.length;
+    for(var k2=0;k2<n;k2++){var q=outPos(c,k2);
+      if(Math.abs(q.x-wx)<=PINR&&Math.abs(q.y-wy)<=PINR)return{comp:c,idx:k2,dir:'out'};}
+  }
+  return null;
+}
+function compAt(wx,wy){
+  for(var i=comps.length-1;i>=0;i--){var c=comps[i],s=compSize(c);
+    if(wx>=c.x&&wx<=c.x+s.w&&wy>=c.y&&wy<=c.y+s.h)return c;}
+  return null;
+}
+function wireAt(wx,wy){
+  for(var i=wires.length-1;i>=0;i--){var w=wires[i];
+    for(var k=0;k<w.pts.length-1;k++){
+      var a=w.pts[k],b=w.pts[k+1];
+      if(segDist(wx,wy,a,b)<7)return w;}
+    for(var j=1;j<w.pts.length;j++){if(Math.abs(w.pts[j].x-wx)<7&&Math.abs(w.pts[j].y-wy)<7)return w;}
+  }
+  return null;
+}
+function segDist(px,py,a,b){
+  var dx=b.x-a.x, dy=b.y-a.y, L=dx*dx+dy*dy;
+  if(L===0)return Math.hypot(px-a.x,py-a.y);
+  var t=clamp(((px-a.x)*dx+(py-a.y)*dy)/L,0,1);
+  return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
+}
+function routeWire(a,b){
+  var midx=Math.round(((a.x+b.x)/2)/GRID)*GRID;
+  return [{x:a.x,y:a.y},{x:midx,y:a.y},{x:midx,y:b.y},{x:b.x,y:b.y}];
+}
+function addWire(from,to){
+  var a=outPos(from.comp,from.idx), b=pinPos(to.comp,to.idx);
+  var w={id:nextId++,from:{c:from.comp.id,p:from.idx},to:{c:to.comp.id,p:to.idx},pts:routeWire(a,b),val:'X'};
+  wires.push(w); return w;
+}
+function removeWire(id){
+  for(var i=0;i<wires.length;i++)if(wires[i].id===id){wires.splice(i,1);return;}
+}
+function removeComp(id){
+  wires=wires.filter(function(w){return w.from.c!==id&&w.to.c!==id;});
+  comps=comps.filter(function(c){return c.id!==id;});
+  selComps.delete(id);
+}
+
+/* ============================== simulation engine ============================== */
+function resetSim(){
+  comps.forEach(function(c){
+    c.val=null;
+    switch(c.type){
+      case 'SWITCH': c.state.on=!!c.props.on; c.outs[0].val=c.state.on?'1':'0'; break;
+      case 'BUTTON': c.state.on=false; c.outs[0].val='0'; break;
+      case 'CLOCK': c.state.phase=0; c.state.on=false; c.outs[0].val='0'; break;
+      case 'CONST': c.outs[0].val=(c.props.value==='1')?'1':'0'; break;
+      case 'LED': c.state.on='0'; break;
+      case 'SEG7': c.state.value='0'; break;
+      case 'DFF': case 'JKFF': c.state.clk=0; c.state.clkPrev=0; c.state.q='0'; c.state.qn='0'; break;
+      case 'REGISTER': c.state.clk=0; c.state.clkPrev=0; c.state.q='0000'; break;
+      case 'COUNTER': c.state.clk=0; c.state.clkPrev=0; c.state.count=0; break;
+      case 'MUX': c.state.sel='00'; break;
+      case 'DEMUX': c.state.sel='00'; break;
+      case 'PROBE': c.state.value='X'; break;
+    }
+    c.ins.forEach(function(p){p.val='X';});
+    c.outs.forEach(function(p){p.val='X';});
+  });
+  wires.forEach(function(w){w.val='X';});
+  simStep=0; clockAcc=0; unstable=false; lastIter=0;
+  probeLog={};
+  propagate();
+}
+function propagate(){
+  var iter=0, prev=null, key='';
+  for(iter=0;iter<MAXITER;iter++){
+    key=comps.map(function(c){return c.id+':'+c.ins.map(function(p){return p.val;}).join(',')+'|'+c.outs.map(function(p){return p.val;}).join(',');}).join(';');
+    if(prev!==null&&key===prev){lastIter=iter;return;}
+    prev=key;
+    tickSources(iter);
+    evalComps();
+    evalWires();
+  }
+  lastIter=iter; unstable=true;
+}
+function tickSources(iter){
+  for(var i=0;i<comps.length;i++){
+    var c=comps[i];
+    switch(c.type){
+      case 'SWITCH': c.outs[0].val=c.state.on?'1':'0'; break;
+      case 'BUTTON': c.outs[0].val=c.state.on?(c.props.level==='1'?'1':'0'):'0'; break;
+      case 'CONST': c.outs[0].val=(c.props.value==='1')?'1':'0'; break;
+      case 'CLOCK': {
+        var per=Math.max(20,+c.props.period||500);
+        var ph=(iter*per)%per;
+        var on=ph<per*(clamp(+c.props.duty||50,1,100)/100);
+        c.state.on=on; c.outs[0].val=on?'1':'0'; break;
+      }
+    }
+  }
+}
+function evalComps(){
+  for(var i=0;i<comps.length;i++){
+    var c=comps[i], t=c.type, ins=c.ins, outs=c.outs;
+    var v=ins.map(function(p){return p.val;});
+    var all01=v.every(function(x){return x==='0'||x==='1';});
+    function bin(a,b){ // returns '0','1','X'
+      if(a==='X'||b==='X')return 'X';
+      return (a==='1'&&b==='1')?'1':'0';
+    }
+    function any1(){return v.some(function(x){return x==='1';});}
+    function allOne(){return v.length>0&&v.every(function(x){return x==='1';});}
+    function inv(x){return x==='X'?'X':(x==='1'?'0':'1');}
+    switch(t){
+      case 'NOT': outs[0].val=inv(v[0]); break;
+      case 'BUF': outs[0].val=v[0]==='X'?'X':v[0]; break;
+      case 'AND': outs[0].val=v[0]==='X'||v[1]==='X'?'X':((v[0]==='1'&&v[1]==='1')?'1':'0'); break;
+      case 'NAND': outs[0].val=v[0]==='X'||v[1]==='X'?'X':((v[0]==='1'&&v[1]==='1')?'0':'1'); break;
+      case 'OR': outs[0].val=v[0]==='X'||v[1]==='X'?'X':((v[0]==='1'||v[1]==='1')?'1':'0'); break;
+      case 'NOR': outs[0].val=v[0]==='X'||v[1]==='X'?'X':((v[0]==='1'||v[1]==='1')?'0':'1'); break;
+      case 'XOR': outs[0].val=xorv(v[0],v[1]); break;
+      case 'XNOR': outs[0].val=xnorv(v[0],v[1]); break;
+      case 'TS': {
+        var en=v[1];
+        outs[0].val=(en==='0')?'Z':(v[0]==='X'?'X':v[0]); break;
+      }
+      case 'HALFADD': {
+        var s=xorv(v[0],v[1]), co=andv(v[0],v[1]);
+        outs[0].val=s; outs[1].val=co; break;
+      }
+      case 'FULLADD': {
+        var a=v[0],b=v[1],cin=v[2];
+        if(a==='X'||b==='X'||cin==='X'){outs[0].val='X';outs[1].val='X';}
+        else{var sum=(+a)+(+b)+(+cin); outs[0].val=(sum&1)?'1':'0'; outs[1].val=(sum>1)?'1':'0';}
+        break;
+      }
+      case 'DFF': case 'JKFF': {
+        var clk=v[0], mode=c.props.mode;
+        var cur=(clk==='1')?1:0;
+        var trig=false;
+        if(mode==='rising')trig=(cur===1&&c.state.clkPrev===0);
+        else if(mode==='falling')trig=(cur===0&&c.state.clkPrev===1);
+        else if(mode==='high')trig=(cur===1);
+        if(trig){
+          if(t==='DFF'){ c.state.q=(v[1]==='X')?'X':v[1]; }
+          else { // JK
+            var J=v[1],K=v[2];
+            if(J==='X'||K==='X')c.state.q='X';
+            else if(J==='0'&&K==='0'){/*hold*/}
+            else if(J==='1'&&K==='0')c.state.q='1';
+            else if(J==='0'&&K==='1')c.state.q='0';
+            else c.state.q=(c.state.q==='1')?'0':'1';
+          }
+        }
+        c.state.clkPrev=cur; c.state.clk=cur;
+        outs[0].val=c.state.q; outs[1].val=(c.state.q==='X')?'X':((c.state.q==='1')?'0':'1');
+        break;
+      }
+      case 'REGISTER': {
+        var clk2=v[0], mode2=c.props.mode, cur2=(clk2==='1')?1:0;
+        var tr2=(mode2==='rising')?(cur2===1&&c.state.clkPrev===0):(cur2===0&&c.state.clkPrev===1);
+        if(tr2){
+          var q=c.state.q||'', nq='';
+          for(var bi=0;bi<4;bi++){ nq+=(v[bi+1]==='X')?'X':v[bi+1]; }
+          c.state.q=nq;
+        }
+        c.state.clkPrev=cur2; c.state.clk=cur2;
+        for(var oi=0;oi<4;oi++)outs[oi].val=c.state.q.charAt(oi);
+        break;
+      }
+      case 'COUNTER': {
+        var clk3=v[0], cur3=(clk3==='1')?1:0;
+        var tr3=(c.props.mode==='falling')?(cur3===0&&c.state.clkPrev===1):(cur3===1&&c.state.clkPrev===0);
+        if(tr3){ c.state.count=((c.state.count+1)%( (+c.props.max||15)+1 )); }
+        c.state.clkPrev=cur3; c.state.clk=cur3;
+        var cnt=c.state.count;
+        for(var ci=0;ci<4;ci++)outs[ci].val=((cnt>>ci)&1)?'1':'0';
+        break;
+      }
+      case 'MUX': {
+        var sel=v.slice(1,3).map(function(x){return x==='1'?'1':'0';});
+        var selStr=sel.join('');
+        var idx=parseInt(selStr,2); if(isNaN(idx))idx=0;
+        var chosen=v[idx];
+        c.state.sel=selStr;
+        outs[0].val=(chosen==='X')?'X':chosen;
+        break;
+      }
+      case 'DEMUX': {
+        var d=v[0], s1=v[1], s2=v[2];
+        var si=(s1==='1'?1:0)+(s2==='1'?2:0);
+        for(var di=0;di<4;di++)outs[di].val=(di===si)?d:'0';
+        c.state.sel=''+si;
+        break;
+      }
+      case 'LED': {
+        c.state.on=(v[0]==='1')?'1':'0'; break;
+      }
+      case 'SEG7': {
+        var raw=v[0];
+        c.state.value=(raw==='X')?'X':raw; break;
+      }
+      case 'PROBE': {
+        c.state.value=v[0]; break;
+      }
+    }
+  }
+}
+function xorv(a,b){if(a==='X'||b==='X')return 'X';return (a!==b)?'1':'0';}
+function xnorv(a,b){if(a==='X'||b==='X')return 'X';return (a===b)?'1':'0';}
+function andv(a,b){if(a==='X'||b==='X')return 'X';return (a==='1'&&b==='1')?'1':'0';}
+function evalWires(){
+  for(var i=0;i<wires.length;i++){
+    var w=wires[i];
+    var c=compById(w.from.c);
+    w.val=c?c.outs[w.from.p].val:'X';
+  }
+}
+function clockTick(){
+  var clocks=comps.filter(function(c){return c.type==='CLOCK';});
+  if(!clocks.length)return false;
+  var minPer=Math.min.apply(null,clocks.map(function(c){return Math.max(20,+c.props.period||500);}));
+  var anyChanged=false;
+  clocks.forEach(function(c){
+    c.state.phase=((c.state.phase||0)+Math.max(20,+c.props.period||500))%Math.max(20,+c.props.period||500);
+    var per=Math.max(20,+c.props.period||500);
+    var on=c.state.phase<per*(clamp(+c.props.duty||50,1,100)/100);
+    if(on!==c.state.on)anyChanged=true;
+    c.state.on=on; c.outs[0].val=on?'1':'0';
+  });
+  return anyChanged;
+}
+function stepOnce(){
+  simStep++;
+  clockTick();
+  propagate();
+  recordTiming();
+  updateStatus();
+}
+
+/* ============================== timing diagram ============================== */
+function recordTiming(){
+  var sig=comps.filter(function(c){return c.type!=='PROBE';});
+  if(!tdData||tdData.comps.length!==sig.length){
+    tdData={comps:sig.map(function(c){return c.id;}),frames:[]};
+  }
+  var frame=sig.map(function(c){
+    if(c.outs.length)return c.outs[0].val;
+    if(c.ins.length)return c.ins[0].val;
+    return 'X';
+  });
+  tdData.frames.push(frame);
+  if(tdData.frames.length>120)tdData.frames.shift();
+  if($('tab-timing').classList.contains('on'))drawTiming();
+}
+
+/* ============================== view / canvas ============================== */
+var cv=$('canvas'), ctx=cv.getContext('2d');
+var vp=$('viewport');
+function resize(){
+  var r=vp.getBoundingClientRect();
+  var dpr=window.devicePixelRatio||1;
+  cv.width=Math.max(1,Math.round(r.width*dpr));
+  cv.height=Math.max(1,Math.round(r.height*dpr));
+  cv.style.width=r.width+'px'; cv.style.height=r.height+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  draw();
+}
+function toWorld(sx,sy){return {x:(sx-panX)/zoom,y:(sy-panY)/zoom};}
+function toScreen(wx,wy){return {x:wx*zoom+panX,y:wy*zoom+panY};}
+
+var drag=null; // interaction state
+function draw(){
+  var r=vp.getBoundingClientRect(), W=r.width, H=r.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#0b1017'; ctx.fillRect(0,0,W,H);
+  drawGrid(W,H);
+  ctx.save();
+  ctx.translate(panX,panY); ctx.scale(zoom,zoom);
+  wires.forEach(drawWire);
+  if(drag&&drag.mode==='wire'){
+    var a=drag.start;
+    ctx.strokeStyle='#7fd1ff'; ctx.setLineDash([5,4]); ctx.lineWidth=1.5/zoom;
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(drag.wx,drag.wy); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  comps.forEach(drawComp);
+  drawMarquee();
+  ctx.restore();
+  drawOverlay(W,H);
+}
+function drawGrid(W,H){
+  var g=GRID*zoom;
+  if(g<6)return;
+  ctx.strokeStyle='#141d28'; ctx.lineWidth=1;
+  ctx.beginPath();
+  var ox=panX%g, oy=panY%g;
+  for(var x=ox;x<W;x+=g){ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,H);}
+  for(var y=oy;y<H;y+=g){ctx.moveTo(0,Math.round(y)+.5);ctx.lineTo(W,Math.round(y)+.5);}
+  ctx.stroke();
+  ctx.strokeStyle='#1e2b3a';
+  ctx.beginPath();
+  var g5=g*5;
+  var ox5=panX%g5, oy5=panY%g5;
+  for(var x5=ox5;x5<W;x5+=g5){ctx.moveTo(Math.round(x5)+.5,0);ctx.lineTo(Math.round(x5)+.5,H);}
+  for(var y5=oy5;y5<H;y5+=g5){ctx.moveTo(0,Math.round(y5)+.5);ctx.lineTo(W,Math.round(y5)+.5);}
+  ctx.stroke();
+}
+function drawWire(w){
+  var sel=selWires.has(w.id);
+  var col=WIRECOL[w.val]||'#f59e0b';
+  ctx.strokeStyle=sel?'#ffffff':col;
+  ctx.lineWidth=(sel?2.6:1.8)/zoom;
+  ctx.lineJoin='round'; ctx.lineCap='round';
+  ctx.beginPath();
+  ctx.moveTo(w.pts[0].x,w.pts[0].y);
+  for(var i=1;i<w.pts.length;i++)ctx.lineTo(w.pts[i].x,w.pts[i].y);
+  ctx.stroke();
+  // value label at midpoint
+  var mid=midOfWire(w);
+  ctx.font=(10/zoom)+'px monospace';
+  ctx.fillStyle=col; ctx.textAlign='center'; ctx.textBaseline='bottom';
+  ctx.fillText(WIRELBL[w.val]||'?',mid.x,mid.y-2/zoom);
+}
+function midOfWire(w){
+  var tot=0,segs=[];
+  for(var i=0;i<w.pts.length-1;i++){
+    var d=Math.abs(w.pts[i+1].x-w.pts[i].x)+Math.abs(w.pts[i+1].y-w.pts[i].y);
+    segs.push(d); tot+=d;
+  }
+  if(tot===0)return w.pts[0];
+  var acc=0;
+  for(var j=0;j<segs.length;j++){
+    if(acc+segs[j]>=tot/2){
+      var t=(tot/2-acc)/(segs[j]||1);
+      return {x:w.pts[j].x+(w.pts[j+1].x-w.pts[j].x)*t,y:w.pts[j].y+(w.pts[j+1].y-w.pts[j].y)*t};
+    }
+    acc+=segs[j];
+  }
+  return w.pts[0];
+}
+function drawComp(c){
+  var s=compSize(c), sel=inSel(c);
+  ctx.save();
+  ctx.translate(c.x,c.y);
+  // body
+  ctx.fillStyle=sel?'#22344a':'#182430';
+  ctx.strokeStyle=sel?'#7fd1ff':'#33455a';
+  ctx.lineWidth=(sel?2:1)/zoom;
+  roundRect(0,0,s.w,s.h,4); ctx.fill(); ctx.stroke();
+  ctx.font=(10/zoom)+'px "Segoe UI",sans-serif';
+  ctx.fillStyle='#9fb3cc'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  var lbl=GATE_LABEL[c.type]||c.type;
+  if(c.type==='SEG7'){
+    drawSeg7(c,s);
+  } else if(c.type==='LED'){
+    drawLED(c,s);
+  } else if(c.type==='SWITCH'||c.type==='BUTTON'){
+    drawSwitchBody(c,s);
+  } else if(c.type==='CLOCK'){
+    ctx.fillText('CLK',s.w/2,s.h/2-6/zoom);
+    ctx.font=(8/zoom)+'px monospace'; ctx.fillStyle='#6f8199';
+    ctx.fillText(c.props.period+'ms',s.w/2,s.h/2+7/zoom);
+  } else if(c.type==='CONST'){
+    ctx.fillText('CONST '+c.props.value,s.w/2,s.h/2);
+  } else if(c.type==='PROBE'){
+    ctx.fillStyle=VCOL[c.state.value]||'#fbbf24';
+    ctx.fillText('P:'+VNAME[c.state.value],s.w/2,s.h/2);
+  } else {
+    ctx.fillText(lbl,s.w/2,s.h/2);
+    if(c.outs.length>1){ctx.font=(8/zoom)+'px monospace';ctx.fillStyle='#6f8199';
+      ctx.fillText(c.outs.map(function(o){return o.val;}).join(''),s.w/2,s.h-7/zoom);}
+  }
+  // pins
+  var n=c.ins.length;
+  for(var i=0;i<n;i++){
+    var p=pinPos(c,i), lx=(p.x-c.x), ly=(p.y-c.y);
+    ctx.fillStyle=VCOL[c.ins[i].val]||'#fbbf24';
+    ctx.beginPath(); ctx.arc(lx,ly,PIN/2+1,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='#0b1017'; ctx.lineWidth=1/zoom; ctx.stroke();
+  }
+  n=c.outs.length;
+  for(var j=0;j<n;j++){
+    var q=outPos(c,j), qx=(q.x-c.x), qy=(q.y-c.y);
+    ctx.fillStyle=VCOL[c.outs[j].val]||'#fbbf24';
+    ctx.beginPath(); ctx.arc(qx,qy,PIN/2+1,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='#0b1017'; ctx.stroke();
+  }
+  ctx.restore();
+}
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+}
+function drawLED(c,s){
+  var on=c.state.on==='1';
+  var cx=s.w/2, cy=s.h/2, rad=Math.min(s.w,s.h)/3;
+  ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2);
+  ctx.fillStyle=on?'#22c55e':'#1c2a33';
+  ctx.fill();
+  ctx.strokeStyle=on?'#86efac':'#33455a'; ctx.lineWidth=1.5/zoom; ctx.stroke();
+  if(on){ctx.save();ctx.globalAlpha=.35;ctx.beginPath();ctx.arc(cx,cy,rad*1.7,0,Math.PI*2);
+    ctx.fillStyle='#22c55e';ctx.fill();ctx.restore();}
+  ctx.font=(8/zoom)+'px monospace'; ctx.fillStyle='#6f8199'; ctx.textAlign='center';
+  ctx.fillText(on?'ON':'OFF',cx,s.h-5/zoom);
+}
+var SEGMAP={'0':'abcdef','1':'bc','2':'abged','3':'abgcd','4':'fgbc','5':'afgcd','6':'afgedc','7':'abc','8':'abcdefg','9':'abfgcd',
+ 'A':'abcefg','B':'fgceda','C':'afed','D':'bcgeda','E':'afged','F':'aefg','X':''};
+function drawSeg7(c,s){
+  var v=c.state.value, segs=SEGMAP[v]!==undefined?SEGMAP[v]:'';
+  var x=s.w/2-14, y=s.h/2-20, w=28, h=40, t=3;
+  function bar(hx,hy,bw,bh,on){
+    ctx.fillStyle=on?'#ff5252':'#1b2531';
+    ctx.fillRect(hx,hy,bw,bh);
+  }
+  // segments: a(top) b(top-right) c(bottom-right) d(bottom) e(bottom-left) f(top-left) g(mid)
+  bar(x+t,y,w-2*t,t,segs.indexOf('a')>=0);
+  bar(x+w-t,y+t,t,h/2-t,segs.indexOf('b')>=0);
+  bar(x+w-t,y+h/2,t,h/2-t,segs.indexOf('c')>=0);
+  bar(x+t,y+h-t,w-2*t,t,segs.indexOf('d')>=0);
+  bar(x,y+h/2,t,h/2-t,segs.indexOf('e')>=0);
+  bar(x,y+t,t,h/2-t,segs.indexOf('f')>=0);
+  bar(x+t,y+h/2-t/2,w-2*t,t,segs.indexOf('g')>=0);
+  ctx.font=(8/zoom)+'px monospace'; ctx.fillStyle='#6f8199'; ctx.textAlign='center';
+  ctx.fillText('val='+v,s.w/2,s.h-4/zoom);
+}
+function drawSwitchBody(c,s){
+  var on=c.state.on;
+  ctx.fillStyle=on?'#14532d':'#1b2531';
+  roundRect(6,s.h/2-7,s.w-12,14,7); ctx.fill();
+  ctx.strokeStyle=on?'#22c55e':'#33455a'; ctx.lineWidth=1/zoom; ctx.stroke();
+  ctx.beginPath();
+  var kx=on?(s.w-14):(14);
+  ctx.arc(kx,s.h/2,5,0,Math.PI*2);
+  ctx.fillStyle=on?'#4ade80':'#64748b'; ctx.fill();
+  ctx.font=(8/zoom)+'px monospace'; ctx.fillStyle='#9fb3cc'; ctx.textAlign='center';
+  ctx.fillText(on?'ON':'OFF',s.w/2,6/zoom+2);
+}
+function drawMarquee(){
+  if(!drag||drag.mode!=='marquee')return;
+  var x=Math.min(drag.sx,drag.cx), y=Math.min(drag.sy,drag.cy);
+  var w=Math.abs(drag.cx-drag.sx), h=Math.abs(drag.cy-drag.sy);
+  ctx.strokeStyle='#7fd1ff'; ctx.setLineDash([4,3]); ctx.lineWidth=1/zoom;
+  ctx.strokeRect(x,y,w,h); ctx.setLineDash([]);
+  ctx.fillStyle='rgba(127,209,255,.08)'; ctx.fillRect(x,y,w,h);
+}
+function drawOverlay(W,H){
+  if(unstable){
+    ctx.fillStyle='rgba(245,158,11,.9)'; ctx.font='11px monospace'; ctx.textAlign='left';
+    ctx.fillText('⚠ UNSTABLE FEEDBACK — iteration limit reached',10,H-26);
+  }
+  if(drag&&drag.mode==='wire'){
+    ctx.fillStyle='#7fd1ff'; ctx.font='11px monospace'; ctx.textAlign='left';
+    ctx.fillText('routing wire… release on a pin',10,H-10);
+  }
+}
+
+/* ============================== interaction ============================== */
+var mouse={x:0,y:0,wx:0,wy:0};
+function evPos(e){var r=cv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
+cv.addEventListener('pointerdown',function(e){
+  cv.setPointerCapture(e.pointerId);
+  var p=evPos(e), w=toWorld(p.x,p.y);
+  mouse.wx=w.x; mouse.y=w.y; mouse.x=p.x; mouse.y=p.y;
+  var pin=pinAt(w.x,w.y);
+  if(e.button===2||e.button===1){drag={mode:'pan',sx:p.x,sy:p.y,px:panX,py:panY};cv.style.cursor='grabbing';return;}
+  if(e.button===0&&pin){
+    if(pin.dir==='out'){
+      drag={mode:'wire',start:outPos(pin.comp,pin.idx),from:pin,wx:w.x,wy:w.y};
+    } else {
+      // drag off an existing input wire
+      var existing=wires.find(function(ww){return ww.to.c===pin.comp.id&&ww.to.p===pin.idx;});
+      if(existing){drag={mode:'rewire',wire:existing,from:{c:pin.comp.id,p:pin.idx},start:outPos(existing.from.c?compById(existing.from.c):pin.comp,0),wx:w.x,wy:w.y};
+        removeWire(existing.id);}
+      else drag={mode:'wire',start:pinPos(pin.comp,pin.idx),from:pin,wx:w.x,wy:w.y};
+    }
+    return;
+  }
+  var c=compAt(w.x,w.y);
+  if(c){
+    if(e.shiftKey){ if(selComps.has(c.id))selComps.delete(c.id); else selComps.add(c.id); }
+    else if(!selComps.has(c.id)){ selComps.clear(); selComps.add(c.id); }
+    selWires.clear();
+    drag={mode:'move',sx:w.x,sy:w.y,orig:comps.filter(inSel).map(function(cc){return {id:cc.id,x:cc.x,y:cc.y};}),moved:false};
+    cv.style.cursor='move';
+    renderInspector(); updateStatus();
+    return;
+  }
+  var wr=wireAt(w.x,w.y);
+  if(wr){
+    if(e.shiftKey){selWires.add(wr.id);}else{selWires.clear();selWires.add(wr.id);}
+    selComps.clear();
+    drag={mode:'wiremove',wire:wr,last:{x:w.x,y:w.y}};
+    renderInspector(); updateStatus();
+    return;
+  }
+  // empty space
+  if(!e.shiftKey){selComps.clear();selWires.clear();}
+  drag={mode:'marquee',sx:w.x,sy:w.y,cx:w.x,cy:w.y,add:e.shiftKey};
+  renderInspector(); updateStatus();
+});
+cv.addEventListener('pointermove',function(e){
+  var p=evPos(e), w=toWorld(p.x,p.y);
+  mouse.x=p.x;mouse.y=p.y;mouse.wx=w.x;mouse.wy=w.y;
+  if(!drag){
+    var pin=pinAt(w.x,w.y);
+    cv.style.cursor=pin?'pointer':(compAt(w.x,w.y)?'move':'crosshair');
+    return;
+  }
+  if(drag.mode==='pan'){panX=drag.px+(p.x-drag.sx);panY=drag.py+(p.y-drag.sy);}
+  else if(drag.mode==='move'){
+    var dx=w.x-drag.sx, dy=w.y-drag.sy;
+    drag.orig.forEach(function(o){var c=compById(o.id);if(c){c.x=snapv(o.x+dx);c.y=snapv(o.y+dy);}});
+    drag.moved=true;
+  }
+  else if(drag.mode==='wire'||drag.mode==='rewire'){drag.wx=w.x;drag.wy=w.y;}
+  else if(drag.mode==='marquee'){
+    drag.cx=w.x;drag.cy=w.y;
+    selComps=new Set(comps.filter(function(c){var s=compSize(c);
+      return c.x<s.w+Math.max(drag.sx,drag.cx)&&c.x+s.w>Math.min(drag.sx,drag.cx)&&
+             c.y<Math.max(drag.sy,drag.cy)&&c.y+s.h>Math.min(drag.sy,drag.cy);}).map(function(c){return c.id;}));
+  }
+  else if(drag.mode==='wiremove'){
+    var nw=toWorld(p.x,p.y);
+    var ddx=nw.x-drag.last.x, ddy=nw.y-drag.last.y;
+    drag.wire.pts=drag.wire.pts.map(function(pt){return {x:pt.x+ddx,y:pt.y+ddy};});
+    drag.last=nw;
+  }
+  draw();
+});
+cv.addEventListener('pointerup',function(e){
+  if(!drag)return;
+  var p=evPos(e), w=toWorld(p.x,p.y);
+  if(drag.mode==='move'&&drag.moved){pushUndo();}
+  else if(drag.mode==='wiremove'){pushUndo();}
+  else if(drag.mode==='wire'){
+    var pin=pinAt(w.x,w.y);
+    if(pin&&pin.dir==='in'){
+      var src=drag.from;
+      if(src&&src.dir==='out'){
+        // remove existing connection to this input
+        wires=wires.filter(function(ww){return !(ww.to.c===pin.comp.id&&ww.to.p===pin.idx);});
+        addWire(src,pin); pushUndo(); msg('wire connected');
+      }
+    } else if(pin&&pin.dir==='out'){
+      wires=wires.filter(function(ww){return !(ww.from.c===pin.comp.id&&ww.from.p===pin.idx);});
+      addWire(pin,drag.from); pushUndo(); msg('wire connected');
+    }
+  }
+  else if(drag.mode==='rewire'){
+    var pin2=pinAt(w.x,w.y);
+    if(pin2&&pin2.dir==='out'){addWire(pin2,{comp:compById(drag.from.c),idx:drag.from.p});pushUndo();}
+    else {wires.push({id:nextId++,from:drag.from,to:{c:drag.from.c,p:drag.from.p},pts:[{x:w.x,y:w.y},{x:w.x,y:w.y}],val:'X'});wires.pop();}
+  }
+  else if(drag.mode==='marquee'){
+    var x1=Math.min(drag.sx,drag.cx),x2=Math.max(drag.sx,drag.cx);
+    var y1=Math.min(drag.sy,drag.cy),y2=Math.max(drag.sy,drag.cy);
+    if(Math.abs(x2-x1)<4&&Math.abs(y2-y1)<4){/* click on empty: clear */}
+    pushUndo();
+  }
+  drag=null; cv.style.cursor='crosshair';
+  renderInspector(); updateStatus(); draw();
+});
+cv.addEventListener('dblclick',function(e){
+  var p=evPos(e), w=toWorld(p.x,p.y);
+  var wr=wireAt(w.x,w.y);
+  if(wr){removeWire(wr.id);selWires.delete(wr.id);pushUndo();draw();updateStatus();msg('wire deleted');return;}
+  var c=compAt(w.x,w.y);
+  if(c){
+    if(c.type==='SWITCH'){c.props.on=!c.props.on;c.state.on=c.props.on;c.outs[0].val=c.state.on?'1':'0';propagate();updateStatus();draw();}
+    else if(c.type==='BUTTON'){c.state.on=true;setTimeout(function(){c.state.on=false;propagate();updateStatus();draw();},180);}
+    else if(c.type==='CONST'){c.props.value=(c.props.value==='1')?'0':'1';c.outs[0].val=c.props.value;propagate();updateStatus();draw();}
+  }
+});
+cv.addEventListener('wheel',function(e){
+  e.preventDefault();
+  var p=evPos(e);
+  var f=e.deltaY<0?1.12:1/1.12;
+  var nz=clamp(zoom*f,0.2,4);
+  panX=p.x-(p.x-panX)*(nz/zoom);
+  panY=p.y-(p.y-panY)*(nz/zoom);
+  zoom=nz; updateStatus(); draw();
+},{passive:false});
+cv.addEventListener('contextmenu',function(e){e.preventDefault();});
+
+/* ============================== keyboard ============================== */
+window.addEventListener('keydown',function(e){
+  var tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='select'||tag==='textarea')return;
+  var k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}
+  else if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();redo();}
+  else if((e.ctrlKey||e.metaKey)&&k==='c'){e.preventDefault();doCopy();}
+  else if((e.ctrlKey||e.metaKey)&&k==='x'){e.preventDefault();doCopy();doDelete();}
+  else if((e.ctrlKey||e.metaKey)&&k==='v'){e.preventDefault();doPaste();}
+  else if((e.ctrlKey||e.metaKey)&&k==='a'){e.preventDefault();selComps=new Set(comps.map(function(c){return c.id;}));renderInspector();updateStatus();draw();}
+  else if((e.ctrlKey||e.metaKey)&&k==='s'){e.preventDefault();saveLS();}
+  else if(k==='delete'||k==='backspace'){e.preventDefault();doDelete();}
+  else if(k==='r'){doRotate();}
+  else if(k===' '){e.preventDefault();toggleRun();}
+  else if(k==='escape'){selComps.clear();selWires.clear();renderInspector();updateStatus();draw();}
+});
+
+/* ============================== commands ============================== */
+function pushUndo(){
+  undoStack.push(serialize());
+  if(undoStack.length>60)undoStack.shift();
+  redoStack.length=0;
+  updateStatus();
+}
+function undo(){
+  if(!undoStack.length){msg('nothing to undo');return;}
+  redoStack.push(serialize());
+  deserialize(undoStack.pop());
+  msg('undo');
+}
+function redo(){
+  if(!redoStack.length){msg('nothing to redo');return;}
+  undoStack.push(serialize());
+  deserialize(redoStack.pop());
+  msg('redo');
+}
+function doCopy(){
+  if(!selComps.size){msg('nothing selected');return;}
+  var cs=comps.filter(inSel);
+  var ids=new Set(cs.map(function(c){return c.id;}));
+  clip={comps:cs.map(function(c){return JSON.parse(JSON.stringify(c));}),
+        wires:wires.filter(function(w){return ids.has(w.from.c)&&ids.has(w.to.c);}).map(function(w){return JSON.parse(JSON.stringify(w));})};
+  msg('copied '+cs.length+' component(s)');
+}
+function doPaste(){
+  if(!clip){msg('clipboard empty');return;}
+  pushUndo();
+  var map={}, minx=Infinity,miny=Infinity;
+  clip.comps.forEach(function(c){minx=Math.min(minx,c.x);miny=Math.min(miny,c.y);});
+  var ox=minx+GRID*2, oy=miny+GRID*2;
+  clip.comps.forEach(function(c){var nid=nextId++;map[c.id]=nid;c.id=nid;comps.push(c);});
+  clip.wires.forEach(function(w){
+    wires.push({id:nextId++,from:{c:map[w.from.c],p:w.from.p},to:{c:map[w.to.c],p:w.to.p},pts:w.pts.map(function(p){return{x:p.x+ox-minx,y:p.y+oy-miny};}),val:'X'});
+  });
+  selComps=new Set(clip.comps.map(function(c){return c.id;}));
+  selWires.clear();
+  resetSim(); renderInspector(); updateStatus(); draw();
+  msg('pasted '+clip.comps.length+' component(s)');
+}
+function doDelete(){
+  if(!selComps.size&&!selWires.size){msg('nothing selected');return;}
+  pushUndo();
+  var ids=new Set(selComps);
+  wires=wires.filter(function(w){return !ids.has(w.from.c)&&!ids.has(w.to.c)&&!selWires.has(w.id);});
+  comps=comps.filter(function(c){return !ids.has(c.id);});
+  selComps.clear(); selWires.clear();
+  resetSim(); renderInspector(); updateStatus(); draw(); msg('deleted');
+}
+function doRotate(){
+  if(!selComps.size){msg('nothing selected');return;}
+  pushUndo();
+  comps.forEach(function(c){if(inSel(c))c.rot=(c.rot+1)%4;});
+  resetSim(); draw(); updateStatus(); msg('rotated');
+}
+function toggleRun(){
+  running=!running;
+  $('btnRun').textContent=running?'⏸ Pause':'▶ Run';
+  $('btnRun').classList.toggle('on',running);
+  updateStatus();
+}
+function saveLS(){
+  try{localStorage.setItem('circuitsmith.circuit',serialize());msg('saved to browser storage');}
+  catch(err){msg('save failed: '+err.message);}
+}
+function loadLS(){
+  var s=localStorage.getItem('circuitsmith.circuit');
+  if(!s){msg('no saved circuit found');return;}
+  pushUndo(); deserialize(s); msg('loaded from browser storage');
+}
+function exportJSON(){
+  var blob=new Blob([serialize()],{type:'application/json'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='circuit.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},1000);
+  msg('exported circuit.json');
+}
+function importJSON(file){
+  var fr=new FileReader();
+  fr.onload=function(){
+    try{pushUndo();deserialize(String(fr.result));msg('imported '+file.name);}
+    catch(err){msg('import failed: '+err.message);}
+  };
+  fr.onerror=function(){msg('file read error');};
+  fr.readAsText(file);
+}
+function serialize(){
+  return JSON.stringify({v:1,clockPeriod:clockPeriod,comps:comps.map(function(c){return {id:c.id,type:c.type,x:c.x,y:c.y,rot:c.rot,props:c.props};}),
+    wires:wires.map(function(w){return {id:w.id,from:w.from,to:w.to,pts:w.pts};})});
+}
+function deserialize(json){
+  var d=JSON.parse(json);
+  comps=[];wires=[];selComps.clear();selWires.clear();
+  var maxid=0;
+  (d.comps||[]).forEach(function(cd){
+    var c=makeComp(cd.type,cd.x,cd.y);
+    c.id=cd.id; c.rot=cd.rot||0;
+    if(cd.props)Object.keys(cd.props).forEach(function(k){c.props[k]=cd.props[k];});
+    comps.push(c); maxid=Math.max(maxid,cd.id);
+  });
+  (d.wires||[]).forEach(function(wd){
+    wires.push({id:wd.id,from:wd.from,to:wd.to,pts:wd.pts,val:'X'});
+    maxid=Math.max(maxid,wd.id);
+  });
+  nextId=maxid+1;
+  if(d.clockPeriod){clockPeriod=d.clockPeriod;$('clkPeriod').value=clockPeriod;}
+  tdData=null; ttData=null;
+  resetSim(); renderInspector(); updateStatus(); draw();
+}
+function clearAll(){
+  pushUndo(); comps=[];wires=[];nextId=1;selComps.clear();selWires.clear();
+  tdData=null;ttData=null;resetSim();renderInspector();updateStatus();draw();msg('new circuit');
+}
+function zoomBy(f){
+  var r=vp.getBoundingClientRect();
+  var cx=r.width/2, cy=r.height/2;
+  var nz=clamp(zoom*f,0.2,4);
+  panX=cx-(cx-panX)*(nz/zoom); panY=cy-(cy-panY)*(nz/zoom);
+  zoom=nz; updateStatus(); draw();
+}
+function zoomFit(){
+  if(!comps.length){zoom=1;panX=40;panY=40;updateStatus();draw();return;}
+  var minx=Infinity,miny=Infinity,maxx=-Infinity,maxy=-Infinity;
+  comps.forEach(function(c){var s=compSize(c);
+    minx=Math.min(minx,c.x);miny=Math.min(miny,c.y);maxx=Math.max(maxx,c.x+s.w);maxy=Math.max(maxy,c.y+s.h);});
+  var r=vp.getBoundingClientRect();
+  var z=clamp(Math.min((r.width-60)/Math.max(1,maxx-minx),(r.height-60)/Math.max(1,maxy-miny)),0.2,2);
+  zoom=z; panX=(r.width-(maxx-minx)*z)/2-minx*z; panY=(r.height-(maxy-miny)*z)/2-miny*z;
+  updateStatus(); draw();
+}
+
+/* ============================== sidebar ============================== */
+function buildSidebar(){
+  var sb=$('sidebar'); sb.innerHTML='';
+  LIB.forEach(function(g){
+    var h=document.createElement('h4'); h.textContent=g.cat; sb.appendChild(h);
+    g.items.forEach(function(it){
+      var d=document.createElement('div');
+      d.className='libitem'; d.draggable=true; d.dataset.type=it.type;
+      d.innerHTML='<span class="sw"></span><span>'+esc(it.name)+'</span>';
+      d.title='Drag onto canvas, or double-click to place at view centre';
+      d.addEventListener('dragstart',function(e){e.dataTransfer.setData('text/plain',it.type);e.dataTransfer.effectAllowed='copy';});
+      d.addEventListener('dblclick',function(){
+        pushUndo();
+        var r=vp.getBoundingClientRect();
+        var w=toWorld(r.width/2,r.height/2);
+        var c=makeComp(it.type,snapv(w.x-30),snapv(w.y-20));
+        comps.push(c); selComps=new Set([c.id]);
+        resetSim(); renderInspector(); updateStatus(); draw();
+      });
+      sb.appendChild(d);
+    });
+  });
+  var h2=document.createElement('h4'); h2.textContent='Help'; sb.appendChild(h2);
+  var help=document.createElement('div'); help.className='hint';
+  help.innerHTML='Drag parts here → canvas.<br>Drag pin→pin to wire.<br>Dbl-click wire = delete.<br>Dbl-click switch = toggle.<br>Right-drag / middle-drag = pan.<br>Wheel = zoom. Shift-click = multi-select.<br>R = rotate, Del = delete, Ctrl+C/V.';
+  sb.appendChild(help);
+}
+vp.addEventListener('dragover',function(e){e.preventDefault();e.dataTransfer.dropEffect='copy';});
+vp.addEventListener('drop',function(e){
+  e.preventDefault();
+  var t=e.dataTransfer.getData('text/plain');
+  if(!t)return;
+  var r=vp.getBoundingClientRect();
+  var w=toWorld(e.clientX-r.left,e.clientY-r.top);
+  pushUndo();
+  var c=makeComp(t,snapv(w.x-30),snapv(w.y-20));
+  comps.push(c); selComps=new Set([c.id]); selWires.clear();
+  resetSim(); renderInspector(); updateStatus(); draw();
+});
+
+/* ============================== inspector ============================== */
+function renderInspector(){
+  var el=$('tab-inspector');
+  var cs=comps.filter(inSel), ws=wires.filter(function(w){return selWires.has(w.id);});
+  var html='';
+  html+='<div class="kv"><span>Selected components</span><b>'+cs.length+'</b></div>';
+  html+='<div class="kv"><span>Selected wires</span><b>'+ws.length+'</b></div>';
+  html+='<div class="kv"><span>Total components</span><b>'+comps.length+'</b></div>';
+  html+='<div class="kv"><span>Total wires</span><b>'+wires.length+'</b></div>';
+  if(!cs.length&&!ws.length){
+    html+='<div class="sec">Nothing selected</div><div class="hint">Select a component to inspect its properties, or drag a part from the library.</div>';
+    html+='<div class="sec">Live signals</div>'+signalList();
+    el.innerHTML=html; return;
+  }
+  if(cs.length===1){
+    var c=cs[0];
+    html+='<div class="sec">'+esc(c.type)+' #'+c.id+'</div>';
+    html+=propRow('X','<input type="number" value="'+c.x+'" data-c="'+c.id+'" data-p="x">');
+    html+=propRow('Y','<input type="number" value="'+c.y+'" data-c="'+c.id+'" data-p="y">');
+    html+=propRow('Rotation','<select data-c="'+c.id+'" data-p="rot"><option value="0"'+(c.rot===0?' selected':'')+'>0°</option><option value="1"'+(c.rot===1?' selected':'')+'>90°</option><option value="2"'+(c.rot===2?' selected':'')+'>180°</option><option value="3"'+(c.rot===3?' selected':'')+'>270°</option></select>');
+    html+='<div class="sec">Properties</div>';
+    Object.keys(c.props).forEach(function(k){
+      var v=c.props[k];
+      if(typeof v==='boolean')html+=propRow(k,'<input type="checkbox" data-c="'+c.id+'" data-prop="'+k+'" data-kind="bool"'+(v?' checked':'')+'>');
+      else if(typeof v==='number')html+=propRow(k,'<input type="number" data-c="'+c.id+'" data-prop="'+k+'" data-kind="num" value="'+v+'">');
+      else html+=propRow(k,'<input type="text" data-c="'+c.id+'" data-prop="'+k+'" value="'+esc(v)+'">');
+    });
+    html+='<div class="sec">Pins</div><div class="chips">'+pinChips(c)+'</div>';
+    html+='<div class="sec">Actions</div><div class="row"><button class="btn" data-act="dup">Duplicate</button><button class="btn danger" data-act="del">Delete</button></div>';
+  } else if(cs.length>1){
+    html+='<div class="sec">Multi-selection ('+cs.length+')</div>';
+    html+='<div class="row"><button class="btn" data-act="alignL">Align Left</button><button class="btn" data-act="alignT">Align Top</button></div>';
+    html+='<div class="row"><button class="btn" data-act="distH">Distribute H</button><button class="btn" data-act="distV">Distribute V</button></div>';
+    html+='<div class="row"><button class="btn" data-act="rotate">Rotate All</button><button class="btn danger" data-act="del">Delete All</button></div>';
+    html+='<div class="sec">Types</div><div class="chips">'+cs.map(function(c){return '<span class="chip">'+esc(c.type)+'</span>';}).join('')+'</div>';
+  }
+  if(ws.length){
+    html+='<div class="sec">Selected wire ('+ws.length+')</div>';
+    html+='<div class="hint">Value: '+(WIRELBL[ws[0].val]||'?')+' — points: '+ws[0].pts.length+'</div>';
+    html+='<div class="row"><button class="btn danger" data-act="delwires">Delete Selected Wires</button></div>';
+  }
+  html+='<div class="sec">Live signals</div>'+signalList();
+  el.innerHTML=html;
+  el.querySelectorAll('input[data-prop],select[data-prop],input[data-p]').forEach(function(inp){
+    inp.addEventListener('change',function(){
+      var c=compById(+inp.dataset.c); if(!c)return;
+      pushUndo();
+      if(inp.dataset.prop){
+        var k=inp.dataset.prop;
+        if(inp.dataset.kind==='bool')c.props[k]=inp.checked;
+        else if(inp.dataset.kind==='num')c.props[k]=+inp.value;
+        else c.props[k]=inp.value;
+      } else {
+        c[inp.dataset.p]=+inp.value;
+      }
+      applyProps(c); resetSim(); draw(); updateStatus();
+    });
+  });
+  el.querySelectorAll('[data-act]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var a=b.dataset.act;
+      if(a==='del'||a==='delwires'){doDelete();return;}
+      if(a==='rotate'){doRotate();return;}
+      if(a==='dup'){
+        pushUndo();
+        var map={}, clones=comps.filter(inSel).map(function(c){var n=makeComp(c.type,c.x+GRID*2,c.y+GRID*2);n.id=nextId++;n.rot=c.rot;n.props=JSON.parse(JSON.stringify(c.props));map[c.id]=n.id;comps.push(n);return n;});
+        wires.filter(function(w){return map[w.from.c]&&map[w.to.c];}).forEach(function(w){
+          wires.push({id:nextId++,from:{c:map[w.from.c],p:w.from.p},to:{c:map[w.to.c],p:w.to.p},pts:w.pts.map(function(p){return{x:p.x+GRID*2,y:p.y+GRID*2};}),val:'X'});});
+        selComps=new Set(clones.map(function(c){return c.id;}));
+        resetSim();renderInspector();updateStatus();draw();msg('duplicated');return;
+      }
+      if(a==='alignL'){var mx=Math.min.apply(null,comps.filter(inSel).map(function(c){return c.x;}));comps.forEach(function(c){if(inSel(c))c.x=mx;});pushUndo();resetSim();draw();return;}
+      if(a==='alignT'){var my=Math.min.apply(null,comps.filter(inSel).map(function(c){return c.y;}));comps.forEach(function(c){if(inSel(c))c.y=my;});pushUndo();resetSim();draw();return;}
+      if(a==='distH'||a==='distV'){
+        var list=comps.filter(inSel).sort(function(p,q){return a==='distH'?p.x-q.x:p.y-q.y;});
+        if(list.length>1){
+          var first=a==='distH'?list[0].x:list[0].y;
+          list.forEach(function(c,i){if(a==='distH')c.x=first+i*GRID*4;else c.y=first+i*GRID*4;});
+        }
+        pushUndo();resetSim();draw();return;
+      }
+    });
+  });
+}
+function propRow(label,ctrl){return '<div class="row"><label>'+esc(label)+'</label>'+ctrl+'</div>';}
+function pinChips(c){
+  var h='';
+  c.ins.forEach(function(p,i){h+='<span class="chip s'+cls(p.val)+'" title="input '+i+'">I'+i+':'+p.val+'</span>';});
+  c.outs.forEach(function(p,i){h+='<span class="chip s'+cls(p.val)+'" title="output '+i+'">O'+i+':'+p.val+'</span>';});
+  return h;
+}
+function cls(v){return v==='1'?'1':(v==='0'?'0':(v==='Z'?'z':'x'));}
+function signalList(){
+  var h='<div class="chips">';
+  comps.forEach(function(c){
+    if(c.outs.length)h+='<span class="chip s'+cls(c.outs[0].val)+'" title="'+esc(c.type)+'">'+esc(c.type)+'#'+c.id+':'+c.outs[0].val+'</span>';
+  });
+  h+='</div>';
+  if(!comps.length)h='<div class="hint">no components</div>';
+  return h;
+}
+function applyProps(c){
+  if(c.type==='CONST')c.outs[0].val=(c.props.value==='1')?'1':'0';
+  if(c.type==='SWITCH'){c.state.on=!!c.props.on;c.outs[0].val=c.state.on?'1':'0';}
+  if(c.type==='COUNTER')c.state.count=c.state.count%( (+c.props.max||15)+1 );
+}
+
+/* ============================== truth table ============================== */
+function truthInputs(){
+  return comps.filter(function(c){return c.type==='SWITCH'||c.type==='BUTTON'||c.type==='CONST';})
+    .sort(function(a,b){return a.id-b.id;});
+}
+function truthOutputs(){
+  return comps.filter(function(c){return c.type==='LED'||c.type==='PROBE'||c.type==='SEG7';})
+    .sort(function(a,b){return a.id-b.id;});
+}
+function buildTruth(){
+  var ins=truthInputs(), outs=truthOutputs();
+  if(!ins.length||!outs.length){ttData=null;return;}
+  var n=Math.min(ins.length,10), rows=[];
+  var total=1<<n;
+  for(var m=0;m<total;m++){
+    ins.forEach(function(c,i){
+      if(i<n){
+        if(c.type==='SWITCH'){c.props.on=((m>>i)&1)?true:false;c.state.on=c.props.on;c.outs[0].val=c.state.on?'1':'0';}
+        else if(c.type==='CONST'){c.props.value=((m>>i)&1)?'1':'0';c.outs[0].val=c.props.value;}
+        else {c.state.on=((m>>i)&1);c.outs[0].val=c.state.on?'1':'0';}
+      }
+    });
+    propagate();
+    rows.push(outs.map(function(c){return c.outs.length?c.outs[0].val:'?';}));
+  }
+  ttData={ins:ins.map(function(c){return {id:c.id,type:c.type};}),outs:outs.map(function(c){return {id:c.id,type:c.type};}),rows:rows};
+  renderTruth();
+}
+function renderTruth(){
+  var el=$('tab-truth');
+  if(!ttData){
+    el.innerHTML='<div class="sec">Truth Table</div><div class="hint">Add at least one input (switch/button/constant) and one output (LED/probe/7-seg), then click Generate.</div>'+
+      '<div class="row"><button class="btn" id="btnGenTT">Generate Truth Table</button></div>';
+    var b=$('btnGenTT'); if(b)b.addEventListener('click',function(){buildTruth();msg(ttData?'truth table generated':'need inputs and outputs');});
+    return;
+  }
+  var h='<div class="sec">Truth Table ('+ttData.rows.length+' rows)</div>';
+  h+='<div class="row"><button class="btn" id="btnGenTT2">Regenerate</button><button class="btn" id="btnExpTT">Export CSV</button></div>';
+  h+='<table><tr><th>#</th>';
+  ttData.ins.forEach(function(c){h+='<th>'+esc(c.type)+'#'+c.id+'</th>';});
+  h+='<th></th>';
+  ttData.outs.forEach(function(c){h+='<th>'+esc(c.type)+'#'+c.id+'</th>';});
+  h+='</tr>';
+  ttData.rows.forEach(function(r,i){
+    h+='<tr'+(ttSel===i?' class="sel"':'')+'>';
+    h+='<td>'+i+'</td>';
+    ttData.ins.forEach(function(c,j){h+='<td class="v'+cls(j<ttData.ins.length?((i>>j)&1?'1':'0'):'X')+'">'+(((i>>j)&1)?'1':'0')+'</td>';});
+    h+='<td><button class="btn" data-row="'+i+'" style="padding:0 4px">▶</button></td>';
+    r.forEach(function(v){h+='<td class="v'+cls(v)+'">'+v+'</td>';});
+    h+='</tr>';
+  });
+  h+='</table>';
+  el.innerHTML=h;
+  var g=$('btnGenTT2'); if(g)g.addEventListener('click',buildTruth);
+  var ex=$('btnExpTT'); if(ex)ex.addEventListener('click',exportTT);
+  el.querySelectorAll('[data-row]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var i=+b.dataset.row; ttSel=i;
+      var ins=truthInputs();
+      ins.forEach(function(c,j){
+        if(c.type==='SWITCH'){c.props.on=((i>>j)&1)?true:false;c.state.on=c.props.on;c.outs[0].val=c.state.on?'1':'0';}
+        else if(c.type==='CONST'){c.props.value=((i>>j)&1)?'1':'0';c.outs[0].val=c.props.value;}
+      });
+      running=false;$('btnRun').textContent='▶ Run';$('btnRun').classList.remove('on');
+      propagate(); simStep=i; draw(); renderTruth(); updateStatus();
+      msg('applied row '+i);
+    });
+  });
+}
+function exportTT(){
+  if(!ttData)return;
+  var lines=[ttData.ins.map(function(c){return c.type+'#'+c.id;}).concat(ttData.outs.map(function(c){return c.type+'#'+c.id;})).join(',')];
+  ttData.rows.forEach(function(r,i){lines.push([i].concat(r).join(','));});
+  var blob=new Blob([lines.join('\n')],{type:'text/csv'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='truth-table.csv';
+  document.body.appendChild(a);a.click();a.remove();msg('truth table exported');
+}
+
+/* ============================== timing diagram ============================== */
+function drawTiming(){
+  var el=$('tab-timing');
+  if(!tdData||!tdData.frames.length){
+    el.innerHTML='<div class="sec">Timing Diagram</div><div class="hint">Run the simulation to capture waveforms. Each frame records the first output of every component.</div><div class="row"><button class="btn" id="btnClrTD">Clear Capture</button></div>';
+    var b=$('btnClrTD'); if(b)b.addEventListener('click',function(){tdData=null;drawTiming();});
+    return;
+  }
+  var sig=tdData.comps.map(function(id){var c=compById(id);return c?(GATE_LABEL[c.type]||c.type)+'#'+id:'?';});
+  var frames=tdData.frames;
+  var h='<div class="sec">Timing Diagram (last '+frames.length+' frames)</div>';
+  h+='<div class="row"><button class="btn" id="btnClrTD2">Clear</button><span class="hint">frame '+simStep+'</span></div>';
+  h+='<canvas id="ttCanvas" height="'+(sig.length*22+16)+'"></canvas>';
+  el.innerHTML=h;
+  var c2=$('ttCanvas');
+  var w=c2.parentElement.clientWidth-20;
+  c2.width=Math.max(200,w); c2.height=sig.length*22+16;
+  var g=c2.getContext('2d');
+  g.fillStyle='#0d131c';g.fillRect(0,0,c2.width,c2.height);
+  var labelW=90, plotW=c2.width-labelW-6;
+  var n=frames.length;
+  g.font='10px monospace';
+  for(var i=0;i<sig.length;i++){
+    var y=8+i*22, hh=14;
+    g.fillStyle='#6f8199';g.textAlign='left';g.textBaseline='middle';
+    g.fillText(sig[i].slice(0,14),4,y+hh/2);
+    g.strokeStyle='#1b2531';g.beginPath();g.moveTo(labelW,y);g.lineTo(c2.width-6,y);g.stroke();
+    g.strokeStyle=VCOL['X'];g.beginPath();
+    for(var f=0;f<n;f++){
+      var v=frames[f][i]||'X';
+      var x=labelW+(n>1?(f/(n-1))*plotW:plotW/2);
+      if(f===0)g.moveTo(x,y+(v==='1'?0:hh));
+      else g.lineTo(x,y+(v==='1'?0:hh));
+    }
+    g.stroke();
+    // markers for Z/X
+    for(var f2=0;f2<n;f2++){
+      var v2=frames[f2][i]||'X';
+      if(v2==='Z'||v2==='X'){
+        var x2=labelW+(n>1?(f2/(n-1))*plotW:plotW/2);
+        g.fillStyle=VCOL[v2];g.fillRect(x2-1,y+hh/2-1,2,2);
+      }
+    }
+  }
+  var b2=$('btnClrTD2'); if(b2)b2.addEventListener('click',function(){tdData=null;drawTiming();});
+}
+
+/* ============================== validation ============================== */
+function validate(){
+  var issues=[];
+  if(!comps.length)issues.push({l:'warn',t:'Circuit is empty.'});
+  var ids=new Set(comps.map(function(c){return c.id;}));
+  wires.forEach(function(w){
+    if(!ids.has(w.from.c)||!ids.has(w.to.c))issues.push({l:'err',t:'Wire #'+w.id+' references a missing component.'});
+  });
+  comps.forEach(function(c){
+    var need=GATE_IN[c.type]||0;
+    var connected=c.ins.filter(function(p,i){return wires.some(function(w){return w.to.c===c.id&&w.to.p===i;});}).length;
+    if(need>0&&connected===0&&c.type!=='PROBE')issues.push({l:'warn',t:c.type+'#'+c.id+' has no inputs connected.'});
+    var outConn=c.outs.some(function(p,i){return wires.some(function(w){return w.from.c===c.id&&w.from.p===i;});});
+    if(!outConn&&c.outs.length&&c.type!=='LED'&&c.type!=='PROBE'&&c.type!=='SEG7')
+      issues.push({l:'warn',t:c.type+'#'+c.id+' output is unused.'});
+    if(c.ins.some(function(p){return p.val==='X';}))issues.push({l:'warn',t:c.type+'#'+c.id+' has undefined (X) inputs.'});
+  });
+  // feedback detection
+  var adj={};
+  comps.forEach(function(c){adj[c.id]=[];});
+  wires.forEach(function(w){if(adj[w.from.c])adj[w.from.c].push(w.to.c);});
+  var state={},stack=[],cycles=[];
+  function dfs(n,path){
+    if(state[n]===1){cycles.push(path.concat([n]).join(' → '));return;}
+    if(state[n]===2)return;
+    state[n]=1;
+    (adj[n]||[]).forEach(function(m){dfs(m,path.concat([n]));});
+    state[n]=2;
+  }
+  comps.forEach(function(c){dfs(c.id,[]);});
+  var uniq=Array.from(new Set(cycles)).slice(0,8);
+  uniq.forEach(function(cy){issues.push({l:'err',t:'Feedback loop: '+cy});});
+  if(!issues.length)issues.push({l:'ok',t:'No problems found. Circuit is consistent.'});
+  var el=$('tab-valid');
+  el.innerHTML='<div class="sec">Validation ('+issues.length+')</div>'+
+    issues.map(function(i){return '<div class="msg '+i.l+'">'+esc(i.t)+'</div>';}).join('')+
+    '<div class="sec">Stats</div>'+
+    '<div class="kv"><span>Components</span><b>'+comps.length+'</b></div>'+
+    '<div class="kv"><span>Wires</span><b>'+wires.length+'</b></div>'+
+    '<div class="kv"><span>Simulation iterations</span><b>'+lastIter+'</b></div>'+
+    '<div class="kv"><span>Unstable</span><b>'+(unstable?'yes':'no')+'</b></div>';
+  switchTab('valid');
+  msg('validation complete: '+issues.length+' message(s)');
+}
+
+/* ============================== tabs / status ============================== */
+function switchTab(name){
+  document.querySelectorAll('#tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.tab===name);});
+  document.querySelectorAll('.tabpage').forEach(function(p){p.classList.toggle('on',p.id==='tab-'+name);});
+  if(name==='truth')renderTruth();
+  if(name==='timing')drawTiming();
+}
+document.querySelectorAll('#tabs button').forEach(function(b){
+  b.addEventListener('click',function(){switchTab(b.dataset.tab);});
+});
+function updateStatus(){
+  $('stRun').textContent=running?'running':'stopped';
+  $('stStep').textContent=simStep;
+  $('stIter').textContent=lastIter+(unstable?' (LIMIT)':'');
+  $('stComp').textContent=comps.length;
+  $('stWire').textContent=wires.length;
+  $('stSel').textContent=selComps.size+' comp / '+selWires.size+' wire';
+  $('stZoom').textContent=Math.round(zoom*100)+'%';
+  $('btnUndo').disabled=!undoStack.length;
+  $('btnRedo').disabled=!redoStack.length;
+}
+
+/* ============================== examples ============================== */
+function place(type,x,y,rot){var c=makeComp(type,x,y);if(rot)c.rot=rot;comps.push(c);return c;}
+function link(a,ai,b,bi){
+  wires.push({id:nextId++,from:{c:a.id,p:ai},to:{c:b.id,p:bi},pts:routeWire(outPos(a,ai),pinPos(b,bi)),val:'X'});
+}
+function loadExample(name){
+  comps=[];wires=[];nextId=1;selComps.clear();selWires.clear();tdData=null;ttData=null;
+  if(name==='halfadder'){
+    var a=place('SWITCH',60,80), b=place('SWITCH',60,180);
+    var ha=place('HALFADD',220,120);
+    var ledS=place('LED',400,80), ledC=place('LED',400,180);
+    link(a,0,ha,0);link(b,0,ha,1);link(ha,0,ledS,0);link(ha,1,ledC,0);
+    msg('Half adder loaded');
+  } else if(name==='fulladder'){
+    var a2=place('SWITCH',40,60),b2=place('SWITCH',40,160),c2=place('SWITCH',40,260);
+    var fa=place('FULLADD',220,140);
+    var s=place('LED',400,100),co=place('LED',400,220);
+    link(a2,0,fa,0);link(b2,0,fa,1);link(c2,0,fa,2);link(fa,0,s,0);link(fa,1,co,0);
+    msg('Full adder loaded');
+  } else if(name==='adder4'){
+    var xs=[],ys=[],sums=[],couts=[];
+    for(var i=0;i<4;i++){
+      var x=place('SWITCH',40,40+i*70), y=place('SWITCH',40,40+i*70+35);
+      xs.push(x);ys.push(y);
+    }
+    var prev=null;
+    for(var j=0;j<4;j++){
+      var fa=place('FULLADD',220+j*150,60+j*20);
+      link(xs[j],0,fa,0);link(ys[j],0,fa,1);
+      if(prev)link(prev,1,fa,2); else {var cin=place('SWITCH',60,420);link(cin,0,fa,2);}
+      var led=place('LED',230+j*150,300+j*10); link(fa,0,led,0);
+      if(j<3){prev=fa;} else {couts.push(fa);}
+    }
+    var cl=place('LED',230+4*150,300+4*10); link(couts[0],1,cl,0);
+    msg('4-bit ripple carry adder loaded');
+  } else if(name==='counter'){
+    var clk=place('CLOCK',40,60); clk.props.period=500;
+    var cnt=place('COUNTER',200,60); cnt.props.max=15;
+    var seg=place('SEG7',420,40);
+    var leds=[];
+    for(var k=0;k<4;k++){var l=place('LED',200+k*70,220);link(cnt,k,l,0);leds.push(l);}
+    link(cnt,0,seg,0);
+    msg('4-bit binary counter loaded');
+  } else if(name==='mux'){
+    var d=[];for(var m=0;m<4;m++)d.push(place('SWITCH',40,40+m*60));
+    var s1=place('SWITCH',40,320),s2=place('SWITCH',40,380);
+    var mux=place('MUX',260,120);
+    d.forEach(function(c,i){link(c,0,mux,i+1);});
+    link(s1,0,mux,0);link(s2,0,mux,1);
+    var led=place('LED',420,140);link(mux,0,led,0);
+    msg('4:1 multiplexer loaded');
+  } else if(name==='sr'){
+    var s=place('SWITCH',40,80),r=place('SWITCH',40,200);
+    var n1=place('NOT',180,80),n2=place('NOT',180,200);
+    var or1=place('OR',320,80),or2=place('OR',320,200);
+    var q=place('LED',480,80),qb=place('LED',480,200);
+    link(s,0,or1,0);link(or2,0,or1,1);link(or1,0,q,0);
+    link(r,0,or2,0);link(or1,0,or2,1);link(or2,0,qb,0);
+    msg('SR latch loaded');
+  }
+  resetSim();renderInspector();updateStatus();draw();
+}
+
+/* ============================== toolbar wiring ============================== */
+$('btnNew').addEventListener('click',clearAll);
+$('btnSave').addEventListener('click',saveLS);
+$('btnLoad').addEventListener('click',loadLS);
+$('btnExport').addEventListener('click',exportJSON);
+$('btnImport').addEventListener('click',function(){$('fileInput').click();});
+$('fileInput').addEventListener('change',function(e){if(e.target.files[0])importJSON(e.target.files[0]);e.target.value='';});
+$('btnRun').addEventListener('click',toggleRun);
+$('btnStep').addEventListener('click',function(){running=false;$('btnRun').textContent='▶ Run';$('btnRun').classList.remove('on');stepOnce();draw();});
+$('clkPeriod').addEventListener('change',function(){clockPeriod=clamp(+this.value||500,10,100000);comps.forEach(function(c){if(c.type==='CLOCK')c.props.period=clockPeriod;});draw();});
+$('btnGrid').addEventListener('click',function(){snap=!snap;$('btnGrid').classList.toggle('on',snap);msg('snap '+(snap?'on':'off'));});
+$('btnZoomIn').addEventListener('click',function(){zoomBy(1.2);});
+$('btnZoomOut').addEventListener('click',function(){zoomBy(1/1.2);});
+$('btnZoomFit').addEventListener('click',zoomFit);
+$('btnZoom100').addEventListener('click',function(){zoom=1;panX=40;panY=40;updateStatus();draw();});
+$('exampleSel').addEventListener('change',function(){if(this.value){loadExample(this.value);this.value='';}});
+$('btnUndo').addEventListener('click',undo);
+$('btnRedo').addEventListener('click',redo);
+$('btnCopy').addEventListener('click',doCopy);
+$('btnPaste').addEventListener('click',doPaste);
+$('btnDel').addEventListener('click',doDelete);
+$('btnRotate').addEventListener('click',doRotate);
+$('btnValidate').addEventListener('click',validate);
+
+/* ============================== main loop ============================== */
+function loop(ts){
+  if(!lastTs)lastTs=ts;
+  var dt=ts-lastTs; lastTs=ts;
+  if(running){
+    clockAcc+=dt;
+    var clocks=comps.filter(function(c){return c.type==='CLOCK';});
+    var per=clocks.length?Math.min.apply(null,clocks.map(function(c){return Math.max(20,+c.props.period||500);})):clockPeriod;
+    var guard=0;
+    while(clockAcc>=per&&guard<8){clockAcc-=per;guard++;stepOnce();}
+    if(guard)draw();
+    if(simStep%4===0)updateStatus();
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ============================== boot ============================== */
+function boot(){
+  buildSidebar();
+  $('btnGrid').classList.add('on');
+  window.addEventListener('resize',resize);
+  resize();
+  loadExample('halfadder');
+  undoStack.length=0;redoStack.length=0;
+  updateStatus();
+  requestAnimationFrame(loop);
+}
+boot();
+</script>
+</body>
+</html>

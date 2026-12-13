@@ -1,0 +1,1670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spreadsheet App</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #f5f5f5; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; background: white; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); overflow: hidden; }
+        .toolbar { background: #f9f9f9; padding: 12px 16px; border-bottom: 1px solid #ddd; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .toolbar button { padding: 6px 12px; background: #fff; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 13px; transition: all 0.2s; }
+        .toolbar button:hover { background: #f0f0f0; border-color: #999; }
+        .toolbar button:active { background: #e0e0e0; }
+        .toolbar button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .formula-bar { display: flex; align-items: center; padding: 8px 16px; background: #fff; border-bottom: 1px solid #ddd; gap: 8px; }
+        .cell-ref { min-width: 60px; padding: 6px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; font-weight: 600; text-align: center; }
+        .formula-input { flex: 1; padding: 6px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; font-family: 'Courier New', monospace; }
+        .grid-container { overflow: auto; max-height: 600px; position: relative; }
+        table { border-collapse: collapse; table-layout: fixed; }
+        th, td { border: 1px solid #e0e0e0; padding: 0; text-align: left; font-size: 13px; }
+        th { background: #f5f5f5; font-weight: 600; position: sticky; top: 0; z-index: 10; }
+        .col-header { width: 80px; min-width: 80px; text-align: center; padding: 8px 4px; }
+        .row-header { width: 50px; min-width: 50px; text-align: center; padding: 4px 8px; background: #f5f5f5; font-weight: 600; position: sticky; left: 0; z-index: 5; }
+        td { width: 80px; min-width: 80px; height: 28px; padding: 4px 6px; cursor: cell; position: relative; }
+        td.selected { outline: 2px solid #0066cc; outline-offset: -2px; background: #e6f2ff; }
+        td.in-range { background: #f0f8ff; }
+        td.editing { padding: 0; }
+        td input { width: 100%; height: 100%; border: none; outline: none; padding: 4px 6px; font-size: 13px; font-family: inherit; }
+        td.error-cell { color: #d32f2f; font-weight: 600; }
+        .status-bar { padding: 8px 16px; background: #f9f9f9; border-top: 1px solid #ddd; font-size: 12px; color: #666; display: flex; gap: 20px; }
+        .status-bar .status-item { white-space: nowrap; }
+        .status-bar .status-error { color: #d32f2f; }
+        .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; }
+        .modal.show { display: flex; }
+        .modal-content { background: white; border-radius: 8px; padding: 24px; max-width: 500px; width: 90%; max-height: 80vh; overflow: auto; }
+        .modal-content h2 { margin-bottom: 16px; font-size: 18px; }
+        .modal-content textarea { width: 100%; height: 200px; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-family: 'Courier New', monospace; font-size: 13px; resize: vertical; }
+        .modal-buttons { margin-top: 16px; display: flex; gap: 8px; justify-content: flex-end; }
+        .modal-buttons button { padding: 8px 16px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 13px; }
+        .modal-buttons .primary { background: #0066cc; color: white; border-color: #0066cc; }
+        .modal-buttons .primary:hover { background: #0052a3; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="toolbar">
+            <button id="undoBtn" title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button id="redoBtn" title="Redo (Ctrl+Y)">↷ Redo</button>
+            <button id="copyBtn" title="Copy (Ctrl+C)">📋 Copy</button>
+            <button id="pasteBtn" title="Paste (Ctrl+V)">📌 Paste</button>
+            <button id="clearBtn" title="Clear Selection">🗑️ Clear</button>
+            <button id="importBtn">📥 Import CSV</button>
+            <button id="exportBtn">📤 Export CSV</button>
+            <button id="resetBtn">🔄 Reset All</button>
+        </div>
+        <div class="formula-bar">
+            <div class="cell-ref" id="cellRef">A1</div>
+            <input type="text" class="formula-input" id="formulaInput" placeholder="Enter value or formula (use = for formulas)">
+        </div>
+        <div class="grid-container">
+            <table id="grid"></table>
+        </div>
+        <div class="status-bar" id="statusBar">
+            <span class="status-item" id="statusCell">Cell: A1</span>
+            <span class="status-item" id="statusSelection"></span>
+            <span class="status-item status-error" id="statusError"></span>
+        </div>
+    </div>
+
+    <div class="modal" id="importModal">
+        <div class="modal-content">
+            <h2>Import CSV</h2>
+            <p style="margin-bottom: 12px; font-size: 13px; color: #666;">
+                Paste CSV data below. Format: comma-separated values, one row per line.
+            </p>
+            <textarea id="importText" placeholder="name,age,city&#10;John,30,NYC&#10;Jane,25,LA"></textarea>
+            <div class="modal-buttons">
+                <button onclick="closeImportModal()">Cancel</button>
+                <button class="primary" onclick="doImport()">Import</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        const ROWS = 100;
+        const COLS = 26;
+        const STORAGE_KEY = 'spreadsheet_data_v2';
+
+        // ====== Tokenizer ======
+        class Tokenizer {
+            constructor(input) {
+                this.input = input;
+                this.pos = 0;
+                this.tokens = [];
+                this.tokenize();
+            }
+
+            tokenize() {
+                const inp = this.input;
+                while (this.pos < inp.length) {
+                    const ch = inp[this.pos];
+                    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+                        this.pos++;
+                        continue;
+                    }
+                    if (ch === '"' || ch === "'") {
+                        this.readQuotedString(ch);
+                        continue;
+                    }
+                    if (/[0-9]/.test(ch) || (ch === '.' && this.pos + 1 < inp.length && /[0-9]/.test(inp[this.pos + 1]))) {
+                        this.readNumber();
+                        continue;
+                    }
+                    if (/[A-Za-z]/.test(ch)) {
+                        this.readIdentifier();
+                        continue;
+                    }
+                    if (ch === '<' || ch === '>') {
+                        this.pos++;
+                        if (this.pos < inp.length && inp[this.pos] === '=') {
+                            this.pos++;
+                            this.tokens.push({ type: ch === '<' ? 'LE' : 'GE', value: ch === '<' ? '<=' : '>=' });
+                        } else {
+                            this.tokens.push({ type: ch === '<' ? 'LT' : 'GT', value: ch });
+                        }
+                        continue;
+                    }
+                    if (ch === '!' && this.pos + 1 < inp.length && inp[this.pos + 1] === '=') {
+                        this.pos += 2;
+                        this.tokens.push({ type: 'NE', value: '!=' });
+                        continue;
+                    }
+                    if (ch === '=' && this.pos + 1 < inp.length && inp[this.pos + 1] === '=') {
+                        this.pos += 2;
+                        this.tokens.push({ type: 'EQ', value: '==' });
+                        continue;
+                    }
+                    if (ch === '&' && this.pos + 1 < inp.length && inp[this.pos + 1] === '&') {
+                        this.pos += 2;
+                        this.tokens.push({ type: 'AND', value: '&&' });
+                        continue;
+                    }
+                    if (ch === '|' && this.pos + 1 < inp.length && inp[this.pos + 1] === '|') {
+                        this.pos += 2;
+                        this.tokens.push({ type: 'OR', value: '||' });
+                        continue;
+                    }
+                    if ('+-*/^(),:'.includes(ch)) {
+                        this.tokens.push({ type: ch, value: ch });
+                        this.pos++;
+                        continue;
+                    }
+                    throw new ParseError(`Unexpected character: '${ch}' at position ${this.pos}`);
+                }
+                this.tokens.push({ type: 'EOF', value: null });
+            }
+
+            readQuotedString(quote) {
+                this.pos++;
+                let str = '';
+                while (this.pos < this.input.length) {
+                    if (this.input[this.pos] === quote) {
+                        this.pos++;
+                        this.tokens.push({ type: 'STRING', value: str });
+                        return;
+                    }
+                    str += this.input[this.pos];
+                    this.pos++;
+                }
+                throw new ParseError('Unterminated string literal');
+            }
+
+            readNumber() {
+                let num = '';
+                let hasDot = false;
+                while (this.pos < this.input.length) {
+                    const ch = this.input[this.pos];
+                    if (ch === '.') {
+                        if (hasDot) break;
+                        hasDot = true;
+                        num += ch;
+                    } else if (/[0-9]/.test(ch)) {
+                        num += ch;
+                    } else {
+                        break;
+                    }
+                    this.pos++;
+                }
+                this.tokens.push({ type: 'NUMBER', value: parseFloat(num) });
+            }
+
+            readIdentifier() {
+                let id = '';
+                while (this.pos < this.input.length && /[A-Za-z0-9]/.test(this.input[this.pos])) {
+                    id += this.input[this.pos];
+                    this.pos++;
+                }
+                const upper = id.toUpperCase();
+                if (['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'IF', 'TRUE', 'FALSE'].includes(upper)) {
+                    this.tokens.push({ type: 'FUNC', value: upper });
+                } else if (/^[A-Z]+\d+$/i.test(id)) {
+                    this.tokens.push({ type: 'CELLREF', value: id.toUpperCase() });
+                } else {
+                    this.tokens.push({ type: 'IDENT', value: id });
+                }
+            }
+        }
+
+        class ParseError extends Error {
+            constructor(message) { super(message); this.name = 'ParseError'; }
+        }
+        class RefError extends Error {
+            constructor(message) { super(message); this.name = 'RefError'; }
+        }
+        class DivZeroError extends Error {
+            constructor(message) { super(message); this.name = 'DivZeroError'; }
+        }
+        class CycleError extends Error {
+            constructor(message) { super(message); this.name = 'CycleError'; }
+        }
+
+        // ====== AST Node Types ======
+        class NumberNode { constructor(val) { this.val = val; } }
+        class StringNode { constructor(val) { this.val = val; } }
+        class BoolNode { constructor(val) { this.val = val; } }
+        class CellRefNode { constructor(ref) { this.ref = ref; } }
+        class RangeNode { constructor(startRef, endRef) { this.startRef = startRef; this.endRef = endRef; } }
+        class BinaryNode { constructor(op, left, right) { this.op = op; this.left = left; this.right = right; } }
+        class UnaryNode { constructor(op, operand) { this.op = op; this.operand = operand; } }
+        class FuncCallNode { constructor(name, args) { this.name = name; this.args = args; } }
+
+        // ====== Parser ======
+        class Parser {
+            constructor(tokens) {
+                this.tokens = tokens;
+                this.pos = 0;
+            }
+
+            peek() { return this.tokens[this.pos]; }
+            advance() { return this.tokens[this.pos++]; }
+
+            expect(type) {
+                const tok = this.advance();
+                if (tok.type !== type) {
+                    throw new ParseError(`Expected ${type} but got ${tok.type} ('${tok.value}')`);
+                }
+                return tok;
+            }
+
+            parseExpression() { return this.parseOr(); }
+
+            parseOr() {
+                let left = this.parseAnd();
+                while (this.peek().type === 'OR') {
+                    this.advance();
+                    const right = this.parseAnd();
+                    left = new BinaryNode('||', left, right);
+                }
+                return left;
+            }
+
+            parseAnd() {
+                let left = this.parseComparison();
+                while (this.peek().type === 'AND') {
+                    this.advance();
+                    const right = this.parseComparison();
+                    left = new BinaryNode('&&', left, right);
+                }
+                return left;
+            }
+
+            parseComparison() {
+                let left = this.parseAddSub();
+                const cmpOps = ['LT', 'GT', 'LE', 'GE', 'EQ', 'NE'];
+                while (cmpOps.includes(this.peek().type)) {
+                    const opTok = this.advance();
+                    const right = this.parseAddSub();
+                    left = new BinaryNode(opTok.value, left, right);
+                }
+                return left;
+            }
+
+            parseAddSub() {
+                let left = this.parseMulDiv();
+                while (this.peek().type === '+' || this.peek().type === '-') {
+                    const op = this.advance().type;
+                    const right = this.parseMulDiv();
+                    left = new BinaryNode(op, left, right);
+                }
+                return left;
+            }
+
+            parseMulDiv() {
+                let left = this.parsePower();
+                while (this.peek().type === '*' || this.peek().type === '/') {
+                    const op = this.advance().type;
+                    const right = this.parsePower();
+                    left = new BinaryNode(op, left, right);
+                }
+                return left;
+            }
+
+            parsePower() {
+                let left = this.parseUnary();
+                if (this.peek().type === '^') {
+                    this.advance();
+                    const right = this.parsePower();
+                    left = new BinaryNode('^', left, right);
+                }
+                return left;
+            }
+
+            parseUnary() {
+                if (this.peek().type === '-') {
+                    this.advance();
+                    const operand = this.parseUnary();
+                    return new UnaryNode('-', operand);
+                }
+                if (this.peek().type === '+') {
+                    this.advance();
+                    return this.parseUnary();
+                }
+                return this.parsePrimary();
+            }
+
+            parsePrimary() {
+                const tok = this.peek();
+
+                if (tok.type === 'NUMBER') {
+                    this.advance();
+                    return new NumberNode(tok.value);
+                }
+
+                if (tok.type === 'STRING') {
+                    this.advance();
+                    return new StringNode(tok.value);
+                }
+
+                if (tok.type === 'FUNC') {
+                    const funcName = this.advance().value;
+                    this.expect('(');
+                    const args = [];
+                    if (this.peek().type !== ')') {
+                        args.push(this.parseExpression());
+                        while (this.peek().type === ',') {
+                            this.advance();
+                            args.push(this.parseExpression());
+                        }
+                    }
+                    this.expect(')');
+                    return new FuncCallNode(funcName, args);
+                }
+
+                if (tok.type === 'CELLREF') {
+                    const refTok = this.advance();
+                    if (this.peek().type === ':') {
+                        this.advance();
+                        const endTok = this.expect('CELLREF');
+                        return new RangeNode(refTok.value, endTok.value);
+                    }
+                    return new CellRefNode(refTok.value);
+                }
+
+                if (tok.type === 'IDENT') {
+                    const ident = this.advance().value.toUpperCase();
+                    if (ident === 'TRUE') return new BoolNode(true);
+                    if (ident === 'FALSE') return new BoolNode(false);
+                    throw new ParseError(`Unknown identifier: ${tok.value}`);
+                }
+
+                if (tok.type === '(') {
+                    this.advance();
+                    const expr = this.parseExpression();
+                    this.expect(')');
+                    return expr;
+                }
+
+                throw new ParseError(`Unexpected token: ${tok.type} ('${tok.value}')`);
+            }
+        }
+
+        // ====== Dependency Graph ======
+        class DependencyGraph {
+            constructor() {
+                this.edges = {};
+                this.reverseEdges = {};
+            }
+
+            addEdge(from, to) {
+                if (!this.edges[from]) this.edges[from] = new Set();
+                this.edges[from].add(to);
+                if (!this.reverseEdges[to]) this.reverseEdges[to] = new Set();
+                this.reverseEdges[to].add(from);
+            }
+
+            removeNode(node) {
+                if (this.edges[node]) {
+                    for (const dep of this.edges[node]) {
+                        if (this.reverseEdges[dep]) this.reverseEdges[dep].delete(node);
+                    }
+                    delete this.edges[node];
+                }
+                delete this.reverseEdges[node];
+            }
+
+            getDependencies(node) {
+                return this.edges[node] ? Array.from(this.edges[node]) : [];
+            }
+
+            getDependents(node) {
+                return this.reverseEdges[node] ? Array.from(this.reverseEdges[node]) : [];
+            }
+
+            detectCycles() {
+                const WHITE = 0, GRAY = 1, BLACK = 2;
+                const color = {};
+                const cycles = [];
+                const allNodes = new Set();
+
+                for (const from in this.edges) {
+                    allNodes.add(from);
+                    for (const to of this.edges[from]) allNodes.add(to);
+                }
+                for (const to in this.reverseEdges) allNodes.add(to);
+
+                for (const node of allNodes) {
+                    if (!color[node]) color[node] = WHITE;
+                }
+
+                const dfs = (node, path) => {
+                    color[node] = GRAY;
+                    path.push(node);
+
+                    const deps = this.getDependencies(node);
+                    for (const dep of deps) {
+                        if (color[dep] === GRAY) {
+                            const cycleStart = path.indexOf(dep);
+                            const cycle = path.slice(cycleStart);
+                            cycles.push(cycle);
+                        } else if (!color[dep] || color[dep] === WHITE) {
+                            dfs(dep, path);
+                        }
+                    }
+
+                    path.pop();
+                    color[node] = BLACK;
+                };
+
+                for (const node of allNodes) {
+                    if (!color[node] || color[node] === WHITE) {
+                        dfs(node, []);
+                    }
+                }
+
+                return cycles;
+            }
+
+            getTopologicalOrder() {
+                const visited = {};
+                const order = [];
+                const allNodes = new Set();
+
+                for (const from in this.edges) {
+                    allNodes.add(from);
+                    for (const to of this.edges[from]) allNodes.add(to);
+                }
+
+                const visit = (node) => {
+                    if (visited[node]) return;
+                    visited[node] = true;
+                    const deps = this.getDependencies(node);
+                    for (const dep of deps) {
+                        visit(dep);
+                    }
+                    order.push(node);
+                };
+
+                for (const node of allNodes) {
+                    visit(node);
+                }
+
+                return order;
+            }
+        }
+
+        // ====== Formula Engine ======
+        class FormulaEngine {
+            constructor(cells) {
+                this.cells = cells;
+                this.depGraph = new DependencyGraph();
+                this.errors = {};
+                this.cycleNodes = new Set();
+                this.computedValues = {};
+            }
+
+            colName(col) {
+                return String.fromCharCode(65 + col);
+            }
+
+            parseRef(ref) {
+                const match = ref.match(/^([A-Z]+)(\d+)$/);
+                if (!match) return null;
+                const col = match[1].charCodeAt(0) - 65;
+                const row = parseInt(match[2]) - 1;
+                if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
+                return { row, col };
+            }
+
+            cellKey(row, col) {
+                return `${this.colName(col)}${row + 1}`;
+            }
+
+            buildDependencyGraph() {
+                this.depGraph = new DependencyGraph();
+                this.errors = {};
+                this.cycleNodes = new Set();
+
+                for (const key in this.cells) {
+                    const cell = this.cells[key];
+                    if (typeof cell.value === 'string' && cell.value.startsWith('=')) {
+                        const refs = this.extractReferences(cell.value.slice(1));
+                        for (const ref of refs) {
+                            this.depGraph.addEdge(key, ref);
+                        }
+                    }
+                }
+            }
+
+            extractReferences(expr) {
+                const refs = [];
+                const tokenizer = new Tokenizer(expr);
+                for (const tok of tokenizer.tokens) {
+                    if (tok.type === 'CELLREF') {
+                        const parsed = this.parseRef(tok.value);
+                        if (!parsed) {
+                            throw new RefError(`Invalid cell reference: ${tok.value}`);
+                        }
+                        refs.push(this.cellKey(parsed.row, parsed.col));
+                    }
+                }
+                return refs;
+            }
+
+            detectAndMarkCycles() {
+                const cycles = this.depGraph.detectCycles();
+                this.cycleNodes = new Set();
+                for (const cycle of cycles) {
+                    for (const node of cycle) {
+                        this.cycleNodes.add(node);
+                    }
+                }
+            }
+
+            getComputedValue(key) {
+                if (key in this.computedValues) {
+                    return this.computedValues[key];
+                }
+
+                const cell = this.cells[key];
+                if (!cell) {
+                    this.computedValues[key] = 0;
+                    return 0;
+                }
+
+                if (this.cycleNodes.has(key)) {
+                    this.computedValues[key] = '#CYCLE';
+                    return '#CYCLE';
+                }
+
+                const value = cell.value;
+                if (typeof value === 'string' && value.startsWith('=')) {
+                    try {
+                        const result = this.evaluateFormula(value.slice(1));
+                        this.computedValues[key] = result;
+                        return result;
+                    } catch (e) {
+                        const errorType = this.classifyError(e);
+                        this.errors[key] = e.message;
+                        this.computedValues[key] = errorType;
+                        return errorType;
+                    }
+                }
+
+                if (typeof value === 'string') {
+                    const num = parseFloat(value);
+                    if (!isNaN(value.trim()) && value.trim() !== '') {
+                        this.computedValues[key] = num;
+                        return num;
+                    }
+                    this.computedValues[key] = value;
+                    return value;
+                }
+
+                this.computedValues[key] = value;
+                return value;
+            }
+
+            classifyError(e) {
+                if (e instanceof DivZeroError) return '#DIV/0';
+                if (e instanceof RefError) return '#REF';
+                if (e instanceof CycleError) return '#CYCLE';
+                if (e instanceof ParseError) return '#ERROR';
+                return '#ERROR';
+            }
+
+            evaluateFormula(expr) {
+                const tokenizer = new Tokenizer(expr);
+                const parser = new Parser(tokenizer.tokens);
+                const ast = parser.parseExpression();
+                return this.evaluateAST(ast);
+            }
+
+            evaluateAST(node) {
+                if (node instanceof NumberNode) {
+                    return node.val;
+                }
+
+                if (node instanceof StringNode) {
+                    return node.val;
+                }
+
+                if (node instanceof BoolNode) {
+                    return node.val;
+                }
+
+                if (node instanceof CellRefNode) {
+                    const parsed = this.parseRef(node.ref);
+                    if (!parsed) {
+                        throw new RefError(`Invalid cell reference: ${node.ref}`);
+                    }
+                    const key = this.cellKey(parsed.row, parsed.col);
+                    const val = this.getComputedValue(key);
+                    if (typeof val === 'string' && (val === '#CYCLE' || val === '#REF' || val === '#DIV/0' || val === '#ERROR')) {
+                        throw new Error(val);
+                    }
+                    return val;
+                }
+
+                if (node instanceof RangeNode) {
+                    return this.evaluateRange(node);
+                }
+
+                if (node instanceof UnaryNode) {
+                    const val = this.evaluateAST(node.operand);
+                    if (node.op === '-') {
+                        if (typeof val !== 'number') throw new ParseError('Unary minus requires a number');
+                        return -val;
+                    }
+                    throw new ParseError(`Unknown unary operator: ${node.op}`);
+                }
+
+                if (node instanceof BinaryNode) {
+                    return this.evaluateBinary(node);
+                }
+
+                if (node instanceof FuncCallNode) {
+                    return this.evaluateFunction(node);
+                }
+
+                throw new ParseError('Unknown AST node type');
+            }
+
+            evaluateRange(node) {
+                const startParsed = this.parseRef(node.startRef);
+                const endParsed = this.parseRef(node.endRef);
+                if (!startParsed) throw new RefError(`Invalid range start: ${node.startRef}`);
+                if (!endParsed) throw new RefError(`Invalid range end: ${node.endRef}`);
+
+                const values = [];
+                const minRow = Math.min(startParsed.row, endParsed.row);
+                const maxRow = Math.max(startParsed.row, endParsed.row);
+                const minCol = Math.min(startParsed.col, endParsed.col);
+                const maxCol = Math.max(startParsed.col, endParsed.col);
+
+                for (let r = minRow; r <= maxRow; r++) {
+                    for (let c = minCol; c <= maxCol; c++) {
+                        const key = this.cellKey(r, c);
+                        const val = this.getComputedValue(key);
+                        if (typeof val === 'string' && (val === '#CYCLE' || val === '#REF' || val === '#DIV/0' || val === '#ERROR')) {
+                            throw new Error(val);
+                        }
+                        values.push(val);
+                    }
+                }
+
+                return values;
+            }
+
+            flattenRangeValues(val) {
+                if (Array.isArray(val)) return val;
+                return [val];
+            }
+
+            evaluateBinary(node) {
+                const left = this.evaluateAST(node.left);
+                const right = this.evaluateAST(node.right);
+
+                switch (node.op) {
+                    case '+':
+                        if (typeof left === 'string' || typeof right === 'string') {
+                            return String(left) + String(right);
+                        }
+                        return left + right;
+                    case '-':
+                        if (typeof left !== 'number' || typeof right !== 'number') {
+                            throw new ParseError('Subtraction requires numbers');
+                        }
+                        return left - right;
+                    case '*':
+                        if (typeof left !== 'number' || typeof right !== 'number') {
+                            throw new ParseError('Multiplication requires numbers');
+                        }
+                        return left * right;
+                    case '/':
+                        if (typeof left !== 'number' || typeof right !== 'number') {
+                            throw new ParseError('Division requires numbers');
+                        }
+                        if (right === 0) throw new DivZeroError('Division by zero');
+                        return left / right;
+                    case '^':
+                        if (typeof left !== 'number' || typeof right !== 'number') {
+                            throw new ParseError('Power requires numbers');
+                        }
+                        return Math.pow(left, right);
+                    case '<':
+                        return left < right;
+                    case '>':
+                        return left > right;
+                    case '<=':
+                        return left <= right;
+                    case '>=':
+                        return left >= right;
+                    case '==':
+                        return left === right;
+                    case '!=':
+                        return left !== right;
+                    case '&&':
+                        return !!left && !!right;
+                    case '||':
+                        return !!left || !!right;
+                    default:
+                        throw new ParseError(`Unknown operator: ${node.op}`);
+                }
+            }
+
+            evaluateFunction(node) {
+                const name = node.name;
+
+                if (name === 'IF') {
+                    if (node.args.length < 3) {
+                        throw new ParseError('IF requires 3 arguments');
+                    }
+                    const cond = this.evaluateAST(node.args[0]);
+                    if (cond) {
+                        return this.evaluateAST(node.args[1]);
+                    } else {
+                        return this.evaluateAST(node.args[2]);
+                    }
+                }
+
+                const allValues = [];
+                for (const arg of node.args) {
+                    const val = this.evaluateAST(arg);
+                    if (Array.isArray(val)) {
+                        allValues.push(...val);
+                    } else {
+                        allValues.push(val);
+                    }
+                }
+
+                const numbers = allValues.filter(v => typeof v === 'number');
+
+                switch (name) {
+                    case 'SUM':
+                        return numbers.reduce((a, b) => a + b, 0);
+                    case 'AVG':
+                        if (numbers.length === 0) return 0;
+                        return numbers.reduce((a, b) => a + b, 0) / numbers.length;
+                    case 'MIN':
+                        if (numbers.length === 0) return 0;
+                        return Math.min(...numbers);
+                    case 'MAX':
+                        if (numbers.length === 0) return 0;
+                        return Math.max(...numbers);
+                    case 'COUNT':
+                        return numbers.length;
+                    default:
+                        throw new ParseError(`Unknown function: ${name}`);
+                }
+            }
+
+            recalculateCell(key) {
+                delete this.computedValues[key];
+                const cell = this.cells[key];
+                if (!cell) return;
+
+                if (typeof cell.value === 'string' && cell.value.startsWith('=')) {
+                    try {
+                        const result = this.evaluateFormula(cell.value.slice(1));
+                        this.computedValues[key] = result;
+                        delete this.errors[key];
+                    } catch (e) {
+                        const errorType = this.classifyError(e);
+                        this.errors[key] = e.message;
+                        this.computedValues[key] = errorType;
+                    }
+                } else if (typeof cell.value === 'string') {
+                    const num = parseFloat(cell.value);
+                    if (!isNaN(cell.value.trim()) && cell.value.trim() !== '') {
+                        this.computedValues[key] = num;
+                    } else {
+                        this.computedValues[key] = cell.value;
+                    }
+                } else {
+                    this.computedValues[key] = cell.value;
+                }
+            }
+
+            recalculateDependents(changedKey) {
+                const toRecalc = new Set();
+                const queue = [changedKey];
+                const visited = new Set();
+
+                while (queue.length > 0) {
+                    const current = queue.shift();
+                    if (visited.has(current)) continue;
+                    visited.add(current);
+
+                    const dependents = this.depGraph.getDependents(current);
+                    for (const dep of dependents) {
+                        if (!visited.has(dep)) {
+                            toRecalc.add(dep);
+                            queue.push(dep);
+                        }
+                    }
+                }
+
+                for (const key of toRecalc) {
+                    this.recalculateCell(key);
+                }
+            }
+
+            recalculateAll() {
+                this.computedValues = {};
+                this.errors = {};
+                this.cycleNodes = new Set();
+
+                this.buildDependencyGraph();
+                this.detectAndMarkCycles();
+
+                for (const key in this.cells) {
+                    this.recalculateCell(key);
+                }
+            }
+        }
+
+        // ====== Undo Manager ======
+        class UndoManager {
+            constructor() {
+                this.undoStack = [];
+                this.redoStack = [];
+            }
+
+            push(action) {
+                this.undoStack.push(action);
+                this.redoStack = [];
+            }
+
+            undo() {
+                if (this.undoStack.length === 0) return null;
+                const action = this.undoStack.pop();
+                this.redoStack.push(action);
+                return action;
+            }
+
+            redo() {
+                if (this.redoStack.length === 0) return null;
+                const action = this.redoStack.pop();
+                this.undoStack.push(action);
+                return action;
+            }
+
+            canUndo() { return this.undoStack.length > 0; }
+            canRedo() { return this.redoStack.length > 0; }
+
+            clear() {
+                this.undoStack = [];
+                this.redoStack = [];
+            }
+        }
+
+        // ====== Application ======
+        class SpreadsheetApp {
+            constructor() {
+                this.cells = {};
+                this.engine = new FormulaEngine(this.cells);
+                this.undoManager = new UndoManager();
+                this.selectedCell = { row: 0, col: 0 };
+                this.rangeStart = null;
+                this.rangeEnd = null;
+                this.editingCell = null;
+                this.clipboard = null;
+                this.lastError = '';
+
+                this.loadFromStorage();
+                this.initGrid();
+                this.recalculateAndRender();
+                this.updateButtonStates();
+                this.setupEventListeners();
+                this.selectCell(0, 0);
+            }
+
+            colName(col) {
+                return String.fromCharCode(65 + col);
+            }
+
+            cellKey(row, col) {
+                return `${this.colName(col)}${row + 1}`;
+            }
+
+            initGrid() {
+                const table = document.getElementById('grid');
+                table.innerHTML = '';
+
+                const headerRow = document.createElement('tr');
+                const cornerTh = document.createElement('th');
+                cornerTh.className = 'row-header';
+                headerRow.appendChild(cornerTh);
+
+                for (let c = 0; c < COLS; c++) {
+                    const th = document.createElement('th');
+                    th.className = 'col-header';
+                    th.textContent = this.colName(c);
+                    headerRow.appendChild(th);
+                }
+                table.appendChild(headerRow);
+
+                for (let r = 0; r < ROWS; r++) {
+                    const tr = document.createElement('tr');
+                    const rowHeader = document.createElement('td');
+                    rowHeader.className = 'row-header';
+                    rowHeader.textContent = r + 1;
+                    tr.appendChild(rowHeader);
+
+                    for (let c = 0; c < COLS; c++) {
+                        const td = document.createElement('td');
+                        td.dataset.row = r;
+                        td.dataset.col = c;
+                        td.addEventListener('click', (e) => {
+                            if (e.shiftKey) {
+                                this.selectCell(r, c, true);
+                            } else {
+                                this.selectCell(r, c);
+                            }
+                        });
+                        td.addEventListener('dblclick', () => this.startEditing(r, c));
+                        tr.appendChild(td);
+                    }
+                    table.appendChild(tr);
+                }
+            }
+
+            getCellElement(row, col) {
+                return document.querySelector(`td[data-row="${row}"][data-col="${col}"]`);
+            }
+
+            selectCell(row, col, extendRange = false) {
+                this.cancelEditing();
+
+                document.querySelectorAll('td.selected, td.in-range').forEach(td => {
+                    td.classList.remove('selected', 'in-range');
+                });
+
+                if (extendRange) {
+                    if (!this.rangeStart) {
+                        this.rangeStart = { row: this.selectedCell.row, col: this.selectedCell.col };
+                    }
+                    this.rangeEnd = { row, col };
+                    this.selectedCell = { row, col };
+                    this.updateRangeHighlight();
+                } else {
+                    this.selectedCell = { row, col };
+                    this.rangeStart = null;
+                    this.rangeEnd = null;
+                    const td = this.getCellElement(row, col);
+                    if (td) td.classList.add('selected');
+                }
+
+                this.updateFormulaBar();
+                this.updateStatusBar();
+            }
+
+            updateRangeHighlight() {
+                document.querySelectorAll('td.in-range').forEach(td => td.classList.remove('in-range'));
+                if (!this.rangeStart || !this.rangeEnd) return;
+
+                const minRow = Math.min(this.rangeStart.row, this.rangeEnd.row);
+                const maxRow = Math.max(this.rangeStart.row, this.rangeEnd.row);
+                const minCol = Math.min(this.rangeStart.col, this.rangeEnd.col);
+                const maxCol = Math.max(this.rangeStart.col, this.rangeEnd.col);
+
+                for (let r = minRow; r <= maxRow; r++) {
+                    for (let c = minCol; c <= maxCol; c++) {
+                        const td = this.getCellElement(r, c);
+                        if (td) td.classList.add('in-range');
+                    }
+                }
+            }
+
+            startEditing(row, col) {
+                this.cancelEditing();
+                this.editingCell = { row, col };
+
+                const td = this.getCellElement(row, col);
+                if (!td) return;
+
+                td.classList.add('editing');
+                const key = this.cellKey(row, col);
+                const cell = this.cells[key];
+                const currentVal = cell ? cell.value : '';
+
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.value = currentVal;
+                td.textContent = '';
+                td.appendChild(input);
+                input.focus();
+                input.select();
+
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        this.commitEdit(row, col, input.value);
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        this.cancelEditing();
+                        this.updateFormulaBar();
+                    }
+                });
+
+                input.addEventListener('blur', () => {
+                    if (this.editingCell && this.editingCell.row === row && this.editingCell.col === col) {
+                        this.commitEdit(row, col, input.value);
+                    }
+                });
+            }
+
+            commitEdit(row, col, value) {
+                if (!this.editingCell) return;
+                this.editingCell = null;
+
+                const key = this.cellKey(row, col);
+                const oldCell = this.cells[key];
+                const oldValue = oldCell ? oldCell.value : null;
+
+                if (value === '') {
+                    delete this.cells[key];
+                } else {
+                    this.cells[key] = { value };
+                }
+
+                this.undoManager.push({
+                    type: 'set',
+                    key: key,
+                    oldValue: oldValue,
+                    newValue: value === '' ? null : value
+                });
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+            }
+
+            cancelEditing() {
+                if (this.editingCell) {
+                    const td = this.getCellElement(this.editingCell.row, this.editingCell.col);
+                    if (td) {
+                        td.classList.remove('editing');
+                        td.innerHTML = '';
+                    }
+                    this.editingCell = null;
+                }
+            }
+
+            updateFormulaBar() {
+                const { row, col } = this.selectedCell;
+                const ref = this.cellKey(row, col);
+                document.getElementById('cellRef').textContent = ref;
+
+                const cell = this.cells[ref];
+                document.getElementById('formulaInput').value = cell ? cell.value : '';
+            }
+
+            updateStatusBar() {
+                const { row, col } = this.selectedCell;
+                const ref = this.cellKey(row, col);
+
+                document.getElementById('statusCell').textContent = `Cell: ${ref}`;
+
+                if (this.rangeStart && this.rangeEnd) {
+                    const minRow = Math.min(this.rangeStart.row, this.rangeEnd.row);
+                    const maxRow = Math.max(this.rangeStart.row, this.rangeEnd.row);
+                    const minCol = Math.min(this.rangeStart.col, this.rangeEnd.col);
+                    const maxCol = Math.max(this.rangeStart.col, this.rangeEnd.col);
+                    const rows = maxRow - minRow + 1;
+                    const cols = maxCol - minCol + 1;
+                    document.getElementById('statusSelection').textContent = `Selection: ${rows}×${cols}`;
+                } else {
+                    document.getElementById('statusSelection').textContent = '';
+                }
+
+                document.getElementById('statusError').textContent = this.lastError;
+            }
+
+            recalculateAndRender() {
+                this.engine.recalculateAll();
+                this.renderAllCells();
+            }
+
+            renderAllCells() {
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        this.renderCell(r, c);
+                    }
+                }
+            }
+
+            renderCell(row, col) {
+                const td = this.getCellElement(row, col);
+                if (!td) return;
+                if (td.classList.contains('editing')) return;
+
+                const key = this.cellKey(row, col);
+                const computed = this.engine.computedValues[key];
+                const cell = this.cells[key];
+
+                if (!cell) {
+                    td.textContent = '';
+                    td.classList.remove('error-cell');
+                    return;
+                }
+
+                if (computed === undefined) {
+                    td.textContent = '';
+                    td.classList.remove('error-cell');
+                    return;
+                }
+
+                if (typeof computed === 'string' && (computed === '#CYCLE' || computed === '#REF' || computed === '#DIV/0' || computed === '#ERROR')) {
+                    td.textContent = computed;
+                    td.classList.add('error-cell');
+                    this.lastError = `${key}: ${computed} - ${this.engine.errors[key] || ''}`;
+                } else if (typeof computed === 'number') {
+                    td.textContent = Number.isInteger(computed) ? computed : computed.toFixed(4).replace(/\.?0+$/, '');
+                    td.classList.remove('error-cell');
+                } else {
+                    td.textContent = String(computed);
+                    td.classList.remove('error-cell');
+                }
+            }
+
+            setCellValue(row, col, value) {
+                const key = this.cellKey(row, col);
+                const oldCell = this.cells[key];
+                const oldValue = oldCell ? oldCell.value : null;
+
+                if (value === '' || value === null) {
+                    delete this.cells[key];
+                } else {
+                    this.cells[key] = { value };
+                }
+
+                this.undoManager.push({
+                    type: 'set',
+                    key: key,
+                    oldValue: oldValue,
+                    newValue: value === '' ? null : value
+                });
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+            }
+
+            doUndo() {
+                const action = this.undoManager.undo();
+                if (!action) return;
+
+                if (action.type === 'set') {
+                    if (action.oldValue === null) {
+                        delete this.cells[action.key];
+                    } else {
+                        this.cells[action.key] = { value: action.oldValue };
+                    }
+                } else if (action.type === 'batch') {
+                    for (const change of action.changes) {
+                        if (change.oldValue === null) {
+                            delete this.cells[change.key];
+                        } else {
+                            this.cells[change.key] = { value: change.oldValue };
+                        }
+                    }
+                }
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+            }
+
+            doRedo() {
+                const action = this.undoManager.redo();
+                if (!action) return;
+
+                if (action.type === 'set') {
+                    if (action.newValue === null) {
+                        delete this.cells[action.key];
+                    } else {
+                        this.cells[action.key] = { value: action.newValue };
+                    }
+                } else if (action.type === 'batch') {
+                    for (const change of action.changes) {
+                        if (change.newValue === null) {
+                            delete this.cells[change.key];
+                        } else {
+                            this.cells[change.key] = { value: change.newValue };
+                        }
+                    }
+                }
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+            }
+
+            updateButtonStates() {
+                document.getElementById('undoBtn').disabled = !this.undoManager.canUndo();
+                document.getElementById('redoBtn').disabled = !this.undoManager.canRedo();
+            }
+
+            getSelectionRange() {
+                if (this.rangeStart && this.rangeEnd) {
+                    return {
+                        minRow: Math.min(this.rangeStart.row, this.rangeEnd.row),
+                        maxRow: Math.max(this.rangeStart.row, this.rangeEnd.row),
+                        minCol: Math.min(this.rangeStart.col, this.rangeEnd.col),
+                        maxCol: Math.max(this.rangeStart.col, this.rangeEnd.col)
+                    };
+                }
+                return {
+                    minRow: this.selectedCell.row,
+                    maxRow: this.selectedCell.row,
+                    minCol: this.selectedCell.col,
+                    maxCol: this.selectedCell.col
+                };
+            }
+
+            doCopy() {
+                const range = this.getSelectionRange();
+                this.clipboard = [];
+                for (let r = range.minRow; r <= range.maxRow; r++) {
+                    const row = [];
+                    for (let c = range.minCol; c <= range.maxCol; c++) {
+                        const key = this.cellKey(r, c);
+                        const cell = this.cells[key];
+                        row.push(cell ? cell.value : '');
+                    }
+                    this.clipboard.push(row);
+                }
+            }
+
+            doPaste() {
+                if (!this.clipboard) return;
+
+                const range = this.getSelectionRange();
+                const changes = [];
+
+                for (let r = 0; r < this.clipboard.length; r++) {
+                    for (let c = 0; c < this.clipboard[r].length; c++) {
+                        const targetRow = range.minRow + r;
+                        const targetCol = range.minCol + c;
+
+                        if (targetRow < ROWS && targetCol < COLS) {
+                            const key = this.cellKey(targetRow, targetCol);
+                            const oldCell = this.cells[key];
+                            const oldValue = oldCell ? oldCell.value : null;
+                            const newValue = this.clipboard[r][c];
+
+                            if (newValue === '') {
+                                delete this.cells[key];
+                            } else {
+                                this.cells[key] = { value: newValue };
+                            }
+
+                            changes.push({ key, oldValue, newValue: newValue === '' ? null : newValue });
+                        }
+                    }
+                }
+
+                if (changes.length > 0) {
+                    this.undoManager.push({ type: 'batch', changes });
+                }
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+            }
+
+            doClear() {
+                const range = this.getSelectionRange();
+                const changes = [];
+
+                for (let r = range.minRow; r <= range.maxRow; r++) {
+                    for (let c = range.minCol; c <= range.maxCol; c++) {
+                        const key = this.cellKey(r, c);
+                        const oldCell = this.cells[key];
+                        if (oldCell) {
+                            changes.push({ key, oldValue: oldCell.value, newValue: null });
+                            delete this.cells[key];
+                        }
+                    }
+                }
+
+                if (changes.length > 0) {
+                    this.undoManager.push({ type: 'batch', changes });
+                }
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+            }
+
+            doImport() {
+                const text = document.getElementById('importText').value;
+                if (!text.trim()) return;
+
+                const lines = text.trim().split('\n');
+                const range = this.getSelectionRange();
+                const changes = [];
+
+                for (let r = 0; r < lines.length; r++) {
+                    const values = this.parseCSVLine(lines[r]);
+                    for (let c = 0; c < values.length; c++) {
+                        const targetRow = range.minRow + r;
+                        const targetCol = range.minCol + c;
+
+                        if (targetRow < ROWS && targetCol < COLS) {
+                            const key = this.cellKey(targetRow, targetCol);
+                            const oldCell = this.cells[key];
+                            const oldValue = oldCell ? oldCell.value : null;
+                            const newValue = values[c];
+
+                            if (newValue === '') {
+                                delete this.cells[key];
+                            } else {
+                                this.cells[key] = { value: newValue };
+                            }
+
+                            changes.push({ key, oldValue, newValue: newValue === '' ? null : newValue });
+                        }
+                    }
+                }
+
+                if (changes.length > 0) {
+                    this.undoManager.push({ type: 'batch', changes });
+                }
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+                this.closeImportModal();
+            }
+
+            parseCSVLine(line) {
+                const result = [];
+                let current = '';
+                let inQuotes = false;
+
+                for (let i = 0; i < line.length; i++) {
+                    const ch = line[i];
+                    if (inQuotes) {
+                        if (ch === '"') {
+                            if (i + 1 < line.length && line[i + 1] === '"') {
+                                current += '"';
+                                i++;
+                            } else {
+                                inQuotes = false;
+                            }
+                        } else {
+                            current += ch;
+                        }
+                    } else {
+                        if (ch === '"') {
+                            inQuotes = true;
+                        } else if (ch === ',') {
+                            result.push(current.trim());
+                            current = '';
+                        } else {
+                            current += ch;
+                        }
+                    }
+                }
+                result.push(current.trim());
+                return result;
+            }
+
+            doExport() {
+                let maxRow = 0;
+                let maxCol = 0;
+
+                for (const key in this.cells) {
+                    const match = key.match(/^([A-Z]+)(\d+)$/);
+                    if (match) {
+                        const col = match[1].charCodeAt(0) - 65;
+                        const row = parseInt(match[2]) - 1;
+                        maxRow = Math.max(maxRow, row);
+                        maxCol = Math.max(maxCol, col);
+                    }
+                }
+
+                const rows = [];
+                for (let r = 0; r <= maxRow; r++) {
+                    const row = [];
+                    for (let c = 0; c <= maxCol; c++) {
+                        const key = this.cellKey(r, c);
+                        const cell = this.cells[key];
+                        let val = '';
+                        if (cell) {
+                            const computed = this.engine.computedValues[key];
+                            val = computed !== undefined ? String(computed) : String(cell.value);
+                        }
+                        if (val.includes(',') || val.includes('"') || val.includes('\n')) {
+                            val = '"' + val.replace(/"/g, '""') + '"';
+                        }
+                        row.push(val);
+                    }
+                    rows.push(row.join(','));
+                }
+
+                const csv = rows.join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'spreadsheet.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }
+
+            openImportModal() {
+                document.getElementById('importText').value = '';
+                document.getElementById('importModal').classList.add('show');
+            }
+
+            closeImportModal() {
+                document.getElementById('importModal').classList.remove('show');
+            }
+
+            resetAll() {
+                if (!confirm('Are you sure you want to clear all data?')) return;
+
+                this.cells = {};
+                this.undoManager.clear();
+                this.clipboard = null;
+                this.lastError = '';
+
+                this.saveToStorage();
+                this.recalculateAndRender();
+                this.updateFormulaBar();
+                this.updateButtonStates();
+                this.updateStatusBar();
+            }
+
+            saveToStorage() {
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.cells));
+                } catch (e) {
+                    console.error('Failed to save to localStorage:', e);
+                }
+            }
+
+            loadFromStorage() {
+                try {
+                    const data = localStorage.getItem(STORAGE_KEY);
+                    if (data) {
+                        this.cells = JSON.parse(data);
+                    }
+                } catch (e) {
+                    console.error('Failed to load from localStorage:', e);
+                    this.cells = {};
+                }
+            }
+
+            setupEventListeners() {
+                document.getElementById('formulaInput').addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const { row, col } = this.selectedCell;
+                        const value = e.target.value;
+                        this.setCellValue(row, col, value);
+                        this.moveSelection(e.shiftKey ? -1 : 1, 0);
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        this.updateFormulaBar();
+                        this.focusGrid();
+                    } else if (e.key === 'Tab') {
+                        e.preventDefault();
+                        const { row, col } = this.selectedCell;
+                        const value = e.target.value;
+                        this.setCellValue(row, col, value);
+                        this.moveSelection(0, 1);
+                    }
+                });
+
+                document.getElementById('formulaInput').addEventListener('input', (e) => {
+                    const { row, col } = this.selectedCell;
+                    const value = e.target.value;
+                    const key = this.cellKey(row, col);
+
+                    if (value === '') {
+                        delete this.cells[key];
+                    } else {
+                        this.cells[key] = { value };
+                    }
+
+                    this.saveToStorage();
+                    this.recalculateAndRender();
+                });
+
+                document.getElementById('undoBtn').addEventListener('click', () => this.doUndo());
+                document.getElementById('redoBtn').addEventListener('click', () => this.doRedo());
+                document.getElementById('copyBtn').addEventListener('click', () => this.doCopy());
+                document.getElementById('pasteBtn').addEventListener('click', () => this.doPaste());
+                document.getElementById('clearBtn').addEventListener('click', () => this.doClear());
+                document.getElementById('importBtn').addEventListener('click', () => this.openImportModal());
+                document.getElementById('exportBtn').addEventListener('click', () => this.doExport());
+                document.getElementById('resetBtn').addEventListener('click', () => this.resetAll());
+
+                document.addEventListener('keydown', (e) => {
+                    const activeEl = document.activeElement;
+                    const isFormulaInput = activeEl === document.getElementById('formulaInput');
+                    const isInCellEdit = activeEl && activeEl.tagName === 'INPUT' && activeEl.parentElement && activeEl.parentElement.tagName === 'TD';
+                    const isTextarea = activeEl && activeEl.tagName === 'TEXTAREA';
+
+                    if (isFormulaInput || isInCellEdit || isTextarea) {
+                        if (e.key === 'Escape') {
+                            e.preventDefault();
+                            this.cancelEditing();
+                            this.updateFormulaBar();
+                            this.focusGrid();
+                        }
+                        return;
+                    }
+
+                    if (e.ctrlKey || e.metaKey) {
+                        switch (e.key.toLowerCase()) {
+                            case 'z':
+                                e.preventDefault();
+                                this.doUndo();
+                                return;
+                            case 'y':
+                                e.preventDefault();
+                                this.doRedo();
+                                return;
+                            case 'c':
+                                e.preventDefault();
+                                this.doCopy();
+                                return;
+                            case 'v':
+                                e.preventDefault();
+                                this.doPaste();
+                                return;
+                        }
+                        return;
+                    }
+
+                    switch (e.key) {
+                        case 'ArrowUp':
+                            e.preventDefault();
+                            if (e.shiftKey) {
+                                this.selectCell(Math.max(0, this.selectedCell.row - 1), this.selectedCell.col, true);
+                            } else {
+                                this.selectCell(Math.max(0, this.selectedCell.row - 1), this.selectedCell.col);
+                            }
+                            break;
+                        case 'ArrowDown':
+                            e.preventDefault();
+                            if (e.shiftKey) {
+                                this.selectCell(Math.min(ROWS - 1, this.selectedCell.row + 1), this.selectedCell.col, true);
+                            } else {
+                                this.selectCell(Math.min(ROWS - 1, this.selectedCell.row + 1), this.selectedCell.col);
+                            }
+                            break;
+                        case 'ArrowLeft':
+                            e.preventDefault();
+                            if (e.shiftKey) {
+                                this.selectCell(this.selectedCell.row, Math.max(0, this.selectedCell.col - 1), true);
+                            } else {
+                                this.selectCell(this.selectedCell.row, Math.max(0, this.selectedCell.col - 1));
+                            }
+                            break;
+                        case 'ArrowRight':
+                            e.preventDefault();
+                            if (e.shiftKey) {
+                                this.selectCell(this.selectedCell.row, Math.min(COLS - 1, this.selectedCell.col + 1), true);
+                            } else {
+                                this.selectCell(this.selectedCell.row, Math.min(COLS - 1, this.selectedCell.col + 1));
+                            }
+                            break;
+                        case 'Tab':
+                            e.preventDefault();
+                            this.moveSelection(0, e.shiftKey ? -1 : 1);
+                            break;
+                        case 'Enter':
+                            e.preventDefault();
+                            this.startEditing(this.selectedCell.row, this.selectedCell.col);
+                            break;
+                        case 'F2':
+                            e.preventDefault();
+                            this.startEditing(this.selectedCell.row, this.selectedCell.col);
+                            break;
+                        case 'Delete':
+                        case 'Backspace':
+                            e.preventDefault();
+                            this.doClear();
+                            break;
+                    }
+                });
+            }
+
+            moveSelection(dRow, dCol) {
+                const newRow = Math.max(0, Math.min(ROWS - 1, this.selectedCell.row + dRow));
+                const newCol = Math.max(0, Math.min(COLS - 1, this.selectedCell.col + dCol));
+                this.selectCell(newRow, newCol);
+                this.focusGrid();
+            }
+
+            focusGrid() {
+                const td = this.getCellElement(this.selectedCell.row, this.selectedCell.col);
+                if (td) {
+                    td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }
+            }
+        }
+
+        // ====== Initialize ======
+        let app;
+        window.addEventListener('DOMContentLoaded', () => {
+            app = new SpreadsheetApp();
+        });
+
+        window.closeImportModal = function() { app.closeImportModal(); };
+        window.doImport = function() { app.doImport(); };
+
+    })();
+    </script>
+</body>
+</html>

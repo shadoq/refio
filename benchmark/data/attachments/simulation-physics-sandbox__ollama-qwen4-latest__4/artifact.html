@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2D Physics Sandbox</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { overflow: hidden; background: #1a1a2e; font-family: 'Courier New', monospace; }
+#canvas { display: block; width: 100vw; height: 100vh; }
+#ui {
+  position: fixed; top: 10px; left: 10px;
+  background: rgba(0,0,0,0.75); color: #0f0; padding: 12px;
+  border-radius: 6px; font-size: 12px; user-select: none;
+  max-width: 280px;
+}
+button {
+  background: #2a2a4a; color: #0f0; border: 1px solid #0f0;
+  padding: 4px 8px; margin: 2px; cursor: pointer; border-radius: 3px;
+  font-family: inherit; font-size: 11px;
+}
+button:hover { background: #0f0; color: #000; }
+button.active { background: #0f0; color: #000; }
+#hud {
+  position: fixed; top: 10px; right: 10px;
+  background: rgba(0,0,0,0.75); color: #0ff; padding: 12px;
+  border-radius: 6px; font-size: 11px; user-select: none;
+}
+#graph {
+  width: 200px; height: 60px; background: #000;
+  border: 1px solid #0ff; margin-top: 6px;
+}
+.section { margin: 6px 0; }
+label { display: inline-block; margin-right: 8px; cursor: pointer; }
+input[type="checkbox"] { margin-right: 4px; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  <div class="section">
+    <strong>Scenes (1-5):</strong><br>
+    <button onclick="loadScene(0)">1. Pyramid</button>
+    <button onclick="loadScene(1)">2. Cradle</button>
+    <button onclick="loadScene(2)">3. Bridge</button>
+    <button onclick="loadScene(3)">4. Ragdoll</button>
+    <button onclick="loadScene(4)">5. Domino</button>
+  </div>
+  <div class="section">
+    <strong>Tools:</strong>
+    <button id="toolCircle" onclick="setTool('circle')" class="active">Circle</button>
+    <button id="toolBox" onclick="setTool('box')">Box</button>
+    <button id="toolTri" onclick="setTool('triangle')">Triangle</button>
+    <button id="toolPoly" onclick="setTool('poly')">Random</button>
+  </div>
+  <div class="section">
+    <strong>Debug:</strong><br>
+    <label><input type="checkbox" id="showContacts" onchange="updateDebug()">Contacts</label>
+    <label><input type="checkbox" id="showAABBs" onchange="updateDebug()">AABBs</label>
+    <label><input type="checkbox" id="showVelocities" onchange="updateDebug()">Velocities</label>
+    <label><input type="checkbox" id="showJoints" onchange="updateDebug()">Joints</label>
+    <label><input type="checkbox" id="showSleeping" onchange="updateDebug()">Sleeping</label>
+    <label><input type="checkbox" id="slowMo" onchange="updateDebug()">Slow-Mo</label>
+  </div>
+  <div class="section">
+    <strong>Controls:</strong><br>
+    Left-drag: grab | Right-click: spawn<br>
+    Middle/Space+drag: pan | Wheel: zoom<br>
+    Space: pause | S: step | R: reset
+  </div>
+</div>
+
+<div id="hud">
+  <div>Bodies: <span id="bodyCount">0</span></div>
+  <div>Contacts: <span id="contactCount">0</span></div>
+  <div>Step: <span id="stepTime">0.00</span> ms</div>
+  <div>FPS: <span id="fps">0</span></div>
+  <canvas id="graph" width="200" height="60"></canvas>
+</div>
+
+<script>
+// ==================== PHYSICS ENGINE ====================
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const graphCanvas = document.getElementById('graph');
+const graphCtx = graphCanvas.getContext('2d');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// Global state
+let bodies = [];
+let joints = [];
+let contacts = [];
+let paused = false;
+let slowMo = false;
+let currentTool = 'circle';
+let currentScene = 0;
+let stepTimes = [];
+let frameCount = 0;
+let fpsTimer = 0;
+
+// Camera
+let camera = { x: 0, y: 0, zoom: 1 };
+let isPanning = false;
+let panStart = { x: 0, y: 0 };
+let grabbedBody = null;
+let grabSpring = null;
+
+// Debug flags
+let debugFlags = {
+  contacts: false,
+  aabbs: false,
+  velocities: false,
+  joints: false,
+  sleeping: false
+};
+
+// Physics constants
+const FIXED_DT = 1 / 120;
+const GRAVITY = 9.81;
+const VELOCITY_ITERATIONS = 10;
+const POSITION_ITERATIONS = 3;
+const SLOP = 0.01;
+const BAUMGARTE = 0.2;
+const SLEEP_THRESHOLD = 0.01;
+const SLEEP_TIME = 0.5;
+
+// Vector math
+function v(x, y) { return { x, y }; }
+function vadd(a, b) { return { x: a.x + b.x, y: a.y + b.y }; }
+function vsub(a, b) { return { x: a.x - b.x, y: a.y - b.y }; }
+function vmul(a, s) { return { x: a.x * s, y: a.y * s }; }
+function vdot(a, b) { return a.x * b.x + a.y * b.y; }
+function vcross(a, b) { return a.x * b.y - a.y * b.x; }
+function vlen(a) { return Math.sqrt(a.x * a.x + a.y * a.y); }
+function vnorm(a) {
+  const l = vlen(a);
+  return l > 0 ? { x: a.x / l, y: a.y / l } : { x: 0, y: 0 };
+}
+function vperp(a) { return { x: -a.y, y: a.x }; }
+
+// ==================== BODY ====================
+
+class Body {
+  constructor(x, y, shape, isStatic = false) {
+    this.pos = v(x, y);
+    this.vel = v(0, 0);
+    this.angle = 0;
+    this.angularVel = 0;
+    this.isStatic = isStatic;
+    this.shape = shape;
+    this.mass = isStatic ? Infinity : 1;
+    this.invMass = isStatic ? 0 : 1;
+    this.inertia = isStatic ? Infinity : 1;
+    this.invInertia = isStatic ? 0 : 1;
+    this.restitution = 0.3;
+    this.friction = 0.5;
+    this.sleepTime = 0;
+    this.isSleeping = false;
+    this.color = '#4a9eff';
+    
+    this.computeMassProperties();
+  }
+  
+  computeMassProperties() {
+    if (this.isStatic) return;
+    
+    if (this.shape.type === 'circle') {
+      const r = this.shape.radius;
+      this.mass = Math.PI * r * r * 0.1;
+      this.inertia = 0.5 * this.mass * r * r;
+    } else if (this.shape.type === 'polygon') {
+      const verts = this.shape.vertices;
+      let area = 0;
+      let centroid = v(0, 0);
+      
+      for (let i = 0; i < verts.length; i++) {
+        const j = (i + 1) % verts.length;
+        const cross = vcross(verts[i], verts[j]);
+        area += cross;
+        centroid.x += (verts[i].x + verts[j].x) * cross;
+        centroid.y += (verts[i].y + verts[j].y) * cross;
+      }
+      
+      area = Math.abs(area) / 2;
+      if (area > 0) {
+        centroid.x /= (6 * area * Math.sign(area));
+        centroid.y /= (6 * area * Math.sign(area));
+      }
+      
+      this.mass = area * 0.1;
+      this.inertia = this.mass * area / 6;
+    }
+    
+    this.invMass = this.mass > 0 ? 1 / this.mass : 0;
+    this.invInertia = this.inertia > 0 ? 1 / this.inertia : 0;
+  }
+  
+  getWorldVertices() {
+    if (this.shape.type === 'circle') return [];
+    
+    const cos = Math.cos(this.angle);
+    const sin = Math.sin(this.angle);
+    const verts = this.shape.vertices;
+    const world = [];
+    
+    for (let i = 0; i < verts.length; i++) {
+      const x = verts[i].x * cos - verts[i].y * sin + this.pos.x;
+      const y = verts[i].x * sin + verts[i].y * cos + this.pos.y;
+      world.push(v(x, y));
+    }
+    
+    return world;
+  }
+  
+  getAABB() {
+    if (this.shape.type === 'circle') {
+      const r = this.shape.radius;
+      return {
+        min: v(this.pos.x - r, this.pos.y - r),
+        max: v(this.pos.x + r, this.pos.y + r)
+      };
+    } else {
+      const verts = this.getWorldVertices();
+      let minX = Infinity, minY = Infinity;
+      let maxX = -Infinity, maxY = -Infinity;
+      
+      for (const vert of verts) {
+        minX = Math.min(minX, vert.x);
+        minY = Math.min(minY, vert.y);
+        maxX = Math.max(maxX, vert.x);
+        maxY = Math.max(maxY, vert.y);
+      }
+      
+      return { min: v(minX, minY), max: v(maxX, maxY) };
+    }
+  }
+  
+  applyImpulse(impulse, contactVec) {
+    if (this.isStatic) return;
+    this.vel = vadd(this.vel, vmul(impulse, this.invMass));
+    this.angularVel += vcross(contactVec, impulse) * this.invInertia;
+  }
+  
+  wake() {
+    this.isSleeping = false;
+    this.sleepTime = 0;
+  }
+  
+  update(dt) {
+    if (this.isStatic || this.isSleeping) return;
+    
+    // Semi-implicit Euler
+    this.vel.y += GRAVITY * dt;
+    this.pos = vadd(this.pos, vmul(this.vel, dt));
+    this.angle += this.angularVel * dt;
+    
+    // Sleep check
+    const speed = vlen(this.vel);
+    if (speed < SLEEP_THRESHOLD && Math.abs(this.angularVel) < SLEEP_THRESHOLD) {
+      this.sleepTime += dt;
+      if (this.sleepTime >= SLEEP_TIME) {
+        this.isSleeping = true;
+        this.vel = v(0, 0);
+        this.angularVel = 0;
+      }
+    } else {
+      this.sleepTime = 0;
+    }
+  }
+}
+
+// ==================== SHAPES ====================
+
+function createCircle(radius) {
+  return { type: 'circle', radius };
+}
+
+function createBox(width, height) {
+  const hw = width / 2;
+  const hh = height / 2;
+  return {
+    type: 'polygon',
+    vertices: [v(-hw, -hh), v(hw, -hh), v(hw, hh), v(-hw, hh)]
+  };
+}
+
+function createRegularPolygon(sides, radius) {
+  const vertices = [];
+  for (let i = 0; i < sides; i++) {
+    const angle = (i / sides) * Math.PI * 2;
+    vertices.push(v(Math.cos(angle) * radius, Math.sin(angle) * radius));
+  }
+  return { type: 'polygon', vertices };
+}
+
+// ==================== COLLISION DETECTION ====================
+
+class ContactPoint {
+  constructor(pos, normal, depth) {
+    this.pos = pos;
+    this.normal = normal;
+    this.depth = depth;
+    this.separation = 0;
+    this.impulseNormal = 0;
+    this.impulseTangent = 0;
+  }
+}
+
+class ContactManifold {
+  constructor(bodyA, bodyB) {
+    this.bodyA = bodyA;
+    this.bodyB = bodyB;
+    this.points = [];
+  }
+}
+
+function circleCircle(a, b) {
+  const dist = vsub(b.pos, a.pos);
+  const r = a.shape.radius + b.shape.radius;
+  const distSq = vdot(dist, dist);
+  
+  if (distSq >= r * r) return null;
+  
+  const d = Math.sqrt(distSq);
+  const normal = d > 0 ? vnorm(dist) : v(1, 0);
+  const depth = r - d;
+  const contactPos = vadd(a.pos, vmul(normal, a.shape.radius));
+  
+  return new ContactManifold(a, b, [new ContactPoint(contactPos, normal, depth)]);
+}
+
+function circlePolygon(circle, polygon) {
+  const worldVerts = polygon.getWorldVertices();
+  const center = circle.pos;
+  const radius = circle.shape.radius;
+  
+  let minDepth = Infinity;
+  let bestNormal = null;
+  let bestDist = -Infinity;
+  
+  // Check each edge
+  for (let i = 0; i < worldVerts.length; i++) {
+    const j = (i + 1) % worldVerts.length;
+    const edge = vsub(worldVerts[j], worldVerts[i]);
+    const normal = vnorm(vperp(edge));
+    const toCircle = vsub(center, worldVerts[i]);
+    const dist = vdot(toCircle, normal);
+    
+    if (dist > radius) return null;
+    
+    if (dist > bestDist) {
+      bestDist = dist;
+      bestNormal = normal;
+    }
+  }
+  
+  // Check if center is inside
+  const depth = radius - bestDist;
+  const contactPos = vsub(center, vmul(bestNormal, radius));
+  
+  return new ContactManifold(circle, polygon, [new ContactPoint(contactPos, bestNormal, depth)]);
+}
+
+function polygonPolygon(a, b) {
+  const vertsA = a.getWorldVertices();
+  const vertsB = b.getWorldVertices();
+  
+  let minDepth = Infinity;
+  let bestNormal = null;
+  let refPoly = null;
+  let incPoly = null;
+  
+  // SAT for polygons
+  const allNormals = [];
+  
+  for (let i = 0; i < vertsA.length; i++) {
+    const j = (i + 1) % vertsA.length;
+    const edge = vsub(vertsA[j], vertsA[i]);
+    const normal = vnorm(vperp(edge));
+    allNormals.push({ normal, poly: 'A' });
+  }
+  
+  for (let i = 0; i < vertsB.length; i++) {
+    const j = (i + 1) % vertsB.length;
+    const edge = vsub(vertsB[j], vertsB[i]);
+    const normal = vnorm(vperp(edge));
+    allNormals.push({ normal, poly: 'B' });
+  }
+  
+  for (const axis of allNormals) {
+    const [minA, maxA] = projectPolygon(vertsA, axis.normal);
+    const [minB, maxB] = projectPolygon(vertsB, axis.normal);
+    
+    if (maxA < minB || maxB < minA) return null;
+    
+    const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
+    if (overlap < minDepth) {
+      minDepth = overlap;
+      bestNormal = axis.normal;
+      refPoly = axis.poly === 'A' ? a : b;
+      incPoly = axis.poly === 'A' ? b : a;
+    }
+  }
+  
+  if (!bestNormal) return null;
+  
+  // Ensure normal points from A to B
+  const d = vsub(b.pos, a.pos);
+  if (vdot(d, bestNormal) < 0) {
+    bestNormal = vmul(bestNormal, -1);
+  }
+  
+  // Find incident edge
+  let minDot = Infinity;
+  let incidentEdge = null;
+  
+  for (let i = 0; i < vertsB.length; i++) {
+    const j = (i + 1) % vertsB.length;
+    const edge = vsub(vertsB[j], vertsB[i]);
+    const normal = vnorm(vperp(edge));
+    const dot = vdot(normal, bestNormal);
+    
+    if (dot < minDot) {
+      minDot = dot;
+      incidentEdge = [vertsB[i], vertsB[j]];
+    }
+  }
+  
+  // Clip incident edge to reference face
+  const clipped = clipEdge(incidentEdge, bestNormal, minDepth);
+  
+  const points = [];
+  for (const point of clipped) {
+    const depth = minDepth;
+    points.push(new ContactPoint(point, bestNormal, depth));
+  }
+  
+  return new ContactManifold(a, b, points);
+}
+
+function projectPolygon(verts, axis) {
+  let min = Infinity, max = -Infinity;
+  
+  for (const vert of verts) {
+    const proj = vdot(vert, axis);
+    min = Math.min(min, proj);
+    max = Math.max(max, proj);
+  }
+  
+  return [min, max];
+}
+
+function clipEdge(edge, normal, depth) {
+  // Simplified clipping - return edge points if valid
+  const points = [];
+  for (const point of edge) {
+    points.push(point);
+  }
+  return points;
+}
+
+function detectCollision(a, b) {
+  if (a.isStatic && b.isStatic) return null;
+  if (a.isSleeping && b.isSleeping) return null;
+  
+  if (a.shape.type === 'circle' && b.shape.type === 'circle') {
+    return circleCircle(a, b);
+  }
+  
+  if (a.shape.type === 'circle' && b.shape.type === 'polygon') {
+    return circlePolygon(a, b);
+  }
+  
+  if (a.shape.type === 'polygon' && b.shape.type === 'circle') {
+    const result = circlePolygon(b, a);
+    if (result) {
+      return new ContactManifold(a, b, result.points);
+    }
+    return null;
+  }
+  
+  if (a.shape.type === 'polygon' && b.shape.type === 'polygon') {
+    return polygonPolygon(a, b);
+  }
+  
+  return null;
+}
+
+// ==================== SOLVER ====================
+
+function solveContact(contact, dt) {
+  const { bodyA, bodyB } = contact;
+  
+  for (const point of contact.points) {
+    const rA = vsub(point.pos, bodyA.pos);
+    const rB = vsub(point.pos, bodyB.pos);
+    
+    // Relative velocity
+    const velA = vadd(bodyA.vel, v(-bodyA.angularVel * rA.y, bodyA.angularVel * rA.x));
+    const velB = vadd(bodyB.vel, v(-bodyB.angularVel * rB.y, bodyB.angularVel * rB.x));
+    const relVel = vsub(velB, velA);
+    
+    const velAlongNormal = vdot(relVel, point.normal);
+    
+    // Normal impulse
+    const restitution = Math.min(bodyA.restitution, bodyB.restitution);
+    const rAxN = vcross(rA, point.normal);
+    const rBxN = vcross(rB, point.normal);
+    const invMassSum = bodyA.invMass + bodyB.invMass + rAxN * rAxN * bodyA.invInertia + rBxN * rBxN * bodyB.invInertia;
+    
+    let jn = -(1 + restitution) * velAlongNormal / invMassSum;
+    jn = Math.max(point.impulseNormal + jn, 0);
+    jn -= point.impulseNormal;
+    point.impulseNormal = jn;
+    
+    const normalImpulse = vmul(point.normal, jn);
+    
+    if (!bodyA.isStatic) {
+      bodyA.vel = vsub(bodyA.vel, vmul(normalImpulse, bodyA.invMass));
+      bodyA.angularVel -= vcross(rA, normalImpulse) * bodyA.invInertia;
+    }
+    
+    if (!bodyB.isStatic) {
+      bodyB.vel = vadd(bodyB.vel, vmul(normalImpulse, bodyB.invMass));
+      bodyB.angularVel += vcross(rB, normalImpulse) * bodyB.invInertia;
+    }
+    
+    // Friction
+    const tangent = vnorm(vsub(relVel, vmul(point.normal, velAlongNormal)));
+    const velAlongTangent = vdot(relVel, tangent);
+    
+    const rAxT = vcross(rA, tangent);
+    const rBxT = vcross(rB, tangent);
+    const invMassSumT = bodyA.invMass + bodyB.invMass + rAxT * rAxT * bodyA.invInertia + rBxT * rBxT * bodyB.invInertia;
+    
+    let jt = -velAlongTangent / invMassSumT;
+    const maxFriction = bodyA.friction * bodyB.friction * point.impulseNormal;
+    jt = Math.max(-maxFriction, Math.min(point.impulseTangent + jt, maxFriction));
+    jt -= point.impulseTangent;
+    point.impulseTangent = jt;
+    
+    const tangentImpulse = vmul(tangent, jt);
+    
+    if (!bodyA.isStatic) {
+      bodyA.vel = vsub(bodyA.vel, vmul(tangentImpulse, bodyA.invMass));
+      bodyA.angularVel -= vcross(rA, tangentImpulse) * bodyA.invInertia;
+    }
+    
+    if (!bodyB.isStatic) {
+      bodyB.vel = vadd(bodyB.vel, vmul(tangentImpulse, bodyB.invMass));
+      bodyB.angularVel += vcross(rB, tangentImpulse) * bodyB.invInertia;
+    }
+  }
+}
+
+function solvePosition(contact) {
+  const { bodyA, bodyB } = contact;
+  
+  for (const point of contact.points) {
+    const correction = Math.max(point.depth - SLOP, 0) * BAUMGARTE;
+    const rA = vsub(point.pos, bodyA.pos);
+    const rB = vsub(point.pos, bodyB.pos);
+    
+    const rAxN = vcross(rA, point.normal);
+    const rBxN = vcross(rB, point.normal);
+    const invMassSum = bodyA.invMass + bodyB.invMass + rAxN * rAxN * bodyA.invInertia + rBxN * rBxN * bodyB.invInertia;
+    
+    const jn = correction / invMassSum;
+    const impulse = vmul(point.normal, jn);
+    
+    if (!bodyA.isStatic) {
+      bodyA.pos = vsub(bodyA.pos, vmul(impulse, bodyA.invMass));
+    }
+    
+    if (!bodyB.isStatic) {
+      bodyB.pos = vadd(bodyB.pos, vmul(impulse, bodyB.invMass));
+    }
+  }
+}
+
+// ==================== JOINTS ====================
+
+class DistanceJoint {
+  constructor(bodyA, bodyB, length) {
+    this.bodyA = bodyA;
+    this.bodyB = bodyB;
+    this.length = length;
+    this.breakForce = Infinity;
+  }
+  
+  solve(dt) {
+    const { bodyA, bodyB } = this;
+    if (bodyA.isStatic && bodyB.isStatic) return;
+    
+    const delta = vsub(bodyB.pos, bodyA.pos);
+    const dist = vlen(delta);
+    if (dist === 0) return;
+    
+    const normal = vnorm(delta);
+    const diff = dist - this.length;
+    const stiffness = 0.5;
+    const impulse = vmul(normal, diff * stiffness);
+    
+    if (!bodyA.isStatic) {
+      bodyA.wake();
+      bodyA.vel = vadd(bodyA.vel, vmul(impulse, bodyA.invMass));
+    }
+    
+    if (!bodyB.isStatic) {
+      bodyB.wake();
+      bodyB.vel = vadd(bodyB.vel, vmul(impulse, bodyB.invMass));
+    }
+  }
+}
+
+class RevoluteJoint {
+  constructor(bodyA, bodyB, anchor, motorSpeed = 0) {
+    this.bodyA = bodyA;
+    this.bodyB = bodyB;
+    this.anchor = anchor;
+    this.motorSpeed = motorSpeed;
+  }
+  
+  solve(dt) {
+    const { bodyA, bodyB } = this;
+    if (bodyA.isStatic && bodyB.isStatic) return;
+    
+    const anchorA = vadd(bodyA.pos, vmul(v(Math.cos(bodyA.angle), Math.sin(bodyA.angle)), 0));
+    const delta = vsub(this.anchor, bodyB.pos);
+    const dist = vlen(delta);
+    
+    if (dist > 0.01) {
+      const normal = vnorm(delta);
+      const impulse = vmul(normal, dist * 0.5);
+      
+      if (!bodyB.isStatic) {
+        bodyB.wake();
+        bodyB.vel = vadd(bodyB.vel, vmul(impulse, bodyB.invMass));
+      }
+    }
+    
+    if (this.motorSpeed !== 0) {
+      if (!bodyB.isStatic) {
+        bodyB.angularVel = this.motorSpeed;
+      }
+    }
+  }
+}
+
+// ==================== WORLD ====================
+
+class World {
+  constructor() {
+    this.bodies = [];
+    this.joints = [];
+    this.contacts = [];
+    this.grid = new Map();
+    this.cellSize = 2;
+  }
+  
+  addBody(body) {
+    this.bodies.push(body);
+  }
+  
+  addJoint(joint) {
+    this.joints.push(joint);
+  }
+  
+  broadPhase() {
+    this.grid.clear();
+    
+    for (const body of this.bodies) {
+      const aabb = body.getAABB();
+      const minX = Math.floor(aabb.min.x / this.cellSize);
+      const maxX = Math.floor(aabb.max.x / this.cellSize);
+      const minY = Math.floor(aabb.min.y / this.cellSize);
+      const maxY = Math.floor(aabb.max.y / this.cellSize);
+      
+      for (let x = minX; x <= maxX; x++) {
+        for (let y = minY; y <= maxY; y++) {
+          const key = `${x},${y}`;
+          if (!this.grid.has(key)) {
+            this.grid.set(key, []);
+          }
+          this.grid.get(key).push(body);
+        }
+      }
+    }
+  }
+  
+  narrowPhase() {
+    this.contacts = [];
+    const checked = new Set();
+    
+    for (const cell of this.grid.values()) {
+      for (let i = 0; i < cell.length; i++) {
+        for (let j = i + 1; j < cell.length; j++) {
+          const a = cell[i];
+          const b = cell[j];
+          
+          const pairKey = a.id < b.id ? `${a.id},${b.id}` : `${b.id},${a.id}`;
+          if (checked.has(pairKey)) continue;
+          checked.add(pairKey);
+          
+          const contact = detectCollision(a, b);
+          if (contact) {
+            this.contacts.push(contact);
+          }
+        }
+      }
+    }
+  }
+  
+  step(dt) {
+    // Update bodies
+    for (const body of this.bodies) {
+      body.update(dt);
+    }
+    
+    // Broad phase
+    this.broadPhase();
+    
+    // Narrow phase
+    this.narrowPhase();
+    
+    // Solve contacts
+    for (let i = 0; i < VELOCITY_ITERATIONS; i++) {
+      for (const contact of this.contacts) {
+        solveContact(contact, dt);
+      }
+    }
+    
+    // Solve joints
+    for (const joint of this.joints) {
+      joint.solve(dt);
+    }
+    
+    // Position correction
+    for (let i = 0; i < POSITION_ITERATIONS; i++) {
+      for (const contact of this.contacts) {
+        solvePosition(contact);
+      }
+    }
+  }
+}
+
+// ==================== SCENES ====================
+
+let world = new World();
+let bodyIdCounter = 0;
+
+function loadScene(index) {
+  world = new World();
+  bodies = [];
+  joints = [];
+  currentScene = index;
+  
+  // Ground
+  const ground = new Body(canvas.width / 2, canvas.height - 20, createBox(canvas.width, 40), true);
+  ground.color = '#333';
+  world.addBody(ground);
+  bodies.push(ground);
+  
+  if (index === 0) {
+    // Pyramid scene
+    createPyramidScene();
+  } else if (index === 1) {
+    // Cradle scene
+    createCradleScene();
+  } else if (index === 2) {
+    // Bridge scene
+    createBridgeScene();
+  } else if (index === 3) {
+    // Ragdoll scene
+    createRagdollScene();
+  } else if (index === 4) {
+    // Domino scene
+    createDominoScene();
+  }
+  
+  updateUI();
+}
+
+function createPyramidScene() {
+  const rows = 12;
+  const boxSize = 30;
+  const startY = canvas.height - 40;
+  const centerX = canvas.width / 2;
+  
+  for (let row = 0; row < rows; row++) {
+    const boxesInRow = rows - row;
+    const rowY = startY - row * boxSize;
+    const startX = centerX - (boxesInRow * boxSize) / 2 + boxSize / 2;
+    
+    for (let col = 0; col < boxesInRow; col++) {
+      const x = startX + col * boxSize;
+      const body = new Body(x, rowY, createBox(boxSize, boxSize));
+      body.friction = 0.8;
+      body.restitution = 0.1;
+      world.addBody(body);
+      bodies.push(body);
+    }
+  }
+}
+
+function createCradleScene() {
+  const numBalls = 5;
+  const ballRadius = 25;
+  const ropeLength = 200;
+  const spacing = ballRadius * 2.1;
+  const startX = canvas.width / 2 - (numBalls * spacing) / 2 + spacing / 2;
+  const pivotY = 100;
+  
+  for (let i = 0; i < numBalls; i++) {
+    const x = startX + i * spacing;
+    const ball = new Body(x, pivotY + ropeLength, createCircle(ballRadius));
+    ball.restitution = 0.95;
+    ball.friction = 0.1;
+    world.addBody(ball);
+    bodies.push(ball);
+    
+    // Anchor point (static)
+    const anchor = new Body(x, pivotY, createCircle(5), true);
+    anchor.color = '#666';
+    world.addBody(anchor);
+    bodies.push(anchor);
+    
+    // Rope joint
+    const joint = new DistanceJoint(ball, anchor, ropeLength);
+    world.addJoint(joint);
+    joints.push(joint);
+  }
+}
+
+function createBridgeScene() {
+  const bridgeY = canvas.height / 2;
+  const bridgeWidth = 400;
+  const segments = 10;
+  const segmentWidth = bridgeWidth / segments;
+  const startX = canvas.width / 2 - bridgeWidth / 2;
+  
+  // Bridge segments
+  for (let i = 0; i < segments; i++) {
+    const x = startX + i * segmentWidth + segmentWidth / 2;
+    const segment = new Body(x, bridgeY, createBox(segmentWidth * 0.9, 15));
+    segment.friction = 0.7;
+    world.addBody(segment);
+    bodies.push(segment);
+    
+    if (i > 0) {
+      const prevSegment = bodies[bodies.length - 2];
+      const joint = new DistanceJoint(prevSegment, segment, segmentWidth);
+      world.addJoint(joint);
+      joints.push(joint);
+    }
+  }
+  
+  // End anchors
+  const leftAnchor = new Body(startX, bridgeY, createBox(20, 20), true);
+  const rightAnchor = new Body(startX + bridgeWidth, bridgeY, createBox(20, 20), true);
+  world.addBody(leftAnchor);
+  world.addBody(rightAnchor);
+  bodies.push(leftAnchor);
+  bodies.push(rightAnchor);
+  
+  world.addJoint(new DistanceJoint(bodies[bodies.length - 2], bodies[1], segmentWidth / 2));
+  world.addJoint(new DistanceJoint(bodies[bodies.length - 1], bodies[bodies.length - 2], segmentWidth));
+  
+  // Crates
+  for (let i = 0; i < 5; i++) {
+    const x = startX + 50 + i * 80;
+    const crate = new Body(x, bridgeY - 100, createBox(40, 40));
+    crate.friction = 0.6;
+    world.addBody(crate);
+    bodies.push(crate);
+  }
+}
+
+function createRagdollScene() {
+  const baseY = 100;
+  const baseX = canvas.width / 2;
+  
+  // Stairs
+  for (let i = 0; i < 8; i++) {
+    const x = baseX - 200 + i * 60;
+    const y = baseY + i * 40;
+    const step = new Body(x, y, createBox(80, 20), true);
+    step.color = '#444';
+    world.addBody(step);
+    bodies.push(step);
+  }
+  
+  // Ragdoll (simplified as connected bodies)
+  const head = new Body(baseX, baseY - 50, createCircle(15));
+  const torso = new Body(baseX, baseY, createBox(30, 50));
+  const leftArm = new Body(baseX - 25, baseY, createBox(10, 40));
+  const rightArm = new Body(baseX + 25, baseY, createBox(10, 40));
+  const leftLeg = new Body(baseX - 10, baseY + 50, createBox(10, 50));
+  const rightLeg = new Body(baseX + 10, baseY + 50, createBox(10, 50));
+  
+  [head, torso, leftArm, rightArm, leftLeg, rightLeg].forEach(b => {
+    b.friction = 0.5;
+    world.addBody(b);
+    bodies.push(b);
+  });
+  
+  // Connect ragdoll parts
+  world.addJoint(new DistanceJoint(head, torso, 40));
+  world.addJoint(new DistanceJoint(torso, leftArm, 25));
+  world.addJoint(new DistanceJoint(torso, rightArm, 25));
+  world.addJoint(new DistanceJoint(torso, leftLeg, 50));
+  world.addJoint(new DistanceJoint(torso, rightLeg, 50));
+}
+
+function createDominoScene() {
+  const numDominoes = 30;
+  const dominoWidth = 10;
+  const dominoHeight = 40;
+  const spacing = 25;
+  const startX = 100;
+  const baseY = canvas.height - 40;
+  
+  for (let i = 0; i < numDominoes; i++) {
+    const x = startX + i * spacing;
+    const domino = new Body(x, baseY - dominoHeight / 2, createBox(dominoWidth, dominoHeight));
+    domino.friction = 0.3;
+    world.addBody(domino);
+    bodies.push(domino);
+  }
+  
+  // Ball at the end
+  const ball = new Body(startX + numDominoes * spacing + 50, baseY - 100, createCircle(20));
+  ball.restitution = 0.7;
+  ball.friction = 0.5;
+  world.addBody(ball);
+  bodies.push(ball);
+}
+
+// ==================== INPUT ====================
+
+let mouseX = 0;
+let mouseY = 0;
+let mouseDown = false;
+let spaceDown = false;
+
+canvas.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    isPanning = true;
+    panStart = { x: e.clientX, y: e.clientY };
+  } else if (e.button === 0) {
+    // Left click - grab body
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+    grabbedBody = findBodyAt(worldPos.x, worldPos.y);
+    if (grabbedBody) {
+      grabbedBody.wake();
+      grabbedBody.isSleeping = false;
+    }
+  } else if (e.button === 2) {
+    // Right click - spawn shape
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+    spawnShape(worldPos.x, worldPos.y);
+  }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  
+  if (isPanning) {
+    const dx = e.clientX - panStart.x;
+    const dy = e.clientY - panStart.y;
+    camera.x -= dx / camera.zoom;
+    camera.y -= dy / camera.zoom;
+    panStart = { x: e.clientX, y: e.clientY };
+  }
+});
+
+canvas.addEventListener('mouseup', (e) => {
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    isPanning = false;
+  } else if (e.button === 0) {
+    grabbedBody = null;
+  }
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+  camera.zoom *= zoomFactor;
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === ' ') {
+    spaceDown = true;
+    if (!e.repeat) {
+      paused = !paused;
+    }
+  } else if (e.key === 's' || e.key === 'S') {
+    world.step(FIXED_DT);
+  } else if (e.key === 'r' || e.key === 'R') {
+    loadScene(currentScene);
+  } else if (e.key >= '1' && e.key <= '5') {
+    loadScene(parseInt(e.key) - 1);
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  if (e.key === ' ') {
+    spaceDown = false;
+  }
+});
+
+function screenToWorld(sx, sy) {
+  const x = (sx - canvas.width / 2) / camera.zoom + camera.x + canvas.width / 2;
+  const y = (sy - canvas.height / 2) / camera.zoom + camera.y + canvas.height / 2;
+  return { x, y };
+}
+
+function worldToScreen(wx, wy) {
+  const x = (wx - camera.x - canvas.width / 2) * camera.zoom + canvas.width / 2;
+  const y = (wy - camera.y - canvas.height / 2) * camera.zoom + canvas.height / 2;
+  return { x, y };
+}
+
+function findBodyAt(x, y) {
+  for (const body of bodies) {
+    if (body.isStatic) continue;
+    
+    if (body.shape.type === 'circle') {
+      const dist = vlen(vsub(v(x, y), body.pos));
+      if (dist <= body.shape.radius) return body;
+    } else {
+      const aabb = body.getAABB();
+      if (x >= aabb.min.x && x <= aabb.max.x && y >= aabb.min.y && y <= aabb.max.y) {
+        return body;
+      }
+    }
+  }
+  return null;
+}
+
+function spawnShape(x, y) {
+  let shape;
+  let body;
+  
+  if (currentTool === 'circle') {
+    shape = createCircle(20);
+    body = new Body(x, y, shape);
+    body.color = '#ff6b6b';
+  } else if (currentTool === 'box') {
+    shape = createBox(40, 40);
+    body = new Body(x, y, shape);
+    body.color = '#4ecdc4';
+  } else if (currentTool === 'triangle') {
+    shape = createRegularPolygon(3, 25);
+    body = new Body(x, y, shape);
+    body.color = '#95e1d3';
+  } else {
+    const sides = 3 + Math.floor(Math.random() * 6);
+    const radius = 15 + Math.random() * 20;
+    shape = createRegularPolygon(sides, radius);
+    body = new Body(x, y, shape);
+    body.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+  }
+  
+  world.addBody(body);
+  bodies.push(body);
+  body.wake();
+}
+
+function setTool(tool) {
+  currentTool = tool;
+  document.querySelectorAll('#ui button').forEach(btn => {
+    if (btn.id.startsWith('tool')) btn.classList.remove('active');
+  });
+  document.getElementById(`tool${tool.charAt(0).toUpperCase() + tool.slice(1)}`).classList.add('active');
+}
+
+function updateDebug() {
+  debugFlags.contacts = document.getElementById('showContacts').checked;
+  debugFlags.aabbs = document.getElementById('showAABBs').checked;
+  debugFlags.velocities = document.getElementById('showVelocities').checked;
+  debugFlags.joints = document.getElementById('showJoints').checked;
+  debugFlags.sleeping = document.getElementById('showSleeping').checked;
+  slowMo = document.getElementById('slowMo').checked;
+}
+
+// ==================== RENDERING ====================
+
+function render() {
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(camera.zoom, camera.zoom);
+  ctx.translate(-canvas.width / 2 - camera.x, -canvas.height / 2 - camera.y);
+  
+  // Grid
+  ctx.strokeStyle = '#2a2a3e';
+  ctx.lineWidth = 1;
+  const gridSize = 50;
+  const startX = Math.floor(camera.x / gridSize) * gridSize;
+  const startY = Math.floor(camera.y / gridSize) * gridSize;
+  
+  for (let x = startX; x < camera.x + canvas.width; x += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(x, camera.y);
+    ctx.lineTo(x, camera.y + canvas.height);
+    ctx.stroke();
+  }
+  
+  for (let y = startY; y < camera.y + canvas.height; y += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(camera.x, y);
+    ctx.lineTo(camera.x + canvas.width, y);
+    ctx.stroke();
+  }
+  
+  // Bodies
+  for (const body of bodies) {
+    ctx.save();
+    ctx.translate(body.pos.x, body.pos.y);
+    ctx.rotate(body.angle);
+    
+    const isSleeping = debugFlags.sleeping && body.isSleeping;
+    ctx.fillStyle = isSleeping ? '#666' : body.color;
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    
+    if (body.shape.type === 'circle') {
+      ctx.beginPath();
+      ctx.arc(0, 0, body.shape.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      const verts = body.shape.vertices;
+      ctx.beginPath();
+      ctx.moveTo(verts[0].x, verts[0].y);
+      for (let i = 1; i < verts.length; i++) {
+        ctx.lineTo(verts[i].x, verts[i].y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    
+    // Rotation indicator
+    if (body.shape.type === 'polygon' && body.shape.vertices.length > 0) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(body.shape.vertices[0].x, body.shape.vertices[0].y);
+      ctx.stroke();
+    }
+    
+    ctx.restore();
+  }
+  
+  // Debug overlays
+  if (debugFlags.aabbs) {
+    ctx.strokeStyle = '#ff0';
+    ctx.lineWidth = 1;
+    for (const body of bodies) {
+      const aabb = body.getAABB();
+      ctx.strokeRect(aabb.min.x, aabb.min.y, aabb.max.x - aabb.min.x, aabb.max.y - aabb.min.y);
+    }
+  }
+  
+  if (debugFlags.velocities) {
+    ctx.strokeStyle = '#0f0';
+    ctx.lineWidth = 2;
+    for (const body of bodies) {
+      if (body.isStatic) continue;
+      ctx.beginPath();
+      ctx.moveTo(body.pos.x, body.pos.y);
+      ctx.lineTo(body.pos.x + body.vel.x * 10, body.pos.y + body.vel.y * 10);
+      ctx.stroke();
+    }
+  }
+  
+  if (debugFlags.contacts) {
+    ctx.fillStyle = '#f00';
+    for (const contact of world.contacts) {
+      for (const point of contact.points) {
+        ctx.beginPath();
+        ctx.arc(point.pos.x, point.pos.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  
+  if (debugFlags.joints) {
+    ctx.strokeStyle = '#0ff';
+    ctx.lineWidth = 2;
+    for (const joint of world.joints) {
+      if (joint instanceof DistanceJoint) {
+        ctx.beginPath();
+        ctx.moveTo(joint.bodyA.pos.x, joint.bodyA.pos.y);
+        ctx.lineTo(joint.bodyB.pos.x, joint.bodyB.pos.y);
+        ctx.stroke();
+      }
+    }
+  }
+  
+  ctx.restore();
+}
+
+// ==================== UI ====================
+
+function updateUI() {
+  document.getElementById('bodyCount').textContent = bodies.length;
+  document.getElementById('contactCount').textContent = world.contacts.length;
+}
+
+function updateHUD(stepTime, fps) {
+  document.getElementById('stepTime').textContent = stepTime.toFixed(2);
+  document.getElementById('fps').textContent = fps;
+  
+  stepTimes.push(stepTime);
+  if (stepTimes.length > 200) stepTimes.shift();
+  
+  // Draw graph
+  graphCtx.fillStyle = '#000';
+  graphCtx.fillRect(0, 0, graphCanvas.width, graphCanvas.height);
+  
+  graphCtx.strokeStyle = '#0ff';
+  graphCtx.lineWidth = 1;
+  graphCtx.beginPath();
+  
+  const maxTime = Math.max(...stepTimes, 1);
+  for (let i = 0; i < stepTimes.length; i++) {
+    const x = (i / stepTimes.length) * graphCanvas.width;
+    const y = graphCanvas.height - (stepTimes[i] / maxTime) * graphCanvas.height;
+    if (i === 0) graphCtx.moveTo(x, y);
+    else graphCtx.lineTo(x, y);
+  }
+  
+  graphCtx.stroke();
+}
+
+// ==================== GAME LOOP ====================
+
+let accumulator = 0;
+let lastTime = performance.now();
+
+function gameLoop(currentTime) {
+  requestAnimationFrame(gameLoop);
+  
+  const deltaTime = Math.min((currentTime - lastTime) / 1000, 0.25);
+  lastTime = currentTime;
+  
+  frameCount++;
+  fpsTimer += deltaTime;
+  
+  if (fpsTimer >= 1) {
+    const fps = Math.round(frameCount / fpsTimer);
+    frameCount = 0;
+    fpsTimer = 0;
+    updateHUD(0, fps);
+  }
+  
+  if (!paused) {
+    const dt = slowMo ? FIXED_DT * 0.25 : FIXED_DT;
+    accumulator += deltaTime;
+    
+    const stepStart = performance.now();
+    while (accumulator >= dt) {
+      world.step(dt);
+      accumulator -= dt;
+    }
+    const stepEnd = performance.now();
+    
+    if (fpsTimer === 0) {
+      updateHUD(stepEnd - stepStart, 0);
+    }
+  }
+  
+  render();
+}
+
+// ==================== INIT ====================
+
+window.addEventListener('resize', () => {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+
+loadScene(0);
+gameLoop(performance.now());
+</script>
+</body>
+</html>

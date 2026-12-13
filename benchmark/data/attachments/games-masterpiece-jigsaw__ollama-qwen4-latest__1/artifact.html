@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Masterpiece Jigsaw</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a2e;color:#e0e0e0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;overflow:hidden;width:100vw;height:100vh;user-select:none}
+#setup-screen{position:fixed;inset:0;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100;overflow-y:auto;padding:20px}
+#setup-screen h1{font-size:2.5em;margin-bottom:10px;background:linear-gradient(90deg,#e94560,#ffd700);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+#setup-screen h2{font-size:1.2em;color:#aaa;margin-bottom:30px;font-weight:300}
+.painting-grid{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;max-width:900px;margin-bottom:30px}
+.painting-card{width:200px;cursor:pointer;border-radius:12px;overflow:hidden;background:#16213e;border:3px solid transparent;transition:all .3s ease;display:flex;flex-direction:column}
+.painting-card:hover{border-color:#e94560;transform:translateY(-4px);box-shadow:0 8px 25px rgba(233,69,96,.3)}
+.painting-card.selected{border-color:#ffd700;box-shadow:0 0 20px rgba(255,215,0,.4)}
+.painting-card img,.painting-card canvas{width:200px;height:140px;object-fit:cover;display:block}
+.painting-card .info{padding:10px;font-size:.8em;line-height:1.4}
+.painting-card .info .title{font-weight:700;color:#fff;font-size:.95em;margin-bottom:2px}
+.painting-card .info .author{color:#e94560}
+#difficulty-section{display:none;text-align:center;margin-top:10px}
+#difficulty-section h3{margin-bottom:15px;color:#ffd700}
+.diff-btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.diff-btn{padding:12px 24px;font-size:1.1em;border:2px solid #e94560;background:transparent;color:#e0e0e0;border-radius:8px;cursor:pointer;transition:all .2s}
+.diff-btn:hover,.diff-btn.selected{background:#e94560;color:#fff}
+#game-container{position:fixed;inset:0;display:none;background:#1a1a2e}
+#game-canvas{display:block;width:100%;height:100%;cursor:grab}
+#game-canvas.dragging{cursor:grabbing}
+#hud{position:fixed;top:0;left:0;right:0;height:50px;background:rgba(22,33,62,.92);display:flex;align-items:center;padding:0 15px;gap:20px;z-index:50;backdrop-filter:blur(8px);border-bottom:1px solid rgba(233,69,96,.3)}
+#hud .hud-item{display:flex;align-items:center;gap:6px;font-size:.9em}
+#hud .hud-label{color:#888;font-size:.8em}
+#hud .hud-value{color:#ffd700;font-weight:700;font-size:1.1em}
+#preview-thumb{width:40px;height:28px;object-fit:cover;border-radius:4px;cursor:pointer;border:1px solid #555;transition:transform .2s}
+#preview-thumb:hover{transform:scale(1.1)}
+#preview-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:200;cursor:pointer}
+#preview-overlay img{max-width:90vw;max-height:90vh;border-radius:8px;box-shadow:0 0 40px rgba(0,0,0,.5)}
+#controls{position:fixed;bottom:15px;right:15px;display:flex;flex-direction:column;gap:8px;z-index:50}
+.ctrl-btn{padding:8px 16px;background:rgba(22,33,62,.9);border:1px solid #e94560;color:#e0e0e0;border-radius:6px;cursor:pointer;font-size:.85em;transition:all .2s;backdrop-filter:blur(4px)}
+.ctrl-btn:hover{background:#e94560;color:#fff}
+.ctrl-btn.active{background:#e94560;color:#fff}
+#completion-overlay{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;z-index:300;flex-direction:column}
+#completion-card{background:linear-gradient(135deg,#16213e,#1a1a2e);border:2px solid #ffd700;border-radius:16px;padding:40px;max-width:500px;text-align:center;box-shadow:0 0 60px rgba(255,215,0,.3)}
+#completion-card h2{color:#ffd700;font-size:1.8em;margin-bottom:15px}
+#completion-card .art-info{color:#ccc;line-height:1.8;font-size:.95em}
+#completion-card .art-info strong{color:#e94560}
+#completion-card .play-again{margin-top:20px;padding:12px 30px;background:#e94560;color:#fff;border:none;border-radius:8px;font-size:1.1em;cursor:pointer;transition:all .2s}
+#completion-card .play-again:hover{background:#ff6b81;transform:scale(1.05)}
+#credits-panel{position:fixed;bottom:15px;left:15px;z-index:50;max-width:300px}
+#credits-toggle{padding:6px 12px;background:rgba(22,33,62,.9);border:1px solid #555;color:#888;border-radius:6px;cursor:pointer;font-size:.75em}
+#credits-content{display:none;background:rgba(22,33,62,.95);border:1px solid #555;border-radius:8px;padding:12px;margin-top:5px;font-size:.7em;line-height:1.6;max-height:200px;overflow-y:auto;backdrop-filter:blur(8px)}
+#credits-content a{color:#e94560;text-decoration:none}
+#credits-content a:hover{text-decoration:underline}
+#best-times{position:fixed;top:60px;right:15px;z-index:50;background:rgba(22,33,62,.9);border:1px solid #555;border-radius:8px;padding:10px;font-size:.75em;display:none;max-height:200px;overflow-y:auto}
+#best-times h4{color:#ffd700;margin-bottom:5px}
+#best-times .bt-entry{color:#aaa;padding:2px 0}
+</style>
+</head>
+<body>
+
+<div id="setup-screen">
+<h1>Masterpiece Jigsaw</h1>
+<h2>Choose a painting to begin</h2>
+<div class="painting-grid" id="painting-grid"></div>
+<div id="difficulty-section">
+<h3>Select Difficulty</h3>
+<div class="diff-btns" id="diff-btns"></div>
+</div>
+</div>
+
+<div id="game-container">
+<canvas id="game-canvas"></canvas>
+</div>
+
+<div id="hud" style="display:none">
+<div class="hud-item"><span class="hud-label">TIME</span><span class="hud-value" id="timer">0:00</span></div>
+<div class="hud-item"><span class="hud-label">PLACED</span><span class="hud-value" id="placed-count">0/0</span></div>
+<div class="hud-item"><img id="preview-thumb" title="Click to enlarge"></div>
+<div class="hud-item" style="margin-left:auto"><button class="ctrl-btn" id="btn-back" style="font-size:.8em">← Back</button></div>
+</div>
+
+<div id="preview-overlay"><img id="preview-large"></div>
+
+<div id="controls" style="display:none">
+<button class="ctrl-btn" id="btn-ghost">Ghost: ON</button>
+<button class="ctrl-btn" id="btn-edges">Edges Only</button>
+<button class="ctrl-btn" id="btn-gather">Gather</button>
+<button class="ctrl-btn" id="btn-rotate-toggle">Rotation: OFF</button>
+</div>
+
+<div id="credits-panel">
+<button id="credits-toggle">Credits</button>
+<div id="credits-content"></div>
+</div>
+
+<div id="best-times"></div>
+
+<div id="completion-overlay">
+<div id="completion-card">
+<h2>🎉 Puzzle Complete!</h2>
+<div class="art-info" id="completion-info"></div>
+<button class="play-again" id="btn-play-again">Play Again</button>
+</div>
+</div>
+
+<script>
+const PAINTINGS = [
+  {
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg/1280px-Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg",
+    title: "Hunters in the Snow",
+    author: "Pieter Bruegel the Elder",
+    year: 1565,
+    license: "Public domain",
+    source: "https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_(Winter)_-_Google_Art_Project.jpg",
+    desc: "A winter landscape scene depicting hunters returning with their prey through a snow-covered village."
+  },
+  {
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg/1280px-Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg",
+    title: "A Sunday on La Grande Jatte",
+    author: "Georges Seurat",
+    year: 1884,
+    license: "Public domain",
+    source: "https://commons.wikimedia.org/wiki/File:Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg",
+    desc: "A pointillist painting depicting Parisians relaxing on an island in the Seine."
+  },
+  {
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg/1280px-Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg",
+    title: "The Tower of Babel",
+    author: "Pieter Bruegel the Elder",
+    year: 1563,
+    license: "Public domain",
+    source: "https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_(Vienna)_-_Google_Art_Project_-_edited.jpg",
+    desc: "The biblical story of the Tower of Babel rendered in extraordinary architectural detail."
+  },
+  {
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Tsunami_by_hokusai_19th_century.jpg/1280px-Tsunami_by_hokusai_19th_century.jpg",
+    title: "The Great Wave off Kanagawa",
+    author: "Katsushika Hokusai",
+    year: 1831,
+    license: "Public domain",
+    source: "https://commons.wikimedia.org/wiki/File:Tsunami_by_hokusai_19th_century.jpg",
+    desc: "An iconic ukiyo-e woodblock print depicting a massive wave towering over boats near Kanagawa."
+  },
+  {
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/54/Claude_Monet%2C_Impression%2C_soleil_levant.jpg/1280px-Claude_Monet%2C_Impression%2C_soleil_levant.jpg",
+    title: "Impression, Sunrise",
+    author: "Claude Monet",
+    year: 1872,
+    license: "Public domain",
+    source: "https://commons.wikimedia.org/wiki/File:Claude_Monet,_Impression,_soleil_levant.jpg",
+    desc: "The painting that gave Impressionism its name, depicting the port of Le Havre at dawn."
+  },
+  {
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/VanGogh-starry_night_ballance1.jpg/1280px-VanGogh-starry_night_ballance1.jpg",
+    title: "The Starry Night",
+    author: "Vincent van Gogh",
+    year: 1889,
+    license: "Public domain",
+    source: "https://commons.wikimedia.org/wiki/File:VanGogh-starry_night_ballance1.jpg",
+    desc: "A swirling night sky over a village, painted from the asylum window at Saint-Rémy."
+  }
+];
+
+const DIFFICULTIES = [24, 48, 96, 150, 300];
+
+let selectedPainting = null;
+let selectedDifficulty = null;
+let gameCanvas, gameCtx;
+let sourceImage = null;
+let pieces = [];
+let groups = [];
+let boardRect = { x: 0, y: 0, w: 0, h: 0 };
+let viewOffset = { x: 0, y: 0 };
+let viewZoom = 1;
+let dragging = null;
+let dragOffset = { x: 0, y: 0 };
+let panning = false;
+let panStart = { x: 0, y: 0 };
+let panOffset = { x: 0, y: 0 };
+let timerStart = 0;
+let timerInterval = null;
+let gameActive = false;
+let showGhost = true;
+let showEdgesOnly = false;
+let rotationEnabled = false;
+let totalPieces = 0;
+let placedCount = 0;
+let gridCols = 0, gridRows = 0;
+let pieceW = 0, pieceH = 0;
+let pieceCanvases = [];
+let edgeMap = [];
+let audioCtx = null;
+let spaceDown = false;
+let completed = false;
+let confettiParticles = [];
+let mergeAnimations = [];
+let canvasW, canvasH;
+
+function init() {
+  buildSetupScreen();
+  buildCredits();
+  loadBestTimes();
+}
+
+function buildSetupScreen() {
+  const grid = document.getElementById('painting-grid');
+  grid.innerHTML = '';
+  PAINTINGS.forEach((p, idx) => {
+    const card = document.createElement('div');
+    card.className = 'painting-card';
+    card.dataset.idx = idx;
+    const img = document.createElement('img');
+    img.crossOrigin = 'anonymous';
+    img.style.width = '200px';
+    img.style.height = '140px';
+    img.style.objectFit = 'cover';
+    img.src = p.url;
+    img.onerror = function() {
+      const c = document.createElement('canvas');
+      c.width = 200; c.height = 140;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 200, 140);
+      grad.addColorStop(0, '#2c1654');
+      grad.addColorStop(1, '#0f3460');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 200, 140);
+      ctx.fillStyle = '#fff';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.title, 100, 70);
+      ctx.font = '11px sans-serif';
+      ctx.fillStyle = '#aaa';
+      ctx.fillText(p.author, 100, 90);
+      card.insertBefore(c, card.firstChild);
+      img.remove();
+    };
+    const info = document.createElement('div');
+    info.className = 'info';
+    info.innerHTML = `<div class="title">${p.title}</div><div class="author">${p.author}, ${p.year}</div>`;
+    card.appendChild(img);
+    card.appendChild(info);
+    card.addEventListener('click', () => selectPainting(idx));
+    grid.appendChild(card);
+  });
+}
+
+function selectPainting(idx) {
+  selectedPainting = idx;
+  document.querySelectorAll('.painting-card').forEach((c, i) => {
+    c.classList.toggle('selected', i === idx);
+  });
+  showDifficulty();
+}
+
+function showDifficulty() {
+  const sec = document.getElementById('difficulty-section');
+  sec.style.display = 'block';
+  const btns = document.getElementById('diff-btns');
+  btns.innerHTML = '';
+  DIFFICULTIES.forEach(d => {
+    const btn = document.createElement('button');
+    btn.className = 'diff-btn';
+    btn.textContent = d + ' pieces';
+    btn.addEventListener('click', () => startGame(d));
+    btns.appendChild(btn);
+  });
+}
+
+function startGame(numPieces) {
+  selectedDifficulty = numPieces;
+  document.getElementById('setup-screen').style.display = 'none';
+  document.getElementById('game-container').style.display = 'block';
+  document.getElementById('hud').style.display = 'flex';
+  document.getElementById('controls').style.display = 'flex';
+  document.getElementById('best-times').style.display = 'block';
+
+  gameCanvas = document.getElementById('game-canvas');
+  gameCtx = gameCanvas.getContext('2d');
+  resizeCanvas();
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    sourceImage = img;
+    setupPuzzle();
+  };
+  img.onerror = () => {
+    const c = document.createElement('canvas');
+    c.width = 800; c.height = 600;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 800, 600);
+    grad.addColorStop(0, '#2c1654');
+    grad.addColorStop(0.5, '#0f3460');
+    grad.addColorStop(1, '#1a1a2e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 800, 600);
+    ctx.fillStyle = '#fff';
+    ctx.font = '24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(PAINTINGS[selectedPainting].title, 400, 290);
+    sourceImage = c;
+    setupPuzzle();
+  };
+  img.src = PAINTINGS[selectedPainting].url;
+
+  document.getElementById('preview-thumb').src = PAINTINGS[selectedPainting].url;
+  document.getElementById('preview-large').src = PAINTINGS[selectedPainting].url;
+}
+
+function resizeCanvas() {
+  canvasW = window.innerWidth;
+  canvasH = window.innerHeight;
+  gameCanvas.width = canvasW;
+  gameCanvas.height = canvasH;
+}
+
+function setupPuzzle() {
+  const imgW = sourceImage.width || sourceImage.naturalWidth;
+  const imgH = sourceImage.height || sourceImage.naturalHeight;
+  const aspect = imgW / imgH;
+
+  const numPieces = selectedDifficulty;
+  gridCols = Math.round(Math.sqrt(numPieces * aspect));
+  gridRows = Math.ceil(numPieces / gridCols);
+  if (gridCols * gridRows < numPieces) gridCols++;
+
+  const boardW = Math.min(canvasW * 0.5, 600);
+  const boardH = boardW / aspect;
+  boardRect = {
+    x: canvasW - boardW - 40,
+    y: (canvasH - boardH) / 2 + 25,
+    w: boardW,
+    h: boardH
+  };
+
+  pieceW = boardRect.w / gridCols;
+  pieceH = boardRect.h / gridRows;
+  totalPieces = gridCols * gridRows;
+  placedCount = 0;
+  completed = false;
+  pieces = [];
+  groups = [];
+  pieceCanvases = [];
+  edgeMap = [];
+  mergeAnimations = [];
+  confettiParticles = [];
+
+  generateEdgeMap();
+  generatePieces();
+  scatterPieces();
+
+  timerStart = Date.now();
+  gameActive = true;
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(updateTimer, 1000);
+
+  setupEventListeners();
+  requestAnimationFrame(gameLoop);
+}
+
+function generateEdgeMap() {
+  edgeMap = [];
+  for (let r = 0; r < gridRows; r++) {
+    edgeMap[r] = [];
+    for (let c = 0; c < gridCols; c++) {
+      edgeMap[r][c] = { top: 0, right: 0, bottom: 0, left: 0 };
+    }
+  }
+  for (let r = 0; r < gridRows; r++) {
+    for (let c = 0; c < gridCols; c++) {
+      if (r > 0) {
+        const v = Math.random() > 0.5 ? 1 : -1;
+        edgeMap[r][c].top = -v;
+        edgeMap[r-1][c].bottom = v;
+      }
+      if (c > 0) {
+        const v = Math.random() > 0.5 ? 1 : -1;
+        edgeMap[r][c].left = -v;
+        edgeMap[r][c-1].right = v;
+      }
+    }
+  }
+}
+
+function generatePieces() {
+  const imgW = sourceImage.width || sourceImage.naturalWidth;
+  const imgH = sourceImage.height || sourceImage.naturalHeight;
+  const srcPieceW = imgW / gridCols;
+  const srcPieceH = imgH / gridRows;
+  const tabSize = Math.min(pieceW, pieceH) * 0.25;
+
+  for (let r = 0; r < gridRows; r++) {
+    for (let c = 0; c < gridCols; c++) {
+      const offCanvas = document.createElement('canvas');
+      const pw = pieceW + tabSize * 2;
+      const ph = pieceH + tabSize * 2;
+      offCanvas.width = Math.ceil(pw);
+      offCanvas.height = Math.ceil(ph);
+      const ctx = offCanvas.getContext('2d');
+
+      ctx.save();
+      ctx.beginPath();
+      drawPieceShape(ctx, c, r, tabSize, pieceW, pieceH);
+      ctx.clip();
+
+      const sx = c * srcPieceW;
+      const sy = r * srcPieceH;
+      ctx.drawImage(sourceImage, sx, sy, srcPieceW, srcPieceH, tabSize, tabSize, pieceW, pieceH);
+
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      drawPieceShape(ctx, c, r, tabSize, pieceW, pieceH);
+      ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+
+      pieceCanvases[r * gridCols + c] = offCanvas;
+
+      pieces.push({
+        row: r, col: c,
+        x: 0, y: 0,
+        group: null,
+        placed: false,
+        rotation: 0,
+        canvas: offCanvas,
+        idx: r * gridCols + c
+      });
+    }
+  }
+}
+
+function drawPieceShape(ctx, col, row, tabSize, pw, ph) {
+  const edges = edgeMap[row][col];
+  const x0 = tabSize, y0 = tabSize;
+
+  ctx.moveTo(x0, y0);
+
+  // Top edge
+  if (row === 0 || edges.top === 0) {
+    ctx.lineTo(x0 + pw, y0);
+  } else {
+    drawTab(ctx, x0, y0, pw, 0, edges.top, tabSize, false);
+  }
+
+  // Right edge
+  if (col === gridCols - 1 || edges.right === 0) {
+    ctx.lineTo(x0 + pw, y0 + ph);
+  } else {
+    drawTab(ctx, x0 + pw, y0, ph, 1, edges.right, tabSize, false);
+  }
+
+  // Bottom edge
+  if (row === gridRows - 1 || edges.bottom === 0) {
+    ctx.lineTo(x0, y0 + ph);
+  } else {
+    drawTab(ctx, x0 + pw, y0 + ph, pw, 2, edges.bottom, tabSize, true);
+  }
+
+  // Left edge
+  if (col === 0 || edges.left === 0) {
+    ctx.lineTo(x0, y0);
+  } else {
+    drawTab(ctx, x0, y0 + ph, ph, 3, edges.left, tabSize, true);
+  }
+
+  ctx.closePath();
+}
+
+function drawTab(ctx, x, y, length, edgeIdx, dir, tabSize, reverse) {
+  const ts = tabSize;
+  const neck = length * 0.05;
+  const bulge = ts * 0.8;
+
+  if (edgeIdx === 0) { // top
+    const cx = x + length / 2;
+    ctx.lineTo(cx - length * 0.15, y);
+    ctx.bezierCurveTo(cx - length * 0.15, y - dir * ts * 0.3, cx - bulge * 0.5, y - dir * ts, cx, y - dir * ts);
+    ctx.bezierCurveTo(cx + bulge * 0.5, y - dir * ts, cx + length * 0.15, y - dir * ts * 0.3, cx + length * 0.15, y);
+    ctx.lineTo(x + length, y);
+  } else if (edgeIdx === 1) { // right
+    const cy = y + length / 2;
+    ctx.lineTo(x, cy - length * 0.15);
+    ctx.bezierCurveTo(x + dir * ts * 0.3, cy - length * 0.15, x + dir * ts, cy - bulge * 0.5, x + dir * ts, cy);
+    ctx.bezierCurveTo(x + dir * ts, cy + bulge * 0.5, x + dir * ts * 0.3, cy + length * 0.15, x, cy + length * 0.15);
+    ctx.lineTo(x, y + length);
+  } else if (edgeIdx === 2) { // bottom (reverse direction)
+    const cx = x - length;
+    ctx.lineTo(cx + length * 0.15, y);
+    ctx.bezierCurveTo(cx + length * 0.15, y + dir * ts * 0.3, cx + length - bulge * 0.5, y + dir * ts, cx + length, y + dir * ts);
+    ctx.bezierCurveTo(cx + length + bulge * 0.5, y + dir * ts, cx - length * 0.15, y + dir * ts * 0.3, cx - length * 0.15, y);
+    ctx.lineTo(x - length, y);
+  } else { // left (reverse direction)
+    const cy = y - length;
+    ctx.lineTo(x, cy + length * 0.15);
+    ctx.bezierCurveTo(x - dir * ts * 0.3, cy + length * 0.15, x - dir * ts, cy + length - bulge * 0.5, x - dir * ts, cy + length);
+    ctx.bezierCurveTo(x - dir * ts, cy + length + bulge * 0.5, x - dir * ts * 0.3, cy - length * 0.15, x, cy - length * 0.15);
+    ctx.lineTo(x, y - length);
+  }
+}
+
+function scatterPieces() {
+  const margin = 50;
+  const areaW = boardRect.x - margin * 2;
+  const areaH = canvasH - margin * 2 - 50;
+
+  pieces.forEach(p => {
+    if (rotationEnabled) {
+      p.rotation = Math.floor(Math.random() * 4) * 90;
+    }
+    p.x = margin + Math.random() * (areaW - pieceW);
+    p.y = margin + 50 + Math.random() * (areaH - pieceH);
+    p.placed = false;
+    p.group = null;
+  });
+}
+
+function setupEventListeners() {
+  gameCanvas.addEventListener('mousedown', onPointerDown);
+  gameCanvas.addEventListener('mousemove', onPointerMove);
+  gameCanvas.addEventListener('mouseup', onPointerUp);
+  gameCanvas.addEventListener('wheel', onWheel, { passive: false });
+  gameCanvas.addEventListener('touchstart', onTouchStart, { passive: false });
+  gameCanvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  gameCanvas.addEventListener('touchend', onTouchEnd);
+  gameCanvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('keyup', onKeyUp);
+
+  document.getElementById('btn-ghost').onclick = () => {
+    showGhost = !showGhost;
+    document.getElementById('btn-ghost').textContent = 'Ghost: ' + (showGhost ? 'ON' : 'OFF');
+    document.getElementById('btn-ghost').classList.toggle('active', showGhost);
+  };
+  document.getElementById('btn-edges').onclick = () => {
+    showEdgesOnly = !showEdgesOnly;
+    document.getElementById('btn-edges').classList.toggle('active', showEdgesOnly);
+  };
+  document.getElementById('btn-gather').onclick = gatherPieces;
+  document.getElementById('btn-rotate-toggle').onclick = () => {
+    rotationEnabled = !rotationEnabled;
+    document.getElementById('btn-rotate-toggle').textContent = 'Rotation: ' + (rotationEnabled ? 'ON' : 'OFF');
+    document.getElementById('btn-rotate-toggle').classList.toggle('active', rotationEnabled);
+    if (rotationEnabled) {
+      pieces.forEach(p => {
+        if (!p.placed) p.rotation = Math.floor(Math.random() * 4) * 90;
+      });
+    } else {
+      pieces.forEach(p => p.rotation = 0);
+    }
+  };
+  document.getElementById('btn-back').onclick = goBack;
+  document.getElementById('preview-thumb').onclick = () => {
+    document.getElementById('preview-overlay').style.display = 'flex';
+  };
+  document.getElementById('preview-overlay').onclick = () => {
+    document.getElementById('preview-overlay').style.display = 'none';
+  };
+  document.getElementById('btn-play-again').onclick = goBack;
+}
+
+function goBack() {
+  gameActive = false;
+  if (timerInterval) clearInterval(timerInterval);
+  document.getElementById('setup-screen').style.display = 'flex';
+  document.getElementById('game-container').style.display = 'none';
+  document.getElementById('hud').style.display = 'none';
+  document.getElementById('controls').style.display = 'none';
+  document.getElementById('completion-overlay').style.display = 'none';
+  document.getElementById('best-times').style.display = 'none';
+  pieces = [];
+  groups = [];
+  completed = false;
+}
+
+function screenToWorld(sx, sy) {
+  return {
+    x: (sx - canvasW / 2) / viewZoom + canvasW / 2 - viewOffset.x,
+    y: (sy - canvasH / 2) / viewZoom + canvasH / 2 - viewOffset.y
+  };
+}
+
+function onPointerDown(e) {
+  if (!gameActive || completed) return;
+  if (e.button === 1 || spaceDown) {
+    panning = true;
+    panStart = { x: e.clientX, y: e.clientY };
+    panOffset = { x: viewOffset.x, y: viewOffset.y };
+    gameCanvas.classList.add('dragging');
+    return;
+  }
+  const wp = screenToWorld(e.clientX, e.clientY);
+  const piece = findPieceAt(wp.x, wp.y);
+  if (piece && !piece.placed) {
+    startDrag(piece, wp);
+  }
+}
+
+function onPointerMove(e) {
+  if (!gameActive) return;
+  if (panning) {
+    viewOffset.x = panOffset.x + (e.clientX - panStart.x) / viewZoom;
+    viewOffset.y = panOffset.y + (e.clientY - panStart.y) / viewZoom;
+    return;
+  }
+  if (dragging) {
+    const wp = screenToWorld(e.clientX, e.clientY);
+    moveGroup(dragging, wp.x - dragOffset.x, wp.y - dragOffset.y);
+  }
+}
+
+function onPointerUp(e) {
+  if (panning) {
+    panning = false;
+    gameCanvas.classList.remove('dragging');
+    return;
+  }
+  if (dragging) {
+    endDrag();
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+  viewZoom = Math.max(0.3, Math.min(3, viewZoom * zoomFactor));
+}
+
+function onTouchStart(e) {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    onPointerDown({ button: 0, clientX: t.clientX, clientY: t.clientY });
+  }
+}
+
+function onTouchMove(e) {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    onPointerMove({ clientX: t.clientX, clientY: t.clientY });
+  }
+}
+
+function onTouchEnd(e) {
+  onPointerUp({});
+}
+
+function onKeyDown(e) {
+  if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
+  if (e.code === 'KeyR' && dragging) {
+    const g = dragging;
+    g.forEach(p => { p.rotation = (p.rotation + 90) % 360; });
+  }
+}
+
+function onKeyUp(e) {
+  if (e.code === 'Space') spaceDown = false;
+}
+
+function findPieceAt(wx, wy) {
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const p = pieces[i];
+    if (p.placed) continue;
+    const px = p.x, py = p.y;
+    const pw = pieceW, ph = pieceH;
+    if (wx >= px && wx <= px + pw && wy >= py && wy <= py + ph) {
+      return p;
+    }
+  }
+  return null;
+}
+
+function startDrag(piece, wp) {
+  let group;
+  if (piece.group) {
+    group = piece.group;
+  } else {
+    group = [piece];
+    piece.group = group;
+    groups.push(group);
+  }
+  dragging = group;
+  dragOffset = { x: wp.x - piece.x, y: wp.y - piece.y };
+  // Move group to front
+  const idx = pieces.indexOf(piece);
+  pieces.splice(idx, 1);
+  pieces.push(...group);
+}
+
+function moveGroup(group, nx, ny) {
+  const dx = nx - group[0].x;
+  const dy = ny - group[0].y;
+  group.forEach(p => {
+    p.x += dx;
+    p.y += dy;
+  });
+}
+
+function endDrag() {
+  if (!dragging) return;
+  const group = dragging;
+  dragging = null;
+
+  // Check snapping to neighbors
+  let snapped = false;
+  for (const p of group) {
+    if (p.placed) continue;
+    const neighbors = getNeighborPieces(p);
+    for (const n of neighbors) {
+      if (n.group === group) continue;
+      if (n.placed && areAdjacent(p, n)) {
+        snapToNeighbor(p, n);
+        snapped = true;
+        break;
+      }
+    }
+    if (snapped) break;
+  }
+
+  // Check if group is in correct board position
+  if (!snapped) {
+    checkBoardSnap(group);
+  }
+
+  updatePlacedCount();
+  saveProgress();
+}
+
+function getNeighborPieces(piece) {
+  const neighbors = [];
+  const { row, col } = piece;
+  if (row > 0) neighbors.push(pieces[row * gridCols + col - gridCols]);
+  if (row < gridRows - 1) neighbors.push(pieces[row * gridCols + col + gridCols]);
+  if (col > 0) neighbors.push(pieces[row * gridCols + col - 1]);
+  if (col < gridCols - 1) neighbors.push(pieces[row * gridCols + col + 1]);
+  return neighbors;
+}
+
+function areAdjacent(a, b) {
+  const dr = Math.abs(a.row - b.row);
+  const dc = Math.abs(a.col - b.col);
+  return (dr + dc === 1);
+}
+
+function snapToNeighbor(piece, neighbor) {
+  const targetX = neighbor.x + (piece.col - neighbor.col) * pieceW;
+  const targetY = neighbor.y + (piece.row - neighbor.row) * pieceH;
+  const dx = targetX - piece.x;
+  const dy = targetY - piece.y;
+
+  if (neighbor.group && neighbor.group !== piece.group) {
+    // Merge groups
+    const oldGroup = piece.group;
+    const newGroup = neighbor.group;
+    newGroup.forEach(p => {
+      p.x += dx;
+      p.y += dy;
+    });
+    piece.group = newGroup;
+    // Remove old group
+    const gIdx = groups.indexOf(oldGroup);
+    if (gIdx >= 0) groups.splice(gIdx, 1);
+    pieces = pieces.filter(p => p.group !== oldGroup || p === piece);
+    if (!pieces.includes(piece)) pieces.push(piece);
+  } else if (!neighbor.group) {
+    piece.x += dx;
+    piece.y += dy;
+    piece.group = [piece];
+    groups.push([piece]);
+  } else {
+    piece.x += dx;
+    piece.y += dy;
+  }
+
+  playSnapSound();
+  addMergeAnimation(piece);
+}
+
+function checkBoardSnap(group) {
+  const tolerance = pieceW * 0.4;
+  let allCorrect = true;
+  let anyPlaced = false;
+
+  for (const p of group) {
+    const correctX = boardRect.x + p.col * pieceW;
+    const correctY = boardRect.y + p.row * pieceH;
+    const dist = Math.sqrt((p.x - correctX) ** 2 + (p.y - correctY) ** 2);
+    if (dist < tolerance) {
+      p.x = correctX;
+      p.y = correctY;
+      p.placed = true;
+      anyPlaced = true;
+    } else {
+      allCorrect = false;
+    }
+  }
+
+  if (allCorrect && group.length > 0) {
+    group.forEach(p => {
+      p.placed = true;
+      p.x = boardRect.x + p.col * pieceW;
+      p.y = boardRect.y + p.row * pieceH;
+    });
+    const gIdx = groups.indexOf(group);
+    if (gIdx >= 0) groups.splice(gIdx, 1);
+    checkCompletion();
+  }
+}
+
+function updatePlacedCount() {
+  placedCount = pieces.filter(p => p.placed).length;
+  document.getElementById('placed-count').textContent = placedCount + '/' + totalPieces;
+}
+
+function checkCompletion() {
+  placedCount = pieces.filter(p => p.placed).length;
+  if (placedCount === totalPieces && !completed) {
+    completed = true;
+    gameActive = false;
+    clearInterval(timerInterval);
+    const elapsed = Math.floor((Date.now() - timerStart) / 1000);
+    saveBestTime(elapsed);
+    setTimeout(showCompletion, 500);
+    startConfetti();
+  }
+}
+
+function showCompletion() {
+  const p = PAINTINGS[selectedPainting];
+  const elapsed = Math.floor((Date.now() - timerStart) / 1000);
+  const timeStr = formatTime(elapsed);
+  document.getElementById('completion-info').innerHTML = `
+    <p><strong>${p.title}</strong></p>
+    <p>Artist: <strong>${p.author}</strong></p>
+    <p>Year: ${p.year}</p>
+    <p>License: ${p.license}</p>
+    <p>${p.desc}</p>
+    <p style="margin-top:10px;color:#ffd700">Time: ${timeStr}</p>
+    <p style="margin-top:5px;font-size:.85em"><a href="${p.source}" target="_blank" style="color:#e94560">Source</a></p>
+  `;
+  document.getElementById('completion-overlay').style.display = 'flex';
+}
+
+function startConfetti() {
+  confettiParticles = [];
+  for (let i = 0; i < 150; i++) {
+    confettiParticles.push({
+      x: canvasW / 2,
+      y: canvasH / 2,
+      vx: (Math.random() - 0.5) * 15,
+      vy: (Math.random() - 0.5) * 15 - 5,
+      color: ['#e94560','#ffd700','#0f3460','#ff6b81','#48dbfb','#fff'][Math.floor(Math.random()*6)],
+      size: Math.random() * 8 + 3,
+      life: 1,
+      rot: Math.random() * Math.PI * 2,
+      rotSpeed: (Math.random() - 0.5) * 0.2
+    });
+  }
+  animateConfetti();
+}
+
+function animateConfetti() {
+  if (confettiParticles.length === 0) return;
+  confettiParticles.forEach(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.3;
+    p.life -= 0.008;
+    p.rot += p.rotSpeed;
+  });
+  confettiParticles = confettiParticles.filter(p => p.life > 0);
+  if (confettiParticles.length > 0) {
+    requestAnimationFrame(animateConfetti);
+  }
+}
+
+function addMergeAnimation(piece) {
+  mergeAnimations.push({ x: piece.x, y: piece.y, t: 1 });
+}
+
+function gatherPieces() {
+  const margin = 50;
+  const areaW = boardRect.x - margin * 2;
+  const areaH = canvasH - margin * 2 - 50;
+
+  const unplaced = pieces.filter(p => !p.placed);
+  const edgePieces = unplaced.filter(p => p.row === 0 || p.row === gridRows-1 || p.col === 0 || p.col === gridCols-1);
+  const innerPieces = unplaced.filter(p => !edgePieces.includes(p));
+
+  const sortPieces = (arr, startX, startY, maxW, maxH) => {
+    const cols = Math.ceil(Math.sqrt(arr.length * (maxW / maxH)));
+    const rows = Math.ceil(arr.length / cols);
+    const cellW = maxW / cols;
+    const cellH = maxH / rows;
+    arr.forEach((p, i) => {
+      const c = i % cols;
+      const r = Math.floor(i / cols);
+      p.x = startX + c * cellW + Math.random() * 5;
+      p.y = startY + r * cellH + Math.random() * 5;
+      p.group = null;
+    });
+  };
+
+  sortPieces(edgePieces, margin, margin + 50, areaW * 0.4, areaH);
+  sortPieces(innerPieces, margin + areaW * 0.5, margin + 50, areaW * 0.5, areaH);
+  groups = [];
+}
+
+function playSnapSound() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = 800;
+  osc.type = 'sine';
+  gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+  osc.start(audioCtx.currentTime);
+  osc.stop(audioCtx.currentTime + 0.1);
+}
+
+function updateTimer() {
+  if (!gameActive) return;
+  const elapsed = Math.floor((Date.now() - timerStart) / 1000);
+  document.getElementById('timer').textContent = formatTime(elapsed);
+}
+
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+
+function gameLoop() {
+  if (!gameActive && !completed && confettiParticles.length === 0) return;
+  render();
+  if (confettiParticles.length > 0 || gameActive) {
+    requestAnimationFrame(gameLoop);
+  }
+}
+
+function render() {
+  const ctx = gameCtx;
+  ctx.clearRect(0, 0, canvasW, canvasH);
+
+  // Background - felt texture
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, canvasW, canvasH);
+
+  // Subtle texture pattern
+  ctx.save();
+  ctx.globalAlpha = 0.03;
+  for (let i = 0; i < canvasW; i += 20) {
+    for (let j = 0; j < canvasH; j += 20) {
+      if ((i + j) % 40 === 0) {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(i, j, 1, 1);
+      }
+    }
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(canvasW / 2, canvasH / 2);
+  ctx.scale(viewZoom, viewZoom);
+  ctx.translate(-canvasW / 2 - viewOffset.x, -canvasH / 2 - viewOffset.y);
+
+  // Board area
+  ctx.fillStyle = 'rgba(15, 52, 96, 0.5)';
+  ctx.strokeStyle = 'rgba(233, 69, 96, 0.3)';
+  ctx.lineWidth = 2;
+  ctx.fillRect(boardRect.x - 5, boardRect.y - 5, boardRect.w + 10, boardRect.h + 10);
+  ctx.strokeRect(boardRect.x - 5, boardRect.y - 5, boardRect.w + 10, boardRect.h + 10);
+
+  // Ghost image
+  if (showGhost && sourceImage) {
+    ctx.save();
+    ctx.globalAlpha = 0.15;
+    ctx.drawImage(sourceImage, boardRect.x, boardRect.y, boardRect.w, boardRect.h);
+    ctx.restore();
+  }
+
+  // Draw placed pieces
+  pieces.forEach(p => {
+    if (p.placed) {
+      drawPiece(ctx, p);
+    }
+  });
+
+  // Draw unplaced pieces
+  pieces.forEach(p => {
+    if (!p.placed) {
+      drawPiece(ctx, p);
+    }
+  });
+
+  // Merge animations
+  mergeAnimations = mergeAnimations.filter(a => {
+    a.t -= 0.05;
+    if (a.t <= 0) return false;
+    ctx.save();
+    ctx.globalAlpha = a.t * 0.5;
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 3;
+    const s = (1 - a.t) * 20;
+    ctx.strokeRect(a.x - s, a.y - s, pieceW + s * 2, pieceH + s * 2);
+    ctx.restore();
+    return true;
+  });
+
+  // Confetti
+  confettiParticles.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = p.life;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+    ctx.restore();
+  });
+
+  ctx.restore();
+}
+
+function drawPiece(ctx, piece) {
+  const p = piece;
+  const tabSize = Math.min(pieceW, pieceH) * 0.25;
+
+  ctx.save();
+
+  if (p.rotation !== 0) {
+    const cx = p.x + pieceW / 2;
+    const cy = p.y + pieceH / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate(p.rotation * Math.PI / 180);
+    ctx.translate(-cx, -cy);
+  }
+
+  if (!p.placed) {
+    ctx.shadowColor = 'rgba(0,0,0,0.4)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetX = 2;
+    ctx.shadowOffsetY = 3;
+  }
+
+  if (showEdgesOnly && !p.placed) {
+    ctx.globalAlpha = 0.3;
+  }
+
+  ctx.drawImage(p.canvas, p.x - tabSize, p.y - tabSize);
+
+  ctx.restore();
+}
+
+function saveProgress() {
+  if (completed) {
+    localStorage.removeItem('jigsaw_progress');
+    return;
+  }
+  const data = {
+    painting: selectedPainting,
+    difficulty: selectedDifficulty,
+    pieces: pieces.filter(p => !p.placed).map(p => ({
+      row: p.row, col: p.col, x: p.x, y: p.y, rotation: p.rotation
+    })),
+    placed: pieces.filter(p => p.placed).map(p => ({ row: p.row, col: p.col })),
+    elapsed: Date.now() - timerStart
+  };
+  try {
+    localStorage.setItem('jigsaw_progress', JSON.stringify(data));
+  } catch(e) {}
+}
+
+function loadBestTimes() {
+  const panel = document.getElementById('best-times');
+  let times = {};
+  try {
+    times = JSON.parse(localStorage.getItem('jigsaw_best_times') || '{}');
+  } catch(e) {}
+
+  const keys = Object.keys(times);
+  if (keys.length === 0) {
+    panel.style.display = 'none';
+    return;
+  }
+
+  let html = '<h4>Best Times</h4>';
+  keys.slice(-10).forEach(k => {
+    html += `<div class="bt-entry">${k}: ${formatTime(times[k])}</div>`;
+  });
+  panel.innerHTML = html;
+}
+
+function saveBestTime(seconds) {
+  let times = {};
+  try {
+    times = JSON.parse(localStorage.getItem('jigsaw_best_times') || '{}');
+  } catch(e) {}
+  const key = `${PAINTINGS[selectedPainting].title} (${selectedDifficulty})`;
+  if (!times[key] || seconds < times[key]) {
+    times[key] = seconds;
+    localStorage.setItem('jigsaw_best_times', JSON.stringify(times));
+  }
+  loadBestTimes();
+}
+
+function buildCredits() {
+  const content = document.getElementById('credits-content');
+  let html = '';
+  PAINTINGS.forEach(p => {
+    html += `<div style="margin-bottom:8px"><strong>${p.title}</strong><br>${p.author}, ${p.year}<br>${p.license} — <a href="${p.source}" target="_blank">Source</a></div>`;
+  });
+  content.innerHTML = html;
+
+  document.getElementById('credits-toggle').onclick = () => {
+    const c = document.getElementById('credits-content');
+    c.style.display = c.style.display === 'none' ? 'block' : 'none';
+  };
+}
+
+window.addEventListener('resize', () => {
+  if (gameCanvas) {
+    resizeCanvas();
+  }
+});
+
+init();
+</script>
+</body>
+</html>

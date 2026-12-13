@@ -1,0 +1,2029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Diagram Studio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; overflow: hidden; background: #f5f5f5; }
+  
+  /* Top toolbar */
+  #toolbar { position: fixed; top: 0; left: 0; right: 0; height: 48px; background: #fff; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; gap: 8px; z-index: 100; }
+  #toolbar button { padding: 6px 12px; border: 1px solid #ccc; background: #fff; border-radius: 4px; cursor: pointer; font-size: 13px; }
+  #toolbar button:hover { background: #f0f0f0; }
+  #toolbar button.active { background: #007bff; color: #fff; border-color: #007bff; }
+  #toolbar .separator { width: 1px; height: 24px; background: #ddd; margin: 0 4px; }
+  #toolbar select { padding: 6px; border: 1px solid #ccc; border-radius: 4px; }
+  
+  /* Left toolbar */
+  #shapeToolbar { position: fixed; left: 0; top: 48px; bottom: 0; width: 60px; background: #fff; border-right: 1px solid #ddd; padding: 8px 0; z-index: 99; }
+  .shape-btn { width: 44px; height: 44px; margin: 4px 8px; border: 1px solid #ddd; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .shape-btn:hover { background: #f0f0f0; }
+  .shape-btn.active { background: #e3f2fd; border-color: #2196f3; }
+  .shape-btn svg { width: 24px; height: 24px; }
+  
+  /* Right panel */
+  #rightPanel { position: fixed; right: 0; top: 48px; bottom: 0; width: 240px; background: #fff; border-left: 1px solid #ddd; padding: 12px; overflow-y: auto; z-index: 99; }
+  #rightPanel h3 { font-size: 12px; text-transform: uppercase; color: #666; margin: 16px 0 8px 0; }
+  #rightPanel h3:first-child { margin-top: 0; }
+  .prop-row { display: flex; align-items: center; margin-bottom: 8px; gap: 8px; }
+  .prop-row label { font-size: 12px; color: #333; min-width: 60px; }
+  .prop-row input, .prop-row select { flex: 1; padding: 4px 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; }
+  .prop-row input[type="color"] { width: 40px; height: 28px; padding: 2px; }
+  .prop-row input[type="checkbox"] { width: auto; }
+  
+  /* Canvas */
+  #canvasContainer { position: fixed; left: 60px; top: 48px; right: 240px; bottom: 0; overflow: hidden; background: #fafafa; }
+  #canvas { width: 100%; height: 100%; }
+  
+  /* Minimap */
+  #minimap { position: fixed; bottom: 12px; right: 252px; width: 150px; height: 100px; background: #fff; border: 1px solid #ccc; border-radius: 4px; z-index: 100; }
+  #minimapCanvas { width: 100%; height: 100%; }
+  
+  /* Status bar */
+  #statusBar { position: fixed; bottom: 0; left: 60px; right: 240px; height: 24px; background: #fff; border-top: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; font-size: 11px; color: #666; z-index: 100; }
+  
+  /* History panel */
+  #historyPanel { position: fixed; left: 60px; top: 48px; bottom: 0; width: 200px; background: #fff; border-right: 1px solid #ddd; padding: 12px; overflow-y: auto; z-index: 98; display: none; }
+  #historyPanel.visible { display: block; }
+  #historyPanel h3 { font-size: 12px; text-transform: uppercase; color: #666; margin-bottom: 8px; }
+  .history-item { padding: 6px 8px; margin-bottom: 4px; background: #f5f5f5; border-radius: 3px; cursor: pointer; font-size: 12px; }
+  .history-item:hover { background: #e0e0e0; }
+  .history-item.current { background: #007bff; color: #fff; }
+  
+  /* Text editor overlay */
+  #textEditor { position: absolute; border: 2px solid #007bff; background: #fff; padding: 4px; display: none; z-index: 200; }
+  #textEditor textarea { border: none; outline: none; resize: none; font-family: inherit; font-size: 14px; }
+  
+  /* Connection points */
+  .conn-point { fill: #2196f3; stroke: #fff; stroke-width: 2; cursor: crosshair; opacity: 0; transition: opacity 0.2s; }
+  .shape-group:hover .conn-point { opacity: 1; }
+  
+  /* Selection */
+  .selected { stroke: #007bff !important; stroke-width: 2 !important; }
+  
+  /* Alignment guides */
+  .guide { stroke: #ff4081; stroke-width: 1; stroke-dasharray: 4 2; pointer-events: none; }
+  
+  /* Resize handles */
+  .resize-handle { fill: #fff; stroke: #007bff; stroke-width: 1; cursor: pointer; }
+  
+  /* Tooltip */
+  .tooltip { position: absolute; background: #333; color: #fff; padding: 4px 8px; border-radius: 3px; font-size: 11px; pointer-events: none; z-index: 300; }
+</style>
+</head>
+<body>
+
+<!-- Top toolbar -->
+<div id="toolbar">
+  <button id="newBtn" title="New (Ctrl+N)">📄 New</button>
+  <button id="openBtn" title="Open">📂 Open</button>
+  <button id="saveBtn" title="Save">💾 Save</button>
+  <div class="separator"></div>
+  <button id="undoBtn" title="Undo (Ctrl+Z)">↶ Undo</button>
+  <button id="redoBtn" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+  <button id="historyBtn" title="History">📋 History</button>
+  <div class="separator"></div>
+  <button id="fitBtn" title="Fit to content">🔍 Fit</button>
+  <button id="zoomInBtn" title="Zoom in">➕</button>
+  <button id="zoomOutBtn" title="Zoom out">➖</button>
+  <span id="zoomLevel" style="font-size: 12px; color: #666; min-width: 50px;">100%</span>
+  <div class="separator"></div>
+  <button id="exportSvgBtn" title="Export SVG">📤 SVG</button>
+  <button id="exportPngBtn" title="Export PNG">📤 PNG</button>
+  <button id="printBtn" title="Print">🖨️ Print</button>
+  <div class="separator"></div>
+  <select id="templateSelect" title="Templates">
+    <option value="">Templates...</option>
+    <option value="flowchart">Flowchart</option>
+    <option value="architecture">System Architecture</option>
+    <option value="orgchart">Org Chart</option>
+  </select>
+</div>
+
+<!-- Left shape toolbar -->
+<div id="shapeToolbar">
+  <div class="shape-btn" data-shape="rect" title="Rectangle">
+    <svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="roundrect" title="Rounded Rectangle">
+    <svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="ellipse" title="Ellipse">
+    <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="diamond" title="Diamond">
+    <svg viewBox="0 0 24 24"><polygon points="12,4 20,12 12,20 4,12" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="parallelogram" title="Parallelogram">
+    <svg viewBox="0 0 24 24"><polygon points="8,6 20,6 16,18 4,18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="cylinder" title="Database">
+    <svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4,6 L4,18 A8,3 0 0,0 20,18 L20,6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="document" title="Document">
+    <svg viewBox="0 0 24 24"><path d="M6,4 L18,4 L18,20 L6,20 Z M18,4 L18,8 L14,8" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="note" title="Note">
+    <svg viewBox="0 0 24 24"><path d="M6,4 L18,4 L18,16 L14,20 L6,20 Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </div>
+  <div class="shape-btn" data-shape="text" title="Text">
+    <svg viewBox="0 0 24 24"><text x="12" y="16" text-anchor="middle" font-size="14" font-weight="bold" fill="currentColor">T</text></svg>
+  </div>
+  <div class="shape-btn" data-shape="frame" title="Frame">
+    <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 2"/></svg>
+  </div>
+</div>
+
+<!-- Canvas -->
+<div id="canvasContainer">
+  <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+        <circle cx="10" cy="10" r="1" fill="#ddd"/>
+      </pattern>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#grid)"/>
+    <g id="shapesLayer"></g>
+    <g id="connectorsLayer"></g>
+    <g id="selectionLayer"></g>
+    <g id="guidesLayer"></g>
+  </svg>
+</div>
+
+<!-- Minimap -->
+<div id="minimap">
+  <canvas id="minimapCanvas"></canvas>
+</div>
+
+<!-- Right panel -->
+<div id="rightPanel">
+  <h3>Fill</h3>
+  <div class="prop-row">
+    <input type="color" id="fillColor" value="#ffffff">
+    <label for="fillColor">Color</label>
+  </div>
+  
+  <h3>Stroke</h3>
+  <div class="prop-row">
+    <input type="color" id="strokeColor" value="#000000">
+    <label for="strokeColor">Color</label>
+  </div>
+  <div class="prop-row">
+    <label for="strokeWidth">Width</label>
+    <input type="number" id="strokeWidth" min="0" max="10" step="1" value="2">
+  </div>
+  <div class="prop-row">
+    <input type="checkbox" id="dashedStroke">
+    <label for="dashedStroke">Dashed</label>
+  </div>
+  
+  <h3>Text</h3>
+  <div class="prop-row">
+    <label for="fontSize">Size</label>
+    <input type="number" id="fontSize" min="8" max="72" value="14">
+  </div>
+  <div class="prop-row">
+    <input type="checkbox" id="boldText">
+    <label for="boldText">Bold</label>
+  </div>
+  <div class="prop-row">
+    <label for="textAlign">Align</label>
+    <select id="textAlign">
+      <option value="left">Left</option>
+      <option value="center">Center</option>
+      <option value="right">Right</option>
+    </select>
+  </div>
+  
+  <h3>Shape</h3>
+  <div class="prop-row">
+    <label for="cornerRadius">Radius</label>
+    <input type="number" id="cornerRadius" min="0" max="50" value="0">
+  </div>
+  <div class="prop-row">
+    <label for="opacity">Opacity</label>
+    <input type="number" id="opacity" min="0" max="1" step="0.1" value="1">
+  </div>
+  
+  <h3>Selection</h3>
+  <div class="prop-row">
+    <button id="deleteBtn">🗑️ Delete</button>
+    <button id="duplicateBtn">📋 Duplicate</button>
+  </div>
+  <div class="prop-row">
+    <button id="groupBtn">📦 Group</button>
+    <button id="ungroupBtn">📦 Ungroup</button>
+  </div>
+  <div class="prop-row">
+    <button id="bringFrontBtn">⬆️ Front</button>
+    <button id="sendBackBtn">⬇️ Back</button>
+  </div>
+  <div class="prop-row">
+    <button id="lockBtn">🔒 Lock</button>
+  </div>
+  <h3>Align & Distribute</h3>
+  <div class="prop-row">
+    <button id="alignLeftBtn">⬅ Align L</button>
+    <button id="alignCenterBtn">⏺ Align C</button>
+    <button id="alignRightBtn">➡ Align R</button>
+  </div>
+  <div class="prop-row">
+    <button id="alignTopBtn">⏫ Align T</button>
+    <button id="alignMiddleBtn">⏺ Align M</button>
+    <button id="alignBottomBtn">⏬ Align B</button>
+  </div>
+  <div class="prop-row">
+    <button id="distributeHBtn">↔ Distribute H</button>
+    <button id="distributeVBtn">↕ Distribute V</button>
+  </div>
+</div>
+
+<!-- History panel -->
+<div id="historyPanel">
+  <h3>History</h3>
+  <div id="historyList"></div>
+</div>
+
+<!-- Status bar -->
+<div id="statusBar">
+  <span id="statusText">Ready</span>
+</div>
+
+<!-- Text editor -->
+<div id="textEditor">
+  <textarea id="textInput" rows="3"></textarea>
+</div>
+
+<input type="file" id="fileInput" accept=".json" style="display: none;">
+
+<script>
+// State
+let shapes = [];
+let connectors = [];
+let selectedShapes = new Set();
+let selectedConnector = null;
+let zoom = 1;
+let panX = 0, panY = 0;
+let isPanning = false;
+let panStartX, panStartY;
+let isDrawing = false;
+let drawStartX, drawStartY;
+let currentShape = null;
+let isDragging = false;
+let dragStartX, dragStartY;
+let dragOffsetX, dragOffsetY;
+let history = [];
+let historyIndex = -1;
+let clipboard = null;
+let spacePressed = false;
+let editingTextShape = null;
+let isRubberBanding = false;
+let rubberBandStart = null;
+let rubberBandRect = null;
+let shiftKeyHeld = false;
+
+// DOM elements
+const canvas = document.getElementById('canvas');
+const shapesLayer = document.getElementById('shapesLayer');
+const connectorsLayer = document.getElementById('connectorsLayer');
+const selectionLayer = document.getElementById('selectionLayer');
+const guidesLayer = document.getElementById('guidesLayer');
+const minimapCanvas = document.getElementById('minimapCanvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+const statusText = document.getElementById('statusText');
+const zoomLevel = document.getElementById('zoomLevel');
+const textEditor = document.getElementById('textEditor');
+const textInput = document.getElementById('textInput');
+const fileInput = document.getElementById('fileInput');
+const historyPanel = document.getElementById('historyPanel');
+const historyList = document.getElementById('historyList');
+
+// Initialize
+function init() {
+  setupEventListeners();
+  loadFromStorage();
+  if (shapes.length === 0) {
+    loadTemplate('flowchart');
+  }
+  render();
+  updateStatus();
+}
+
+// Event listeners
+function setupEventListeners() {
+  // Toolbar buttons
+  document.getElementById('newBtn').addEventListener('click', newDocument);
+  document.getElementById('openBtn').addEventListener('click', () => fileInput.click());
+  document.getElementById('saveBtn').addEventListener('click', saveDocument);
+  document.getElementById('undoBtn').addEventListener('click', undo);
+  document.getElementById('redoBtn').addEventListener('click', redo);
+  document.getElementById('historyBtn').addEventListener('click', toggleHistory);
+  document.getElementById('fitBtn').addEventListener('click', fitToContent);
+  document.getElementById('zoomInBtn').addEventListener('click', () => zoomBy(0.1));
+  document.getElementById('zoomOutBtn').addEventListener('click', () => zoomBy(-0.1));
+  document.getElementById('exportSvgBtn').addEventListener('click', exportSVG);
+  document.getElementById('exportPngBtn').addEventListener('click', exportPNG);
+  document.getElementById('printBtn').addEventListener('click', printView);
+  document.getElementById('templateSelect').addEventListener('change', (e) => {
+    if (e.target.value) loadTemplate(e.target.value);
+  });
+  
+  // Shape buttons
+  document.querySelectorAll('.shape-btn').forEach(btn => {
+    btn.addEventListener('click', () => selectShape(btn.dataset.shape));
+  });
+  
+  // Property inputs
+  document.getElementById('fillColor').addEventListener('change', updateProperty);
+  document.getElementById('strokeColor').addEventListener('change', updateProperty);
+  document.getElementById('strokeWidth').addEventListener('change', updateProperty);
+  document.getElementById('dashedStroke').addEventListener('change', updateProperty);
+  document.getElementById('fontSize').addEventListener('change', updateProperty);
+  document.getElementById('boldText').addEventListener('change', updateProperty);
+  document.getElementById('textAlign').addEventListener('change', updateProperty);
+  document.getElementById('cornerRadius').addEventListener('change', updateProperty);
+  document.getElementById('opacity').addEventListener('change', updateProperty);
+  
+  document.getElementById('deleteBtn').addEventListener('click', () => { deleteSelected(); saveHistory('Delete'); });
+  document.getElementById('duplicateBtn').addEventListener('click', () => { duplicateSelected(); saveHistory('Duplicate'); });
+  document.getElementById('groupBtn').addEventListener('click', () => { groupSelected(); saveHistory('Group'); });
+  document.getElementById('ungroupBtn').addEventListener('click', () => { ungroupSelected(); saveHistory('Ungroup'); });
+  document.getElementById('bringFrontBtn').addEventListener('click', () => { bringToFront(); saveHistory('Bring to front'); });
+  document.getElementById('sendBackBtn').addEventListener('click', () => { sendToBack(); saveHistory('Send to back'); });
+  document.getElementById('lockBtn').addEventListener('click', () => { toggleLock(); saveHistory('Toggle lock'); });
+  document.getElementById('alignLeftBtn').addEventListener('click', () => { alignShapes('left'); saveHistory('Align left'); });
+  document.getElementById('alignCenterBtn').addEventListener('click', () => { alignShapes('centerH'); saveHistory('Align center'); });
+  document.getElementById('alignRightBtn').addEventListener('click', () => { alignShapes('right'); saveHistory('Align right'); });
+  document.getElementById('alignTopBtn').addEventListener('click', () => { alignShapes('top'); saveHistory('Align top'); });
+  document.getElementById('alignMiddleBtn').addEventListener('click', () => { alignShapes('middleV'); saveHistory('Align middle'); });
+  document.getElementById('alignBottomBtn').addEventListener('click', () => { alignShapes('bottom'); saveHistory('Align bottom'); });
+  document.getElementById('distributeHBtn').addEventListener('click', () => { distributeShapes('horizontal'); saveHistory('Distribute H'); });
+  document.getElementById('distributeVBtn').addEventListener('click', () => { distributeShapes('vertical'); saveHistory('Distribute V'); });
+  
+  // Canvas events
+  canvas.addEventListener('mousedown', handleMouseDown);
+  canvas.addEventListener('mousemove', handleMouseMove);
+  canvas.addEventListener('mouseup', handleMouseUp);
+  canvas.addEventListener('wheel', handleWheel);
+  canvas.addEventListener('dblclick', handleDoubleClick);
+  
+  // Keyboard
+  document.addEventListener('keydown', handleKeyDown);
+  document.addEventListener('keyup', handleKeyUp);
+  
+  // Drag from shape toolbar
+  document.querySelectorAll('.shape-btn').forEach(btn => {
+    btn.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('shapeType', btn.dataset.shape);
+    });
+    btn.setAttribute('draggable', 'true');
+  });
+  canvas.addEventListener('dragover', (e) => { e.preventDefault(); });
+  canvas.addEventListener('drop', handleCanvasDrop);
+  
+  // Text editor
+  textInput.addEventListener('blur', finishTextEditing);
+  textInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') finishTextEditing();
+  });
+  
+  // File input
+  fileInput.addEventListener('change', handleFileSelect);
+  
+  // Window resize
+  window.addEventListener('resize', () => {
+    updateMinimap();
+  });
+}
+
+// Shape creation
+function createShape(type, x, y, w, h) {
+  return {
+    id: generateId(),
+    type,
+    x, y, w, h,
+    fill: '#ffffff',
+    stroke: '#000000',
+    strokeWidth: 2,
+    dashed: false,
+    fontSize: 14,
+    bold: false,
+    textAlign: 'center',
+    cornerRadius: 0,
+    opacity: 1,
+    text: '',
+    locked: false,
+    groupId: null
+  };
+}
+
+function generateId() {
+  return 'shape_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+}
+
+// Rendering
+function render() {
+  renderShapes();
+  renderConnectors();
+  renderSelection();
+  updateMinimap();
+  updateZoomDisplay();
+}
+
+function renderShapes() {
+  shapesLayer.innerHTML = '';
+  shapes.forEach(shape => {
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', 'shape-group');
+    g.setAttribute('data-id', shape.id);
+    
+    let shapeEl;
+    switch (shape.type) {
+      case 'rect':
+      case 'roundrect':
+        shapeEl = createRectShape(shape);
+        break;
+      case 'ellipse':
+        shapeEl = createEllipseShape(shape);
+        break;
+      case 'diamond':
+        shapeEl = createDiamondShape(shape);
+        break;
+      case 'parallelogram':
+        shapeEl = createParallelogramShape(shape);
+        break;
+      case 'cylinder':
+        shapeEl = createCylinderShape(shape);
+        break;
+      case 'document':
+        shapeEl = createDocumentShape(shape);
+        break;
+      case 'note':
+        shapeEl = createNoteShape(shape);
+        break;
+      case 'text':
+        shapeEl = createTextShape(shape);
+        break;
+      case 'frame':
+        shapeEl = createFrameShape(shape);
+        break;
+    }
+    
+    g.appendChild(shapeEl);
+    
+    // Connection points
+    const points = createConnectionPoints(shape);
+    points.forEach(p => g.appendChild(p));
+    
+    // Text
+    if (shape.text) {
+      const textEl = createTextElement(shape);
+      g.appendChild(textEl);
+    }
+    
+    shapesLayer.appendChild(g);
+  });
+}
+
+function createRectShape(shape) {
+  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  rect.setAttribute('x', shape.x);
+  rect.setAttribute('y', shape.y);
+  rect.setAttribute('width', shape.w);
+  rect.setAttribute('height', shape.h);
+  rect.setAttribute('fill', shape.fill);
+  rect.setAttribute('stroke', shape.stroke);
+  rect.setAttribute('stroke-width', shape.strokeWidth);
+  if (shape.dashed) rect.setAttribute('stroke-dasharray', '5,5');
+  if (shape.cornerRadius > 0) rect.setAttribute('rx', shape.cornerRadius);
+  if (shape.opacity < 1) rect.setAttribute('opacity', shape.opacity);
+  return rect;
+}
+
+function createEllipseShape(shape) {
+  const ellipse = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+  ellipse.setAttribute('cx', shape.x + shape.w / 2);
+  ellipse.setAttribute('cy', shape.y + shape.h / 2);
+  ellipse.setAttribute('rx', shape.w / 2);
+  ellipse.setAttribute('ry', shape.h / 2);
+  ellipse.setAttribute('fill', shape.fill);
+  ellipse.setAttribute('stroke', shape.stroke);
+  ellipse.setAttribute('stroke-width', shape.strokeWidth);
+  if (shape.dashed) ellipse.setAttribute('stroke-dasharray', '5,5');
+  if (shape.opacity < 1) ellipse.setAttribute('opacity', shape.opacity);
+  return ellipse;
+}
+
+function createDiamondShape(shape) {
+  const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+  const points = [
+    `${shape.x + shape.w / 2},${shape.y}`,
+    `${shape.x + shape.w},${shape.y + shape.h / 2}`,
+    `${shape.x + shape.w / 2},${shape.y + shape.h}`,
+    `${shape.x},${shape.y + shape.h / 2}`
+  ].join(' ');
+  polygon.setAttribute('points', points);
+  polygon.setAttribute('fill', shape.fill);
+  polygon.setAttribute('stroke', shape.stroke);
+  polygon.setAttribute('stroke-width', shape.strokeWidth);
+  if (shape.dashed) polygon.setAttribute('stroke-dasharray', '5,5');
+  if (shape.opacity < 1) polygon.setAttribute('opacity', shape.opacity);
+  return polygon;
+}
+
+function createParallelogramShape(shape) {
+  const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+  const offset = shape.w * 0.2;
+  const points = [
+    `${shape.x + offset},${shape.y}`,
+    `${shape.x + shape.w},${shape.y}`,
+    `${shape.x + shape.w - offset},${shape.y + shape.h}`,
+    `${shape.x},${shape.y + shape.h}`
+  ].join(' ');
+  polygon.setAttribute('points', points);
+  polygon.setAttribute('fill', shape.fill);
+  polygon.setAttribute('stroke', shape.stroke);
+  polygon.setAttribute('stroke-width', shape.strokeWidth);
+  if (shape.dashed) polygon.setAttribute('stroke-dasharray', '5,5');
+  if (shape.opacity < 1) polygon.setAttribute('opacity', shape.opacity);
+  return polygon;
+}
+
+function createCylinderShape(shape) {
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  const ry = Math.min(shape.h * 0.15, 20);
+  
+  // Top ellipse
+  const topEllipse = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+  topEllipse.setAttribute('cx', shape.x + shape.w / 2);
+  topEllipse.setAttribute('cy', shape.y + ry);
+  topEllipse.setAttribute('rx', shape.w / 2);
+  topEllipse.setAttribute('ry', ry);
+  topEllipse.setAttribute('fill', shape.fill);
+  topEllipse.setAttribute('stroke', shape.stroke);
+  topEllipse.setAttribute('stroke-width', shape.strokeWidth);
+  g.appendChild(topEllipse);
+  
+  // Body
+  const body = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const d = `M ${shape.x},${shape.y + ry} L ${shape.x},${shape.y + shape.h - ry} A ${shape.w / 2},${ry} 0 0,0 ${shape.x + shape.w},${shape.y + shape.h - ry} L ${shape.x + shape.w},${shape.y + ry}`;
+  body.setAttribute('d', d);
+  body.setAttribute('fill', shape.fill);
+  body.setAttribute('stroke', shape.stroke);
+  body.setAttribute('stroke-width', shape.strokeWidth);
+  g.appendChild(body);
+  
+  // Bottom ellipse
+  const bottomEllipse = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+  bottomEllipse.setAttribute('cx', shape.x + shape.w / 2);
+  bottomEllipse.setAttribute('cy', shape.y + shape.h - ry);
+  bottomEllipse.setAttribute('rx', shape.w / 2);
+  bottomEllipse.setAttribute('ry', ry);
+  bottomEllipse.setAttribute('fill', 'none');
+  bottomEllipse.setAttribute('stroke', shape.stroke);
+  bottomEllipse.setAttribute('stroke-width', shape.strokeWidth);
+  g.appendChild(bottomEllipse);
+  
+  return g;
+}
+
+function createDocumentShape(shape) {
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const fold = 20;
+  const d = `M ${shape.x},${shape.y} L ${shape.x + shape.w - fold},${shape.y} L ${shape.x + shape.w},${shape.y + fold} L ${shape.x + shape.w},${shape.y + shape.h} L ${shape.x},${shape.y + shape.h} Z M ${shape.x + shape.w - fold},${shape.y} L ${shape.x + shape.w - fold},${shape.y + fold} L ${shape.x + shape.w},${shape.y + fold}`;
+  path.setAttribute('d', d);
+  path.setAttribute('fill', shape.fill);
+  path.setAttribute('stroke', shape.stroke);
+  path.setAttribute('stroke-width', shape.strokeWidth);
+  if (shape.dashed) path.setAttribute('stroke-dasharray', '5,5');
+  if (shape.opacity < 1) path.setAttribute('opacity', shape.opacity);
+  return path;
+}
+
+function createNoteShape(shape) {
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const fold = 20;
+  const d = `M ${shape.x},${shape.y} L ${shape.x + shape.w},${shape.y} L ${shape.x + shape.w},${shape.y + shape.h - fold} L ${shape.x + shape.w - fold},${shape.y + shape.h} L ${shape.x},${shape.y + shape.h} Z M ${shape.x + shape.w},${shape.y + shape.h - fold} L ${shape.x + shape.w - fold},${shape.y + shape.h - fold} L ${shape.x + shape.w - fold},${shape.y + shape.h}`;
+  path.setAttribute('d', d);
+  path.setAttribute('fill', shape.fill);
+  path.setAttribute('stroke', shape.stroke);
+  path.setAttribute('stroke-width', shape.strokeWidth);
+  if (shape.dashed) path.setAttribute('stroke-dasharray', '5,5');
+  if (shape.opacity < 1) path.setAttribute('opacity', shape.opacity);
+  return path;
+}
+
+function createTextShape(shape) {
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  // No visible shape, just text
+  return g;
+}
+
+function createFrameShape(shape) {
+  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  rect.setAttribute('x', shape.x);
+  rect.setAttribute('y', shape.y);
+  rect.setAttribute('width', shape.w);
+  rect.setAttribute('height', shape.h);
+  rect.setAttribute('fill', 'none');
+  rect.setAttribute('stroke', shape.stroke);
+  rect.setAttribute('stroke-width', shape.strokeWidth);
+  rect.setAttribute('stroke-dasharray', '8,4');
+  rect.setAttribute('opacity', 0.5);
+  return rect;
+}
+
+function createTextElement(shape) {
+  const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  const lines = shape.text.split('\n');
+  const lineHeight = shape.fontSize * 1.2;
+  const startY = shape.y + shape.h / 2 - (lines.length - 1) * lineHeight / 2;
+  
+  text.setAttribute('x', shape.x + shape.w / 2);
+  text.setAttribute('y', startY);
+  text.setAttribute('text-anchor', shape.textAlign);
+  text.setAttribute('font-size', shape.fontSize);
+  text.setAttribute('font-weight', shape.bold ? 'bold' : 'normal');
+  text.setAttribute('fill', shape.stroke);
+  text.setAttribute('font-family', '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif');
+  
+  lines.forEach((line, i) => {
+    const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+    tspan.setAttribute('x', shape.x + shape.w / 2);
+    tspan.setAttribute('dy', i === 0 ? 0 : lineHeight);
+    tspan.textContent = line;
+    text.appendChild(tspan);
+  });
+  
+  return text;
+}
+
+function createConnectionPoints(shape) {
+  const points = [];
+  const cx = shape.x + shape.w / 2;
+  const cy = shape.y + shape.h / 2;
+  const size = 6;
+  
+  // Top, right, bottom, left
+  const positions = [
+    [cx, shape.y],
+    [shape.x + shape.w, cy],
+    [cx, shape.y + shape.h],
+    [shape.x, cy]
+  ];
+  
+  positions.forEach(([x, y]) => {
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', x);
+    circle.setAttribute('cy', y);
+    circle.setAttribute('r', size);
+    circle.setAttribute('class', 'conn-point');
+    circle.setAttribute('data-shape-id', shape.id);
+    circle.setAttribute('data-position', positions.indexOf([x, y]));
+    points.push(circle);
+  });
+  
+  return points;
+}
+
+function renderConnectors() {
+  connectorsLayer.innerHTML = '';
+  connectors.forEach(conn => {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const d = calculateConnectorPath(conn);
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', conn.stroke);
+    path.setAttribute('stroke-width', conn.strokeWidth);
+    if (conn.dashed) path.setAttribute('stroke-dasharray', '5,5');
+    
+    // Arrowheads
+    if (conn.endArrow && conn.endArrow !== 'none') {
+      path.setAttribute('marker-end', 'url(#arrow-' + conn.endArrow + ')');
+    }
+    if (conn.startArrow && conn.startArrow !== 'none') {
+      path.setAttribute('marker-start', 'url(#arrow-' + conn.startArrow + ')');
+    }
+    
+    connectorsLayer.appendChild(path);
+    
+    // Connector label at midpoint
+    if (conn.label) {
+      const source = shapes.find(s => s.id === conn.sourceId);
+      const target = shapes.find(s => s.id === conn.targetId);
+      if (source && target) {
+        const sx = source.x + source.w / 2, sy = source.y + source.h / 2;
+        const tx = target.x + target.w / 2, ty = target.y + target.h / 2;
+        const mx = (sx + tx) / 2, my = (sy + ty) / 2;
+        const textEl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        textEl.setAttribute('x', mx);
+        textEl.setAttribute('y', my - 8);
+        textEl.setAttribute('text-anchor', 'middle');
+        textEl.setAttribute('font-size', 12);
+        textEl.setAttribute('fill', '#333');
+        textEl.textContent = conn.label;
+        connectorsLayer.appendChild(textEl);
+      }
+    }
+  });
+}
+
+function calculateConnectorPath(conn) {
+  const source = shapes.find(s => s.id === conn.sourceId);
+  const target = shapes.find(s => s.id === conn.targetId);
+  if (!source || !target) return '';
+  
+  const sx = source.x + source.w / 2;
+  const sy = source.y + source.h / 2;
+  const tx = target.x + target.w / 2;
+  const ty = target.y + target.h / 2;
+  
+  const style = conn.style || 'orthogonal';
+  
+  if (style === 'straight') {
+    return `M ${sx} ${sy} L ${tx} ${ty}`;
+  }
+  if (style === 'curved') {
+    const mx = (sx + tx) / 2;
+    const my = (sy + ty) / 2;
+    const cx1 = mx, cy1 = sy;
+    const cx2 = mx, cy2 = ty;
+    return `M ${sx} ${sy} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${tx} ${ty}`;
+  }
+  
+  // Orthogonal routing with obstacle avoidance
+  const points = orthogonalRoute(source, target, conn);
+  if (points.length < 2) return '';
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length; i++) {
+    d += ` L ${points[i].x} ${points[i].y}`;
+  }
+  return d;
+}
+
+function orthogonalRoute(source, target, conn) {
+  const sx = source.x + source.w / 2, sy = source.y + source.h / 2;
+  const tx = target.x + target.w / 2, ty = target.y + target.h / 2;
+  const points = [{ x: sx, y: sy }];
+  
+  const dx = Math.abs(tx - sx);
+  const dy = Math.abs(ty - sy);
+  
+  if (dx < 10 || dy < 10) {
+    points.push({ x: tx, y: ty });
+    return points;
+  }
+  
+  // Simple orthogonal: go horizontal first, then vertical
+  const midX = (sx + tx) / 2;
+  points.push({ x: midX, y: sy });
+  points.push({ x: midX, y: ty });
+  points.push({ x: tx, y: ty });
+  
+  return points;
+}
+
+function renderSelection() {
+  selectionLayer.innerHTML = '';
+  if (selectedShapes.size === 0) return;
+  
+  selectedShapes.forEach(shapeId => {
+    const shape = shapes.find(s => s.id === shapeId);
+    if (!shape) return;
+    
+    // Selection rectangle
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('x', shape.x - 2);
+    rect.setAttribute('y', shape.y - 2);
+    rect.setAttribute('width', shape.w + 4);
+    rect.setAttribute('height', shape.h + 4);
+    rect.setAttribute('fill', 'none');
+    rect.setAttribute('stroke', '#007bff');
+    rect.setAttribute('stroke-width', 2);
+    rect.setAttribute('stroke-dasharray', '4,2');
+    selectionLayer.appendChild(rect);
+    
+    // Resize handles
+    const handles = [
+      [shape.x, shape.y],
+      [shape.x + shape.w / 2, shape.y],
+      [shape.x + shape.w, shape.y],
+      [shape.x + shape.w, shape.y + shape.h / 2],
+      [shape.x + shape.w, shape.y + shape.h],
+      [shape.x + shape.w / 2, shape.y + shape.h],
+      [shape.x, shape.y + shape.h],
+      [shape.x, shape.y + shape.h / 2]
+    ];
+    
+    handles.forEach(([x, y]) => {
+      const handle = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      handle.setAttribute('x', x - 4);
+      handle.setAttribute('y', y - 4);
+      handle.setAttribute('width', 8);
+      handle.setAttribute('height', 8);
+      handle.setAttribute('class', 'resize-handle');
+      handle.setAttribute('data-shape-id', shape.id);
+      selectionLayer.appendChild(handle);
+    });
+  });
+}
+
+function updateMinimap() {
+  const rect = minimapCanvas.getBoundingClientRect();
+  minimapCanvas.width = rect.width;
+  minimapCanvas.height = rect.height;
+  
+  minimapCtx.clearRect(0, 0, minimapCanvas.width, minimapCanvas.height);
+  minimapCtx.fillStyle = '#f5f5f5';
+  minimapCtx.fillRect(0, 0, minimapCanvas.width, minimapCanvas.height);
+  
+  if (shapes.length === 0) return;
+  
+  // Calculate bounds
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  shapes.forEach(shape => {
+    minX = Math.min(minX, shape.x);
+    minY = Math.min(minY, shape.y);
+    maxX = Math.max(maxX, shape.x + shape.w);
+    maxY = Math.max(maxY, shape.y + shape.h);
+  });
+  
+  const contentWidth = maxX - minX;
+  const contentHeight = maxY - minY;
+  const padding = 20;
+  const scale = Math.min(
+    (minimapCanvas.width - padding * 2) / contentWidth,
+    (minimapCanvas.height - padding * 2) / contentHeight
+  );
+  
+  const offsetX = (minimapCanvas.width - contentWidth * scale) / 2;
+  const offsetY = (minimapCanvas.height - contentHeight * scale) / 2;
+  
+  // Draw shapes
+  minimapCtx.fillStyle = '#007bff';
+  shapes.forEach(shape => {
+    const x = (shape.x - minX) * scale + offsetX;
+    const y = (shape.y - minY) * scale + offsetY;
+    const w = shape.w * scale;
+    const h = shape.h * scale;
+    minimapCtx.fillRect(x, y, w, h);
+  });
+  
+  // Draw viewport
+  const canvasRect = canvas.getBoundingClientRect();
+  const viewX = (-panX / zoom - minX) * scale + offsetX;
+  const viewY = (-panY / zoom - minY) * scale + offsetY;
+  const viewW = (canvasRect.width / zoom) * scale;
+  const viewH = (canvasRect.height / zoom) * scale;
+  
+  minimapCtx.strokeStyle = '#ff4081';
+  minimapCtx.lineWidth = 2;
+  minimapCtx.strokeRect(viewX, viewY, viewW, viewH);
+}
+
+function updateZoomDisplay() {
+  zoomLevel.textContent = Math.round(zoom * 100) + '%';
+}
+
+function updateStatus() {
+  statusText.textContent = `Shapes: ${shapes.length}, Connectors: ${connectors.length}`;
+}
+
+// Event handlers
+function handleMouseDown(e) {
+  if (e.button === 1 || spacePressed) {
+    // Middle button or space + drag for panning
+    isPanning = true;
+    panStartX = e.clientX;
+    panStartY = e.clientY;
+    canvas.style.cursor = 'grabbing';
+    e.preventDefault();
+    return;
+  }
+  
+  const point = screenToCanvas(e.clientX, e.clientY);
+  
+  if (e.target.classList.contains('conn-point')) {
+    // Start connector - track it through mousemove/mouseup
+    startConnector(e.target.dataset.shapeId);
+    
+    const onMouseMoveConn = (ev) => {
+      const pt = screenToCanvas(ev.clientX, ev.clientY);
+      // Draw preview line
+      let preview = document.getElementById('connPreview');
+      if (!preview) {
+        preview = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        preview.id = 'connPreview';
+        preview.setAttribute('fill', 'none');
+        preview.setAttribute('stroke', '#007bff');
+        preview.setAttribute('stroke-width', 2);
+        preview.setAttribute('stroke-dasharray', '4,2');
+        selectionLayer.appendChild(preview);
+      }
+      const src = shapes.find(s => s.id === window.connectorSource);
+      if (src) {
+        const sx = src.x + src.w / 2, sy = src.y + src.h / 2;
+        preview.setAttribute('d', `M ${sx} ${sy} L ${pt.x} ${pt.y}`);
+      }
+    };
+    
+    const onMouseUpConn = (ev) => {
+      document.removeEventListener('mousemove', onMouseMoveConn);
+      document.removeEventListener('mouseup', onMouseUpConn);
+      const preview = document.getElementById('connPreview');
+      if (preview) preview.remove();
+      
+      // Find target shape under cursor
+      const target = ev.target.closest ? ev.target.closest('.shape-group') : null;
+      if (target && target.dataset.id !== window.connectorSource) {
+        const targetId = target.dataset.id;
+        const conn = {
+          id: 'conn_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+          sourceId: window.connectorSource,
+          targetId: targetId,
+          stroke: '#000000',
+          strokeWidth: 2,
+          dashed: false,
+          style: 'orthogonal',
+          startArrow: 'none',
+          endArrow: 'arrow',
+          label: ''
+        };
+        connectors.push(conn);
+        saveHistory('Add connector');
+        saveToStorage();
+        render();
+        updateStatus();
+      }
+      window.connectorSource = null;
+    };
+    
+    document.addEventListener('mousemove', onMouseMoveConn);
+    document.addEventListener('mouseup', onMouseUpConn);
+    return;
+  }
+  
+  if (e.target.classList.contains('resize-handle')) {
+    // Start resize
+    startResize(e.target.dataset.shapeId, point);
+    return;
+  }
+  
+  const shapeGroup = e.target.closest('.shape-group');
+  if (shapeGroup) {
+    const shapeId = shapeGroup.dataset.id;
+    const shape = shapes.find(s => s.id === shapeId);
+    
+    if (!e.shiftKey) {
+      selectedShapes.clear();
+    }
+    selectedShapes.add(shapeId);
+    
+    // Start dragging
+    isDragging = true;
+    dragStartX = point.x;
+    dragStartY = point.y;
+    dragOffsetX = shape.x - point.x;
+    dragOffsetY = shape.y - point.y;
+    
+    render();
+    updatePropertyPanel();
+  } else {
+    // Clicked on empty space - start rubber-band selection
+    if (!e.shiftKey) {
+      selectedShapes.clear();
+      selectedConnector = null;
+    }
+    isRubberBanding = true;
+    rubberBandStart = point;
+    render();
+    updatePropertyPanel();
+  }
+}
+
+function handleMouseMove(e) {
+  if (isPanning) {
+    const dx = e.clientX - panStartX;
+    const dy = e.clientY - panStartY;
+    panX += dx;
+    panY += dy;
+    panStartX = e.clientX;
+    panStartY = e.clientY;
+    render();
+    return;
+  }
+  if (isRubberBanding && rubberBandStart) {
+    const point = screenToCanvas(e.clientX, e.clientY);
+    let existing = document.getElementById('rubberBand');
+    if (!existing) {
+      existing = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      existing.id = 'rubberBand';
+      existing.setAttribute('fill', 'rgba(0,123,255,0.1)');
+      existing.setAttribute('stroke', '#007bff');
+      existing.setAttribute('stroke-width', 1);
+      existing.setAttribute('stroke-dasharray', '4,2');
+      selectionLayer.appendChild(existing);
+    }
+    const rx = Math.min(rubberBandStart.x, point.x);
+    const ry = Math.min(rubberBandStart.y, point.y);
+    const rw = Math.abs(point.x - rubberBandStart.x);
+    const rh = Math.abs(point.y - rubberBandStart.y);
+    existing.setAttribute('x', rx);
+    existing.setAttribute('y', ry);
+    existing.setAttribute('width', rw);
+    existing.setAttribute('height', rh);
+    return;
+  }
+  
+  if (isDragging && selectedShapes.size > 0) {
+    const point = screenToCanvas(e.clientX, e.clientY);
+    const dx = point.x - dragStartX;
+    const dy = point.y - dragStartY;
+    
+    selectedShapes.forEach(shapeId => {
+      const shape = shapes.find(s => s.id === shapeId);
+      if (shape && !shape.locked) {
+        shape.x += dx;
+        shape.y += dy;
+      }
+    });
+    
+    dragStartX = point.x;
+    dragStartY = point.y;
+    render();
+  }
+}
+
+function handleMouseUp(e) {
+  if (isPanning) {
+    isPanning = false;
+    canvas.style.cursor = 'default';
+    return;
+  }
+  
+  if (isRubberBanding) {
+    isRubberBanding = false;
+    const rb = document.getElementById('rubberBand');
+    if (rb) {
+      const rx = parseFloat(rb.getAttribute('x'));
+      const ry = parseFloat(rb.getAttribute('y'));
+      const rw = parseFloat(rb.getAttribute('width'));
+      const rh = parseFloat(rb.getAttribute('height'));
+      rb.remove();
+      if (rw > 5 && rh > 5) {
+        shapes.forEach(shape => {
+          const scx = shape.x + shape.w / 2;
+          const scy = shape.y + shape.h / 2;
+          if (scx >= rx && scx <= rx + rw && scy >= ry && scy <= ry + rh) {
+            selectedShapes.add(shape.id);
+          }
+        });
+      }
+    }
+    render();
+    updatePropertyPanel();
+    return;
+  }
+  
+  if (isDragging) {
+    isDragging = false;
+    saveHistory('Move shapes');
+    saveToStorage();
+    render();
+  }
+}
+
+function handleWheel(e) {
+  e.preventDefault();
+  const delta = e.deltaY > 0 ? -0.1 : 0.1;
+  zoomBy(delta);
+}
+
+function handleKeyDown(e) {
+  if (e.key === ' ') {
+    spacePressed = true;
+    canvas.style.cursor = 'grab';
+    e.preventDefault();
+  }
+  
+  if (e.ctrlKey || e.metaKey) {
+    switch (e.key) {
+      case 'z':
+        e.preventDefault();
+        undo();
+        break;
+      case 'Z':
+        e.preventDefault();
+        redo();
+        break;
+      case 'y':
+        e.preventDefault();
+        redo();
+        break;
+      case 'a':
+        e.preventDefault();
+        selectAll();
+        break;
+      case 'c':
+        e.preventDefault();
+        copySelected();
+        break;
+      case 'v':
+        e.preventDefault();
+        pasteClipboard();
+        break;
+      case 'd':
+        e.preventDefault();
+        duplicateSelected();
+        break;
+      case 'g':
+        e.preventDefault();
+        if (e.shiftKey) ungroupSelected();
+        else groupSelected();
+        break;
+      case 'n':
+        e.preventDefault();
+        newDocument();
+        break;
+      case 's':
+        e.preventDefault();
+        saveDocument();
+        break;
+    }
+  }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (document.activeElement !== textInput) {
+      deleteSelected();
+      saveHistory('Delete');
+    }
+  }
+  
+  if (e.key === 'Escape') {
+    selectedShapes.clear();
+    render();
+  }
+  
+  // Arrow key movement
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key) && selectedShapes.size > 0 && document.activeElement !== textInput) {
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    let dx = 0, dy = 0;
+    if (e.key === 'ArrowUp') dy = -step;
+    if (e.key === 'ArrowDown') dy = step;
+    if (e.key === 'ArrowLeft') dx = -step;
+    if (e.key === 'ArrowRight') dx = step;
+    selectedShapes.forEach(shapeId => {
+      const shape = shapes.find(s => s.id === shapeId);
+      if (shape && !shape.locked) { shape.x += dx; shape.y += dy; }
+    });
+    saveHistory('Arrow move');
+    render();
+  }
+  
+  if (e.key === 'Shift') shiftKeyHeld = true;
+}
+
+function handleKeyUp(e) {
+  if (e.key === ' ') {
+    spacePressed = false;
+    canvas.style.cursor = 'default';
+  }
+  if (e.key === 'Shift') shiftKeyHeld = false;
+}
+
+function handleDoubleClick(e) {
+  const shapeGroup = e.target.closest('.shape-group');
+  if (shapeGroup) {
+    const shapeId = shapeGroup.dataset.id;
+    startTextEditing(shapeId);
+  }
+}
+
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      shapes = data.shapes || [];
+      connectors = data.connectors || [];
+      selectedShapes.clear();
+      render();
+      updateStatus();
+      saveToStorage();
+    } catch (err) {
+      alert('Invalid file format');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+// Utility functions
+function screenToCanvas(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left - panX) / zoom,
+    y: (clientY - rect.top - panY) / zoom
+  };
+}
+
+function selectShape(type) {
+  document.querySelectorAll('.shape-btn').forEach(btn => btn.classList.remove('active'));
+  document.querySelector(`[data-shape="${type}"]`).classList.add('active');
+  statusText.textContent = `Click on canvas to add ${type}`;
+}
+
+function updateProperty(e) {
+  if (selectedShapes.size === 0) return;
+  
+  selectedShapes.forEach(shapeId => {
+    const shape = shapes.find(s => s.id === shapeId);
+    if (!shape) return;
+    
+    switch (e.target.id) {
+      case 'fillColor':
+        shape.fill = e.target.value;
+        break;
+      case 'strokeColor':
+        shape.stroke = e.target.value;
+        break;
+      case 'strokeWidth':
+        shape.strokeWidth = parseInt(e.target.value);
+        break;
+      case 'dashedStroke':
+        shape.dashed = e.target.checked;
+        break;
+      case 'fontSize':
+        shape.fontSize = parseInt(e.target.value);
+        break;
+      case 'boldText':
+        shape.bold = e.target.checked;
+        break;
+      case 'textAlign':
+        shape.textAlign = e.target.value;
+        break;
+      case 'cornerRadius':
+        shape.cornerRadius = parseInt(e.target.value);
+        break;
+      case 'opacity':
+        shape.opacity = parseFloat(e.target.value);
+        break;
+    }
+  });
+  
+  saveHistory('Change properties');
+  render();
+}
+
+function updatePropertyPanel() {
+  if (selectedShapes.size === 0) return;
+  
+  const shape = shapes.find(s => s.id === selectedShapes.values().next().value);
+  if (!shape) return;
+  
+  document.getElementById('fillColor').value = shape.fill;
+  document.getElementById('strokeColor').value = shape.stroke;
+  document.getElementById('strokeWidth').value = shape.strokeWidth;
+  document.getElementById('dashedStroke').checked = shape.dashed;
+  document.getElementById('fontSize').value = shape.fontSize;
+  document.getElementById('boldText').checked = shape.bold;
+  document.getElementById('textAlign').value = shape.textAlign;
+  document.getElementById('cornerRadius').value = shape.cornerRadius;
+  document.getElementById('opacity').value = shape.opacity;
+}
+
+function deleteSelected() {
+  if (selectedShapes.size === 0) return;
+  
+  shapes = shapes.filter(s => !selectedShapes.has(s.id));
+  connectors = connectors.filter(c => !selectedShapes.has(c.sourceId) && !selectedShapes.has(c.targetId));
+  selectedShapes.clear();
+  saveToStorage();
+  render();
+  updateStatus();
+}
+
+function duplicateSelected() {
+  if (selectedShapes.size === 0) return;
+  
+  const newShapes = [];
+  selectedShapes.forEach(shapeId => {
+    const shape = shapes.find(s => s.id === shapeId);
+    if (shape) {
+      const duplicate = { ...shape, id: generateId(), x: shape.x + 20, y: shape.y + 20 };
+      newShapes.push(duplicate);
+    }
+  });
+  
+  shapes.push(...newShapes);
+  selectedShapes.clear();
+  newShapes.forEach(s => selectedShapes.add(s.id));
+  saveToStorage();
+  render();
+  updateStatus();
+}
+
+function groupSelected() {
+  if (selectedShapes.size < 2) return;
+  
+  const groupId = 'group_' + Date.now();
+  selectedShapes.forEach(shapeId => {
+    const shape = shapes.find(s => s.id === shapeId);
+    if (shape) shape.groupId = groupId;
+  });
+  
+  saveToStorage();
+  render();
+}
+
+function ungroupSelected() {
+  selectedShapes.forEach(shapeId => {
+    const shape = shapes.find(s => s.id === shapeId);
+    if (shape) shape.groupId = null;
+  });
+  
+  saveToStorage();
+  render();
+}
+
+function bringToFront() {
+  if (selectedShapes.size === 0) return;
+  
+  const selected = shapes.filter(s => selectedShapes.has(s.id));
+  const others = shapes.filter(s => !selectedShapes.has(s.id));
+  shapes = [...others, ...selected];
+  saveToStorage();
+  render();
+}
+
+function sendToBack() {
+  if (selectedShapes.size === 0) return;
+  
+  const selected = shapes.filter(s => selectedShapes.has(s.id));
+  const others = shapes.filter(s => !selectedShapes.has(s.id));
+  shapes = [...selected, ...others];
+  saveToStorage();
+  render();
+}
+
+function toggleLock() {
+  if (selectedShapes.size === 0) return;
+  
+  selectedShapes.forEach(shapeId => {
+    const shape = shapes.find(s => s.id === shapeId);
+    if (shape) shape.locked = !shape.locked;
+  });
+  
+  saveToStorage();
+  render();
+}
+
+function selectAll() {
+  shapes.forEach(shape => selectedShapes.add(shape.id));
+  render();
+  updatePropertyPanel();
+}
+
+function copySelected() {
+  clipboard = {
+    shapes: shapes.filter(s => selectedShapes.has(s.id)).map(s => ({ ...s })),
+    connectors: connectors.filter(c => selectedShapes.has(c.sourceId) || selectedShapes.has(c.targetId)).map(c => ({ ...c }))
+  };
+  statusText.textContent = 'Copied to clipboard';
+}
+
+function pasteClipboard() {
+  if (!clipboard) return;
+  
+  const newShapes = clipboard.shapes.map(s => ({ ...s, id: generateId(), x: s.x + 40, y: s.y + 40 }));
+  shapes.push(...newShapes);
+  
+  selectedShapes.clear();
+  newShapes.forEach(s => selectedShapes.add(s.id));
+  
+  saveToStorage();
+  render();
+  updateStatus();
+}
+
+function newDocument() {
+  if (confirm('Create new document? Unsaved changes will be lost.')) {
+    shapes = [];
+    connectors = [];
+    selectedShapes.clear();
+    history = [];
+    historyIndex = -1;
+    saveToStorage();
+    render();
+    updateStatus();
+  }
+}
+
+function saveDocument() {
+  const data = { shapes, connectors };
+  const json = JSON.stringify(data, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'diagram.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function loadFromStorage() {
+  try {
+    const data = localStorage.getItem('diagramStudio');
+    if (data) {
+      const parsed = JSON.parse(data);
+      shapes = parsed.shapes || [];
+      connectors = parsed.connectors || [];
+    }
+  } catch (err) {
+    console.error('Failed to load from storage:', err);
+  }
+}
+
+function saveToStorage() {
+  try {
+    localStorage.setItem('diagramStudio', JSON.stringify({ shapes, connectors }));
+  } catch (err) {
+    console.error('Failed to save to storage:', err);
+  }
+}
+
+function zoomBy(delta) {
+  const oldZoom = zoom;
+  zoom = Math.max(0.1, Math.min(4, zoom + delta));
+  
+  // Zoom centered on cursor
+  const rect = canvas.getBoundingClientRect();
+  const centerX = rect.width / 2;
+  const centerY = rect.height / 2;
+  
+  panX = centerX - (centerX - panX) * (zoom / oldZoom);
+  panY = centerY - (centerY - panY) * (zoom / oldZoom);
+  
+  render();
+}
+
+function fitToContent() {
+  if (shapes.length === 0) return;
+  
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  shapes.forEach(shape => {
+    minX = Math.min(minX, shape.x);
+    minY = Math.min(minY, shape.y);
+    maxX = Math.max(maxX, shape.x + shape.w);
+    maxY = Math.max(maxY, shape.y + shape.h);
+  });
+  
+  const contentWidth = maxX - minX;
+  const contentHeight = maxY - minY;
+  const padding = 50;
+  
+  const rect = canvas.getBoundingClientRect();
+  zoom = Math.min(
+    (rect.width - padding * 2) / contentWidth,
+    (rect.height - padding * 2) / contentHeight
+  );
+  zoom = Math.max(0.1, Math.min(4, zoom));
+  
+  panX = -(minX * zoom) + (rect.width - contentWidth * zoom) / 2;
+  panY = -(minY * zoom) + (rect.height - contentHeight * zoom) / 2;
+  
+  render();
+}
+
+function undo() {
+  if (historyIndex > 0) {
+    historyIndex--;
+    restoreState(history[historyIndex]);
+  }
+}
+
+function redo() {
+  if (historyIndex < history.length - 1) {
+    historyIndex++;
+    restoreState(history[historyIndex]);
+  }
+}
+
+function restoreState(state) {
+  shapes = state.shapes.map(s => ({ ...s }));
+  connectors = state.connectors.map(c => ({ ...c }));
+  selectedShapes.clear();
+  render();
+  updateStatus();
+}
+
+function saveHistory(actionName) {
+  // Remove any future states if we're not at the end
+  if (historyIndex < history.length - 1) {
+    history = history.slice(0, historyIndex + 1);
+  }
+  
+  // Save current state
+  const state = {
+    shapes: shapes.map(s => ({ ...s })),
+    connectors: connectors.map(c => ({ ...c })),
+    action: actionName
+  };
+  
+  history.push(state);
+  historyIndex = history.length - 1;
+  
+  // Limit history to 50 states
+  if (history.length > 50) {
+    history.shift();
+    historyIndex--;
+  }
+  
+  updateHistoryPanel();
+  saveToStorage();
+}
+
+function toggleHistory() {
+  historyPanel.classList.toggle('visible');
+  updateHistoryPanel();
+}
+
+function updateHistoryPanel() {
+  historyList.innerHTML = '';
+  history.forEach((state, index) => {
+    const item = document.createElement('div');
+    item.className = 'history-item' + (index === historyIndex ? ' current' : '');
+    item.textContent = `State ${index + 1}`;
+    item.addEventListener('click', () => {
+      historyIndex = index;
+      restoreState(state);
+    });
+    historyList.appendChild(item);
+  });
+}
+
+function startConnector(shapeId) {
+  // Start creating a connector from this shape
+  statusText.textContent = 'Drag to target shape to create connector';
+  
+  // Store the source shape for connector creation
+  window.connectorSource = shapeId;
+  window.connectorStart = null;
+}
+
+function startResize(shapeId, point) {
+  // Start resizing a shape
+  const shape = shapes.find(s => s.id === shapeId);
+  if (!shape || shape.locked) return;
+  
+  window.resizingShape = shapeId;
+  window.resizeStart = { x: point.x, y: point.y, shapeX: shape.x, shapeY: shape.y, shapeW: shape.w, shapeH: shape.h };
+  
+  // Add mouse move listener for resize
+  const handleMouseMoveResize = (e) => {
+    const point = screenToCanvas(e.clientX, e.clientY);
+    const dx = point.x - window.resizeStart.x;
+    const dy = point.y - window.resizeStart.y;
+    
+    shape.w = Math.max(20, window.resizeStart.shapeW + dx);
+    shape.h = Math.max(20, window.resizeStart.shapeH + dy);
+    
+    render();
+  };
+  
+  const handleMouseUpResize = () => {
+    document.removeEventListener('mousemove', handleMouseMoveResize);
+    document.removeEventListener('mouseup', handleMouseUpResize);
+    saveToStorage();
+    render();
+  };
+  
+  document.addEventListener('mousemove', handleMouseMoveResize);
+  document.addEventListener('mouseup', handleMouseUpResize);
+}
+
+function startTextEditing(shapeId) {
+  editingTextShape = shapeId;
+  const shape = shapes.find(s => s.id === shapeId);
+  if (!shape) return;
+  
+  const rect = canvas.getBoundingClientRect();
+  const x = shape.x * zoom + panX + rect.left;
+  const y = shape.y * zoom + panY + rect.top;
+  
+  textEditor.style.display = 'block';
+  textEditor.style.left = x + 'px';
+  textEditor.style.top = y + 'px';
+  
+  textInput.value = shape.text;
+  textInput.focus();
+  textInput.select();
+}
+
+function finishTextEditing() {
+  if (!editingTextShape) return;
+  
+  const shape = shapes.find(s => s.id === editingTextShape);
+  if (shape) {
+    shape.text = textInput.value;
+    saveHistory('Edit text');
+    saveToStorage();
+    render();
+  }
+  
+  textEditor.style.display = 'none';
+  editingTextShape = null;
+}
+
+function exportSVG() {
+  // Create a clean standalone SVG
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('xmlns', svgNS);
+  svg.setAttribute('width', '800');
+  svg.setAttribute('height', '600');
+  svg.setAttribute('viewBox', '0 0 800 600');
+  
+  // Add background
+  const bg = document.createElementNS(svgNS, 'rect');
+  bg.setAttribute('width', '100%');
+  bg.setAttribute('height', '100%');
+  bg.setAttribute('fill', '#ffffff');
+  svg.appendChild(bg);
+  
+  // Add all shapes
+  shapes.forEach(shape => {
+    const g = document.createElementNS(svgNS, 'g');
+    let shapeEl;
+    
+    switch (shape.type) {
+      case 'rect':
+      case 'roundrect':
+        shapeEl = createRectShape(shape);
+        break;
+      case 'ellipse':
+        shapeEl = createEllipseShape(shape);
+        break;
+      case 'diamond':
+        shapeEl = createDiamondShape(shape);
+        break;
+      case 'parallelogram':
+        shapeEl = createParallelogramShape(shape);
+        break;
+      case 'cylinder':
+        shapeEl = createCylinderShape(shape);
+        break;
+      case 'document':
+        shapeEl = createDocumentShape(shape);
+        break;
+      case 'note':
+        shapeEl = createNoteShape(shape);
+        break;
+      case 'text':
+        shapeEl = createTextShape(shape);
+        break;
+      case 'frame':
+        shapeEl = createFrameShape(shape);
+        break;
+    }
+    
+    if (shapeEl) {
+      g.appendChild(shapeEl);
+      if (shape.text) {
+        const textEl = createTextElement(shape);
+        g.appendChild(textEl);
+      }
+      svg.appendChild(g);
+    }
+  });
+  
+  // Add connectors
+  connectors.forEach(conn => {
+    const path = document.createElementNS(svgNS, 'path');
+    const d = calculateConnectorPath(conn);
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', conn.stroke);
+    path.setAttribute('stroke-width', conn.strokeWidth);
+    if (conn.dashed) path.setAttribute('stroke-dasharray', '5,5');
+    svg.appendChild(path);
+  });
+  
+  // Convert to string and download
+  const svgString = new XMLSerializer().serializeToString(svg);
+  const blob = new Blob([svgString], { type: 'image/svg+xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'diagram.svg';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportPNG() {
+  // Create SVG first
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('xmlns', svgNS);
+  svg.setAttribute('width', '800');
+  svg.setAttribute('height', '600');
+  svg.setAttribute('viewBox', '0 0 800 600');
+  
+  // Add background
+  const bg = document.createElementNS(svgNS, 'rect');
+  bg.setAttribute('width', '100%');
+  bg.setAttribute('height', '100%');
+  bg.setAttribute('fill', '#ffffff');
+  svg.appendChild(bg);
+  
+  // Add all shapes
+  shapes.forEach(shape => {
+    const g = document.createElementNS(svgNS, 'g');
+    let shapeEl;
+    
+    switch (shape.type) {
+      case 'rect':
+      case 'roundrect':
+        shapeEl = createRectShape(shape);
+        break;
+      case 'ellipse':
+        shapeEl = createEllipseShape(shape);
+        break;
+      case 'diamond':
+        shapeEl = createDiamondShape(shape);
+        break;
+      case 'parallelogram':
+        shapeEl = createParallelogramShape(shape);
+        break;
+      case 'cylinder':
+        shapeEl = createCylinderShape(shape);
+        break;
+      case 'document':
+        shapeEl = createDocumentShape(shape);
+        break;
+      case 'note':
+        shapeEl = createNoteShape(shape);
+        break;
+      case 'text':
+        shapeEl = createTextShape(shape);
+        break;
+      case 'frame':
+        shapeEl = createFrameShape(shape);
+        break;
+    }
+    
+    if (shapeEl) {
+      g.appendChild(shapeEl);
+      if (shape.text) {
+        const textEl = createTextElement(shape);
+        g.appendChild(textEl);
+      }
+      svg.appendChild(g);
+    }
+  });
+  
+  // Add connectors
+  connectors.forEach(conn => {
+    const path = document.createElementNS(svgNS, 'path');
+    const d = calculateConnectorPath(conn);
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', conn.stroke);
+    path.setAttribute('stroke-width', conn.strokeWidth);
+    if (conn.dashed) path.setAttribute('stroke-dasharray', '5,5');
+    svg.appendChild(path);
+  });
+  
+  // Convert SVG to PNG
+  const svgString = new XMLSerializer().serializeToString(svg);
+  const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+  
+  const img = new Image();
+  img.onload = function() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 600;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 800, 600);
+    ctx.drawImage(img, 0, 0);
+    
+    canvas.toBlob(function(blob) {
+      const pngUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = pngUrl;
+      a.download = 'diagram.png';
+      a.click();
+      URL.revokeObjectURL(pngUrl);
+      URL.revokeObjectURL(url);
+    });
+  };
+  img.src = url;
+}
+
+function printView() {
+  window.print();
+}
+
+function loadTemplate(type) {
+  shapes = [];
+  connectors = [];
+  selectedShapes.clear();
+  
+  switch (type) {
+    case 'flowchart':
+      loadFlowchartTemplate();
+      break;
+    case 'architecture':
+      loadArchitectureTemplate();
+      break;
+    case 'orgchart':
+      loadOrgChartTemplate();
+      break;
+  }
+  
+  saveToStorage();
+  render();
+  updateStatus();
+}
+
+function loadFlowchartTemplate() {
+  // Start
+  shapes.push(createShape('ellipse', 100, 50, 120, 60));
+  shapes[shapes.length - 1].text = 'Start';
+  shapes[shapes.length - 1].fill = '#e3f2fd';
+  
+  // Process
+  shapes.push(createShape('rect', 100, 150, 120, 60));
+  shapes[shapes.length - 1].text = 'Process';
+  shapes[shapes.length - 1].fill = '#fff';
+  
+  // Decision
+  shapes.push(createShape('diamond', 100, 250, 120, 80));
+  shapes[shapes.length - 1].text = 'Decision?';
+  shapes[shapes.length - 1].fill = '#fff9c4';
+  
+  // End
+  shapes.push(createShape('ellipse', 100, 370, 120, 60));
+  shapes[shapes.length - 1].text = 'End';
+  shapes[shapes.length - 1].fill = '#ffcdd2';
+  
+  // Connectors
+  connectors.push({
+    id: 'conn_1',
+    sourceId: shapes[0].id,
+    targetId: shapes[1].id,
+    stroke: '#000',
+    strokeWidth: 2,
+    dashed: false
+  });
+  
+  connectors.push({
+    id: 'conn_2',
+    sourceId: shapes[1].id,
+    targetId: shapes[2].id,
+    stroke: '#000',
+    strokeWidth: 2,
+    dashed: false
+  });
+  
+  connectors.push({
+    id: 'conn_3',
+    sourceId: shapes[2].id,
+    targetId: shapes[3].id,
+    stroke: '#000',
+    strokeWidth: 2,
+    dashed: false
+  });
+}
+
+function loadArchitectureTemplate() {
+  // Client
+  shapes.push(createShape('rect', 50, 50, 150, 80));
+  shapes[shapes.length - 1].text = 'Client';
+  shapes[shapes.length - 1].fill = '#e1f5fe';
+  
+  // Load Balancer
+  shapes.push(createShape('hexagon', 250, 50, 150, 80));
+  shapes[shapes.length - 1].text = 'Load Balancer';
+  shapes[shapes.length - 1].fill = '#fff3e0';
+  
+  // Services
+  shapes.push(createShape('rect', 450, 50, 120, 60));
+  shapes[shapes.length - 1].text = 'Service 1';
+  shapes[shapes.length - 1].fill = '#f1f8e9';
+  
+  shapes.push(createShape('rect', 450, 150, 120, 60));
+  shapes[shapes.length - 1].text = 'Service 2';
+  shapes[shapes.length - 1].fill = '#f1f8e9';
+  
+  // Database
+  shapes.push(createShape('cylinder', 650, 100, 120, 100));
+  shapes[shapes.length - 1].text = 'Database';
+  shapes[shapes.length - 1].fill = '#fce4ec';
+}
+
+function loadOrgChartTemplate() {
+  // CEO
+  shapes.push(createShape('roundrect', 250, 50, 140, 60));
+  shapes[shapes.length - 1].text = 'CEO';
+  shapes[shapes.length - 1].fill = '#e8f5e9';
+  
+  // VP
+  shapes.push(createShape('roundrect', 150, 150, 140, 60));
+  shapes[shapes.length - 1].text = 'VP Engineering';
+  shapes[shapes.length - 1].fill = '#e3f2fd';
+  
+  shapes.push(createShape('roundrect', 350, 150, 140, 60));
+  shapes[shapes.length - 1].text = 'VP Sales';
+  shapes[shapes.length - 1].fill = '#e3f2fd';
+  
+  // Connectors
+  connectors.push({
+    id: 'conn_1',
+    sourceId: shapes[0].id,
+    targetId: shapes[1].id,
+    stroke: '#000',
+    strokeWidth: 2,
+    dashed: false
+  });
+  
+  connectors.push({
+    id: 'conn_2',
+    sourceId: shapes[0].id,
+    targetId: shapes[2].id,
+    stroke: '#000',
+    strokeWidth: 2,
+    dashed: false
+  });
+}
+// Align and distribute functions
+function alignShapes(mode) {
+  if (selectedShapes.size < 2) return;
+  const sel = shapes.filter(s => selectedShapes.has(s.id));
+  if (mode === 'left') {
+    const minX = Math.min(...sel.map(s => s.x));
+    sel.forEach(s => s.x = minX);
+  } else if (mode === 'right') {
+    const maxR = Math.max(...sel.map(s => s.x + s.w));
+    sel.forEach(s => s.x = maxR - s.w);
+  } else if (mode === 'centerH') {
+    const cx = sel.reduce((sum, s) => sum + s.x + s.w / 2, 0) / sel.length;
+    sel.forEach(s => s.x = cx - s.w / 2);
+  } else if (mode === 'top') {
+    const minY = Math.min(...sel.map(s => s.y));
+    sel.forEach(s => s.y = minY);
+  } else if (mode === 'bottom') {
+    const maxB = Math.max(...sel.map(s => s.y + s.h));
+    sel.forEach(s => s.y = maxB - s.h);
+  } else if (mode === 'middleV') {
+    const cy = sel.reduce((sum, s) => sum + s.y + s.h / 2, 0) / sel.length;
+    sel.forEach(s => s.y = cy - s.h / 2);
+  }
+  render();
+}
+
+function distributeShapes(direction) {
+  if (selectedShapes.size < 3) return;
+  const sel = shapes.filter(s => selectedShapes.has(s.id));
+  if (direction === 'horizontal') {
+    sel.sort((a, b) => (a.x + a.w / 2) - (b.x + b.w / 2));
+    const first = sel[0].x + sel[0].w / 2;
+    const last = sel[sel.length - 1].x + sel[sel.length - 1].w / 2;
+    const step = (last - first) / (sel.length - 1);
+    sel.forEach((s, i) => { s.x = first + step * i - s.w / 2; });
+  } else {
+    sel.sort((a, b) => (a.y + a.h / 2) - (b.y + b.h / 2));
+    const first = sel[0].y + sel[0].h / 2;
+    const last = sel[sel.length - 1].y + sel[sel.length - 1].h / 2;
+    const step = (last - first) / (sel.length - 1);
+    sel.forEach((s, i) => { s.y = first + step * i - s.h / 2; });
+  }
+  render();
+}
+
+function handleCanvasDrop(e) {
+  e.preventDefault();
+  const shapeType = e.dataTransfer.getData('shapeType');
+  if (!shapeType) return;
+  const point = screenToCanvas(e.clientX, e.clientY);
+  const shape = createShape(shapeType, point.x - 60, point.y - 30, 120, 60);
+  shapes.push(shape);
+  selectedShapes.clear();
+  selectedShapes.add(shape.id);
+  saveHistory('Add shape');
+  render();
+  updateStatus();
+}
+
+// Initialize app
+init();
+</script>
+</body>
+</html>

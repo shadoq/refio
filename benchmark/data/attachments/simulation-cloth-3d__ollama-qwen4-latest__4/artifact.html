@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Cloth Simulation</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { 
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #1a1a2e; 
+    color: #e0e0e0; 
+    overflow: hidden;
+    display: flex;
+    height: 100vh;
+}
+#canvas { 
+    flex: 1; 
+    cursor: grab;
+}
+#canvas:active { cursor: grabbing; }
+#controls {
+    width: 280px;
+    background: #16213e;
+    padding: 12px;
+    overflow-y: auto;
+    border-left: 1px solid #0f3460;
+    font-size: 12px;
+}
+.control-group {
+    margin-bottom: 12px;
+    padding: 10px;
+    background: #1a1a2e;
+    border-radius: 6px;
+    border: 1px solid #0f3460;
+}
+.control-group h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    color: #e94560;
+    margin-bottom: 8px;
+    letter-spacing: 1px;
+}
+.control-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+.control-row label {
+    flex: 1;
+    font-size: 11px;
+    color: #a0a0a0;
+}
+.control-row input[type="range"] {
+    width: 100px;
+    height: 4px;
+    -webkit-appearance: none;
+    background: #0f3460;
+    border-radius: 2px;
+    outline: none;
+}
+.control-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    background: #e94560;
+    border-radius: 50%;
+    cursor: pointer;
+}
+.control-row input[type="number"], .control-row select {
+    width: 60px;
+    padding: 3px 6px;
+    background: #0f3460;
+    border: 1px solid #1a4080;
+    border-radius: 4px;
+    color: #e0e0e0;
+    font-size: 11px;
+}
+.control-row .value {
+    width: 40px;
+    text-align: right;
+    font-size: 10px;
+    color: #e94560;
+    font-family: monospace;
+}
+button {
+    padding: 6px 12px;
+    background: #e94560;
+    border: none;
+    border-radius: 4px;
+    color: white;
+    cursor: pointer;
+    font-size: 11px;
+    margin: 2px;
+    transition: background 0.2s;
+}
+button:hover { background: #ff6b6b; }
+button.secondary { background: #0f3460; }
+button.secondary:hover { background: #1a5080; }
+.preset-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.preset-buttons button {
+    flex: 1;
+    min-width: 60px;
+    font-size: 10px;
+    padding: 5px 8px;
+}
+#hud {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    background: rgba(22, 33, 62, 0.9);
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-family: monospace;
+    font-size: 11px;
+    line-height: 1.6;
+    pointer-events: none;
+    border: 1px solid #0f3460;
+}
+.checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+.checkbox-row input[type="checkbox"] {
+    accent-color: #e94560;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="hud"></div>
+<div id="controls">
+    <div class="control-group">
+        <h3>Presets</h3>
+        <div class="preset-buttons">
+            <button onclick="setPreset('curtain')">Curtain</button>
+            <button onclick="setPreset('flag')">Flag</button>
+            <button onclick="setPreset('tablecloth')">Table</button>
+            <button onclick="setPreset('hammock')">Hammock</button>
+        </div>
+    </div>
+    <div class="control-group">
+        <h3>Grid</h3>
+        <div class="control-row">
+            <label>Resolution</label>
+            <select id="gridSize" onchange="rebuildCloth()">
+                <option value="30,24">30×24</option>
+                <option value="40,32">40×32</option>
+                <option value="50,40" selected>50×40</option>
+                <option value="60,48">60×48</option>
+                <option value="70,56">70×56</option>
+                <option value="80,64">80×64</option>
+            </select>
+        </div>
+    </div>
+    <div class="control-group">
+        <h3>Physics</h3>
+        <div class="control-row">
+            <label>Gravity</label>
+            <input type="range" id="gravity" min="0" max="30" step="0.1" value="9.81">
+            <span class="value" id="gravityVal">9.81</span>
+        </div>
+        <div class="control-row">
+            <label>Damping</label>
+            <input type="range" id="damping" min="0.9" max="1" step="0.001" value="0.99">
+            <span class="value" id="dampingVal">0.99</span>
+        </div>
+        <div class="control-row">
+            <label>Sub-steps</label>
+            <input type="range" id="substeps" min="1" max="10" step="1" value="4">
+            <span class="value" id="substepsVal">4</span>
+        </div>
+        <div class="control-row">
+            <label>Iterations</label>
+            <input type="range" id="iterations" min="1" max="20" step="1" value="8">
+            <span class="value" id="iterationsVal">8</span>
+        </div>
+    </div>
+    <div class="control-group">
+        <h3>Constraints</h3>
+        <div class="control-row">
+            <label>Structural</label>
+            <input type="range" id="structuralStiff" min="0" max="1" step="0.05" value="1">
+            <span class="value" id="structuralStiffVal">1.0</span>
+        </div>
+        <div class="control-row">
+            <label>Shear</label>
+            <input type="range" id="shearStiff" min="0" max="1" step="0.05" value="0.7">
+            <span class="value" id="shearStiffVal">0.7</span>
+        </div>
+        <div class="control-row">
+            <label>Bending</label>
+            <input type="range" id="bendingStiff" min="0" max="1" step="0.05" value="0.3">
+            <span class="value" id="bendingStiffVal">0.3</span>
+        </div>
+        <div class="control-row">
+            <label>Tear Factor</label>
+            <input type="range" id="tearFactor" min="1.5" max="10" step="0.1" value="3">
+            <span class="value" id="tearFactorVal">3.0</span>
+        </div>
+    </div>
+    <div class="control-group">
+        <h3>Wind</h3>
+        <div class="control-row">
+            <label>Strength</label>
+            <input type="range" id="windStrength" min="0" max="50" step="0.5" value="10">
+            <span class="value" id="windStrengthVal">10</span>
+        </div>
+        <div class="control-row">
+            <label>Direction X</label>
+            <input type="range" id="windDirX" min="-1" max="1" step="0.1" value="0.5">
+            <span class="value" id="windDirXVal">0.5</span>
+        </div>
+        <div class="control-row">
+            <label>Direction Z</label>
+            <input type="range" id="windDirZ" min="-1" max="1" step="0.1" value="0.3">
+            <span class="value" id="windDirZVal">0.3</span>
+        </div>
+    </div>
+    <div class="control-group">
+        <h3>Display</h3>
+        <div class="checkbox-row">
+            <input type="checkbox" id="showWireframe">
+            <label for="showWireframe">Wireframe</label>
+        </div>
+        <div class="checkbox-row">
+            <input type="checkbox" id="showParticles">
+            <label for="showParticles">Particles</label>
+        </div>
+        <div class="checkbox-row">
+            <input type="checkbox" id="showShadow" checked>
+            <label for="showShadow">Shadow</label>
+        </div>
+        <div class="checkbox-row">
+            <input type="checkbox" id="selfCollision">
+            <label for="selfCollision">Self-collision</label>
+        </div>
+    </div>
+    <div class="control-group">
+        <h3>Actions</h3>
+        <button onclick="togglePause()" id="pauseBtn">Pause</button>
+        <button onclick="resetCloth()" class="secondary">Reset</button>
+        <button onclick="tearAll()" class="secondary">Tear All</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const hud = document.getElementById('hud');
+
+// --- 3D Math ---
+class Vec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    clone() { return new Vec3(this.x, this.y, this.z); }
+    add(v) { return new Vec3(this.x + v.x, this.y + v.y, this.z + v.z); }
+    sub(v) { return new Vec3(this.x - v.x, this.y - v.y, this.z - v.z); }
+    mul(s) { return new Vec3(this.x * s, this.y * s, this.z * s); }
+    dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+    cross(v) { return new Vec3(this.y*v.z - this.z*v.y, this.z*v.x - this.x*v.z, this.x*v.y - this.y*v.x); }
+    len() { return Math.sqrt(this.x*this.x + this.y*this.y + this.z*this.z); }
+    normalize() { const l = this.len(); return l > 0 ? this.mul(1/l) : new Vec3(); }
+    distTo(v) { return this.sub(v).len(); }
+}
+
+class Mat4 {
+    static perspective(fov, aspect, near, far) {
+        const f = 1 / Math.tan(fov / 2);
+        const nf = 1 / (near - far);
+        return [
+            f/aspect, 0, 0, 0,
+            0, f, 0, 0,
+            0, 0, (far+near)*nf, -1,
+            0, 0, 2*far*near*nf, 0
+        ];
+    }
+    static lookAt(eye, target, up) {
+        const z = eye.sub(target).normalize();
+        const x = up.cross(z).normalize();
+        const y = z.cross(x);
+        return [
+            x.x, y.x, z.x, 0,
+            x.y, y.y, z.y, 0,
+            x.z, y.z, z.z, 0,
+            -x.dot(eye), -y.dot(eye), -z.dot(eye), 1
+        ];
+    }
+    static multiply(a, b) {
+        const r = new Array(16).fill(0);
+        for (let i = 0; i < 4; i++)
+            for (let j = 0; j < 4; j++) {
+                let s = 0;
+                for (let k = 0; k < 4; k++) s += a[i*4+k] * b[k*4+j];
+                r[i*4+j] = s;
+            }
+        return r;
+    }
+    static transformPoint(m, p) {
+        const w = m[3]*p.x + m[7]*p.y + m[11]*p.z + m[15];
+        return new Vec3(
+            (m[0]*p.x + m[4]*p.y + m[8]*p.z + m[12]) / w,
+            (m[1]*p.x + m[5]*p.y + m[9]*p.z + m[13]) / w,
+            (m[2]*p.x + m[6]*p.y + m[10]*p.z + m[14]) / w
+        );
+    }
+}
+
+// --- Noise ---
+class Noise3D {
+    constructor() {
+        this.p = new Uint8Array(512);
+        const perm = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) perm[i] = i;
+        for (let i = 255; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [perm[i], perm[j]] = [perm[j], perm[i]];
+        }
+        for (let i = 0; i < 512; i++) this.p[i] = perm[i & 255];
+    }
+    fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+    lerp(a, b, t) { return a + t * (b - a); }
+    grad(hash, x, y, z) {
+        const h = hash & 15;
+        const u = h < 8 ? x : y;
+        const v = h < 4 ? y : h === 12 || h === 14 ? x : z;
+        return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
+    }
+    noise(x, y, z) {
+        const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
+        x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
+        const u = this.fade(x), v = this.fade(y), w = this.fade(z);
+        const A = this.p[X] + Y, AA = this.p[A] + Z, AB = this.p[A+1] + Z;
+        const B = this.p[X+1] + Y, BA = this.p[B] + Z, BB = this.p[B+1] + Z;
+        return this.lerp(
+            this.lerp(
+                this.lerp(this.grad(this.p[AA], x, y, z), this.grad(this.p[BA], x-1, y, z), u),
+                this.lerp(this.grad(this.p[AB], x, y-1, z), this.grad(this.p[BB], x-1, y-1, z), u), v),
+            this.lerp(
+                this.lerp(this.grad(this.p[AA+1], x, y, z-1), this.grad(this.p[BA+1], x-1, y, z-1), u),
+                this.lerp(this.grad(this.p[AB+1], x, y-1, z-1), this.grad(this.p[BB+1], x-1, y-1, z-1), u), v), w);
+    }
+}
+
+// --- Simulation State ---
+let particles = [];
+let constraints = [];
+let triangles = [];
+let noise = new Noise3D();
+let paused = false;
+let time = 0;
+let frameCount = 0;
+let lastFpsTime = 0;
+let fps = 0;
+let brokenCount = 0;
+
+// Camera
+let camTheta = 0.3, camPhi = 0.8, camDist = 5;
+let camTarget = new Vec3(0, 0, 0);
+let camPanX = 0, camPanY = 0;
+
+// Interaction
+let isDragging = false;
+let isRightDragging = false;
+let isAltDragging = false;
+let grabbedParticle = -1;
+let mouseX = 0, mouseY = 0;
+let prevMouseX = 0, prevMouseY = 0;
+let cutMode = false;
+
+// Sphere
+let spherePos = new Vec3(0, -0.5, 0);
+let sphereRadius = 0.4;
+
+// Params
+function getParam(id) { return parseFloat(document.getElementById(id).value); }
+function getCheck(id) { return document.getElementById(id).checked; }
+
+// --- Particle ---
+class Particle {
+    constructor(x, y, z, pinned = false) {
+        this.pos = new Vec3(x, y, z);
+        this.prev = this.pos.clone();
+        this.pinned = pinned;
+        this.origPos = this.pos.clone();
+        this.normal = new Vec3(0, 1, 0);
+        this.force = new Vec3();
+    }
+}
+
+class Constraint {
+    constructor(a, b, type, restLength) {
+        this.a = a;
+        this.b = b;
+        this.type = type; // 0=structural, 1=shear, 2=bending
+        this.restLength = restLength;
+        this.broken = false;
+    }
+}
+
+class Triangle {
+    constructor(a, b, c) {
+        this.a = a;
+        this.b = b;
+        this.c = c;
+        this.active = true;
+    }
+}
+
+// --- Build Cloth ---
+function rebuildCloth() {
+    const [cols, rows] = document.getElementById('gridSize').value.split(',').map(Number);
+    buildCloth(cols, rows);
+}
+
+function buildCloth(cols, rows) {
+    particles = [];
+    constraints = [];
+    triangles = [];
+    brokenCount = 0;
+    time = 0;
+
+    const clothWidth = 2.0;
+    const spacing = clothWidth / (cols - 1);
+    const clothHeight = spacing * (rows - 1);
+
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            const px = (x - (cols-1)/2) * spacing;
+            const py = -(y * spacing) + clothHeight/2;
+            const pz = 0;
+            const pinned = (y === 0);
+            particles.push(new Particle(px, py, pz, pinned));
+        }
+    }
+
+    // Structural constraints
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            const idx = y * cols + x;
+            if (x < cols - 1) {
+                constraints.push(new Constraint(idx, idx + 1, 0, spacing));
+            }
+            if (y < rows - 1) {
+                constraints.push(new Constraint(idx, idx + cols, 0, spacing));
+            }
+            // Shear
+            if (x < cols - 1 && y < rows - 1) {
+                constraints.push(new Constraint(idx, idx + cols + 1, 1, spacing * Math.SQRT2));
+                constraints.push(new Constraint(idx + 1, idx + cols, 1, spacing * Math.SQRT2));
+            }
+            // Bending
+            if (x < cols - 2) {
+                constraints.push(new Constraint(idx, idx + 2, 2, spacing * 2));
+            }
+            if (y < rows - 2) {
+                constraints.push(new Constraint(idx, idx + 2 * cols, 2, spacing * 2));
+            }
+        }
+    }
+
+    // Triangles
+    for (let y = 0; y < rows - 1; y++) {
+        for (let x = 0; x < cols - 1; x++) {
+            const tl = y * cols + x;
+            const tr = tl + 1;
+            const bl = tl + cols;
+            const br = bl + 1;
+            triangles.push(new Triangle(tl, bl, tr));
+            triangles.push(new Triangle(tr, bl, br));
+        }
+    }
+}
+
+function setPreset(name) {
+    const [cols, rows] = document.getElementById('gridSize').value.split(',').map(Number);
+    buildCloth(cols, rows);
+    
+    const clothWidth = 2.0;
+    const spacing = clothWidth / (cols - 1);
+    
+    // Unpin all
+    particles.forEach(p => p.pinned = false);
+    
+    if (name === 'curtain') {
+        for (let x = 0; x < cols; x++) {
+            particles[x].pinned = true;
+        }
+    } else if (name === 'flag') {
+        for (let y = 0; y < rows; y++) {
+            particles[y * cols].pinned = true;
+        }
+    } else if (name === 'tablecloth') {
+        spherePos = new Vec3(0, -0.3, 0);
+        // Drape over sphere - position cloth above
+        for (let i = 0; i < particles.length; i++) {
+            const x = i % cols;
+            const y = Math.floor(i / cols);
+            particles[i].pos = particles[i].origPos.clone();
+            particles[i].pos.y += 1;
+            particles[i].prev = particles[i].pos.clone();
+        }
+    } else if (name === 'hammock') {
+        // Pin 4 corners
+        particles[0].pinned = true;
+        particles[cols - 1].pinned = true;
+        particles[(rows-1) * cols].pinned = true;
+        particles[rows * cols - 1].pinned = true;
+    }
+}
+
+function resetCloth() {
+    rebuildCloth();
+}
+
+function tearAll() {
+    constraints.forEach(c => { if (c.type === 0) c.broken = true; });
+    updateBrokenTriangles();
+}
+
+function updateBrokenTriangles() {
+    // Mark triangles inactive if any structural constraint between them is broken
+    const brokenSet = new Set();
+    constraints.forEach((c, i) => { if (c.broken) brokenSet.add(i); });
+    
+    for (let i = 0; i < triangles.length; i++) {
+        const t = triangles[i];
+        if (!t.active) continue;
+        // Check if any edge of this triangle has a broken structural constraint
+        // Simple approach: check if particles are too far apart
+        const d1 = particles[t.a].pos.distTo(particles[t.b].pos);
+        const d2 = particles[t.b].pos.distTo(particles[t.c].pos);
+        const d3 = particles[t.c].pos.distTo(particles[t.a].pos);
+        const maxDist = getParam('tearFactor') * 0.1;
+        if (d1 > maxDist * 3 || d2 > maxDist * 3 || d3 > maxDist * 3) {
+            t.active = false;
+        }
+    }
+}
+
+// --- Physics ---
+function simulate(dt) {
+    const gravity = getParam('gravity');
+    const damping = getParam('damping');
+    const substeps = getParam('substeps');
+    const iterations = getParam('iterations');
+    const structStiff = getParam('structuralStiff');
+    const shearStiff = getParam('shearStiff');
+    const bendStiff = getParam('bendingStiff');
+    const tearFactor = getParam('tearFactor');
+    const windStr = getParam('windStrength');
+    const windDx = getParam('windDirX');
+    const windDz = getParam('windDirZ');
+    
+    const subDt = dt / substeps;
+    
+    for (let step = 0; step < substeps; step++) {
+        // Apply forces and integrate
+        for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+            if (p.pinned) continue;
+            
+            const vel = p.pos.sub(p.prev).mul(damping);
+            p.prev = p.pos.clone();
+            p.pos = p.pos.add(vel).add(new Vec3(0, -gravity * subDt * subDt, 0));
+        }
+        
+        // Wind force on triangles
+        if (windStr > 0) {
+            for (let i = 0; i < triangles.length; i++) {
+                const t = triangles[i];
+                if (!t.active) continue;
+                
+                const pa = particles[t.a].pos;
+                const pb = particles[t.b].pos;
+                const pc = particles[t.c].pos;
+                
+                const normal = pb.sub(pa).cross(pc.sub(pa)).normalize();
+                
+                // Noise-based wind variation
+                const cx = (pa.x + pb.x + pc.x) / 3;
+                const cy = (pa.y + pb.y + pc.y) / 3;
+                const cz = (pa.z + pb.z + pc.z) / 3;
+                
+                const noiseVal = noise.noise(cx * 2 + time * 0.5, cy * 2, cz * 2 + time * 0.3);
+                const gustStrength = windStr * (0.5 + 0.5 * noiseVal) * subDt * subDt;
+                
+                const windDir = new Vec3(windDx, 0, windDz).normalize();
+                const windForce = windDir.mul(gustStrength * Math.abs(normal.dot(windDir)));
+                
+                // Apply to triangle vertices
+                if (!particles[t.a].pinned) particles[t.a].pos = particles[t.a].pos.add(windForce.mul(0.33));
+                if (!particles[t.b].pinned) particles[t.b].pos = particles[t.b].pos.add(windForce.mul(0.33));
+                if (!particles[t.c].pinned) particles[t.c].pos = particles[t.c].pos.add(windForce.mul(0.33));
+            }
+        }
+        
+        // Solve constraints
+        for (let iter = 0; iter < iterations; iter++) {
+            for (let i = 0; i < constraints.length; i++) {
+                const c = constraints[i];
+                if (c.broken) continue;
+                
+                const pa = particles[c.a];
+                const pb = particles[c.b];
+                
+                const delta = pb.pos.sub(pa.pos);
+                const dist = delta.len();
+                if (dist < 0.0001) continue;
+                
+                // Tear check for structural
+                if (c.type === 0 && dist > c.restLength * tearFactor) {
+                    c.broken = true;
+                    brokenCount++;
+                    continue;
+                }
+                
+                let stiffness;
+                if (c.type === 0) stiffness = structStiff;
+                else if (c.type === 1) stiffness = shearStiff;
+                else stiffness = bendStiff;
+                
+                const diff = (dist - c.restLength) / dist * stiffness;
+                const correction = delta.mul(diff * 0.5);
+                
+                if (!pa.pinned) pa.pos = pa.pos.add(correction);
+                if (!pb.pinned) pb.pos = pb.pos.add(correction);
+            }
+            
+            // Sphere collision
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                if (p.pinned) continue;
+                
+                const delta = p.pos.sub(spherePos);
+                const dist = delta.len();
+                if (dist < sphereRadius) {
+                    const push = delta.normalize().mul(sphereRadius);
+                    p.pos = spherePos.add(push);
+                }
+            }
+            
+            // Ground collision
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                if (p.pinned) continue;
+                if (p.pos.y < -1.5) {
+                    p.pos.y = -1.5;
+                }
+            }
+            
+            // Self-collision (simple repulsion)
+            if (getCheck('selfCollision')) {
+                const repulsionDist = 0.05;
+                for (let i = 0; i < particles.length; i += 3) {
+                    for (let j = i + 3; j < particles.length; j += 3) {
+                        const pi = particles[i];
+                        const pj = particles[j];
+                        const delta = pj.pos.sub(pi.pos);
+                        const dist = delta.len();
+                        if (dist < repulsionDist && dist > 0.001) {
+                            const push = delta.normalize().mul((repulsionDist - dist) * 0.1);
+                            if (!pi.pinned) pi.pos = pi.pos.sub(push);
+                            if (!pj.pinned) pj.pos = pj.pos.add(push);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    time += dt;
+}
+
+// --- Rendering ---
+function resize() {
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * devicePixelRatio;
+    canvas.height = rect.height * devicePixelRatio;
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+
+function render() {
+    const w = canvas.width / devicePixelRatio;
+    const h = canvas.height / devicePixelRatio;
+    
+    // Sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+    skyGrad.addColorStop(0, '#87CEEB');
+    skyGrad.addColorStop(0.7, '#E0F0FF');
+    skyGrad.addColorStop(1, '#F5F5F5');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, h);
+    
+    // Camera setup
+    const camX = camDist * Math.sin(camTheta) * Math.cos(camPhi);
+    const camY = camDist * Math.sin(camPhi);
+    const camZ = camDist * Math.cos(camTheta) * Math.cos(camPhi);
+    const eye = new Vec3(camX + camTarget.x, camY + camTarget.y, camZ + camTarget.z);
+    const target = camTarget.clone();
+    const up = new Vec3(0, 1, 0);
+    
+    const viewMat = Mat4.lookAt(eye, target, up);
+    const projMat = Mat4.perspective(Math.PI / 3, w / h, 0.1, 100);
+    const vpMat = Mat4.multiply(projMat, viewMat);
+    
+    // Project all particles
+    const projected = particles.map(p => {
+        const clip = [
+            vpMat[0]*p.pos.x + vpMat[4]*p.pos.y + vpMat[8]*p.pos.z + vpMat[12],
+            vpMat[1]*p.pos.x + vpMat[5]*p.pos.y + vpMat[9]*p.pos.z + vpMat[13],
+            vpMat[2]*p.pos.x + vpMat[6]*p.pos.y + vpMat[10]*p.pos.z + vpMat[14],
+            vpMat[3]*p.pos.x + vpMat[7]*p.pos.y + vpMat[11]*p.pos.z + vpMat[15]
+        ];
+        const ndcX = clip[0] / clip[3];
+        const ndcY = clip[1] / clip[3];
+        return {
+            x: (ndcX * 0.5 + 0.5) * w,
+            y: (-ndcY * 0.5 + 0.5) * h,
+            z: clip[2] / clip[3],
+            worldZ: p.pos.z,
+            worldPos: p.pos
+        };
+    });
+    
+    // Compute vertex normals
+    particles.forEach(p => p.normal = new Vec3(0, 0, 0));
+    for (let i = 0; i < triangles.length; i++) {
+        const t = triangles[i];
+        if (!t.active) continue;
+        const pa = particles[t.a].pos;
+        const pb = particles[t.b].pos;
+        const pc = particles[t.c].pos;
+        const normal = pb.sub(pa).cross(pc.sub(pa));
+        particles[t.a].normal = particles[t.a].normal.add(normal);
+        particles[t.b].normal = particles[t.b].normal.add(normal);
+        particles[t.c].normal = particles[t.c].normal.add(normal);
+    }
+    particles.forEach(p => { p.normal = p.normal.normalize(); });
+    
+    // Sort triangles back to front
+    const sortedTris = [];
+    for (let i = 0; i < triangles.length; i++) {
+        const t = triangles[i];
+        if (!t.active) continue;
+        const avgZ = (projected[t.a].z + projected[t.b].z + projected[t.c].z) / 3;
+        sortedTris.push({ tri: t, z: avgZ, idx: i });
+    }
+    sortedTris.sort((a, b) => b.z - a.z);
+    
+    // Light direction
+    const lightDir = new Vec3(0.5, 0.8, 0.3).normalize();
+    
+    // Draw ground plane
+    const groundY = -1.5;
+    const groundCorners = [
+        new Vec3(-3, groundY, -3),
+        new Vec3(3, groundY, -3),
+        new Vec3(3, groundY, 3),
+        new Vec3(-3, groundY, 3)
+    ];
+    const projGround = groundCorners.map(c => {
+        const clip = [
+            vpMat[0]*c.x + vpMat[4]*c.y + vpMat[8]*c.z + vpMat[12],
+            vpMat[1]*c.x + vpMat[5]*c.y + vpMat[9]*c.z + vpMat[13],
+            vpMat[2]*c.x + vpMat[6]*c.y + vpMat[10]*c.z + vpMat[14],
+            vpMat[3]*c.x + vpMat[7]*c.y + vpMat[11]*c.z + vpMat[15]
+        ];
+        return {
+            x: (clip[0]/clip[3] * 0.5 + 0.5) * w,
+            y: (-clip[1]/clip[3] * 0.5 + 0.5) * h
+        };
+    });
+    
+    ctx.fillStyle = 'rgba(200, 200, 190, 0.5)';
+    ctx.beginPath();
+    ctx.moveTo(projGround[0].x, projGround[0].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(projGround[i].x, projGround[i].y);
+    ctx.closePath();
+    ctx.fill();
+    
+    // Shadow
+    if (getCheck('showShadow')) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+        for (let i = 0; i < sortedTris.length; i++) {
+            const t = sortedTris[i].tri;
+            const pa = projected[t.a];
+            const pb = projected[t.b];
+            const pc = projected[t.c];
+            // Project shadow down
+            const shadowScale = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(pa.x * shadowScale + w * (1-shadowScale)/2, groundY > 0 ? pa.y : h * 0.85);
+            ctx.lineTo(pb.x * shadowScale + w * (1-shadowScale)/2, groundY > 0 ? pb.y : h * 0.85);
+            ctx.lineTo(pc.x * shadowScale + w * (1-shadowScale)/2, groundY > 0 ? pc.y : h * 0.85);
+            ctx.closePath();
+            ctx.fill();
+        }
+    }
+    
+    // Draw sphere
+    const sphereScreen = {
+        x: (function() {
+            const clip = [
+                vpMat[0]*spherePos.x + vpMat[4]*spherePos.y + vpMat[8]*spherePos.z + vpMat[12],
+                vpMat[1]*spherePos.x + vpMat[5]*spherePos.y + vpMat[9]*spherePos.z + vpMat[13],
+                vpMat[2]*spherePos.x + vpMat[6]*spherePos.y + vpMat[10]*spherePos.z + vpMat[14],
+                vpMat[3]*spherePos.x + vpMat[7]*spherePos.y + vpMat[11]*spherePos.z + vpMat[15]
+            ];
+            return (clip[0]/clip[3] * 0.5 + 0.5) * w;
+        })(),
+        y: (function() {
+            const clip = [
+                vpMat[0]*spherePos.x + vpMat[4]*spherePos.y + vpMat[8]*spherePos.z + vpMat[12],
+                vpMat[1]*spherePos.x + vpMat[5]*spherePos.y + vpMat[9]*spherePos.z + vpMat[13],
+                vpMat[2]*spherePos.x + vpMat[6]*spherePos.y + vpMat[10]*spherePos.z + vpMat[14],
+                vpMat[3]*spherePos.x + vpMat[7]*spherePos.y + vpMat[11]*spherePos.z + vpMat[15]
+            ];
+            return (-clip[1]/clip[3] * 0.5 + 0.5) * h;
+        })()
+    };
+    
+    // Draw cloth triangles
+    const showWireframe = getCheck('showWireframe');
+    const showParticles = getCheck('showParticles');
+    const [cols] = document.getElementById('gridSize').value.split(',').map(Number);
+    
+    for (let i = 0; i < sortedTris.length; i++) {
+        const t = sortedTris[i].tri;
+        const pa = projected[t.a];
+        const pb = projected[t.b];
+        const pc = projected[t.c];
+        
+        // Skip if behind camera
+        if (pa.z < 0 && pb.z < 0 && pc.z < 0) continue;
+        
+        const normal = particles[t.a].normal.add(particles[t.b].normal).add(particles[t.c].normal).normalize();
+        
+        // Lighting
+        const diffuse = Math.max(0, normal.dot(lightDir));
+        const viewDir = eye.sub(pa.worldPos).normalize();
+        const halfDir = lightDir.add(viewDir).normalize();
+        const specular = Math.pow(Math.max(0, normal.dot(halfDir)), 32) * 0.5;
+        
+        // Determine front/back face
+        const cross = pb.worldPos.sub(pa.worldPos).cross(pc.worldPos.sub(pa.worldPos));
+        const isFront = cross.dot(viewDir) > 0;
+        
+        // Pattern based on grid position
+        const gridX = t.a % cols;
+        const gridY = Math.floor(t.a / cols);
+        const pattern = (gridX + gridY) % 4 < 2;
+        
+        let r, g, b;
+        if (isFront) {
+            const base = pattern ? [70, 130, 180] : [100, 160, 210];
+            r = Math.min(255, base[0] * (0.3 + diffuse * 0.7) + specular * 200);
+            g = Math.min(255, base[1] * (0.3 + diffuse * 0.7) + specular * 200);
+            b = Math.min(255, base[2] * (0.3 + diffuse * 0.7) + specular * 200);
+        } else {
+            const base = pattern ? [180, 80, 80] : [210, 100, 100];
+            r = Math.min(255, base[0] * (0.3 + diffuse * 0.5) + specular * 150);
+            g = Math.min(255, base[1] * (0.3 + diffuse * 0.5) + specular * 150);
+            b = Math.min(255, base[2] * (0.3 + diffuse * 0.5) + specular * 150);
+        }
+        
+        ctx.fillStyle = `rgb(${r|0},${g|0},${b|0})`;
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+        ctx.lineTo(pc.x, pc.y);
+        ctx.closePath();
+        ctx.fill();
+        
+        if (showWireframe) {
+            ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+        }
+    }
+    
+    // Draw particles
+    if (showParticles) {
+        ctx.fillStyle = 'rgba(255, 255, 0, 0.8)';
+        for (let i = 0; i < particles.length; i++) {
+            if (particles[i].pinned) {
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.9)';
+            } else {
+                ctx.fillStyle = 'rgba(255, 255, 0, 0.6)';
+            }
+            const p = projected[i];
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+    
+    // Draw sphere on top if in front
+    const sphereClip = [
+        vpMat[0]*spherePos.x + vpMat[4]*spherePos.y + vpMat[8]*spherePos.z + vpMat[12],
+        vpMat[1]*spherePos.x + vpMat[5]*spherePos.y + vpMat[9]*spherePos.z + vpMat[13],
+        vpMat[2]*spherePos.x + vpMat[6]*spherePos.y + vpMat[10]*spherePos.z + vpMat[14],
+        vpMat[3]*spherePos.x + vpMat[7]*spherePos.y + vpMat[11]*spherePos.z + vpMat[15]
+    ];
+    const sphereScreenX = (sphereClip[0]/sphereClip[3] * 0.5 + 0.5) * w;
+    const sphereScreenY = (-sphereClip[1]/sphereClip[3] * 0.5 + 0.5) * h;
+    const sphereScreenR = sphereRadius / sphereClip[3] * h * 0.5;
+    
+    if (sphereClip[3] > 0) {
+        const sphereGrad = ctx.createRadialGradient(
+            sphereScreenX - sphereScreenR * 0.3, sphereScreenY - sphereScreenR * 0.3, 0,
+            sphereScreenX, sphereScreenY, sphereScreenR
+        );
+        sphereGrad.addColorStop(0, '#888');
+        sphereGrad.addColorStop(1, '#333');
+        ctx.fillStyle = sphereGrad;
+        ctx.beginPath();
+        ctx.arc(sphereScreenX, sphereScreenY, sphereScreenR, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    // HUD
+    frameCount++;
+    const now = performance.now();
+    if (now - lastFpsTime > 1000) {
+        fps = frameCount;
+        frameCount = 0;
+        lastFpsTime = now;
+    }
+    
+    const activeTris = triangles.filter(t => t.active).length;
+    const activeCons = constraints.filter(c => !c.broken).length;
+    
+    hud.innerHTML = `FPS: ${fps}<br>Particles: ${particles.length}<br>Constraints: ${activeCons}<br>Broken: ${brokenCount}<br>Triangles: ${activeTris}`;
+}
+
+// --- Input ---
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('mousedown', e => {
+    prevMouseX = e.clientX;
+    prevMouseY = e.clientY;
+    
+    if (e.button === 2 || e.button === 1) {
+        isRightDragging = true;
+        if (e.altKey) isAltDragging = true;
+    } else if (e.button === 0) {
+        if (cutMode || e.shiftKey) {
+            isDragging = true;
+        } else {
+            // Find nearest particle
+            const rect = canvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            let minDist = Infinity;
+            let minIdx = -1;
+            
+            // Project particles to screen and find nearest
+            const w = rect.width;
+            const h = rect.height;
+            const camX = camDist * Math.sin(camTheta) * Math.cos(camPhi);
+            const camY = camDist * Math.sin(camPhi);
+            const camZ = camDist * Math.cos(camTheta) * Math.cos(camPhi);
+            const eye = new Vec3(camX + camTarget.x, camY + camTarget.y, camZ + camTarget.z);
+            const viewMat = Mat4.lookAt(eye, camTarget, new Vec3(0, 1, 0));
+            const projMat = Mat4.perspective(Math.PI / 3, w / h, 0.1, 100);
+            const vpMat = Mat4.multiply(projMat, viewMat);
+            
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                const clip = [
+                    vpMat[0]*p.pos.x + vpMat[4]*p.pos.y + vpMat[8]*p.pos.z + vpMat[12],
+                    vpMat[1]*p.pos.x + vpMat[5]*p.pos.y + vpMat[9]*p.pos.z + vpMat[13],
+                    vpMat[2]*p.pos.x + vpMat[6]*p.pos.y + vpMat[10]*p.pos.z + vpMat[14],
+                    vpMat[3]*p.pos.x + vpMat[7]*p.pos.y + vpMat[11]*p.pos.z + vpMat[15]
+                ];
+                const sx = (clip[0]/clip[3] * 0.5 + 0.5) * w;
+                const sy = (-clip[1]/clip[3] * 0.5 + 0.5) * h;
+                const d = Math.hypot(sx - mx, sy - my);
+                if (d < minDist) {
+                    minDist = d;
+                    minIdx = i;
+                }
+            }
+            
+            if (minDist < 50) {
+                grabbedParticle = minIdx;
+                isDragging = true;
+            }
+        }
+    }
+});
+
+canvas.addEventListener('mousemove', e => {
+    const dx = e.clientX - prevMouseX;
+    const dy = e.clientY - prevMouseY;
+    prevMouseX = e.clientX;
+    prevMouseY = e.clientY;
+    
+    if (isRightDragging) {
+        if (e.shiftKey) {
+            // Pan
+            camTarget.x -= dx * 0.005;
+            camTarget.y += dy * 0.005;
+        } else {
+            // Orbit
+            camTheta += dx * 0.01;
+            camPhi = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, camPhi + dy * 0.01));
+        }
+    }
+    
+    if (isAltDragging && e.altKey) {
+        // Move sphere
+        spherePos.x += dx * 0.01;
+        spherePos.y -= dy * 0.01;
+    }
+    
+    if (isDragging && grabbedParticle >= 0 && !e.altKey) {
+        if (cutMode || e.shiftKey) {
+            // Cut mode - break constraints near mouse
+            const rect = canvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            
+            const w = rect.width;
+            const h = rect.height;
+            const camX = camDist * Math.sin(camTheta) * Math.cos(camPhi);
+            const camY = camDist * Math.sin(camPhi);
+            const camZ = camDist * Math.cos(camTheta) * Math.cos(camPhi);
+            const eye = new Vec3(camX + camTarget.x, camY + camTarget.y, camZ + camTarget.z);
+            const viewMat = Mat4.lookAt(eye, camTarget, new Vec3(0, 1, 0));
+            const projMat = Mat4.perspective(Math.PI / 3, w / h, 0.1, 100);
+            const vpMat = Mat4.multiply(projMat, viewMat);
+            
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                const clip = [
+                    vpMat[0]*p.pos.x + vpMat[4]*p.pos.y + vpMat[8]*p.pos.z + vpMat[12],
+                    vpMat[1]*p.pos.x + vpMat[5]*p.pos.y + vpMat[9]*p.pos.z + vpMat[13],
+                    vpMat[2]*p.pos.x + vpMat[6]*p.pos.y + vpMat[10]*p.pos.z + vpMat[14],
+                    vpMat[3]*p.pos.x + vpMat[7]*p.pos.y + vpMat[11]*p.pos.z + vpMat[15]
+                ];
+                const sx = (clip[0]/clip[3] * 0.5 + 0.5) * w;
+                const sy = (-clip[1]/clip[3] * 0.5 + 0.5) * h;
+                const d = Math.hypot(sx - mx, sy - my);
+                if (d < 20) {
+                    p.pinned = false;
+                }
+            }
+        } else {
+            // Drag particle
+            particles[grabbedParticle].pos.x += dx * 0.01;
+            particles[grabbedParticle].pos.y -= dy * 0.01;
+            particles[grabbedParticle].prev = particles[grabbedParticle].pos.clone();
+        }
+    }
+    
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+});
+
+canvas.addEventListener('mouseup', e => {
+    if (e.button === 2 || e.button === 1) {
+        isRightDragging = false;
+        isAltDragging = false;
+    }
+    isDragging = false;
+    grabbedParticle = -1;
+});
+
+canvas.addEventListener('wheel', e => {
+    camDist *= e.deltaY > 0 ? 1.1 : 0.9;
+    camDist = Math.max(1, Math.min(20, camDist));
+    e.preventDefault();
+}, { passive: false });
+
+canvas.addEventListener('dblclick', e => {
+    particles.forEach(p => p.pinned = false);
+});
+
+document.addEventListener('keydown', e => {
+    if (e.key === 'c' || e.key === 'C') cutMode = true;
+    if (e.key === ' ') { togglePause(); e.preventDefault(); }
+});
+
+document.addEventListener('keyup', e => {
+    if (e.key === 'c' || e.key === 'C') cutMode = false;
+});
+
+function togglePause() {
+    paused = !paused;
+    document.getElementById('pauseBtn').textContent = paused ? 'Resume' : 'Pause';
+}
+
+// --- Slider value display ---
+function updateSliderDisplays() {
+    const sliders = ['gravity', 'damping', 'substeps', 'iterations', 'structuralStiff', 'shearStiff', 'bendingStiff', 'tearFactor', 'windStrength', 'windDirX', 'windDirZ'];
+    sliders.forEach(id => {
+        const el = document.getElementById(id);
+        const valEl = document.getElementById(id + 'Val');
+        if (el && valEl) {
+            el.addEventListener('input', () => { valEl.textContent = parseFloat(el.value).toFixed(el.step.includes('.') ? (el.step.split('.')[1] || '').length || 1 : 0); });
+            valEl.textContent = parseFloat(el.value).toFixed(el.step.includes('.') ? (el.step.split('.')[1] || '').length || 1 : 0);
+        }
+    });
+}
+
+// --- Main Loop ---
+function loop() {
+    resize();
+    
+    if (!paused) {
+        simulate(1/60);
+    }
+    
+    render();
+    requestAnimationFrame(loop);
+}
+
+// --- Init ---
+updateSliderDisplays();
+buildCloth(50, 40);
+// Set curtain preset
+setPreset('curtain');
+loop();
+</script>
+</body>
+</html>

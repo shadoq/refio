@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fluid & Smoke Simulation</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+        canvas { display: block; position: absolute; top: 0; left: 0; }
+        #controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(20, 20, 20, 0.9);
+            color: #fff;
+            padding: 15px;
+            border-radius: 8px;
+            min-width: 280px;
+            max-height: 90vh;
+            overflow-y: auto;
+            font-size: 13px;
+            z-index: 10;
+        }
+        #controls.collapsed { display: none; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; margin-bottom: 4px; color: #aaa; font-size: 11px; }
+        .control-group input[type="range"] { width: 100%; }
+        .control-group .value { float: right; color: #4af; font-weight: bold; }
+        button {
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 6px 12px;
+            margin: 2px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        button:hover { background: #444; }
+        button.active { background: #4af; border-color: #4af; }
+        select {
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            width: 100%;
+        }
+        #stats {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #0f0;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            z-index: 10;
+        }
+        #toggle-panel {
+            position: absolute;
+            top: 10px;
+            right: 300px;
+            background: rgba(20, 20, 20, 0.9);
+            color: #fff;
+            border: 1px solid #555;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            z-index: 11;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <button id="toggle-panel">☰ Controls</button>
+    <div id="controls">
+        <div class="control-group">
+            <label>Grid Resolution <span class="value" id="grid-value">192</span></label>
+            <select id="grid-size">
+                <option value="64">64</option>
+                <option value="128">128</option>
+                <option value="192" selected>192</option>
+                <option value="256">256</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Viscosity <span class="value" id="visc-value">0.0001</span></label>
+            <input type="range" id="viscosity" min="0" max="0.001" step="0.00001" value="0.0001">
+        </div>
+        <div class="control-group">
+            <label>Diffusion <span class="value" id="diff-value">0.00001</span></label>
+            <input type="range" id="diffusion" min="0" max="0.0001" step="0.000001" value="0.00001">
+        </div>
+        <div class="control-group">
+            <label>Vorticity <span class="value" id="vort-value">30</span></label>
+            <input type="range" id="vorticity" min="0" max="100" step="1" value="30">
+        </div>
+        <div class="control-group">
+            <label>Pressure Iterations <span class="value" id="press-value">20</span></label>
+            <input type="range" id="pressure-iter" min="1" max="60" step="1" value="20">
+        </div>
+        <div class="control-group">
+            <label>Dye Fade <span class="value" id="fade-value">0.995</span></label>
+            <input type="range" id="dye-fade" min="0.9" max="1" step="0.001" value="0.995">
+        </div>
+        <div class="control-group">
+            <label>Splat Radius <span class="value" id="radius-value">15</span></label>
+            <input type="range" id="splat-radius" min="5" max="50" step="1" value="15">
+        </div>
+        <div class="control-group">
+            <label>Splat Force <span class="value" id="force-value">5</span></label>
+            <input type="range" id="splat-force" min="1" max="20" step="0.5" value="5">
+        </div>
+        <div class="control-group">
+            <label>Time Step <span class="value" id="dt-value">0.1</span></label>
+            <input type="range" id="time-step" min="0.01" max="0.5" step="0.01" value="0.1">
+        </div>
+        <div class="control-group">
+            <label>View Mode</label>
+            <select id="view-mode">
+                <option value="dye">Dye</option>
+                <option value="velocity">Velocity</option>
+                <option value="pressure">Pressure</option>
+                <option value="curl">Curl</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <button id="btn-pause">Pause (P)</button>
+            <button id="btn-clear">Clear (C)</button>
+            <button id="btn-demo" class="active">Demo (D)</button>
+            <button id="btn-arrows">Arrows</button>
+            <button id="btn-screenshot">Screenshot (S)</button>
+        </div>
+    </div>
+    <div id="stats"></div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const stats = document.getElementById('stats');
+        const controls = document.getElementById('controls');
+        const toggleBtn = document.getElementById('toggle-panel');
+
+        // Simulation parameters
+        let config = {
+            gridSize: 192,
+            viscosity: 0.0001,
+            diffusion: 0.00001,
+            vorticity: 30,
+            pressureIterations: 20,
+            dyeFade: 0.995,
+            splatRadius: 15,
+            splatForce: 5,
+            dt: 0.1,
+            viewMode: 'dye',
+            paused: false,
+            demoActive: true,
+            showArrows: false
+        };
+
+        // Simulation state
+        let NX, NY, size;
+        let u, v, u0, v0;
+        let dens_r, dens_g, dens_b;
+        let dens_r0, dens_g0, dens_b0;
+        let pressure, divergence;
+        let curl;
+        let imageData;
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let fps = 0;
+        let solverTime = 0;
+        let hueOffset = 0;
+
+        // Mouse state
+        let mouseDown = false;
+        let mouseX = 0, mouseY = 0;
+        let prevMouseX = 0, prevMouseY = 0;
+        let shiftHeld = false;
+        let tempCanvas, tempCtx;
+
+        function init() {
+            resizeGrid();
+            resize();
+            setupEventListeners();
+            animate();
+        }
+
+        function resizeGrid() {
+            const shortSide = config.gridSize;
+            const aspect = window.innerWidth / window.innerHeight;
+            if (aspect >= 1) {
+                NX = shortSide;
+                NY = Math.round(shortSide / aspect);
+            } else {
+                NY = shortSide;
+                NX = Math.round(shortSide * aspect);
+            }
+            if (NX < 2) NX = 2;
+            if (NY < 2) NY = 2;
+            size = (NX + 2) * (NY + 2);
+
+            u = new Float32Array(size);
+            v = new Float32Array(size);
+            u0 = new Float32Array(size);
+            v0 = new Float32Array(size);
+
+            dens_r = new Float32Array(size);
+            dens_g = new Float32Array(size);
+            dens_b = new Float32Array(size);
+            dens_r0 = new Float32Array(size);
+            dens_g0 = new Float32Array(size);
+            dens_b0 = new Float32Array(size);
+
+            pressure = new Float32Array(size);
+            divergence = new Float32Array(size);
+            curl = new Float32Array(size);
+
+            imageData = ctx.createImageData(NX, NY);
+
+            tempCanvas = document.createElement('canvas');
+            tempCanvas.width = NX;
+            tempCanvas.height = NY;
+            tempCtx = tempCanvas.getContext('2d');
+        }
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            ctx.imageSmoothingEnabled = false;
+        }
+
+        function IX(i, j) {
+            return i + (NX + 2) * j;
+        }
+
+        function setBoundary(b, x) {
+            for (let i = 1; i <= NX; i++) {
+                x[IX(0, i)] = b === 1 ? -x[IX(1, i)] : x[IX(1, i)];
+                x[IX(NX + 1, i)] = b === 1 ? -x[IX(NX, i)] : x[IX(NX, i)];
+            }
+            for (let j = 1; j <= NY; j++) {
+                x[IX(i, 0)] = b === 2 ? -x[IX(i, 1)] : x[IX(i, 1)];
+                x[IX(i, NY + 1)] = b === 2 ? -x[IX(i, NY)] : x[IX(i, NY)];
+            }
+            x[IX(0, 0)] = 0.5 * (x[IX(1, 0)] + x[IX(0, 1)]);
+            x[IX(0, NY + 1)] = 0.5 * (x[IX(1, NY + 1)] + x[IX(0, NY)]);
+            x[IX(NX + 1, 0)] = 0.5 * (x[IX(NX, 0)] + x[IX(NX + 1, 1)]);
+            x[IX(NX + 1, NY + 1)] = 0.5 * (x[IX(NX, NY + 1)] + x[IX(NX + 1, NY)]);
+        }
+
+        function diffuse(b, x, x0, diff, dt) {
+            const a = dt * diff * NX * NY;
+            const iter = 20;
+            
+            for (let k = 0; k < iter; k++) {
+                for (let i = 1; i <= NX; i++) {
+                    for (let j = 1; j <= NY; j++) {
+                        x[IX(i, j)] = (x0[IX(i, j)] + a * (
+                            x[IX(i - 1, j)] + x[IX(i + 1, j)] +
+                            x[IX(i, j - 1)] + x[IX(i, j + 1)]
+                        )) / (1 + 4 * a);
+                    }
+                }
+                setBoundary(b, x);
+            }
+        }
+
+        function advect(b, d, d0, u, v, dt) {
+            const dt0 = dt * Math.max(NX, NY);
+            
+            for (let i = 1; i <= NX; i++) {
+                for (let j = 1; j <= NY; j++) {
+                    let x = i - dt0 * u[IX(i, j)];
+                    let y = j - dt0 * v[IX(i, j)];
+                    
+                    if (x < 0.5) x = 0.5;
+                    if (x > NX + 0.5) x = NX + 0.5;
+                    const i0 = Math.floor(x);
+                    const i1 = i0 + 1;
+                    
+                    if (y < 0.5) y = 0.5;
+                    if (y > NY + 0.5) y = NY + 0.5;
+                    const j0 = Math.floor(y);
+                    const j1 = j0 + 1;
+                    
+                    const s1 = x - i0;
+                    const s0 = 1 - s1;
+                    const t1 = y - j0;
+                    const t0 = 1 - t1;
+                    
+                    d[IX(i, j)] = s0 * (t0 * d0[IX(i0, j0)] + t1 * d0[IX(i0, j1)]) +
+                                   s1 * (t0 * d0[IX(i1, j0)] + t1 * d0[IX(i1, j1)]);
+                }
+            }
+            setBoundary(b, d);
+        }
+
+        function project(u, v, p, div) {
+            
+            for (let i = 1; i <= NX; i++) {
+                for (let j = 1; j <= NY; j++) {
+                    div[IX(i, j)] = -0.5 * (
+                        u[IX(i + 1, j)] - u[IX(i - 1, j)] +
+                        v[IX(i, j + 1)] - v[IX(i, j - 1)]
+                    );
+                    p[IX(i, j)] = 0;
+                }
+            }
+            setBoundary(0, div);
+            setBoundary(0, p);
+            
+            for (let k = 0; k < config.pressureIterations; k++) {
+                for (let i = 1; i <= NX; i++) {
+                    for (let j = 1; j <= NY; j++) {
+                        p[IX(i, j)] = (div[IX(i, j)] +
+                            p[IX(i - 1, j)] + p[IX(i + 1, j)] +
+                            p[IX(i, j - 1)] + p[IX(i, j + 1)]
+                        ) / 4;
+                    }
+                }
+                setBoundary(0, p);
+            }
+            
+            for (let i = 1; i <= NX; i++) {
+                for (let j = 1; j <= NY; j++) {
+                    u[IX(i, j)] -= 0.5 * (p[IX(i + 1, j)] - p[IX(i - 1, j)]) * NX;
+                    v[IX(i, j)] -= 0.5 * (p[IX(i, j + 1)] - p[IX(i, j - 1)]) * NY;
+                }
+            }
+            setBoundary(1, u);
+            setBoundary(2, v);
+        }
+
+        function computeCurl() {
+            for (let i = 1; i <= NX; i++) {
+                for (let j = 1; j <= NY; j++) {
+                    curl[IX(i, j)] = (v[IX(i + 1, j)] - v[IX(i - 1, j)] -
+                                     u[IX(i, j + 1)] + u[IX(i, j - 1)]) * 0.5;
+                }
+            }
+        }
+
+        function applyVorticityConfinement() {
+            const epsilon = config.vorticity * 0.001;
+            
+            for (let i = 2; i < NX; i++) {
+                for (let j = 2; j < NY; j++) {
+                    const dw_dx = (Math.abs(curl[IX(i + 1, j)]) - Math.abs(curl[IX(i - 1, j)])) * 0.5;
+                    const dw_dy = (Math.abs(curl[IX(i, j + 1)]) - Math.abs(curl[IX(i, j - 1)])) * 0.5;
+                    
+                    const length = Math.sqrt(dw_dx * dw_dx + dw_dy * dw_dy) + 0.00001;
+                    
+                    u[IX(i, j)] += epsilon * (dw_dy / length) * curl[IX(i, j)] * config.dt;
+                    v[IX(i, j)] -= epsilon * (dw_dx / length) * curl[IX(i, j)] * config.dt;
+                }
+            }
+        }
+
+        function step() {
+            if (config.paused) return;
+            
+            const startTime = performance.now();
+            const dt = config.dt;
+            
+            // Add forces from mouse
+            if (mouseDown) {
+                const gi = Math.floor((mouseX / canvas.width) * NX) + 1;
+                const gj = Math.floor((mouseY / canvas.height) * NY) + 1;
+                
+                if (gi >= 1 && gi <= NX && gj >= 1 && gj <= NY) {
+                    const dx = (mouseX - prevMouseX) * config.splatForce * 0.01;
+                    const dy = (mouseY - prevMouseY) * config.splatForce * 0.01;
+                    const moved = Math.abs(mouseX - prevMouseX) + Math.abs(mouseY - prevMouseY);
+                    
+                    const radius = config.splatRadius;
+                    for (let di = -radius; di <= radius; di++) {
+                        for (let dj = -radius; dj <= radius; dj++) {
+                            const ni = gi + di;
+                            const nj = gj + dj;
+                            if (ni >= 1 && ni <= NX && nj >= 1 && nj <= NY) {
+                                const dist = Math.sqrt(di * di + dj * dj);
+                                if (dist <= radius) {
+                                    const factor = 1 - dist / radius;
+                                    u[IX(ni, nj)] += dx * factor;
+                                    v[IX(ni, nj)] += dy * factor;
+                                    
+                                    if (!shiftHeld) {
+                                        const hue = (hueOffset + dist * 0.1) % 360;
+                                        const rgb = hslToRgb(hue / 360, 1, 0.5);
+                                        dens_r[IX(ni, nj)] += rgb[0] * factor;
+                                        dens_g[IX(ni, nj)] += rgb[1] * factor;
+                                        dens_b[IX(ni, nj)] += rgb[2] * factor;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Demo emitters
+            if (config.demoActive) {
+                const time = performance.now() * 0.001;
+                const emitters = [
+                    { x: 0.2, y: 0.2, hue: 0 },
+                    { x: 0.8, y: 0.2, hue: 120 },
+                    { x: 0.5, y: 0.8, hue: 240 }
+                ];
+                
+                emitters.forEach(em => {
+                    const angle = time * 0.5;
+                    const emX = em.x + Math.cos(angle) * 0.1;
+                    const emY = em.y + Math.sin(angle) * 0.1;
+                    const ex = Math.floor(emX * NX) + 1;
+                    const ey = Math.floor(emY * NY) + 1;
+                    
+                    if (ex >= 1 && ex <= NX && ey >= 1 && ey <= NY) {
+                        const radius = 10;
+                        for (let di = -radius; di <= radius; di++) {
+                            for (let dj = -radius; dj <= radius; dj++) {
+                                const ni = ex + di;
+                                const nj = ey + dj;
+                                if (ni >= 1 && ni <= NX && nj >= 1 && nj <= NY) {
+                                    const dist = Math.sqrt(di * di + dj * dj);
+                                    if (dist <= radius) {
+                                        const factor = 1 - dist / radius;
+                                        const hue = em.hue + time * 50;
+                                        const rgb = hslToRgb((hue % 360) / 360, 1, 0.5);
+                                        dens_r[IX(ni, nj)] += rgb[0] * factor * 0.5;
+                                        dens_g[IX(ni, nj)] += rgb[1] * factor * 0.5;
+                                        dens_b[IX(ni, nj)] += rgb[2] * factor * 0.5;
+                                        
+                                        u[IX(ni, nj)] += (0.5 - emX) * factor * 2;
+                                        v[IX(ni, nj)] += (0.5 - emY) * factor * 2;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+                
+                hueOffset += 0.5;
+            }
+            
+            // Velocity step
+            applyVorticityConfinement();
+            
+            u0.set(u);
+            v0.set(v);
+            diffuse(1, u, u0, config.viscosity, dt);
+            diffuse(2, v, v0, config.viscosity, dt);
+            project(u, v, pressure, divergence);
+            
+            u0.set(u);
+            v0.set(v);
+            advect(1, u, u0, u0, v0, dt);
+            advect(2, v, v0, u0, v0, dt);
+            project(u, v, pressure, divergence);
+            
+            dens_r0.set(dens_r);
+            diffuse(0, dens_r, dens_r0, config.diffusion, dt);
+            dens_r0.set(dens_r);
+            advect(0, dens_r, dens_r0, u, v, dt);
+            
+            dens_g0.set(dens_g);
+            diffuse(0, dens_g, dens_g0, config.diffusion, dt);
+            dens_g0.set(dens_g);
+            advect(0, dens_g, dens_g0, u, v, dt);
+            
+            dens_b0.set(dens_b);
+            diffuse(0, dens_b, dens_b0, config.diffusion, dt);
+            dens_b0.set(dens_b);
+            advect(0, dens_b, dens_b0, u, v, dt);
+            
+            for (let i = 0; i < size; i++) {
+                dens_r[i] *= config.dyeFade;
+                dens_g[i] *= config.dyeFade;
+                dens_b[i] *= config.dyeFade;
+            }
+            
+            solverTime = performance.now() - startTime;
+        }
+
+        function hslToRgb(h, s, l) {
+            let r, g, b;
+            if (s === 0) {
+                r = g = b = l;
+            } else {
+                const hue2rgb = (p, q, t) => {
+                    if (t < 0) t += 1;
+                    if (t > 1) t -= 1;
+                    if (t < 0.5) return p + (q - p) * 6 * t;
+                    if (t < 0.75) return q;
+                    return p + (q - p) * (0.75 - t) * 6;
+                };
+                const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+                const p = 2 * l - q;
+                r = hue2rgb(p, q, h + 1/3);
+                g = hue2rgb(p, q, h);
+                b = hue2rgb(p, q, h - 1/3);
+            }
+            return [r, g, b];
+        }
+
+        function hsvToRgb(h, s, v) {
+            const i = Math.floor(h * 6);
+            const f = h * 6 - i;
+            const p = v * (1 - s);
+            const q = v * (1 - f * s);
+            const t = v * (1 - (1 - f) * s);
+            let r, g, b;
+            switch (i % 6) {
+                case 0: r = v; g = t; b = p; break;
+                case 1: r = q; g = v; b = p; break;
+                case 2: r = p; g = v; b = t; break;
+                case 3: r = p; g = q; b = v; break;
+                case 4: r = t; g = p; b = v; break;
+                case 5: r = v; g = p; b = q; break;
+            }
+            return [r, g, b];
+        }
+
+        function render() {
+            const data = imageData.data;
+            
+            for (let i = 0; i < NX; i++) {
+                for (let j = 0; j < NY; j++) {
+                    const idx = (i + j * NX) * 4;
+                    const simIdx = IX(i + 1, j + 1);
+                    
+                    if (config.viewMode === 'dye') {
+                        data[idx] = Math.min(255, dens_r[simIdx] * 255);
+                        data[idx + 1] = Math.min(255, dens_g[simIdx] * 255);
+                        data[idx + 2] = Math.min(255, dens_b[simIdx] * 255);
+                        data[idx + 3] = 255;
+                    } else if (config.viewMode === 'velocity') {
+                        const vel_u = u[simIdx];
+                        const vel_v = v[simIdx];
+                        const speed = Math.sqrt(vel_u * vel_u + vel_v * vel_v);
+                        const angle = Math.atan2(vel_v, vel_u);
+                        const hue = ((angle + Math.PI) / (2 * Math.PI));
+                        const brightness = Math.min(1, speed * 2);
+                        const rgb = hsvToRgb(hue, 1, brightness);
+                        data[idx] = rgb[0] * 255;
+                        data[idx + 1] = rgb[1] * 255;
+                        data[idx + 2] = rgb[2] * 255;
+                        data[idx + 3] = 255;
+                    } else if (config.viewMode === 'pressure') {
+                        const p = pressure[simIdx];
+                        const intensity = Math.min(1, Math.abs(p) * 10);
+                        if (p > 0) {
+                            data[idx] = 255;
+                            data[idx + 1] = (1 - intensity) * 255;
+                            data[idx + 2] = (1 - intensity) * 255;
+                        } else {
+                            data[idx] = (1 - intensity) * 255;
+                            data[idx + 1] = (1 - intensity) * 255;
+                            data[idx + 2] = 255;
+                        }
+                        data[idx + 3] = 255;
+                    } else if (config.viewMode === 'curl') {
+                        const c = curl[simIdx];
+                        const intensity = Math.min(1, Math.abs(c) * 5);
+                        if (c > 0) {
+                            data[idx] = 255;
+                            data[idx + 1] = (1 - intensity) * 255;
+                            data[idx + 2] = (1 - intensity) * 255;
+                        } else {
+                            data[idx] = (1 - intensity) * 255;
+                            data[idx + 1] = (1 - intensity) * 255;
+                            data[idx + 2] = 255;
+                        }
+                        data[idx + 3] = 255;
+                    }
+                }
+            }
+            
+            tempCtx.putImageData(imageData, 0, 0);
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+            
+            if (config.showArrows) {
+                drawArrows();
+            }
+        }
+
+        function drawArrows() {
+            const stepI = Math.max(1, Math.floor(NX / 20));
+            const stepJ = Math.max(1, Math.floor(NY / 20));
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            
+            for (let i = 1; i <= NX; i += stepI) {
+                for (let j = 1; j <= NY; j += stepJ) {
+                    const x = ((i - 0.5) / NX) * canvas.width;
+                    const y = ((j - 0.5) / NY) * canvas.height;
+                    const vel_u = u[IX(i, j)];
+                    const vel_v = v[IX(i, j)];
+                    const scale = 10;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(x + vel_u * scale, y + vel_v * scale);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function animate() {
+            frameCount++;
+            const currentTime = performance.now();
+            
+            if (currentTime - lastTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastTime = currentTime;
+                
+                stats.textContent = `FPS: ${fps} | Grid: ${NX}x${NY} | Solver: ${solverTime.toFixed(2)}ms`;
+            }
+            
+            step();
+            render();
+            
+            requestAnimationFrame(animate);
+        }
+
+        function setupEventListeners() {
+            canvas.addEventListener('mousedown', (e) => {
+                if (e.button === 2) return;
+                mouseDown = true;
+                mouseX = e.clientX;
+                mouseY = e.clientY;
+                prevMouseX = e.clientX;
+                prevMouseY = e.clientY;
+            });
+            
+            canvas.addEventListener('mousemove', (e) => {
+                prevMouseX = mouseX;
+                prevMouseY = mouseY;
+                mouseX = e.clientX;
+                mouseY = e.clientY;
+            });
+            
+            canvas.addEventListener('mouseup', (e) => {
+                if (mouseDown) {
+                    const moved = Math.abs(mouseX - prevMouseX) + Math.abs(mouseY - prevMouseY);
+                    if (moved < 3) {
+                        radialBurst(mouseX, mouseY);
+                    }
+                }
+                mouseDown = false;
+            });
+            
+            canvas.addEventListener('mouseleave', () => {
+                mouseDown = false;
+            });
+
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+            
+            // Touch support
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                const touch = e.touches[0];
+                mouseDown = true;
+                mouseX = touch.clientX;
+                mouseY = touch.clientY;
+                prevMouseX = touch.clientX;
+                prevMouseY = touch.clientY;
+            }, { passive: false });
+
+            canvas.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                const touch = e.touches[0];
+                prevMouseX = mouseX;
+                prevMouseY = mouseY;
+                mouseX = touch.clientX;
+                mouseY = touch.clientY;
+            }, { passive: false });
+
+            canvas.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                if (mouseDown) {
+                    const moved = Math.abs(mouseX - prevMouseX) + Math.abs(mouseY - prevMouseY);
+                    if (moved < 3) {
+                        radialBurst(mouseX, mouseY);
+                    }
+                }
+                mouseDown = false;
+            }, { passive: false });
+            
+            window.addEventListener('resize', () => {
+                resize();
+                resizeGrid();
+            });
+            
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Shift') shiftHeld = true;
+                if (e.key === 'p' || e.key === 'P') {
+                    config.paused = !config.paused;
+                    document.getElementById('btn-pause').classList.toggle('active', config.paused);
+                } else if (e.key === 'c' || e.key === 'C') {
+                    u.fill(0);
+                    v.fill(0);
+                    dens_r.fill(0);
+                    dens_g.fill(0);
+                    dens_b.fill(0);
+                } else if (e.key === 'd' || e.key === 'D') {
+                    config.demoActive = !config.demoActive;
+                    document.getElementById('btn-demo').classList.toggle('active', config.demoActive);
+                } else if (e.key === 's' || e.key === 'S') {
+                    screenshot();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.key === 'Shift') shiftHeld = false;
+            });
+            
+            document.getElementById('grid-size').addEventListener('change', (e) => {
+                config.gridSize = parseInt(e.target.value);
+                document.getElementById('grid-value').textContent = config.gridSize;
+                resizeGrid();
+            });
+            
+            document.getElementById('viscosity').addEventListener('input', (e) => {
+                config.viscosity = parseFloat(e.target.value);
+                document.getElementById('visc-value').textContent = config.viscosity.toFixed(5);
+            });
+            
+            document.getElementById('diffusion').addEventListener('input', (e) => {
+                config.diffusion = parseFloat(e.target.value);
+                document.getElementById('diff-value').textContent = config.diffusion.toFixed(6);
+            });
+            
+            document.getElementById('vorticity').addEventListener('input', (e) => {
+                config.vorticity = parseInt(e.target.value);
+                document.getElementById('vort-value').textContent = config.vorticity;
+            });
+            
+            document.getElementById('pressure-iter').addEventListener('input', (e) => {
+                config.pressureIterations = parseInt(e.target.value);
+                document.getElementById('press-value').textContent = config.pressureIterations;
+            });
+            
+            document.getElementById('dye-fade').addEventListener('input', (e) => {
+                config.dyeFade = parseFloat(e.target.value);
+                document.getElementById('fade-value').textContent = config.dyeFade.toFixed(3);
+            });
+            
+            document.getElementById('splat-radius').addEventListener('input', (e) => {
+                config.splatRadius = parseInt(e.target.value);
+                document.getElementById('radius-value').textContent = config.splatRadius;
+            });
+            
+            document.getElementById('splat-force').addEventListener('input', (e) => {
+                config.splatForce = parseFloat(e.target.value);
+                document.getElementById('force-value').textContent = config.splatForce;
+            });
+            
+            document.getElementById('time-step').addEventListener('input', (e) => {
+                config.dt = parseFloat(e.target.value);
+                document.getElementById('dt-value').textContent = config.dt.toFixed(2);
+            });
+            
+            document.getElementById('view-mode').addEventListener('change', (e) => {
+                config.viewMode = e.target.value;
+            });
+            
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                config.paused = !config.paused;
+                document.getElementById('btn-pause').classList.toggle('active', config.paused);
+            });
+            
+            document.getElementById('btn-clear').addEventListener('click', () => {
+                u.fill(0);
+                v.fill(0);
+                dens_r.fill(0);
+                dens_g.fill(0);
+                dens_b.fill(0);
+            });
+            
+            document.getElementById('btn-demo').addEventListener('click', () => {
+                config.demoActive = !config.demoActive;
+                document.getElementById('btn-demo').classList.toggle('active', config.demoActive);
+            });
+            
+            document.getElementById('btn-arrows').addEventListener('click', () => {
+                config.showArrows = !config.showArrows;
+                document.getElementById('btn-arrows').classList.toggle('active', config.showArrows);
+            });
+            
+            document.getElementById('btn-screenshot').addEventListener('click', screenshot);
+            
+            toggleBtn.addEventListener('click', () => {
+                controls.classList.toggle('collapsed');
+            });
+        }
+
+        function radialBurst(px, py) {
+            const gi = Math.floor((px / canvas.width) * NX) + 1;
+            const gj = Math.floor((py / canvas.height) * NY) + 1;
+            if (gi < 1 || gi > NX || gj < 1 || gj > NY) return;
+            const radius = config.splatRadius * 2;
+            for (let di = -radius; di <= radius; di++) {
+                for (let dj = -radius; dj <= radius; dj++) {
+                    const ni = gi + di;
+                    const nj = gj + dj;
+                    if (ni >= 1 && ni <= NX && nj >= 1 && nj <= NY) {
+                        const dist = Math.sqrt(di * di + dj * dj);
+                        if (dist <= radius && dist > 0.5) {
+                            const factor = 1 - dist / radius;
+                            const nx = di / dist;
+                            const ny = dj / dist;
+                            u[IX(ni, nj)] += nx * factor * config.splatForce;
+                            v[IX(ni, nj)] += ny * factor * config.splatForce;
+                            const hue = (hueOffset) % 360;
+                            const rgb = hslToRgb(hue / 360, 1, 0.5);
+                            dens_r[IX(ni, nj)] += rgb[0] * factor;
+                            dens_g[IX(ni, nj)] += rgb[1] * factor;
+                            dens_b[IX(ni, nj)] += rgb[2] * factor;
+                        }
+                    }
+                }
+            }
+            hueOffset += 30;
+        }
+
+        function screenshot() {
+            const link = document.createElement('a');
+            link.download = `fluid-sim-${Date.now()}.png`;
+            link.href = canvas.toDataURL();
+            link.click();
+        }
+
+        init();
+    </script>
+</body>
+</html>

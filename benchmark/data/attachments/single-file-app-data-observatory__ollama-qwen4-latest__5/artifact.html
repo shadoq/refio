@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Observatory</title>
+<style>
+:root{--bg:#f0f4f8;--panel:#fff;--border:#d1d9e0;--text:#1a202c;--muted:#718096;--accent:#3182ce;--danger:#e53e3e;--success:#38a169;--header:#2d3748}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);font-size:13px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{background:var(--header);color:#fff;padding:8px 16px;display:flex;align-items:center;gap:12px;flex-shrink:0}
+header h1{font-size:16px;font-weight:600;flex:1}
+header button{background:rgba(255,255,255,.15);color:#fff;border:none;padding:5px 12px;border-radius:4px;cursor:pointer;font-size:12px}
+header button:hover{background:rgba(255,255,255,.25)}
+.toolbar{background:var(--panel);border-bottom:1px solid var(--border);padding:6px 12px;display:flex;gap:8px;align-items:center;flex-shrink:0;flex-wrap:wrap}
+.toolbar input,.toolbar select,.toolbar button{padding:4px 8px;border:1px solid var(--border);border-radius:4px;font-size:12px}
+.toolbar button{background:var(--accent);color:#fff;border:none;cursor:pointer}
+.toolbar button:hover{background:#2b6cb0}
+.toolbar button.sec{background:#718096}
+.toolbar button.sec:hover{background:#4a5568}
+#app{display:flex;flex:1;overflow:hidden}
+#sidebar{width:220px;flex-shrink:0;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+#sidebar h3{padding:8px 12px;font-size:11px;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border)}
+#col-list{flex:1;overflow-y:auto}
+.col-item{padding:6px 12px;border-bottom:1px solid #f0f0f0;cursor:pointer;display:flex;align-items:center;gap:6px}
+.col-item:hover{background:#ebf8ff}
+.col-item.active{background:#bee3f8}
+.col-badge{font-size:10px;padding:1px 5px;border-radius:3px;background:#e2e8f0;color:#4a5568}
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#tabs{display:flex;background:var(--panel);border-bottom:1px solid var(--border);flex-shrink:0}
+.tab{padding:8px 16px;cursor:pointer;border-right:1px solid var(--border);font-size:12px}
+.tab.active{background:var(--bg);font-weight:600;color:var(--accent)}
+#content{flex:1;overflow:hidden;position:relative}
+.pane{position:absolute;inset:0;overflow:auto;padding:12px;display:none}
+.pane.active{display:block}
+#table-pane{padding:0}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{background:#edf2f7;padding:6px 8px;text-align:left;border-bottom:2px solid var(--border);cursor:pointer;user-select:none;white-space:nowrap;position:sticky;top:0;z-index:1}
+th:hover{background:#e2e8f0}
+td{padding:5px 8px;border-bottom:1px solid #f0f0f0;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+tr:hover td{background:#f7fafc}
+.table-wrap{overflow:auto;height:calc(100vh - 130px)}
+#chart-pane,#stats-pane,#pivot-pane,#dash-pane,#calc-pane{padding:12px}
+.chart-controls{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.chart-wrap{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:12px;position:relative}
+canvas{display:block}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.stat-card{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:12px}
+.stat-card h4{margin-bottom:8px;font-size:13px;color:var(--accent)}
+.stat-row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #f0f0f0;font-size:12px}
+.stat-row span:last-child{font-weight:600}
+#dash-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;min-height:400px}
+.dash-panel{background:var(--panel);border:1px solid var(--border);border-radius:6px;overflow:hidden;display:flex;flex-direction:column;resize:both;min-width:180px;min-height:180px}
+.dash-panel-header{background:#edf2f7;padding:6px 10px;display:flex;align-items:center;gap:6px;cursor:move;font-size:12px;font-weight:600}
+.dash-panel-header .close-btn{margin-left:auto;background:none;border:none;cursor:pointer;color:var(--danger);font-size:14px}
+.dash-panel-body{flex:1;overflow:hidden;padding:4px}
+#status{background:var(--header);color:#a0aec0;padding:4px 12px;font-size:11px;flex-shrink:0;display:flex;gap:16px}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:100}
+.modal{background:var(--panel);border-radius:8px;padding:20px;min-width:400px;max-width:90vw;max-height:80vh;overflow:auto}
+.modal h3{margin-bottom:12px}
+.modal textarea{width:100%;height:200px;font-family:monospace;font-size:12px;border:1px solid var(--border);border-radius:4px;padding:8px;resize:vertical}
+.modal .btn-row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.modal button{padding:6px 16px;border:none;border-radius:4px;cursor:pointer;font-size:12px}
+.modal .btn-primary{background:var(--accent);color:#fff}
+.modal .btn-cancel{background:#e2e8f0}
+#tooltip{position:fixed;background:rgba(0,0,0,.8);color:#fff;padding:4px 8px;border-radius:4px;font-size:11px;pointer-events:none;z-index:200;display:none;max-width:250px}
+label{font-size:12px;color:var(--muted)}
+select,input[type=text],input[type=number]{padding:4px 8px;border:1px solid var(--border);border-radius:4px;font-size:12px}
+.flex{display:flex;gap:8px;align-items:center}
+.mt8{margin-top:8px}
+.mb8{margin-bottom:8px}
+</style>
+</head>
+<body>
+<header>
+<h1>🔭 Data Observatory</h1>
+<button onclick="App.loadCSV()">Paste CSV</button>
+<button onclick="App.uploadFile()">Upload File</button>
+<button onclick="App.generateSample()">Sample Data</button>
+<button onclick="App.exportJSON()">Export JSON</button>
+<button onclick="App.importJSON()">Import JSON</button>
+<button onclick="App.clearAll()">Clear</button>
+</header>
+<div class="toolbar" id="toolbar">
+<label>Search: <input type="text" id="search-input" placeholder="filter rows…" oninput="App.applySearch()" style="width:140px"></label>
+<label>Sort: <select id="sort-col" onchange="App.applySort()"><option value="">—</option></select>
+<select id="sort-dir" onchange="App.applySort()"><option value="asc">↑</option><option value="desc">↓</option></select></label>
+<label>Filter: <select id="filter-col" onchange="App.applyFilter()"><option value="">—</option></select>
+<input type="text" id="filter-val" placeholder="value" oninput="App.applyFilter()" style="width:100px"></label>
+<button onclick="App.applyAll()">Apply</button>
+<button class="sec" onclick="App.resetFilters()">Reset</button>
+<span id="row-count" style="margin-left:auto;color:var(--muted)">0 rows</span>
+</div>
+<div id="app">
+<div id="sidebar">
+<h3>Columns</h3>
+<div id="col-list"></div>
+</div>
+<div id="main">
+<div id="tabs">
+<div class="tab active" onclick="App.switchTab('table')">Table</div>
+<div class="tab" onclick="App.switchTab('charts')">Charts</div>
+<div class="tab" onclick="App.switchTab('stats')">Statistics</div>
+<div class="tab" onclick="App.switchTab('pivot')">Pivot</div>
+<div class="tab" onclick="App.switchTab('calc')">Calc Columns</div>
+<div class="tab" onclick="App.switchTab('dashboard')">Dashboard</div>
+</div>
+<div id="content">
+<div id="table-pane" class="pane active"><div class="table-wrap" id="table-wrap"></div></div>
+<div id="charts-pane" class="pane">
+<div class="chart-controls">
+<label>Type: <select id="chart-type" onchange="App.renderChart()">
+<option value="bar">Bar</option><option value="line">Line</option><option value="scatter">Scatter</option>
+<option value="histogram">Histogram</option><option value="heatmap">Heat Map</option><option value="pie">Pie/Donut</option>
+<option value="stacked">Stacked Bar</option>
+</select></label>
+<label>X: <select id="chart-x" onchange="App.renderChart()"></select></label>
+<label>Y: <select id="chart-y" onchange="App.renderChart()"></select></label>
+<label>Color: <select id="chart-color" onchange="App.renderChart()"><option value="">—</option></select></label>
+<button onclick="App.renderChart()">Render</button>
+<button class="sec" onclick="App.exportChartPNG()">Export PNG</button>
+</div>
+<div class="chart-wrap"><canvas id="main-chart"></canvas></div>
+</div>
+<div id="stats-pane" class="pane"><div class="stat-grid" id="stats-grid"></div></div>
+<div id="pivot-pane" class="pane">
+<div class="chart-controls mb8">
+<label>Row: <select id="pivot-row"></select></label>
+<label>Col: <select id="pivot-col"></select></label>
+<label>Value: <select id="pivot-val"></select></label>
+<label>Agg: <select id="pivot-agg"><option value="sum">Sum</option><option value="mean">Mean</option><option value="count">Count</option><option value="min">Min</option><option value="max">Max</option></select></label>
+<button onclick="App.buildPivot()">Build</button>
+</div>
+<div id="pivot-result"></div>
+</div>
+<div id="calc-pane" class="pane">
+<div class="chart-controls mb8">
+<label>Col Name: <input type="text" id="calc-name" placeholder="new_col"></label>
+<label>Expression: <input type="text" id="calc-expr" placeholder="e.g. price * quantity" style="width:300px"></label>
+<button onclick="App.addCalcCol()">Add Column</button>
+</div>
+<div id="calc-info" style="color:var(--muted);font-size:12px;margin-top:8px">
+Supported: +, -, *, /, %, ^, parentheses, numbers, column references, functions: abs, sqrt, log, exp, round, floor, ceil, min, max, if(cond,then,else), concat(a,b), contains(a,b), len(a)
+</div>
+<div id="calc-cols-list" class="mt8"></div>
+</div>
+<div id="dash-pane" class="pane">
+<div class="chart-controls mb8">
+<button onclick="App.addDashPanel()">+ Add Panel</button>
+<button class="sec" onclick="App.saveDashboard()">Save Dashboard</button>
+<button class="sec" onclick="App.loadDashboard()">Load Dashboard</button>
+<button class="sec" onclick="App.exportDashboardJSON()">Export</button>
+<button class="sec" onclick="App.importDashboardJSON()">Import</button>
+</div>
+<div id="dash-grid"></div>
+</div>
+</div>
+</div>
+</div>
+<div id="status"><span id="st-msg">Ready</span><span id="st-rows"></span></div>
+<div id="tooltip"></div>
+<input type="file" id="file-input" style="display:none" onchange="App.handleFile(event)">
+<script>
+"use strict";
+// ─── Safe Expression Parser ────────────────────────────────────────────────────
+const SafeExpr = (() => {
+  const FUNCS = new Set(['abs','sqrt','log','exp','round','floor','ceil','min','max','if','concat','contains','len']);
+  function tokenize(s) {
+    const tokens = []; let i = 0;
+    while (i < s.length) {
+      if (/\s/.test(s[i])) { i++; continue; }
+      if (/[0-9.]/.test(s[i])) {
+        let n = ''; while (i < s.length && /[0-9.]/.test(s[i])) { n += s[i++]; }
+        tokens.push({ t: 'num', v: parseFloat(n) }); continue;
+      }
+      if (/[a-zA-Z_]/.test(s[i])) {
+        let id = ''; while (i < s.length && /[a-zA-Z0-9_]/.test(s[i])) { id += s[i++]; }
+        tokens.push({ t: 'id', v: id }); continue;
+      }
+      if ('+-*/%^(),'.includes(s[i])) { tokens.push({ t: 'op', v: s[i++] }); continue; }
+      if (s[i] === '"' || s[i] === "'") {
+        const q = s[i++]; let str = '';
+        while (i < s.length && s[i] !== q) { str += s[i++]; }
+        if (i < s.length) i++;
+        tokens.push({ t: 'str', v: str }); continue;
+      }
+      i++; // skip unknown
+    }
+    return tokens;
+  }
+  // Recursive descent parser → AST
+  function parse(tokens) {
+    let pos = 0;
+    function peek() { return tokens[pos] || null; }
+    function eat(t, v) {
+      const tok = tokens[pos];
+      if (!tok) throw new Error('Unexpected end');
+      if (t && tok.t !== t) throw new Error('Expected ' + t + ' got ' + tok.t);
+      if (v !== undefined && tok.v !== v) throw new Error('Expected ' + v);
+      pos++; return tok;
+    }
+    function parseExpr() { return parseAddSub(); }
+    function parseAddSub() {
+      let left = parseMulDiv();
+      while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+        const op = eat('op').v; const right = parseMulDiv();
+        left = { type: 'bin', op, left, right };
+      }
+      return left;
+    }
+    function parseMulDiv() {
+      let left = parsePow();
+      while (peek() && peek().t === 'op' && (peek().v === '*' || peek().v === '/' || peek().v === '%')) {
+        const op = eat('op').v; const right = parsePow();
+        left = { type: 'bin', op, left, right };
+      }
+      return left;
+    }
+    function parsePow() {
+      let left = parseUnary();
+      if (peek() && peek().t === 'op' && peek().v === '^') {
+        eat('op'); const right = parsePow();
+        left = { type: 'bin', op: '^', left, right };
+      }
+      return left;
+    }
+    function parseUnary() {
+      if (peek() && peek().t === 'op' && peek().v === '-') { eat('op'); return { type: 'neg', arg: parseUnary() }; }
+      return parseAtom();
+    }
+    function parseAtom() {
+      const tok = peek();
+      if (!tok) throw new Error('Unexpected end');
+      if (tok.t === 'num') { eat('num'); return { type: 'num', val: tok.v }; }
+      if (tok.t === 'str') { eat('str'); return { type: 'str', val: tok.v }; }
+      if (tok.t === 'id') {
+        eat('id');
+        if (peek() && peek().t === 'op' && peek().v === '(') {
+          eat('op', '(');
+          const args = [];
+          if (!(peek() && peek().t === 'op' && peek().v === ')')) {
+            args.push(parseExpr());
+            while (peek() && peek().t === 'op' && peek().v === ',') { eat('op', ','); args.push(parseExpr()); }
+          }
+          eat('op', ')');
+          if (!FUNCS.has(tok.v)) throw new Error('Unknown function: ' + tok.v);
+          return { type: 'fn', name: tok.v, args };
+        }
+        return { type: 'col', name: tok.v };
+      }
+      if (tok.t === 'op' && tok.v === '(') {
+        eat('op', '('); const e = parseExpr(); eat('op', ')'); return e;
+      }
+      throw new Error('Unexpected token: ' + JSON.stringify(tok));
+    }
+    const ast = parseExpr();
+    if (pos < tokens.length) throw new Error('Unexpected trailing tokens');
+    return ast;
+  }
+  function evalAST(node, row, cols) {
+    if (!node) return 0;
+    switch (node.type) {
+      case 'num': return node.val;
+      case 'str': return node.val;
+      case 'col': return row[node.name] !== undefined ? row[node.name] : 0;
+      case 'neg': return -evalAST(node.arg, row, cols);
+      case 'bin': {
+        const l = evalAST(node.left, row, cols);
+        const r = evalAST(node.right, row, cols);
+        switch (node.op) {
+          case '+': return l + r; case '-': return l - r;
+          case '*': return l * r; case '/': return r !== 0 ? l / r : 0;
+          case '%': return r !== 0 ? l % r : 0; case '^': return Math.pow(l, r);
+        }
+        return 0;
+      }
+      case 'fn': {
+        const args = node.args.map(a => evalAST(a, row, cols));
+        switch (node.name) {
+          case 'abs': return Math.abs(args[0]);
+          case 'sqrt': return Math.sqrt(args[0]);
+          case 'log': return Math.log(args[0]);
+          case 'exp': return Math.exp(args[0]);
+          case 'round': return Math.round(args[0]);
+          case 'floor': return Math.floor(args[0]);
+          case 'ceil': return Math.ceil(args[0]);
+          case 'min': return Math.min(...args);
+          case 'max': return Math.max(...args);
+          case 'if': return args[0] ? args[1] : args[2];
+          case 'concat': return args.join('');
+          case 'contains': return String(args[0]).includes(String(args[1])) ? 1 : 0;
+          case 'len': return String(args[0]).length;
+        }
+      }
+    }
+    return 0;
+  }
+  return {
+    compile(expr) {
+      const tokens = tokenize(expr);
+      const ast = parse(tokens);
+      return (row, cols) => evalAST(ast, row, cols);
+    }
+  };
+})();
+
+// ─── App State ─────────────────────────────────────────────────────────────────
+const App = {
+  rawRows: [],       // original data
+  viewRows: [],      // filtered/sorted view
+  columns: [],        // column definitions {name, type, origType}
+  calcDefs: [],       // {name, expr, fn}
+  sortCol: '', sortDir: 'asc',
+  filterCol: '', filterVal: '',
+  searchStr: '',
+  activeTab: 'table',
+  dashPanels: [],
+  chartCanvas: null, chartCtx: null,
+
+  // ─── Init ────────────────────────────────────────────────────────────────────
+  init() {
+    this.chartCanvas = document.getElementById('main-chart');
+    this.chartCtx = this.chartCanvas.getContext('2d');
+    window.addEventListener('resize', () => { this.renderChart(); this.layoutDash(); });
+    this.loadFromStorage();
+    this.setStatus('Ready. Load data to begin.');
+  },
+
+  setStatus(msg) { document.getElementById('st-msg').textContent = msg; },
+  setRowCount(n) { document.getElementById('row-count').textContent = n + ' rows'; document.getElementById('st-rows').textContent = n + ' rows'; },
+
+  // ─── Data Loading ─────────────────────────────────────────────────────────────
+  parseCSV(text) {
+    const lines = text.trim().split(/\r?\n/);
+    if (lines.length < 2) { this.setStatus('CSV needs header + data rows'); return; }
+    const headers = this.parseCSVLine(lines[0]);
+    const rows = [];
+    const CHUNK = 2000;
+    for (let i = 1; i < lines.length; i++) {
+      const vals = this.parseCSVLine(lines[i]);
+      const obj = {};
+      headers.forEach((h, j) => { obj[h] = vals[j] !== undefined ? vals[j] : ''; });
+      rows.push(obj);
+      if (rows.length % CHUNK === 0) { /* yield to browser */ }
+    }
+    this.setData(rows, headers);
+  },
+
+  parseCSVLine(line) {
+    const result = []; let cur = ''; let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inQ) {
+        if (ch === '"') {
+          if (line[i+1] === '"') { cur += '"'; i++; }
+          else inQ = false;
+        } else cur += ch;
+      } else {
+        if (ch === '"') inQ = true;
+        else if (ch === ',') { result.push(cur.trim()); cur = ''; }
+        else cur += ch;
+      }
+    }
+    result.push(cur.trim());
+    return result;
+  },
+
+  parseJSON(text) {
+    try {
+      const data = JSON.parse(text);
+      let rows = Array.isArray(data) ? data : (data.rows || data.data || [data]);
+      if (!rows.length) { this.setStatus('JSON empty'); return; }
+      const cols = [...new Set(rows.flatMap(r => Object.keys(r)))];
+      this.setData(rows, cols);
+    } catch(e) { this.setStatus('JSON parse error: ' + e.message); }
+  },
+
+  setData(rows, cols) {
+    this.rawRows = rows;
+    this.inferColumns(cols);
+    this.applyAll();
+    this.setStatus('Loaded ' + rows.length + ' rows, ' + cols.length + ' columns');
+    this.setRowCount(rows.length);
+    this.buildColUI();
+    this.buildChartSelectors();
+    this.buildPivotSelectors();
+    this.buildCalcColsList();
+  },
+
+  inferColumns(colNames) {
+    this.columns = colNames.map(name => {
+      let numCount = 0, dateCount = 0, total = 0;
+      const sample = this.rawRows.slice(0, 500);
+      sample.forEach(r => {
+        const v = r[name];
+        if (v === '' || v === null || v === undefined) return;
+        total++;
+        if (!isNaN(parseFloat(v)) && isFinite(v)) numCount++;
+        if (!isNaN(Date.parse(v))) dateCount++;
+      });
+      let type = 'string';
+      if (total > 0) {
+        if (numCount / total > 0.8) type = 'number';
+        else if (dateCount / total > 0.8) type = 'date';
+      }
+      return { name, type };
+    });
+    this.viewRows = [...this.rawRows];
+    this.populateSortFilter();
+    this.renderTable();
+    this.buildStats();
+  },
+
+  // ─── Column UI ────────────────────────────────────────────────────────────────
+  buildColUI() {
+    const el = document.getElementById('col-list');
+    el.innerHTML = this.columns.map((c, i) =>
+      `<div class="col-item" onclick="App.editColType(${i})" title="Click to change type">
+        <span>${c.name}</span>
+        <span class="col-badge" id="badge-${i}">${c.type}</span>
+      </div>`
+    ).join('');
+  },
+
+  editColType(i) {
+    const c = this.columns[i];
+    const types = ['string','number','date','boolean'];
+    const cur = types.indexOf(c.type);
+    c.type = types[(cur + 1) % types.length];
+    document.getElementById('badge-' + i).textContent = c.type;
+    this.applyAll();
+  },
+
+  // ─── Sort / Filter / Search ───────────────────────────────────────────────────
+  populateSortFilter() {
+    const sc = document.getElementById('sort-col');
+    const fc = document.getElementById('filter-col');
+    const opts = '<option value="">—</option>' + this.columns.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+    sc.innerHTML = opts; fc.innerHTML = opts;
+    const cx = document.getElementById('chart-x');
+    const cy = document.getElementById('chart-y');
+    const cc = document.getElementById('chart-color');
+    cx.innerHTML = '<option value="">—</option>' + this.columns.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+    cy.innerHTML = '<option value="">—</option>' + this.columns.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+    cc.innerHTML = '<option value="">—</option>' + this.columns.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  },
+
+  applySearch() {
+    this.searchStr = document.getElementById('search-input').value.toLowerCase();
+    this.applyAll();
+  },
+  applySort() {
+    this.sortCol = document.getElementById('sort-col').value;
+    this.sortDir = document.getElementById('sort-dir').value;
+    this.applyAll();
+  },
+  applyFilter() {
+    this.filterCol = document.getElementById('filter-col').value;
+    this.filterVal = document.getElementById('filter-val').value;
+    this.applyAll();
+  },
+  resetFilters() {
+    document.getElementById('search-input').value = '';
+    document.getElementById('filter-val').value = '';
+    document.getElementById('sort-col').value = '';
+    this.searchStr = ''; this.filterCol = ''; this.filterVal = ''; this.sortCol = '';
+    this.applyAll();
+  },
+
+  applyAll() {
+    let rows = [...this.rawRows];
+    // search
+    if (this.searchStr) {
+      rows = rows.filter(r => Object.values(r).some(v => String(v).toLowerCase().includes(this.searchStr)));
+    }
+    // filter
+    if (this.filterCol && this.filterVal !== '') {
+      const fv = this.filterVal.toLowerCase();
+      rows = rows.filter(r => String(r[this.filterCol] || '').toLowerCase().includes(fv));
+    }
+    // sort
+    if (this.sortCol) {
+      const col = this.sortCol;
+      const dir = this.sortDir === 'asc' ? 1 : -1;
+      const colDef = this.columns.find(c => c.name === col);
+      rows.sort((a, b) => {
+        let av = a[col], bv = b[col];
+        if (colDef && colDef.type === 'number') { av = parseFloat(av)||0; bv = parseFloat(bv)||0; return (av - bv) * dir; }
+        if (colDef && colDef.type === 'date') { return (new Date(av) - new Date(bv)) * dir; }
+        return String(av||'').localeCompare(String(bv||'')) * dir;
+      });
+    }
+    this.viewRows = rows;
+    this.setRowCount(rows.length);
+    this.renderTable();
+    this.buildStats();
+    this.saveToStorage();
+  },
+
+  // ─── Table Rendering ──────────────────────────────────────────────────────────
+  renderTable() {
+    const wrap = document.getElementById('table-wrap');
+    const rows = this.viewRows.slice(0, 2000); // limit DOM rows for perf
+    const cols = this.columns.map(c => c.name);
+    let html = '<table><thead><tr>' + cols.map(c => `<th onclick="App.applySortCol('${c}')">${c}</th>`).join('') + '</tr></thead><tbody>';
+    rows.forEach(r => {
+      html += '<tr>' + cols.map(c => {
+        let v = r[c] !== undefined ? r[c] : '';
+        const colDef = this.columns.find(col => col.name === c);
+        if (colDef && colDef.type === 'number' && v !== '' && v !== null) v = parseFloat(v).toFixed(2);
+        return `<td title="${String(v).replace(/"/g,'&quot;')}">${String(v)}</td>`;
+      }).join('') + '</tr>';
+    });
+    html += '</tbody></table>';
+    if (this.viewRows.length > 2000) html += `<div style="padding:8px;color:var(--muted)">Showing first 2000 of ${this.viewRows.length} rows</div>`;
+    wrap.innerHTML = html;
+  },
+
+  applySortCol(name) {
+    const sc = document.getElementById('sort-col');
+    if (sc.value === name) {
+      document.getElementById('sort-dir').value = document.getElementById('sort-dir').value === 'asc' ? 'desc' : 'asc';
+    } else {
+      sc.value = name;
+    }
+    this.applySort();
+  },
+
+  // ─── Tab Switching ────────────────────────────────────────────────────────────
+  switchTab(name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById(name + '-pane').classList.add('active');
+    this.activeTab = name;
+    if (name === 'charts') this.renderChart();
+    if (name === 'stats') this.buildStats();
+    if (name === 'dashboard') this.layoutDash();
+  },
+
+  // ─── Charts ───────────────────────────────────────────────────────────────────
+  getChartNumericCol() {
+    const name = document.getElementById('chart-y').value;
+    if (!name) return null;
+    return this.columns.find(c => c.name === name);
+  },
+
+  getChartData() {
+    const type = document.getElementById('chart-type').value;
+    const xName = document.getElementById('chart-x').value;
+    const yName = document.getElementById('chart-y').value;
+    const cName = document.getElementById('chart-color').value;
+    const rows = this.viewRows;
+    if (!rows.length) return null;
+
+    if (type === 'scatter' && xName && yName) {
+      const pts = rows.map(r => ({ x: parseFloat(r[xName])||0, y: parseFloat(r[yName])||0, label: r[xName] })).slice(0, 5000);
+      return { type: 'scatter', pts };
+    }
+    if (type === 'histogram' && yName) {
+      const vals = rows.map(r => parseFloat(r[yName])).filter(v => !isNaN(v));
+      const min = Math.min(...vals), max = Math.max(...vals);
+      const bins = 20; const bw = (max - min) / bins || 1;
+      const counts = new Array(bins).fill(0);
+      vals.forEach(v => { const b = Math.min(Math.floor((v - min) / bw), bins - 1); counts[b]++; });
+      const labels = counts.map((_, i) => (min + i * bw).toFixed(1));
+      return { type: 'bar', labels, values: counts };
+    }
+    if (type === 'pie' && yName) {
+      const map = {};
+      rows.forEach(r => { const k = r[xName] || '(blank)'; map[k] = (map[k]||0) + (parseFloat(r[yName])||1); });
+      const entries = Object.entries(map).slice(0, 20);
+      return { type: 'pie', labels: entries.map(e=>e[0]), values: entries.map(e=>e[1]) };
+    }
+    if (type === 'stacked' && xName && yName && cName) {
+      const groups = {};
+      rows.forEach(r => {
+        const g = r[xName] || '(blank)'; const s = r[cName] || '(blank)';
+        if (!groups[g]) groups[g] = {};
+        groups[g][s] = (groups[g][s]||0) + (parseFloat(r[yName])||0);
+      });
+      const labels = Object.keys(groups).slice(0, 30);
+      const series = [...new Set(rows.map(r => r[cName] || '(blank)'))].slice(0, 10);
+      const datasets = series.map(s => labels.map(g => groups[g] && groups[g][s] ? groups[g][s] : 0));
+      return { type: 'stacked', labels, datasets, series };
+    }
+    if (type === 'heatmap' && xName && yName) {
+      const xVals = [...new Set(rows.map(r => r[xName]))].slice(0, 20);
+      const yVals = [...new Set(rows.map(r => r[yName]))].slice(0, 20);
+      const grid = yVals.map(() => xVals.map(() => 0));
+      const counts = yVals.map(() => xVals.map(() => 0));
+      rows.forEach(r => {
+        const xi = xVals.indexOf(r[xName]); const yi = yVals.indexOf(r[yName]);
+        if (xi >= 0 && yi >= 0) { grid[yi][xi] += parseFloat(r[yName])||0; counts[yi][xi]++; }
+      });
+      const avgGrid = grid.map((row, yi) => row.map((v, xi) => counts[yi][xi] ? v / counts[yi][xi] : 0));
+      return { type: 'heatmap', xLabels: xVals, yLabels: yVals, grid: avgGrid };
+    }
+    // default: bar or line
+    if (xName && yName) {
+      const map = {};
+      rows.forEach(r => { const k = r[xName] || '(blank)'; map[k] = (map[k]||0) + (parseFloat(r[yName])||0); });
+      const entries = Object.entries(map).slice(0, 50);
+      return { type: type === 'line' ? 'line' : 'bar', labels: entries.map(e=>e[0]), values: entries.map(e=>e[1]) };
+    }
+    return null;
+  },
+
+  renderChart() {
+    const canvas = this.chartCanvas;
+    const ctx = this.chartCtx;
+    const wrap = canvas.parentElement;
+    canvas.width = wrap.clientWidth - 24;
+    canvas.height = Math.min(400, window.innerHeight - 200);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const data = this.getChartData();
+    if (!data) { ctx.fillStyle='#aaa'; ctx.font='14px sans-serif'; ctx.textAlign='center'; ctx.fillText('Select columns to render chart', canvas.width/2, canvas.height/2); return; }
+    const W = canvas.width, H = canvas.height;
+    const PAD = { t: 20, r: 20, b: 60, l: 60 };
+    const cW = W - PAD.l - PAD.r, cH = H - PAD.t - PAD.b;
+
+    if (data.type === 'scatter') { this.drawScatter(ctx, data, PAD, cW, cH, W, H); return; }
+    if (data.type === 'heatmap') { this.drawHeatmap(ctx, data, PAD, cW, cH, W, H); return; }
+    if (data.type === 'pie') { this.drawPie(ctx, data, W, H); return; }
+    if (data.type === 'stacked') { this.drawStackedBar(ctx, data, PAD, cW, cH, W, H); return; }
+    if (data.type === 'line') { this.drawLine(ctx, data, PAD, cW, cH, W, H); return; }
+    this.drawBar(ctx, data, PAD, cW, cH, W, H);
+  },
+
+  drawBar(ctx, data, PAD, cW, cH, W, H) {
+    const { labels, values } = data;
+    const maxV = Math.max(...values, 1);
+    const bw = cW / labels.length;
+    ctx.save(); ctx.translate(PAD.l, PAD.t);
+    // axes
+    ctx.strokeStyle='#ccc'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,cH); ctx.lineTo(cW,cH); ctx.stroke();
+    // grid
+    for (let i=0;i<=5;i++) {
+      const y = cH - (i/5)*cH;
+      ctx.strokeStyle='#f0f0f0'; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(cW,y); ctx.stroke();
+      ctx.fillStyle='#888'; ctx.font='10px sans-serif'; ctx.textAlign='right';
+      ctx.fillText((maxV*i/5).toFixed(1), -4, y+4);
+    }
+    const COLORS = ['#3182ce','#e53e3e','#38a169','#d69e2e','#805ad5','#dd6b20','#319795','#d53f8c'];
+    values.forEach((v, i) => {
+      const bH = (v/maxV)*cH;
+      ctx.fillStyle = COLORS[i % COLORS.length];
+      ctx.fillRect(i*bw + bw*0.1, cH - bH, bw*0.8, bH);
+    });
+    // x labels
+    ctx.fillStyle='#444'; ctx.font='10px sans-serif'; ctx.textAlign='center';
+    labels.forEach((l, i) => {
+      if (labels.length > 20 && i % Math.ceil(labels.length/20) !== 0) return;
+      ctx.save(); ctx.translate(i*bw + bw/2, cH + 6); ctx.rotate(Math.PI/4);
+      ctx.textAlign='left'; ctx.fillText(String(l).substring(0,12), 0, 0); ctx.restore();
+    });
+    ctx.restore();
+  },
+
+  drawLine(ctx, data, PAD, cW, cH, W, H) {
+    const { labels, values } = data;
+    const maxV = Math.max(...values, 1); const minV = Math.min(...values, 0);
+    const range = maxV - minV || 1;
+    ctx.save(); ctx.translate(PAD.l, PAD.t);
+    ctx.strokeStyle='#ccc'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,cH); ctx.lineTo(cW,cH); ctx.stroke();
+    for (let i=0;i<=5;i++) {
+      const y = cH - (i/5)*cH;
+      ctx.strokeStyle='#f0f0f0'; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(cW,y); ctx.stroke();
+      ctx.fillStyle='#888'; ctx.font='10px sans-serif'; ctx.textAlign='right';
+      ctx.fillText((minV + range*i/5).toFixed(1), -4, y+4);
+    }
+    ctx.strokeStyle='#3182ce'; ctx.lineWidth=2; ctx.beginPath();
+    values.forEach((v, i) => {
+      const x = (i / (values.length-1||1)) * cW;
+      const y = cH - ((v - minV) / range) * cH;
+      i === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+    // dots
+    ctx.fillStyle='#3182ce';
+    values.forEach((v, i) => {
+      if (values.length > 100 && i % Math.ceil(values.length/100) !== 0) return;
+      const x = (i / (values.length-1||1)) * cW;
+      const y = cH - ((v - minV) / range) * cH;
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI*2); ctx.fill();
+    });
+    ctx.restore();
+  },
+
+  drawScatter(ctx, data, PAD, cW, cH, W, H) {
+    const { pts } = data;
+    const xs = pts.map(p=>p.x), ys = pts.map(p=>p.y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    const rX = maxX-minX||1, rY = maxY-minY||1;
+    ctx.save(); ctx.translate(PAD.l, PAD.t);
+    ctx.strokeStyle='#ccc'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,cH); ctx.lineTo(cW,cH); ctx.stroke();
+    ctx.fillStyle='rgba(49,130,206,0.5)';
+    pts.forEach(p => {
+      const x = ((p.x-minX)/rX)*cW;
+      const y = cH - ((p.y-minY)/rY)*cH;
+      ctx.beginPath(); ctx.arc(x,y,3,0,Math.PI*2); ctx.fill();
+    });
+    ctx.restore();
+  },
+
+  drawHeatmap(ctx, data, PAD, cW, cH, W, H) {
+    const { xLabels, yLabels, grid } = data;
+    const bw = cW / xLabels.length, bh = cH / yLabels.length;
+    const flat = grid.flat(); const maxV = Math.max(...flat, 1);
+    ctx.save(); ctx.translate(PAD.l, PAD.t);
+    grid.forEach((row, yi) => {
+      row.forEach((v, xi) => {
+        const intensity = v / maxV;
+        ctx.fillStyle = `rgba(49,130,206,${intensity*0.9})`;
+        ctx.fillRect(xi*bw, yi*bh, bw-1, bh-1);
+      });
+    });
+    ctx.fillStyle='#444'; ctx.font='9px sans-serif'; ctx.textAlign='center';
+    xLabels.forEach((l, i) => { ctx.save(); ctx.translate(i*bw+bw/2, cH+4); ctx.rotate(Math.PI/4); ctx.textAlign='left'; ctx.fillText(String(l).substring(0,8),0,0); ctx.restore(); });
+    ctx.textAlign='right';
+    yLabels.forEach((l, i) => { ctx.fillText(String(l).substring(0,10), -4, i*bh+bh/2+3); });
+    ctx.restore();
+  },
+
+  drawPie(ctx, data, W, H) {
+    const { labels, values } = data;
+    const total = values.reduce((a,b)=>a+b,0)||1;
+    const cx = W/2, cy = H/2, r = Math.min(W,H)*0.35;
+    const COLORS = ['#3182ce','#e53e3e','#38a169','#d69e2e','#805ad5','#dd6b20','#319795','#d53f8c','#2b6cb0','#c05621'];
+    let angle = -Math.PI/2;
+    values.forEach((v, i) => {
+      const slice = (v/total)*Math.PI*2;
+      ctx.beginPath(); ctx.moveTo(cx,cy);
+      ctx.arc(cx,cy,r,angle,angle+slice);
+      ctx.closePath();
+      ctx.fillStyle = COLORS[i%COLORS.length]; ctx.fill();
+      // label
+      const mid = angle + slice/2;
+      const lx = cx + Math.cos(mid)*(r*0.65), ly = cy + Math.sin(mid)*(r*0.65);
+      ctx.fillStyle='#fff'; ctx.font='11px sans-serif'; ctx.textAlign='center';
+      if (v/total > 0.04) ctx.fillText(String(labels[i]).substring(0,8), lx, ly);
+      angle += slice;
+    });
+    // legend
+    ctx.textAlign='left'; ctx.font='11px sans-serif';
+    labels.slice(0,10).forEach((l,i) => {
+      ctx.fillStyle=COLORS[i%COLORS.length];
+      ctx.fillRect(W-120, 20+i*16, 10, 10);
+      ctx.fillStyle='#444'; ctx.fillText(String(l).substring(0,15), W-106, 30+i*16);
+    });
+  },
+
+  drawStackedBar(ctx, data, PAD, cW, cH, W, H) {
+    const { labels, datasets, series } = data;
+    const totals = labels.map((_, i) => datasets.reduce((s,ds)=>s+ds[i],0));
+    const maxV = Math.max(...totals, 1);
+    const bw = cW / labels.length;
+    const COLORS = ['#3182ce','#e53e3e','#38a169','#d69e2e','#805ad5','#dd6b20','#319795','#d53f8c'];
+    ctx.save(); ctx.translate(PAD.l, PAD.t);
+    ctx.strokeStyle='#ccc'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,cH); ctx.lineTo(cW,cH); ctx.stroke();
+    labels.forEach((l, i) => {
+      let cumY = 0;
+      datasets.forEach((ds, si) => {
+        const v = ds[i]; const bH = (v/maxV)*cH;
+        ctx.fillStyle = COLORS[si%COLORS.length];
+        ctx.fillRect(i*bw+bw*0.1, cH-cumY-bH, bw*0.8, bH);
+        cumY += bH;
+      });
+    });
+    ctx.fillStyle='#444'; ctx.font='10px sans-serif'; ctx.textAlign='center';
+    labels.forEach((l,i) => {
+      if (labels.length>20 && i%Math.ceil(labels.length/20)!==0) return;
+      ctx.save(); ctx.translate(i*bw+bw/2, cH+6); ctx.rotate(Math.PI/4);
+      ctx.textAlign='left'; ctx.fillText(String(l).substring(0,10),0,0); ctx.restore();
+    });
+    // legend
+    ctx.textAlign='left'; ctx.font='11px sans-serif';
+    series.slice(0,8).forEach((s,i) => {
+      ctx.fillStyle=COLORS[i%COLORS.length];
+      ctx.fillRect(PAD.l, -18, 10, 10);
+      ctx.fillStyle='#444'; ctx.fillText(String(s).substring(0,15), PAD.l+14, -8);
+      ctx.fillStyle=COLORS[(i+1)%COLORS.length];
+    });
+    ctx.restore();
+  },
+
+  exportChartPNG() {
+    const a = document.createElement('a');
+    a.download = 'chart.png';
+    a.href = this.chartCanvas.toDataURL('image/png');
+    a.click();
+  },
+
+  // ─── Statistics ──────────────────────────────────────────────────────────────
+  buildStats() {
+    const grid = document.getElementById('stats-grid');
+    const numCols = this.columns.filter(c => c.type === 'number');
+    if (!numCols.length) { grid.innerHTML = '<p style="color:var(--muted)">No numeric columns found.</p>'; return; }
+    const rows = this.viewRows;
+    grid.innerHTML = numCols.map(col => {
+      const vals = rows.map(r => parseFloat(r[col.name])).filter(v => !isNaN(v));
+      if (!vals.length) return '';
+      const sorted = [...vals].sort((a,b)=>a-b);
+      const n = vals.length;
+      const min = sorted[0], max = sorted[n-1];
+      const mean = vals.reduce((a,b)=>a+b,0)/n;
+      const median = n%2===0 ? (sorted[n/2-1]+sorted[n/2])/2 : sorted[Math.floor(n/2)];
+      const std = Math.sqrt(vals.reduce((s,v)=>s+(v-mean)**2,0)/n);
+      const p10 = sorted[Math.floor(n*0.1)];
+      const p90 = sorted[Math.floor(n*0.9)];
+      const unique = new Set(vals).size;
+      const missing = rows.length - n;
+      return `<div class="stat-card">
+        <h4>${col.name}</h4>
+        <div class="stat-row"><span>Count</span><span>${n}</span></div>
+        <div class="stat-row"><span>Missing</span><span>${missing}</span></div>
+        <div class="stat-row"><span>Unique</span><span>${unique}</span></div>
+        <div class="stat-row"><span>Min</span><span>${min.toFixed(4)}</span></div>
+        <div class="stat-row"><span>Max</span><span>${max.toFixed(4)}</span></div>
+        <div class="stat-row"><span>Mean</span><span>${mean.toFixed(4)}</span></div>
+        <div class="stat-row"><span>Median</span><span>${median.toFixed(4)}</span></div>
+        <div class="stat-row"><span>Std Dev</span><span>${std.toFixed(4)}</span></div>
+        <div class="stat-row"><span>P10</span><span>${p10.toFixed(4)}</span></div>
+        <div class="stat-row"><span>P90</span><span>${p90.toFixed(4)}</span></div>
+      </div>`;
+    }).join('');
+    // Correlations
+    if (numCols.length > 1) {
+      const corrHTML = this.buildCorrelations(numCols);
+      grid.innerHTML += corrHTML;
+    }
+  },
+
+  buildCorrelations(numCols) {
+    const rows = this.viewRows;
+    const n = numCols.length;
+    let html = `<div class="stat-card" style="grid-column:1/-1"><h4>Correlations</h4><table style="width:100%"><thead><tr><th></th>${numCols.map(c=>'<th>'+c.name+'</th>').join('')}</tr></thead><tbody>`;
+    for (let i=0;i<n;i++) {
+      html += `<tr><td><strong>${numCols[i].name}</strong></td>`;
+      for (let j=0;j<n;j++) {
+        const vals_i = rows.map(r=>parseFloat(r[numCols[i].name])).filter(v=>!isNaN(v));
+        const vals_j = rows.map(r=>parseFloat(r[numCols[j].name])).filter(v=>!isNaN(v));
+        const len = Math.min(vals_i.length, vals_j.length);
+        if (len < 2) { html += '<td>—</td>'; continue; }
+        const mi = vals_i.slice(0,len).reduce((a,b)=>a+b,0)/len;
+        const mj = vals_j.slice(0,len).reduce((a,b)=>a+b,0)/len;
+        let num=0, di=0, dj=0;
+        for (let k=0;k<len;k++) {
+          const dx = vals_i[k]-mi, dy = vals_j[k]-mj;
+          num += dx*dy; di += dx*dx; dj += dy*dy;
+        }
+        const corr = di&&dj ? num/Math.sqrt(di*dj) : 0;
+        const bg = Math.abs(corr)>0.7?'rgba(229,62,62,0.2)':Math.abs(corr)>0.4?'rgba(214,158,46,0.2)':'';
+        html += `<td style="background:${bg};text-align:center">${corr.toFixed(3)}</td>`;
+      }
+      html += '</tr>';
+    }
+    html += '</tbody></table></div>';
+    return html;
+  },
+
+  // ─── Pivot ────────────────────────────────────────────────────────────────────
+  buildPivotSelectors() {
+    ['pivot-row','pivot-col','pivot-val'].forEach(id => {
+      const el = document.getElementById(id);
+      el.innerHTML = '<option value="">—</option>' + this.columns.map(c=>`<option value="${c.name}">${c.name}</option>`).join('');
+    });
+  },
+
+  buildPivot() {
+    const rowCol = document.getElementById('pivot-row').value;
+    const colCol = document.getElementById('pivot-col').value;
+    const valCol = document.getElementById('pivot-val').value;
+    const agg = document.getElementById('pivot-agg').value;
+    if (!rowCol || !valCol) { alert('Select row and value columns'); return; }
+    const rows = this.viewRows;
+    const rowKeys = [...new Set(rows.map(r => r[rowCol] || '(blank)'))].slice(0, 100);
+    const colKeys = colCol ? [...new Set(rows.map(r => r[colCol] || '(blank)'))].slice(0, 50) : [''];
+    const result = {};
+    rowKeys.forEach(rk => { result[rk] = {}; colKeys.forEach(ck => result[rk][ck] = []); });
+    rows.forEach(r => {
+      const rk = r[rowCol] || '(blank)';
+      const ck = colCol ? (r[colCol] || '(blank)') : '';
+      const v = parseFloat(r[valCol]) || 0;
+      if (result[rk] && result[rk][ck] !== undefined) result[rk][ck].push(v);
+    });
+    let html = '<table><thead><tr><th>'+rowCol+'</th>' + colKeys.map(c=>'<th>'+(c||valCol)+'</th>').join('') + '</tr></thead><tbody>';
+    rowKeys.forEach(rk => {
+      html += '<tr><td><strong>'+rk+'</strong></td>';
+      colKeys.forEach(ck => {
+        const vals = result[rk] && result[rk][ck] ? result[rk][ck] : [];
+        let v = 0;
+        if (agg==='sum') v = vals.reduce((a,b)=>a+b,0);
+        else if (agg==='mean') v = vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : 0;
+        else if (agg==='count') v = vals.length;
+        else if (agg==='min') v = vals.length ? Math.min(...vals) : 0;
+        else if (agg==='max') v = vals.length ? Math.max(...vals) : 0;
+        html += '<td>'+(typeof v==='number'?v.toFixed(2):v)+'</td>';
+      });
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('pivot-result').innerHTML = html;
+  },
+
+  // ─── Calculated Columns ───────────────────────────────────────────────────────
+  addCalcCol() {
+    const name = document.getElementById('calc-name').value.trim();
+    const expr = document.getElementById('calc-expr').value.trim();
+    if (!name || !expr) { alert('Enter column name and expression'); return; }
+    try {
+      const fn = SafeExpr.compile(expr);
+      const colNames = this.columns.map(c=>c.name);
+      this.rawRows.forEach(r => {
+        try { r[name] = fn(r, colNames); } catch(e) { r[name] = 0; }
+      });
+      this.columns.push({ name, type: 'number' });
+      this.calcDefs.push({ name, expr });
+      this.applyAll();
+      this.buildColUI();
+      this.buildChartSelectors();
+      this.buildPivotSelectors();
+      this.buildCalcColsList();
+      this.setStatus('Added calculated column: ' + name);
+      document.getElementById('calc-name').value = '';
+      document.getElementById('calc-expr').value = '';
+    } catch(e) {
+      alert('Expression error: ' + e.message);
+    }
+  },
+
+  buildCalcColsList() {
+    const el = document.getElementById('calc-cols-list');
+    if (!this.calcDefs.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<h4 style="margin-bottom:6px">Calculated Columns</h4>' +
+      this.calcDefs.map((d,i) => `<div class="stat-row"><span>${d.name}</span><span style="color:var(--muted)">${d.expr}</span>
+        <button onclick="App.removeCalcCol(${i})" style="background:none;border:none;color:var(--danger);cursor:pointer">✕</button></div>`).join('');
+  },
+
+  removeCalcCol(i) {
+    const d = this.calcDefs[i];
+    this.rawRows.forEach(r => delete r[d.name]);
+    this.columns = this.columns.filter(c => c.name !== d.name);
+    this.calcDefs.splice(i, 1);
+    this.applyAll();
+    this.buildColUI();
+    this.buildCalcColsList();
+  },
+
+  // ─── Dashboard ────────────────────────────────────────────────────────────────
+  addDashPanel() {
+    this.dashPanels.push({ id: Date.now(), type: 'bar', title: 'Panel ' + (this.dashPanels.length+1) });
+    this.layoutDash();
+  },
+
+  layoutDash() {
+    const grid = document.getElementById('dash-grid');
+    grid.innerHTML = this.dashPanels.map((p, i) => `
+      <div class="dash-panel" id="dp-${p.id}" style="grid-column:span 4;grid-row:span 3">
+        <div class="dash-panel-header">
+          <span>${p.title}</span>
+          <select onchange="App.dashPanels[${i}].type=this.value;App.renderDashPanel(${i})" style="font-size:11px;padding:2px 4px">
+            <option value="bar"${p.type==='bar'?' selected':''}>Bar</option>
+            <option value="line"${p.type==='line'?' selected':''}>Line</option>
+            <option value="pie"${p.type==='pie'?' selected':''}>Pie</option>
+            <option value="scatter"${p.type==='scatter'?' selected':''}>Scatter</option>
+          </select>
+          <button class="close-btn" onclick="App.removeDashPanel(${i})">✕</button>
+        </div>
+        <div class="dash-panel-body"><canvas id="dc-${p.id}" style="width:100%;height:100%"></canvas></div>
+      </div>`).join('');
+    this.dashPanels.forEach((p, i) => this.renderDashPanel(i));
+  },
+
+  renderDashPanel(i) {
+    const p = this.dashPanels[i];
+    const canvas = document.getElementById('dc-' + p.id);
+    if (!canvas) return;
+    const parent = canvas.parentElement;
+    canvas.width = parent.clientWidth || 300;
+    canvas.height = parent.clientHeight || 200;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!this.rawRows.length) { ctx.fillStyle='#aaa'; ctx.fillText('No data',10,20); return; }
+    // Use first two columns as demo
+    const cols = this.columns;
+    if (cols.length < 2) { ctx.fillStyle='#aaa'; ctx.fillText('Need 2+ columns',10,20); return; }
+    const xCol = cols[0].name, yCol = cols[1].name;
+    const type = p.type;
+    if (type === 'scatter') {
+      const pts = this.viewRows.slice(0,500).map(r=>({x:parseFloat(r[xCol])||0,y:parseFloat(r[yCol])||0}));
+      const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+      const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+      const rX=maxX-minX||1,rY=maxY-minY||1;
+      const PAD=20,cW=canvas.width-PAD*2,cH=canvas.height-PAD*2;
+      ctx.save();ctx.translate(PAD,PAD);
+      ctx.fillStyle='rgba(49,130,206,0.5)';
+      pts.forEach(pt=>{
+        const x=((pt.x-minX)/rX)*cW,y=cH-((pt.y-minY)/rY)*cH;
+        ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();
+      });
+      ctx.restore();
+    } else if (type === 'pie') {
+      const map={};
+      this.viewRows.slice(0,1000).forEach(r=>{const k=r[xCol]||'(blank)';map[k]=(map[k]||0)+(parseFloat(r[yCol])||1);});
+      const entries=Object.entries(map).slice(0,8);
+      const labels=entries.map(e=>e[0]),values=entries.map(e=>e[1]);
+      const total=values.reduce((a,b)=>a+b,0)||1;
+      const cx=canvas.width/2,cy=canvas.height/2,r=Math.min(canvas.width,canvas.height)*0.35;
+      const COLORS=['#3182ce','#e53e3e','#38a169','#d69e2e','#805ad5','#dd6b20','#319795','#d53f8c'];
+      let angle=-Math.PI/2;
+      values.forEach((v,i)=>{
+        const slice=(v/total)*Math.PI*2;
+        ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,angle,angle+slice);ctx.closePath();
+        ctx.fillStyle=COLORS[i%COLORS.length];ctx.fill();
+        angle+=slice;
+      });
+    } else {
+      // bar or line
+      const map={};
+      this.viewRows.slice(0,1000).forEach(r=>{const k=r[xCol]||'(blank)';map[k]=(map[k]||0)+(parseFloat(r[yCol])||0);});
+      const entries=Object.entries(map).slice(0,20);
+      const labels=entries.map(e=>e[0]),values=entries.map(e=>e[1]);
+      const maxV=Math.max(...values,1);
+      const PAD={t:10,r:10,b:40,l:40};
+      const cW=canvas.width-PAD.l-PAD.r,cH=canvas.height-PAD.t-PAD.b;
+      ctx.save();ctx.translate(PAD.l,PAD.t);
+      ctx.strokeStyle='#ccc';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,cH);ctx.lineTo(cW,cH);ctx.stroke();
+      if (type==='line') {
+        ctx.strokeStyle='#3182ce';ctx.lineWidth=2;ctx.beginPath();
+        values.forEach((v,i)=>{
+          const x=(i/(values.length-1||1))*cW,y=cH-(v/maxV)*cH;
+          i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+        });
+        ctx.stroke();
+      } else {
+        const bw=cW/values.length;
+        values.forEach((v,i)=>{
+          const bH=(v/maxV)*cH;
+          ctx.fillStyle='#3182ce';ctx.fillRect(i*bw+bw*0.1,cH-bH,bw*0.8,bH);
+        });
+      }
+      ctx.restore();
+    }
+  },
+
+  removeDashPanel(i) { this.dashPanels.splice(i,1); this.layoutDash(); },
+  saveDashboard() {
+    localStorage.setItem('do_dash', JSON.stringify(this.dashPanels));
+    this.setStatus('Dashboard saved');
+  },
+  loadDashboard() {
+    const s = localStorage.getItem('do_dash');
+    if (s) { this.dashPanels = JSON.parse(s); this.layoutDash(); this.setStatus('Dashboard loaded'); }
+    else this.setStatus('No saved dashboard');
+  },
+  exportDashboardJSON() {
+    const blob = new Blob([JSON.stringify(this.dashPanels, null, 2)], {type:'application/json'});
+    const a = document.createElement('a'); a.download='dashboard.json'; a.href=URL.createObjectURL(blob); a.click();
+  },
+  importDashboardJSON() {
+    const inp = document.createElement('input'); inp.type='file'; inp.accept='.json';
+    inp.onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = ev => { try { this.dashPanels = JSON.parse(ev.target.result); this.layoutDash(); this.setStatus('Dashboard imported'); } catch(e) { alert('Invalid JSON'); } };
+      r.readAsText(f);
+    };
+    inp.click();
+  },
+
+  // ─── Persistence ──────────────────────────────────────────────────────────────
+  saveToStorage() {
+    try {
+      const data = this.viewRows.slice(0, 5000);
+      localStorage.setItem('do_data', JSON.stringify(data));
+      localStorage.setItem('do_cols', JSON.stringify(this.columns));
+    } catch(e) { /* quota exceeded — ignore */ }
+  },
+  loadFromStorage() {
+    try {
+      const data = localStorage.getItem('do_data');
+      const cols = localStorage.getItem('do_cols');
+      if (data && cols) {
+        this.rawRows = JSON.parse(data);
+        this.columns = JSON.parse(cols);
+        this.applyAll();
+        this.buildColUI();
+        this.buildChartSelectors();
+        this.buildPivotSelectors();
+        this.setStatus('Loaded from previous session (' + this.rawRows.length + ' rows)');
+      }
+    } catch(e) {}
+  },
+
+  // ─── File Operations ──────────────────────────────────────────────────────────
+  loadCSV() {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `<div class="modal"><h3>Paste CSV Data</h3>
+      <textarea id="csv-paste" placeholder="col1,col2,col3&#10;val1,val2,val3"></textarea>
+      <div class="btn-row"><button class="btn-cancel" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+      <button class="btn-primary" onclick="App.importPastedCSV()">Load</button></div></div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#csv-paste').focus();
+  },
+  importPastedCSV() {
+    const text = document.getElementById('csv-paste').value;
+    if (!text.trim()) return;
+    this.parseCSV(text);
+    document.querySelector('.modal-overlay').remove();
+  },
+  uploadFile() { document.getElementById('file-input').click(); },
+  handleFile(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      const text = ev.target.result;
+      if (f.name.endsWith('.json')) this.parseJSON(text);
+      else this.parseCSV(text);
+    };
+    r.readAsText(f);
+    e.target.value = '';
+  },
+  exportJSON() {
+    if (!this.viewRows.length) { alert('No data to export'); return; }
+    const blob = new Blob([JSON.stringify(this.viewRows, null, 2)], {type:'application/json'});
+    const a = document.createElement('a'); a.download='data.json'; a.href=URL.createObjectURL(blob); a.click();
+  },
+  importJSON() {
+    const inp = document.createElement('input'); inp.type='file'; inp.accept='.json';
+    inp.onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = ev => this.parseJSON(ev.target.result);
+      r.readAsText(f);
+      e.target.value = '';
+    };
+    inp.click();
+  },
+  clearAll() {
+    this.rawRows = []; this.viewRows = []; this.columns = []; this.calcDefs = [];
+    document.getElementById('table-wrap').innerHTML = '';
+    document.getElementById('stats-grid').innerHTML = '';
+    document.getElementById('pivot-result').innerHTML = '';
+    document.getElementById('calc-cols-list').innerHTML = '';
+    document.getElementById('col-list').innerHTML = '';
+    this.setRowCount(0);
+    this.setStatus('Cleared');
+  },
+
+  generateSample() {
+    const n = 10000;
+    const cats = ['Alpha','Beta','Gamma','Delta','Epsilon'];
+    const regions = ['North','South','East','West'];
+    const rows = [];
+    for (let i = 0; i < n; i++) {
+      rows.push({
+        id: i + 1,
+        category: cats[Math.floor(Math.random()*cats.length)],
+        region: regions[Math.floor(Math.random()*regions.length)],
+        value: Math.round(Math.random()*10000)/10,
+        quantity: Math.floor(Math.random()*100),
+        price: Math.round((Math.random()*50+5)*100)/100,
+        score: Math.round(Math.random()*100),
+        date: new Date(2020,0,1+Math.floor(Math.random()*1460)).toISOString().slice(0,10)
+      });
+    }
+    const cols = ['id','category','region','value','quantity','price','score','date'];
+    this.setData(rows, cols);
+    this.setStatus('Generated sample dataset: ' + n + ' rows');
+  }
+};
+
+// ─── Boot ──────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => App.init());
+</script>
+</body>
+</html>

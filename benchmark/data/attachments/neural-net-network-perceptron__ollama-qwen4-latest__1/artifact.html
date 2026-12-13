@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Perceptron Visualization</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            overflow: hidden;
+        }
+        
+        .container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            padding: 10px;
+            gap: 10px;
+        }
+        
+        .toolbar {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .toolbar h1 {
+            font-size: 24px;
+            color: #667eea;
+            margin-right: 20px;
+        }
+        
+        .control-group {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        button, select {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 5px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+        }
+        
+        button {
+            background: #667eea;
+            color: white;
+        }
+        
+        button:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        
+        button:active {
+            transform: translateY(0);
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        select {
+            background: white;
+            border: 2px solid #667eea;
+        }
+        
+        .main-content {
+            display: flex;
+            gap: 10px;
+            flex: 1;
+            min-height: 0;
+        }
+        
+        .config-panel {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            width: 250px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overflow-y: auto;
+        }
+        
+        .config-section {
+            border-bottom: 1px solid #eee;
+            padding-bottom: 15px;
+        }
+        
+        .config-section:last-child {
+            border-bottom: none;
+        }
+        
+        .config-section h3 {
+            font-size: 14px;
+            color: #667eea;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            font-weight: 700;
+        }
+        
+        .slider-group {
+            margin-bottom: 15px;
+        }
+        
+        .slider-group label {
+            display: block;
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        
+        .slider-group input[type="range"] {
+            width: 100%;
+            margin-bottom: 5px;
+        }
+        
+        .slider-value {
+            font-size: 12px;
+            color: #667eea;
+            font-weight: 600;
+        }
+        
+        .workspace {
+            flex: 1;
+            display: flex;
+            gap: 10px;
+            min-width: 0;
+        }
+        
+        .plane-container {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .perceptron-container {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .diagnostics-panel {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            width: 250px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overflow-y: auto;
+        }
+        
+        .diagnostic-item {
+            background: #f8f9ff;
+            padding: 12px;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        
+        .diagnostic-item h4 {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+        }
+        
+        .diagnostic-item .value {
+            font-size: 18px;
+            font-weight: 700;
+            color: #667eea;
+        }
+        
+        .bottom-panel {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            height: 200px;
+            display: flex;
+            gap: 15px;
+        }
+        
+        .analysis-section {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .analysis-section h3 {
+            font-size: 14px;
+            color: #667eea;
+            text-transform: uppercase;
+        }
+        
+        .accuracy-chart {
+            flex: 1;
+            position: relative;
+        }
+        
+        .log-container {
+            flex: 1;
+            background: #f8f9ff;
+            border-radius: 8px;
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 12px;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .log-entry {
+            margin-bottom: 5px;
+            padding: 5px;
+            border-left: 3px solid #667eea;
+            padding-left: 10px;
+        }
+        
+        .log-entry.error {
+            border-left-color: #e74c3c;
+            background: #fee;
+        }
+        
+        .log-entry.success {
+            border-left-color: #2ecc71;
+            background: #efe;
+        }
+        
+        .xor-explanation {
+            background: #fff3cd;
+            padding: 12px;
+            border-radius: 8px;
+            border-left: 4px solid #ffc107;
+            font-size: 11px;
+            line-height: 1.4;
+        }
+        
+        .xor-explanation h4 {
+            color: #856404;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+        
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        
+        .point {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+        
+        .point:hover {
+            transform: translate(-50%, -50%) scale(1.5);
+            z-index: 10;
+        }
+        
+        .point.class-0 {
+            background: #3498db;
+            box-shadow: 0 0 10px rgba(52, 152, 219, 0.6);
+        }
+        
+        .point.class-1 {
+            background: #e74c3c;
+            box-shadow: 0 0 10px rgba(231, 76, 60, 0.6);
+        }
+        
+        .point.misclassified {
+            animation: pulse 0.5s ease-in-out;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { transform: translate(-50%, -50%) scale(1); }
+            50% { transform: translate(-50%, -50%) scale(2); }
+        }
+        
+        .decision-boundary {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        .neuron-diagram {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        
+        .weight-value {
+            position: absolute;
+            background: rgba(102, 126, 234, 0.9);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+        
+        .checkbox-group input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        
+        .status-indicator.active {
+            background: #2ecc71;
+            animation: blink 1s infinite;
+        }
+        
+        .status-indicator.inactive {
+            background: #95a5a6;
+        }
+        
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="toolbar">
+            <h1>🧠 Perceptron Visualizer</h1>
+            <div class="control-group">
+                <label>Dataset:</label>
+                <select id="dataset-select">
+                    <option value="separable">Linearly Separable</option>
+                    <option value="non-separable">Non-Separable (XOR)</option>
+                    <option value="circles">Concentric Circles</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <button id="btn-start">▶ Start</button>
+                <button id="btn-pause" disabled>⏸ Pause</button>
+                <button id="btn-step">⏭ Step</button>
+                <button id="btn-reset">🔄 Reset</button>
+                <button id="btn-randomize">🎲 Randomize</button>
+            </div>
+            <div class="control-group">
+                <span class="status-indicator inactive" id="status-indicator"></span>
+                <span id="status-text">Ready</span>
+            </div>
+        </div>
+        
+        <div class="main-content">
+            <div class="config-panel">
+                <div class="config-section">
+                    <h3>Learning Parameters</h3>
+                    <div class="slider-group">
+                        <label>Learning Rate: <span class="slider-value" id="lr-value">0.01</span></label>
+                        <input type="range" id="learning-rate" min="0.001" max="0.1" step="0.001" value="0.01">
+                    </div>
+                    <div class="slider-group">
+                        <label>Dataset Size: <span class="slider-value" id="size-value">100</span></label>
+                        <input type="range" id="dataset-size" min="50" max="500" step="10" value="100">
+                    </div>
+                </div>
+                
+                <div class="config-section">
+                    <h3>Current State</h3>
+                    <div class="diagnostic-item">
+                        <h4>Epoch</h4>
+                        <div class="value" id="epoch-display">0</div>
+                    </div>
+                    <div class="diagnostic-item">
+                        <h4>Accuracy</h4>
+                        <div class="value" id="accuracy-display">0%</div>
+                    </div>
+                    <div class="diagnostic-item">
+                        <h4>Weights</h4>
+                        <div class="value" style="font-size: 14px;" id="weights-display">[0.00, 0.00]</div>
+                    </div>
+                    <div class="diagnostic-item">
+                        <h4>Bias</h4>
+                        <div class="value" id="bias-display">0.00</div>
+                    </div>
+                </div>
+                
+                <div class="config-section">
+                    <h3>Visualization</h3>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="show-boundary" checked>
+                        <label for="show-boundary">Show Decision Boundary</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="show-grid" checked>
+                        <label for="show-grid">Show Grid</label>
+                    </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="animate-weights" checked>
+                        <label for="animate-weights">Animate Weight Changes</label>
+                    </div>
+                </div>
+                
+                <div class="config-section">
+                    <div class="xor-explanation">
+                        <h4>⚠️ Why Perceptrons Can't Solve XOR</h4>
+                        <p>A single-layer perceptron cannot learn XOR because it's not linearly separable. XOR requires a non-linear decision boundary, but perceptrons can only create linear boundaries (straight lines in 2D).</p>
+                        <p style="margin-top: 8px;"><strong>The problem:</strong> No matter where you draw a single line, you can't separate the XOR pattern into two classes. You need a multi-layer network with hidden neurons to solve this!</p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="workspace">
+                <div class="plane-container" id="plane-container">
+                    <canvas id="plane-canvas"></canvas>
+                </div>
+                
+                <div class="perceptron-container" id="perceptron-container">
+                    <canvas id="perceptron-canvas"></canvas>
+                </div>
+            </div>
+            
+            <div class="diagnostics-panel">
+                <div class="diagnostic-item">
+                    <h4>Training Progress</h4>
+                    <div class="value" id="progress-display">0 / 100</div>
+                </div>
+                <div class="diagnostic-item">
+                    <h4>Mistakes This Epoch</h4>
+                    <div class="value" id="mistakes-display">0</div>
+                </div>
+                <div class="diagnostic-item">
+                    <h4>Converged</h4>
+                    <div class="value" id="converged-display">No</div>
+                </div>
+                <div class="diagnostic-item">
+                    <h4>Decision Function</h4>
+                    <div class="value" style="font-size: 12px;" id="decision-display">
+                        f(x) = 0.00·x₁ + 0.00·x₂ + 0.00
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="bottom-panel">
+            <div class="analysis-section">
+                <h3>Accuracy History</h3>
+                <div class="accuracy-chart">
+                    <canvas id="accuracy-canvas"></canvas>
+                </div>
+            </div>
+            <div class="analysis-section">
+                <h3>Training Log</h3>
+                <div class="log-container" id="log-container"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Perceptron state
+        let weights = [0, 0];
+        let bias = 0;
+        let learningRate = 0.01;
+        let dataset = [];
+        let epoch = 0;
+        let isTraining = false;
+        let trainingInterval = null;
+        let accuracyHistory = [];
+        let mistakes = 0;
+        let converged = false;
+        
+        // Canvas contexts
+        const planeCanvas = document.getElementById('plane-canvas');
+        const planeCtx = planeCanvas.getContext('2d');
+        const perceptronCanvas = document.getElementById('perceptron-canvas');
+        const perceptronCtx = perceptronCanvas.getContext('2d');
+        const accuracyCanvas = document.getElementById('accuracy-canvas');
+        const accuracyCtx = accuracyCanvas.getContext('2d');
+        
+        // UI elements
+        const startBtn = document.getElementById('btn-start');
+        const pauseBtn = document.getElementById('btn-pause');
+        const stepBtn = document.getElementById('btn-step');
+        const resetBtn = document.getElementById('btn-reset');
+        const randomizeBtn = document.getElementById('btn-randomize');
+        const datasetSelect = document.getElementById('dataset-select');
+        const learningRateSlider = document.getElementById('learning-rate');
+        const datasetSizeSlider = document.getElementById('dataset-size');
+        const statusIndicator = document.getElementById('status-indicator');
+        const statusText = document.getElementById('status-text');
+        
+        // Initialize canvases
+        function resizeCanvases() {
+            const containers = [
+                { canvas: planeCanvas, container: document.getElementById('plane-container') },
+                { canvas: perceptronCanvas, container: document.getElementById('perceptron-container') },
+                { canvas: accuracyCanvas, container: document.querySelector('.accuracy-chart') }
+            ];
+            
+            containers.forEach(({ canvas, container }) => {
+                const rect = container.getBoundingClientRect();
+                canvas.width = rect.width;
+                canvas.height = rect.height;
+            });
+        }
+        
+        window.addEventListener('resize', resizeCanvases);
+        
+        // Dataset generation
+        function generateSeparableDataset(size) {
+            const data = [];
+            for (let i = 0; i < size; i++) {
+                const x = Math.random() * 2 - 1;
+                const y = Math.random() * 2 - 1;
+                const label = x + y > 0 ? 1 : 0;
+                data.push({ x, y, label });
+            }
+            return data;
+        }
+        
+        function generateXORDataset(size) {
+            const data = [];
+            for (let i = 0; i < size; i++) {
+                const x = Math.random() * 2 - 1;
+                const y = Math.random() * 2 - 1;
+                const label = (x > 0) !== (y > 0) ? 1 : 0;
+                data.push({ x, y, label });
+            }
+            return data;
+        }
+        
+        function generateCirclesDataset(size) {
+            const data = [];
+            for (let i = 0; i < size; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const r1 = Math.random() * 0.3;
+                const r2 = 0.5 + Math.random() * 0.5;
+                
+                if (Math.random() > 0.5) {
+                    data.push({
+                        x: r1 * Math.cos(angle),
+                        y: r1 * Math.sin(angle),
+                        label: 0
+                    });
+                } else {
+                    data.push({
+                        x: r2 * Math.cos(angle),
+                        y: r2 * Math.sin(angle),
+                        label: 1
+                    });
+                }
+            }
+            return data;
+        }
+        
+        function generateDataset() {
+            const size = parseInt(datasetSizeSlider.value);
+            const type = datasetSelect.value;
+            
+            if (type === 'separable') {
+                dataset = generateSeparableDataset(size);
+            } else if (type === 'non-separable') {
+                dataset = generateXORDataset(size);
+            } else {
+                dataset = generateCirclesDataset(size);
+            }
+            
+            reset();
+            addLog(`Generated ${type} dataset with ${size} points`, 'success');
+        }
+        
+        // Perceptron algorithm
+        function predict(x, y) {
+            const z = weights[0] * x + weights[1] * y + bias;
+            return z >= 0 ? 1 : 0;
+        }
+        
+        function trainEpoch() {
+            mistakes = 0;
+            let correct = 0;
+            
+            dataset.forEach(point => {
+                const prediction = predict(point.x, point.y);
+                const error = point.label - prediction;
+                
+                if (error !== 0) {
+                    mistakes++;
+                    // Update weights
+                    weights[0] += learningRate * error * point.x;
+                    weights[1] += learningRate * error * point.y;
+                    bias += learningRate * error;
+                } else {
+                    correct++;
+                }
+            });
+            
+            epoch++;
+            const accuracy = (correct / dataset.length) * 100;
+            accuracyHistory.push(accuracy);
+            
+            updateDisplays();
+            drawPlane();
+            drawPerceptron();
+            drawAccuracyChart();
+            
+            if (mistakes === 0 && !converged) {
+                converged = true;
+                addLog('Perceptron converged! No mistakes in this epoch.', 'success');
+                stopTraining();
+            }
+            
+            if (mistakes > 0) {
+                addLog(`Epoch ${epoch}: ${mistakes} mistakes, ${accuracy.toFixed(1)}% accuracy`);
+            }
+        }
+        
+        function reset() {
+            weights = [0, 0];
+            bias = 0;
+            epoch = 0;
+            accuracyHistory = [];
+            mistakes = 0;
+            converged = false;
+            document.getElementById('log-container').innerHTML = '';
+            updateDisplays();
+            drawPlane();
+            drawPerceptron();
+            drawAccuracyChart();
+            addLog('Reset perceptron weights and bias', 'success');
+        }
+        
+        // Drawing functions
+        function drawPlane() {
+            const width = planeCanvas.width;
+            const height = planeCanvas.height;
+            
+            planeCtx.clearRect(0, 0, width, height);
+            
+            // Draw grid
+            if (document.getElementById('show-grid').checked) {
+                planeCtx.strokeStyle = '#eee';
+                planeCtx.lineWidth = 1;
+                
+                for (let i = 0; i <= 10; i++) {
+                    const x = (i / 10) * width;
+                    const y = (i / 10) * height;
+                    
+                    planeCtx.beginPath();
+                    planeCtx.moveTo(x, 0);
+                    planeCtx.lineTo(x, height);
+                    planeCtx.stroke();
+                    
+                    planeCtx.beginPath();
+                    planeCtx.moveTo(0, y);
+                    planeCtx.lineTo(width, y);
+                    planeCtx.stroke();
+                }
+            }
+            
+            // Draw axes
+            planeCtx.strokeStyle = '#333';
+            planeCtx.lineWidth = 2;
+            planeCtx.beginPath();
+            planeCtx.moveTo(0, height / 2);
+            planeCtx.lineTo(width, height / 2);
+            planeCtx.moveTo(width / 2, 0);
+            planeCtx.lineTo(width / 2, height);
+            planeCtx.stroke();
+            
+            // Draw decision boundary
+            if (document.getElementById('show-boundary').checked && (weights[0] !== 0 || weights[1] !== 0)) {
+                planeCtx.strokeStyle = '#667eea';
+                planeCtx.lineWidth = 3;
+                planeCtx.setLineDash([5, 5]);
+                
+                // Draw line: w0*x + w1*y + b = 0
+                // y = (-w0*x - b) / w1
+                if (weights[1] !== 0) {
+                    const x1 = -1;
+                    const x2 = 1;
+                    const y1 = (-weights[0] * x1 - bias) / weights[1];
+                    const y2 = (-weights[0] * x2 - bias) / weights[1];
+                    
+                    const px1 = ((x1 + 1) / 2) * width;
+                    const py1 = ((1 - y1) / 2) * height;
+                    const px2 = ((x2 + 1) / 2) * width;
+                    const py2 = ((1 - y2) / 2) * height;
+                    
+                    planeCtx.beginPath();
+                    planeCtx.moveTo(px1, py1);
+                    planeCtx.lineTo(px2, py2);
+                    planeCtx.stroke();
+                }
+                
+                planeCtx.setLineDash([]);
+            }
+            
+            // Draw points
+            dataset.forEach(point => {
+                const x = ((point.x + 1) / 2) * width;
+                const y = ((1 - point.y) / 2) * height;
+                
+                planeCtx.fillStyle = point.label === 0 ? '#3498db' : '#e74c3c';
+                planeCtx.beginPath();
+                planeCtx.arc(x, y, 6, 0, Math.PI * 2);
+                planeCtx.fill();
+                
+                // Highlight misclassified points
+                const prediction = predict(point.x, point.y);
+                if (prediction !== point.label) {
+                    planeCtx.strokeStyle = '#f39c12';
+                    planeCtx.lineWidth = 2;
+                    planeCtx.beginPath();
+                    planeCtx.arc(x, y, 8, 0, Math.PI * 2);
+                    planeCtx.stroke();
+                }
+            });
+        }
+        
+        function drawPerceptron() {
+            const width = perceptronCanvas.width;
+            const height = perceptronCanvas.height;
+            
+            perceptronCtx.clearRect(0, 0, width, height);
+            
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const neuronRadius = 50;
+            
+            // Draw neuron
+            perceptronCtx.fillStyle = '#667eea';
+            perceptronCtx.beginPath();
+            perceptronCtx.arc(centerX, centerY, neuronRadius, 0, Math.PI * 2);
+            perceptronCtx.fill();
+            
+            perceptronCtx.fillStyle = 'white';
+            perceptronCtx.font = 'bold 16px Arial';
+            perceptronCtx.textAlign = 'center';
+            perceptronCtx.textBaseline = 'middle';
+            perceptronCtx.fillText('Σ', centerX, centerY);
+            
+            // Draw inputs
+            const inputX = 100;
+            const inputY1 = centerY - 80;
+            const inputY2 = centerY + 80;
+            const inputRadius = 30;
+            
+            // Input 1
+            perceptronCtx.fillStyle = '#3498db';
+            perceptronCtx.beginPath();
+            perceptronCtx.arc(inputX, inputY1, inputRadius, 0, Math.PI * 2);
+            perceptronCtx.fill();
+            
+            perceptronCtx.fillStyle = 'white';
+            perceptronCtx.fillText('x₁', inputX, inputY1);
+            
+            // Input 2
+            perceptronCtx.fillStyle = '#3498db';
+            perceptronCtx.beginPath();
+            perceptronCtx.arc(inputX, inputY2, inputRadius, 0, Math.PI * 2);
+            perceptronCtx.fill();
+            
+            perceptronCtx.fillStyle = 'white';
+            perceptronCtx.fillText('x₂', inputX, inputY2);
+            
+            // Draw bias
+            const biasY = centerY + 150;
+            perceptronCtx.fillStyle = '#2ecc71';
+            perceptronCtx.beginPath();
+            perceptronCtx.arc(centerX, biasY, inputRadius, 0, Math.PI * 2);
+            perceptronCtx.fill();
+            
+            perceptronCtx.fillStyle = 'white';
+            perceptronCtx.fillText('b', centerX, biasY);
+            
+            // Draw connections
+            perceptronCtx.strokeStyle = '#667eea';
+            perceptronCtx.lineWidth = 2;
+            
+            // Input 1 to neuron
+            perceptronCtx.beginPath();
+            perceptronCtx.moveTo(inputX + inputRadius, inputY1);
+            perceptronCtx.lineTo(centerX - neuronRadius, centerY - 20);
+            perceptronCtx.stroke();
+            
+            // Input 2 to neuron
+            perceptronCtx.beginPath();
+            perceptronCtx.moveTo(inputX + inputRadius, inputY2);
+            perceptronCtx.lineTo(centerX - neuronRadius, centerY + 20);
+            perceptronCtx.stroke();
+            
+            // Bias to neuron
+            perceptronCtx.beginPath();
+            perceptronCtx.moveTo(centerX, biasY - inputRadius);
+            perceptronCtx.lineTo(centerX, centerY + neuronRadius);
+            perceptronCtx.stroke();
+            
+            // Draw weights
+            perceptronCtx.font = 'bold 14px Arial';
+            perceptronCtx.fillStyle = '#667eea';
+            
+            const w1x = (inputX + inputRadius + centerX - neuronRadius) / 2;
+            const w1y = (inputY1 + centerY - 20) / 2;
+            perceptronCtx.fillText(`w₁ = ${weights[0].toFixed(2)}`, w1x, w1y);
+            
+            const w2x = (inputX + inputRadius + centerX - neuronRadius) / 2;
+            const w2y = (inputY2 + centerY + 20) / 2;
+            perceptronCtx.fillText(`w₂ = ${weights[1].toFixed(2)}`, w2x, w2y);
+            
+            const bx = centerX + 40;
+            const by = (biasY - inputRadius + centerY + neuronRadius) / 2;
+            perceptronCtx.fillText(`b = ${bias.toFixed(2)}`, bx, by);
+            
+            // Draw output
+            const outputX = width - 100;
+            perceptronCtx.fillStyle = '#e74c3c';
+            perceptronCtx.beginPath();
+            perceptronCtx.arc(outputX, centerY, inputRadius, 0, Math.PI * 2);
+            perceptronCtx.fill();
+            
+            perceptronCtx.fillStyle = 'white';
+            perceptronCtx.fillText('ŷ', outputX, centerY);
+            
+            // Draw connection to output
+            perceptronCtx.strokeStyle = '#667eea';
+            perceptronCtx.beginPath();
+            perceptronCtx.moveTo(centerX + neuronRadius, centerY);
+            perceptronCtx.lineTo(outputX - inputRadius, centerY);
+            perceptronCtx.stroke();
+            
+            // Draw activation function label
+            perceptronCtx.fillStyle = '#666';
+            perceptronCtx.font = '12px Arial';
+            perceptronCtx.fillText('Step Function', (centerX + outputX) / 2, centerY - 20);
+        }
+        
+        function drawAccuracyChart() {
+            const width = accuracyCanvas.width;
+            const height = accuracyCanvas.height;
+            
+            accuracyCtx.clearRect(0, 0, width, height);
+            
+            if (accuracyHistory.length === 0) return;
+            
+            const padding = 40;
+            const chartWidth = width - padding * 2;
+            const chartHeight = height - padding * 2;
+            
+            // Draw axes
+            accuracyCtx.strokeStyle = '#333';
+            accuracyCtx.lineWidth = 1;
+            accuracyCtx.beginPath();
+            accuracyCtx.moveTo(padding, padding);
+            accuracyCtx.lineTo(padding, height - padding);
+            accuracyCtx.lineTo(width - padding, height - padding);
+            accuracyCtx.stroke();
+            
+            // Draw accuracy line
+            accuracyCtx.strokeStyle = '#667eea';
+            accuracyCtx.lineWidth = 2;
+            accuracyCtx.beginPath();
+            
+            accuracyHistory.forEach((acc, i) => {
+                const x = padding + (i / Math.max(accuracyHistory.length - 1, 1)) * chartWidth;
+                const y = height - padding - (acc / 100) * chartHeight;
+                
+                if (i === 0) {
+                    accuracyCtx.moveTo(x, y);
+                } else {
+                    accuracyCtx.lineTo(x, y);
+                }
+            });
+            
+            accuracyCtx.stroke();
+            
+            // Draw labels
+            accuracyCtx.fillStyle = '#666';
+            accuracyCtx.font = '11px Arial';
+            accuracyCtx.textAlign = 'center';
+            accuracyCtx.fillText('Epoch', width / 2, height - 10);
+            
+            accuracyCtx.save();
+            accuracyCtx.translate(15, height / 2);
+            accuracyCtx.rotate(-Math.PI / 2);
+            accuracyCtx.fillText('Accuracy (%)', 0, 0);
+            accuracyCtx.restore();
+        }
+        
+        function updateDisplays() {
+            document.getElementById('epoch-display').textContent = epoch;
+            document.getElementById('mistakes-display').textContent = mistakes;
+            document.getElementById('converged-display').textContent = converged ? 'Yes' : 'No';
+            
+            const currentAccuracy = accuracyHistory.length > 0 ? accuracyHistory[accuracyHistory.length - 1] : 0;
+            document.getElementById('accuracy-display').textContent = currentAccuracy.toFixed(1) + '%';
+            
+            document.getElementById('weights-display').textContent = 
+                `[${weights[0].toFixed(2)}, ${weights[1].toFixed(2)}]`;
+            document.getElementById('bias-display').textContent = bias.toFixed(2);
+            
+            const progress = converged ? dataset.length : (epoch * dataset.length);
+            document.getElementById('progress-display').textContent = 
+                `${Math.min(progress, dataset.length)} / ${dataset.length}`;
+            
+            document.getElementById('decision-display').textContent = 
+                `f(x) = ${weights[0].toFixed(2)}·x₁ + ${weights[1].toFixed(2)}·x₂ + ${bias.toFixed(2)}`;
+        }
+        
+        function addLog(message, type = '') {
+            const logContainer = document.getElementById('log-container');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logContainer.appendChild(entry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+            
+            // Keep only last 50 entries
+            while (logContainer.children.length > 50) {
+                logContainer.removeChild(logContainer.firstChild);
+            }
+        }
+        
+        function startTraining() {
+            if (isTraining) return;
+            
+            isTraining = true;
+            startBtn.disabled = true;
+            pauseBtn.disabled = false;
+            statusIndicator.classList.remove('inactive');
+            statusIndicator.classList.add('active');
+            statusText.textContent = 'Training...';
+            
+            trainingInterval = setInterval(() => {
+                if (!converged) {
+                    trainEpoch();
+                } else {
+                    stopTraining();
+                }
+            }, 100);
+            
+            addLog('Started training', 'success');
+        }
+        
+        function stopTraining() {
+            isTraining = false;
+            startBtn.disabled = false;
+            pauseBtn.disabled = true;
+            statusIndicator.classList.remove('active');
+            statusIndicator.classList.add('inactive');
+            statusText.textContent = converged ? 'Converged' : 'Paused';
+            
+            if (trainingInterval) {
+                clearInterval(trainingInterval);
+                trainingInterval = null;
+            }
+        }
+        
+        function stepTraining() {
+            if (!converged) {
+                trainEpoch();
+            }
+        }
+        
+        // Event listeners
+        startBtn.addEventListener('click', startTraining);
+        pauseBtn.addEventListener('click', stopTraining);
+        stepBtn.addEventListener('click', stepTraining);
+        resetBtn.addEventListener('click', reset);
+        randomizeBtn.addEventListener('click', generateDataset);
+        
+        datasetSelect.addEventListener('change', generateDataset);
+        
+        learningRateSlider.addEventListener('input', (e) => {
+            learningRate = parseFloat(e.target.value);
+            document.getElementById('lr-value').textContent = learningRate.toFixed(3);
+        });
+        
+        datasetSizeSlider.addEventListener('input', (e) => {
+            document.getElementById('size-value').textContent = e.target.value;
+        });
+        
+        // Initialize
+        resizeCanvases();
+        generateDataset();
+        drawPlane();
+        drawPerceptron();
+        drawAccuracyChart();
+        
+        // Redraw on resize
+        window.addEventListener('load', () => {
+            resizeCanvases();
+            drawPlane();
+            drawPerceptron();
+            drawAccuracyChart();
+        });
+    </script>
+</body>
+</html>

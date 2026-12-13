@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regex Machine — Engine + Visualizer</title>
+<style>
+  :root{
+    --bg:#0e1116; --bg2:#151a21; --bg3:#1b212b; --line:#2a323f;
+    --fg:#d7dee8; --fg-dim:#8b97a8; --accent:#4cc2ff; --accent2:#7ee787;
+    --warn:#ff7b72; --amber:#ffb86b; --violet:#c792ea;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%}
+  body{
+    background:var(--bg); color:var(--fg);
+    font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    display:flex; flex-direction:column;
+  }
+  header{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:10px 14px; background:var(--bg2); border-bottom:1px solid var(--line);
+  }
+  header h1{font-size:15px;margin:0;letter-spacing:.4px}
+  header h1 span{color:var(--accent)}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+  .badge{
+    background:var(--bg3);border:1px solid var(--line);border-radius:999px;
+    padding:3px 10px;font-size:12px;color:var(--fg-dim);white-space:nowrap
+  }
+  .badge b{color:var(--fg)}
+  main{flex:1;display:flex;min-height:0}
+  #left{
+    width:340px;min-width:280px;max-width:420px;flex:none;
+    background:var(--bg2);border-right:1px solid var(--line);
+    padding:12px;overflow:auto;display:flex;flex-direction:column;gap:12px
+  }
+  #right{flex:1;min-width:0;display:flex;flex-direction:column}
+  label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--fg-dim);margin:0 0 4px}
+  input[type=text],textarea{
+    width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);
+    border-radius:6px;padding:8px;font:inherit;outline:none
+  }
+  input[type=text]:focus,textarea:focus{border-color:var(--accent)}
+  textarea{resize:vertical;min-height:90px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  button{
+    background:var(--bg3);color:var(--fg);border:1px solid var(--line);border-radius:6px;
+    padding:6px 10px;font:inherit;font-size:12px;cursor:pointer
+  }
+  button:hover{border-color:var(--accent);color:#fff}
+  button.primary{background:#123044;border-color:#1d5b7d;color:#cdefff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input[type=range]{width:120px;accent-color:var(--accent)}
+  #err{
+    border:1px solid #5a2323;background:#2a1416;color:var(--warn);
+    border-radius:6px;padding:8px;font-size:12px;white-space:pre-wrap;display:none
+  }
+  #err.show{display:block}
+  .panel{border:1px solid var(--line);border-radius:8px;background:var(--bg2);display:flex;flex-direction:column;min-height:0}
+  .panel > .ph{
+    display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);
+    font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--fg-dim)
+  }
+  .panel > .ph .sp{margin-left:auto;display:flex;gap:6px}
+  .graphwrap{height:230px;overflow:auto;background:var(--bg);border-radius:0 0 8px 8px}
+  .graphwrap svg{display:block}
+  #tabs{display:flex;gap:6px;padding:8px 12px 0 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  #tabs button{border-radius:6px 6px 0 0;border-bottom:none}
+  #tabs button.on{background:var(--bg);color:#fff;border-color:var(--accent)}
+  #tabbody{flex:1;min-height:0;overflow:auto;padding:12px}
+  .tabpane{display:none}
+  .tabpane.on{display:block}
+  .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+  table.tests{width:100%;border-collapse:collapse;font-size:12px}
+  table.tests th,table.tests td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+  table.tests th{color:var(--fg-dim);font-weight:normal;text-transform:uppercase;font-size:10px;letter-spacing:.8px}
+  .ok{color:var(--accent2)} .bad{color:var(--warn)}
+  .mark{background:#1d4a2a;color:#c8ffc8;border-radius:3px;padding:0 1px}
+  .mark.bad{background:#4a1d1d;color:#ffc8c8}
+  pre.ast{margin:0;white-space:pre;font-size:12px;color:var(--fg)}
+  .hint{color:var(--fg-dim);font-size:11px}
+  .liblist{display:flex;flex-direction:column;gap:6px}
+  .libitem{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg)}
+  .libitem:hover{border-color:var(--accent)}
+  .libitem .nm{color:var(--accent);min-width:120px}
+  .libitem .pt{color:var(--fg-dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .libitem button{margin-left:auto}
+  .steps{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:12px}
+  .steps div{padding:2px 8px;border-bottom:1px solid #1c232d;white-space:nowrap}
+  .steps div.cur{background:#123044}
+  footer{padding:6px 12px;border-top:1px solid var(--line);background:var(--bg2);color:var(--fg-dim);font-size:11px;display:flex;gap:14px;flex-wrap:wrap}
+  /* graph svg */
+  .node circle.body{fill:#1b212b;stroke:#3a4553;stroke-width:1.5}
+  .node text{fill:#d7dee8;font-size:11px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+  .node.start circle.body{stroke:var(--accent)}
+  .node.accept circle.body{stroke:var(--accent2);stroke-width:2.5}
+  .node.active circle.body{fill:#123044;stroke:var(--accent);stroke-width:3}
+  .node.dead circle.body{stroke:#5a3a3a}
+  .edge path{fill:none;stroke:#4a5666;stroke-width:1.4}
+  .edge text{fill:#9fb0c3;font-size:10px;text-anchor:middle}
+  .edge rect.lblbg{fill:#0e1116;stroke:#2a323f;stroke-width:1}
+  .edge.active path{stroke:var(--accent);stroke-width:2.4}
+  .edge.active text{fill:#fff}
+  .startarrow{stroke:var(--accent);stroke-width:1.6;fill:none}
+  .startarrowhead{fill:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Regex <span>Machine</span> — parser · Thompson NFA · subset DFA · Hopcroft minimization</h1>
+  <div class="badges">
+    <div class="badge">NFA states <b id="bNfa">0</b></div>
+    <div class="badge">DFA states <b id="bDfa">0</b></div>
+    <div class="badge">Min DFA states <b id="bMin">0</b></div>
+    <div class="badge">AST nodes <b id="bAst">0</b></div>
+    <div class="badge">match <b id="bRes">—</b></div>
+  </div>
+</header>
+<main>
+  <section id="left">
+    <div>
+      <label for="pattern">Pattern</label>
+      <input type="text" id="pattern" spellcheck="false" value="[A-Za-z_][A-Za-z0-9_]*">
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="apply">Apply</button>
+        <button id="clear">Clear</button>
+        <span class="hint">subset: . [ ] ^ \d\w\s * + ? {m,n} | ( )</span>
+      </div>
+    </div>
+    <div id="err"></div>
+    <div>
+      <label for="sample">Sample input (for step animation)</label>
+      <input type="text" id="sample" spellcheck="false" value="hello_world">
+    </div>
+    <div class="panel">
+      <div class="ph">Animation controls <span class="sp">
+        <button id="btnReset">Reset</button>
+        <button id="btnPlay">Play</button>
+        <button id="btnStep">Step</button>
+      </span></div>
+      <div style="padding:8px 10px">
+        <div class="row">
+          <span class="hint">speed</span>
+          <input type="range" id="speed" min="20" max="1200" step="20" value="400">
+          <span class="hint" id="speedVal">400 ms/char</span>
+        </div>
+        <div class="hint" id="animInfo" style="margin-top:6px">idle</div>
+        <div class="steps" id="stepList" style="margin-top:8px"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="ph">Pattern library <span class="sp"><button id="runSelfTest">Run self-test</button></span></div>
+      <div style="padding:8px 10px"><div class="liblist" id="lib"></div>
+        <div class="hint" id="selfTestOut" style="margin-top:8px;white-space:pre-wrap"></div>
+      </div>
+    </div>
+  </section>
+  <section id="right">
+    <div id="tabs">
+      <button data-tab="graphs" class="on">Automata</button>
+      <button data-tab="ast">AST</button>
+      <button data-tab="work">Workbench</button>
+    </div>
+    <div id="tabbody">
+      <div class="tabpane on" id="pane-graphs">
+        <div class="grid3">
+          <div class="panel"><div class="ph">NFA (Thompson) <span class="sp"><button data-export="svgNfa">SVG</button></span></div><div class="graphwrap" id="svgNfa"></div></div>
+          <div class="panel"><div class="ph">DFA (subset construction) <span class="sp"><button data-export="svgDfa">SVG</button></span></div><div class="graphwrap" id="svgDfa"></div></div>
+          <div class="panel"><div class="ph">Minimized DFA (Hopcroft) <span class="sp"><button data-export="svgMin">SVG</button></span></div><div class="graphwrap" id="svgMin"></div></div>
+        </div>
+      </div>
+      <div class="tabpane" id="pane-ast">
+        <div class="panel"><div class="ph">AST tree <span class="sp"><button data-export="svgAst">SVG</button></span></div><div class="graphwrap" id="svgAst" style="height:520px"></div></div>
+        <pre class="ast" id="astText" style="margin-top:12px"></pre>
+      </div>
+      <div class="tabpane" id="pane-work">
+        <div class="grid3">
+          <div class="panel"><div class="ph">Test text — live highlighting</div>
+            <div style="padding:10px">
+              <textarea id="testText" spellcheck="false">hello world
+foo_bar = 42
+2024-01-31
+#1a2b3c
+a.b@c.example.com</textarea>
+              <div class="hint" id="matchInfo" style="margin-top:6px"></div>
+            </div>
+          </div>
+          <div class="panel"><div class="ph">Test strings (pass / fail)</div>
+            <div style="padding:10px"><table class="tests" id="testTable"><thead><tr><th>input</th><th>result</th></tr></thead><tbody></tbody></table></div>
+          </div>
+          <div class="panel"><div class="ph">Notes</div>
+            <div style="padding:10px" class="hint">
+              Whole-string matching uses the minimized DFA. Search uses leftmost-longest
+              semantics (DFA simulation from every start position). The engine block
+              (<span style="color:var(--accent)">ENGINE-START … ENGINE-END</span>)
+              touches no DOM, so a Node script can extract and evaluate it.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <span>Engine is DOM-free.</span>
+  <span id="footInfo">ready</span>
+</footer>
+
+<!-- ================= ENGINE (DOM-FREE, Node-extractable) ================= -->
+<script id="engine">
+/*ENGINE-START*/
+var EngineAPI = (function(){
+  'use strict';
+
+  /* ---------- Parser ---------- */
+  function Parser(src){ this.s = src; this.i = 0; this.n = src.length; }
+  Parser.prototype.err = function(pos, msg){
+    if (pos == null) pos = this.i;
+    if (pos > this.n) pos = this.n;
+    throw new Error('Syntax error at position ' + pos + ': ' + msg);
+  };
+  Parser.prototype.peek = function(){ return this.i < this.n ? this.s.charAt(this.i) : null; };
+
+  Parser.prototype.parse = function(){
+    if (this.n === 0) return { type:'Empty' };
+    var node = this.parseAlt();
+    if (this.i < this.n) this.err(this.i, "unexpected character '" + this.s.charAt(this.i) + "'");
+    return node;
+  };
+
+  Parser.prototype.parseAlt = function(){
+    var branches = [ this.parseConcat() ];
+    while (this.peek() === '|'){
+      this.i++;
+      branches.push(this.parseConcat());
+    }
+    if (branches.length === 1) return branches[0];
+    return { type:'Alt', branches: branches };
+  };
+
+  Parser.prototype.parseConcat = function(){
+    var parts = [];
+    while (this.i < this.n){
+      var c = this.peek();
+      if (c === '|' || c === ')') break;
+      parts.push(this.parseQuantified());
+    }
+    if (parts.length === 0) return { type:'Empty' };
+    if (parts.length === 1) return parts[0];
+    return { type:'Concat', parts: parts };
+  };
+
+  Parser.prototype.parseQuantified = function(){
+    var atom = this.parseAtom();
+    for (;;){
+      var c = this.peek();
+      if (c === '*'){ this.i++; atom = { type:'Star', child: atom }; }
+      else if (c === '+'){ this.i++; atom = { type:'Plus', child: atom }; }
+      else if (c === '?'){ this.i++; atom = { type:'Quest', child: atom }; }
+      else if (c === '{'){
+        var save = this.i;
+        var rep = this.tryCounted(atom);
+        if (rep){ atom = rep; }
+        else { this.i = save; break; }
+      }
+      else break;
+    }
+    return atom;
+  };
+
+  Parser.prototype.tryCounted = function(atom){
+    var open = this.i;
+    this.i++; // '{'
+    var minStr = '';
+    while (this.peek() !== null && this.peek() >= '0' && this.peek() <= '9') minStr += this.s.charAt(this.i++);
+    if (minStr === ''){ this.i = open; return null; }
+    var min = parseInt(minStr, 10);
+    var max = -1; // -1 = unbounded
+    var c = this.peek();
+    if (c === '}'){ this.i++; max = min; }
+    else if (c === ','){
+      this.i++;
+      var maxStr = '';
+      while (this.peek() !== null && this.peek() >= '0' && this.peek() <= '9') maxStr += this.s.charAt(this.i++);
+      if (this.peek() !== '}'){ this.i = open; return null; }
+      this.i++;
+      max = maxStr === '' ? -1 : parseInt(maxStr, 10);
+      if (max !== -1 && max < min) this.err(open, 'min repetition greater than max');
+    }
+    else { this.i = open; return null; }
+    return { type:'Rep', min: min, max: max, child: atom };
+  };
+
+  var SHORTHANDS = { d:'digit', D:'notdigit', w:'word', W:'notword', s:'space', S:'notspace' };
+
+  Parser.prototype.parseAtom = function(){
+    var c = this.peek();
+    if (c === null) this.err(this.i, 'unexpected end of pattern');
+    if (c === '('){
+      this.i++;
+      var inner = this.parseAlt();
+      if (this.peek() !== ')') this.err(this.i, "expected ')'");
+      this.i++;
+      return { type:'Group', child: inner };
+    }
+    if (c === ')') this.err(this.i, "unexpected ')'");
+    if (c === '[') return this.parseClass();
+    if (c === '\\') return this.parseEscape();
+    if (c === '.') { this.i++; return { type:'AnyChar' }; }
+    if (c === '*' || c === '+' || c === '?') this.err(this.i, "nothing to repeat '" + c + "'");
+    if (c === '|' || c === '{' || c === '}') this.err(this.i, "unexpected '" + c + "'");
+    this.i++;
+    return { type:'Char', c: c };
+  };
+
+  Parser.prototype.parseEscape = function(){
+    var pos = this.i;
+    this.i++; // backslash
+    if (this.i >= this.n) this.err(this.i, 'trailing backslash');
+    var c = this.s.charAt(this.i);
+    this.i++;
+    if (SHORTHANDS.hasOwnProperty(c)){
+      return { type:'Class', negated:false, parts:[ { type:'shorthand', name: SHORTHANDS[c] } ] };
+    }
+    if (c === 'b' || c === 'B') this.err(pos, "escape '\\" + c + "' is not supported");
+    if (/[0-9]/.test(c)) this.err(pos, 'backreferences are not supported');
+    return { type:'Char', c: c };
+  };
+
+  Parser.prototype.parseClass = function(){
+    var open = this.i;
+    this.i++; // '['
+    var negated = false;
+    if (this.peek() === '^'){ negated = true; this.i++; }
+    var parts = [];
+    var first = true;
+    for (;;){
+      if (this.i >= this.n) this.err(this.i, "unterminated character class");
+      var c = this.s.charAt(this.i);
+      if (c === ']' && !first){ this.i++; break; }
+      first = false;
+      var lo;
+      if (c === '\\'){
+        this.i++;
+        if (this.i >= this.n) this.err(this.i, 'trailing backslash in class');
+        var e = this.s.charAt(this.i);
+        this.i++;
+        if (SHORTHANDS.hasOwnProperty(e)){
+          parts.push({ type:'shorthand', name: SHORTHANDS[e] });
+          continue;
+        }
+        lo = e;
+      } else {
+        this.i++;
+        lo = c;
+      }
+      if (this.peek() === '-' && this.i + 1 < this.n && this.s.charAt(this.i+1) !== ']'){
+        this.i++; // '-'
+        var hiCh = this.s.charAt(this.i);
+        var hi;
+        if (hiCh === '\\'){
+          this.i++;
+          if (this.i >= this.n) this.err(this.i, 'trailing backslash in class');
+          hi = this.s.charAt(this.i);
+          this.i++;
+        } else {
+          this.i++;
+          hi = hiCh;
+        }
+        if (hi < lo) this.err(open, 'character range out of order');
+        parts.push({ type:'range', lo: lo, hi: hi });
+      } else {
+        parts.push({ type:'char', c: lo });
+      }
+    }
+    if (parts.length === 0) this.err(open, 'empty character class');
+    return { type:'Class', negated: negated, parts: parts };
+  };
+
+  function parse(pattern){
+    if (typeof pattern !== 'string') throw new Error('Syntax error at position 0: pattern must be a string');
+    return new Parser(pattern).parse();
+  }
+
+  /* ---------- Character-set predicates (no RegExp) ---------- */
+  function isDigit(ch){ return ch >= '0' && ch <= '9'; }
+  function isWordChar(ch){ return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || isDigit(ch) || ch === '_'; }
+  function isSpaceChar(ch){ return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v'; }
+
+  function shorthandTest(name, ch){
+    switch(name){
+      case 'digit': return isDigit(ch);
+      case 'notdigit': return !isDigit(ch);
+      case 'word': return isWordChar(ch);
+      case 'notword': return !isWordChar(ch);
+      case 'space': return isSpaceChar(ch);
+      case 'notspace': return !isSpaceChar(ch);
+    }
+    throw new Error('unknown shorthand ' + name);
+  }
+
+  function classTest(parts, negated, ch){
+    var hit = false;
+    for (var i = 0; i < parts.length && !hit; i++){
+      var p = parts[i];
+      if (p.type === 'char') hit = (p.c === ch);
+      else if (p.type === 'range') hit = (ch >= p.lo && ch <= p.hi);
+      else hit = shorthandTest(p.name, ch);
+    }
+    return negated ? !hit : hit;
+  }
+
+  // Is there ANY character (in a broad range) that this atom can match?
+  function atomCanMatch(node){
+    switch(node.type){
+      case 'Empty': return true;
+      case 'Char': return true;
+      case 'AnyChar': return true;
+      case 'Class': return true;
+      case 'Concat': return node.parts.every(atomCanMatch);
+      case 'Alt': return node.branches.some(atomCanMatch);
+      case 'Star': return true;
+      case 'Quest': return true;
+      case 'Plus': return atomCanMatch(node.child);
+      case 'Rep': return true;
+      case 'Group': return atomCanMatch(node.child);
+    }
+    return true;
+  }
+
+  function collectCodes(node, codes){
+    switch(node.type){
+      case 'Char': codes.add(node.c.charCodeAt(0)); break;
+      case 'Class':
+        for (var i = 0; i < node.parts.length; i++){
+          var p = node.parts[i];
+          if (p.type === 'char') codes.add(p.c.charCodeAt(0));
+          else if (p.type === 'range'){
+            for (var c = p.lo.charCodeAt(0); c <= p.hi.charCodeAt(0); c++) codes.add(c);
+          } else {
+            var sample = SHORTHAND_SAMPLES[p.name];
+            for (var q = 0; q < sample.length; q++) codes.add(sample[q].charCodeAt(0));
+          }
+        }
+        break;
+      case 'AnyChar': for (var c2 = 32; c2 <= 126; c2++) codes.add(c2); break;
+      case 'Concat': for (var j = 0; j < node.parts.length; j++) collectCodes(node.parts[j], codes); break;
+      case 'Alt': for (var k = 0; k < node.branches.length; k++) collectCodes(node.branches[k], codes); break;
+      case 'Star': case 'Quest': case 'Plus': case 'Rep': case 'Group': collectCodes(node.child, codes); break;
+      case 'Empty': break;
+    }
+  }
+
+  /* ---------- NFA (Thompson construction) ---------- */
+  // NFA: { states, start, accepts:[ids], edges:[{from,to,label}] }
+  // label: {kind:'epsilon'} | {kind:'single',code} | {kind:'class',negated,parts} | {kind:'any'}
+  function NfaBuilder(){ this.edges = []; this.n = 0; }
+  NfaBuilder.prototype.newState = function(){ return this.n++; };
+  NfaBuilder.prototype.add = function(from, to, label){ this.edges.push({ from: from, to: to, label: label }); };
+
+  function compileToNFA(ast){
+    var b = new NfaBuilder();
+    var res = emit(b, ast);
+    var accepts = [];
+    for (var i = 0; i < res.length; i++) accepts.push(res[i].s);
+    return { states: b.n, start: res[0].s, accepts: accepts, edges: b.edges };
+  }
+
+  // returns array of {s: stateId, e: epsilonOutgoingCount}
+  function emit(b, node){
+    switch(node.type){
+      case 'Empty': { var s0 = b.newState(); return [{ s: s0 }]; }
+      case 'Char': {
+        var a = b.newState(), c = b.newState();
+        b.add(a, c, { kind:'single', code: node.c.charCodeAt(0) });
+        return [{ s: a }, { s: c }];
+      }
+      case 'AnyChar': {
+        var a2 = b.newState(), c2 = b.newState();
+        b.add(a2, c2, { kind:'any' });
+        return [{ s: a2 }, { s: c2 }];
+      }
+      case 'Class': {
+        var a3 = b.newState(), c3 = b.newState();
+        b.add(a3, c3, { kind:'class', negated: !!node.negated, parts: node.parts });
+        return [{ s: a3 }, { s: c3 }];
+      }
+      case 'Concat': {
+        var out = [];
+        for (var i = 0; i < node.parts.length; i++){
+          var r = emit(b, node.parts[i]);
+          if (out.length === 0){ out = r; }
+          else {
+            for (var j = 0; j < out.length; j++) b.add(out[j].s, r[0].s, { kind:'epsilon' });
+            out = out.concat(r);
+          }
+        }
+        return out;
+      }
+      case 'Alt': {
+        var all = [];
+        for (var k = 0; k < node.branches.length; k++) all = all.concat(emit(b, node.branches[k]));
+        return all;
+      }
+      case 'Star': {
+        var r = emit(b, node.child);
+        var st = b.newState(), en = b.newState();
+        for (var m = 0; m < r.length; m++){
+          b.add(st, r[m].s, { kind:'epsilon' });
+          b.add(r[m].s, en, { kind:'epsilon' });
+        }
+        b.add(st, en, { kind:'epsilon' });
+        return [{ s: st }, { s: en }];
+      }
+      case 'Plus': {
+        var r2 = emit(b, node.child);
+        var st2 = b.newState(), en2 = b.newState();
+        for (var m2 = 0; m2 < r2.length; m2++){
+          b.add(st2, r2[m2].s, { kind:'epsilon' });
+          b.add(r2[m2].s, en2, { kind:'epsilon' });
+        }
+        b.add(en2, st2, { kind:'epsilon' });
+        return [{ s: st2 }, { s: en2 }];
+      }
+      case 'Quest': {
+        var r3 = emit(b, node.child);
+        var st3 = b.newState(), en3 = b.newState();
+        for (var m3 = 0; m3 < r3.length; m3++){
+          b.add(st3, r3[m3].s, { kind:'epsilon' });
+          b.add(r3[m3].s, en3, { kind:'epsilon' });
+        }
+        b.add(st3, en3, { kind:'epsilon' });
+        return [{ s: st3 }, { s: en3 }];
+      }
+      case 'Rep': {
+        // expand counted repetition into nested concatenation / alternation
+        var min = node.min, max = node.max;
+        if (max === -1){
+          // {min,}  ==  child{min} followed by child*
+          var pieces = [];
+          for (var q = 0; q < min; q++) pieces.push(node.child);
+          if (pieces.length === 0) return [{ s: emit(b, { type:'Empty' })[0].s }];
+          var concat = pieces.length === 1 ? pieces[0] : { type:'Concat', parts: pieces };
+          var star = { type:'Star', child: node.child };
+          var res = emit(b, { type:'Concat', parts: [concat, star] });
+          return res;
+        }
+        if (min === 0 && max === 0){
+          return [{ s: emit(b, { type:'Empty' })[0].s }];
+        }
+        var parts2 = [];
+        for (var t = 0; t < min; t++) parts2.push(node.child);
+        if (max > min){
+          var opt = max - min;
+          var alts = [];
+          for (var o = 0; o < opt; o++) alts.push(node.child);
+          alts.push({ type:'Empty' });
+          parts2.push({ type:'Alt', branches: alts });
+        }
+        if (parts2.length === 0) return [{ s: emit(b, { type:'Empty' })[0].s }];
+        return emit(b, parts2.length === 1 ? parts2[0] : { type:'Concat', parts: parts2 });
+      }
+      case 'Group': return emit(b, node.child);
+      default: throw new Error('unknown AST node type: ' + node.type);
+    }
+  }
+
+  function edgeMatches(label, code){
+    if (label.kind === 'epsilon') return false;
+    if (code == null) return false;
+    if (label.kind === 'any') return true;
+    if (label.kind === 'single') return label.code === code;
+    if (label.kind === 'class') return classTest(label.parts, label.negated, String.fromCharCode(code));
+    return false;
+  }
+
+  /* ---------- NFA helpers ---------- */
+  function nfaAdjacency(nfa){
+    var adj = new Array(nfa.states);
+    for (var i = 0; i < nfa.states; i++) adj[i] = [];
+    for (var e = 0; e < nfa.edges.length; e++){
+      var ed = nfa.edges[e];
+      adj[ed.from].push({ to: ed.to, label: ed.label });
+    }
+    return adj;
+  }
+
+  function epsilonClosure(adj, set){
+    var seen = new Set(set);
+    var stack = Array.from(set);
+    while (stack.length){
+      var s = stack.pop();
+      var outs = adj[s];
+      for (var i = 0; i < outs.length; i++){
+        if (outs[i].label.kind === 'epsilon' && !seen.has(outs[i].to)){
+          seen.add(outs[i].to);
+          stack.push(outs[i].to);
+        }
+      }
+    }
+    return seen;
+  }
+
+  function nfaStartSet(nfa, adj){
+    return epsilonClosure(adj, [nfa.start]);
+  }
+
+  function nfaStep(adj, set, code){
+    var next = new Set();
+    set.forEach(function(s){
+      var outs = adj[s];
+      for (var i = 0; i < outs.length; i++){
+        if (edgeMatches(outs[i].label, code)) next.add(outs[i].to);
+      }
+    });
+    return epsilonClosure(adj, next);
+  }
+
+  function setKey(set){
+    var arr = Array.from(set).sort(function(a,b){ return a - b; });
+    return arr.join(',');
+  }
+
+  /* ---------- Subset construction ---------- */
+  // DFA: { states, start, accepts:Set, delta:Map('state,code'->state), dead, alphabet:Set }
+  function subsetConstruction(nfa){
+    var adj = nfaAdjacency(nfa);
+    var startSet = nfaStartSet(nfa, adj);
+    var startKey = setKey(startSet);
+    var idOf = new Map();
+    var sets = [];
+    var delta = new Map();
+    var accepts = new Set();
+    var alphabet = new Set();
+
+    function idOfSet(key, set){
+      if (idOf.has(key)) return idOf.get(key);
+      var id = sets.length;
+      idOf.set(key, id);
+      sets.push(set);
+      return id;
+    }
+
+    var startId = idOfSet(startKey, startSet);
+    if (startSet.has(nfa.start) && nfa.accepts.indexOf(nfa.start) !== -1) { /* handled below */ }
+    var queue = [startId];
+    var visited = new Set([startId]);
+
+    while (queue.length){
+      var id = queue.shift();
+      var set = sets[id];
+      var isAcc = false;
+      set.forEach(function(s){ if (nfa.accepts.indexOf(s) !== -1) isAcc = true; });
+      if (isAcc) accepts.add(id);
+
+      // collect codes reachable from this set
+      var codes = new Set();
+      set.forEach(function(s){
+        var outs = adj[s];
+        for (var i = 0; i < outs.length; i++){
+          var lb = outs[i].label;
+          if (lb.kind === 'single') codes.add(lb.code);
+          else if (lb.kind === 'any') { for (var c = 32; c <= 126; c++) codes.add(c); }
+          else if (lb.kind === 'class'){
+            for (var p = 0; p < lb.parts.length; p++){
+              var pt = lb.parts[p];
+              if (pt.type === 'char') codes.add(pt.c.charCodeAt(0));
+              else if (pt.type === 'range'){
+                for (var cc = pt.lo.charCodeAt(0); cc <= pt.hi.charCodeAt(0); cc++) codes.add(cc);
+              } else {
+                var sample = SHORTHAND_SAMPLES[pt.name];
+                for (var q = 0; q < sample.length; q++) codes.add(sample[q].charCodeAt(0));
+              }
+            }
+          }
+        }
+      });
+
+      // If the current NFA subset can match an empty string (epsilon-reachable
+      // accept state), then any character NOT matched by this subset leads to the
+      // empty set (dead). Add a representative non-matching code so the dead
+      // state exists when needed.
+      var canEpsilon = false;
+      set.forEach(function(s){ if (nfa.accepts.indexOf(s) !== -1) canEpsilon = true; });
+      if (canEpsilon){
+        // pick a code that is not matched by any edge out of the subset
+        var candidate = -1;
+        for (var cTry = 32; cTry <= 126; cTry++){
+          var matched = false;
+          set.forEach(function(s){
+            var outs = adj[s];
+            for (var i = 0; i < outs.length && !matched; i++){
+              if (edgeMatches(outs[i].label, cTry)) matched = true;
+            }
+          });
+          if (!matched){ candidate = cTry; break; }
+        }
+        if (candidate !== -1) codes.add(candidate);
+      }
+
+      codes.forEach(function(c){ alphabet.add(c); });
+
+      // group codes by resulting subset
+      var groups = new Map();
+      codes.forEach(function(c){
+        var ns = nfaStep(adj, set, c);
+        var k = setKey(ns);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(c);
+      });
+      groups.forEach(function(list, k){
+        var ns = list.length ? sets.length >= 0 ? null : null : null;
+        var targetSet = new Set();
+        // recompute the set for this key
+        var firstCode = list[0];
+        targetSet = nfaStep(adj, set, firstCode);
+        var tid = idOfSet(k, targetSet);
+        for (var i = 0; i < list.length; i++) delta.set(id + ',' + list[i], tid);
+        if (!visited.has(tid)){ visited.add(tid); queue.push(tid); }
+      });
+    }
+
+    var deadId = -1;
+    if (sets.length === 0){ deadId = 0; sets.push(new Set()); }
+    // find empty-set state if produced
+    for (var i2 = 0; i2 < sets.length; i2++){
+      if (sets[i2].size === 0){ deadId = i2; break; }
+    }
+
+    return {
+      states: sets.length,
+      start: startId,
+      accepts: accepts,
+      delta: delta,
+      dead: deadId,
+      alphabet: alphabet,
+      sets: sets,
+      adjacency: adj
+    };
+  }
+
+  var SHORTHAND_SAMPLES = {
+    digit: ['0','1','2','3','4','5','6','7','8','9'],
+    notdigit: ['a','b','c','!',' ','-','.','_','Z','9x'.charAt(0)],
+    word: ['a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u','v','w','x','y','z',
+           'A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z',
+           '0','1','2','3','4','5','6','7','8','9','_'],
+    notword: ['!','@','#','$','%','^','&','*','(',')','-','+','=','[',']','{','}',':',';','"',"'",'<','>','.',',','/','?','|',' ','\t'],
+    space: [' ','\t','\n','\r','\f','\v'],
+    notspace: ['a','b','c','0','1','_','-','.','!','Z']
+  };
+
+  /* ---------- DFA helpers ---------- */
+  function dfaStep(dfa, state, code){
+    var key = state + ',' + code;
+    if (dfa.delta.has(key)) return dfa.delta.get(key);
+    return dfa.dead;
+  }
+
+  function dfaAccepts(dfa, state){ return dfa.accepts.has(state); }
+
+  /* ---------- Hopcroft minimization ---------- */
+  function minimizeDFA(dfa){
+    var n = dfa.states;
+    if (n === 0) return { states:0, start:0, accepts:new Set(), delta:new Map(), dead:-1, alphabet:new Set(), sets:[] };
+
+    var outEdges = new Array(n);
+    for (var i = 0; i < n; i++) outEdges[i] = [];
+    dfa.delta.forEach(function(target, key){
+      var parts = key.split(',');
+      outEdges[parseInt(parts[0],10)].push(parseInt(parts[1],10));
+    });
+
+    var acceptArr = new Array(n);
+    for (var j = 0; j < n; j++) acceptArr[j] = dfa.accepts.has(j) ? 1 : 0;
+
+    // partition refinement (Moore/Hopcroft style)
+    var P = [];       // array of blocks (arrays of states)
+    var blockOf = new Array(n);
+    var accBlock = new Map(); // blockIndex -> 0/1
+    var A = [], B = [];
+    for (var k = 0; k < n; k++){
+      if (acceptArr[k] === 1) A.push(k); else B.push(k);
+    }
+    if (A.length) { P.push(A); }
+    if (B.length) { P.push(B); }
+    for (var pi = 0; pi < P.length; pi++){
+      for (var si = 0; si < P[pi].length; si++) blockOf[P[pi][si]] = pi;
+    }
+
+    function refine(){
+      var newP = [];
+      var newBlockOf = new Array(n);
+      var changed = false;
+      for (var pi = 0; pi < P.length; pi++){
+        var block = P[pi];
+        var groups = new Map();
+        for (var bi = 0; bi < block.length; bi++){
+          var s = block[bi];
+          var sig = [];
+          var codes = outEdges[s];
+          // signature: multiset of (block, code) pairs, sorted
+          var pairs = [];
+          for (var ci = 0; ci < codes.length; ci++){
+            pairs.push(blockOf[codes[ci]] + ':' + codes[ci]);
+          }
+          pairs.sort();
+          var sigStr = pairs.join('|');
+          if (!groups.has(sigStr)) groups.set(sigStr, []);
+          groups.get(sigStr).push(s);
+        }
+        groups.forEach(function(g){
+          newP.push(g);
+          for (var gi = 0; gi < g.length; gi++) newBlockOf[g[gi]] = newP.length - 1;
+        });
+        if (groups.size > 1) changed = true;
+      }
+      // dedupe: if a block got split, changed=true
+      if (newP.length !== P.length) changed = true;
+      P = newP;
+      blockOf = newBlockOf;
+      return changed;
+    }
+    while (refine()) { /* iterate to fixpoint */ }
+
+    // build quotient DFA
+    var map = new Array(n);
+    for (var m = 0; m < n; m++) map[m] = blockOf[m];
+    var newDelta = new Map();
+    var newAccepts = new Set();
+    var newAlphabet = new Set();
+    dfa.delta.forEach(function(target, key){
+      var parts2 = key.split(',');
+      var from = map[parseInt(parts2[0],10)];
+      var code = parseInt(parts2[1],10);
+      var to = map[target];
+      newDelta.set(from + ',' + code, to);
+      newAlphabet.add(code);
+    });
+    for (var q = 0; q < P.length; q++){
+      for (var qi = 0; qi < P[q].length; qi++){
+        var st = P[q][qi];
+        if (acceptArr[st] === 1){ newAccepts.add(q); break; }
+      }
+    }
+    var startNew = map[dfa.start];
+    var deadNew = -1;
+    for (var r = 0; r < P.length; r++){
+      var allDead = true;
+      for (var ri = 0; ri < P[r].length; ri++){
+        if (!newAccepts.has(r)) { /* still could be a live non-accepting block */ }
+      }
+      // a block is "dead" if it has no outgoing transitions and is not accepting
+      var hasOut = false;
+      for (var si2 = 0; si2 < P[r].length && !hasOut; si2++){
+        if (outEdges[P[r][si2]].length > 0) hasOut = true;
+      }
+      if (!hasOut && !newAccepts.has(r)){ deadNew = r; break; }
+    }
+
+    return {
+      states: P.length,
+      start: startNew,
+      accepts: newAccepts,
+      delta: newDelta,
+      dead: deadNew,
+      alphabet: newAlphabet,
+      blocks: P,
+      map: map
+    };
+  }
+
+  /* ---------- Matching ---------- */
+  function compile(pattern){
+    var ast = parse(pattern);
+    var nfa = compileToNFA(ast);
+    var dfa = subsetConstruction(nfa);
+    var min = minimizeDFA(dfa);
+    return { ast: ast, nfa: nfa, dfa: dfa, min: min };
+  }
+
+  function matchWhole(pattern, text){
+    var c = compile(pattern);
+    var dfa = c.min;
+    if (text.length === 0){
+      // empty string matches iff start state is accepting
+      return dfa.accepts.has(dfa.start) ? true : false;
+    }
+    var st = dfa.start;
+    for (var i = 0; i < text.length; i++){
+      st = dfaStep(dfa, st, text.charCodeAt(i));
+      if (st === dfa.dead && dfa.dead !== dfa.start) {
+        // still continue: dead is absorbing, but keep loop simple
+      }
+    }
+    return dfa.accepts.has(st);
+  }
+
+  // longest match starting at position i, or -1
+  function longestMatchFrom(dfa, text, i){
+    var st = dfa.start;
+    var best = -1;
+    if (dfa.accepts.has(st)) best = i; // zero-length match at i
+    for (var j = i; j < text.length; j++){
+      st = dfaStep(dfa, st, text.charCodeAt(j));
+      if (dfa.accepts.has(st)) best = j + 1;
+    }
+    return best;
+  }
+
+  function searchAll(pattern, text){
+    var c = compile(pattern);
+    var dfa = c.min;
+    var out = [];
+    var i = 0;
+    while (i <= text.length){
+      var end = longestMatchFrom(dfa, text, i);
+      if (end > i){
+        out.push({ start: i, end: end });
+        i = end;
+      } else if (end === i){
+        out.push({ start: i, end: i });
+        i = i + 1; // avoid infinite loop on zero-length matches
+      } else {
+        i = i + 1;
+      }
+    }
+    return out;
+  }
+
+  /* ---------- Tracing ---------- */
+  function traceMatch(pattern, input){
+    var c = compile(pattern);
+    var nfa = c.nfa, dfa = c.min;
+    var adj = nfaAdjacency(nfa);
+    var nfaSets = [];
+    var dfaStates = [];
+    var steps = [];
+
+    var cur = nfaStartSet(nfa, adj);
+    var curDfa = dfa.start;
+    nfaSets.push(Array.from(cur).sort(function(a,b){return a-b;}));
+    dfaStates.push(curDfa);
+    steps.push({ char: null, index: -1, beforeState: null, afterState: curDfa, nfaActiveSet: Array.from(cur).sort(function(a,b){return a-b;}) });
+
+    for (var i = 0; i < input.length; i++){
+      var code = input.charCodeAt(i);
+      var before = curDfa;
+      cur = nfaStep(adj, cur, code);
+      curDfa = dfaStep(dfa, curDfa, code);
+      nfaSets.push(Array.from(cur).sort(function(a,b){return a-b;}));
+      dfaStates.push(curDfa);
+      steps.push({ char: input.charAt(i), index: i, beforeState: before, afterState: curDfa,
+                   nfaActiveSet: Array.from(cur).sort(function(a,b){return a-b;}) });
+    }
+    var finalMatch = dfa.accepts.has(curDfa);
+    return { ast: c.ast, nfa: nfa, dfa: dfa, min: c.min, steps: steps,
+             nfaSets: nfaSets, dfaStates: dfaStates, finalMatch: finalMatch };
+  }
+
+  function traceDFA(pattern){
+    var c = compile(pattern);
+    return { ast: c.ast, nfa: c.nfa, dfa: c.dfa, min: c.min };
+  }
+
+  /* ---------- AST formatting ---------- */
+  function fmt(node){
+    if (!node) return '∅';
+    switch(node.type){
+      case 'Empty': return 'ε';
+      case 'Char': return "'" + node.c + "'";
+      case 'AnyChar': return '.';
+      case 'Class': {
+        var inner = node.parts.map(function(p){
+          if (p.type === 'char') return "'" + p.c + "'";
+          if (p.type === 'range') return p.lo + '-' + p.hi;
+          return '\\' + ({digit:'d',notdigit:'D',word:'w',notword:'W',space:'s',notspace:'S'})[p.name];
+        }).join(' ');
+        return '[' + (node.negated ? '^' : '') + inner + ']';
+      }
+      case 'Concat': return node.parts.map(fmt).join(' · ');
+      case 'Alt': return '(' + node.branches.map(fmt).join(' | ') + ')';
+      case 'Star': return fmt(node.child) + '*';
+      case 'Plus': return fmt(node.child) + '+';
+      case 'Quest': return fmt(node.child) + '?';
+      case 'Rep': return fmt(node.child) + '{' + node.min + ',' + (node.max === -1 ? '' : node.max) + '}';
+      case 'Group': return '( ' + fmt(node.child) + ' )';
+      default: return '?';
+    }
+  }
+
+  function countAst(node){
+    if (!node) return 0;
+    var n = 1;
+    if (node.child) n += countAst(node.child);
+    if (node.parts) for (var i = 0; i < node.parts.length; i++) n += countAst(node.parts[i]);
+    if (node.branches) for (var j = 0; j < node.branches.length; j++) n += countAst(node.branches[j]);
+    return n;
+  }
+
+  function formatAST(node){
+    var lines = [];
+    function walk(n, depth, tag){
+      var pad = new Array(depth + 1).join('  ');
+      var desc = fmt(n);
+      lines.push(pad + (tag ? tag + ' ' : '') + n.type + '  ' + desc);
+      if (n.child) walk(n.child, depth + 1, '└');
+      if (n.parts) n.parts.forEach(function(p, i){ walk(p, depth + 1, '[' + i + ']'); });
+      if (n.branches) n.branches.forEach(function(p, i){ walk(p, depth + 1, '|' + i); });
+    }
+    if (node) walk(node, 0, 'root');
+    return lines.join('\n');
+  }
+
+  return {
+    parse: parse,
+    compile: compile,
+    compileToNFA: compileToNFA,
+    subsetConstruction: subsetConstruction,
+    minimizeDFA: minimizeDFA,
+    matchWhole: matchWhole,
+    searchAll: searchAll,
+    traceMatch: traceMatch,
+    traceDFA: traceDFA,
+    formatAST: formatAST,
+    countAst: countAst,
+    fmt: fmt,
+    edgeMatches: edgeMatches,
+    epsilonClosure: epsilonClosure,
+    nfaAdjacency: nfaAdjacency,
+    nfaStartSet: nfaStartSet,
+    nfaStep: nfaStep,
+    dfaStep: dfaStep,
+    setKey: setKey
+  };
+})();
+if (typeof window !== 'undefined') window.EngineAPI = EngineAPI;
+if (typeof module !== 'undefined' && module.exports) module.exports = EngineAPI;
+/*ENGINE-END*/
+</script>
+
+<!-- ================= VISUALIZER (DOM) ================= -->
+<script>
+(function(){
+  'use strict';
+  var E = window.EngineAPI;
+  var SVGNS = 'http://www.w3.org/2000/svg';
+
+  /* ---------- tiny DOM helpers ---------- */
+  function $(id){ return document.getElementById(id); }
+  function el(tag, attrs, parent){
+    var e = document.createElementNS(SVGNS, tag);
+    if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function clear(node){ while (node.firstChild) node.removeChild(node.firstChild); }
+
+  /* ---------- graph model from automaton ---------- */
+  // Build a display graph: nodes [{id,label,kind}] edges [{from,to,label}]
+  function labelToText(lb){
+    if (!lb) return 'ε';
+    if (lb.kind === 'epsilon') return 'ε';
+    if (lb.kind === 'any') return '.';
+    if (lb.kind === 'single') return "'" + String.fromCharCode(lb.code) + "'";
+    if (lb.kind === 'class'){
+      var inner = lb.parts.map(function(p){
+        if (p.type === 'char') return "'" + p.c + "'";
+        if (p.type === 'range') return p.lo + '-' + p.hi;
+        return ({digit:'d',notdigit:'D',word:'w',notword:'W',space:'s',notspace:'S'})[p.name];
+      }).join('');
+      return '[' + (lb.negated ? '^' : '') + inner + ']';
+    }
+    return '?';
+  }
+
+  function nfaToGraph(nfa){
+    var edges = nfa.edges.map(function(e){
+      return { from: e.from, to: e.to, label: labelToText(e.label), eps: e.label.kind === 'epsilon' };
+    });
+    var nodes = [];
+    for (var i = 0; i < nfa.states; i++) nodes.push({ id: i, label: 's' + i, kind: 'normal' });
+    return { nodes: nodes, edges: edges, start: nfa.start, accepts: nfa.accepts.slice() };
+  }
+
+  function dfaToGraph(dfa){
+    var nodes = [];
+    for (var i = 0; i < dfa.states; i++) nodes.push({ id: i, label: 'q' + i, kind: 'normal' });
+    var edges = [];
+    var seen = new Map(); // "from|label" -> [tos]
+    dfa.delta.forEach(function(target, key){
+      var p = key.split(',');
+      var from = parseInt(p[0],10), code = parseInt(p[1],10);
+      var txt = "'" + String.fromCharCode(code) + "'";
+      var k = from + '|' + txt;
+      if (!seen.has(k)) seen.set(k, []);
+      seen.get(k).push(target);
+    });
+    seen.forEach(function(tos, k){
+      var p = k.split('|');
+      var from = parseInt(p[0],10);
+      var txt = p[1];
+      var uniq = Array.from(new Set(tos)).sort(function(a,b){return a-b;});
+      edges.push({ from: from, to: uniq[0], label: txt, multi: uniq.length > 1 ? uniq : null });
+    });
+    return { nodes: nodes, edges: edges, start: dfa.start, accepts: Array.from(dfa.accepts) };
+  }
+
+  /* ---------- layered layout ---------- */
+  function layout(graph){
+    var adj = graph.nodes.map(function(){ return []; });
+    graph.edges.forEach(function(e){ adj[e.from].push(e.to); });
+    var layer = new Array(graph.nodes.length).fill(-1);
+    var order = [];
+    // BFS from start
+    layer[graph.start] = 0;
+    var q = [graph.start];
+    while (q.length){
+      var s = q.shift();
+      order.push(s);
+      var outs = adj[s];
+      for (var i = 0; i < outs.length; i++){
+        if (layer[outs[i]] < 0){ layer[outs[i]] = layer[s] + 1; q.push(outs[i]); }
+      }
+    }
+    // unreachable nodes get appended after max layer
+    var maxL = 0;
+    for (var j = 0; j < layer.length; j++) if (layer[j] > maxL) maxL = layer[j];
+    for (var k = 0; k < layer.length; k++) if (layer[k] < 0){ layer[k] = maxL + 1; order.push(k); }
+
+    var layers = [];
+    for (var m = 0; m <= maxL + 1; m++) layers.push([]);
+    for (var n = 0; n < layer.length; n++) layers[layer[n]].push(n);
+
+    // barycenter ordering passes to reduce crossings
+    var pos = new Array(graph.nodes.length);
+    function assignPos(){
+      for (var L = 0; L < layers.length; L++)
+        for (var i = 0; i < layers[L].length; i++) pos[layers[L][i]] = i;
+    }
+    assignPos();
+    var inEdges = graph.nodes.map(function(){ return []; });
+    graph.edges.forEach(function(e){ inEdges[e.to].push(e.from); });
+    for (var pass = 0; pass < 4; pass++){
+      for (var L2 = 1; L2 < layers.length; L2++){
+        var bary = layers[L2].map(function(v){
+          var ins = inEdges[v];
+          var sum = 0;
+          for (var i2 = 0; i2 < ins.length; i2++) sum += pos[ins[i2]];
+          return { v: v, b: ins.length ? sum / ins.length : pos[v] };
+        });
+        bary.sort(function(a,b){ return a.b - b.b; });
+        layers[L2] = bary.map(function(o){ return o.v; });
+        assignPos();
+      }
+    }
+    var DX = 150, DY = 62, PADX = 70, PADY = 50;
+    var coords = new Array(graph.nodes.length);
+    for (var L3 = 0; L3 < layers.length; L3++){
+      for (var i3 = 0; i3 < layers[L3].length; i3++){
+        var v2 = layers[L3][i3];
+        coords[v2] = { x: PADX + L3 * DX, y: PADY + i3 * DY };
+      }
+    }
+    var width = PADX * 2 + Math.max(0, layers.length - 1) * DX;
+    var height = PADY * 2 + Math.max(0, Math.max.apply(null, layers.map(function(l){return l.length;})) - 1) * DY;
+    return { coords: coords, width: Math.max(width, 260), height: Math.max(height, 140) };
+  }
+
+  /* ---------- SVG renderer ---------- */
+  function renderGraph(containerId, graph, opts){
+    opts = opts || {};
+    var host = $(containerId);
+    clear(host);
+    if (!graph || graph.nodes.length === 0){
+      var p = document.createElement('div');
+      p.className = 'hint';
+      p.style.padding = '10px';
+      p.textContent = '(empty)';
+      host.appendChild(p);
+      return null;
+    }
+    var lay = layout(graph);
+    var svg = el('svg', { width: lay.width, height: lay.height, viewBox: '0 0 ' + lay.width + ' ' + lay.height });
+    svg.setAttribute('data-graph', containerId);
+    // background
+    el('rect', { x:0, y:0, width:lay.width, height:lay.height, fill:'#0e1116' }, svg);
+    var defs = el('defs', null, svg);
+    var marker = el('marker', { id:'arrow-'+containerId, viewBox:'0 0 10 10', refX:'9', refY:'5',
+      markerWidth:'6', markerHeight:'6', orient:'auto-start-reverse' }, defs);
+    el('path', { d:'M 0 0 L 10 5 L 0 10 z', fill:'#4a5666' }, marker);
+    var markerA = el('marker', { id:'arrowA-'+containerId, viewBox:'0 0 10 10', refX:'9', refY:'5',
+      markerWidth:'6', markerHeight:'6', orient:'auto-start-reverse' }, defs);
+    el('path', { d:'M 0 0 L 10 5 L 0 10 z', fill:'#4cc2ff' }, markerA);
+
+    var gEdges = el('g', null, svg);
+    var gNodes = el('g', null, svg);
+    var R = 17;
+
+    // edges
+    graph.edges.forEach(function(e, idx){
+      var a = lay.coords[e.from], b = lay.coords[e.to];
+      if (!a || !b) return;
+      var g = el('g', { class:'edge', 'data-edge': idx }, gEdges);
+      var d;
+      if (e.from === e.to){
+        // self loop
+        d = 'M ' + (a.x + R*0.7) + ' ' + (a.y - R*0.7) +
+            ' C ' + (a.x + 46) + ' ' + (a.y - 52) + ' ' + (a.x + 46) + ' ' + (a.y + 52) + ' ' + (a.x + R*0.7) + ' ' + (a.y + R*0.7);
+      } else {
+        var dx = b.x - a.x, dy = b.y - a.y;
+        var len = Math.sqrt(dx*dx + dy*dy) || 1;
+        var ux = dx/len, uy = dy/len;
+        var sx = a.x + ux*R, sy = a.y + uy*R;
+        var ex = b.x - ux*R, ey = b.y - uy*R;
+        if (Math.abs(dx) < 1){
+          // vertical: curve sideways
+          var bow = 26;
+          d = 'M ' + sx + ' ' + sy + ' C ' + (sx + bow) + ' ' + (sy + (ey-sy)*0.33) + ' ' + (ex + bow) + ' ' + (ey - (ey-sy)*0.33) + ' ' + ex + ' ' + ey;
+        } else {
+          var mx = (sx+ex)/2, my = (sy+ey)/2;
+          var curve = Math.min(28, Math.abs(dx)*0.18);
+          d = 'M ' + sx + ' ' + sy + ' Q ' + mx + ' ' + (my - curve) + ' ' + ex + ' ' + ey;
+        }
+      }
+      el('path', { d: d, 'marker-end': 'url(#arrow-'+containerId+')' }, g);
+      // label at midpoint
+      var mid = pathMid(svg, d);
+      var txt = e.label + (e.multi ? ' ×' + e.multi.length : '');
+      var w = Math.max(14, txt.length * 6.2 + 8);
+      el('rect', { class:'lblbg', x: mid.x - w/2, y: mid.y - 8, width: w, height: 16, rx: 4 }, g);
+      var t = el('text', { x: mid.x, y: mid.y + 1 }, g);
+      t.textContent = txt;
+    });
+
+    // start arrow
+    var st = lay.coords[graph.start];
+    if (st){
+      el('path', { class:'startarrow', d:'M ' + (st.x - 62) + ' ' + st.y + ' L ' + (st.x - R - 3) + ' ' + st.y,
+                   'marker-end':'url(#arrowA-'+containerId+')' }, gNodes);
+      var sl = el('text', { x: st.x - 62, y: st.y - 10, fill:'#4cc2ff', 'font-size':'10', 'text-anchor':'start' });
+      sl.textContent = 'start';
+      gNodes.appendChild(sl);
+    }
+
+    // nodes
+    graph.nodes.forEach(function(n, i){
+      var c = lay.coords[n.id];
+      if (!c) return;
+      var isStart = (n.id === graph.start);
+      var isAcc = graph.accepts.indexOf(n.id) !== -1;
+      var g = el('g', { class:'node' + (isStart ? ' start' : '') + (isAcc ? ' accept' : ''), 'data-node': n.id }, gNodes);
+      el('circle', { class:'body', cx:c.x, cy:c.y, r:R }, g);
+      if (isAcc) el('circle', { class:'body', cx:c.x, cy:c.y, r:R - 4, fill:'none', stroke:'#7ee787', 'stroke-width':'1.2' }, g);
+      var t2 = el('text', { x:c.x, y:c.y + 1 }, g);
+      t2.textContent = n.label;
+    });
+
+    host.appendChild(svg);
+    return svg;
+  }
+
+  function pathMid(svg, d){
+    var path = el('path', { d: d, fill:'none', stroke:'none' });
+    svg.appendChild(path);
+    var len = path.getTotalLength ? path.getTotalLength() : 0;
+    var pt;
+    try { pt = path.getPointAtLength(len / 2); } catch(e){ pt = { x:0, y:0 }; }
+    svg.removeChild(path);
+    return { x: pt.x, y: pt.y };
+  }
+
+  /* ---------- AST tree rendering ---------- */
+  function astTree(node){
+    if (!node) return { label:'∅', children: [] };
+    switch(node.type){
+      case 'Empty': return { label:'Empty ε', children: [] };
+      case 'Char': return { label:"Char '" + node.c + "'", children: [] };
+      case 'AnyChar': return { label:'AnyChar .', children: [] };
+      case 'Class': {
+        var kids = node.parts.map(function(p){
+          if (p.type === 'char') return { label:"char '" + p.c + "'", children: [] };
+          if (p.type === 'range') return { label:'range ' + p.lo + '-' + p.hi, children: [] };
+          return { label:'shorthand ' + p.name, children: [] };
+        });
+        return { label:'Class' + (node.negated ? ' ^' : ''), children: kids };
+      }
+      case 'Concat': return { label:'Concat', children: node.parts.map(astTree) };
+      case 'Alt': return { label:'Alt |', children: node.branches.map(astTree) };
+      case 'Star': return { label:'Star *', children:[astTree(node.child)] };
+      case 'Plus': return { label:'Plus +', children:[astTree(node.child)] };
+      case 'Quest': return { label:'Quest ?', children:[astTree(node.child)] };
+      case 'Rep': return { label:'Rep {' + node.min + ',' + (node.max === -1 ? '' : node.max) + '}', children:[astTree(node.child)] };
+      case 'Group': return { label:'Group ( )', children:[astTree(node.child)] };
+      default: return { label: node.type, children: [] };
+    }
+  }
+
+  function renderAst(containerId, node){
+    var host = $(containerId);
+    clear(host);
+    var root = astTree(node);
+    // simple tidy tree layout
+    var NW = 118, NH = 30, GX = 18, GY = 54, PAD = 30;
+    var nextX = 0;
+    var positions = [];
+    function measure(n, depth){
+      n._depth = depth;
+      if (!n.children || n.children.length === 0){
+        n._x = PAD + nextX * (NW + GX);
+        nextX++;
+      } else {
+        n.children.forEach(function(c){ measure(c, depth + 1); });
+        var first = n.children[0]._x, last = n.children[n.children.length-1]._x;
+        n._x = (first + last) / 2;
+      }
+      n._y = PAD + depth * (NH + GY);
+    }
+    measure(root, 0);
+    var width = Math.max(320, PAD*2 + nextX * (NW + GX));
+    var maxDepth = 0;
+    (function dep(n){ maxDepth = Math.max(maxDepth, n._depth); if(n.children) n.children.forEach(dep); })(root);
+    var height = PAD*2 + maxDepth * (NH + GY) + NH;
+
+    var svg = el('svg', { width: width, height: height, viewBox:'0 0 ' + width + ' ' + height });
+    svg.setAttribute('data-graph', containerId);
+    el('rect', { x:0,y:0,width:width,height:height, fill:'#0e1116' }, svg);
+    var gE = el('g', null, svg), gN = el('g', null, svg);
+    function draw(n){
+      if (n.children) n.children.forEach(function(c){
+        var x1 = n._x + NW/2, y1 = n._y + NH, x2 = c._x + NW/2, y2 = c._y;
+        el('path', { d:'M '+x1+' '+y1+' C '+x1+' '+(y1+GY*0.7)+' '+x2+' '+(y2-GY*0.7)+' '+x2+' '+y2,
+                     fill:'none', stroke:'#3a4553', 'stroke-width':'1.3' }, gE);
+        draw(c);
+      });
+      var g = el('g', { class:'node' }, gN);
+      el('rect', { x:n._x, y:n._y, width:NW, height:NH, rx:8, fill:'#1b212b', stroke:'#3a4553' }, g);
+      var t = el('text', { x:n._x + NW/2, y:n._y + NH/2 + 1, fill:'#d7dee8', 'font-size':'11',
+                           'text-anchor':'middle', 'dominant-baseline':'central' }, g);
+      t.textContent = n.label.length > 18 ? n.label.slice(0,17) + '…' : n.label;
+    }
+    draw(root);
+    host.appendChild(svg);
+    return svg;
+  }
+
+  /* ---------- state ---------- */
+  var current = { pattern:'', ast:null, nfa:null, dfa:null, min:null, trace:null };
+  var anim = { timer:null, idx:0, steps:[], playing:false, speed:400 };
+
+  function showErr(msg){
+    var box = $('err');
+    if (msg){ box.textContent = msg; box.classList.add('show'); }
+    else { box.textContent = ''; box.classList.remove('show'); }
+  }
+
+  function apply(){
+    var pat = $('pattern').value;
+    current.pattern = pat;
+    showErr(null);
+    try {
+      var ast = E.parse(pat);
+      var nfa = E.compileToNFA(ast);
+      var dfa = E.subsetConstruction(nfa);
+      var min = E.minimizeDFA(dfa);
+      current.ast = ast; current.nfa = nfa; current.dfa = dfa; current.min = min;
+      $('bNfa').textContent = nfa.states;
+      $('bDfa').textContent = dfa.states;
+      $('bMin').textContent = min.states;
+      $('bAst').textContent = E.countAst(ast);
+      renderGraph('svgNfa', nfaToGraph(nfa));
+      renderGraph('svgDfa', dfaToGraph(dfa));
+      renderGraph('svgMin', dfaToGraph(min));
+      renderAst('svgAst', ast);
+      $('astText').textContent = E.formatAST(ast);
+      resetAnim();
+      updateWorkbench();
+      $('footInfo').textContent = 'pattern compiled: ' + pat;
+    } catch(e){
+      current.ast = current.nfa = current.dfa = current.min = null;
+      $('bNfa').textContent = $('bDfa').textContent = $('bMin').textContent = $('bAst').textContent = '0';
+      clear($('svgNfa')); clear($('svgDfa')); clear($('svgMin')); clear($('svgAst'));
+      $('astText').textContent = '';
+      showErr(String(e && e.message ? e.message : e));
+      $('bRes').textContent = 'error';
+      $('matchInfo').textContent = '';
+      $('footInfo').textContent = 'parse error';
+    }
+  }
+
+  /* ---------- workbench ---------- */
+  var TESTS = ['', 'a', 'ab', 'abc', 'aaa', 'hello', 'hello_world', 'Hello123', 'foo.bar', '2024-01-31',
+    '2024-1-3', '#1a2b3c', '#AABBCC', 'a.b@c.example.com', 'user@host', '0', '1', '10', '11', '100',
+    '1111', '   ', '\t', 'a b', 'Z', '9', '_', '__', 'a-b', 'xyz', 'ABC', '12345', '00000', '111111'];
+
+  function updateWorkbench(){
+    var pat = $('pattern').value;
+    var text = $('testText').value;
+    var tbody = $('testTable').getElementsByTagName('tbody')[0];
+    clear(tbody);
+    var okCount = 0;
+    if (current.min){
+      for (var i = 0; i < TESTS.length; i++){
+        var res = false;
+        try { res = E.matchWhole(pat, TESTS[i]); } catch(e){ res = false; }
+        if (res) okCount++;
+        var tr = document.createElement('tr');
+        var td1 = document.createElement('td');
+        td1.textContent = TESTS[i] === '' ? '(empty)' : JSON.stringify(TESTS[i]);
+        var td2 = document.createElement('td');
+        td2.className = res ? 'ok' : 'bad';
+        td2.textContent = res ? 'PASS' : 'fail';
+        tr.appendChild(td1); tr.appendChild(td2);
+        tbody.appendChild(tr);
+      }
+      // live highlight
+      var matches;
+      try { matches = E.searchAll(pat, text); } catch(e){ matches = []; }
+      var html = '', pos = 0;
+      for (var m = 0; m < matches.length; m++){
+        var s = matches[m].start, en = matches[m].end;
+        html += escapeHtml(text.slice(pos, s));
+        if (en > s) html += '<span class="mark">' + escapeHtml(text.slice(s, en)) + '</span>';
+        else html += '<span class="mark bad">∅</span>';
+        pos = en;
+      }
+      html += escapeHtml(text.slice(pos));
+      $('testText').innerHTML = '';
+      var pre = document.createElement('pre');
+      pre.style.cssText = 'margin:8px 0 0 0;white-space:pre-wrap;font:inherit';
+      pre.innerHTML = html || '&nbsp;';
+      $('testText').parentNode.appendChild(pre);
+      $('matchInfo').textContent = matches.length + ' match(es) found';
+      $('bRes').textContent = matches.length + ' match' + (matches.length === 1 ? '' : 'es');
+    } else {
+      $('matchInfo').textContent = 'no compiled pattern';
+      $('bRes').textContent = '—';
+    }
+  }
+
+  function escapeHtml(s){
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  /* ---------- animation ---------- */
+  function resetAnim(){
+    stopAnim();
+    anim.idx = 0;
+    anim.steps = [];
+    var sample = $('sample').value;
+    if (current.min){
+      try {
+        var tr = E.traceMatch(current.pattern, sample);
+        current.trace = tr;
+        anim.steps = tr.steps;
+      } catch(e){ current.trace = null; anim.steps = []; }
+    } else current.trace = null;
+    renderStepList();
+    paintAnim();
+  }
+
+  function renderStepList(){
+    var host = $('stepList');
+    clear(host);
+    for (var i = 0; i < anim.steps.length; i++){
+      var s = anim.steps[i];
+      var d = document.createElement('div');
+      d.setAttribute('data-i', i);
+      var ch = s.index < 0 ? '(start)' : JSON.stringify(s.char);
+      d.textContent = i + '  ' + ch + '  dfa: ' + (s.beforeState == null ? '—' : 'q'+s.beforeState) + ' → q' + s.afterState +
+                       '  nfa: {' + s.nfaActiveSet.join(',') + '}';
+      host.appendChild(d);
+    }
+    $('animInfo').textContent = anim.steps.length ? ('step 0 / ' + (anim.steps.length - 1)) : 'no trace';
+  }
+
+  function paintAnim(){
+    // highlight nodes/edges in the two graphs
+    highlight('svgNfa', anim.idx > 0 ? anim.steps[anim.idx].nfaActiveSet : (anim.steps.length ? anim.steps[0].nfaActiveSet : []));
+    var dfaState = anim.steps.length ? anim.steps[anim.idx].afterState : null;
+    highlightDfa('svgMin', dfaState);
+    var items = $('stepList').children;
+    for (var i = 0; i < items.length; i++){
+      if (i === anim.idx) items[i].classList.add('cur'); else items[i].classList.remove('cur');
+    }
+    $('animInfo').textContent = anim.steps.length
+      ? ('step ' + anim.idx + ' / ' + (anim.steps.length - 1) + (anim.idx === anim.steps.length-1 ? '  final: ' + (current.trace && current.trace.finalMatch ? 'MATCH' : 'no match') : ''))
+      : 'no trace';
+  }
+
+  function highlight(containerId, activeSet){
+    var svg = $(containerId).querySelector('svg');
+    if (!svg) return;
+    var set = new Set(activeSet || []);
+    var nodes = svg.querySelectorAll('.node');
+    for (var i = 0; i < nodes.length; i++){
+      var id = parseInt(nodes[i].getAttribute('data-node'), 10);
+      if (set.has(id)) nodes[i].classList.add('active'); else nodes[i].classList.remove('active');
+    }
+  }
+
+  function highlightDfa(containerId, state){
+    var svg = $(containerId).querySelector('svg');
+    if (!svg) return;
+    var nodes = svg.querySelectorAll('.node');
+    for (var i = 0; i < nodes.length; i++){
+      var id = parseInt(nodes[i].getAttribute('data-node'), 10);
+      if (id === state) nodes[i].classList.add('active'); else nodes[i].classList.remove('active');
+    }
+  }
+
+  function stepAnim(){
+    if (!anim.steps.length) return;
+    if (anim.idx < anim.steps.length - 1) anim.idx++;
+    paintAnim();
+    if (anim.idx >= anim.steps.length - 1) stopAnim();
+  }
+
+  function playAnim(){
+    if (!anim.steps.length) return;
+    if (anim.playing) return;
+    anim.playing = true;
+    $('btnPlay').textContent = 'Pause';
+    anim.timer = setInterval(function(){
+      if (anim.idx >= anim.steps.length - 1){ stopAnim(); return; }
+      stepAnim();
+    }, anim.speed);
+  }
+
+  function stopAnim(){
+    anim.playing = false;
+    if (anim.timer){ clearInterval(anim.timer); anim.timer = null; }
+    var b = $('btnPlay'); if (b) b.textContent = 'Play';
+  }
+
+  /* ---------- SVG export ---------- */
+  function exportSvg(containerId, filename){
+    var svg = $(containerId).querySelector('svg');
+    if (!svg){ alert('nothing to export'); return; }
+    var clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', SVGNS);
+    var str = new XMLSerializer().serializeToString(clone);
+    var blob = new Blob([str], { type:'image/svg+xml;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+  }
+
+  /* ---------- library ---------- */
+  var LIB = [
+    { name:'email', pat:'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}', sample:'a.b@c.example.com' },
+    { name:'date', pat:'[0-9]{4}-[0-9]{2}-[0-9]{2}', sample:'2024-01-31' },
+    { name:'hex color', pat:'#[0-9A-Fa-f]{6}', sample:'#1a2b3c' },
+    { name:'identifier', pat:'[A-Za-z_][A-Za-z0-9_]*', sample:'hello_world' },
+    { name:'binary div by 3', pat:'(0|1(01*0)*1)?', sample:'1100' },
+    { name:'any + literal', pat:'.*abc', sample:'xxabcyy' },
+    { name:'negated class', pat:'[^0-9]+', sample:'abc-_' },
+    { name:'optional group', pat:'(ab)?c', sample:'abc' }
+  ];
+
+  function buildLib(){
+    var host = $('lib');
+    clear(host);
+    LIB.forEach(function(item){
+      var row = document.createElement('div');
+      row.className = 'libitem';
+      var nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = item.name;
+      var pt = document.createElement('span'); pt.className = 'pt'; pt.textContent = item.pat;
+      var btn = document.createElement('button'); btn.textContent = 'load';
+      btn.onclick = function(){
+        $('pattern').value = item.pat;
+        $('sample').value = item.sample;
+        apply();
+      };
+      row.appendChild(nm); row.appendChild(pt); row.appendChild(btn);
+      host.appendChild(row);
+    });
+  }
+
+  /* ---------- self test (in-browser) ---------- */
+  function runSelfTest(){
+    var out = $('selfTestOut');
+    var cases = SELFTEST_CASES;
+    var pass = 0, fail = 0, fails = [];
+    for (var i = 0; i < cases.length; i++){
+      var pat = cases[i][0], input = cases[i][1];
+      var mine = null, ref = null, errMine = null;
+      try { mine = E.matchWhole(pat, input); } catch(e){ errMine = String(e.message || e); }
+      try { ref = new RegExp('^(?:' + pat + ')$').test(input); } catch(e){ ref = 'ERR'; }
+      if (ref === 'ERR'){
+        // pattern invalid for JS RegExp too — just check we threw
+        if (errMine) pass++; else { fail++; fails.push(pat + ' / ' + JSON.stringify(input)); }
+        continue;
+      }
+      if (errMine){ fail++; fails.push(pat + ' / ' + JSON.stringify(input) + ' -> threw: ' + errMine); continue; }
+      if (mine === ref) pass++;
+      else { fail++; fails.push(pat + ' / ' + JSON.stringify(input) + ' -> mine=' + mine + ' js=' + ref); }
+    }
+    out.textContent = 'self-test: ' + pass + ' pass, ' + fail + ' fail' + (fails.length ? '\n' + fails.slice(0,10).join('\n') : '');
+  }
+
+  var SELFTEST_CASES = [
+    ['a','a'],['a',''],['a','aa'],['.','a'],['.','ab'],['.*','anything'],
+    ['[abc]+','aabcc'],['[^abc]','x'],['[^a-c]','d'],['\\d+','123'],['\\d+','12a'],
+    ['\\w+','a_1'],['\\w+','a-1'],['\\s+','  '],['\\S+','x'],['a|b','a'],['a|b','c'],
+    ['(a|b)c','ac'],['(ab)*','abab'],['(ab)+','ab'],['a?',''],['a?','a'],['a?','aa'],
+    ['a{2}','aa'],['a{2,}','aaa'],['a{2,3}','aaaa'],['a{0}',''],['[a-z]{3}','abc'],
+    ['[A-Za-z0-9]+','abc123'],['.','' ],['.*',''],['.+',''],['.{0}',''],
+    ['[0-9]{4}-[0-9]{2}-[0-9]{2}','2024-01-31'],['#',''],['#','#'],
+    ['(0|1(01*0)*1)?','1100'],['(0|1(01*0)*1)?',''],['(0|1(01*0)*1)?','111'],
+    ['a*b','b'],['a+b',''],['a+b','aaa'],['[a-]','a'],['[.]','.'],
+    ['\\\\','\\'],['\\[','['],['\\]','\\]'],['\\*','*'],['\\+','+'],['\\?','?'],
+    ['\\(','('],['\\)','\\)'],['\\|','|'],['\\{','{'],['\\}','}'],['\\-','-'],
+    ['\\^','^'],['\\$','$'],['\\.','.'],['\\d\\d','12'],['\\w\\w','ab'],
+    ['[a-c]|[x-z]','m'],['[a-c]|[x-z]','q'],['[a-c]|[x-z]','d'],
+    ['(a)(b)','ab'],['(a|ab)c','abc'],['(a|ab)c','ac'],['(a|ab)c','bc'],
+    ['a{1,}a','aa'],['a{0,1}b','b'],['.{3}','abc'],['.{3}','ab'],
+    ['[a-zA-Z_][a-zA-Z0-9_]*','_x9'],['[a-zA-Z_][a-zA-Z0-9_]*','9x'],
+    ['[^\\d]','a'],['[^\\d]','1'],['[^a-z]','A'],['[^a-z]','a'],
+    ['ab|a|abc','abc'],['(a?)*','aaa'],['(a+)+','aaaa'],['(a*)*',''],
+    ['[\\d]+','007'],['[ ]+','  '],['\\s\\s','  '],
+    ['x','x'],['x','y'],['','' ],['','a'],['.*.*','abc'],
+    ['[a-b]*','abba'],['(ab|a)b','abb'],['(ab|a)b','ab'],['(ab|a)b','b'],
+    ['a{2,4}','aaaaa'],['a{2,4}','a'],['[a-z]{0,2}',''],['[a-z]{0,2}','abc'],
+    ['\\w{2,}\\d','ab1'],['.+.+','ab'],['..','abcd'],['[^.]+','a.b'],
+    ['(a|b)*','aabbab'],['(a|b)*',''],['(a|b)+','abba'],
+    ['[0-9]{1,3}\\.[0-9]{1,3}','1.1'],['[0-9]{1,3}\\.[0-9]{1,3}','1.1.1'],
+    ['a?b?c?','abc'],['a?b?c?',''],['a?b?c?','bac'],
+    ['[\\w.]+@[\\w.]+','a@b'],['[\\w.]+@[\\w.]+','a.b@c.d'],
+    ['\\d{3}','1234'],['\\d{3}','12'],['[abc]{2,}','a'],
+    ['(x)','xxx'],['(x)+',''],['(x)*','x'],['(x)?',''],
+    ['[A-Fa-f0-9]{6}','1a2B3c'],['[A-Fa-f0-9]{6}','1a2B3'],['[A-Fa-f0-9]{6}','1a2B3c4'],
+    ['\\S+\\s\\S+','a b'],['\\S+\\s\\S+','a'],['[a-c]{2}[x-z]','ax'],
+    ['.*',''],['.{0,0}','abc'],['(a|)b','ab'],['(a|)b','b'],['(a|)b','']
+  ];
+
+  /* ---------- wiring ---------- */
+  function init(){
+    buildLib();
+    $('apply').onclick = apply;
+    $('clear').onclick = function(){ $('pattern').value = ''; apply(); };
+    $('pattern').addEventListener('input', function(){ apply(); });
+    $('sample').addEventListener('input', function(){ resetAnim(); });
+    $('testText').addEventListener('input', function(){ updateWorkbench(); });
+    $('btnPlay').onclick = function(){ if (anim.playing) stopAnim(); else playAnim(); };
+    $('btnStep').onclick = function(){ stopAnim(); stepAnim(); };
+    $('btnReset').onclick = function(){ stopAnim(); anim.idx = 0; paintAnim(); };
+    $('speed').addEventListener('input', function(){
+      anim.speed = parseInt(this.value, 10);
+      $('speedVal').textContent = anim.speed + ' ms/char';
+      if (anim.playing){ stopAnim(); playAnim(); }
+    });
+    $('runSelfTest').onclick = runSelfTest;
+
+    var tabBtns = document.querySelectorAll('#tabs button');
+    for (var i = 0; i < tabBtns.length; i++){
+      tabBtns[i].onclick = function(){
+        var name = this.getAttribute('data-tab');
+        var all = document.querySelectorAll('#tabs button');
+        for (var j = 0; j < all.length; j++) all[j].classList.remove('on');
+        this.classList.add('on');
+        var panes = document.querySelectorAll('.tabpane');
+        for (var k = 0; k < panes.length; k++) panes[k].classList.remove('on');
+        $('pane-' + name).classList.add('on');
+      };
+    }
+    var expBtns = document.querySelectorAll('[data-export]');
+    for (var m = 0; m < expBtns.length; m++){
+      expBtns[m].onclick = function(){
+        var id = this.getAttribute('data-export');
+        exportSvg(id, id + '.svg');
+      };
+    }
+    apply();
+    runSelfTest();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>

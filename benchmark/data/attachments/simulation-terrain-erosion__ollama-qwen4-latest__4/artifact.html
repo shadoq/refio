@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hydraulic Erosion Simulator</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a2e;color:#e0e0e0;font-family:'Segoe UI',system-ui,sans-serif;overflow:hidden;display:flex;height:100vh}
+#controls{width:280px;min-width:280px;background:#16213e;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;border-right:1px solid #0f3460;font-size:13px}
+#controls h2{font-size:15px;color:#e94560;margin:6px 0 2px;border-bottom:1px solid #0f3460;padding-bottom:4px}
+.ctrl-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ctrl-row label{flex:0 0 auto;font-size:12px;color:#a0a0c0}
+.ctrl-row input[type=range]{flex:1;max-width:140px;accent-color:#e94560;height:16px}
+.ctrl-row input[type=number]{width:70px;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;padding:2px 4px;border-radius:3px;font-size:12px}
+.ctrl-row select{background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;padding:2px 4px;border-radius:3px;font-size:12px}
+.ctrl-row .val{min-width:40px;text-align:right;font-size:11px;color:#e94560;font-family:monospace}
+button{background:#0f3460;color:#e0e0e0;border:1px solid #e94560;padding:5px 10px;border-radius:4px;cursor:pointer;font-size:12px;transition:background .2s}
+button:hover{background:#e94560}
+#canvas-container{flex:1;position:relative;background:#0a0a1a}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;top:8px;right:8px;background:rgba(22,33,62,.85);padding:6px 10px;border-radius:4px;font-size:11px;font-family:monospace;color:#e94560;pointer-events:none;line-height:1.5}
+input[type=checkbox]{accent-color:#e94560;width:16px;height:16px}
+</style>
+</head>
+<body>
+<div id="controls">
+<h2>Terrain Generation</h2>
+<div class="ctrl-row"><label>Seed</label><input type="number" id="seed" value="42"><button id="randSeed">Random</button></div>
+<div class="ctrl-row"><label>Size</label><select id="sizeSelect"><option value="128">128</option><option value="256" selected>256</option><option value="512">512</option></select></div>
+<div class="ctrl-row"><label>Island</label><input type="checkbox" id="islandToggle" checked></div>
+<div class="ctrl-row"><button id="regenBtn">Regenerate</button></div>
+<h2>Erosion Parameters</h2>
+<div class="ctrl-row"><label>Drops/frame</label><input type="range" id="dropsPerFrame" min="100" max="20000" value="2000" step="100"><span class="val" id="dropsVal">2000</span></div>
+<div class="ctrl-row"><label>Inertia</label><input type="range" id="inertia" min="0" max="1" step="0.01" value="0.05"><span class="val" id="inertiaVal">0.05</span></div>
+<div class="ctrl-row"><label>Capacity</label><input type="range" id="capacity" min="0.01" max="1" step="0.01" value="0.05"><span class="val" id="capacityVal">0.05</span></div>
+<div class="ctrl-row"><label>Erosion rate</label><input type="range" id="erosionRate" min="0" max="1" step="0.01" value="0.3"><span class="val" id="erosionRateVal">0.30</span></div>
+<div class="ctrl-row"><label>Deposition</label><input type="range" id="depositionRate" min="0" max="1" step="0.01" value="0.3"><span class="val" id="depositionRateVal">0.30</span></div>
+<div class="ctrl-row"><label>Evaporation</label><input type="range" id="evapRate" min="0" max="0.1" step="0.001" value="0.02"><span class="val" id="evapRateVal">0.020</span></div>
+<div class="ctrl-row"><label>Erosion radius</label><input type="range" id="erosionRadius" min="1" max="7" step="1" value="3"><span class="val" id="erosionRadiusVal">3</span></div>
+<h2>Thermal Erosion</h2>
+<div class="ctrl-row"><label>Enable</label><input type="checkbox" id="thermalToggle"></div>
+<div class="ctrl-row"><label>Talus angle</label><input type="range" id="talusAngle" min="0" max="1" step="0.01" value="0.5"><span class="val" id="talusAngleVal">0.50</span></div>
+<h2>Rendering</h2>
+<div class="ctrl-row"><label>Height exag.</label><input type="range" id="heightExag" min="0.1" max="5" step="0.1" value="1.5"><span class="val" id="heightExagVal">1.5</span></div>
+<div class="ctrl-row"><label>View</label><select id="viewSelect"><option value="3d">3D</option><option value="2dheight">2D Height</option><option value="2dflow">2D Flow</option><option value="split">Split</option></select></div>
+<h2>Controls</h2>
+<div class="ctrl-row"><button id="playPauseBtn">Pause (Space)</button><button id="resetBtn">Reset</button></div>
+<div class="ctrl-row"><button id="exportBtn">Export PNG</button></div>
+</div>
+<div id="canvas-container">
+<canvas id="glCanvas"></canvas>
+<canvas id="c2dCanvas" style="display:none"></canvas>
+<div id="hud"></div>
+</div>
+<script>
+(function(){
+"use strict";
+
+// --- PRNG ---
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let rng=mulberry32(42);
+
+// --- State ---
+let N=256;
+let heightmap,origHeight,sedimentMap,wetnessMap,flowMap;
+let running=true;
+let totalDrops=0;
+let frameTime=0;
+let fps=0,frameCount=0,fpsTime=0;
+let currentView='3d';
+let splitPos=0.5;
+let splitDragging=false;
+
+// --- Params ---
+let params={
+    seed:42, dropsPerFrame:2000, inertia:0.05, capacityFactor:0.05,
+    erosionRate:0.3, depositionRate:0.3, evapRate:0.02, erosionRadius:3,
+    thermalEnabled:false, talusAngle:0.5, heightExag:1.5, island:true
+};
+
+// --- Drop pool ---
+const MAX_DROPS=20000;
+let dropX=new Float32Array(MAX_DROPS);
+let dropY=new Float32Array(MAX_DROPS);
+let dropSpeed=new Float32Array(MAX_DROPS);
+let dropWater=new Float32Array(MAX_DROPS);
+let dropSediment=new Float32Array(MAX_DROPS);
+let dropDirX=new Float32Array(MAX_DROPS);
+let dropDirY=new Float32Array(MAX_DROPS);
+let dropLife=new Int32Array(MAX_DROPS);
+let activeDrops=0;
+
+// --- Noise ---
+function generateNoiseMap(n,seed,island){
+    rng=mulberry32(seed);
+    const h=new Float32Array(n*n);
+    const perm=new Uint8Array(512);
+    const p=new Uint8Array(256);
+    for(let i=0;i<256;i++)p[i]=i;
+    for(let i=255;i>0;i--){const j=Math.floor(rng()*(i+1));const t=p[i];p[i]=p[j];p[j]=t;}
+    for(let i=0;i<512;i++)perm[i]=p[i&255];
+
+    function fade(t){return t*t*t*(t*(t*6-15)+10)}
+    function lerp(a,b,t){return a+(b-a)*t}
+
+    function valueNoise2D(x,y){
+        const xi=Math.floor(x)&255, yi=Math.floor(y)&255;
+        const xf=x-Math.floor(x), yf=y-Math.floor(y);
+        const u=fade(xf), v=fade(yf);
+        const aa=perm[perm[xi]+yi]/255;
+        const ab=perm[perm[xi]+yi+1]/255;
+        const ba=perm[perm[xi+1]+yi]/255;
+        const bb=perm[perm[xi+1]+yi+1]/255;
+        return lerp(lerp(aa,ba,u),lerp(ab,bb,u),v);
+    }
+
+    function fbm(x,y,octaves,lacunarity,gain){
+        let val=0,amp=1,freq=1,maxVal=0;
+        for(let i=0;i<octaves;i++){
+            val+=amp*valueNoise2D(x*freq/n*8,y*freq/n*8);
+            maxVal+=amp;
+            amp*=gain;
+            freq*=lacunarity;
+        }
+        return val/maxVal;
+    }
+
+    function ridged(x,y,octaves,lacunarity,gain){
+        let val=0,amp=1,freq=1,maxVal=0;
+        for(let i=0;i<octaves;i++){
+            const n1=valueNoise2D(x*freq/n*8,y*freq/n*8);
+            val+=amp*(1-Math.abs(n1*2-1));
+            maxVal+=amp;
+            amp*=gain;
+            freq*=lacunarity;
+        }
+        return val/maxVal;
+    }
+
+    const scale=4;
+    for(let y=0;y<n;y++){
+        for(let x=0;x<n;x++){
+            const nx=x*scale/n, ny=y*scale/n;
+            let v=fbm(nx,ny,7,2,0.5);
+            let r=ridged(nx+100,ny+100,5,2,0.5);
+            let mixed=v*0.6+r*0.4;
+            if(island){
+                const cx=(x/n-0.5)*2, cy=(y/n-0.5)*2;
+                const d=Math.sqrt(cx*cx+cy*cy);
+                const falloff=1-Math.min(1,Math.max(0,(d-0.3)/0.7));
+                const smooth=falloff*falloff*(3-2*falloff);
+                mixed*=smooth;
+            }
+            h[y*n+x]=Math.max(0,Math.min(1,mixed));
+        }
+    }
+    return h;
+}
+
+function initTerrain(){
+    N=parseInt(document.getElementById('sizeSelect').value);
+    params.seed=parseInt(document.getElementById('seed').value)||42;
+    params.island=document.getElementById('islandToggle').checked;
+    heightmap=generateNoiseMap(N,params.seed,params.island);
+    origHeight=new Float32Array(heightmap);
+    sedimentMap=new Float32Array(N*N);
+    wetnessMap=new Float32Array(N*N);
+    flowMap=new Float32Array(N*N);
+    activeDrops=0;
+    totalDrops=0;
+    initWebGL();
+}
+
+// --- Bilinear interpolation ---
+function sampleHeight(h,x,y){
+    x=Math.max(0,Math.min(N-1.001,x));
+    y=Math.max(0,Math.min(N-1.001,y));
+    const ix=Math.floor(x), iy=Math.floor(y);
+    const fx=x-ix, fy=y-iy;
+    const ix1=Math.min(ix+1,N-1), iy1=Math.min(iy+1,N-1);
+    const h00=h[iy*N+ix], h10=h[iy*N+ix1];
+    const h01=h[iy1*N+ix], h11=h[iy1*N+ix1];
+    return h00*(1-fx)*(1-fy)+h10*fx*(1-fy)+h01*(1-fx)*fy+h11*fx*fy;
+}
+
+function sampleGradient(h,x,y){
+    const d=1;
+    const gx=(sampleHeight(h,x+d,y)-sampleHeight(h,x-d,y))/(2*d);
+    const gy=(sampleHeight(h,x,y+d)-sampleHeight(h,x,y-d))/(2*d);
+    return[gx,gy];
+}
+
+// --- Hydraulic Erosion ---
+function spawnDrop(i){
+    dropX[i]=rng()*N;
+    dropY[i]=rng()*N;
+    dropSpeed[i]=1;
+    dropWater[i]=1;
+    dropSediment[i]=0;
+    dropDirX[i]=0;
+    dropDirY[i]=0;
+    dropLife[i]=64;
+}
+
+function stepDrop(i){
+    if(dropLife[i]<=0)return false;
+    dropLife[i]--;
+    const x=dropX[i], y=dropY[i];
+    if(x<0||x>=N-1||y<0||y>=N-1){dropLife[i]=0;return false;}
+
+    const h=sampleHeight(heightmap,x,y);
+    const grad=sampleGradient(heightmap,x,y);
+    const gradX=grad[0], gradY=grad[1];
+    const slope=Math.sqrt(gradX*gradX+gradY*gradY);
+
+    let ddx=dropDirX[i], ddy=dropDirY[i];
+    const inertia=params.inertia;
+    if(slope>0.0001){
+        const invLen=1/Math.max(slope,0.0001);
+        const ndx=-gradX*invLen, ndy=-gradY*invLen;
+        ddx=ddx*(1-inertia)+ndx*inertia;
+        ddy=ddy*(1-inertia)+ndy*inertia;
+    }
+    const dLen=Math.sqrt(ddx*ddx+ddy*ddy);
+    if(dLen>0.0001){ddx/=dLen;ddy/=dLen;}
+    else{ddx=0;ddy=0;}
+    dropDirX[i]=ddx;
+    dropDirY[i]=ddy;
+
+    const nx=x+ddx, ny=y+ddy;
+    const newH=sampleHeight(heightmap,nx,ny);
+    const dh=newH-h;
+
+    dropSpeed[i]=Math.sqrt(Math.max(0,dropSpeed[i]*dropSpeed[i]+dh*0.5));
+    dropSpeed[i]=Math.min(dropSpeed[i],5);
+
+    const cap=Math.max(slope,0.001)*dropSpeed[i]*dropWater[i]*params.capacityFactor*100;
+
+    const ix=Math.floor(nx), iy=Math.floor(ny);
+    const cellIdx=iy*N+ix;
+
+    if(dropSediment[i]>cap||dh>0){
+        const depAmt=Math.min(dropSediment[i],(dropSediment[i]-cap)*params.depositionRate+Math.max(0,dh));
+        if(cellIdx>=0&&cellIdx<N*N){
+            heightmap[cellIdx]+=depAmt*0.01;
+            sedimentMap[cellIdx]+=depAmt;
+            wetnessMap[cellIdx]=Math.min(1,wetnessMap[cellIdx]+depAmt*0.5);
+        }
+        dropSediment[i]-=depAmt;
+    }else{
+        const erodeAmt=Math.min((cap-dropSediment[i])*params.erosionRate*0.1, Math.max(0,-dh)*0.1);
+        dropSediment[i]+=erodeAmt;
+        const r=params.erosionRadius;
+        let totalWeight=0;
+        const weights=[];
+        for(let dy=-r;dy<=r;dy++){
+            for(let dx=-r;dx<=r;dx++){
+                const w=1/(1+dx*dx+dy*dy);
+                weights.push(w);
+                totalWeight+=w;
+            }
+        }
+        let wi=0;
+        for(let dy=-r;dy<=r;dy++){
+            for(let dx=-r;dx<=r;dx++){
+                const sx=ix+dx, sy=iy+dy;
+                if(sx>=0&&sx<N&&sy>=0&&sy<N){
+                    const si=sy*N+sx;
+                    const maxErosion=Math.max(0,heightmap[si]);
+                    const actualErosion=Math.min(erodeAmt*weights[wi]/totalWeight, maxErosion);
+                    heightmap[si]-=actualErosion;
+                }
+                wi++;
+            }
+        }
+    }
+
+    dropWater[i]*=(1-params.evapRate);
+    if(dropWater[i]<0.01)dropLife[i]=0;
+
+    dropX[i]=nx;
+    dropY[i]=ny;
+
+    if(ix>=0&&ix<N&&iy>=0&&iy<N){
+        flowMap[iy*N+ix]+=1;
+    }
+
+    return dropLife[i]>0&&dropX[i]>=0&&dropX[i]<N-1&&dropY[i]>=0&&dropY[i]<N-1;
+}
+
+function thermalErosion(){
+    if(!params.thermalEnabled)return;
+    const threshold=Math.tan(params.talusAngle*0.5*Math.PI);
+    const newH=new Float32Array(heightmap);
+    for(let y=1;y<N-1;y++){
+        for(let x=1;x<N-1;x++){
+            const idx=y*N+x;
+            const h=heightmap[idx];
+            const neighborIdx=[idx-1,idx+1,idx-N,idx+N];
+            const neighborH=[heightmap[idx-1],heightmap[idx+1],heightmap[idx-N],heightmap[idx+N]];
+            let maxDiff=0, lowestVal=1, lowestIdx=-1;
+            for(let n=0;n<4;n++){
+                const diff=h-neighborH[n];
+                if(diff>maxDiff)maxDiff=diff;
+                if(neighborH[n]<lowestVal){lowestVal=neighborH[n];lowestIdx=neighborIdx[n];}
+            }
+            if(maxDiff>threshold&&lowestIdx>=0){
+                const transfer=(maxDiff-threshold)*0.1;
+                newH[idx]-=transfer;
+                newH[lowestIdx]+=transfer;
+            }
+        }
+    }
+    for(let i=0;i<N*N;i++){
+        heightmap[i]=heightmap[i]*0.99+newH[i]*0.01;
+    }
+}
+
+function runErosion(){
+    const drops=Math.min(params.dropsPerFrame,MAX_DROPS);
+    for(let i=0;i<drops&&activeDrops<MAX_DROPS;i++){
+        spawnDrop(activeDrops);
+        activeDrops++;
+        totalDrops++;
+    }
+    let writeIdx=0;
+    for(let i=0;i<activeDrops;i++){
+        const alive=stepDrop(i);
+        if(alive){
+            if(writeIdx!==i){
+                dropX[writeIdx]=dropX[i];dropY[writeIdx]=dropY[i];
+                dropSpeed[writeIdx]=dropSpeed[i];dropWater[writeIdx]=dropWater[i];
+                dropSediment[writeIdx]=dropSediment[i];
+                dropDirX[writeIdx]=dropDirX[i];dropDirY[writeIdx]=dropDirY[i];
+                dropLife[writeIdx]=dropLife[i];
+            }
+            writeIdx++;
+        }
+    }
+    activeDrops=writeIdx;
+    thermalErosion();
+}
+
+// --- WebGL Rendering ---
+let gl,glProgram;
+let cameraRotX=0.8,cameraRotY=0.3,cameraZoom=3;
+let isDragging=false,lastMX=0,lastMY=0;
+let useUint32=false;
+
+const VS_SRC=`
+attribute vec3 aPosition;
+attribute vec3 aNormal;
+attribute vec3 aColor;
+uniform mat4 uProjection;
+uniform mat4 uModelView;
+varying vec3 vColor;
+varying vec3 vNormal;
+varying vec3 vWorldPos;
+void main(){
+    vColor=aColor;
+    vNormal=aNormal;
+    vWorldPos=aPosition;
+    gl_Position=uProjection*uModelView*vec4(aPosition,1.0);
+}`;
+
+const FS_SRC=`
+precision mediump float;
+varying vec3 vColor;
+varying vec3 vNormal;
+varying vec3 vWorldPos;
+uniform vec3 uSunDir;
+void main(){
+    vec3 n=normalize(vNormal);
+    float sun=max(dot(n,normalize(uSunDir)),0.0);
+    float light=0.3+sun*0.7;
+    gl_FragColor=vec4(vColor*light,1.0);
+}`;
+
+function createShader(gl,type,src){
+    const s=gl.createShader(type);
+    gl.shaderSource(s,src);
+    gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){
+        console.error(gl.getShaderInfoLog(s));
+        gl.deleteShader(s);
+        return null;
+    }
+    return s;
+}
+
+let posBuf,normBuf,colBuf,idxBuf;
+let uProj,uMV,uSunDirLoc;
+let aPosition,aNormal,aColor;
+let indexCount=0;
+let indexType=0;
+
+function initWebGL(){
+    const container=document.getElementById('canvas-container');
+    const canvas=document.getElementById('glCanvas');
+    canvas.width=container.clientWidth;
+    canvas.height=container.clientHeight;
+
+    gl=canvas.getContext('webgl',{alpha:false,antialias:true});
+    if(!gl){alert('WebGL not supported');return;}
+
+    const ext=gl.getExtension('OES_element_index_uint');
+    useUint32=!!ext;
+    if(!useUint32&&N>256){
+        N=256;
+        document.getElementById('sizeSelect').value='256';
+    }
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.clearColor(0.04,0.04,0.1,1);
+
+    const vs=createShader(gl,gl.VERTEX_SHADER,VS_SRC);
+    const fs=createShader(gl,gl.FRAGMENT_SHADER,FS_SRC);
+    glProgram=gl.createProgram();
+    gl.attachShader(glProgram,vs);
+    gl.attachShader(glProgram,fs);
+    gl.linkProgram(glProgram);
+    if(!gl.getProgramParameter(glProgram,gl.LINK_STATUS)){
+        console.error(gl.getProgramInfoLog(glProgram));return;
+    }
+    gl.useProgram(glProgram);
+
+    aPosition=gl.getAttribLocation(glProgram,'aPosition');
+    aNormal=gl.getAttribLocation(glProgram,'aNormal');
+    aColor=gl.getAttribLocation(glProgram,'aColor');
+    uProj=gl.getUniformLocation(glProgram,'uProjection');
+    uMV=gl.getUniformLocation(glProgram,'uModelView');
+    uSunDirLoc=gl.getUniformLocation(glProgram,'uSunDir');
+    gl.uniform3f(uSunDirLoc,0.5,0.8,0.3);
+
+    // Create static vertex positions (XZ plane)
+    const positions=new Float32Array(N*N*3);
+    for(let y=0;y<N;y++){
+        for(let x=0;x<N;x++){
+            const i=y*N+x;
+            positions[i*3]=(x/(N-1)-0.5)*2;
+            positions[i*3+1]=0;
+            positions[i*3+2]=(y/(N-1)-0.5)*2;
+        }
+    }
+
+    posBuf=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER,positions,gl.STATIC_DRAW);
+
+    normBuf=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER,N*N*3,gl.DYNAMIC_DRAW);
+
+    colBuf=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,colBuf);
+    gl.bufferData(gl.ARRAY_BUFFER,N*N*3,gl.DYNAMIC_DRAW);
+
+    // Indices
+    const totalIndices=(N-1)*(N-1)*6;
+    indexCount=totalIndices;
+    if(useUint32){
+        indexType=gl.UNSIGNED_INT;
+        idxBuf=gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idxBuf);
+        const indices=new Uint32Array(totalIndices);
+        let idx=0;
+        for(let y=0;y<N-1;y++){
+            for(let x=0;x<N-1;x++){
+                const i0=y*N+x;
+                const i1=y*N+x+1;
+                const i2=(y+1)*N+x;
+                const i3=(y+1)*N+x+1;
+                indices[idx++]=i0;indices[idx++]=i2;indices[idx++]=i1;
+                indices[idx++]=i1;indices[idx++]=i2;indices[idx++]=i3;
+            }
+        }
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    }else{
+        indexType=gl.UNSIGNED_SHORT;
+        idxBuf=gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idxBuf);
+        const indices=new Uint16Array(totalIndices);
+        let idx=0;
+        for(let y=0;y<N-1;y++){
+            for(let x=0;x<N-1;x++){
+                const i0=y*N+x;
+                const i1=y*N+x+1;
+                const i2=(y+1)*N+x;
+                const i3=(y+1)*N+x+1;
+                indices[idx++]=i0;indices[idx++]=i2;indices[idx++]=i1;
+                indices[idx++]=i1;indices[idx++]=i2;indices[idx++]=i3;
+            }
+        }
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    }
+}
+
+function perspective(fov,aspect,near,far){
+    const f=1/Math.tan(fov/2);
+    const nf=1/(near-far);
+    return new Float32Array([
+        f/aspect,0,0,0,
+        0,f,0,0,
+        0,0,(far+near)*nf,-1,
+        0,0,2*far*near*nf,0
+    ]);
+}
+
+function lookAt(eye,center,up){
+    const zx=eye[0]-center[0],zy=eye[1]-center[1],zz=eye[2]-center[2];
+    let len=1/Math.sqrt(zx*zx+zy*zy+zz*zz);
+    const z0=zx*len,z1=zy*len,z2=zz*len;
+    const xx=up[1]*z2-up[2]*z1, xy=up[2]*z0-up[0]*z2, xz=up[0]*z1-up[1]*z0;
+    len=1/Math.sqrt(xx*xx+xy*xy+xz*xz);
+    const x0=xx*len,x1=xy*len,x2=xz*len;
+    const y0=z2*x1-z1*x2, y1=z0*x2-z2*x0, y2=z1*x0-z0*x1;
+    return new Float32Array([
+        x0,y0,z0,0,
+        x1,y1,z1,0,
+        x2,y2,z2,0,
+        -(x0*eye[0]+x1*eye[1]+x2*eye[2]),
+        -(y0*eye[0]+y1*eye[1]+y2*eye[2]),
+        -(z0*eye[0]+z1*eye[1]+z2*eye[2]),1
+    ]);
+}
+
+function computeNormalsAndColors(){
+    const normals=new Float32Array(N*N*3);
+    const colors=new Float32Array(N*N*3);
+    const exag=params.heightExag;
+    const invN=1/N;
+
+    for(let y=0;y<N;y++){
+        for(let x=0;x<N;x++){
+            const i=y*N+x;
+            const h=heightmap[i];
+
+            // Compute normal from gradient
+            const xL=x>0?x-1:0, xR=x<N-1?x+1:N-1;
+            const yU=y>0?y-1:0, yD=y<N-1?y+1:N-1;
+            const hL=heightmap[y*N+xL];
+            const hR=heightmap[y*N+xR];
+            const hU=heightmap[yU*N+x];
+            const hD=heightmap[yD*N+x];
+            const nx=(hL-hR)*exag*2.0;
+            const nz=(hU-hD)*exag*2.0;
+            const len=Math.sqrt(nx*nx+1+nz*nz);
+            normals[i*3]=nx/len;
+            normals[i*3+1]=1/len;
+            normals[i*3+2]=nz/len;
+
+            // Compute color based on height and slope
+            const slope=1-(1/len);
+            let r,g,b;
+
+            if(h<0.1){
+                const depth=(0.1-h)/0.1;
+                r=0.05+depth*0.0;
+                g=0.1+depth*0.05;
+                b=0.3+depth*0.1;
+            }else if(h<0.15){
+                const t=(h-0.1)/0.05;
+                r=0.76*(1-t)+0.2*t;
+                g=0.68*(1-t)+0.5*t;
+                b=0.5*(1-t)+0.15*t;
+            }else if(h<0.4){
+                r=0.2;g=0.55;b=0.15;
+            }else if(h<0.7){
+                const t=(h-0.4)/0.3;
+                r=0.2*(1-t)+0.45*t;
+                g=0.55*(1-t)+0.35*t;
+                b=0.15*(1-t)+0.25*t;
+            }else{
+                const t=Math.min(1,(h-0.7)/0.3);
+                r=0.45*(1-t)+0.95*t;
+                g=0.35*(1-t)+0.95*t;
+                b=0.25*(1-t)+1.0*t;
+            }
+
+            // Steep slopes = rock
+            if(slope>0.5){
+                const t=Math.min(1,(slope-0.5)*4);
+                r=r*(1-t)+0.4*t;
+                g=g*(1-t)+0.35*t;
+                b=b*(1-t)+0.3*t;
+            }
+
+            // Snow on high flat areas
+            if(h>0.75&&slope<0.3){
+                const t=Math.min(1,(h-0.75)*4);
+                r=r*(1-t)+0.95*t;
+                g=g*(1-t)+0.95*t;
+                b=b*(1-t)+1.0*t;
+            }
+
+            // Flow map darkening
+            const flow=Math.min(1,flowMap[i]*0.01);
+            r*=1-flow*0.3;
+            g*=1-flow*0.3;
+            b*=1-flow*0.3;
+
+            colors[i*3]=r;
+            colors[i*3+1]=g;
+            colors[i*3+2]=b;
+        }
+    }
+    return{normals,colors};
+}
+
+function render3D(){
+    if(!gl||!glProgram)return;
+    const canvas=document.getElementById('glCanvas');
+    const container=document.getElementById('canvas-container');
+    if(canvas.width!==container.clientWidth||canvas.height!==container.clientHeight){
+        canvas.width=container.clientWidth;
+        canvas.height=container.clientHeight;
+    }
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+    const aspect=canvas.width/canvas.height;
+    const proj=perspective(1.0,aspect,0.1,100);
+
+    const dist=cameraZoom*2;
+    const ex=dist*Math.sin(cameraRotY)*Math.cos(cameraRotX);
+    const ey=dist*Math.sin(cameraRotX);
+    const ez=dist*Math.cos(cameraRotY)*Math.cos(cameraRotX);
+    const mv=lookAt([ex,ey,ez],[0,0,0],[0,1,0]);
+
+    gl.uniformMatrix4fv(uProj,false,proj);
+    gl.uniformMatrix4fv(uMV,false,mv);
+
+    // Update Y positions, normals, colors
+    const exag=params.heightExag;
+    const positions=new Float32Array(N*N*3);
+    for(let y=0;y<N;y++){
+        for(let x=0;x<N;x++){
+            const i=y*N+x;
+            positions[i*3]=(x/(N-1)-0.5)*2;
+            positions[i*3+1]=heightmap[i]*exag;
+            positions[i*3+2]=(y/(N-1)-0.5)*2;
+        }
+    }
+
+    const{normals,colors}=computeNormalsAndColors();
+
+    gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,positions);
+    gl.enableVertexAttribArray(aPosition);
+    gl.vertexAttribPointer(aPosition,3,gl.FLOAT,false,0,0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER,normBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,normals);
+    gl.enableVertexAttribArray(aNormal);
+    gl.vertexAttribPointer(aNormal,3,gl.FLOAT,false,0,0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER,colBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,colors);
+    gl.enableVertexAttribArray(aColor);
+    gl.vertexAttribPointer(aColor,3,gl.FLOAT,false,0,0);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idxBuf);
+    gl.drawElements(gl.TRIANGLES,indexCount,indexType,0);
+}
+
+// --- 2D Canvas Rendering ---
+const c2dCanvas=document.getElementById('c2dCanvas');
+const ctx=c2dCanvas.getContext('2d');
+
+function render2DHeight(){
+    const container=document.getElementById('canvas-container');
+    c2dCanvas.width=container.clientWidth;
+    c2dCanvas.height=container.clientHeight;
+    const imgData=ctx.createImageData(N,N);
+    for(let i=0;i<N*N;i++){
+        const h=heightmap[i];
+        let r,g,b;
+        if(h<0.1){r=10;g=20;b=80;}
+        else if(h<0.15){r=194;g=178;b=128;}
+        else if(h<0.4){r=51;g=140;b=38;}
+        else if(h<0.7){r=115;g=90;b=64;}
+        else{r=240;g=240;b=255;}
+        const v=Math.floor(h*255);
+        r=Math.floor(r*0.5+v*0.5);
+        g=Math.floor(g*0.5+v*0.5);
+        b=Math.floor(b*0.5+v*0.5);
+        imgData.data[i*4]=r;
+        imgData.data[i*4+1]=g;
+        imgData.data[i*4+2]=b;
+        imgData.data[i*4+3]=255;
+    }
+    const tempCanvas=document.createElement('canvas');
+    tempCanvas.width=N;tempCanvas.height=N;
+    tempCanvas.getContext('2d').putImageData(imgData,0,0);
+    ctx.clearRect(0,0,c2dCanvas.width,c2dCanvas.height);
+    const scale=Math.min(c2dCanvas.width/N,c2dCanvas.height/N);
+    const ox=(c2dCanvas.width-N*scale)/2;
+    const oy=(c2dCanvas.height-N*scale)/2;
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(tempCanvas,ox,oy,N*scale,N*scale);
+}
+
+function render2DFlow(){
+    const container=document.getElementById('canvas-container');
+    c2dCanvas.width=container.clientWidth;
+    c2dCanvas.height=container.clientHeight;
+    const imgData=ctx.createImageData(N,N);
+    let maxFlow=1;
+    for(let i=0;i<N*N;i++)if(flowMap[i]>maxFlow)maxFlow=flowMap[i];
+    for(let i=0;i<N*N;i++){
+        const f=Math.min(1,flowMap[i]/maxFlow*5);
+        const v=Math.floor(f*255);
+        imgData.data[i*4]=v;
+        imgData.data[i*4+1]=Math.floor(v*0.8);
+        imgData.data[i*4+2]=0;
+        imgData.data[i*4+3]=255;
+    }
+    const tempCanvas=document.createElement('canvas');
+    tempCanvas.width=N;tempCanvas.height=N;
+    tempCanvas.getContext('2d').putImageData(imgData,0,0);
+    ctx.clearRect(0,0,c2dCanvas.width,c2dCanvas.height);
+    const scale=Math.min(c2dCanvas.width/N,c2dCanvas.height/N);
+    const ox=(c2dCanvas.width-N*scale)/2;
+    const oy=(c2dCanvas.height-N*scale)/2;
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(tempCanvas,ox,oy,N*scale,N*scale);
+}
+
+function renderSplit(){
+    const container=document.getElementById('canvas-container');
+    c2dCanvas.width=container.clientWidth;
+    c2dCanvas.height=container.clientHeight;
+    const scale=Math.min(c2dCanvas.width/N,c2dCanvas.height/N);
+    const ox=(c2dCanvas.width-N*scale)/2;
+    const oy=(c2dCanvas.height-N*scale)/2;
+    const splitX=Math.floor(N*splitPos);
+
+    const imgData=ctx.createImageData(N,N);
+    for(let y=0;y<N;y++){
+        for(let x=0;x<N;x++){
+            const i=y*N+x;
+            const h=x<splitX?origHeight[i]:heightmap[i];
+            let r,g,b;
+            if(h<0.1){r=10;g=20;b=80;}
+            else if(h<0.15){r=194;g=178;b=128;}
+            else if(h<0.4){r=51;g=140;b=38;}
+            else if(h<0.7){r=115;g=90;b=64;}
+            else{r=240;g=240;b=255;}
+            const v=Math.floor(h*255);
+            r=Math.floor(r*0.5+v*0.5);
+            g=Math.floor(g*0.5+v*0.5);
+            b=Math.floor(b*0.5+v*0.5);
+            imgData.data[i*4]=r;
+            imgData.data[i*4+1]=g;
+            imgData.data[i*4+2]=b;
+            imgData.data[i*4+3]=255;
+        }
+    }
+    const tempCanvas=document.createElement('canvas');
+    tempCanvas.width=N;tempCanvas.height=N;
+    tempCanvas.getContext('2d').putImageData(imgData,0,0);
+    ctx.clearRect(0,0,c2dCanvas.width,c2dCanvas.height);
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(tempCanvas,ox,oy,N*scale,N*scale);
+
+    const lineX=ox+splitX*scale;
+    ctx.strokeStyle='#e94560';
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.moveTo(lineX,oy);
+    ctx.lineTo(lineX,oy+N*scale);
+    ctx.stroke();
+}
+
+// --- UI Bindings ---
+function bindSlider(id,valId,paramKey,transform){
+    const el=document.getElementById(id);
+    const valEl=document.getElementById(valId);
+    el.addEventListener('input',()=>{
+        const v=parseFloat(el.value);
+        params[paramKey]=transform?transform(v):v;
+        valEl.textContent=el.value;
+    });
+}
+
+bindSlider('dropsPerFrame','dropsVal','dropsPerFrame',v=>parseInt(v));
+bindSlider('inertia','inertiaVal','inertia');
+bindSlider('capacity','capacityVal','capacityFactor');
+bindSlider('erosionRate','erosionRateVal','erosionRate');
+bindSlider('depositionRate','depositionRateVal','depositionRate');
+bindSlider('evapRate','evapRateVal','evapRate');
+bindSlider('erosionRadius','erosionRadiusVal','erosionRadius',v=>parseInt(v));
+bindSlider('talusAngle','talusAngleVal','talusAngle');
+bindSlider('heightExag','heightExagVal','heightExag');
+
+document.getElementById('thermalToggle').addEventListener('change',e=>{params.thermalEnabled=e.target.checked;});
+document.getElementById('islandToggle').addEventListener('change',e=>{params.island=e.target.checked;});
+document.getElementById('sizeSelect').addEventListener('change',()=>initTerrain());
+document.getElementById('randSeed').addEventListener('click',()=>{
+    const s=Math.floor(Math.random()*100000);
+    document.getElementById('seed').value=s;
+    params.seed=s;
+    initTerrain();
+});
+document.getElementById('regenBtn').addEventListener('click',()=>initTerrain());
+document.getElementById('resetBtn').addEventListener('click',()=>{
+    if(origHeight)heightmap.set(origHeight);
+    sedimentMap.fill(0);wetnessMap.fill(0);flowMap.fill(0);
+    activeDrops=0;totalDrops=0;
+});
+document.getElementById('playPauseBtn').addEventListener('click',()=>{
+    running=!running;
+    document.getElementById('playPauseBtn').textContent=running?'Pause (Space)':'Play (Space)';
+});
+document.getElementById('exportBtn').addEventListener('click',()=>{
+    const tempCanvas=document.createElement('canvas');
+    tempCanvas.width=N;tempCanvas.height=N;
+    const tctx=tempCanvas.getContext('2d');
+    const imgData=tctx.createImageData(N,N);
+    for(let i=0;i<N*N;i++){
+        const v=Math.floor(Math.max(0,Math.min(1,heightmap[i]))*255);
+        imgData.data[i*4]=v;
+        imgData.data[i*4+1]=v;
+        imgData.data[i*4+2]=v;
+        imgData.data[i*4+3]=255;
+    }
+    tctx.putImageData(imgData,0,0);
+    const link=document.createElement('a');
+    link.download='heightmap_'+N+'.png';
+    link.href=tempCanvas.toDataURL('image/png');
+    link.click();
+});
+
+document.getElementById('viewSelect').addEventListener('change',e=>{
+    currentView=e.target.value;
+    document.getElementById('glCanvas').style.display=currentView==='3d'?'block':'none';
+    c2dCanvas.style.display=currentView==='3d'?'none':'block';
+});
+
+// Camera controls
+const glCanvas=document.getElementById('glCanvas');
+glCanvas.addEventListener('mousedown',e=>{isDragging=true;lastMX=e.clientX;lastMY=e.clientY;});
+window.addEventListener('mousemove',e=>{
+    if(!isDragging)return;
+    cameraRotY+=(e.clientX-lastMX)*0.01;
+    cameraRotX+=(e.clientY-lastMY)*0.01;
+    cameraRotX=Math.max(-Math.PI/2+0.01,Math.min(Math.PI/2-0.01,cameraRotX));
+    lastMX=e.clientX;lastMY=e.clientY;
+});
+window.addEventListener('mouseup',()=>{isDragging=false;});
+glCanvas.addEventListener('wheel',e=>{
+    e.preventDefault();
+    cameraZoom*=e.deltaY>0?1.1:0.9;
+    cameraZoom=Math.max(0.5,Math.min(10,cameraZoom));
+},{passive:false});
+
+// Split view drag
+c2dCanvas.addEventListener('mousedown',e=>{
+    if(currentView!=='split')return;
+    splitDragging=true;
+});
+window.addEventListener('mousemove',e=>{
+    if(!splitDragging)return;
+    const rect=c2dCanvas.getBoundingClientRect();
+    splitPos=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
+});
+window.addEventListener('mouseup',()=>{splitDragging=false;});
+
+// Keyboard
+document.addEventListener('keydown',e=>{
+    if(e.code==='Space'){
+        e.preventDefault();
+        running=!running;
+        document.getElementById('playPauseBtn').textContent=running?'Pause (Space)':'Play (Space)';
+    }
+});
+
+// --- Main Loop ---
+function mainLoop(){
+    const t0=performance.now();
+
+    if(running){
+        runErosion();
+    }
+
+    if(currentView==='3d'){
+        render3D();
+    }else if(currentView==='2dheight'){
+        render2DHeight();
+    }else if(currentView==='2dflow'){
+        render2DFlow();
+    }else if(currentView==='split'){
+        renderSplit();
+    }
+
+    const t1=performance.now();
+    frameTime=t1-t0;
+    frameCount++;
+    if(t1-fpsTime>1000){
+        fps=frameCount;
+        frameCount=0;
+        fpsTime=t1;
+    }
+
+    document.getElementById('hud').textContent=
+        `Drops: ${totalDrops.toLocaleString()} | Active: ${activeDrops} | Frame: ${frameTime.toFixed(1)}ms | FPS: ${fps}`;
+
+    requestAnimationFrame(mainLoop);
+}
+
+// --- Init ---
+window.addEventListener('load',()=>{
+    initTerrain();
+    fpsTime=performance.now();
+    mainLoop();
+});
+
+window.addEventListener('resize',()=>{
+    if(gl){
+        const container=document.getElementById('canvas-container');
+        glCanvas.width=container.clientWidth;
+        glCanvas.height=container.clientHeight;
+        gl.viewport(0,0,glCanvas.width,glCanvas.height);
+    }
+});
+
+})();
+</script>
+</body>
+</html>

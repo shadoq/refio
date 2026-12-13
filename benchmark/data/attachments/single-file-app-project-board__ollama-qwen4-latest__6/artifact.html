@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Board Mini</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f4f6fb;--panel:#fff;--border:#e3e7ef;--text:#1f2733;--muted:#6b7686;
+  --accent:#3b6ef5;--accent-dark:#2d57c9;--danger:#d9484b;--ok:#2e9e5b;--warn:#d98a1f;
+  --radius:10px;--shadow:0 1px 3px rgba(20,30,60,.08);
+}
+html,body{height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:15px;line-height:1.45}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+
+/* Layout */
+header.topbar{position:sticky;top:0;z-index:50;background:var(--panel);border-bottom:1px solid var(--border);box-shadow:var(--shadow)}
+.topbar-inner{max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:10px 18px;flex-wrap:wrap}
+.brand{font-weight:800;font-size:17px;letter-spacing:.4px;display:flex;align-items:center;gap:8px}
+.brand .logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,var(--accent),#7a4df0);display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:700}
+nav.mainnav{display:flex;gap:4px;flex-wrap:wrap}
+nav.mainnav a{padding:7px 13px;border-radius:8px;color:var(--text);font-weight:500}
+nav.mainnav a:hover{background:#eef2fb;text-decoration:none}
+nav.mainnav a.active{background:var(--accent);color:#fff}
+main{max-width:1180px;margin:0 auto;padding:22px 18px 70px}
+.page-title{font-size:22px;margin-bottom:4px}
+.page-sub{color:var(--muted);margin-bottom:18px;font-size:14px}
+
+/* Cards & grids */
+.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+.grid{display:grid;gap:14px}
+.grid.cols4{grid-template-columns:repeat(4,1fr)}
+.grid.cols3{grid-template-columns:repeat(3,1fr)}
+.grid.cols2{grid-template-columns:repeat(2,1fr)}
+@media(max-width:900px){.grid.cols4{grid-template-columns:repeat(2,1fr)}.grid.cols3{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.grid.cols4,.grid.cols3,.grid.cols2{grid-template-columns:1fr}}
+
+.stat{display:flex;flex-direction:column;gap:4px}
+.stat .label{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.5px}
+.stat .value{font-size:30px;font-weight:800}
+.stat.danger .value{color:var(--danger)}
+.stat.ok .value{color:var(--ok)}
+.stat.warn .value{color:var(--warn)}
+.stat a.value{color:inherit}
+.stat a.value:hover{text-decoration:none;color:var(--accent)}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:#fff;color:var(--text);padding:7px 14px;border-radius:8px;font-weight:500;transition:background .12s,border-color .12s}
+.btn:hover{background:#f1f4fa;border-color:#cdd5e4}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-dark)}
+.btn.danger{background:#fff;border-color:#f0b9ba;color:var(--danger)}
+.btn.danger:hover{background:#fdf0f0}
+.btn.small{padding:4px 9px;font-size:13px;border-radius:7px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* Forms */
+.form-row{margin-bottom:14px}
+.form-row label{display:block;font-weight:600;font-size:13px;margin-bottom:5px}
+.form-row .req{color:var(--danger)}
+.form-row input[type=text],.form-row input[type=date],.form-row select,.form-row textarea{
+  width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;outline:none}
+.form-row textarea{resize:vertical;min-height:84px}
+.form-row input:focus,.form-row select:focus,.form-row textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,110,245,.14)}
+.form-row.invalid input,.form-row.invalid select,.form-row.invalid textarea{border-color:var(--danger)}
+.form-row .error{display:none;color:var(--danger);font-size:12.5px;margin-top:4px}
+.form-row.invalid .error{display:block}
+.form-actions{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap}
+
+/* Tables & lists */
+.list-item{display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);margin-bottom:9px}
+.list-item:hover{border-color:#c9d3e6}
+.list-item .grow{flex:1;min-width:0}
+.list-item .title{font-weight:600}
+.list-item .meta{color:var(--muted);font-size:13px;display:flex;gap:10px;flex-wrap:wrap}
+.list-item .actions{display:flex;gap:6px;flex-shrink:0}
+
+/* Badges */
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+.badge.todo{background:#eceff5;color:#5a6577}
+.badge.inprogress{background:#e0ecff;color:#2d57c9}
+.badge.review{background:#fdf0dc;color:#a86a10}
+.badge.done{background:#dff3e6;color:#1f7a44}
+.badge.p-high{background:#fbe3e4;color:#b23235}
+.badge.p-medium{background:#fdf0dc;color:#a86a10}
+.badge.p-low{background:#e6f1ea;color:#3d7a55}
+.badge.planned{background:#eceff5;color:#5a6577}
+.badge.active{background:#e0ecff;color:#2d57c9}
+.badge.onhold{background:#fdf0dc;color:#a86a10}
+.badge.completed{background:#dff3e6;color:#1f7a44}
+.badge.overdue{background:#fbe3e4;color:#b23235}
+.badge.due-soon{background:#fdf0dc;color:#a86a10}
+
+/* Kanban */
+.kanban{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-items:start}
+@media(max-width:980px){.kanban{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.kanban{grid-template-columns:1fr}}
+.kanban-col{background:#edf0f7;border:1px solid var(--border);border-radius:var(--radius);padding:10px;min-height:130px}
+.kanban-col h3{font-size:13.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:9px;display:flex;justify-content:space-between;align-items:center}
+.kanban-col h3 .count{background:#fff;border:1px solid var(--border);border-radius:20px;padding:0 8px;font-size:12px}
+.kanban-card{background:#fff;border:1px solid var(--border);border-radius:9px;padding:10px 11px;margin-bottom:9px;box-shadow:var(--shadow)}
+.kanban-card .ktitle{font-weight:600;margin-bottom:6px;word-wrap:break-word}
+.kanban-card .kmeta{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.kanban-card .kmove{display:flex;gap:5px;flex-wrap:wrap}
+.kanban-card .kmove button{border:1px solid var(--border);background:#f7f9fd;border-radius:7px;padding:2px 8px;font-size:12px;color:var(--muted)}
+.kanban-card .kmove button:hover{background:#eef2fb;color:var(--text)}
+.kanban-card .kmove button.cur{background:var(--accent);border-color:var(--accent);color:#fff;cursor:default}
+
+/* Toolbar / filters */
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.toolbar input[type=text],.toolbar select{padding:8px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;outline:none}
+.toolbar input[type=text]{min-width:220px}
+.toolbar input:focus,.toolbar select:focus{border-color:var(--accent)}
+
+/* Empty state */
+.empty{text-align:center;color:var(--muted);padding:38px 16px;border:1.5px dashed var(--border);border-radius:var(--radius);background:#fafbfe}
+.empty .big{font-size:34px;margin-bottom:8px}
+
+/* Toasts */
+#toasts{position:fixed;bottom:18px;right:18px;z-index:200;display:flex;flex-direction:column;gap:9px;max-width:340px}
+.toast{background:#232b3a;color:#fff;padding:11px 16px;border-radius:9px;box-shadow:0 4px 18px rgba(0,0,0,.25);font-size:14px;animation:slidein .18s ease}
+.toast.success{background:#1f7a44}
+.toast.error{background:#b23235}
+@keyframes slidein{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
+
+/* Modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(15,20,35,.5);z-index:150;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal{background:#fff;border-radius:12px;max-width:420px;width:100%;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.modal h3{margin-bottom:8px}
+.modal p{color:var(--muted);margin-bottom:16px}
+.modal .form-actions{justify-content:flex-end}
+
+/* Misc */
+.section-title{font-size:16px;margin:22px 0 10px}
+.breadcrumb{font-size:13.5px;color:var(--muted);margin-bottom:6px}
+.chip-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.field-static{background:#f7f9fd;border:1px solid var(--border);border-radius:8px;padding:9px 11px}
+.dl{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;font-size:14px}
+.dl dt{color:var(--muted);font-weight:600}
+.dl dd{word-wrap:break-word}
+footer.foot{max-width:1180px;margin:0 auto;padding:0 18px 26px;color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand"><span class="logo">P</span> Project Board Mini</div>
+    <nav class="mainnav" id="mainnav">
+      <a href="#/dashboard" data-route="dashboard">Dashboard</a>
+      <a href="#/projects" data-route="projects">Projects</a>
+      <a href="#/tasks" data-route="tasks">Tasks</a>
+      <a href="#/settings" data-route="settings">Settings</a>
+    </nav>
+  </div>
+</header>
+<main id="app"></main>
+<footer class="foot">Project Board Mini — data is stored locally in your browser (localStorage).</footer>
+<div id="toasts"></div>
+<div id="modal-root"></div>
+
+<script>
+'use strict';
+/* ============ Constants & helpers ============ */
+const LS_KEY = 'projectBoardMini.v1';
+const STATUSES = ['todo','inprogress','review','done'];
+const STATUS_LABELS = {todo:'Todo', inprogress:'In Progress', review:'Review', done:'Done'};
+const PRIORITIES = ['high','medium','low'];
+const PRIORITY_LABELS = {high:'High', medium:'Medium', low:'Low'};
+const PRIORITY_RANK = {high:0, medium:1, low:2};
+const PROJECT_STATUSES = ['planned','active','onhold','completed'];
+const PROJECT_STATUS_LABELS = {planned:'Planned', active:'Active', onhold:'On Hold', completed:'Completed'};
+
+const $ = sel => document.querySelector(sel);
+const app = $('#app');
+
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtDate(iso){ if(!iso) return '—'; try{ const d=new Date(iso+'T00:00:00'); return d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}); }catch(e){ return iso; } }
+function todayISO(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function daysFromNow(n){ const d=new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function isOverdue(task){ return task.status!=='done' && task.dueDate && task.dueDate < todayISO(); }
+function isDueSoon(task){
+  if(task.status==='done' || !task.dueDate) return false;
+  const t = new Date(todayISO()).getTime(), d = new Date(task.dueDate+'T00:00:00').getTime();
+  const diff = Math.round((d-t)/86400000);
+  return diff >= 0 && diff <= 3;
+}
+
+/* ============ Store ============ */
+let state = loadState();
+
+function defaultState(){ return { projects:[], tasks:[], seeded:false }; }
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(parsed && Array.isArray(parsed.projects) && Array.isArray(parsed.tasks)){
+        parsed.seeded = true;
+        return parsed;
+      }
+    }
+  }catch(e){ /* corrupted storage -> reseed */ }
+  const s = seedDemoData();
+  saveState(s);
+  return s;
+}
+function saveState(s){
+  s = s || state;
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(s)); }
+  catch(e){ toast('Could not save to localStorage','error'); }
+}
+
+function seedDemoData(){
+  const p = (name,desc,status,client,start,due)=>({id:uid(),name,description:desc,status,client,start,due});
+  const projects = [
+    p('Website Redesign','Full overhaul of the corporate marketing site: new design system, CMS migration and performance tuning.','active','Acme Corp',daysFromNow(-20),daysFromNow(25)),
+    p('Mobile App v2','Second release of the customer mobile app with offline mode and push notifications.','planned','Acme Corp',daysFromNow(10),daysFromNow(90)),
+    p('Data Warehouse Migration','Move on-prem reporting into the cloud warehouse and rebuild the ETL pipelines.','onhold','Globex',daysFromNow(-45),daysFromNow(-5)),
+    p('Internal Tools Cleanup','Deprecate legacy admin tools and consolidate into a single internal portal.','completed','In-house',daysFromNow(-120),daysFromNow(-10))
+  ];
+  const t = (title,desc,proj,assignee,priority,status,due)=>({id:uid(),title,description:desc,projectId:proj?proj.id:'',assignee,priority,status,dueDate:due,createdAt:new Date().toISOString()});
+  const tasks = [
+    t('Design new landing page hero','Create 3 hero variants for the redesigned landing page, mobile-first.',projects[0],'Mia Chen','high','inprogress',daysFromNow(2)),
+    t('Migrate blog posts to CMS','Move 120 posts from WordPress to the new CMS, preserving URLs and redirects.',projects[0],'Jonas Weber','medium','todo',daysFromNow(12)),
+    t('Fix checkout page performance','LCP is over 4s on mobile; audit images and third-party scripts.',projects[0],'Mia Chen','high','todo',daysFromNow(-3)),
+    t('Accessibility audit','Run WCAG 2.1 AA audit across key templates and file tickets for fixes.',projects[0],'Priya Patel','medium','review',daysFromNow(6)),
+    t('Set up CI for mobile builds','Automated signed builds for iOS and Android on every merge.',projects[1],'Tom Alvarez','high','todo',daysFromNow(20)),
+    t('Offline sync design doc','Write the design doc for offline-first sync with conflict resolution.',projects[1],'Tom Alvarez','medium','todo',daysFromNow(30)),
+    t('Push notification flow','Define topic segmentation and opt-in UX for notifications.',projects[1],'Priya Patel','low','todo',daysFromNow(45)),
+    t('Schema design for orders domain','Model dimension tables for orders, refunds and customers.',projects[2],'Sven Larsen','high','todo',daysFromNow(-7)),
+    t('ETL pipeline for sales data','Rebuild the nightly sales extract with incremental loads.',projects[2],'Sven Larsen','medium','inprogress',daysFromNow(-1)),
+    t('Decommission legacy admin tool','Archive the old admin app and redirect traffic to the portal.',projects[3],'Jonas Weber','low','done',daysFromNow(-30)),
+    t('Write runbook for portal deploys','Step-by-step deployment and rollback runbook for the internal portal.',projects[3],'Priya Patel','medium','done',daysFromNow(-15)),
+    t('Quarterly report dashboard','Build the quarterly KPI dashboard for stakeholders.',projects[0],'Sven Larsen','low','todo',daysFromNow(8))
+  ];
+  return {projects, tasks, seeded:true};
+}
+
+/* ============ Toasts & modal ============ */
+function toast(msg, type){
+  const el = document.createElement('div');
+  el.className = 'toast' + (type ? ' '+type : '');
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(()=>{ el.style.opacity='0'; el.style.transition='opacity .3s'; setTimeout(()=>el.remove(),320); }, 2600);
+}
+
+let modalClose = null;
+function confirmDialog(opts){
+  return new Promise(resolve=>{
+    const root = $('#modal-root');
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML =
+      '<div class="modal" role="dialog" aria-modal="true">'+
+        '<h3>'+esc(opts.title||'Confirm')+'</h3>'+
+        '<p>'+esc(opts.message||'Are you sure?')+'</p>'+
+        '<div class="form-actions">'+
+          '<button type="button" class="btn" data-act="cancel">'+esc(opts.cancelText||'Cancel')+'</button>'+
+          '<button type="button" class="btn '+(opts.danger?'danger':'primary')+'" data-act="ok">'+esc(opts.okText||'Confirm')+'</button>'+
+        '</div>'+
+      '</div>';
+    root.innerHTML = '';
+    root.appendChild(overlay);
+    function done(val){
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+      modalClose = null;
+      resolve(val);
+    }
+    function onKey(e){ if(e.key==='Escape') done(false); }
+    overlay.querySelector('[data-act="cancel"]').addEventListener('click', ()=>done(false));
+    overlay.querySelector('[data-act="ok"]').addEventListener('click', ()=>done(true));
+    overlay.addEventListener('click', e=>{ if(e.target===overlay) done(false); });
+    document.addEventListener('keydown', onKey);
+    modalClose = ()=>done(false);
+    overlay.querySelector('[data-act="ok"]').focus();
+  });
+}
+
+/* ============ Routing ============ */
+function parseRoute(){
+  const h = location.hash || '#/dashboard';
+  const parts = h.replace(/^#\/?/,'').split('/').filter(Boolean);
+  // parts[0] = section, parts[1] = id
+  return { section: parts[0] || 'dashboard', id: parts[1] || null };
+}
+
+function navigate(){
+  const r = parseRoute();
+  // highlight nav
+  document.querySelectorAll('#mainnav a').forEach(a=>{
+    a.classList.toggle('active', a.dataset.route === r.section || (r.section==='project' && a.dataset.route==='projects') || (r.section==='task' && a.dataset.route==='tasks'));
+  });
+  window.scrollTo(0,0);
+  try{
+    switch(r.section){
+      case 'dashboard': renderDashboard(); break;
+      case 'projects': renderProjects(); break;
+      case 'project': renderProjectDetail(r.id); break;
+      case 'tasks': renderTasks(); break;
+      case 'task':
+        if(r.id === 'new') renderTaskForm(null); else renderTaskDetail(r.id);
+        break;
+      case 'settings': renderSettings(); break;
+      default: renderNotFound();
+    }
+  }catch(err){
+    app.innerHTML = '<div class="empty"><div class="big">⚠️</div><p>Something went wrong rendering this page.</p></div>';
+    console.error(err);
+  }
+}
+window.addEventListener('hashchange', navigate);
+
+/* ============ Shared fragments ============ */
+function statusBadge(status){ return '<span class="badge '+status+'">'+esc(STATUS_LABELS[status]||status)+'</span>'; }
+function priorityBadge(p){ return '<span class="badge p-'+esc(p)+'">'+esc(PRIORITY_LABELS[p]||p)+'</span>'; }
+function projectStatusBadge(s){ return '<span class="badge '+esc(s)+'">'+esc(PROJECT_STATUS_LABELS[s]||s)+'</span>'; }
+function dueBadge(task){
+  if(task.status==='done') return '';
+  if(isOverdue(task)) return '<span class="badge overdue">Overdue</span>';
+  if(isDueSoon(task)) return '<span class="badge due-soon">Due soon</span>';
+  return '';
+}
+function taskRow(task, opts){
+  opts = opts || {};
+  const proj = task.projectId ? state.projects.find(p=>p.id===task.projectId) : null;
+  return '<div class="list-item">'+
+    '<div class="grow">'+
+      '<div class="title"><a href="#/task/'+task.id+'">'+esc(task.title)+'</a></div>'+
+      '<div class="meta">'+
+        (proj?'<span>📁 '+esc(proj.name)+'</span>':'<span>No project</span>')+
+        (task.assignee?'<span>👤 '+esc(task.assignee)+'</span>':'')+
+        (task.dueDate?'<span>📅 '+fmtDate(task.dueDate)+'</span>':'')+
+      '</div>'+
+    '</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+
+      statusBadge(task.status)+priorityBadge(task.priority)+dueBadge(task)+
+    '</div>'+
+    (opts.actions?'<div class="actions">'+opts.actions+'</div>':'')+
+  '</div>';
+}
+function emptyState(icon, text, actionHtml){
+  return '<div class="empty"><div class="big">'+icon+'</div><p>'+text+'</p>'+(actionHtml||'')+'</div>';
+}
+
+/* ============ Dashboard ============ */
+function renderDashboard(){
+  const totalProjects = state.projects.length;
+  const openTasks = state.tasks.filter(t=>t.status!=='done').length;
+  const overdueTasks = state.tasks.filter(isOverdue).length;
+  const completedTasks = state.tasks.filter(t=>t.status==='done').length;
+
+  const recent = state.tasks.slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')).slice(0,6);
+
+  let html = '<h1 class="page-title">Dashboard</h1><p class="page-sub">Overview of projects and task health.</p>';
+  html += '<div class="grid cols4">'+
+    statCard('Projects', totalProjects, '#/projects', '')+
+    statCard('Open tasks', openTasks, '#/tasks', '')+
+    statCard('Overdue tasks', overdueTasks, '#/tasks', 'danger')+
+    statCard('Completed tasks', completedTasks, '#/tasks', 'ok')+
+  '</div>';
+
+  html += '<h2 class="section-title">Recent tasks</h2>';
+  if(recent.length === 0){
+    html += emptyState('🗒️','No tasks yet. Create your first task to get started.',' <a class="btn primary" href="#/task/new" style="margin-top:12px">+ New task</a>');
+  } else {
+    html += recent.map(t=>taskRow(t)).join('');
+  }
+
+  html += '<h2 class="section-title">Projects</h2>';
+  if(state.projects.length === 0){
+    html += emptyState('📁','No projects yet.',' <a class="btn primary" href="#/projects" style="margin-top:12px">Go to Projects</a>');
+  } else {
+    html += '<div class="grid cols3">'+state.projects.slice(0,6).map(p=>{
+      const total = state.tasks.filter(t=>t.projectId===p.id).length;
+      const done = state.tasks.filter(t=>t.projectId===p.id && t.status==='done').length;
+      const od = state.tasks.filter(t=>t.projectId===p.id && isOverdue(t)).length;
+      return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start">'+
+        '<div><a href="#/project/'+p.id+'" style="font-weight:700">'+esc(p.name)+'</a>'+
+        '<div class="meta" style="color:var(--muted);font-size:13px;margin-top:3px">'+esc(p.client||'No client')+'</div></div>'+
+        projectStatusBadge(p.status)+'</div>'+
+        '<div style="margin-top:10px;color:var(--muted);font-size:13px">'+total+' tasks · '+done+' done'+(od?' · <span style="color:var(--danger)">'+od+' overdue</span>':'')+'</div>'+
+        '<div style="margin-top:10px"><a class="btn small" href="#/project/'+p.id+'">Open board →</a></div>'+
+      '</div>';
+    }).join('')+'</div>';
+  }
+  app.innerHTML = html;
+}
+function statCard(label, value, href, cls){
+  return '<div class="card stat '+cls+'"><span class="label">'+esc(label)+'</span><a class="value" href="'+href+'">'+value+'</a></div>';
+}
+
+/* ============ Projects list ============ */
+function renderProjects(){
+  let html = '<h1 class="page-title">Projects</h1><p class="page-sub">Manage all projects.</p>';
+  html += '<div class="toolbar"><a class="btn primary" href="#/project/new">+ New project</a></div>';
+
+  if(state.projects.length === 0){
+    html += emptyState('📁','No projects yet. Create one to start tracking tasks.',' <a class="btn primary" href="#/project/new" style="margin-top:12px">+ New project</a>');
+  } else {
+    html += state.projects.map(p=>{
+      const total = state.tasks.filter(t=>t.projectId===p.id).length;
+      const done = state.tasks.filter(t=>t.projectId===p.id && t.status==='done').length;
+      const od = state.tasks.filter(t=>t.projectId===p.id && isOverdue(t)).length;
+      return '<div class="list-item">'+
+        '<div class="grow">'+
+          '<div class="title"><a href="#/project/'+p.id+'">'+esc(p.name)+'</a></div>'+
+          '<div class="meta">'+
+            '<span>👥 '+esc(p.client||'No client')+'</span>'+
+            '<span>📅 '+fmtDate(p.start)+' → '+fmtDate(p.due)+'</span>'+
+            '<span>'+total+' tasks ('+done+' done)'+(od?' · <span style="color:var(--danger)">'+od+' overdue</span>':'')+'</span>'+
+          '</div>'+
+        '</div>'+
+        '<div style="display:flex;gap:6px;align-items:center">'+projectStatusBadge(p.status)+
+        '<a class="btn small" href="#/project/new?edit='+p.id+'">Edit</a>'+
+        '<button class="btn small danger" data-del-project="'+p.id+'">Delete</button></div>'+
+      '</div>';
+    }).join('');
+  }
+  app.innerHTML = html;
+
+  app.querySelectorAll('[data-del-project]').forEach(btn=>{
+    btn.addEventListener('click', ()=>deleteProject(btn.dataset.delProject));
+  });
+}
+
+async function deleteProject(id){
+  const p = state.projects.find(x=>x.id===id);
+  if(!p) return;
+  const taskCount = state.tasks.filter(t=>t.projectId===id).length;
+  const ok = await confirmDialog({
+    title:'Delete project',
+    message:'Delete "'+p.name+'"'+(taskCount?' and its '+taskCount+' task(s)?':'?'),
+    okText:'Delete', danger:true
+  });
+  if(!ok) return;
+  state.projects = state.projects.filter(x=>x.id!==id);
+  state.tasks = state.tasks.filter(t=>t.projectId!==id);
+  saveState();
+  toast('Project deleted','success');
+  navigate();
+}
+
+/* ============ Project form (new/edit) ============ */
+function renderProjectForm(id){
+  const editing = id && id !== 'new' ? state.projects.find(p=>p.id===id) : null;
+  if(id && id!=='new' && !editing){ renderNotFound(); return; }
+  const p = editing || {name:'',description:'',status:'planned',client:'',start:'',due:''};
+
+  app.innerHTML =
+    '<div class="breadcrumb"><a href="#/projects">← Projects</a></div>'+
+    '<h1 class="page-title">'+(editing?'Edit project':'New project')+'</h1>'+
+    '<p class="page-sub">'+(editing?esc(p.name):'Add a new project.')+'</p>'+
+    '<div class="card" style="max-width:640px">'+
+    '<form id="project-form" novalidate>'+
+      formText('name','Name','text',true,p.name,'e.g. Website Redesign')+
+      '<div class="form-row"><label for="f-description">Description</label>'+
+      '<textarea id="f-description" name="description">'+esc(p.description)+'</textarea>'+
+      '<div class="error"></div></div>'+
+      '<div class="grid cols2">'+
+        formSelect('status','Status',PROJECT_STATUSES.map(s=>[s,PROJECT_STATUS_LABELS[s]]),p.status,false)+
+        formText('client','Client','text',false,p.client,'e.g. Acme Corp')+
+      '</div>'+
+      '<div class="grid cols2">'+
+        formDate('start','Start date',p.start)+
+        formDate('due','Due date',p.due)+
+      '</div>'+
+      '<div class="form-actions">'+
+        '<button type="submit" class="btn primary">'+(editing?'Save changes':'Create project')+'</button>'+
+        '<a class="btn" href="#/projects">Cancel</a>'+
+      '</div>'+
+    '</form></div>';
+
+  $('#project-form').addEventListener('submit', e=>{
+    e.preventDefault();
+    const f = e.target;
+    const name = f.elements.name.value.trim();
+    let valid = true;
+    valid = setFieldError(f.elements.name, name ? '' : 'Project name is required.') && valid;
+    if(!valid) return;
+    const data = {
+      name,
+      description: f.elements.description.value.trim(),
+      status: f.elements.status.value,
+      client: f.elements.client.value.trim(),
+      start: f.elements.start.value,
+      due: f.elements.due.value
+    };
+    if(editing){
+      Object.assign(editing, data);
+      toast('Project updated','success');
+      location.hash = '#/project/'+editing.id;
+    } else {
+      const np = Object.assign({id:uid()}, data);
+      state.projects.push(np);
+      saveState();
+      toast('Project created','success');
+      location.hash = '#/project/'+np.id;
+    }
+    saveState();
+  });
+}
+function formText(name,label,type,required,value,placeholder){
+  return '<div class="form-row"><label for="f-'+name+'">'+esc(label)+(required?' <span class="req">*</span>':'')+'</label>'+
+    '<input type="text" id="f-'+name+'" name="'+name+'" value="'+esc(value||'')+'" placeholder="'+esc(placeholder||'')+'">'+
+    '<div class="error"></div></div>';
+}
+function formDate(name,label,value){
+  return '<div class="form-row"><label for="f-'+name+'">'+esc(label)+'</label>'+
+    '<input type="date" id="f-'+name+'" name="'+name+'" value="'+esc(value||'')+'">'+
+    '<div class="error"></div></div>';
+}
+function formSelect(name,label,options,value,required){
+  return '<div class="form-row"><label for="f-'+name+'">'+esc(label)+(required?' <span class="req">*</span>':'')+'</label>'+
+    '<select id="f-'+name+'" name="'+name+'">'+options.map(o=>'<option value="'+esc(o[0])+'"'+(o[0]===value?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select>'+
+    '<div class="error"></div></div>';
+}
+function setFieldError(field, msg){
+  const row = field.closest('.form-row');
+  if(!row) return !msg;
+  if(msg){ row.classList.add('invalid'); row.querySelector('.error').textContent = msg; return false; }
+  row.classList.remove('invalid');
+  return true;
+}
+
+/* ============ Project detail / Kanban ============ */
+function renderProjectDetail(id){
+  const p = state.projects.find(x=>x.id===id);
+  if(!p){ renderNotFound(); return; }
+  const tasks = state.tasks.filter(t=>t.projectId===p.id);
+
+  let html = '<div class="breadcrumb"><a href="#/projects">← Projects</a></div>';
+  html += '<h1 class="page-title">'+esc(p.name)+' '+projectStatusBadge(p.status)+'</h1>';
+  html += '<p class="page-sub">'+esc(p.description||'No description')+'</p>';
+  html += '<div class="chip-row">'+
+    '<span class="badge todo">👥 '+esc(p.client||'No client')+'</span>'+
+    '<span class="badge todo">📅 '+fmtDate(p.start)+' → '+fmtDate(p.due)+'</span>'+
+    '<span class="badge todo">'+tasks.length+' tasks</span>'+
+    '<a class="btn small" href="#/project/new?edit='+p.id+'">Edit project</a>'+
+    '<a class="btn small primary" href="#/task/new?project='+p.id+'">+ Add task</a>'+
+  '</div>';
+
+  if(tasks.length === 0){
+    html += emptyState('🗒️','No tasks in this project yet.',' <a class="btn primary" href="#/task/new?project='+p.id+'" style="margin-top:12px">+ Add task</a>');
+  } else {
+    html += '<div class="kanban">'+STATUSES.map(st=>{
+      const colTasks = tasks.filter(t=>t.status===st);
+      return '<div class="kanban-col">'+
+        '<h3>'+esc(STATUS_LABELS[st])+' <span class="count">'+colTasks.length+'</span></h3>'+
+        colTasks.map(t=>kanbanCard(t)).join('')+'</div>';
+    }).join('')+'</div>';
+  }
+  app.innerHTML = html;
+
+  app.querySelectorAll('[data-move]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const t = state.tasks.find(x=>x.id===btn.dataset.move);
+      if(!t) return;
+      t.status = btn.dataset.to;
+      saveState();
+      toast('Moved to '+STATUS_LABELS[t.status],'success');
+      navigate();
+    });
+  });
+  app.querySelectorAll('[data-del-task]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const t = state.tasks.find(x=>x.id===btn.dataset.delTask);
+      if(!t) return;
+      const ok = await confirmDialog({title:'Delete task',message:'Delete "'+t.title+'"?',okText:'Delete',danger:true});
+      if(!ok) return;
+      state.tasks = state.tasks.filter(x=>x.id!==t.id);
+      saveState();
+      toast('Task deleted','success');
+      navigate();
+    });
+  });
+}
+function kanbanCard(t){
+  const moveBtns = STATUSES.map(st=>{
+    const cur = st===t.status;
+    return '<button data-move="'+t.id+'" data-to="'+st+'"'+(cur?' disabled class="cur"':'')+'>'+esc(STATUS_LABELS[st])+'</button>';
+  }).join('');
+  return '<div class="kanban-card">'+
+    '<div class="ktitle"><a href="#/task/'+t.id+'">'+esc(t.title)+'</a></div>'+
+    '<div class="kmeta">'+priorityBadge(t.priority)+dueBadge(t)+
+      (t.assignee?'<span class="badge todo">👤 '+esc(t.assignee)+'</span>':'')+
+      (t.dueDate?'<span class="badge todo">📅 '+fmtDate(t.dueDate)+'</span>':'')+'</div>'+
+    '<div class="kmove">'+moveBtns+'</div>'+
+    '<div class="kmove" style="margin-top:5px"><button data-del-task="'+t.id+'" style="color:var(--danger)">Delete</button></div>'+
+  '</div>';
+}
+
+/* ============ Tasks list (search/filter) ============ */
+function renderTasks(){
+  const filters = parseTaskFilters();
+  let list = state.tasks.slice();
+
+  if(filters.q){
+    const q = filters.q.toLowerCase();
+    list = list.filter(t => (t.title+' '+(t.description||'')+' '+(t.assignee||'')).toLowerCase().includes(q));
+  }
+  if(filters.project) list = list.filter(t=>t.projectId===filters.project);
+  if(filters.status) list = list.filter(t=>t.status===filters.status);
+  if(filters.priority) list = list.filter(t=>t.priority===filters.priority);
+
+  if(filters.sort==='due'){
+    list.sort((a,b)=>{
+      if(!a.dueDate && !b.dueDate) return 0;
+      if(!a.dueDate) return 1;
+      if(!b.dueDate) return -1;
+      return a.dueDate.localeCompare(b.dueDate);
+    });
+  } else if(filters.sort==='priority'){
+    list.sort((a,b)=>PRIORITY_RANK[a.priority]-PRIORITY_RANK[b.priority]);
+  } else if(filters.sort==='created'){
+    list.sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+  }
+
+  let html = '<h1 class="page-title">Tasks</h1><p class="page-sub">'+list.length+' of '+state.tasks.length+' tasks shown.</p>';
+  html += '<div class="toolbar">'+
+    '<input type="text" id="flt-q" placeholder="Search tasks…" value="'+esc(filters.q)+'">'+
+    '<select id="flt-project">'+
+      '<option value="">All projects</option>'+
+      state.projects.map(p=>'<option value="'+p.id+'"'+(p.id===filters.project?' selected':'')+'>'+esc(p.name)+'</option>').join('')+
+    '</select>'+
+    '<select id="flt-status">'+
+      '<option value="">All statuses</option>'+
+      STATUSES.map(s=>'<option value="'+s+'"'+(s===filters.status?' selected':'')+'>'+STATUS_LABELS[s]+'</option>').join('')+
+    '</select>'+
+    '<select id="flt-priority">'+
+      '<option value="">All priorities</option>'+
+      PRIORITIES.map(p=>'<option value="'+p+'"'+(p===filters.priority?' selected':'')+'>'+PRIORITY_LABELS[p]+'</option>').join('')+
+    '</select>'+
+    '<select id="flt-sort">'+
+      '<option value="created"'+(filters.sort==='created'?' selected':'')+'>Newest first</option>'+
+      '<option value="due"'+(filters.sort==='due'?' selected':'')+'>Due date</option>'+
+      '<option value="priority"'+(filters.sort==='priority'?' selected':'')+'>Priority</option>'+
+    '</select>'+
+    '<a class="btn primary" href="#/task/new">+ New task</a>'+
+  '</div>';
+
+  if(list.length === 0){
+    html += state.tasks.length===0
+      ? emptyState('🗒️','No tasks yet.',' <a class="btn primary" href="#/task/new" style="margin-top:12px">+ New task</a>')
+      : emptyState('🔍','No tasks match your filters.');
+  } else {
+    html += list.map(t=>taskRow(t,{
+      actions:'<a class="btn small" href="#/task/'+t.id+'">Open</a><button class="btn small danger" data-del-task="'+t.id+'">Delete</button>'
+    })).join('');
+  }
+  app.innerHTML = html;
+
+  // wire filters: update hash query without full re-render loop
+  const upd = ()=>{
+    const q = $('#flt-q').value.trim();
+    const proj = $('#flt-project').value;
+    const st = $('#flt-status').value;
+    const pr = $('#flt-priority').value;
+    const sort = $('#flt-sort').value;
+    const params = new URLSearchParams();
+    if(q) params.set('q',q);
+    if(proj) params.set('project',proj);
+    if(st) params.set('status',st);
+    if(pr) params.set('priority',pr);
+    if(sort && sort!=='created') params.set('sort',sort);
+    const qs = params.toString();
+    const newHash = '#/tasks'+(qs?'?'+qs:'');
+    if(newHash !== location.hash){
+      location.hash = newHash;
+    } else {
+      renderTasks();
+    }
+  };
+  let debounce;
+  $('#flt-q').addEventListener('input', ()=>{ clearTimeout(debounce); debounce=setTimeout(upd,250); });
+  ['#flt-project','#flt-status','#flt-priority','#flt-sort'].forEach(sel=>{
+    $(sel).addEventListener('change', upd);
+  });
+
+  app.querySelectorAll('[data-del-task]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const t = state.tasks.find(x=>x.id===btn.dataset.delTask);
+      if(!t) return;
+      const ok = await confirmDialog({title:'Delete task',message:'Delete "'+t.title+'"?',okText:'Delete',danger:true});
+      if(!ok) return;
+      state.tasks = state.tasks.filter(x=>x.id!==t.id);
+      saveState();
+      toast('Task deleted','success');
+      navigate();
+    });
+  });
+}
+function parseTaskFilters(){
+  const h = location.hash || '';
+  const qi = h.indexOf('?');
+  const params = new URLSearchParams(qi>=0 ? h.slice(qi+1) : '');
+  return {
+    q: params.get('q')||'',
+    project: params.get('project')||'',
+    status: params.get('status')||'',
+    priority: params.get('priority')||'',
+    sort: params.get('sort')||'created'
+  };
+}
+
+/* ============ Task form ============ */
+function renderTaskForm(id){
+  const editing = id && id !== 'new' ? state.tasks.find(t=>t.id===id) : null;
+  if(id && id!=='new' && !editing){ renderNotFound(); return; }
+  // prefill project from query
+  let preProject = '';
+  const qi = location.hash.indexOf('?');
+  if(qi>=0){ preProject = new URLSearchParams(location.hash.slice(qi+1)).get('project') || ''; }
+  const t = editing || {title:'',description:'',projectId:preProject,assignee:'',priority:'medium',status:'todo',dueDate:''};
+
+  app.innerHTML =
+    '<div class="breadcrumb"><a href="#/tasks">← Tasks</a></div>'+
+    '<h1 class="page-title">'+(editing?'Edit task':'New task')+'</h1>'+
+    '<p class="page-sub">'+(editing?esc(t.title):'Add a new task.')+'</p>'+
+    '<div class="card" style="max-width:640px">'+
+    '<form id="task-form" novalidate>'+
+      formText('title','Title','text',true,t.title,'e.g. Design landing page')+
+      '<div class="form-row"><label for="f-description">Description</label>'+
+      '<textarea id="f-description" name="description">'+esc(t.description||'')+'</textarea><div class="error"></div></div>'+
+      '<div class="grid cols2">'+
+        formSelect('projectId','Project',[['','— None —']].concat(state.projects.map(p=>[p.id,p.name])),t.projectId,false)+
+        formText('assignee','Assignee','text',false,t.assignee,'e.g. Mia Chen')+
+      '</div>'+
+      '<div class="grid cols3">'+
+        formSelect('priority','Priority',PRIORITIES.map(p=>[p,PRIORITY_LABELS[p]]),t.priority,false)+
+        formSelect('status','Status',STATUSES.map(s=>[s,STATUS_LABELS[s]]),t.status,false)+
+        formDate('dueDate','Due date',t.dueDate)+
+      '</div>'+
+      '<div class="form-actions">'+
+        '<button type="submit" class="btn primary">'+(editing?'Save changes':'Create task')+'</button>'+
+        '<a class="btn" href="#/tasks">Cancel</a>'+
+      '</div>'+
+    '</form></div>';
+
+  $('#task-form').addEventListener('submit', e=>{
+    e.preventDefault();
+    const f = e.target;
+    const title = f.elements.title.value.trim();
+    let valid = true;
+    valid = setFieldError(f.elements.title, title ? '' : 'Title is required.') && valid;
+    if(!valid) return;
+    const data = {
+      title,
+      description: f.elements.description.value.trim(),
+      projectId: f.elements.projectId.value,
+      assignee: f.elements.assignee.value.trim(),
+      priority: f.elements.priority.value,
+      status: f.elements.status.value,
+      dueDate: f.elements.dueDate.value
+    };
+    if(editing){
+      Object.assign(editing, data);
+      toast('Task updated','success');
+      location.hash = '#/task/'+editing.id;
+    } else {
+      const nt = Object.assign({id:uid(), createdAt:new Date().toISOString()}, data);
+      state.tasks.push(nt);
+      saveState();
+      toast('Task created','success');
+      location.hash = '#/task/'+nt.id;
+    }
+    saveState();
+  });
+}
+
+/* ============ Task detail ============ */
+function renderTaskDetail(id){
+  const t = state.tasks.find(x=>x.id===id);
+  if(!t){ renderNotFound(); return; }
+  const proj = t.projectId ? state.projects.find(p=>p.id===t.projectId) : null;
+
+  app.innerHTML =
+    '<div class="breadcrumb"><a href="#/tasks">← Tasks</a>'+(proj?' · <a href="#/project/'+proj.id+'">'+esc(proj.name)+'</a>':'')+'</div>'+
+    '<h1 class="page-title">'+esc(t.title)+'</h1>'+
+    '<div class="chip-row">'+statusBadge(t.status)+priorityBadge(t.priority)+dueBadge(t)+'</div>'+
+    '<div class="card" style="max-width:640px">'+
+      '<dl class="dl">'+
+        '<dt>Status</dt><dd>'+statusBadge(t.status)+'</dd>'+
+        '<dt>Priority</dt><dd>'+priorityBadge(t.priority)+'</dd>'+
+        '<dt>Project</dt><dd>'+(proj?'<a href="#/project/'+proj.id+'">'+esc(proj.name)+'</a>':'—')+'</dd>'+
+        '<dt>Assignee</dt><dd>'+esc(t.assignee||'—')+'</dd>'+
+        '<dt>Due date</dt><dd>'+(t.dueDate?fmtDate(t.dueDate):'—')+'</dd>'+
+        '<dt>Description</dt><dd>'+esc(t.description||'—')+'</dd>'+
+      '</dl>'+
+      '<div class="form-actions" style="margin-top:18px">'+
+        '<a class="btn" href="#/task/new?edit='+t.id+'">Edit</a>'+
+        '<button class="btn danger" id="btn-del-task">Delete</button>'+
+      '</div>'+
+    '</div>'+
+    '<h2 class="section-title">Move to column</h2>'+
+    '<div class="toolbar">'+STATUSES.map(st=>'<button class="btn'+(st===t.status?' primary':'')+'" data-move2="'+st+'">'+STATUS_LABELS[st]+'</button>').join('')+'</div>';
+
+  app.querySelectorAll('[data-move2]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      t.status = btn.dataset.move2;
+      saveState();
+      toast('Moved to '+STATUS_LABELS[t.status],'success');
+      navigate();
+    });
+  });
+  $('#btn-del-task').addEventListener('click', async ()=>{
+    const ok = await confirmDialog({title:'Delete task',message:'Delete "'+t.title+'"?',okText:'Delete',danger:true});
+    if(!ok) return;
+    state.tasks = state.tasks.filter(x=>x.id!==t.id);
+    saveState();
+    toast('Task deleted','success');
+    location.hash = '#/tasks';
+  });
+}
+
+/* ============ Settings ============ */
+function renderSettings(){
+  app.innerHTML =
+    '<h1 class="page-title">Settings</h1>'+
+    '<p class="page-sub">Manage local data.</p>'+
+    '<div class="grid cols2">'+
+      '<div class="card"><h3 style="margin-bottom:6px">Demo data</h3>'+
+        '<p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">Replace all current data with the seeded demo set (4 projects, 12 tasks).</p>'+
+        '<button class="btn danger" id="btn-reset">Reset demo data</button></div>'+
+      '<div class="card"><h3 style="margin-bottom:6px">Export</h3>'+
+        '<p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">Download all projects and tasks as a JSON file.</p>'+
+        '<button class="btn" id="btn-export">Export JSON</button></div>'+
+      '<div class="card"><h3 style="margin-bottom:6px">Import</h3>'+
+        '<p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">Load data from a previously exported JSON file. This replaces current data.</p>'+
+        '<input type="file" id="file-import" accept="application/json,.json" style="margin-bottom:10px">'+
+        '<div><button class="btn primary" id="btn-import">Import JSON</button></div></div>'+
+      '<div class="card"><h3 style="margin-bottom:6px">Storage</h3>'+
+        '<p style="color:var(--muted);font-size:13.5px">Data lives in your browser\'s localStorage under key <code>'+LS_KEY+'</code>. Currently: '+state.projects.length+' projects, '+state.tasks.length+' tasks.</p></div>'+
+    '</div>';
+
+  $('#btn-reset').addEventListener('click', async ()=>{
+    const ok = await confirmDialog({title:'Reset demo data',message:'This will replace ALL current data with the demo dataset. Continue?',okText:'Reset',danger:true});
+    if(!ok) return;
+    state = seedDemoData();
+    saveState();
+    toast('Demo data restored','success');
+    navigate();
+  });
+  $('#btn-export').addEventListener('click', ()=>{
+    const blob = new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'project-board-mini-export.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    toast('Export started','success');
+  });
+  $('#btn-import').addEventListener('click', async ()=>{
+    const input = $('#file-import');
+    const file = input.files && input.files[0];
+    if(!file){ toast('Choose a JSON file first','error'); return; }
+    try{
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if(!data || !Array.isArray(data.projects) || !Array.isArray(data.tasks)) throw new Error('bad shape');
+      const ok = await confirmDialog({title:'Import data',message:'Import '+data.projects.length+' projects and '+data.tasks.length+' tasks? This replaces current data.',okText:'Import'});
+      if(!ok) return;
+      state = {projects:data.projects, tasks:data.tasks, seeded:true};
+      saveState();
+      toast('Data imported','success');
+      navigate();
+    }catch(e){
+      toast('Invalid JSON file','error');
+    }
+  });
+}
+
+/* ============ 404 ============ */
+function renderNotFound(){
+  app.innerHTML = '<div class="empty"><div class="big">🧭</div><p>Page not found.</p><p style="margin-top:10px"><a class="btn primary" href="#/dashboard">Go to Dashboard</a></p></div>';
+}
+
+/* ============ Boot ============ */
+if(!location.hash) location.hash = '#/dashboard';
+navigate();
+</script>
+</body>
+</html>

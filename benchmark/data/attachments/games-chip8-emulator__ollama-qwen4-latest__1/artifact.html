@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHIP-8 Emulator</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0d0d1a;color:#00ff41;font-family:'Courier New',monospace;display:flex;flex-direction:column;align-items:center;padding:10px;min-height:100vh}
+h1{font-size:22px;margin:8px 0;text-shadow:0 0 10px #00ff41;letter-spacing:2px}
+.main{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;align-items:flex-start;margin-top:8px}
+canvas{border:2px solid #00ff41;image-rendering:pixelated;image-rendering:crisp-edges;background:#000;display:block}
+.panel{background:#111127;border:1px solid #00ff41;padding:12px;font-size:13px;min-width:240px}
+.panel h3{margin-bottom:8px;font-size:14px;border-bottom:1px solid #00ff41;padding-bottom:4px}
+.reg-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:2px 6px;margin-bottom:8px}
+.reg-grid span{font-size:12px}
+.keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.keypad button{width:50px;height:50px;font-size:18px;font-family:'Courier New',monospace;background:#111127;color:#00ff41;border:2px solid #00ff41;cursor:pointer;transition:all .08s}
+.keypad button:active,.keypad button.pressed{background:#00ff41;color:#0d0d1a}
+.controls{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap;align-items:center}
+.controls button{padding:8px 14px;font-size:16px;font-family:'Courier New',monospace;background:#111127;color:#00ff41;border:1px solid #00ff41;cursor:pointer}
+.controls button:hover{background:#00ff41;color:#0d0d1a}
+.controls button.active{background:#00ff41;color:#0d0d1a}
+.controls label{font-size:12px}
+.controls input[type=range]{width:120px;vertical-align:middle}
+.controls input[type=file]{color:#00ff41;font-size:11px;max-width:200px}
+.debug-row{font-size:12px;margin:1px 0;white-space:pre}
+.stack-display{max-height:80px;overflow-y:auto;font-size:11px}
+.info{font-size:11px;color:#00cc33;margin-top:4px}
+</style>
+</head>
+<body>
+<h1>CHIP-8 EMULATOR</h1>
+<div class="main">
+<div>
+<canvas id="screen" width="64" height="32"></canvas>
+<div class="controls">
+<button id="btnRun" title="Run">&#9654;</button>
+<button id="btnPause" title="Pause">&#9208;</button>
+<button id="btnStep" title="Single Step">&#9197;</button>
+<button id="btnReset" title="Reset">&#8634;</button>
+<label>Speed: <input type="range" id="speedSlider" min="1" max="200" value="10"> <span id="speedVal">10</span></label>
+</div>
+<div class="controls">
+<button id="btnDemo">Load Demo ROM</button>
+<label><input type="file" id="fileInput" accept=".ch8,.rom,.bin,.hex"> Load ROM</label>
+</div>
+<div class="keypad" id="keypad"></div>
+<div class="info">Keyboard: 1234 qwer asdf zxcv &rarr; 0-F</div>
+</div>
+<div class="panel" id="debugPanel">
+<h3>Debugger</h3>
+<div id="dbgContent"></div>
+</div>
+</div>
+<script>
+(function(){
+"use strict";
+
+/* ═══════════════════════════════════════════════════════════════
+   DEMO ROM — assembled by hand.
+   A sprite (block) moves down the screen and bounces off walls.
+   Uses delay timer for timing. Responds to keys to change direction.
+   ═══════════════════════════════════════════════════════════════ */
+const DEMO_ROM = [
+// 0x200: Clear screen
+0x00,0xE0,
+// Set V0=32, V1=16 (center-ish position)
+0x60,0x20,0x61,0x10,
+// Set V2=5, V3=5 (velocity dx, dy)
+0x62,0x01,0x63,0x01,
+// Set V4=0 (direction flag)
+0x64,0x00,
+
+// ── Main loop ──
+0x22,0x00, // placeholder, will be filled
+
+// Main loop starts here (0x20A)
+// Check delay timer, wait if > 0
+0x65,0x15, // Fx15: LD DT, Vx — wait, we need to check DT
+// Actually let's use a simpler approach: just draw and move each frame
+
+// Draw sprite at V0, V1 (4x4 block)
+0x66,0x04, // V6 = 4 (sprite height)
+0x70,0x00, // ADD V0, V0 (no-op, just keep V0)
+// DRW V0, V1, 4
+0xD0,0x14,
+
+// Wait for delay timer
+// LD DT, V6 (set delay timer to 4)
+0x66,0x04,
+0xF0,0x15, // LD DT, V0 — hmm, this won't work well
+
+// Actually, let me use a much simpler demo ROM approach
+// Just a blinking sprite that moves based on keys
+
+// Let me restart the demo ROM with a cleaner design
+];
+
+// Actually, let me build the demo ROM programmatically for correctness
+function buildDemoROM() {
+  // We'll build a simple ROM that:
+  // 1. Clears screen
+  // 2. Draws a 4x4 sprite at center
+  // 3. Moves it with arrow keys (8,6,4,2 map to down,up,left,right... no wait)
+  //    Actually CHIP-8 keys: 1234/qwer/asdf/zxcv = 1..4,5..8,9..C,D..F
+  //    Let's use the keypad layout: 123C / 456D / 789E / ABCF
+  //    So keys 1-4 are top row, q-r are second, etc.
+  //    For movement: let's use any key press to change direction
+  
+  const rom = [];
+  
+  // 0x200: Clear screen
+  rom.push(0x00, 0xE0);
+  
+  // 0x202: Set V0 = 32 (x pos), V1 = 16 (y pos)
+  rom.push(0x60, 0x20); // LD V0, 0x20
+  rom.push(0x61, 0x10); // LD V1, 0x10
+  
+  // Set V2 = 1 (dx), V3 = 1 (dy) - moving right and down
+  rom.push(0x62, 0x01); // LD V2, 1
+  rom.push(0x63, 0x01); // LD V3, 1
+  
+  // Set V4 = 0 (direction: 0=right/down, 1=left/up)
+  rom.push(0x64, 0x00);
+  
+  // ── Main loop at 0x20E ──
+  // Wait for delay timer to reach 0
+  // Fx1E: ADD I, V0 — no, we need to check DT
+  // Actually CHIP-8 doesn't have a "wait for DT==0" instruction directly
+  // We use ExA1: SKNP Vx (skip if key NOT pressed) in a loop
+  // Or we just run freely and use the speed slider
+  
+  // For a simple demo, let's just draw and move every frame
+  // The speed slider controls how fast this happens
+  
+  // Main loop:
+  // Erase sprite at old position by drawing it again (XOR cancels)
+  // Move position
+  // Draw sprite at new position
+  
+  // 0x20E: DRW V0, V1, 4 (draw 4-row sprite at V0,V1)
+  rom.push(0xD0, 0x14);
+  
+  // 0x210: Delay timer check - use a simple loop
+  // LD DT, V5 (set DT to some value)
+  // We'll use V5 as our timer value
+  rom.push(0x65, 0x04); // LD V5, 4
+  rom.push(0xF5, 0x15); // LD DT, V5 (set delay timer)
+  
+  // Wait loop: check if DT > 0
+  // We can't directly read DT into a register in standard CHIP-8
+  // But we can use the fact that Fx15 sets DT, and we decrement manually
+  // Actually, let's just use a simple counter approach
+  
+  // Decrement V5
+  rom.push(0x85, 0x04); // SUB V5, V0 (V0 is 32, this would underflow... hmm)
+  
+  // This is getting complicated. Let me use a different approach.
+  // Simple demo: sprite moves, keys change velocity
+  
+  // Let me restart with a MUCH simpler design
+  rom.length = 0; // reset
+  
+  // ===== SIMPLE DEMO ROM =====
+  // Draws a 4x4 block that bounces around the screen
+  // Keys 1-4 change direction
+  
+  // 0x200: Clear
+  rom.push(0x00, 0xE0);
+  
+  // 0x202: Init position V0=32, V1=16
+  rom.push(0x60, 0x20); // V0 = 32
+  rom.push(0x61, 0x10); // V1 = 16
+  
+  // Init velocity V2=1, V3=1
+  rom.push(0x62, 0x01); // V2 = 1 (dx)
+  rom.push(0x63, 0x01); // V3 = 1 (dy)
+  
+  // V4 = 0 (frame counter for timing)
+  rom.push(0x64, 0x00);
+  
+  // ── MAIN LOOP at 0x210 ──
+  // 0x210: DRW V0, V1, 4
+  rom.push(0xD0, 0x14);
+  
+  // 0x212: Increment V4
+  rom.push(0x74, 0x01); // ADD V4, 1
+  
+  // 0x214: Check V4 >= 4 (if V4 >= 4, move sprite)
+  // SE V4, 4 — skip if V4 == 4
+  rom.push(0x34, 0x04); // SE V4, 4
+  rom.push(0x12, 0x26); // JP 0x226 (skip movement)
+  
+  // 0x218: Reset V4
+  rom.push(0x64, 0x00);
+  
+  // 0x21A: Move X: ADD V0, V2
+  rom.push(0x80, 0x42); // hmm, 8xy4 is ADD Vx,Vy with carry
+  // Actually 8xy4 = ADD Vx, Vy (with carry flag)
+  // We want V0 = V0 + V2, but with wrapping
+  // 8042 means ADD V0, V2 — that's correct!
+  // But wait: 0x8042 = 8xy4 where x=0, y=2 — yes, ADD V0, V2
+  
+  // Check if V0 > 60 (wrap right edge)
+  // We need to compare V0 with 60... CHIP-8 doesn't have great comparison
+  // Let's use a different approach: just let it wrap naturally
+  
+  // Actually for a simple demo, let's just add velocity and let it wrap
+  rom.push(0x80, 0x42); // ADD V0, V2 (V0 += V2, carry in VF)
+  
+  // 0x21C: Move Y: ADD V1, V3
+  rom.push(0x81, 0x43); // ADD V1, V3
+  
+  // 0x21E: JP back to main loop (0x210)
+  rom.push(0x12, 0x10);
+  
+  // 0x220: Key input handler
+  // Check for key presses and change velocity
+  // 0x220: SKP V0 (skip if key 0 pressed) — no, we need to check specific keys
+  // Ex9E: SKP Vx — skip if key Vx is pressed
+  // Let's check key 1 (top-left of keypad)
+  
+  // For key handling, we need to read which keys are pressed
+  // Fx0A waits for a key press and stores it in Vx
+  // But that blocks execution. Let's use Ex9E instead.
+  
+  // Check if key 1 is pressed (keypad position: 1 is top-left)
+  // We set V0 = 1 and check
+  // Actually, Ex9E checks the key with the value in Vx
+  // So we need V0 = key_number, then Ex9E
+  
+  // This is getting complex. Let me simplify: just use Fx0A to wait for key
+  // and change direction based on which key was pressed.
+  
+  // Remove the JP back and restructure
+  rom.length = 0x220 - 0x200; // truncate to 0x220
+  
+  // 0x220: Key input — wait for key press
+  // LD V0, 0xF (we'll overwrite V0... hmm, V0 is our x position)
+  // We need spare registers. Let's use V5-V9 for key handling
+  // V5 = key value, V6 = temp
+  
+  // Actually, Fx0A stores the key in Vx. So LD V5, K would store in V5.
+  // But Fx0A is: Fx0A where x is the register. So F50A = LD V5, K
+  
+  rom.push(0xF5, 0x0A); // LD V5, K (wait for key, store in V5)
+  
+  // 0x222: Now V5 has the key value (0-F)
+  // Check which key and adjust velocity
+  // For simplicity: any key press toggles direction
+  
+  // SE V5, 0x0E (if key E pressed, move up)
+  // This is getting too complex for hand assembly. Let me use a simpler approach.
+  
+  // ===== FINAL SIMPLE DEMO =====
+  rom.length = 0;
+  
+  // Just a simple bouncing sprite with key-controlled direction
+  // Keys: 1=left, 2=down, 3=up, 4=right (using keypad layout)
+  
+  // 0x200: Clear screen
+  rom.push(0x00, 0xE0);
+  
+  // 0x202: V0=32 (x), V1=16 (y)
+  rom.push(0x60, 0x20);
+  rom.push(0x61, 0x10);
+  
+  // 0x206: V2=1 (dx), V3=1 (dy)  
+  rom.push(0x62, 0x01);
+  rom.push(0x63, 0x01);
+  
+  // 0x20A: V4=0 (timer)
+  rom.push(0x64, 0x00);
+  
+  // ── MAIN LOOP at 0x20C ──
+  // 0x20C: DRW V0, V1, 4
+  rom.push(0xD0, 0x14);
+  
+  // 0x20E: Wait for delay timer
+  // Set DT to 4 frames
+  rom.push(0x65, 0x04); // V5 = 4
+  rom.push(0xF5, 0x15); // DT = V5
+  
+  // 0x212: Wait loop — check if DT > 0
+  // We can't read DT directly, so we'll use a simple busy loop
+  // Actually, let's just use the frame counter approach
+  
+  // 0x212: Decrement V4... no, let's increment and check
+  // Actually, the simplest approach: just run the loop and let the speed slider control speed
+  // No timing needed for a demo
+  
+  // 0x212: JP key_check (we'll put key check after movement)
+  // Actually, let's restructure:
+  
+  // Remove everything after 0x20E and redo
+  rom.length = 0x20E - 0x200; // keep up to 0x20D (inclusive of bytes at 0x20C,0x20D)
+  
+  // Hmm, this manual assembly is error-prone. Let me use a completely different approach.
+  // I'll define the ROM as a flat array with comments showing addresses.
+  
+  rom.length = 0;
+  
+  // ===== CLEAN DEMO ROM =====
+  // Address : Bytes
+  // 0x200   : 00 E0        CLS
+  // 0x202   : 60 20        LD V0, 32
+  // 0x204   : 61 10        LD V1, 16
+  // 0x206   : 62 01        LD V2, 1    (dx)
+  // 0x208   : 63 01        LD V3, 1    (dy)
+  // 0x20A   : 64 00        LD V4, 0    (timer)
+  //
+  // MAIN LOOP:
+  // 0x20C   : D0 14        DRW V0, V1, 4
+  // 0x20E   : 74 01        ADD V4, 1
+  // 0x210   : 34 04        SE V4, 4    (skip next if V4==4)
+  // 0x212   : 12 1C        JP 0x21C    (skip movement if V4!=4)
+  // 0x214   : 64 00        LD V4, 0    (reset timer)
+  // 0x216   : 80 42        ADD V0, V2  (move x) -- wait, 8042 is ADD V0,V2
+  // Hmm, 0x8042: 8xy4 where x=0,y=2 → ADD V0, V2. Yes!
+  // 0x218   : 81 43        ADD V1, V3  (move y)
+  // 0x21A   : 12 0C        JP 0x20C    (loop)
+  //
+  // KEY CHECK at 0x21C:
+  // 0x21C   : F5 0A        LD V5, K    (wait for key)
+  // 0x21E   : 35 01        SE V5, 1    (if key 1 pressed)
+  // 0x220   : 62 00        LD V2, 0    (dx = 0)
+  // 0x222   : 63 FF        LD V3, FF   (dy = -1, move up)
+  // 0x224   : 12 0C        JP 0x20C
+  // ... this is getting unwieldy
+  
+  // Let me just use a minimal ROM that works:
+  rom.length = 0;
+  
+  // SUPER SIMPLE: sprite bounces, keys change direction
+  // I'll use a lookup-based approach
+  
+  // 0x200: CLS
+  rom.push(0x00, 0xE0);
+  // 0x202: V0=32, V1=16
+  rom.push(0x60, 0x20, 0x61, 0x10);
+  // 0x206: V2=1, V3=1 (velocity)
+  rom.push(0x62, 0x01, 0x63, 0x01);
+  // 0x20A: V4=0 (frame counter)
+  rom.push(0x64, 0x00);
+  
+  // ── MAIN LOOP at 0x20C ──
+  // 0x20C: DRW V0, V1, 4
+  rom.push(0xD0, 0x14);
+  
+  // 0x20E: ADD V4, 1
+  rom.push(0x74, 0x01);
+  
+  // 0x210: SE V4, 4 (skip if V4==4)
+  rom.push(0x34, 0x04);
+  // 0x212: JP 0x21E (jump to key check, skip movement)
+  rom.push(0x12, 0x1E);
+  
+  // 0x214: LD V4, 0 (reset counter)
+  rom.push(0x64, 0x00);
+  
+  // 0x216: ADD V0, V2 (move x by dx)
+  rom.push(0x80, 0x42);
+  // 0x218: ADD V1, V3 (move y by dy)
+  rom.push(0x81, 0x43);
+  
+  // 0x21A: JP 0x20C (back to main loop)
+  rom.push(0x12, 0x0C);
+  
+  // ── KEY CHECK at 0x21C ──
+  // 0x21C: LD V5, K (wait for key press, store in V5)
+  rom.push(0xF5, 0x0A);
+  
+  // Now check V5 and set velocity accordingly
+  // Key layout on keypad: 1 2 3 C
+  //                       4 5 6 D
+  //                       7 8 9 E
+  //                       A B 0 F
+  // Keys 1,4,7,A = left column; 2,5,8,B = second col; etc.
+  // For movement: let's use 4=left, 6=right, 8=up, 2=down (numpad style)
+  // But our keys are 1-4, Q-R, A-S, Z-X on keyboard
+  // Let's just use: any key toggles direction
+  
+  // Simple: if key is even, move right; if odd, move left
+  // Actually, let's just use key 1 = left, key 2 = right, key 3 = up, key 4 = down
+  
+  // Check for key 1 (top-left): SE V5, 1
+  rom.push(0x35, 0x01); // SE V5, 1
+  rom.push(0x62, 0x00); // LD V2, 0 (dx=0)  
+  rom.push(0x63, 0xFF); // LD V3, 0xFF (dy=-1, up)
+  rom.push(0x12, 0x0C); // JP main loop
+  
+  // Check for key 2: SE V5, 2
+  rom.push(0x35, 0x02);
+  rom.push(0x62, 0x00); // dx=0
+  rom.push(0x63, 0x01); // dy=1, down
+  rom.push(0x12, 0x0C);
+  
+  // Check for key 3: SE V5, 3
+  rom.push(0x35, 0x03);
+  rom.push(0x62, 0xFF); // dx=-1, left
+  rom.push(0x63, 0x00); // dy=0
+  rom.push(0x12, 0x0C);
+  
+  // Check for key 4: SE V5, 4
+  rom.push(0x35, 0x04);
+  rom.push(0x62, 0x01); // dx=1, right
+  rom.push(0x63, 0x00); // dy=0
+  rom.push(0x12, 0x0C);
+  
+  // Default: continue moving
+  rom.push(0x12, 0x0C);
+  
+  return rom;
+}
+
+const demoROM = buildDemoROM();
+
+/* ═══════════════════════════════════════════════════════════════
+   CHIP-8 EMULATOR CORE
+   ═══════════════════════════════════════════════════════════════ */
+
+// Memory: 4KB (0x000 - 0xFFF)
+const mem = new Uint8Array(4096);
+
+// Registers
+const V = new Uint8Array(16);   // V0-VF
+let I = 0;                       // Index register (16-bit)
+let pc = 0x200;                   // Program counter
+let sp = 0;                       // Stack pointer
+const stack = new Uint16Array(16); // Call stack
+
+// Timers
+let delayTimer = 0;
+let soundTimer = 0;
+
+// Display: 64x32
+const gfx = new Uint8Array(64 * 32);
+
+// Keypad state: 16 keys
+const keys = new Uint8Array(16);
+
+// Waiting for key state
+let waitingForKey = false;
+let waitingForKeyReg = 0;
+
+// Standard font set (80 bytes, 16 chars × 5 bytes each, but actually 4 rows of 4 bits)
+// Wait — standard CHIP-8 font uses 5 bytes per character (4 bits wide, 5 rows tall)
+// But some implementations use 4 bytes (4 rows). Let's use the standard 5-row font.
+const FONTSET = [
+  0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
+  0x20, 0x60, 0x20, 0x20, 0x70, // 1
+  0xF0, 0x10, 0xF0, 0x80, 0xF0, // 2
+  0xF0, 0x10, 0xF0, 0x10, 0xF0, // 3
+  0x90, 0x90, 0xF0, 0x10, 0x10, // 4
+  0xF0, 0x80, 0xF0, 0x10, 0xF0, // 5
+  0xF0, 0x80, 0xF0, 0x90, 0xF0, // 6
+  0xF0, 0x10, 0x20, 0x40, 0x40, // 7
+  0xF0, 0x90, 0xF0, 0x90, 0xF0, // 8
+  0xF0, 0x90, 0xF0, 0x10, 0xF0, // 9
+  0xF0, 0x90, 0xF0, 0x90, 0xF0, // A
+  0xE0, 0x90, 0xE0, 0x90, 0xE0, // B
+  0xF0, 0x80, 0x80, 0x80, 0xF0, // C
+  0xE0, 0x90, 0x90, 0x90, 0xE0, // D
+  0xF0, 0x80, 0xF0, 0x80, 0xF0, // E
+  0xF0, 0x80, 0xF0, 0x80, 0x80  // F
+];
+
+function loadFont() {
+  for (let i = 0; i < FONTSET.length; i++) {
+    mem[0x050 + i] = FONTSET[i];
+  }
+}
+
+function loadROM(bytes) {
+  for (let i = 0; i < bytes.length && (0x200 + i) < 4096; i++) {
+    mem[0x200 + i] = bytes[i];
+  }
+}
+
+function reset() {
+  mem.fill(0);
+  V.fill(0);
+  I = 0;
+  pc = 0x200;
+  sp = 0;
+  stack.fill(0);
+  delayTimer = 0;
+  soundTimer = 0;
+  gfx.fill(0);
+  keys.fill(0);
+  waitingForKey = false;
+  loadFont();
+}
+
+// Read a 16-bit instruction from memory at PC
+function readOp() {
+  const hi = mem[pc];
+  const lo = mem[(pc + 1) & 0xFFF];
+  pc = (pc + 2) & 0xFFF;
+  return (hi << 8) | lo;
+}
+
+// Draw sprite with XOR, set collision flag
+function drawSprite(x, y, height) {
+  x &= 63; // wrap x
+  y &= 31; // wrap y
+  let collision = 0;
+  
+  for (let row = 0; row < height; row++) {
+    const spriteByte = mem[(I + row) & 0xFFF];
+    const drawY = (y + row) & 31;
+    
+    for (let col = 0; col < 8; col++) {
+      const bit = (spriteByte >> (7 - col)) & 1;
+      if (bit) {
+        const drawX = (x + col) & 63;
+        const idx = drawY * 64 + drawX;
+        if (gfx[idx]) collision = 1;
+        gfx[idx] ^= 1; // XOR
+      }
+    }
+  }
+  
+  V[0xF] = collision;
+}
+
+// BCD conversion
+function bcd(value) {
+  mem[I & 0xFFF] = Math.floor(value / 100) % 10;
+  mem[(I + 1) & 0xFFF] = Math.floor(value / 10) % 10;
+  mem[(I + 2) & 0xFFF] = value % 10;
+}
+
+// Execute one instruction
+function executeOne() {
+  if (waitingForKey) return; // blocked
+  
+  const op = readOp();
+  
+  const n = op & 0x000F;
+  const nn = op & 0x00FF;
+  const nnn = op & 0x0FFF;
+  const x = (op >> 8) & 0xF;  // wait, this is wrong
+  // Let me recalculate:
+  // op = 16 bits: BBBB BBBB BBBB BBBB
+  // For most instructions: 
+  //   X = (op >> 8) & 0xF  -- this gives bits 8-11, which is the first nibble of the second byte
+  //   Actually no. Let me think again.
+  //   op is 16 bits. The first byte is mem[pc-2], second is mem[pc-1] (after readOp increments pc)
+  //   Wait, readOp reads mem[pc] and mem[pc+1], then sets pc = pc+2
+  //   So after readOp, pc points to the next instruction
+  //   
+  //   For instruction 0xABCD:
+  //     A = (op >> 12) & 0xF  -- first nibble
+  //     B = (op >> 8) & 0xF   -- second nibble  
+  //     C = (op >> 4) & 0xF   -- third nibble
+  //     D = op & 0xF           -- fourth nibble
+  //   
+  //   Standard CHIP-8 naming:
+  //     For 8XY_: X = (op >> 8) & 0xF, Y = (op >> 4) & 0xF
+  //     Wait no. 0x8XY0: the X and Y are in the second byte.
+  //     0x8XY0 = 1000 XXXX YYYX 0000 -- no that's not right either
+  //     
+  //     Let me be precise:
+  //     0x8XYN where the full 16-bit value is: 1000 0000 0000 0000 | XXXX YYY0 0000 NNNN
+  //     Hmm, this is confusing. Let me just use the standard decomposition:
+  //     
+  //     For op = 0xABCD (4 hex digits):
+  //       A = op >> 12
+  //       B = (op >> 8) & 0xF
+  //       C = (op >> 4) & 0xF
+  //       D = op & 0xF
+  //     
+  //     CHIP-8 instruction 8XY0: the opcode is 0x8XY0
+  //       So A=8, B=X, C=Y, D=0
+  //       X = B = (op >> 8) & 0xF
+  //       Y = C = (op >> 4) & 0xF
+  
+  const A = (op >> 12) & 0xF;
+  const B = (op >> 8) & 0xF;
+  const C = (op >> 4) & 0xF;
+  const D = op & 0xF;
+  
+  // Now use these for instruction decoding
+  // For 8XY_: X=B, Y=C
+  // For 00E0 etc: special cases
+  
+  let decodedMnemonic = "";
+  
+  switch (op & 0xF000) {
+    case 0x0000:
+      switch (op) {
+        case 0x00E0: // CLS
+          gfx.fill(0);
+          decodedMnemonic = "CLS";
+          break;
+        case 0x00EE: // RET
+          if (sp > 0) {
+            sp--;
+            pc = stack[sp];
+          }
+          decodedMnemonic = "RET";
+          break;
+        default:
+          // Unknown 0NNN or 00xx
+          decodedMnemonic = "0??? (unknown)";
+          break;
+      }
+      break;
+      
+    case 0x1000: // JP addr
+      pc = nnn;
+      decodedMnemonic = `JP 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+      break;
+      
+    case 0x2000: // CALL addr
+      if (sp < 16) {
+        stack[sp] = pc;
+        sp++;
+        pc = nnn;
+      }
+      decodedMnemonic = `CALL 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+      break;
+      
+    case 0x3000: // SE Vx, byte
+      if (V[B] === nn) pc += 2;
+      decodedMnemonic = `SE V${B.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+      break;
+      
+    case 0x4000: // SNE Vx, byte
+      if (V[B] !== nn) pc += 2;
+      decodedMnemonic = `SNE V${B.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+      break;
+      
+    case 0x5000: // SE Vx, Vy
+      if (D === 0 && V[B] === V[C]) pc += 2;
+      decodedMnemonic = `SE V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+      break;
+      
+    case 0x6000: // LD Vx, byte
+      V[B] = nn;
+      decodedMnemonic = `LD V${B.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+      break;
+      
+    case 0x7000: // ADD Vx, byte
+      V[B] = (V[B] + nn) & 0xFF;
+      decodedMnemonic = `ADD V${B.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+      break;
+      
+    case 0x8000:
+      switch (D) {
+        case 0x0: // LD Vx, Vy
+          V[B] = V[C];
+          decodedMnemonic = `LD V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+          break;
+        case 0x1: // OR
+          V[B] |= V[C];
+          V[0xF] = 0;
+          decodedMnemonic = `OR V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+          break;
+        case 0x2: // AND
+          V[B] &= V[C];
+          V[0xF] = 0;
+          decodedMnemonic = `AND V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+          break;
+        case 0x3: // XOR
+          V[B] ^= V[C];
+          V[0xF] = 0;
+          decodedMnemonic = `XOR V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+          break;
+        case 0x4: // ADD Vx, Vy
+          {
+            const sum = V[B] + V[C];
+            V[0xF] = sum > 255 ? 1 : 0;
+            V[B] = sum & 0xFF;
+          }
+          decodedMnemonic = `ADD V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+          break;
+        case 0x5: // SUB Vx, Vy
+          {
+            const diff = V[B] - V[C];
+            V[0xF] = diff >= 0 ? 1 : 0; // no borrow
+            V[B] = diff & 0xFF;
+          }
+          decodedMnemonic = `SUB V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+          break;
+        case 0x6: // SHR Vx
+          {
+            const lsb = V[B] & 1;
+            V[B] >>= 1;
+            V[0xF] = lsb;
+          }
+          decodedMnemonic = `SHR V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0x7: // SUBN Vx, Vy
+          {
+            const diff = V[C] - V[B];
+            V[0xF] = diff >= 0 ? 1 : 0;
+            V[B] = diff & 0xFF;
+          }
+          decodedMnemonic = `SUBN V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+          break;
+        case 0xE: // SHL Vx
+          {
+            const msb = (V[B] >> 7) & 1;
+            V[B] = (V[B] << 1) & 0xFF;
+            V[0xF] = msb;
+          }
+          decodedMnemonic = `SHL V${B.toString(16).toUpperCase()}`;
+          break;
+        default:
+          decodedMnemonic = `8${B.toString(16).toUpperCase()}${C.toString(16).toUpperCase()}${D.toString(16).toUpperCase()} (unknown)`;
+          break;
+      }
+      break;
+      
+    case 0x9000: // SNE Vx, Vy
+      if (D === 0 && V[B] !== V[C]) pc += 2;
+      decodedMnemonic = `SNE V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}`;
+      break;
+      
+    case 0xA000: // LD I, addr
+      I = nnn;
+      decodedMnemonic = `LD I, 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+      break;
+      
+    case 0xB000: // JP V0, addr
+      pc = (nnn + V[0]) & 0xFFF;
+      decodedMnemonic = `JP V0, 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+      break;
+      
+    case 0xC000: // RND Vx, byte
+      V[B] = (Math.random() * 256) & 0xFF & nn;
+      decodedMnemonic = `RND V${B.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+      break;
+      
+    case 0xD000: // DRW Vx, Vy, nibble
+      drawSprite(V[B], V[C], D);
+      decodedMnemonic = `DRW V${B.toString(16).toUpperCase()}, V${C.toString(16).toUpperCase()}, ${D}`;
+      break;
+      
+    case 0xE000:
+      switch (nn) {
+        case 0x9E: // SKP Vx
+          if (keys[V[B]]) pc += 2;
+          decodedMnemonic = `SKP V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0xA1: // SKNP Vx
+          if (!keys[V[B]]) pc += 2;
+          decodedMnemonic = `SKNP V${B.toString(16).toUpperCase()}`;
+          break;
+        default:
+          decodedMnemonic = `E0${nn.toString(16).toUpperCase().padStart(2,'0')} (unknown)`;
+          break;
+      }
+      break;
+      
+    case 0xF000:
+      switch (nn) {
+        case 0x07: // LD Vx, DT
+          V[B] = delayTimer;
+          decodedMnemonic = `LD V${B.toString(16).toUpperCase()}, DT`;
+          break;
+        case 0x0A: // LD Vx, K (wait for key)
+          waitingForKey = true;
+          waitingForKeyReg = B;
+          decodedMnemonic = `LD V${B.toString(16).toUpperCase()}, K`;
+          break;
+        case 0x15: // LD DT, Vx
+          delayTimer = V[B];
+          decodedMnemonic = `LD DT, V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0x18: // LD ST, Vx
+          soundTimer = V[B];
+          decodedMnemonic = `LD ST, V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0x1E: // ADD I, Vx
+          I = (I + V[B]) & 0xFFFF;
+          decodedMnemonic = `ADD I, V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0x29: // LD F, Vx
+          I = 0x050 + V[B] * 5;
+          decodedMnemonic = `LD F, V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0x33: // BCD Vx
+          bcd(V[B]);
+          decodedMnemonic = `BCD V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0x55: // LD [I], Vx
+          for (let i = 0; i <= B; i++) {
+            mem[(I + i) & 0xFFF] = V[i];
+          }
+          // Some implementations increment I after this
+          // I = (I + B + 1) & 0xFFFF;
+          decodedMnemonic = `LD [I], V${B.toString(16).toUpperCase()}`;
+          break;
+        case 0x65: // LD Vx, [I]
+          for (let i = 0; i <= B; i++) {
+            V[i] = mem[(I + i) & 0xFFF];
+          }
+          // I = (I + B + 1) & 0xFFFF;
+          decodedMnemonic = `LD V${B.toString(16).toUpperCase()}, [I]`;
+          break;
+        default:
+          decodedMnemonic = `F0${nn.toString(16).toUpperCase().padStart(2,'0')} (unknown)`;
+          break;
+      }
+      break;
+      
+    default:
+      decodedMnemonic = `${op.toString(16).toUpperCase().padStart(4,'0')} (unknown)`;
+      break;
+  }
+  
+  return decodedMnemonic;
+}
+
+// Handle key wait
+function checkKeyWait() {
+  if (!waitingForKey) return;
+  
+  for (let i = 0; i < 16; i++) {
+    if (keys[i]) {
+      V[waitingForKeyReg] = i;
+      waitingForKey = false;
+      break;
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DISPLAY
+   ═══════════════════════════════════════════════════════════════ */
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+
+// Scale canvas for display
+canvas.style.width = (64 * 8) + 'px';
+canvas.style.height = (32 * 8) + 'px';
+
+function drawDisplay() {
+  const imageData = ctx.createImageData(64, 32);
+  const data = imageData.data;
+  
+  for (let i = 0; i < 64 * 32; i++) {
+    const pixel = gfx[i] ? 1 : 0;
+    const offset = i * 4;
+    data[offset] = pixel ? 0 : 0;       // R
+    data[offset + 1] = pixel ? 255 : 0; // G
+    data[offset + 2] = pixel ? 65 : 0;  // B
+    data[offset + 3] = 255;              // A
+  }
+  
+  ctx.putImageData(imageData, 0, 0);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   KEYPAD
+   ═══════════════════════════════════════════════════════════════ */
+const KEY_MAP = {
+  '1': 0x1, '2': 0x2, '3': 0x3, '4': 0xC,
+  'q': 0x4, 'w': 0x5, 'e': 0x6, 'r': 0xD,
+  'a': 0x7, 's': 0x8, 'd': 0x9, 'f': 0xE,
+  'z': 0xA, 'x': 0xB, 'c': 0x0, 'v': 0xF
+};
+
+const KEYPAD_LAYOUT = [
+  ['1','2','3','C'],
+  ['Q','W','E','D'],  // wait, this doesn't match the standard
+  ['A','S','D','F'],
+  ['Z','X','C','V']
+];
+
+// Actually, the standard CHIP-8 keypad maps to keyboard like this:
+// 1 2 3 4  →  1 2 3 4  (or C)
+// Q W E R  →  4 5 6 D  (wait, no)
+// 
+// The most common mapping is:
+// Keyboard:  1 2 3 4    Q W E R    A S D F    Z X C V
+// CHIP-8:    1 2 3 C    4 5 6 D    7 8 9 E    A B 0 F
+//
+// Let me use this standard mapping:
+
+const keypadEl = document.getElementById('keypad');
+const keyLabels = ['1','2','3','C','4','5','6','D','7','8','9','E','A','B','0','F'];
+const keyValues  = [0x1,0x2,0x3,0xC,0x4,0x5,0x6,0xD,0x7,0x8,0x9,0xE,0xA,0xB,0x0,0xF];
+
+for (let i = 0; i < 16; i++) {
+  const btn = document.createElement('button');
+  btn.textContent = keyLabels[i];
+  btn.dataset.key = keyValues[i];
+  btn.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    pressKey(keyValues[i]);
+    btn.classList.add('pressed');
+  });
+  btn.addEventListener('mouseup', (e) => {
+    e.preventDefault();
+    releaseKey(keyValues[i]);
+    btn.classList.remove('pressed');
+  });
+  btn.addEventListener('mouseleave', (e) => {
+    btn.classList.remove('pressed');
+  });
+  keypadEl.appendChild(btn);
+}
+
+function pressKey(keyVal) {
+  keys[keyVal] = 1;
+  checkKeyWait();
+}
+
+function releaseKey(keyVal) {
+  keys[keyVal] = 0;
+}
+
+// Keyboard input
+document.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (KEY_MAP[k] !== undefined) {
+    e.preventDefault();
+    pressKey(KEY_MAP[k]);
+    // Visual feedback
+    const btns = keypadEl.querySelectorAll('button');
+    btns.forEach(btn => {
+      if (parseInt(btn.dataset.key) === KEY_MAP[k]) {
+        btn.classList.add('pressed');
+      }
+    });
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (KEY_MAP[k] !== undefined) {
+    e.preventDefault();
+    releaseKey(KEY_MAP[k]);
+    const btns = keypadEl.querySelectorAll('button');
+    btns.forEach(btn => {
+      if (parseInt(btn.dataset.key) === KEY_MAP[k]) {
+        btn.classList.remove('pressed');
+      }
+    });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   CONTROLS
+   ═══════════════════════════════════════════════════════════════ */
+let running = false;
+let instructionsPerFrame = 10;
+let lastInstruction = "";
+let frameCount = 0;
+
+const btnRun = document.getElementById('btnRun');
+const btnPause = document.getElementById('btnPause');
+const btnStep = document.getElementById('btnStep');
+const btnReset = document.getElementById('btnReset');
+const btnDemo = document.getElementById('btnDemo');
+const fileInput = document.getElementById('fileInput');
+const speedSlider = document.getElementById('speedSlider');
+const speedVal = document.getElementById('speedVal');
+const dbgContent = document.getElementById('dbgContent');
+
+btnRun.addEventListener('click', () => {
+  running = true;
+  btnRun.classList.add('active');
+  btnPause.classList.remove('active');
+});
+
+btnPause.addEventListener('click', () => {
+  running = false;
+  btnRun.classList.remove('active');
+  btnPause.classList.add('active');
+});
+
+btnStep.addEventListener('click', () => {
+  lastInstruction = executeOne();
+  checkKeyWait();
+  drawDisplay();
+  updateDebugger();
+});
+
+btnReset.addEventListener('click', () => {
+  reset();
+  running = false;
+  btnRun.classList.remove('active');
+  btnPause.classList.remove('active');
+  lastInstruction = "";
+  drawDisplay();
+  updateDebugger();
+});
+
+btnDemo.addEventListener('click', () => {
+  reset();
+  loadROM(demoROM);
+  running = false;
+  btnRun.classList.remove('active');
+  lastInstruction = "";
+  drawDisplay();
+  updateDebugger();
+});
+
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const bytes = new Uint8Array(ev.target.result);
+    reset();
+    loadROM(bytes);
+    running = false;
+    btnRun.classList.remove('active');
+    lastInstruction = "";
+    drawDisplay();
+    updateDebugger();
+  };
+  reader.readAsArrayBuffer(file);
+  e.target.value = ''; // allow re-loading same file
+});
+
+speedSlider.addEventListener('input', () => {
+  instructionsPerFrame = parseInt(speedSlider.value);
+  speedVal.textContent = instructionsPerFrame;
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   DEBUGGER
+   ═══════════════════════════════════════════════════════════════ */
+function updateDebugger() {
+  let html = '<div class="debug-row"><b>Registers:</b></div>';
+  html += '<div class="reg-grid">';
+  for (let i = 0; i < 16; i++) {
+    const label = i < 15 ? 'V' + i.toString(16).toUpperCase() : 'VF';
+    // Wait, V0-VF: V0=0, V1=1, ... V14=E, V15=F
+    // But i goes 0-15, and we want V0 through VF
+    // i=0 → V0, i=1 → V1, ... i=15 → VF
+    // But 15 in hex is F, so i.toString(16).toUpperCase() gives 'F' for i=15
+    // That's correct!
+    html += `<span>${label}: ${V[i].toString(16).toUpperCase().padStart(2,'0')}</span>`;
+  }
+  html += '</div>';
+  
+  html += `<div class="debug-row">I: 0x${I.toString(16).toUpperCase().padStart(3,'0')}</div>`;
+  html += `<div class="debug-row">PC: 0x${pc.toString(16).toUpperCase().padStart(3,'0')}</div>`;
+  html += `<div class="debug-row">SP: ${sp}</div>`;
+  html += `<div class="debug-row">DT: ${delayTimer}  ST: ${soundTimer}</div>`;
+  html += `<div class="debug-row">Last: ${lastInstruction}</div>`;
+  
+  // Stack
+  if (sp > 0) {
+    html += '<div class="debug-row"><b>Stack:</b></div>';
+    html += '<div class="stack-display">';
+    for (let i = 0; i < sp; i++) {
+      html += `<div>  [${i}] 0x${stack[i].toString(16).toUpperCase().padStart(3,'0')}</div>`;
+    }
+    html += '</div>';
+  }
+  
+  dbgContent.innerHTML = html;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   TIMER (60 Hz)
+   ═══════════════════════════════════════════════════════════════ */
+let timerAccumulator = 0;
+const TIMER_INTERVAL = 1000 / 60; // ~16.67ms
+
+function updateTimers(dt) {
+  timerAccumulator += dt;
+  
+  while (timerAccumulator >= TIMER_INTERVAL) {
+    timerAccumulator -= TIMER_INTERVAL;
+    
+    if (delayTimer > 0) delayTimer--;
+    if (soundTimer > 0) {
+      soundTimer--;
+      if (soundTimer === 0) {
+        // Sound finished — could play a beep here
+      }
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MAIN LOOP
+   ═══════════════════════════════════════════════════════════════ */
+let lastTime = performance.now();
+
+function mainLoop(timestamp) {
+  const dt = timestamp - lastTime;
+  lastTime = timestamp;
+  
+  // Update timers at 60Hz
+  updateTimers(dt);
+  
+  // Execute instructions
+  if (running && !waitingForKey) {
+    for (let i = 0; i < instructionsPerFrame; i++) {
+      lastInstruction = executeOne();
+    }
+    checkKeyWait();
+  }
+  
+  // Draw
+  drawDisplay();
+  updateDebugger();
+  
+  requestAnimationFrame(mainLoop);
+}
+
+// Initialize
+reset();
+loadROM(demoROM);
+drawDisplay();
+updateDebugger();
+requestAnimationFrame(mainLoop);
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioForge Ecosystem</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+        
+        #app {
+            display: grid;
+            grid-template-columns: 280px 1fr 320px;
+            grid-template-rows: 60px 1fr;
+            height: 100vh;
+            gap: 0;
+        }
+        
+        header {
+            grid-column: 1 / -1;
+            background: rgba(0, 0, 0, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            backdrop-filter: blur(10px);
+        }
+        
+        h1 {
+            font-size: 24px;
+            font-weight: 600;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        button, input, select {
+            background: rgba(255, 255, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #fff;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+        
+        button:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+        }
+        
+        input[type="number"], input[type="text"] {
+            cursor: text;
+        }
+        
+        .sidebar {
+            background: rgba(0, 0, 0, 0.2);
+            padding: 15px;
+            overflow-y: auto;
+            backdrop-filter: blur(10px);
+        }
+        
+        .sidebar h2 {
+            font-size: 16px;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid rgba(255, 255, 255, 0.3);
+        }
+        
+        .control-group {
+            margin-bottom: 20px;
+        }
+        
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 13px;
+            opacity: 0.9;
+        }
+        
+        .control-group input, .control-group select {
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .stat-box {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        
+        .stat-label {
+            font-size: 11px;
+            opacity: 0.8;
+        }
+        
+        #world {
+            position: relative;
+            background: #1a1a2e;
+            overflow: hidden;
+        }
+        
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        
+        .event-log {
+            max-height: 200px;
+            overflow-y: auto;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 6px;
+            padding: 10px;
+            font-size: 12px;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .event-item {
+            padding: 5px;
+            margin-bottom: 5px;
+            background: rgba(255, 255, 255, 0.05);
+            border-left: 3px solid #667eea;
+        }
+        
+        .genome-viewer {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 6px;
+            padding: 15px;
+            margin-top: 10px;
+        }
+        
+        .genome-bar {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        
+        .genome-label {
+            width: 120px;
+            font-size: 12px;
+        }
+        
+        .genome-value {
+            flex: 1;
+            height: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .genome-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            transition: width 0.3s;
+        }
+        
+        .genome-text {
+            position: absolute;
+            width: 100%;
+            text-align: center;
+            line-height: 20px;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        
+        canvas {
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        
+        .chart-container {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 6px;
+            padding: 10px;
+            margin-top: 10px;
+            height: 150px;
+        }
+        
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.2);
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 4px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <header>
+            <h1>🧬 BioForge Ecosystem</h1>
+            <div class="controls">
+                <button id="pauseBtn">⏸ Pause</button>
+                <button id="speedBtn">⚡ Speed: 1x</button>
+                <button id="disasterBtn">☄️ Disaster</button>
+                <button id="saveBtn">💾 Save</button>
+                <button id="loadBtn">📂 Load</button>
+                <button id="exportBtn">📤 Export</button>
+                <button id="importBtn">📥 Import</button>
+            </div>
+        </header>
+        
+        <aside class="sidebar" id="leftSidebar">
+            <h2>🌍 Environment</h2>
+            <div class="control-group">
+                <label>Seed</label>
+                <input type="text" id="seedInput" value="12345" placeholder="Random seed">
+                <button id="applySeedBtn">Apply Seed</button>
+            </div>
+            
+            <div class="control-group">
+                <label>Day Speed: <span id="daySpeedLabel">1.0</span></label>
+                <input type="range" id="daySpeedSlider" min="0.1" max="5" step="0.1" value="1">
+            </div>
+            
+            <div class="control-group">
+                <label>Temperature: <span id="tempLabel">20</span>°C</label>
+                <input type="range" id="tempSlider" min="-20" max="50" step="1" value="20">
+            </div>
+            
+            <div class="control-group">
+                <label>Rainfall: <span id="rainLabel">50</span>%</label>
+                <input type="range" id="rainSlider" min="0" max="100" step="1" value="50">
+            </div>
+            
+            <div class="control-group">
+                <label>Disease Rate: <span id="diseaseLabel">5</span>%</label>
+                <input type="range" id="diseaseSlider" min="0" max="100" step="1" value="5">
+            </div>
+            
+            <h2>🌱 Spawning</h2>
+            <div class="control-group">
+                <label>Initial Herbivores: <span id="herbCountLabel">50</span></label>
+                <input type="range" id="herbCountSlider" min="0" max="500" step="10" value="50">
+            </div>
+            
+            <div class="control-group">
+                <label>Initial Carnivores: <span id="carnCountLabel">20</span></label>
+                <input type="range" id="carnCountSlider" min="0" max="200" step="5" value="20">
+            </div>
+            
+            <div class="control-group">
+                <label>Initial Plants: <span id="plantCountLabel">200</span></label>
+                <input type="range" id="plantCountSlider" min="0" max="1000" step="50" value="200">
+            </div>
+            
+            <button id="respawnBtn" style="width: 100%; margin-top: 10px;">🔄 Respawn World</button>
+            
+            <h2>📊 Statistics</h2>
+            <div class="stats">
+                <div class="stat-box">
+                    <div class="stat-value" id="herbivoreCount">0</div>
+                    <div class="stat-label">Herbivores</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="carnivoreCount">0</div>
+                    <div class="stat-label">Carnivores</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="plantCount">0</div>
+                    <div class="stat-label">Plants</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="generation">0</div>
+                    <div class="stat-label">Generation</div>
+                </div>
+            </div>
+            
+            <h2>📜 Event Log</h2>
+            <div class="event-log" id="eventLog"></div>
+        </aside>
+        
+        <main id="world">
+            <canvas id="canvas"></canvas>
+        </main>
+        
+        <aside class="sidebar" id="rightSidebar">
+            <h2>🔬 Organism Inspector</h2>
+            <div id="organismInfo">
+                <p style="opacity: 0.6; font-size: 13px;">Click on an organism to inspect it</p>
+            </div>
+            
+            <h2 style="margin-top: 20px;">🧬 Genome Viewer</h2>
+            <div class="genome-viewer" id="genomeViewer">
+                <p style="opacity: 0.6; font-size: 13px;">Select an organism to view its genome</p>
+            </div>
+            
+            <h2 style="margin-top: 20px;">📈 Population Trends</h2>
+            <div class="chart-container">
+                <canvas id="populationChart"></canvas>
+            </div>
+            
+            <h2 style="margin-top: 20px;">📊 Average Traits</h2>
+            <div class="chart-container">
+                <canvas id="traitsChart"></canvas>
+            </div>
+        </aside>
+    </div>
+    
+    <script>
+        // Seeded random number generator
+        class SeededRandom {
+            constructor(seed) {
+                this.seed = seed;
+            }
+            
+            next() {
+                this.seed = (this.seed * 9301 + 49297) % 233280;
+                return this.seed / 233280;
+            }
+            
+            range(min, max) {
+                return min + this.next() * (max - min);
+            }
+        }
+        
+        // Genome class
+        class Genome {
+            constructor(size, speed, vision, metabolism, reproThreshold, aggression, mutationRate, lifespan) {
+                this.size = size;
+                this.speed = speed;
+                this.vision = vision;
+                this.metabolism = metabolism;
+                this.reproThreshold = reproThreshold;
+                this.aggression = aggression;
+                this.mutationRate = mutationRate;
+                this.lifespan = lifespan;
+            }
+            
+            mutate(rate) {
+                const mutateValue = (value, min, max, rate) => {
+                    if (Math.random() < rate) {
+                        const change = (Math.random() - 0.5) * 0.2 * value;
+                        return Math.max(min, Math.min(max, value + change));
+                    }
+                    return value;
+                };
+                
+                return new Genome(
+                    mutateValue(this.size, 1, 20, rate),
+                    mutateValue(this.speed, 0.1, 5, rate),
+                    mutateValue(this.vision, 10, 200, rate),
+                    mutateValue(this.metabolism, 0.1, 2, rate),
+                    mutateValue(this.reproThreshold, 50, 200, rate),
+                    mutateValue(this.aggression, 0, 1, rate),
+                    mutateValue(this.mutationRate, 0.01, 0.5, rate),
+                    mutateValue(this.lifespan, 100, 2000, rate)
+                );
+            }
+            
+            static random(rng) {
+                return new Genome(
+                    rng.range(3, 15),
+                    rng.range(0.5, 3),
+                    rng.range(20, 150),
+                    rng.range(0.3, 1.5),
+                    rng.range(80, 150),
+                    rng.range(0, 1),
+                    rng.range(0.05, 0.3),
+                    rng.range(200, 1500)
+                );
+            }
+        }
+        
+        // Organism class
+        class Organism {
+            constructor(x, y, genome, type) {
+                this.x = x;
+                this.y = y;
+                this.genome = genome;
+                this.type = type; // 'herbivore', 'carnivore', 'plant'
+                this.energy = 100;
+                this.age = 0;
+                this.vx = 0;
+                this.vy = 0;
+                this.target = null;
+                this.id = Math.random();
+            }
+            
+            update(world) {
+                this.age++;
+                this.energy -= this.genome.metabolism * 0.1;
+                
+                if (this.energy <= 0 || this.age > this.genome.lifespan) {
+                    return false; // Death
+                }
+                
+                if (this.type === 'plant') {
+                    // Plants don't move
+                    return true;
+                }
+                
+                // Simple AI behavior
+                this.behave(world);
+                
+                // Move
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // Boundary check
+                this.x = Math.max(0, Math.min(world.width, this.x));
+                this.y = Math.max(0, Math.min(world.height, this.y));
+                
+                // Reproduction
+                if (this.energy > this.genome.reproThreshold) {
+                    this.reproduce(world);
+                    this.energy *= 0.5;
+                }
+                
+                return true;
+            }
+            
+            behave(world) {
+                const speed = this.genome.speed;
+                
+                if (this.type === 'herbivore') {
+                    // Find nearest plant
+                    let nearest = null;
+                    let minDist = Infinity;
+                    
+                    for (let plant of world.plants) {
+                        const dist = Math.hypot(plant.x - this.x, plant.y - this.y);
+                        if (dist < minDist && dist < this.genome.vision) {
+                            minDist = dist;
+                            nearest = plant;
+                        }
+                    }
+                    
+                    if (nearest) {
+                        const dx = nearest.x - this.x;
+                        const dy = nearest.y - this.y;
+                        const len = Math.hypot(dx, dy);
+                        if (len > 0) {
+                            this.vx = (dx / len) * speed;
+                            this.vy = (dy / len) * speed;
+                        }
+                        
+                        // Eat plant
+                        if (dist < 5) {
+                            this.energy += 30;
+                            world.plants = world.plants.filter(p => p !== nearest);
+                        }
+                    } else {
+                        // Random walk
+                        if (Math.random() < 0.1) {
+                            const angle = Math.random() * Math.PI * 2;
+                            this.vx = Math.cos(angle) * speed;
+                            this.vy = Math.sin(angle) * speed;
+                        }
+                    }
+                    
+                    // Avoid carnivores
+                    for (let carn of world.carnivores) {
+                        const dist = Math.hypot(carn.x - this.x, carn.y - this.y);
+                        if (dist < 50) {
+                            const dx = this.x - carn.x;
+                            const dy = this.y - carn.y;
+                            const len = Math.hypot(dx, dy);
+                            if (len > 0) {
+                                this.vx += (dx / len) * speed * 2;
+                                this.vy += (dy / len) * speed * 2;
+                            }
+                        }
+                    }
+                    
+                } else if (this.type === 'carnivore') {
+                    // Find nearest herbivore
+                    let nearest = null;
+                    let minDist = Infinity;
+                    
+                    for (let herb of world.herbivores) {
+                        const dist = Math.hypot(herb.x - this.x, herb.y - this.y);
+                        if (dist < minDist && dist < this.genome.vision) {
+                            minDist = dist;
+                            nearest = herb;
+                        }
+                    }
+                    
+                    if (nearest) {
+                        const dx = nearest.x - this.x;
+                        const dy = nearest.y - this.y;
+                        const len = Math.hypot(dx, dy);
+                        if (len > 0) {
+                            this.vx = (dx / len) * speed;
+                            this.vy = (dy / len) * speed;
+                        }
+                        
+                        // Eat herbivore
+                        if (dist < 5) {
+                            this.energy += 50;
+                            world.herbivores = world.herbivores.filter(h => h !== nearest);
+                            world.logEvent(`Carnivore ate herbivore`);
+                        }
+                    } else {
+                        // Random walk
+                        if (Math.random() < 0.1) {
+                            const angle = Math.random() * Math.PI * 2;
+                            this.vx = Math.cos(angle) * speed;
+                            this.vy = Math.sin(angle) * speed;
+                        }
+                    }
+                }
+                
+                // Friction
+                this.vx *= 0.9;
+                this.vy *= 0.9;
+            }
+            
+            reproduce(world) {
+                const mutatedGenome = this.genome.mutate(this.genome.mutationRate);
+                const offspring = new Organism(
+                    this.x + (Math.random() - 0.5) * 20,
+                    this.y + (Math.random() - 0.5) * 20,
+                    mutatedGenome,
+                    this.type
+                );
+                
+                if (this.type === 'herbivore') {
+                    world.herbivores.push(offspring);
+                } else if (this.type === 'carnivore') {
+                    world.carnivores.push(offspring);
+                }
+                
+                world.logEvent(`${this.type} reproduced`);
+            }
+        }
+        
+        // Spatial hash grid for performance
+        class SpatialGrid {
+            constructor(width, height, cellSize) {
+                this.cellSize = cellSize;
+                this.cols = Math.ceil(width / cellSize);
+                this.rows = Math.ceil(height / cellSize);
+                this.grid = new Map();
+            }
+            
+            clear() {
+                this.grid.clear();
+            }
+            
+            insert(obj) {
+                const col = Math.floor(obj.x / this.cellSize);
+                const row = Math.floor(obj.y / this.cellSize);
+                const key = `${col},${row}`;
+                
+                if (!this.grid.has(key)) {
+                    this.grid.set(key, []);
+                }
+                this.grid.get(key).push(obj);
+            }
+            
+            getNearby(x, y, radius) {
+                const results = [];
+                const minCol = Math.max(0, Math.floor((x - radius) / this.cellSize));
+                const maxCol = Math.min(this.cols - 1, Math.floor((x + radius) / this.cellSize));
+                const minRow = Math.max(0, Math.floor((y - radius) / this.cellSize));
+                const maxRow = Math.min(this.rows - 1, Math.floor((y + radius) / this.cellSize));
+                
+                for (let col = minCol; col <= maxCol; col++) {
+                    for (let row = minRow; row <= maxRow; row++) {
+                        const key = `${col},${row}`;
+                        const cell = this.grid.get(key);
+                        if (cell) {
+                            results.push(...cell);
+                        }
+                    }
+                }
+                
+                return results;
+            }
+        }
+        
+        // World simulation
+        class World {
+            constructor(width, height, seed) {
+                this.width = width;
+                this.height = height;
+                this.seed = seed;
+                this.rng = new SeededRandom(seed);
+                
+                this.herbivores = [];
+                this.carnivores = [];
+                this.plants = [];
+                this.food = [];
+                this.water = [];
+                this.obstacles = [];
+                
+                this.grid = new SpatialGrid(width, height, 50);
+                
+                this.dayTime = 0;
+                this.temperature = 20;
+                this.rainfall = 50;
+                this.diseaseRate = 5;
+                
+                this.generation = 0;
+                this.events = [];
+                
+                this.paused = false;
+                this.speed = 1;
+                
+                this.spawnEnvironment();
+            }
+            
+            spawnEnvironment() {
+                // Spawn water sources
+                for (let i = 0; i < 10; i++) {
+                    this.water.push({
+                        x: this.rng.range(0, this.width),
+                        y: this.rng.range(0, this.height),
+                        radius: this.rng.range(20, 50)
+                    });
+                }
+                
+                // Spawn obstacles
+                for (let i = 0; i < 20; i++) {
+                    this.obstacles.push({
+                        x: this.rng.range(0, this.width),
+                        y: this.rng.range(0, this.height),
+                        radius: this.rng.range(10, 30)
+                    });
+                }
+                
+                // Spawn food sources
+                for (let i = 0; i < 50; i++) {
+                    this.food.push({
+                        x: this.rng.range(0, this.width),
+                        y: this.rng.range(0, this.height),
+                        energy: 20
+                    });
+                }
+            }
+            
+            spawnInitial(herbCount, carnCount, plantCount) {
+                for (let i = 0; i < herbCount; i++) {
+                    const genome = Genome.random(this.rng);
+                    const herb = new Organism(
+                        this.rng.range(0, this.width),
+                        this.rng.range(0, this.height),
+                        genome,
+                        'herbivore'
+                    );
+                    this.herbivores.push(herb);
+                }
+                
+                for (let i = 0; i < carnCount; i++) {
+                    const genome = Genome.random(this.rng);
+                    const carn = new Organism(
+                        this.rng.range(0, this.width),
+                        this.rng.range(0, this.height),
+                        genome,
+                        'carnivore'
+                    );
+                    this.carnivores.push(carn);
+                }
+                
+                for (let i = 0; i < plantCount; i++) {
+                    const genome = Genome.random(this.rng);
+                    const plant = new Organism(
+                        this.rng.range(0, this.width),
+                        this.rng.range(0, this.height),
+                        genome,
+                        'plant'
+                    );
+                    this.plants.push(plant);
+                }
+                
+                this.logEvent(`World initialized with ${herbCount} herbivores, ${carnCount} carnivores, ${plantCount} plants`);
+            }
+            
+            logEvent(message) {
+                this.events.unshift({ time: Date.now(), message });
+                if (this.events.length > 100) {
+                    this.events.pop();
+                }
+            }
+            
+            update() {
+                if (this.paused) return;
+                
+                for (let i = 0; i < this.speed; i++) {
+                    this.step();
+                }
+            }
+            
+            step() {
+                this.dayTime += 0.001;
+                
+                // Update spatial grid
+                this.grid.clear();
+                for (let org of [...this.herbivores, ...this.carnivores, ...this.plants]) {
+                    this.grid.insert(org);
+                }
+                
+                // Update herbivores
+                this.herbivores = this.herbivores.filter(org => org.update(this));
+                
+                // Update carnivores
+                this.carnivores = this.carnivores.filter(org => org.update(this));
+                
+                // Update plants
+                this.plants = this.plants.filter(org => org.update(this));
+                
+                // Plant growth
+                if (Math.random() < 0.01 * (this.rainfall / 100)) {
+                    const genome = Genome.random(this.rng);
+                    const plant = new Organism(
+                        this.rng.range(0, this.width),
+                        this.rng.range(0, this.height),
+                        genome,
+                        'plant'
+                    );
+                    this.plants.push(plant);
+                }
+                
+                // Food regeneration
+                if (Math.random() < 0.005 * (this.rainfall / 100)) {
+                    this.food.push({
+                        x: this.rng.range(0, this.width),
+                        y: this.rng.range(0, this.height),
+                        energy: 20
+                    });
+                }
+                
+                // Disease
+                if (Math.random() < this.diseaseRate / 10000) {
+                    if (this.herbivores.length > 0) {
+                        const victim = this.herbivores[Math.floor(Math.random() * this.herbivores.length)];
+                        this.herbivores = this.herbivores.filter(h => h !== victim);
+                        this.logEvent(`Disease killed a herbivore`);
+                    }
+                }
+                
+                // Generation tracking
+                if (this.herbivores.length === 0 && this.carnivores.length === 0) {
+                    this.generation++;
+                    this.logEvent(`Generation ${this.generation} - Extinction event!`);
+                }
+            }
+            
+            triggerDisaster() {
+                const disasterType = Math.floor(Math.random() * 3);
+                
+                if (disasterType === 0) {
+                    // Disease outbreak
+                    const killRate = 0.3;
+                    this.herbivores = this.herbivores.filter(() => Math.random() > killRate);
+                    this.carnivores = this.carnivores.filter(() => Math.random() > killRate);
+                    this.logEvent(`☠️ Disease outbreak killed 30% of population`);
+                } else if (disasterType === 1) {
+                    // Drought
+                    this.rainfall = Math.max(0, this.rainfall - 50);
+                    this.plants = this.plants.filter(() => Math.random() > 0.5);
+                    this.logEvent(`☀️ Drought reduced rainfall and killed 50% of plants`);
+                } else {
+                    // Meteor impact
+                    const impactX = this.rng.range(0, this.width);
+                    const impactY = this.rng.range(0, this.height);
+                    const radius = 100;
+                    
+                    this.herbivores = this.herbivores.filter(org => {
+                        const dist = Math.hypot(org.x - impactX, org.y - impactY);
+                        return dist > radius;
+                    });
+                    
+                    this.carnivores = this.carnivores.filter(org => {
+                        const dist = Math.hypot(org.x - impactX, org.y - impactY);
+                        return dist > radius;
+                    });
+                    
+                    this.plants = this.plants.filter(org => {
+                        const dist = Math.hypot(org.x - impactX, org.y - impactY);
+                        return dist > radius;
+                    });
+                    
+                    this.logEvent(`☄️ Meteor impact at (${Math.round(impactX)}, ${Math.round(impactY)})`);
+                }
+            }
+        }
+        
+        // Renderer
+        class Renderer {
+            constructor(canvas, world) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.world = world;
+                
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+            }
+            
+            resize() {
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                this.canvas.width = rect.width;
+                this.canvas.height = rect.height;
+            }
+            
+            render() {
+                const ctx = this.ctx;
+                const { width, height } = this.canvas;
+                
+                // Background based on day/night
+                const dayPhase = Math.sin(this.world.dayTime * Math.PI * 2);
+                const brightness = Math.max(0.1, (dayPhase + 1) / 2);
+                
+                // Sky color based on day/night
+                const skyR = Math.floor(26 + brightness * 50);
+                const skyG = Math.floor(26 + brightness * 80);
+                const skyB = Math.floor(46 + brightness * 100);
+                ctx.fillStyle = `rgb(${skyR}, ${skyG}, ${skyB})`;
+                ctx.fillRect(0, 0, width, height);
+                
+                // Draw water sources
+                ctx.fillStyle = 'rgba(59, 130, 246, 0.3)';
+                for (let water of this.world.water) {
+                    ctx.beginPath();
+                    ctx.arc(water.x, water.y, water.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Draw obstacles
+                ctx.fillStyle = 'rgba(100, 100, 100, 0.6)';
+                for (let obstacle of this.world.obstacles) {
+                    ctx.fillRect(obstacle.x - obstacle.radius, obstacle.y - obstacle.radius, 
+                                obstacle.radius * 2, obstacle.radius * 2);
+                }
+                
+                // Draw food sources
+                ctx.fillStyle = 'rgba(251, 191, 36, 0.8)';
+                for (let food of this.world.food) {
+                    ctx.beginPath();
+                    ctx.arc(food.x, food.y, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Draw plants
+                ctx.fillStyle = '#4ade80';
+                for (let plant of this.world.plants) {
+                    const size = plant.genome.size;
+                    ctx.fillRect(plant.x - size/2, plant.y - size/2, size, size);
+                }
+                
+                // Draw herbivores
+                ctx.fillStyle = '#60a5fa';
+                for (let herb of this.world.herbivores) {
+                    const size = herb.genome.size;
+                    ctx.beginPath();
+                    ctx.arc(herb.x, herb.y, size/2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Draw carnivores
+                ctx.fillStyle = '#f87171';
+                for (let carn of this.world.carnivores) {
+                    const size = carn.genome.size;
+                    ctx.beginPath();
+                    ctx.arc(carn.x, carn.y, size/2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Draw night overlay
+                if (brightness < 0.5) {
+                    ctx.fillStyle = `rgba(0, 0, 20, ${(0.5 - brightness) * 0.6})`;
+                    ctx.fillRect(0, 0, width, height);
+                }
+            }
+        }
+        
+        // Chart Renderer
+        class ChartRenderer {
+            constructor(canvasId) {
+                this.canvas = document.getElementById(canvasId);
+                this.ctx = this.canvas.getContext('2d');
+                this.data = [];
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+            }
+            
+            resize() {
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                this.canvas.width = rect.width;
+                this.canvas.height = rect.height;
+            }
+            
+            addDataPoint(value) {
+                this.data.push(value);
+                if (this.data.length > 100) {
+                    this.data.shift();
+                }
+            }
+            
+            render(label, color) {
+                const ctx = this.ctx;
+                const width = this.canvas.width;
+                const height = this.canvas.height;
+                
+                ctx.clearRect(0, 0, width, height);
+                
+                if (this.data.length < 2) return;
+                
+                const maxValue = Math.max(...this.data);
+                const minValue = Math.min(...this.data);
+                const range = maxValue - minValue || 1;
+                
+                const padding = 30;
+                const chartWidth = width - padding * 2;
+                const chartHeight = height - padding * 2;
+                
+                // Draw grid
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.lineWidth = 1;
+                
+                for (let i = 0; i <= 4; i++) {
+                    const y = padding + (chartHeight / 4) * i;
+                    ctx.beginPath();
+                    ctx.moveTo(padding, y);
+                    ctx.lineTo(width - padding, y);
+                    ctx.stroke();
+                }
+                
+                // Draw line
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                
+                for (let i = 0; i < this.data.length; i++) {
+                    const x = padding + (chartWidth / (this.data.length - 1)) * i;
+                    const y = height - padding - ((this.data[i] - minValue) / range) * chartHeight;
+                    
+                    if (i === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+                }
+                
+                ctx.stroke();
+                
+                // Draw fill
+                ctx.fillStyle = color.replace(')', ', 0.2)').replace('rgb', 'rgba');
+                ctx.lineTo(width - padding, height - padding);
+                ctx.lineTo(padding, height - padding);
+                ctx.closePath();
+                ctx.fill();
+                
+                // Draw label
+                ctx.fillStyle = '#fff';
+                ctx.font = '12px sans-serif';
+                ctx.fillText(label, padding, 20);
+                
+                // Draw current value
+                if (this.data.length > 0) {
+                    const currentValue = this.data[this.data.length - 1];
+                    ctx.fillText(`Current: ${currentValue.toFixed(1)}`, width - padding - 100, 20);
+                }
+            }
+        }
+        
+        // UI Manager
+        class UIManager {
+            constructor(world, renderer) {
+                this.world = world;
+                this.renderer = renderer;
+                this.selectedOrganism = null;
+                
+                this.populationChart = new ChartRenderer('populationChart');
+                this.traitsChart = new ChartRenderer('traitsChart');
+                
+                this.traitHistory = {
+                    size: [],
+                    speed: [],
+                    vision: [],
+                    metabolism: [],
+                    aggression: []
+                };
+                
+                this.setupEventListeners();
+                this.startLoop();
+            }
+            
+            setupEventListeners() {
+                document.getElementById('pauseBtn').addEventListener('click', () => {
+                    this.world.paused = !this.world.paused;
+                    document.getElementById('pauseBtn').textContent = this.world.paused ? '▶ Resume' : '⏸ Pause';
+                });
+                
+                document.getElementById('speedBtn').addEventListener('click', () => {
+                    this.world.speed = this.world.speed === 1 ? 2 : this.world.speed === 2 ? 5 : 1;
+                    document.getElementById('speedBtn').textContent = `⚡ Speed: ${this.world.speed}x`;
+                });
+                
+                document.getElementById('disasterBtn').addEventListener('click', () => {
+                    this.world.triggerDisaster();
+                    this.updateEventLog();
+                });
+                
+                document.getElementById('saveBtn').addEventListener('click', () => {
+                    this.saveToLocalStorage();
+                    alert('Simulation saved to localStorage');
+                });
+                
+                document.getElementById('loadBtn').addEventListener('click', () => {
+                    this.loadFromLocalStorage();
+                    alert('Simulation loaded from localStorage');
+                });
+                
+                document.getElementById('exportBtn').addEventListener('click', () => {
+                    this.exportJSON();
+                });
+                
+                document.getElementById('importBtn').addEventListener('click', () => {
+                    this.importJSON();
+                });
+                
+                document.getElementById('applySeedBtn').addEventListener('click', () => {
+                    const seed = parseInt(document.getElementById('seedInput').value) || 12345;
+                    this.world.seed = seed;
+                    this.world.rng = new SeededRandom(seed);
+                    this.respawnWorld();
+                });
+                
+                document.getElementById('respawnBtn').addEventListener('click', () => {
+                    this.respawnWorld();
+                });
+                
+                // Sliders
+                document.getElementById('daySpeedSlider').addEventListener('input', (e) => {
+                    document.getElementById('daySpeedLabel').textContent = e.target.value;
+                });
+                
+                document.getElementById('tempSlider').addEventListener('input', (e) => {
+                    this.world.temperature = parseInt(e.target.value);
+                    document.getElementById('tempLabel').textContent = e.target.value;
+                });
+                
+                document.getElementById('rainSlider').addEventListener('input', (e) => {
+                    this.world.rainfall = parseInt(e.target.value);
+                    document.getElementById('rainLabel').textContent = e.target.value;
+                });
+                
+                document.getElementById('diseaseSlider').addEventListener('input', (e) => {
+                    this.world.diseaseRate = parseInt(e.target.value);
+                    document.getElementById('diseaseLabel').textContent = e.target.value;
+                });
+                
+                document.getElementById('herbCountSlider').addEventListener('input', (e) => {
+                    document.getElementById('herbCountLabel').textContent = e.target.value;
+                });
+                
+                document.getElementById('carnCountSlider').addEventListener('input', (e) => {
+                    document.getElementById('carnCountLabel').textContent = e.target.value;
+                });
+                
+                document.getElementById('plantCountSlider').addEventListener('input', (e) => {
+                    document.getElementById('plantCountLabel').textContent = e.target.value;
+                });
+                
+                // Canvas click for organism selection
+                this.renderer.canvas.addEventListener('click', (e) => {
+                    this.handleCanvasClick(e);
+                });
+            }
+            
+            handleCanvasClick(e) {
+                const rect = this.renderer.canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                // Check herbivores
+                for (let herb of this.world.herbivores) {
+                    const dist = Math.hypot(herb.x - x, herb.y - y);
+                    if (dist < herb.genome.size) {
+                        this.selectedOrganism = herb;
+                        this.updateOrganismInfo();
+                        return;
+                    }
+                }
+                
+                // Check carnivores
+                for (let carn of this.world.carnivores) {
+                    const dist = Math.hypot(carn.x - x, carn.y - y);
+                    if (dist < carn.genome.size) {
+                        this.selectedOrganism = carn;
+                        this.updateOrganismInfo();
+                        return;
+                    }
+                }
+                
+                this.selectedOrganism = null;
+                this.updateOrganismInfo();
+            }
+            
+            updateOrganismInfo() {
+                const infoDiv = document.getElementById('organismInfo');
+                const genomeDiv = document.getElementById('genomeViewer');
+                
+                if (!this.selectedOrganism) {
+                    infoDiv.innerHTML = '<p style="opacity: 0.6; font-size: 13px;">Click on an organism to inspect it</p>';
+                    genomeDiv.innerHTML = '<p style="opacity: 0.6; font-size: 13px;">Select an organism to view its genome</p>';
+                    return;
+                }
+                
+                const org = this.selectedOrganism;
+                infoDiv.innerHTML = `
+                    <div style="font-size: 13px; line-height: 1.6;">
+                        <div><strong>Type:</strong> ${org.type}</div>
+                        <div><strong>Age:</strong> ${org.age}</div>
+                        <div><strong>Energy:</strong> ${org.energy.toFixed(1)}</div>
+                        <div><strong>Position:</strong> (${org.x.toFixed(1)}, ${org.y.toFixed(1)})</div>
+                    </div>
+                `;
+                
+                genomeDiv.innerHTML = `
+                    ${this.renderGenomeBar('Size', org.genome.size, 1, 20)}
+                    ${this.renderGenomeBar('Speed', org.genome.speed, 0.1, 5)}
+                    ${this.renderGenomeBar('Vision', org.genome.vision, 10, 200)}
+                    ${this.renderGenomeBar('Metabolism', org.genome.metabolism, 0.1, 2)}
+                    ${this.renderGenomeBar('Repro Threshold', org.genome.reproThreshold, 50, 200)}
+                    ${this.renderGenomeBar('Aggression', org.genome.aggression, 0, 1)}
+                    ${this.renderGenomeBar('Mutation Rate', org.genome.mutationRate, 0.01, 0.5)}
+                    ${this.renderGenomeBar('Lifespan', org.genome.lifespan, 100, 2000)}
+                `;
+            }
+            
+            renderGenomeBar(label, value, min, max) {
+                const percentage = ((value - min) / (max - min)) * 100;
+                return `
+                    <div class="genome-bar">
+                        <div class="genome-label">${label}</div>
+                        <div class="genome-value">
+                            <div class="genome-fill" style="width: ${percentage}%"></div>
+                            <div class="genome-text">${value.toFixed(2)}</div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            updateEventLog() {
+                const logDiv = document.getElementById('eventLog');
+                logDiv.innerHTML = this.world.events
+                    .slice(0, 20)
+                    .map(event => `<div class="event-item">${event.message}</div>`)
+                    .join('');
+            }
+            
+            updateStats() {
+                document.getElementById('herbivoreCount').textContent = this.world.herbivores.length;
+                document.getElementById('carnivoreCount').textContent = this.world.carnivores.length;
+                document.getElementById('plantCount').textContent = this.world.plants.length;
+                document.getElementById('generation').textContent = this.world.generation;
+                
+                // Update charts
+                this.populationChart.addDataPoint(this.world.herbivores.length);
+                this.populationChart.render('Herbivores', 'rgb(96, 165, 250)');
+                
+                // Calculate average traits
+                if (this.world.herbivores.length > 0) {
+                    let avgSize = 0, avgSpeed = 0, avgVision = 0, avgMetabolism = 0, avgAggression = 0;
+                    
+                    for (let org of this.world.herbivores) {
+                        avgSize += org.genome.size;
+                        avgSpeed += org.genome.speed;
+                        avgVision += org.genome.vision;
+                        avgMetabolism += org.genome.metabolism;
+                        avgAggression += org.genome.aggression;
+                    }
+                    
+                    const count = this.world.herbivores.length;
+                    avgSize /= count;
+                    avgSpeed /= count;
+                    avgVision /= count;
+                    avgMetabolism /= count;
+                    avgAggression /= count;
+                    
+                    this.traitHistory.size.push(avgSize);
+                    this.traitHistory.speed.push(avgSpeed);
+                    this.traitHistory.vision.push(avgVision);
+                    this.traitHistory.metabolism.push(avgMetabolism);
+                    this.traitHistory.aggression.push(avgAggression);
+                    
+                    if (this.traitHistory.size.length > 100) {
+                        this.traitHistory.size.shift();
+                        this.traitHistory.speed.shift();
+                        this.traitHistory.vision.shift();
+                        this.traitHistory.metabolism.shift();
+                        this.traitHistory.aggression.shift();
+                    }
+                }
+                
+                // Render trait chart
+                this.renderTraitChart();
+            }
+            
+            renderTraitChart() {
+                const canvas = document.getElementById('traitsChart');
+                const ctx = canvas.getContext('2d');
+                const width = canvas.width;
+                const height = canvas.height;
+                
+                ctx.clearRect(0, 0, width, height);
+                
+                const traits = [
+                    { data: this.traitHistory.size, color: 'rgb(255, 107, 107)', label: 'Size' },
+                    { data: this.traitHistory.speed, color: 'rgb(255, 206, 86)', label: 'Speed' },
+                    { data: this.traitHistory.vision, color: 'rgb(81, 207, 102)', label: 'Vision' },
+                    { data: this.traitHistory.metabolism, color: 'rgb(116, 192, 252)', label: 'Metabolism' },
+                    { data: this.traitHistory.aggression, color: 'rgb(218, 119, 242)', label: 'Aggression' }
+                ];
+                
+                const padding = 30;
+                const chartWidth = width - padding * 2;
+                const chartHeight = height - padding * 2;
+                
+                // Draw grid
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.lineWidth = 1;
+                
+                for (let i = 0; i <= 4; i++) {
+                    const y = padding + (chartHeight / 4) * i;
+                    ctx.beginPath();
+                    ctx.moveTo(padding, y);
+                    ctx.lineTo(width - padding, y);
+                    ctx.stroke();
+                }
+                
+                // Draw each trait line
+                for (let trait of traits) {
+                    if (trait.data.length < 2) continue;
+                    
+                    const maxValue = Math.max(...trait.data);
+                    const minValue = Math.min(...trait.data);
+                    const range = maxValue - minValue || 1;
+                    
+                    ctx.strokeStyle = trait.color;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    
+                    for (let i = 0; i < trait.data.length; i++) {
+                        const x = padding + (chartWidth / (trait.data.length - 1)) * i;
+                        const y = height - padding - ((trait.data[i] - minValue) / range) * chartHeight;
+                        
+                        if (i === 0) {
+                            ctx.moveTo(x, y);
+                        } else {
+                            ctx.lineTo(x, y);
+                        }
+                    }
+                    
+                    ctx.stroke();
+                }
+                
+                // Draw legend
+                ctx.font = '10px sans-serif';
+                let legendY = 15;
+                
+                for (let trait of traits) {
+                    if (trait.data.length === 0) continue;
+                    
+                    ctx.fillStyle = trait.color;
+                    ctx.fillRect(padding, legendY - 8, 10, 10);
+                    
+                    ctx.fillStyle = '#fff';
+                    const latest = trait.data[trait.data.length - 1];
+                    ctx.fillText(`${trait.label}: ${latest.toFixed(2)}`, padding + 15, legendY);
+                    
+                    legendY += 12;
+                }
+            }
+            
+            respawnWorld() {
+                const herbCount = parseInt(document.getElementById('herbCountSlider').value);
+                const carnCount = parseInt(document.getElementById('carnCountSlider').value);
+                const plantCount = parseInt(document.getElementById('plantCountSlider').value);
+                
+                this.world.herbivores = [];
+                this.world.carnivores = [];
+                this.world.plants = [];
+                this.world.generation = 0;
+                this.world.events = [];
+                
+                this.world.spawnInitial(herbCount, carnCount, plantCount);
+                this.updateEventLog();
+            }
+            
+            saveToLocalStorage() {
+                const data = {
+                    herbivores: this.world.herbivores.map(o => ({
+                        x: o.x, y: o.y, energy: o.energy, age: o.age,
+                        genome: o.genome
+                    })),
+                    carnivores: this.world.carnivores.map(o => ({
+                        x: o.x, y: o.y, energy: o.energy, age: o.age,
+                        genome: o.genome
+                    })),
+                    plants: this.world.plants.map(o => ({
+                        x: o.x, y: o.y, energy: o.energy, age: o.age,
+                        genome: o.genome
+                    })),
+                    generation: this.world.generation,
+                    temperature: this.world.temperature,
+                    rainfall: this.world.rainfall,
+                    diseaseRate: this.world.diseaseRate
+                };
+                
+                localStorage.setItem('bioforge_save', JSON.stringify(data));
+            }
+            
+            loadFromLocalStorage() {
+                const saved = localStorage.getItem('bioforge_save');
+                if (!saved) {
+                    alert('No saved data found');
+                    return;
+                }
+                
+                const data = JSON.parse(saved);
+                
+                this.world.herbivores = data.herbivores.map(o => {
+                    const org = new Organism(o.x, o.y, new Genome(
+                        o.genome.size, o.genome.speed, o.genome.vision,
+                        o.genome.metabolism, o.genome.reproThreshold,
+                        o.genome.aggression, o.genome.mutationRate, o.genome.lifespan
+                    ), 'herbivore');
+                    org.energy = o.energy;
+                    org.age = o.age;
+                    return org;
+                });
+                
+                this.world.carnivores = data.carnivores.map(o => {
+                    const org = new Organism(o.x, o.y, new Genome(
+                        o.genome.size, o.genome.speed, o.genome.vision,
+                        o.genome.metabolism, o.genome.reproThreshold,
+                        o.genome.aggression, o.genome.mutationRate, o.genome.lifespan
+                    ), 'carnivore');
+                    org.energy = o.energy;
+                    org.age = o.age;
+                    return org;
+                });
+                
+                this.world.plants = data.plants.map(o => {
+                    const org = new Organism(o.x, o.y, new Genome(
+                        o.genome.size, o.genome.speed, o.genome.vision,
+                        o.genome.metabolism, o.genome.reproThreshold,
+                        o.genome.aggression, o.genome.mutationRate, o.genome.lifespan
+                    ), 'plant');
+                    org.energy = o.energy;
+                    org.age = o.age;
+                    return org;
+                });
+                
+                this.world.generation = data.generation;
+                this.world.temperature = data.temperature;
+                this.world.rainfall = data.rainfall;
+                this.world.diseaseRate = data.diseaseRate;
+                
+                this.updateEventLog();
+            }
+            
+            exportJSON() {
+                const data = {
+                    herbivores: this.world.herbivores.map(o => ({
+                        x: o.x, y: o.y, energy: o.energy, age: o.age,
+                        genome: o.genome
+                    })),
+                    carnivores: this.world.carnivores.map(o => ({
+                        x: o.x, y: o.y, energy: o.energy, age: o.age,
+                        genome: o.genome
+                    })),
+                    plants: this.world.plants.map(o => ({
+                        x: o.x, y: o.y, energy: o.energy, age: o.age,
+                        genome: o.genome
+                    })),
+                    generation: this.world.generation,
+                    temperature: this.world.temperature,
+                    rainfall: this.world.rainfall,
+                    diseaseRate: this.world.diseaseRate
+                };
+                
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'bioforge_save.json';
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+            
+            importJSON() {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = '.json';
+                input.addEventListener('change', (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        try {
+                            const data = JSON.parse(event.target.result);
+                            
+                            this.world.herbivores = data.herbivores.map(o => {
+                                const org = new Organism(o.x, o.y, new Genome(
+                                    o.genome.size, o.genome.speed, o.genome.vision,
+                                    o.genome.metabolism, o.genome.reproThreshold,
+                                    o.genome.aggression, o.genome.mutationRate, o.genome.lifespan
+                                ), 'herbivore');
+                                org.energy = o.energy;
+                                org.age = o.age;
+                                return org;
+                            });
+                            
+                            this.world.carnivores = data.carnivores.map(o => {
+                                const org = new Organism(o.x, o.y, new Genome(
+                                    o.genome.size, o.genome.speed, o.genome.vision,
+                                    o.genome.metabolism, o.genome.reproThreshold,
+                                    o.genome.aggression, o.genome.mutationRate, o.genome.lifespan
+                                ), 'carnivore');
+                                org.energy = o.energy;
+                                org.age = o.age;
+                                return org;
+                            });
+                            
+                            this.world.plants = data.plants.map(o => {
+                                const org = new Organism(o.x, o.y, new Genome(
+                                    o.genome.size, o.genome.speed, o.genome.vision,
+                                    o.genome.metabolism, o.genome.reproThreshold,
+                                    o.genome.aggression, o.genome.mutationRate, o.genome.lifespan
+                                ), 'plant');
+                                org.energy = o.energy;
+                                org.age = o.age;
+                                return org;
+                            });
+                            
+                            this.world.generation = data.generation;
+                            this.world.temperature = data.temperature;
+                            this.world.rainfall = data.rainfall;
+                            this.world.diseaseRate = data.diseaseRate;
+                            
+                            this.updateEventLog();
+                            alert('Simulation imported successfully');
+                        } catch (error) {
+                            alert('Error importing file: ' + error.message);
+                        }
+                    };
+                    reader.readAsText(file);
+                });
+                input.click();
+            }
+            
+            startLoop() {
+                const loop = () => {
+                    this.world.update();
+                    this.renderer.render();
+                    this.updateStats();
+                    
+                    if (this.selectedOrganism) {
+                        // Check if selected organism still exists
+                        const exists = [...this.world.herbivores, ...this.world.carnivores].includes(this.selectedOrganism);
+                        if (!exists) {
+                            this.selectedOrganism = null;
+                            this.updateOrganismInfo();
+                        }
+                    }
+                    
+                    requestAnimationFrame(loop);
+                };
+                loop();
+            }
+        }
+        
+        // Initialize
+        const world = new World(1000, 800, 12345);
+        const canvas = document.getElementById('canvas');
+        const renderer = new Renderer(canvas, world);
+        const ui = new UIManager(world, renderer);
+        
+        world.spawnInitial(50, 20, 200);
+        ui.updateEventLog();
+    </script>
+</body>
+</html>

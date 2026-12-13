@@ -1,0 +1,1507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Crystal Caverns</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a12;display:flex;justify-content:center;align-items:center;height:100vh;overflow:hidden}
+canvas{display:block;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+const W=800,H=500,TS=32;
+canvas.width=W;canvas.height=H;
+
+// ===== CONSTANTS =====
+const GRAVITY=0.55,JUMP_FORCE=-10.5,WALL_JUMP_X=7,WALL_JUMP_Y=-9.5;
+const MAX_SPEED=4.5,ACCEL=0.45,FRICTION=0.78,AIR_FRICTION=0.92;
+const COYOTE_TIME=8,JUMP_BUFFER=8,WALL_SLIDE_SPEED=1.8;
+const DASH_SPEED=12,DASH_DURATION=8,DASH_COOLDOWN=45;
+const MAX_FALL=12,TERMINAL_VY=14;
+
+// ===== COLORS =====
+const COL={
+  bg1:'#0a0a1a',bg2:'#0f0a2a',bg3:'#140e38',
+  solid:'#1a1040',solidEdge:'#2a1860',solidHi:'#3a2878',
+  oneway:'#2a1850',onewayEdge:'#4a2878',
+  spike:'#ff2255',spikeGlow:'rgba(255,34,85,0.3)',
+  player:'#00ffcc',playerGlow:'rgba(0,255,204,0.4)',
+  crystal:'#ff44ff',crystalGlow:'rgba(255,68,255,0.5)',
+  enemy1:'#ff6644',enemy2:'#ffaa00',enemy3:'#44aaff',enemy4:'#ff44aa',
+  checkpoint:'#44ff88',checkpointUsed:'#226644',
+  exit:'#ffff44',exitGlow:'rgba(255,255,68,0.5)',
+  text:'#ffffff',textShadow:'#000000',
+  ui:'#1a1040',uiBorder:'#4a2878',
+  particle:'#88ffff',dashParticle:'#00ffaa',
+  hp:'#ff4466',hpBg:'#441122'
+};
+
+// ===== GAME STATE =====
+let gameState='title';
+let level=0,seed=12345,levelData=null,playerData=null;
+let bestTimes={},totalCrystals=0,gameTime=0;
+let keys={},prevKeys={},gamepadButtons={};
+let keyMap={left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown',jump:'Space',dash:'ShiftLeft',pause:'Escape'};
+let editorMode=false,editorTool=0,editorLevel=null;
+let frameCount=0,dt=1/60,lastTime=0;
+let shakeX=0,shakeY=0,shakeMag=0,shakeDur=0;
+let transitionAlpha=0,transitionDir=0,transitionCallback=null;
+let musicStarted=false;
+
+// ===== AUDIO =====
+let audioCtx=null,masterGain=null,musicGain=null,sfxGain=null;
+let musicNodes=[];
+
+function initAudio(){
+  if(audioCtx)return;
+  audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  masterGain=audioCtx.createGain();masterGain.gain.value=0.5;masterGain.connect(audioCtx.destination);
+  musicGain=audioCtx.createGain();musicGain.gain.value=0.25;musicGain.connect(masterGain);
+  sfxGain=audioCtx.createGain();sfxGain.gain.value=0.4;sfxGain.connect(masterGain);
+}
+
+function playSound(type){
+  if(!audioCtx)return;
+  const t=audioCtx.currentTime;
+  const o=audioCtx.createOscillator();
+  const g=audioCtx.createGain();
+  o.connect(g);g.connect(sfxGain);
+  switch(type){
+    case'jump':o.type='sine';o.frequency.setValueAtTime(400,t);o.frequency.exponentialRampToValueAtTime(800,t+0.1);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.15);o.start(t);o.stop(t+0.15);break;
+    case'dash':o.type='sawtooth';o.frequency.setValueAtTime(200,t);o.frequency.exponentialRampToValueAtTime(600,t+0.08);o.frequency.exponentialRampToValueAtTime(100,t+0.15);g.gain.setValueAtTime(0.2,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.2);o.start(t);o.stop(t+0.2);break;
+    case'collect':o.type='sine';o.frequency.setValueAtTime(600,t);o.frequency.exponentialRampToValueAtTime(1200,t+0.08);o.frequency.exponentialRampToValueAtTime(900,t+0.15);g.gain.setValueAtTime(0.25,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.2);o.start(t);o.stop(t+0.2);break;
+    case'damage':o.type='square';o.frequency.setValueAtTime(200,t);o.frequency.exponentialRampToValueAtTime(80,t+0.2);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.3);o.start(t);o.stop(t+0.3);break;
+    case'death':o.type='sawtooth';o.frequency.setValueAtTime(400,t);o.frequency.exponentialRampToValueAtTime(50,t+0.5);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.6);o.start(t);o.stop(t+0.6);break;
+    case'checkpoint':o.type='sine';o.frequency.setValueAtTime(500,t);o.frequency.exponentialRampToValueAtTime(700,t+0.1);o.frequency.setValueAtTime(800,t+0.15);o.frequency.exponentialRampToValueAtTime(1000,t+0.25);g.gain.setValueAtTime(0.2,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.35);o.start(t);o.stop(t+0.35);break;
+    case'complete':o.type='sine';o.frequency.setValueAtTime(400,t);o.frequency.exponentialRampToValueAtTime(600,t+0.15);o.frequency.setValueAtTime(500,t+0.2);o.frequency.exponentialRampToValueAtTime(800,t+0.4);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.6);o.start(t);o.stop(t+0.6);break;
+  }
+}
+
+function startMusic(){
+  if(!audioCtx||musicStarted)return;
+  musicStarted=true;
+  const notes=[0,3,5,7,10,12,10,7,5,3];
+  const baseFreq=220;
+  let step=0;
+  function playNote(){
+    if(gameState==='playing'||gameState==='editor'){
+      const t=audioCtx.currentTime;
+      const n=notes[step%notes.length];
+      const freq=baseFreq*Math.pow(2,n/12);
+      const o=audioCtx.createOscillator();
+      const g=audioCtx.createGain();
+      const f=audioCtx.createBiquadFilter();
+      f.type='lowpass';f.frequency.value=2000;
+      o.type='sine';o.frequency.value=freq;
+      o.connect(f);f.connect(g);g.connect(musicGain);
+      g.gain.setValueAtTime(0.15,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.4);
+      o.start(t);o.stop(t+0.45);
+      if(step%4===0){
+        const o2=audioCtx.createOscillator();
+        const g2=audioCtx.createGain();
+        o2.type='triangle';o2.frequency.value=freq*0.5;
+        o2.connect(g2);g2.connect(musicGain);
+        g2.gain.setValueAtTime(0.08,t);g2.gain.exponentialRampToValueAtTime(0.01,t+0.8);
+        o2.start(t);o2.stop(t+0.85);
+      }
+      step++;
+    }
+    musicNodes.push(setTimeout(playNote,250));
+  }
+  playNote();
+}
+
+// ===== INPUT =====
+document.addEventListener('keydown',e=>{keys[e.code]=true;e.preventDefault()});
+document.addEventListener('keyup',e=>{keys[e.code]=false;e.preventDefault()});
+
+function isPressed(action){return keys[keyMap[action]]||false}
+function justPressed(action){return isPressed(action)&&!prevKeys[keyMap[action]]}
+
+function pollGamepad(){
+  const gps=navigator.getGamepads?navigator.getGamepads():[];
+  for(let gp of gps){
+    if(!gp)continue;
+    if(gp.buttons[0]&&gp.buttons[0].pressed)keys[keyMap.jump]=true;
+    if(gp.buttons[1]&&gp.buttons[1].pressed)keys[keyMap.dash]=true;
+    if(gp.buttons[9]&&gp.buttons[9].pressed)keys[keyMap.pause]=true;
+    if(gp.buttons[12]&&gp.buttons[12].pressed)keys[keyMap.up]=true;
+    if(gp.buttons[13]&&gp.buttons[13].pressed)keys[keyMap.down]=true;
+    if(gp.axes[0]<-0.3)keys[keyMap.left]=true;
+    if(gp.axes[0]>0.3)keys[keyMap.right]=true;
+  }
+}
+
+// ===== SEEDED RNG =====
+class RNG{
+  constructor(s){this.s=s|0||1}
+  next(){this.s^=this.s<<13;this.s^=this.s>>17;this.s^=this.s<<5;return(this.s>>>0)/4294967296}
+  int(min,max){return min+Math.floor(this.next()*(max-min+1))}
+  pick(arr){return arr[this.int(0,arr.length-1)]}
+}
+
+// ===== PARTICLES =====
+let particles=[];
+class Particle{
+  constructor(x,y,vx,vy,life,color,size,grav=0.1){
+    this.x=x;this.y=y;this.vx=vx;this.vy=vy;this.life=life;this.maxLife=life;
+    this.color=color;this.size=size;this.grav=grav;this.alive=true;
+  }
+  update(){
+    this.x+=this.vx;this.y+=this.vy;this.vy+=this.grav;this.life--;
+    if(this.life<=0)this.alive=false;
+  }
+  draw(cx,cy){
+    const a=this.life/this.maxLife;
+    ctx.globalAlpha=a;
+    ctx.fillStyle=this.color;
+    const s=this.size*a;
+    ctx.fillRect(this.x-cx-s/2,this.y-cy-s/2,s,s);
+    ctx.globalAlpha=1;
+  }
+}
+
+function spawnParticles(x,y,count,color,speed,life,size,grav){
+  for(let i=0;i<count;i++){
+    const ang=Math.random()*Math.PI*2;
+    const spd=Math.random()*speed;
+    particles.push(new Particle(x,y,Math.cos(ang)*spd,Math.sin(ang)*spd,life+Math.random()*life|0,color,size+Math.random()*2,grav));
+  }
+}
+
+// ===== CAMERA =====
+let cam={x:0,y:0,tx:0,ty:0};
+function updateCamera(target,mapW,mapH){
+  const lookAhead=target.facing*60;
+  cam.tx=target.x+lookAhead-W/2;
+  cam.ty=target.y-H/2-30;
+  cam.x+=(cam.tx-cam.x)*0.08;
+  cam.y+=(cam.ty-cam.y)*0.08;
+  cam.x=Math.max(0,Math.min(cam.x,mapW-W));
+  cam.y=Math.max(0,Math.min(cam.y,mapH-H));
+  if(shakeDur>0){
+    shakeDur--;
+    const intensity=shakeMag*(shakeDur/10);
+    shakeX=(Math.random()-0.5)*intensity*2;
+    shakeY=(Math.random()-0.5)*intensity*2;
+  }else{shakeX=0;shakeY=0}
+}
+function triggerShake(mag,dur){shakeMag=mag;shakeDur=dur}
+
+// ===== LEVEL GENERATION =====
+const CHUNKS={};
+function defineChunks(){
+  // Each chunk is a 2D array of tile IDs: 0=empty,1=solid,2=oneway,3=spike
+  // Plus metadata for enemies, collectibles, checkpoints, exit
+  CHUNKS.flat=new RNG(100);
+  // Generate chunk templates procedurally
+  const templates=[];
+  // Template 0: flat ground with gap
+  templates.push({w:20,h:12,data:genFlatChunk(0)});
+  // Template 1: platforms ascending
+  templates.push({w:20,h:12,data:genAscendingChunk(1)});
+  // Template 2: cave with ceiling
+  templates.push({w:20,h:12,data:genCaveChunk(2)});
+  // Template 3: gap jumping
+  templates.push({w:20,h:12,data:genGapChunk(3)});
+  // Template 4: wall jump section
+  templates.push({w:20,h:12,data:genWallJumpChunk(4)});
+  // Template 5: staircase
+  templates.push({w:20,h:12,data:genStairChunk(5)});
+  // Template 6: corridor
+  templates.push({w:20,h:12,data:genCorridorChunk(6)});
+  // Template 7: arena
+  templates.push({w:20,h:12,data:genArenaChunk(7)});
+  return templates;
+}
+
+function genFlatChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;d[10][j]=1;}
+  const gapStart=rng.int(6,12);const gapW=rng.int(2,4);
+  for(let j=gapStart;j<gapStart+gapW&&j<20;j++){d[11][j]=0;d[10][j]=0;}
+  return d;
+}
+function genAscendingChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;}
+  for(let s=0;s<4;s++){
+    const bx=2+s*5;const by=9-s*2;
+    for(let j=bx;j<bx+3&&j<20;j++){d[by][j]=1;d[by+1]&&(d[by+1][j]=1);}
+  }
+  return d;
+}
+function genCaveChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;d[0][j]=1;d[1][j]=1;}
+  for(let j=2;j<18;j++){d[2][j]=1;}
+  const openStart=rng.int(4,10);
+  for(let j=openStart;j<openStart+6&&j<20;j++){d[2][j]=0;d[1][j]=0;}
+  for(let i=3;i<10;i++){d[i][0]=1;d[i][19]=1;}
+  return d;
+}
+function genGapChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;}
+  for(let g=0;g<3;g++){
+    const gx=rng.int(3,15);const gw=rng.int(2,3);
+    for(let j=gx;j<gx+gw&&j<20;j++){d[11][j]=0;d[10][j]=0;}
+    if(g<2){const px=gx+gw+1;if(px<20){d[8][px]=2;d[8][px+1]=2;}}
+  }
+  return d;
+}
+function genWallJumpChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;}
+  for(let i=2;i<10;i++){d[i][8]=1;d[i][12]=1;}
+  d[9][8]=0;d[9][12]=0;
+  return d;
+}
+function genStairChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;}
+  for(let s=0;s<6;s++){
+    const bx=2+s*3;const by=10-s;
+    if(bx<20)d[by][bx]=1;
+    if(by+1<12&&bx<20)d[by+1][bx]=1;
+  }
+  return d;
+}
+function genCorridorChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;d[0][j]=1;}
+  for(let i=0;i<12;i++){d[i][0]=1;d[i][19]=1;}
+  for(let i=1;i<11;i++){d[i][1]=1;}
+  for(let i=1;i<11;i++){d[i][18]=1;}
+  return d;
+}
+function genArenaChunk(rng){
+  const d=[];for(let i=0;i<12;i++){d[i]=[];for(let j=0;j<20;j++)d[i][j]=0;}
+  for(let j=0;j<20;j++){d[11][j]=1;d[0][j]=1;}
+  for(let i=0;i<12;i++){d[i][0]=1;d[i][19]=1;}
+  d[7][5]=2;d[7][6]=2;d[7][13]=2;d[7][14]=2;
+  d[5][9]=2;d[5][10]=2;
+  return d;
+}
+
+let chunkTemplates=[];
+
+function generateLevel(lvl,useSeed){
+  const rng=new RNG(useSeed);
+  const numChunks=5+lvl*2;
+  const chunkW=20,chunkH=12;
+  const totalW=numChunks*chunkW;
+  const totalH=chunkH;
+  const map=[];
+  for(let i=0;i<totalH;i++){map[i]=[];for(let j=0;j<totalW;j++)map[i][j]=0;}
+
+  const entities={collectibles:[],enemies:[],checkpoints:[],movingPlatforms:[],exit:null,spawn:{x:2,y:10}};
+  let lastChunkEnd=0;
+
+  for(let c=0;c<numChunks;c++){
+    const tmpl=rng.pick(chunkTemplates);
+    const data=tmpl.data;
+    const ox=c*chunkW;
+    for(let y=0;y<chunkH;y++){
+      for(let x=0;x<chunkW;x++){
+        if(ox+x<totalW)map[y][ox+x]=data[y][x];
+      }
+    }
+    // Place entities in chunks
+    if(c>0){
+      // Crystals
+      const numCrystals=rng.int(2,4+lvl);
+      for(let i=0;i<numCrystals;i++){
+        const ex=rng.int(ox+2,ox+chunkW-3);
+        const ey=findEmptyAbove(map,ex,totalH);
+        if(ey>0)entities.collectibles.push({x:ex*TS+TS/2,y:ey*TS+TS/2,collected:false});
+      }
+      // Enemies
+      if(c>0&&c<numChunks-1){
+        const numEnemies=rng.int(1,2+Math.floor(lvl/2));
+        for(let i=0;i<numEnemies;i++){
+          const ex=rng.int(ox+2,ox+chunkW-3);
+          const ey=findEmptyAbove(map,ex,totalH);
+          if(ey>0){
+            const type=rng.pick(['patrol','jumper','flyer','shooter']);
+            entities.enemies.push({x:ex*TS,y:ey*TS,type,alive:true,vx:type==='patrol'?1:0,vy:0,
+              baseY:ey*TS,timer:0,dir:1,shootTimer:0,hp:1});
+          }
+        }
+      }
+      // Spikes
+      if(rng.next()<0.3+lvl*0.05){
+        const sx=rng.int(ox+3,ox+chunkW-4);
+        for(let j=0;j<2;j++){
+          const tx=sx+j;
+          if(tx<totalW&&map[totalH-2][tx]===1){
+            map[totalH-3][tx]=3;
+          }
+        }
+      }
+      // Checkpoint
+      if(c===Math.floor(numChunks/2)){
+        const cx=ox+chunkW/2|0;
+        const cy=findEmptyAbove(map,cx,totalH);
+        if(cy>0)entities.checkpoints.push({x:cx*TS,y:cy*TS,used:false});
+      }
+      // Moving platform
+      if(rng.next()<0.25+lvl*0.03){
+        const px=ox+rng.int(4,chunkW-5);
+        const py=rng.int(4,8);
+        entities.movingPlatforms.push({x:px*TS,y:py*TS,w:3*TS,h:TS/2,startX:px*TS,endX:(px+rng.int(3,6))*TS,speed:0.5+rng.next()*0.5,dir:1});
+      }
+    }
+  }
+
+  // Exit at end
+  const exitX=totalW-3;
+  const exitY=findEmptyAbove(map,exitX,totalH);
+  entities.exit={x:exitX*TS,y:exitY*TS};
+
+  // Spawn point
+  entities.spawn={x:2*TS,y:findEmptyAbove(map,2,totalH)*TS};
+
+  // Reachability check
+  if(!checkReachability(map,entities.spawn,entities.exit,totalW,totalH)){
+    // Regenerate with different seed
+    if(lvl<3)return generateLevel(lvl,useSeed+1);
+  }
+
+  return{map,entities,w:totalW,h:totalH,seed:useSeed,lvl};
+}
+
+function findEmptyAbove(map,x,maxY){
+  for(let y=maxY-2;y>=1;y--){
+    if(map[y][x]===0&&map[y+1]&&(map[y+1][x]===1||map[y+1][x]===2))return y;
+  }
+  return maxY-2;
+}
+
+function checkReachability(map,spawn,exit,w,h){
+  // BFS from spawn, check if exit is reachable with jump+dash
+  const visited=new Set();
+  const queue=[{x:Math.floor(spawn.x/TS),y:Math.floor(spawn.y/TS)}];
+  const maxReach=6; // max tiles reachable in one jump
+  const dashReach=10;
+  visited.add(queue[0].x+','+queue[0].y);
+
+  while(queue.length>0){
+    const cur=queue.shift();
+    if(Math.abs(cur.x-Math.floor(exit.x/TS))<=1&&Math.abs(cur.y-Math.floor(exit.y/TS))<=1)return true;
+
+    // Generate reachable positions (simplified: can jump up to maxReach tiles, dash horizontally)
+    for(let dx=-dashReach;dx<=dashReach;dx++){
+      for(let dy=-maxReach;dy<=2;dy++){
+        const nx=cur.x+dx,ny=cur.y+dy;
+        if(nx<0||nx>=w||ny<0||ny>=h)continue;
+        const key=nx+','+ny;
+        if(visited.has(key))continue;
+        if(map[ny][nx]===0){
+          // Check if there's ground nearby (within 3 tiles below)
+          let hasGround=false;
+          for(let checkY=ny+1;checkY<Math.min(ny+4,h);checkY++){
+            if(checkY>=h||map[checkY][nx]===1||map[checkY][nx]===2){hasGround=true;break;}
+          }
+          if(hasGround||Math.abs(dx)<=2&&Math.abs(dy)<=2){
+            visited.add(key);
+            queue.push({x:nx,y:ny});
+          }
+        }
+      }
+    }
+    if(visited.size>5000)break; // safety
+  }
+  return false;
+}
+
+// ===== PLAYER =====
+let player={
+  x:0,y:0,vx:0,vy:0,w:20,h:28,
+  grounded:false,wasGrounded:false,
+  facing:1,coyoteTimer:0,jumpBuffer:0,
+  wallSliding:false,wallDir:0,
+  dashing:false,dashTimer:0,dashCooldown:0,dashDirX:0,dashDirY:0,
+  hp:5,maxHp:5,invincible:0,
+  squashX:1,squashY:1,
+  crystals:0,dead:false,
+  animFrame:0,animTimer:0
+};
+
+function resetPlayer(spawn){
+  player.x=spawn.x;player.y=spawn.y;
+  player.vx=0;player.vy=0;
+  player.grounded=false;player.wasGrounded=false;
+  player.facing=1;player.coyoteTimer=0;player.jumpBuffer=0;
+  player.wallSliding=false;player.wallDir=0;
+  player.dashing=false;player.dashTimer=0;player.dashCooldown=0;
+  player.hp=player.maxHp;player.invincible=0;
+  player.squashX=1;player.squashY=1;
+  player.dead=false;player.animFrame=0;player.animTimer=0;
+}
+
+// ===== TILE COLLISION =====
+function getTile(map,tx,ty){
+  if(ty<0||ty>=map.length||tx<0||tx>=map[0].length)return 1;
+  return map[ty][tx];
+}
+
+function movePlayer(map){
+  if(player.dead)return;
+
+  // Horizontal movement
+  let moveX=0;
+  if(isPressed('left')){moveX=-1;player.facing=-1;}
+  if(isPressed('right')){moveX=1;player.facing=1;}
+
+  if(player.dashing){
+    player.dashTimer--;
+    player.vx=player.dashDirX*DASH_SPEED;
+    player.vy=player.dashDirY*DASH_SPEED*0.5;
+    if(player.dashTimer<=0){player.dashing=false;player.vx*=0.5;}
+    if(frameCount%2===0)spawnParticles(player.x+player.w/2,player.y+player.h/2,2,COL.dashParticle,2,15,4,0);
+  }else{
+    if(moveX!==0){
+      player.vx+=moveX*ACCEL;
+      if(Math.abs(player.vx)>MAX_SPEED)player.vx=MAX_SPEED*Math.sign(player.vx);
+    }else{
+      player.vx*=player.grounded?FRICTION:AIR_FRICTION;
+      if(Math.abs(player.vx)<0.1)player.vx=0;
+    }
+  }
+
+  // Jump
+  if(justPressed('jump'))player.jumpBuffer=JUMP_BUFFER;
+  if(player.jumpBuffer>0)player.jumpBuffer--;
+
+  if(player.jumpBuffer>0){
+    if(player.coyoteTimer>0){
+      player.vy=JUMP_FORCE;
+      player.coyoteTimer=0;player.jumpBuffer=0;
+      player.grounded=false;
+      player.squashX=0.7;player.squashY=1.3;
+      playSound('jump');
+      spawnParticles(player.x+player.w/2,player.y+player.h,5,COL.particle,2,20,3,0.05);
+    }else if(player.wallSliding){
+      player.vy=WALL_JUMP_Y;
+      player.vx=-player.wallDir*WALL_JUMP_X;
+      player.wallSliding=false;player.jumpBuffer=0;
+      player.facing=-player.wallDir;
+      player.squashX=0.7;player.squashY=1.3;
+      playSound('jump');
+      spawnParticles(player.x+(player.wallDir>0?player.w:0),player.y+player.h/2,5,COL.particle,3,20,3,0.05);
+    }
+  }
+
+  // Variable jump height
+  if(!isPressed('jump')&&player.vy<-3&&!player.dashing){
+    player.vy*=0.85;
+  }
+
+  // Dash
+  if(player.dashCooldown>0)player.dashCooldown--;
+  if(justPressed('dash')&&player.dashCooldown<=0&&!player.dashing){
+    player.dashing=true;player.dashTimer=DASH_DURATION;player.dashCooldown=DASH_COOLDOWN;
+    let dx=0,dy=0;
+    if(isPressed('left'))dx=-1;if(isPressed('right'))dx=1;
+    if(isPressed('up'))dy=-1;if(isPressed('down'))dy=1;
+    if(dx===0&&dy===0)dx=player.facing;
+    const len=Math.sqrt(dx*dx+dy*dy);
+    player.dashDirX=dx/len;player.dashDirY=dy/len;
+    playSound('dash');
+    triggerShake(3,5);
+  }
+
+  // Gravity
+  if(!player.dashing){
+    player.vy+=GRAVITY;
+    if(player.vy>MAX_FALL)player.vy=MAX_FALL;
+  }
+
+  // Wall slide
+  player.wallSliding=false;
+  if(!player.grounded&&!player.dashing){
+    // Check walls
+    const leftTile=getTile(map,Math.floor(player.x/TS),Math.floor((player.y+player.h/2)/TS));
+    const rightTile=getTile(map,Math.floor((player.x+player.w)/TS),Math.floor((player.y+player.h/2)/TS));
+    if(leftTile===1&&moveX<0&&player.vy>0){
+      player.wallSliding=true;player.wallDir=-1;
+      if(player.vy>WALL_SLIDE_SPEED)player.vy=WALL_SLIDE_SPEED;
+      player.facing=1;
+    }
+    if(rightTile===1&&moveX>0&&player.vy>0){
+      player.wallSliding=true;player.wallDir=1;
+      if(player.vy>WALL_SLIDE_SPEED)player.vy=WALL_SLIDE_SPEED;
+      player.facing=-1;
+    }
+  }
+
+  // Swept collision - X axis
+  const steps=Math.max(1,Math.ceil(Math.abs(player.vx)/TS*2));
+  const stepVX=player.vx/steps;
+  for(let s=0;s<steps;s++){
+    player.x+=stepVX;
+    resolveCollisionX(map);
+  }
+
+  // Swept collision - Y axis
+  const stepsY=Math.max(1,Math.ceil(Math.abs(player.vy)/TS*2));
+  const stepVY=player.vy/stepsY;
+  player.wasGrounded=player.grounded;
+  player.grounded=false;
+  for(let s=0;s<stepsY;s++){
+    player.y+=stepVY;
+    resolveCollisionY(map);
+  }
+
+  // Coyote time
+  if(player.grounded){
+    player.coyoteTimer=COYOTE_TIME;
+    if(!player.wasGrounded){
+      player.squashX=1.3;player.squashY=0.7;
+      spawnParticles(player.x+player.w/2,player.y+player.h,4,COL.particle,1.5,15,3,0.05);
+      if(Math.abs(player.vy)>5)triggerShake(2,4);
+    }
+  }else{
+    if(player.coyoteTimer>0)player.coyoteTimer--;
+  }
+
+  // Squash/stretch recovery
+  player.squashX+=(1-player.squashX)*0.15;
+  player.squashY+=(1-player.squashY)*0.15;
+
+  // Invincibility
+  if(player.invincible>0)player.invincible--;
+
+  // Animation
+  player.animTimer++;
+  if(Math.abs(player.vx)>0.5&&player.grounded){
+    if(player.animTimer%8===0)player.animFrame=(player.animFrame+1)%4;
+  }else if(!player.grounded){
+    player.animFrame=player.vy<0?0:1;
+  }else{
+    player.animFrame=0;
+  }
+}
+
+function resolveCollisionX(map){
+  const left=Math.floor(player.x/TS);
+  const right=Math.floor((player.x+player.w)/TS);
+  const top=Math.floor(player.y/TS);
+  const bottom=Math.floor((player.y+player.h-1)/TS);
+
+  for(let ty=top;ty<=bottom;ty++){
+    for(let tx=left;tx<=right;tx++){
+      const tile=getTile(map.data?map.data:map,tx,ty);
+      if(tile===1){
+        if(player.vx>0){
+          player.x=tx*TS-player.w;
+          player.vx=0;
+        }else if(player.vx<0){
+          player.x=(tx+1)*TS;
+          player.vx=0;
+        }
+      }
+    }
+  }
+}
+
+function resolveCollisionY(map){
+  const left=Math.floor((player.x+2)/TS);
+  const right=Math.floor((player.x+player.w-2)/TS);
+  const top=Math.floor(player.y/TS);
+  const bottom=Math.floor((player.y+player.h)/TS);
+
+  for(let ty=top;ty<=bottom;ty++){
+    for(let tx=left;tx<=right;tx++){
+      const tile=getTile(map,tx,ty);
+      if(tile===1){
+        if(player.vy>0){
+          player.y=ty*TS-player.h;
+          player.vy=0;
+          player.grounded=true;
+        }else if(player.vy<0){
+          player.y=(ty+1)*TS;
+          player.vy=0;
+        }
+      }else if(tile===2){
+        // One-way platform: only collide from above
+        if(player.vy>0&&player.y+player.h-player.vy<=ty*TS+2){
+          player.y=ty*TS-player.h;
+          player.vy=0;
+          player.grounded=true;
+        }
+      }else if(tile===3){
+        // Spike
+        if(player.invincible<=0){
+          damagePlayer();
+        }
+      }
+    }
+  }
+}
+
+function damagePlayer(){
+  if(player.invincible>0||player.dead)return;
+  player.hp--;
+  player.invincible=60;
+  player.vy=-5;
+  triggerShake(5,8);
+  playSound('damage');
+  spawnParticles(player.x+player.w/2,player.y+player.h/2,8,'#ff4444',3,20,4,0.1);
+  if(player.hp<=0){
+    player.dead=true;
+    playSound('death');
+    spawnParticles(player.x+player.w/2,player.y+player.h/2,20,COL.player,5,30,5,0.1);
+    setTimeout(()=>{
+      gameState='gameover';
+    },1000);
+  }
+}
+
+// ===== ENEMIES =====
+let projectiles=[];
+
+function updateEnemies(){
+  if(!levelData)return;
+  for(let e of levelData.entities.enemies){
+    if(!e.alive)continue;
+    e.timer++;
+
+    switch(e.type){
+      case'patrol':
+        e.x+=e.vx*e.dir;
+        // Check for walls/edges
+        const tx=Math.floor((e.x+(e.dir>0?16:0))/TS);
+        const ty=Math.floor((e.y+16)/TS);
+        if(getTile(levelData.map,tx,ty)===1||getTile(levelData.map,tx,ty-1)===1)e.dir*=-1;
+        // Edge detection
+        const belowTx=Math.floor((e.x+8)/TS);
+        const belowTy=Math.floor((e.y+TS+4)/TS);
+        if(getTile(levelData.map,belowTx,belowTy)===0)e.dir*=-1;
+        break;
+      case'jumper':
+        if(e.timer%90===0)e.vy=-8;
+        e.vy+=0.4;
+        e.y+=e.vy;
+        const jty=Math.floor((e.y+TS)/TS);
+        const jtx=Math.floor((e.x+8)/TS);
+        if(getTile(levelData.map,jtx,jty)===1||getTile(levelData.map,jtx,jty)===2){
+          e.y=jty*TS-TS;e.vy=0;
+        }
+        break;
+      case'flyer':
+        e.x+=Math.sin(e.timer*0.03)*1.5;
+        e.y=e.baseY+Math.sin(e.timer*0.05)*40;
+        break;
+      case'shooter':
+        e.shootTimer++;
+        if(e.shootTimer>120){
+          e.shootTimer=0;
+          const dx=player.x-e.x;const dy=player.y-e.y;
+          const dist=Math.sqrt(dx*dx+dy*dy);
+          if(dist<300){
+            projectiles.push({x:e.x+8,y:e.y+8,vx:dx/dist*3,vy:dy/dist*3,life:120,color:COL.enemy4});
+          }
+        }
+        break;
+    }
+
+    // Collision with player
+    if(!player.dead&&player.invincible<=0){
+      if(Math.abs(player.x+player.w/2-e.x-8)<20&&Math.abs(player.y+player.h/2-e.y-8)<20){
+        damagePlayer();
+      }
+    }
+  }
+
+  // Projectiles
+  for(let i=projectiles.length-1;i>=0;i--){
+    const p=projectiles[i];
+    p.x+=p.vx;p.y+=p.vy;p.life--;
+    if(p.life<=0){projectiles.splice(i,1);continue;}
+    const ptx=Math.floor(p.x/TS);const pty=Math.floor(p.y/TS);
+    if(getTile(levelData.map,ptx,pty)===1){projectiles.splice(i,1);continue;}
+    if(!player.dead&&player.invincible<=0){
+      if(Math.abs(player.x+player.w/2-p.x)<15&&Math.abs(player.y+player.h/2-p.y)<15){
+        damagePlayer();projectiles.splice(i,1);
+      }
+    }
+  }
+}
+
+function updateMovingPlatforms(){
+  if(!levelData)return;
+  for(let mp of levelData.entities.movingPlatforms){
+    mp.x+=mp.speed*mp.dir;
+    if(mp.x>=mp.endX||mp.x<=mp.startX)mp.dir*=-1;
+
+    // Player on platform
+    if(!player.dead&&player.vy>=0){
+      const px=player.x+player.w/2;
+      const py=player.y+player.h;
+      if(px>=mp.x&&px<=mp.x+mp.w&&py>=mp.y-4&&py<=mp.y+8){
+        player.y=mp.y-player.h;
+        player.vy=0;
+        player.grounded=true;
+        player.x+=mp.speed*mp.dir;
+      }
+    }
+  }
+}
+
+// ===== COLLECTIBLES =====
+function updateCollectibles(){
+  if(!levelData)return;
+  for(let c of levelData.entities.collectibles){
+    if(c.collected)continue;
+    const dx=player.x+player.w/2-c.x;
+    const dy=player.y+player.h/2-c.y;
+    if(Math.abs(dx)<20&&Math.abs(dy)<20){
+      c.collected=true;
+      player.crystals++;
+      totalCrystals++;
+      playSound('collect');
+      spawnParticles(c.x,c.y,10,COL.crystal,3,25,4,0.05);
+    }
+  }
+  // Checkpoints
+  for(let cp of levelData.entities.checkpoints){
+    if(cp.used)continue;
+    const dx=player.x+player.w/2-cp.x;
+    const dy=player.y+player.h/2-cp.y;
+    if(Math.abs(dx)<24&&Math.abs(dy)<24){
+      cp.used=true;
+      playSound('checkpoint');
+      spawnParticles(cp.x,cp.y,8,COL.checkpoint,3,20,4,0.05);
+    }
+  }
+  // Exit
+  if(levelData.entities.exit&&!player.dead){
+    const ex=levelData.entities.exit;
+    const dx=player.x+player.w/2-ex.x;
+    const dy=player.y+player.h/2-ex.y;
+    if(Math.abs(dx)<24&&Math.abs(dy)<24){
+      completeLevel();
+    }
+  }
+}
+
+function completeLevel(){
+  playSound('complete');
+  const time=gameTime;
+  if(!bestTimes[level]||time<bestTimes[level])bestTimes[level]=time;
+  saveProgress();
+  gameState='levelcomplete';
+}
+
+// ===== DRAWING =====
+function drawParallaxBG(cx,cy){
+  // Layer 0: deep background
+  ctx.fillStyle=COL.bg1;
+  ctx.fillRect(0,0,W,H);
+
+  // Layer 1: distant crystals
+  const p1x=cx*0.1,p1y=cy*0.1;
+  ctx.fillStyle=COL.bg2;
+  for(let i=0;i<20;i++){
+    const bx=((i*137+50)%1200)-p1x%200;
+    const by=((i*89+30)%600)-p1y%100;
+    const bh=20+((i*31)%40);
+    ctx.beginPath();
+    ctx.moveTo(bx,by+bh);ctx.lineTo(bx+8,by);ctx.lineTo(bx+16,by+bh);
+    ctx.fill();
+  }
+
+  // Layer 2: mid crystals
+  const p2x=cx*0.3,p2y=cy*0.3;
+  ctx.fillStyle=COL.bg3;
+  for(let i=0;i<15;i++){
+    const bx=((i*197+80)%1000)-p2x%150;
+    const by=((i*113+60)%500)-p2y%80;
+    const bh=30+((i*47)%50);
+    ctx.beginPath();
+    ctx.moveTo(bx,by+bh);ctx.lineTo(bx+10,by-10);ctx.lineTo(bx+20,by+bh);
+    ctx.fill();
+  }
+
+  // Layer 3: glow spots
+  const p3x=cx*0.5,p3y=cy*0.5;
+  for(let i=0;i<10;i++){
+    const gx=((i*251+100)%900)-p3x%100;
+    const gy=((i*167+40)%400)-p3y%60;
+    const grad=ctx.createRadialGradient(gx,gy,0,gx,gy,30+Math.sin(frameCount*0.02+i)*10);
+    grad.addColorStop(0,'rgba(100,0,200,0.15)');
+    grad.addColorStop(1,'rgba(100,0,200,0)');
+    ctx.fillStyle=grad;
+    ctx.fillRect(gx-40,gy-40,80,80);
+  }
+}
+
+function drawTiles(cx,cy){
+  if(!levelData)return;
+  const map=levelData.map;
+  const startX=Math.max(0,Math.floor(cx/TS));
+  const endX=Math.min(levelData.w,Math.ceil((cx+W)/TS)+1);
+  const startY=Math.max(0,Math.floor(cy/TS));
+  const endY=Math.min(levelData.h,Math.ceil((cy+H)/TS)+1);
+
+  for(let y=startY;y<endY;y++){
+    for(let x=startX;x<endX;x++){
+      const tile=map[y][x];
+      const sx=x*TS-cx;
+      const sy=y*TS-cy;
+      if(tile===1){
+        ctx.fillStyle=COL.solid;
+        ctx.fillRect(sx,sy,TS,TS);
+        ctx.fillStyle=COL.solidEdge;
+        ctx.fillRect(sx,sy,TS,2);
+        ctx.fillRect(sx,sy,2,TS);
+        // Crystal vein detail
+        if((x+y)%5===0){
+          ctx.fillStyle='rgba(100,50,200,0.3)';
+          ctx.fillRect(sx+8,sy+8,4,4);
+        }
+      }else if(tile===2){
+        ctx.fillStyle=COL.oneway;
+        ctx.fillRect(sx,sy+TS/2,TS,TS/2);
+        ctx.fillStyle=COL.onewayEdge;
+        ctx.fillRect(sx,sy+TS/2,TS,2);
+      }else if(tile===3){
+        // Spikes
+        ctx.fillStyle=COL.spike;
+        for(let s=0;s<4;s++){
+          ctx.beginPath();
+          ctx.moveTo(sx+s*8,sy+TS);
+          ctx.lineTo(sx+s*8+4,sy+TS-16);
+          ctx.lineTo(sx+s*8+8,sy+TS);
+          ctx.fill();
+        }
+        ctx.fillStyle=COL.spikeGlow;
+        ctx.fillRect(sx,sy+TS-8,TS,8);
+      }
+    }
+  }
+}
+
+function drawPlayer(cx,cy){
+  if(player.dead)return;
+  if(player.invincible>0&&frameCount%4<2)return;
+
+  const px=player.x-cx;
+  const py=player.y-cy;
+  const sw=player.w*player.squashX;
+  const sh=player.h*player.squashY;
+  const ox=(player.w-sw)/2;
+  const oy=player.h-sh;
+
+  ctx.save();
+  ctx.translate(px+player.w/2,py+player.h);
+  ctx.scale(player.facing,1);
+
+  // Glow
+  const glow=ctx.createRadialGradient(0,oy+sh/2,0,0,oy+sh/2,30);
+  glow.addColorStop(0,COL.playerGlow);
+  glow.addColorStop(1,'rgba(0,255,204,0)');
+  ctx.fillStyle=glow;
+  ctx.fillRect(-30,oy-10,60,sh+20);
+
+  // Body - crystal shape
+  ctx.fillStyle=COL.player;
+  ctx.beginPath();
+  ctx.moveTo(-sw/2+ox,oy+sh);
+  ctx.lineTo(-sw/2+ox+2,oy+sh*0.3);
+  ctx.lineTo(0,oy-4);
+  ctx.lineTo(sw/2+ox-2,oy+sh*0.3);
+  ctx.lineTo(sw/2+ox,oy+sh);
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner highlight
+  ctx.fillStyle='rgba(255,255,255,0.3)';
+  ctx.beginPath();
+  ctx.moveTo(-sw/4+ox,oy+sh*0.8);
+  ctx.lineTo(0,oy+sh*0.2);
+  ctx.lineTo(sw/4+ox,oy+sh*0.8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Eyes
+  ctx.fillStyle='#ffffff';
+  ctx.fillRect(-4+ox,oy+sh*0.4,3,4);
+  ctx.fillRect(2+ox,oy+sh*0.4,3,4);
+
+  ctx.restore();
+}
+
+function drawEnemies(cx,cy){
+  if(!levelData)return;
+  for(let e of levelData.entities.enemies){
+    if(!e.alive)continue;
+    const ex=e.x-cx;
+    const ey=e.y-cy;
+    if(ex<-50||ex>W+50||ey<-50||ey>H+50)continue;
+
+    ctx.save();
+    ctx.translate(ex+8,ey+8);
+
+    let color;
+    switch(e.type){
+      case'patrol':color=COL.enemy1;break;
+      case'jumper':color=COL.enemy2;break;
+      case'flyer':color=COL.enemy3;break;
+      case'shooter':color=COL.enemy4;break;
+    }
+
+    // Glow
+    const glow=ctx.createRadialGradient(0,0,0,0,0,20);
+    glow.addColorStop(0,color.replace(')',',0.3)').replace('rgb','rgba'));
+    glow.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=glow;
+    ctx.fillRect(-20,-20,40,40);
+
+    ctx.fillStyle=color;
+    if(e.type==='patrol'){
+      // Angular walking creature
+      ctx.beginPath();
+      ctx.moveTo(-8,8);ctx.lineTo(-6,-4);ctx.lineTo(0,-8);ctx.lineTo(6,-4);ctx.lineTo(8,8);
+      ctx.closePath();ctx.fill();
+      ctx.fillStyle='#fff';ctx.fillRect(-4,-2,3,3);ctx.fillRect(2,-2,3,3);
+    }else if(e.type==='jumper'){
+      // Bouncy shape
+      const squish=Math.abs(Math.sin(e.timer*0.1));
+      ctx.beginPath();
+      ctx.moveTo(-8,8);ctx.lineTo(0,-8+squish*4);ctx.lineTo(8,8);
+      ctx.closePath();ctx.fill();
+      ctx.fillStyle='#fff';ctx.fillRect(-3,0,2,2);ctx.fillRect(2,0,2,2);
+    }else if(e.type==='flyer'){
+      // Floating diamond
+      const bob=Math.sin(e.timer*0.08)*3;
+      ctx.beginPath();
+      ctx.moveTo(0,-8+bob);ctx.lineTo(8,0+bob);ctx.lineTo(0,8+bob);ctx.lineTo(-8,0+bob);
+      ctx.closePath();ctx.fill();
+      ctx.fillStyle='#fff';ctx.fillRect(-2,-2+bob,4,4);
+    }else if(e.type==='shooter'){
+      // Hexagonal shooter
+      ctx.beginPath();
+      for(let i=0;i<6;i++){
+        const a=i*Math.PI/3-Math.PI/6;
+        const r=8;
+        if(i===0)ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r);
+        else ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+      }
+      ctx.closePath();ctx.fill();
+      ctx.fillStyle='#fff';ctx.fillRect(-2,-1,4,2);
+    }
+    ctx.restore();
+  }
+
+  // Projectiles
+  for(let p of projectiles){
+    ctx.fillStyle=p.color;
+    ctx.beginPath();
+    ctx.arc(p.x-cx,p.y-cy,4,0,Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle='rgba(255,68,170,0.3)';
+    ctx.beginPath();
+    ctx.arc(p.x-cx,p.y-cy,8,0,Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawCollectibles(cx,cy){
+  if(!levelData)return;
+  for(let c of levelData.entities.collectibles){
+    if(c.collected)continue;
+    const x=c.x-cx;
+    const y=c.y-cy;
+    if(x<-20||x>W+20||y<-20||y>H+20)continue;
+
+    const bob=Math.sin(frameCount*0.05+c.x*0.1)*3;
+    const rot=frameCount*0.03;
+
+    ctx.save();
+    ctx.translate(x,y+bob);
+    ctx.rotate(rot);
+
+    // Glow
+    const glow=ctx.createRadialGradient(0,0,0,0,0,15);
+    glow.addColorStop(0,COL.crystalGlow);
+    glow.addColorStop(1,'rgba(255,68,255,0)');
+    ctx.fillStyle=glow;
+    ctx.fillRect(-15,-15,30,30);
+
+    // Crystal shape
+    ctx.fillStyle=COL.crystal;
+    ctx.beginPath();
+    ctx.moveTo(0,-8);ctx.lineTo(6,0);ctx.lineTo(0,8);ctx.lineTo(-6,0);
+    ctx.closePath();ctx.fill();
+
+    ctx.fillStyle='rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(0,-5);ctx.lineTo(3,0);ctx.lineTo(0,3);ctx.lineTo(-3,0);
+    ctx.closePath();ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Checkpoints
+  for(let cp of levelData.entities.checkpoints){
+    const x=cp.x-cx;
+    const y=cp.y-cy;
+    if(x<-20||x>W+20)continue;
+    ctx.fillStyle=cp.used?COL.checkpointUsed:COL.checkpoint;
+    ctx.beginPath();
+    ctx.moveTo(x,y+TS);ctx.lineTo(x+8,y);ctx.lineTo(x+16,y+TS);
+    ctx.closePath();ctx.fill();
+    if(!cp.used){
+      ctx.fillStyle='rgba(68,255,136,0.3)';
+      ctx.fillRect(x-4,y-4,24,TS+8);
+    }
+  }
+
+  // Exit
+  if(levelData.entities.exit){
+    const ex=levelData.entities.exit;
+    const x=ex.x-cx;
+    const y=ex.y-cy;
+    const pulse=Math.sin(frameCount*0.05)*0.3+0.7;
+
+    const glow=ctx.createRadialGradient(x+8,y+8,0,x+8,y+8,30*pulse);
+    glow.addColorStop(0,COL.exitGlow);
+    glow.addColorStop(1,'rgba(255,255,68,0)');
+    ctx.fillStyle=glow;
+    ctx.fillRect(x-20,y-20,56,56);
+
+    ctx.fillStyle=COL.exit;
+    ctx.save();
+    ctx.translate(x+8,y+8);
+    ctx.rotate(frameCount*0.02);
+    ctx.beginPath();
+    ctx.moveTo(0,-12);ctx.lineTo(10,0);ctx.lineTo(0,12);ctx.lineTo(-10,0);
+    ctx.closePath();ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawMovingPlatforms(cx,cy){
+  if(!levelData)return;
+  for(let mp of levelData.entities.movingPlatforms){
+    const x=mp.x-cx;
+    const y=mp.y-cy;
+    ctx.fillStyle='#3a2070';
+    ctx.fillRect(x,y,mp.w,mp.h);
+    ctx.fillStyle='#5a30a0';
+    ctx.fillRect(x,y,mp.w,3);
+    // Crystal decorations
+    ctx.fillStyle='rgba(100,50,200,0.5)';
+    for(let i=0;i<mp.w;i+=TS){
+      ctx.fillRect(x+i+TS/2-2,y-4,4,4);
+    }
+  }
+}
+
+function drawParticles(cx,cy){
+  for(let i=particles.length-1;i>=0;i--){
+    particles[i].update();
+    if(!particles[i].alive){particles.splice(i,1);continue;}
+    particles[i].draw(cx,cy);
+  }
+}
+
+function drawHUD(){
+  // HP bar
+  ctx.fillStyle=COL.hpBg;
+  ctx.fillRect(10,10,104,14);
+  ctx.fillStyle=COL.hp;
+  ctx.fillRect(12,12,player.hp/player.maxHp*100,10);
+  ctx.strokeStyle=COL.uiBorder;
+  ctx.strokeRect(10,10,104,14);
+
+  // Crystal count
+  ctx.fillStyle=COL.crystal;
+  ctx.font='14px monospace';
+  ctx.fillText('◆ '+player.crystals,10,40);
+
+  // Level & seed
+  ctx.fillStyle=COL.text;
+  ctx.fillText('Level '+(level+1)+' | Seed: '+(levelData?levelData.seed:'???'),10,56);
+
+  // Dash cooldown indicator
+  if(player.dashCooldown>0){
+    ctx.fillStyle='rgba(0,255,170,0.5)';
+    ctx.fillRect(10,62,player.dashCooldown/DASH_COOLDOWN*60,6);
+  }else{
+    ctx.fillStyle='rgba(0,255,170,0.8)';
+    ctx.fillRect(10,62,60,6);
+  }
+
+  // Timer
+  ctx.fillStyle=COL.text;
+  ctx.font='12px monospace';
+  ctx.fillText('Time: '+(gameTime/60).toFixed(1)+'s',W-120,20);
+}
+
+// ===== SCREENS =====
+function drawTitleScreen(){
+  ctx.fillStyle=COL.bg1;
+  ctx.fillRect(0,0,W,H);
+
+  // Animated background crystals
+  for(let i=0;i<30;i++){
+    const x=((i*97+frameCount*0.2*(i%3+1))%W);
+    const y=((i*131+frameCount*0.1*(i%2+1))%H);
+    const s=3+((i*17)%8);
+    ctx.fillStyle=`rgba(${100+i*5},0,${200-i*3},${0.3+Math.sin(frameCount*0.02+i)*0.1})`;
+    ctx.beginPath();
+    ctx.moveTo(x,y-s);ctx.lineTo(x+s*0.6,y);ctx.lineTo(x,y+s);ctx.lineTo(x-s*0.6,y);
+    ctx.closePath();ctx.fill();
+  }
+
+  // Title
+  ctx.textAlign='center';
+  ctx.font='bold 48px monospace';
+  ctx.fillStyle=COL.player;
+  ctx.fillText('CRYSTAL CAVERNS',W/2,H/3);
+
+  ctx.font='18px monospace';
+  ctx.fillStyle=COL.crystal;
+  ctx.fillText('A Procedural Platformer',W/2,H/3+40);
+
+  ctx.font='16px monospace';
+  ctx.fillStyle=COL.text;
+  const blink=Math.sin(frameCount*0.05)>0;
+  if(blink)ctx.fillText('Press SPACE or click to start',W/2,H/2+40);
+
+  ctx.font='12px monospace';
+  ctx.fillStyle='#8888aa';
+  ctx.fillText('Arrow keys/WASD to move | SPACE to jump | SHIFT to dash',W/2,H-80);
+  ctx.fillText('E for Editor | ESC to pause',W/2,H-60);
+
+  // Level select hint
+  ctx.fillStyle='#6666aa';
+  ctx.fillText('Press 1-9 to select level',W/2,H-40);
+
+  ctx.textAlign='left';
+}
+
+function drawPauseScreen(){
+  ctx.fillStyle='rgba(0,0,0,0.7)';
+  ctx.fillRect(0,0,W,H);
+  ctx.textAlign='center';
+  ctx.font='bold 36px monospace';
+  ctx.fillStyle=COL.text;
+  ctx.fillText('PAUSED',W/2,H/3);
+  ctx.font='16px monospace';
+  ctx.fillText('Press ESC to resume',W/2,H/2);
+  ctx.fillText('Press R to restart level',W/2,H/2+30);
+  ctx.fillText('Press M for main menu',W/2,H/2+60);
+  ctx.textAlign='left';
+}
+
+function drawLevelComplete(){
+  ctx.fillStyle='rgba(0,0,20,0.85)';
+  ctx.fillRect(0,0,W,H);
+  ctx.textAlign='center';
+  ctx.font='bold 36px monospace';
+  ctx.fillStyle=COL.exit;
+  ctx.fillText('LEVEL COMPLETE!',W/2,H/3);
+  ctx.font='18px monospace';
+  ctx.fillStyle=COL.text;
+  ctx.fillText('Time: '+(gameTime/60).toFixed(1)+'s',W/2,H/3+50);
+  ctx.fillText('Crystals: '+player.crystals,W/2,H/3+80);
+  if(bestTimes[level]){
+    ctx.fillText('Best: '+(bestTimes[level]/60).toFixed(1)+'s',W/2,H/3+110);
+  }
+  ctx.font='16px monospace';
+  ctx.fillStyle='#aaaacc';
+  ctx.fillText('Press SPACE for next level | ESC for menu',W/2,H/2+80);
+  ctx.textAlign='left';
+}
+
+function drawGameOver(){
+  ctx.fillStyle='rgba(20,0,0,0.85)';
+  ctx.fillRect(0,0,W,H);
+  ctx.textAlign='center';
+  ctx.font='bold 36px monospace';
+  ctx.fillStyle=COL.spike;
+  ctx.fillText('GAME OVER',W/2,H/3);
+  ctx.font='16px monospace';
+  ctx.fillStyle=COL.text;
+  ctx.fillText('Press SPACE to retry | ESC for menu',W/2,H/2);
+  ctx.textAlign='left';
+}
+
+// ===== LEVEL EDITOR =====
+let editorCam={x:0,y:0};
+let editorMap=null;
+let editorEntities=null;
+
+function startEditor(){
+  editorMode=true;
+  gameState='editor';
+  editorMap=[];
+  const w=40,h=15;
+  for(let i=0;i<h;i++){editorMap[i]=[];for(let j=0;j<w;j++)editorMap[i][j]=0;}
+  // Default floor
+  for(let j=0;j<w;j++){editorMap[h-1][j]=1;editorMap[h-2][j]=1;}
+  editorEntities={collectibles:[],enemies:[],checkpoints:[],movingPlatforms:[],exit:{x:(w-3)*TS,y:(h-3)*TS},spawn:{x:2*TS,y:(h-3)*TS}};
+  editorCam={x:0,y:0};
+}
+
+function updateEditor(){
+  const speed=4;
+  if(isPressed('left'))editorCam.x-=speed;
+  if(isPressed('right'))editorCam.x+=speed;
+  if(isPressed('up'))editorCam.y-=speed;
+  if(isPressed('down'))editorCam.y+=speed;
+  editorCam.x=Math.max(0,Math.min(editorCam.x,editorMap[0].length*TS-W));
+  editorCam.y=Math.max(0,Math.min(editorCam.y,editorMap.length*TS-H));
+
+  // Paint tiles with mouse
+  if(mouseDown&&mouseButton===0){
+    const mx=Math.floor((mouseX+editorCam.x)/TS);
+    const my=Math.floor((mouseY+editorCam.y)/TS);
+    if(mx>=0&&mx<editorMap[0].length&&my>=0&&my<editorMap.length){
+      editorMap[my][mx]=editorTool;
+    }
+  }
+}
+
+function drawEditor(){
+  ctx.fillStyle=COL.bg1;
+  ctx.fillRect(0,0,W,H);
+
+  // Draw grid
+  const startX=Math.floor(editorCam.x/TS);
+  const endX=Math.min(editorMap[0].length,Math.ceil((editorCam.x+W)/TS)+1);
+  const startY=Math.floor(editorCam.y/TS);
+  const endY=Math.min(editorMap.length,Math.ceil((editorCam.y+H)/TS)+1);
+
+  for(let y=startY;y<endY;y++){
+    for(let x=startX;x<endX;x++){
+      const sx=x*TS-editorCam.x;
+      const sy=y*TS-editorCam.y;
+      const tile=editorMap[y][x];
+      if(tile===1){ctx.fillStyle=COL.solid;ctx.fillRect(sx,sy,TS,TS);}
+      else if(tile===2){ctx.fillStyle=COL.oneway;ctx.fillRect(sx,sy+TS/2,TS,TS/2);}
+      else if(tile===3){ctx.fillStyle=COL.spike;ctx.fillRect(sx+4,sy+TS-16,TS-8,16);}
+      // Grid lines
+      ctx.strokeStyle='rgba(100,50,200,0.2)';
+      ctx.strokeRect(sx,sy,TS,TS);
+    }
+  }
+
+  // UI
+  ctx.fillStyle='rgba(0,0,0,0.7)';
+  ctx.fillRect(0,0,W,30);
+  ctx.fillStyle=COL.text;
+  ctx.font='12px monospace';
+  ctx.textAlign='left';
+  ctx.fillText('EDITOR | Tool: '+['Solid','OneWay','Spike','Erase'][editorTool]+' | 1-4: switch tool | T: test | X: export | I: import | ESC: menu',10,20);
+  ctx.textAlign='left';
+}
+
+let mouseDown=false,mouseButton=0,mouseX=0,mouseY=0;
+canvas.addEventListener('mousedown',e=>{mouseDown=true;mouseButton=e.button;mouseX=e.offsetX;mouseY=e.offsetY;
+  if(gameState==='title'){initAudio();startGame();}
+});
+canvas.addEventListener('mouseup',()=>{mouseDown=false;});
+canvas.addEventListener('mousemove',e=>{mouseX=e.offsetX;mouseY=e.offsetY;});
+
+function exportEditorLevel(){
+  const data=JSON.stringify({map:editorMap,entities:editorEntities});
+  const blob=new Blob([data],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;a.download='level.json';a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importEditorLevel(){
+  const input=document.createElement('input');
+  input.type='file';input.accept='.json';
+  input.onchange=e=>{
+    const file=e.target.files[0];
+    if(!file)return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      try{
+        const data=JSON.parse(ev.target.result);
+        editorMap=data.map;
+        editorEntities=data.entities;
+      }catch(err){alert('Invalid level file');}
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+// ===== PERSISTENCE =====
+function saveProgress(){
+  try{
+    localStorage.setItem('crystalCaverns_times',JSON.stringify(bestTimes));
+    localStorage.setItem('crystalCaverns_keys',JSON.stringify(keyMap));
+    localStorage.setItem('crystalCaverns_crystals',totalCrystals.toString());
+  }catch(e){}
+}
+
+function loadProgress(){
+  try{
+    const times=localStorage.getItem('crystalCaverns_times');
+    if(times)bestTimes=JSON.parse(times);
+    const km=localStorage.getItem('crystalCaverns_keys');
+    if(km)keyMap=JSON.parse(km);
+    const cr=localStorage.getItem('crystalCaverns_crystals');
+    if(cr)totalCrystals=parseInt(cr)||0;
+  }catch(e){}
+}
+
+// ===== GAME LOOP =====
+function startGame(){
+  gameState='playing';
+  level=0;
+  loadLevel();
+  startMusic();
+}
+
+function loadLevel(){
+  seed=Date.now()%100000;
+  levelData=generateLevel(level,seed);
+  resetPlayer(levelData.entities.spawn);
+  particles=[];
+  projectiles=[];
+  gameTime=0;
+  cam={x:0,y:0,tx:0,ty:0};
+}
+
+function update(){
+  frameCount++;
+  pollGamepad();
+
+  if(gameState==='title'){
+    if(justPressed('jump')||justPressed('dash')){initAudio();startGame();}
+    for(let i=1;i<=9;i++){
+      if(keys['Digit'+i]){level=i-1;initAudio();startGame();}
+    }
+    if(keys['KeyE']){startEditor();keys['KeyE']=false;}
+  }else if(gameState==='playing'){
+    gameTime++;
+    movePlayer(levelData.map);
+    updateEnemies();
+    updateMovingPlatforms();
+    updateCollectibles();
+    updateCamera(player.x+player.w/2,levelData.w*TS,levelData.h*TS);
+
+    if(justPressed('pause')){gameState='paused';}
+    if(player.dead&&player.hp<=0){
+      // Wait for death animation
+    }
+  }else if(gameState==='paused'){
+    if(justPressed('pause')){gameState='playing';}
+    if(keys['KeyR']){loadLevel();gameState='playing';keys['KeyR']=false;}
+    if(keys['KeyM']){gameState='title';keys['KeyM']=false;}
+  }else if(gameState==='levelcomplete'){
+    if(justPressed('jump')){level++;loadLevel();gameState='playing';}
+    if(justPressed('pause')){gameState='title';}
+  }else if(gameState==='gameover'){
+    if(justPressed('jump')){
+      // Respawn at last checkpoint or restart
+      let spawn=levelData.entities.spawn;
+      for(let cp of levelData.entities.checkpoints){
+        if(cp.used)spawn={x:cp.x,y:cp.y};
+      }
+      resetPlayer(spawn);
+      projectiles=[];
+      gameTime=0;
+      gameState='playing';
+    }
+    if(justPressed('pause')){gameState='title';}
+  }else if(gameState==='editor'){
+    updateEditor();
+    if(keys['Digit1'])editorTool=0;
+    if(keys['Digit2'])editorTool=1;
+    if(keys['Digit3'])editorTool=2;
+    if(keys['Digit4'])editorTool=3;
+    if(keys['KeyT']){
+      // Test play
+      levelData={map:editorMap,entities:editorEntities,w:editorMap[0].length,h:editorMap.length,seed:0,lvl:level};
+      resetPlayer(editorEntities.spawn);
+      gameState='playing';
+      keys['KeyT']=false;
+    }
+    if(keys['KeyX']){exportEditorLevel();keys['KeyX']=false;}
+    if(keys['KeyI']){importEditorLevel();keys['KeyI']=false;}
+    if(justPressed('pause')){gameState='title';editorMode=false;}
+  }
+
+  // Store previous keys
+  prevKeys={...keys};
+  // Clear gamepad-induced keys that weren't originally pressed
+  for(let k in keys){
+    if(!prevKeys[k])prevKeys[k]=false;
+  }
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+
+  if(gameState==='title'){
+    drawTitleScreen();
+  }else if(gameState==='playing'){
+    const cx=cam.x+shakeX;
+    const cy=cam.y+shakeY;
+    drawParallaxBG(cx,cy);
+    drawTiles(cx,cy);
+    drawMovingPlatforms(cx,cy);
+    drawCollectibles(cx,cy);
+    drawEnemies(cx,cy);
+    drawPlayer(cx,cy);
+    drawParticles(cx,cy);
+    drawHUD();
+  }else if(gameState==='paused'){
+    const cx=cam.x;const cy=cam.y;
+    drawParallaxBG(cx,cy);
+    drawTiles(cx,cy);
+    drawMovingPlatforms(cx,cy);
+    drawCollectibles(cx,cy);
+    drawEnemies(cx,cy);
+    drawPlayer(cx,cy);
+    drawHUD();
+    drawPauseScreen();
+  }else if(gameState==='levelcomplete'){
+    drawLevelComplete();
+  }else if(gameState==='gameover'){
+    drawGameOver();
+  }else if(gameState==='editor'){
+    drawEditor();
+  }
+}
+
+function gameLoop(timestamp){
+  if(!lastTime)lastTime=timestamp;
+  dt=(timestamp-lastTime)/1000;
+  lastTime=timestamp;
+
+  // Cap dt to prevent spiral of death
+  if(dt>0.1)dt=0.1;
+
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+// ===== INIT =====
+chunkTemplates=defineChunks();
+loadProgress();
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>

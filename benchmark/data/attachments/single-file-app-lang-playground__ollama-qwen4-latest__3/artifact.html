@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Language Playground</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Consolas', 'Monaco', monospace; background: #1e1e2e; color: #cdd6f4; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+#toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #181825; border-bottom: 1px solid #313244; flex-shrink: 0; }
+#toolbar button { padding: 6px 16px; border: none; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; }
+#btn-run { background: #a6e3a1; color: #1e1e2e; }
+#btn-run:hover { background: #94e2d5; }
+#btn-stop { background: #f38ba8; color: #1e1e2e; }
+#btn-stop:hover { background: #eba0ac; }
+#btn-stop:disabled { background: #45475a; color: #6c7086; cursor: not-allowed; }
+#example-select { padding: 6px 10px; background: #313244; color: #cdd6f4; border: 1px solid #45475a; border-radius: 4px; font-family: inherit; font-size: 13px; }
+#speed-control { display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; }
+#speed-slider { width: 80px; }
+#main { display: flex; flex: 1; overflow: hidden; }
+#editor-panel { display: flex; flex: 1; min-width: 0; border-right: 1px solid #313244; }
+#line-numbers { width: 45px; background: #181825; color: #585b70; text-align: right; padding: 8px 8px 8px 0; font-size: 14px; line-height: 1.5em; overflow: hidden; user-select: none; flex-shrink: 0; }
+#editor-container { position: relative; flex: 1; overflow: hidden; }
+#editor { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #1e1e2e; color: transparent; caret-color: #f5e0dc; border: none; outline: none; resize: none; font-family: inherit; font-size: 14px; line-height: 1.5em; padding: 8px; white-space: pre; overflow: auto; z-index: 2; }
+#highlight { position: absolute; top: 0; left: 0; width: 100%; height: 100%; font-size: 14px; line-height: 1.5em; padding: 8px; white-space: pre; overflow: auto; pointer-events: none; z-index: 1; color: #cdd6f4; }
+#right-panel { width: 45%; display: flex; flex-direction: column; min-width: 0; }
+#tabs { display: flex; background: #181825; border-bottom: 1px solid #313244; flex-shrink: 0; }
+.tab-btn { padding: 8px 16px; background: transparent; color: #6c7086; border: none; cursor: pointer; font-family: inherit; font-size: 13px; border-bottom: 2px solid transparent; }
+.tab-btn.active { color: #cdd6f4; border-bottom-color: #89b4fa; }
+.tab-content { display: none; flex: 1; overflow: auto; }
+.tab-content.active { display: flex; flex-direction: column; }
+#console-output { flex: 1; overflow-y: auto; padding: 8px; font-size: 13px; line-height: 1.6em; white-space: pre-wrap; word-break: break-word; }
+.console-line { display: block; }
+.console-error { color: #f38ba8; cursor: pointer; text-decoration: underline; }
+.console-error:hover { color: #eba0ac; }
+#canvas-container { flex: 1; display: flex; align-items: center; justify-content: center; background: #11111b; overflow: hidden; }
+#turtle-canvas { background: #fdf6e3; }
+#ast-viewer { flex: 1; overflow: auto; padding: 8px; font-size: 12px; white-space: pre; color: #89b4fa; }
+.kw { color: #cba6f7; }
+.tok-num { color: #fab387; }
+.tok-str { color: #a6e3a1; }
+.tok-op { color: #89dceb; }
+.tok-bi { color: #f9e2af; }
+.tok-cm { color: #6c7086; font-style: italic; }
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <button id="btn-run">▶ Run</button>
+  <button id="btn-stop" disabled>■ Stop</button>
+  <select id="example-select">
+    <option value="fractal_tree">Fractal Tree</option>
+    <option value="factorial">Factorial</option>
+    <option value="fibonacci">Fibonacci</option>
+    <option value="fizzbuzz">FizzBuzz</option>
+    <option value="koch_snowflake">Koch Snowflake</option>
+    <option value="colorful_spiral">Colorful Spiral</option>
+  </select>
+  <div id="speed-control">
+    <label>Speed:</label>
+    <input type="range" id="speed-slider" min="0" max="100" value="80">
+    <span id="speed-val">80</span>
+  </div>
+</div>
+<div id="main">
+  <div id="editor-panel">
+    <div id="line-numbers"></div>
+    <div id="editor-container">
+      <div id="highlight"></div>
+      <textarea id="editor" spellcheck="false"></textarea>
+    </div>
+  </div>
+  <div id="right-panel">
+    <div id="tabs">
+      <button class="tab-btn active" data-tab="console">Console</button>
+      <button class="tab-btn" data-tab="canvas">Canvas</button>
+      <button class="tab-btn" data-tab="ast">AST</button>
+    </div>
+    <div id="tab-console" class="tab-content active"><div id="console-output"></div></div>
+    <div id="tab-canvas" class="tab-content"><div id="canvas-container"><canvas id="turtle-canvas" width="600" height="500"></canvas></div></div>
+    <div id="tab-ast" class="tab-content"><div id="ast-viewer"></div></div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// LANGUAGE CORE (pure JS, no DOM)
+// ============================================================
+
+// --- Tokenizer ---
+const KEYWORDS = new Set(['let','if','else','while','for','in','fn','return','true','false','null','and','or','not']);
+const BUILTINS = new Set(['print','len','push','range','str','forward','back','left','right','penup','pendown','color']);
+
+function tokenize(src) {
+  const tokens = [];
+  let i = 0, line = 1, col = 1;
+  while (i < src.length) {
+    if (src[i] === '\n') { i++; line++; col = 1; continue; }
+    if (src[i] === ' ' || src[i] === '\t' || src[i] === '\r') { i++; col++; continue; }
+    if (src[i] === '#' ) { while (i < src.length && src[i] !== '\n') { i++; col++; } continue; }
+    if (src[i] === '/' && i+1 < src.length && src[i+1] === '/') { while (i < src.length && src[i] !== '\n') { i++; col++; } continue; }
+    const startLine = line, startCol = col;
+    if (src[i] === '"' || src[i] === "'") {
+      const q = src[i]; i++; col++;
+      let val = '';
+      while (i < src.length && src[i] !== q) {
+        if (src[i] === '\\') { i++; col++; if (i < src.length) { val += src[i]; i++; col++; } }
+        else { val += src[i]; i++; col++; }
+      }
+      if (i < src.length) { i++; col++; }
+      tokens.push({ type: 'STRING', value: val, line: startLine, col: startCol });
+      continue;
+    }
+    if (/[0-9]/.test(src[i]) || (src[i] === '.' && i+1 < src.length && /[0-9]/.test(src[i+1]))) {
+      let num = '';
+      while (i < src.length && /[0-9]/.test(src[i])) { num += src[i]; i++; col++; }
+      if (i < src.length && src[i] === '.') { num += '.'; i++; col++; while (i < src.length && /[0-9]/.test(src[i])) { num += src[i]; i++; col++; } }
+      tokens.push({ type: 'NUMBER', value: parseFloat(num), line: startLine, col: startCol });
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(src[i])) {
+      let id = '';
+      while (i < src.length && /[a-zA-Z0-9_]/.test(src[i])) { id += src[i]; i++; col++; }
+      if (KEYWORDS.has(id)) tokens.push({ type: id.toUpperCase(), value: id, line: startLine, col: startCol });
+      else if (BUILTINS.has(id)) tokens.push({ type: 'BUILTIN', value: id, line: startLine, col: startCol });
+      else tokens.push({ type: 'IDENT', value: id, line: startLine, col: startCol });
+      continue;
+    }
+    if (src[i] === '(' || src[i] === ')') { tokens.push({ type: src[i], value: src[i], line, col }); i++; col++; continue; }
+    if (src[i] === '[' || src[i] === ']') { tokens.push({ type: src[i], value: src[i], line, col }); i++; col++; continue; }
+    if (src[i] === '{' || src[i] === '}') { tokens.push({ type: src[i], value: src[i], line, col }); i++; col++; continue; }
+    if (src[i] === ',') { tokens.push({ type: 'COMMA', value: ',', line, col }); i++; col++; continue; }
+    if (src[i] === ':') { tokens.push({ type: 'COLON', value: ':', line, col }); i++; col++; continue; }
+    if (src[i] === '=' && i+1 < src.length && src[i+1] === '=') { tokens.push({ type: 'EQ', value: '==', line, col }); i+=2; col+=2; continue; }
+    if (src[i] === '!' && i+1 < src.length && src[i+1] === '=') { tokens.push({ type: 'NEQ', value: '!=', line, col }); i+=2; col+=2; continue; }
+    if (src[i] === '<' && i+1 < src.length && src[i+1] === '=') { tokens.push({ type: 'LE', value: '<=', line, col }); i+=2; col+=2; continue; }
+    if (src[i] === '>' && i+1 < src.length && src[i+1] === '=') { tokens.push({ type: 'GE', value: '>=', line, col }); i+=2; col+=2; continue; }
+    if (src[i] === '<') { tokens.push({ type: 'LT', value: '<', line, col }); i++; col++; continue; }
+    if (src[i] === '>') { tokens.push({ type: 'GT', value: '>', line, col }); i++; col++; continue; }
+    if (src[i] === '+' || src[i] === '-' || src[i] === '*' || src[i] === '/' || src[i] === '%') {
+      tokens.push({ type: 'OP', value: src[i], line, col }); i++; col++; continue;
+    }
+    if (src[i] === '=') { tokens.push({ type: 'ASSIGN', value: '=', line, col }); i++; col++; continue; }
+    throw makeError(`Unexpected character '${src[i]}'`, line, col);
+  }
+  tokens.push({ type: 'EOF', value: null, line, col });
+  return tokens;
+}
+
+function makeError(msg, line, col) {
+  const e = new Error(`${line}:${col}: ${msg}`);
+  e.langLine = line; e.langCol = col; e.isLangError = true;
+  return e;
+}
+
+// --- Parser ---
+function parse(tokens) {
+  let pos = 0;
+  function peek() { return tokens[pos]; }
+  function advance() { return tokens[pos++]; }
+  function expect(type) {
+    const t = peek();
+    if (t.type !== type) throw makeError(`Expected ${type} but got ${t.type} ('${t.value}')`, t.line, t.col);
+    return advance();
+  }
+  function atEnd() { return peek().type === 'EOF'; }
+
+  function parseProgram() {
+    const body = [];
+    while (!atEnd()) body.push(parseStatement());
+    return { type: 'Program', body };
+  }
+
+  function parseStatement() {
+    const t = peek();
+    if (t.type === 'LET') return parseLet();
+    if (t.type === 'IF') return parseIf();
+    if (t.type === 'WHILE') return parseWhile();
+    if (t.type === 'FOR') return parseFor();
+    if (t.type === 'FN') return parseFnDecl();
+    if (t.type === 'RETURN') return parseReturn();
+    return parseExprStmt();
+  }
+
+  function parseBlock() {
+    expect('{');
+    const body = [];
+    while (peek().type !== '}') body.push(parseStatement());
+    expect('}');
+    return { type: 'Block', body };
+  }
+
+  function parseLet() {
+    const kw = advance(); // let
+    const name = expect('IDENT');
+    expect('ASSIGN');
+    const value = parseExpr();
+    return { type: 'LetDecl', name: name.value, value, line: kw.line, col: kw.col };
+  }
+
+  function parseIf() {
+    const kw = advance();
+    const cond = parseExpr();
+    const cons = parseBlock();
+    let alt = null;
+    if (peek().type === 'ELSE') { advance(); alt = parseBlock(); }
+    return { type: 'IfStmt', cond, cons, alt, line: kw.line, col: kw.col };
+  }
+
+  function parseWhile() {
+    const kw = advance();
+    const cond = parseExpr();
+    const body = parseBlock();
+    return { type: 'WhileStmt', cond, body, line: kw.line, col: kw.col };
+  }
+
+  function parseFor() {
+    const kw = advance();
+    const name = expect('IDENT');
+    expect('IN');
+    const iter = parseExpr();
+    const body = parseBlock();
+    return { type: 'ForStmt', name: name.value, iter, body, line: kw.line, col: kw.col };
+  }
+
+  function parseFnDecl() {
+    const kw = advance();
+    const name = expect('IDENT');
+    expect('(');
+    const params = [];
+    if (peek().type !== ')') {
+      params.push(expect('IDENT').value);
+      while (peek().type === 'COMMA') { advance(); params.push(expect('IDENT').value); }
+    }
+    expect(')');
+    const body = parseBlock();
+    return { type: 'FnDecl', name: name.value, params, body, line: kw.line, col: kw.col };
+  }
+
+  function parseReturn() {
+    const kw = advance();
+    let value = null;
+    if (peek().type !== '{' && peek().type !== '}' && peek().type !== 'EOF') value = parseExpr();
+    return { type: 'ReturnStmt', value, line: kw.line, col: kw.col };
+  }
+
+  function parseExprStmt() {
+    const expr = parseExpr();
+    return { type: 'ExprStmt', expr, line: expr.line || 0, col: expr.col || 0 };
+  }
+
+  function parseExpr() {
+    return parseOr();
+  }
+
+  function parseOr() {
+    let left = parseAnd();
+    while (peek().type === 'OR') {
+      const op = advance();
+      const right = parseAnd();
+      left = { type: 'BinaryExpr', op: 'or', left, right, line: op.line, col: op.col };
+    }
+    return left;
+  }
+
+  function parseAnd() {
+    let left = parseEquality();
+    while (peek().type === 'AND') {
+      const op = advance();
+      const right = parseEquality();
+      left = { type: 'BinaryExpr', op: 'and', left, right, line: op.line, col: op.col };
+    }
+    return left;
+  }
+
+  function parseEquality() {
+    let left = parseComparison();
+    while (peek().type === 'EQ' || peek().type === 'NEQ') {
+      const op = advance();
+      const right = parseComparison();
+      left = { type: 'BinaryExpr', op: op.value, left, right, line: op.line, col: op.col };
+    }
+    return left;
+  }
+
+  function parseComparison() {
+    let left = parseAddition();
+    while (peek().type === 'LT' || peek().type === 'GT' || peek().type === 'LE' || peek().type === 'GE') {
+      const op = advance();
+      const right = parseAddition();
+      left = { type: 'BinaryExpr', op: op.value, left, right, line: op.line, col: op.col };
+    }
+    return left;
+  }
+
+  function parseAddition() {
+    let left = parseMultiplication();
+    while (peek().type === 'OP' && (peek().value === '+' || peek().value === '-')) {
+      const op = advance();
+      const right = parseMultiplication();
+      left = { type: 'BinaryExpr', op: op.value, left, right, line: op.line, col: op.col };
+    }
+    return left;
+  }
+
+  function parseMultiplication() {
+    let left = parseUnary();
+    while (peek().type === 'OP' && (peek().value === '*' || peek().value === '/' || peek().value === '%')) {
+      const op = advance();
+      const right = parseUnary();
+      left = { type: 'BinaryExpr', op: op.value, left, right, line: op.line, col: op.col };
+    }
+    return left;
+  }
+
+  function parseUnary() {
+    if (peek().type === 'OP' && peek().value === '-') {
+      const op = advance();
+      const operand = parseUnary();
+      return { type: 'UnaryExpr', op: '-', operand, line: op.line, col: op.col };
+    }
+    if (peek().type === 'NOT') {
+      const op = advance();
+      const operand = parseUnary();
+      return { type: 'UnaryExpr', op: 'not', operand, line: op.line, col: op.col };
+    }
+    return parsePrimary();
+  }
+
+  function parsePrimary() {
+    const t = peek();
+    if (t.type === 'NUMBER') { advance(); return { type: 'NumberLit', value: t.value, line: t.line, col: t.col }; }
+    if (t.type === 'STRING') { advance(); return { type: 'StringLit', value: t.value, line: t.line, col: t.col }; }
+    if (t.type === 'TRUE') { advance(); return { type: 'BoolLit', value: true, line: t.line, col: t.col }; }
+    if (t.type === 'FALSE') { advance(); return { type: 'BoolLit', value: false, line: t.line, col: t.col }; }
+    if (t.type === 'NULL') { advance(); return { type: 'NullLit', line: t.line, col: t.col }; }
+    if (t.type === '(') { advance(); const e = parseExpr(); expect(')'); return e; }
+    if (t.type === '[') return parseListLit();
+    if (t.type === '{') return parseMapLit();
+    if (t.type === 'IDENT' || t.type === 'BUILTIN') {
+      const id = advance();
+      if (peek().type === '(') {
+        advance();
+        const args = [];
+        if (peek().type !== ')') {
+          args.push(parseExpr());
+          while (peek().type === 'COMMA') { advance(); args.push(parseExpr()); }
+        }
+        expect(')');
+        return { type: 'CallExpr', callee: id.value, args, line: id.line, col: id.col };
+      }
+      return { type: 'Ident', name: id.value, line: id.line, col: id.col };
+    }
+    throw makeError(`Unexpected token '${t.value}' (${t.type})`, t.line, t.col);
+  }
+
+  function parseListLit() {
+    const lb = advance();
+    const elements = [];
+    if (peek().type !== ']') {
+      elements.push(parseExpr());
+      while (peek().type === 'COMMA') { advance(); if (peek().type === ']') break; elements.push(parseExpr()); }
+    }
+    expect(']');
+    return { type: 'ListLit', elements, line: lb.line, col: lb.col };
+  }
+
+  function parseMapLit() {
+    const lb = advance();
+    const pairs = [];
+    if (peek().type !== '}') {
+      const key = parseExpr();
+      expect('COLON');
+      const val = parseExpr();
+      pairs.push({ key, val });
+      while (peek().type === 'COMMA') { advance(); if (peek().type === '}') break; const k = parseExpr(); expect('COLON'); const v = parseExpr(); pairs.push({ key: k, val: v }); }
+    }
+    expect('}');
+    return { type: 'MapLit', pairs, line: lb.line, col: lb.col };
+  }
+
+  return parseProgram();
+}
+
+// --- Interpreter ---
+class Env {
+  constructor(parent) { this.vars = Object.create(null); this.parent = parent; }
+  define(name, val) { this.vars[name] = val; }
+  get(name) {
+    if (name in this.vars) return this.vars[name];
+    if (this.parent) return this.parent.get(name);
+    throw new Error(`Undefined variable: ${name}`);
+  }
+  set(name, val) {
+    if (name in this.vars) { this.vars[name] = val; return; }
+    if (this.parent) { this.parent.set(name, val); return; }
+    throw new Error(`Undefined variable: ${name}`);
+  }
+  has(name) {
+    if (name in this.vars) return true;
+    if (this.parent) return this.parent.has(name);
+    return false;
+  }
+}
+
+class ReturnSignal { constructor(val) { this.val = val; } }
+
+function interpret(ast, opts = {}) {
+  const { onPrint, onTurtle, stepBudget = 1000000 } = opts;
+  let steps = 0;
+  function tick() { steps++; if (steps > stepBudget) throw makeError('Execution timeout (infinite loop?)', 0, 0); }
+
+  const globalEnv = new Env(null);
+
+  function turtleCall(cmd, ...args) { if (onTurtle) onTurtle(cmd, ...args); }
+
+  function callBuiltin(name, args, line, col) {
+    switch (name) {
+      case 'print': if (onPrint) onPrint(args.map(v => repr(v)).join(' ')); return null;
+      case 'len': {
+        if (typeof args[0] === 'string' || Array.isArray(args[0])) return args[0].length;
+        throw makeError('len: expected string or list', line, col);
+      }
+      case 'push': {
+        if (!Array.isArray(args[0])) throw makeError('push: first arg must be a list', line, col);
+        args[0].push(args[1]); return null;
+      }
+      case 'range': {
+        let start = 0, end, step = 1;
+        if (args.length === 1) { end = args[0]; }
+        else if (args.length === 2) { start = args[0]; end = args[1]; }
+        else { start = args[0]; end = args[1]; step = args[2]; }
+        const result = [];
+        if (step > 0) for (let i = start; i < end; i += step) result.push(i);
+        else if (step < 0) for (let i = start; i > end; i += step) result.push(i);
+        return result;
+      }
+      case 'str': return repr(args[0]);
+      case 'forward': turtleCall('forward', args[0]); return null;
+      case 'back': turtleCall('back', args[0]); return null;
+      case 'left': turtleCall('left', args[0]); return null;
+      case 'right': turtleCall('right', args[0]); return null;
+      case 'penup': turtleCall('penup'); return null;
+      case 'pendown': turtleCall('pendown'); return null;
+      case 'color': turtleCall('color', args[0]); return null;
+      default: throw makeError(`Unknown builtin: ${name}`, line, col);
+    }
+  }
+
+  function repr(v) {
+    if (v === null) return 'null';
+    if (typeof v === 'string') return v;
+    if (Array.isArray(v)) return '[' + v.map(repr).join(', ') + ']';
+    if (typeof v === 'object' && v && v.__map) return '{' + Object.entries(v.__map).map(([k,val])=>k+': '+repr(val)).join(', ') + '}';
+    return String(v);
+  }
+
+  function makeMap(pairs) {
+    const obj = { __map: Object.create(null) };
+    for (const [k, v] of pairs) obj.__map[k] = v;
+    return obj;
+  }
+
+  function makeClosure(params, body, env) {
+    const fn = function(...args) {
+      const env2 = new Env(env);
+      for (let i = 0; i < params.length; i++) env2.define(params[i], args[i]);
+      try { execBlock(body, env2); } catch(e) { if (e instanceof ReturnSignal) return e.val; throw e; }
+      return null;
+    };
+    fn.__isFunc = true;
+    return fn;
+  }
+
+  function execBlock(block, env) {
+    for (const stmt of block.body) execStmt(stmt, env);
+  }
+
+  function execStmt(node, env) {
+    tick();
+    switch (node.type) {
+      case 'LetDecl': {
+        const val = evalExpr(node.value, env);
+        env.define(node.name, val);
+        return;
+      }
+      case 'ExprStmt': evalExpr(node.expr, env); return;
+      case 'IfStmt': {
+        if (truthy(evalExpr(node.cond, env))) execBlock(node.cons, new Env(env));
+        else if (node.alt) execBlock(node.alt, new Env(env));
+        return;
+      }
+      case 'WhileStmt': {
+        while (truthy(evalExpr(node.cond, env))) { tick(); execBlock(node.body, new Env(env)); }
+        return;
+      }
+      case 'ForStmt': {
+        const iter = evalExpr(node.iter, env);
+        if (!Array.isArray(iter)) throw makeError('for: expected a list', node.line, node.col);
+        for (const item of iter) {
+          tick();
+          const env2 = new Env(env);
+          env2.define(node.name, item);
+          execBlock(node.body, env2);
+        }
+        return;
+      }
+      case 'FnDecl': {
+        env.define(node.name, makeClosure(node.params, node.body, env));
+        return;
+      }
+      case 'ReturnStmt': {
+        throw new ReturnSignal(node.value ? evalExpr(node.value, env) : null);
+      }
+      default: throw makeError(`Unknown statement type: ${node.type}`, node.line||0, node.col||0);
+    }
+  }
+
+  function truthy(v) { return v !== null && v !== false && v !== 0 && v !== ''; }
+
+  function evalExpr(node, env) {
+    tick();
+    switch (node.type) {
+      case 'NumberLit': return node.value;
+      case 'StringLit': return node.value;
+      case 'BoolLit': return node.value;
+      case 'NullLit': return null;
+      case 'Ident': return env.get(node.name);
+      case 'ListLit': return node.elements.map(e => evalExpr(e, env));
+      case 'MapLit': return makeMap(node.pairs.map(p => [evalExpr(p.key, env), evalExpr(p.val, env)]));
+      case 'BinaryExpr': return evalBinary(node, env);
+      case 'UnaryExpr': return evalUnary(node, env);
+      case 'CallExpr': return evalCall(node, env);
+      default: throw makeError(`Unknown expression type: ${node.type}`, node.line||0, node.col||0);
+    }
+  }
+
+  function evalBinary(node, env) {
+    if (node.op === 'and') return truthy(evalExpr(node.left, env)) ? evalExpr(node.right, env) : evalExpr(node.left, env);
+    if (node.op === 'or') return truthy(evalExpr(node.left, env)) ? evalExpr(node.left, env) : evalExpr(node.right, env);
+    const l = evalExpr(node.left, env), r = evalExpr(node.right, env);
+    switch (node.op) {
+      case '+': if (typeof l === 'string' || typeof r === 'string') return String(l) + String(r); return l + r;
+      case '-': return l - r;
+      case '*': return l * r;
+      case '/': if (r === 0) throw makeError('Division by zero', node.line, node.col); return l / r;
+      case '%': return l % r;
+      case '==': return l === r;
+      case '!=': return l !== r;
+      case '<': return l < r;
+      case '>': return l > r;
+      case '<=': return l <= r;
+      case '>=': return l >= r;
+      default: throw makeError(`Unknown operator: ${node.op}`, node.line, node.col);
+    }
+  }
+
+  function evalUnary(node, env) {
+    const v = evalExpr(node.operand, env);
+    if (node.op === '-') return -v;
+    if (node.op === 'not') return !truthy(v);
+    throw makeError(`Unknown unary op: ${node.op}`, node.line, node.col);
+  }
+
+  function evalCall(node, env) {
+    const name = node.callee;
+    if (BUILTINS.has(name)) return callBuiltin(name, node.args.map(a => evalExpr(a, env)), node.line, node.col);
+    const fn = env.get(name);
+    if (typeof fn === 'function') return fn(...node.args.map(a => evalExpr(a, env)));
+    throw makeError(`${name} is not a function`, node.line, node.col);
+  }
+
+  execBlock(ast, globalEnv);
+}
+
+// ============================================================
+// EXAMPLE PROGRAMS
+// ============================================================
+const EXAMPLES = {};
+
+EXAMPLES.factorial = `# Recursive Factorial
+fn factorial(n) {
+  if (n <= 1) { return 1; }
+  return n * factorial(n - 1);
+}
+
+print("Factorial of 10 is: " + str(factorial(10)));
+print("Factorial of 5 is: " + str(factorial(5)));
+print("Factorial of 20 is: " + str(factorial(20)));`;
+
+EXAMPLES.fibonacci = `# Recursive Fibonacci
+fn fib(n) {
+  if (n <= 1) { return n; }
+  return fib(n - 1) + fib(n - 2);
+}
+
+print("Fibonacci sequence:")
+for i in range(15) {
+  print("  fib(" + str(i) + ") = " + str(fib(i)));
+}`;
+
+EXAMPLES.fizzbuzz = `# FizzBuzz
+for i in range(1, 31) {
+  if (i % 15 == 0) {
+    print("FizzBuzz");
+  } else if (i % 3 == 0) {
+    print("Fizz");
+  } else if (i % 5 == 0) {
+    print("Buzz");
+  } else {
+    print(str(i));
+  }
+}`;
+
+EXAMPLES.fractal_tree = `# Recursive Fractal Tree
+fn tree(length, depth) {
+  if (depth == 0) { return null; }
+  forward(length);
+  color("darkgreen");
+  left(25);
+  tree(length * 0.7, depth - 1);
+  right(50);
+  tree(length * 0.7, depth - 1);
+  left(25);
+  back(length);
+}
+
+color("brown");
+penup();
+back(150);
+pendown();
+left(90);
+tree(100, 9);`;
+
+EXAMPLES.koch_snowflake = `# Koch Snowflake
+fn koch(length, depth) {
+  if (depth == 0) { forward(length); return null; }
+  koch(length / 3, depth - 1);
+  left(60);
+  koch(length / 3, depth - 1);
+  right(120);
+  koch(length / 3, depth - 1);
+  left(60);
+  koch(length / 3, depth - 1);
+}
+
+color("deepskyblue");
+penup();
+back(100);
+right(90);
+pendown();
+koch(250, 4);`;
+
+EXAMPLES.colorful_spiral = `# Colorful Spiral
+fn spiral(size, steps, i) {
+  if (i >= steps) { return null; }
+  color("hsl(" + str(i * 360 / steps) + ", 70%, 50%)");
+  forward(size);
+  right(91);
+  spiral(size + 0.5, steps, i + 1);
+}
+
+color("red");
+spiral(2, 200, 0);`;
+
+// ============================================================
+// UI CODE
+// ============================================================
+if (typeof window !== 'undefined') {
+(function() {
+  const editor = document.getElementById('editor');
+  const highlight = document.getElementById('highlight');
+  const lineNumbers = document.getElementById('line-numbers');
+  const consoleOutput = document.getElementById('console-output');
+  const canvas = document.getElementById('turtle-canvas');
+  const ctx = canvas.getContext('2d');
+  const astViewer = document.getElementById('ast-viewer');
+  const btnRun = document.getElementById('btn-run');
+  const btnStop = document.getElementById('btn-stop');
+  const exampleSelect = document.getElementById('example-select');
+  const speedSlider = document.getElementById('speed-slider');
+  const speedVal = document.getElementById('speed-val');
+
+  let running = false;
+  let stopRequested = false;
+
+  // Turtle state
+  let turtle = { x: 300, y: 250, angle: -90, penDown: true, color: '#000' };
+  let turtleQueue = [];
+  let animFrame = null;
+
+  function resetTurtle() {
+    turtle = { x: 300, y: 250, angle: -90, penDown: true, color: '#000' };
+    turtleQueue = [];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#fdf6e3';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function processTurtleCmd(cmd, ...args) {
+    turtleQueue.push({ cmd, args });
+  }
+
+  function executeTurtleCmds() {
+    const speed = parseInt(speedSlider.value);
+    const cmdsPerFrame = Math.max(1, Math.floor(speed / 5));
+    for (let i = 0; i < cmdsPerFrame && turtleQueue.length > 0; i++) {
+      const { cmd, args } = turtleQueue.shift();
+      switch (cmd) {
+        case 'forward': {
+          const dist = args[0] || 0;
+          const rad = turtle.angle * Math.PI / 180;
+          const nx = turtle.x + dist * Math.cos(rad);
+          const ny = turtle.y + dist * Math.sin(rad);
+          if (turtle.penDown) {
+            ctx.beginPath();
+            ctx.moveTo(turtle.x, turtle.y);
+            ctx.lineTo(nx, ny);
+            ctx.strokeStyle = turtle.color;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+          turtle.x = nx; turtle.y = ny;
+          break;
+        }
+        case 'back': {
+          const dist = args[0] || 0;
+          const rad = turtle.angle * Math.PI / 180;
+          const nx = turtle.x - dist * Math.cos(rad);
+          const ny = turtle.y - dist * Math.sin(rad);
+          if (turtle.penDown) {
+            ctx.beginPath();
+            ctx.moveTo(turtle.x, turtle.y);
+            ctx.lineTo(nx, ny);
+            ctx.strokeStyle = turtle.color;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+          turtle.x = nx; turtle.y = ny;
+          break;
+        }
+        case 'left': turtle.angle -= (args[0] || 0); break;
+        case 'right': turtle.angle += (args[0] || 0); break;
+        case 'penup': turtle.penDown = false; break;
+        case 'pendown': turtle.penDown = true; break;
+        case 'color': turtle.color = args[0] || '#000'; break;
+      }
+    }
+    drawTurtleMarker();
+    if (turtleQueue.length > 0 && !stopRequested) {
+      animFrame = requestAnimationFrame(executeTurtleCmds);
+    }
+  }
+
+  function drawTurtleMarker() {
+    // Draw a small triangle for the turtle
+    const size = 6;
+    const rad = turtle.angle * Math.PI / 180;
+    ctx.save();
+    ctx.translate(turtle.x, turtle.y);
+    ctx.rotate(rad);
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(-size, -size * 0.6);
+    ctx.lineTo(-size, size * 0.6);
+    ctx.closePath();
+    ctx.fillStyle = '#e64a19';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Syntax highlighting
+  function highlightCode(code) {
+    let result = '';
+    const lines = code.split('\n');
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      let i = 0;
+      let lineHtml = '';
+      while (i < line.length) {
+        if (line[i] === '#') {
+          lineHtml += '<span class="tok-cm">' + escHtml(line.slice(i)) + '</span>';
+          break;
+        }
+        if (/[a-zA-Z_]/.test(line[i])) {
+          let id = '';
+          while (i < line.length && /[a-zA-Z0-9_]/.test(line[i])) { id += line[i]; i++; }
+          if (KEYWORDS.has(id)) lineHtml += '<span class="kw">' + id + '</span>';
+          else if (BUILTINS.has(id)) lineHtml += '<span class="tok-bi">' + id + '</span>';
+          else lineHtml += id;
+        } else if (/[0-9]/.test(line[i])) {
+          let num = '';
+          while (i < line.length && /[0-9.]/.test(line[i])) { num += line[i]; i++; }
+          lineHtml += '<span class="tok-num">' + num + '</span>';
+        } else if (line[i] === '"' || line[i] === "'") {
+          const q = line[i]; i++;
+          let s = q;
+          while (i < line.length && line[i] !== q) { if (line[i] === '\\') { s += line[i]; i++; } s += line[i]; i++; }
+          if (i < line.length) { s += line[i]; i++; }
+          lineHtml += '<span class="tok-str">' + escHtml(s) + '</span>';
+        } else if ('+-*/%<>=!'.includes(line[i])) {
+          lineHtml += '<span class="tok-op">' + line[i] + '</span>'; i++;
+        } else {
+          lineHtml += escHtml(line[i]); i++;
+        }
+      }
+      result += lineHtml;
+      if (li < lines.length - 1) result += '\n';
+    }
+    return result;
+  }
+
+  function escHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  function updateEditor() {
+    const code = editor.value;
+    highlight.innerHTML = highlightCode(code) + '\n';
+    const lines = code.split('\n').length;
+    let ln = '';
+    for (let i = 1; i <= lines; i++) ln += i + '\n';
+    lineNumbers.textContent = ln;
+    localStorage.setItem('miniLangCode', code);
+  }
+
+  function syncScroll() {
+    highlight.scrollTop = editor.scrollTop;
+    highlight.scrollLeft = editor.scrollLeft;
+    lineNumbers.scrollTop = editor.scrollTop;
+  }
+
+  editor.addEventListener('input', updateEditor);
+  editor.addEventListener('scroll', syncScroll);
+
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // Speed slider
+  speedSlider.addEventListener('input', () => { speedVal.textContent = speedSlider.value; });
+
+  // Example select
+  exampleSelect.addEventListener('change', () => {
+    const name = exampleSelect.value;
+    if (EXAMPLES[name]) { editor.value = EXAMPLES[name]; updateEditor(); }
+  });
+
+  // Console output
+  function logOutput(text) {
+    const span = document.createElement('span');
+    span.className = 'console-line';
+    span.textContent = text;
+    consoleOutput.appendChild(span);
+    consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  }
+
+  function logError(msg, line, col) {
+    const span = document.createElement('span');
+    span.className = 'console-error';
+    span.textContent = msg;
+    if (line) {
+      span.addEventListener('click', () => {
+        const lines = editor.value.split('\n');
+        let pos = 0;
+        for (let i = 0; i < line - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+        if (col) pos += col - 1;
+        editor.focus();
+        editor.setSelectionRange(pos, pos + (lines[line-1]||'').length);
+      });
+    }
+    consoleOutput.appendChild(span);
+    consoleOutput.appendChild(document.createTextNode('\n'));
+    consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  }
+
+  // Run
+  btnRun.addEventListener('click', () => {
+    if (running) return;
+    running = true;
+    stopRequested = false;
+    btnRun.disabled = true;
+    btnStop.disabled = false;
+    consoleOutput.innerHTML = '';
+    resetTurtle();
+
+    const code = editor.value;
+    let ast = null;
+
+    try {
+      const tokens = tokenize(code);
+      ast = parse(tokens);
+      astViewer.textContent = JSON.stringify(ast, null, 2);
+    } catch (e) {
+      logError(e.message, e.langLine, e.langCol);
+      running = false;
+      btnRun.disabled = false;
+      btnStop.disabled = true;
+      return;
+    }
+
+    try {
+      interpret(ast, {
+        onPrint: logOutput,
+        onTurtle: processTurtleCmd,
+        stepBudget: 1000000
+      });
+    } catch (e) {
+      logError(e.message, e.langLine, e.langCol);
+    }
+
+    // Process turtle commands with animation
+    if (turtleQueue.length > 0) {
+      executeTurtleCmds();
+    } else {
+      drawTurtleMarker();
+    }
+
+    running = false;
+    btnRun.disabled = false;
+    btnStop.disabled = true;
+  });
+
+  btnStop.addEventListener('click', () => {
+    stopRequested = true;
+    turtleQueue = [];
+    if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+    running = false;
+    btnRun.disabled = false;
+    btnStop.disabled = true;
+    logOutput('--- Execution stopped ---');
+  });
+
+  // Init
+  const saved = localStorage.getItem('miniLangCode');
+  if (saved) { editor.value = saved; }
+  else { editor.value = EXAMPLES.fractal_tree; }
+  updateEditor();
+
+  // Auto-run fractal tree on load
+  setTimeout(() => btnRun.click(), 100);
+})();
+}
+
+// Export for Node.js testing
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { tokenize, parse, interpret, makeError, EXAMPLES, KEYWORDS, BUILTINS };
+}
+</script>
+</body>
+</html>

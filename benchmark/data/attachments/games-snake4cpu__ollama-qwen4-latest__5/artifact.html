@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Snake 4CPU</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #1a1a2e;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  font-family: 'Courier New', monospace;
+  color: #eee;
+}
+#game-container {
+  text-align: center;
+}
+#menu-screen, #gameover-screen {
+  background: #16213e;
+  border: 2px solid #0f3460;
+  border-radius: 12px;
+  padding: 40px;
+  max-width: 500px;
+  margin: 0 auto;
+}
+#menu-screen h1, #gameover-screen h1 {
+  font-size: 2.5em;
+  margin-bottom: 30px;
+  color: #e94560;
+}
+.menu-btn {
+  display: block;
+  width: 100%;
+  padding: 15px;
+  margin: 10px 0;
+  font-size: 1.2em;
+  font-family: 'Courier New', monospace;
+  background: #0f3460;
+  color: #eee;
+  border: 2px solid #e94560;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.menu-btn:hover {
+  background: #e94560;
+  color: #fff;
+}
+#gameover-screen p {
+  font-size: 1.3em;
+  margin: 15px 0;
+}
+#winner-text {
+  color: #e94560;
+  font-size: 1.5em;
+}
+canvas {
+  border: 2px solid #0f3460;
+  border-radius: 4px;
+  display: block;
+  margin: 0 auto;
+}
+#score-panel {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  margin: 10px auto;
+  flex-wrap: wrap;
+  max-width: 600px;
+}
+.score-box {
+  background: #16213e;
+  border: 1px solid #0f3460;
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-size: 1em;
+}
+.score-box .label { color: #aaa; font-size: 0.85em; }
+.score-box .value { color: #e94560; font-weight: bold; font-size: 1.3em; }
+#controls-hint {
+  margin-top: 8px;
+  font-size: 0.85em;
+  color: #666;
+}
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <!-- MENU SCREEN -->
+  <div id="menu-screen">
+    <h1>🐍 Snake</h1>
+    <button class="menu-btn" onclick="startGame('pvp')">Human vs Human</button>
+    <button class="menu-btn" onclick="startGame('cpu')">CPU vs Human</button>
+    <button class="menu-btn" onclick="startGame('4cpu')">4 CPU</button>
+    <p style="margin-top:20px;color:#666;font-size:0.9em;">
+      P1: WASD &nbsp;|&nbsp; P2: Arrows &nbsp;|&nbsp; Space: Pause
+    </p>
+  </div>
+
+  <!-- GAME OVER SCREEN -->
+  <div id="gameover-screen" class="hidden">
+    <h1>Game Over</h1>
+    <p id="winner-text"></p>
+    <p id="final-scores"></p>
+    <button class="menu-btn" onclick="backToMenu()">Back to Menu</button>
+    <p style="margin-top:10px;color:#666;">Press any key to restart</p>
+  </div>
+
+  <!-- GAME AREA -->
+  <div id="game-area" class="hidden">
+    <div id="score-panel"></div>
+    <canvas id="canvas" width="600" height="600"></canvas>
+    <div id="controls-hint">Press ESC to return to menu</div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const GRID = 30;
+const CELL = canvas.width / GRID;
+
+let gameMode = null;
+let gameLoop = null;
+let gameRunning = false;
+let gamePaused = false;
+let snakes = [];
+let foods = [];
+let scores = [];
+let playerNames = [];
+let playerColors = [];
+let aliveFlags = [];
+let tickInterval = 120;
+
+const DIR = {
+  UP: {x:0, y:-1},
+  DOWN: {x:0, y:1},
+  LEFT: {x:-1, y:0},
+  RIGHT: {x:1, y:0}
+};
+
+const COLOR_PALETTES = [
+  {head:'#e94560', body:'#c81e45', food:'#ff6b6b'},
+  {head:'#0f3460', body:'#16213e', food:'#4ecdc4'},
+  {head:'#533483', body:'#3b1f6e', food:'#f9ed69'},
+  {head:'#2b6777', body:'#1a4a5a', food:'#c7f464'}
+];
+
+function createSnake(startX, startY, dir, colorIdx) {
+  const segments = [];
+  for (let i = 0; i < 3; i++) {
+    segments.push({x: startX - dir.x * i, y: startY - dir.y * i});
+  }
+  return {
+    segments,
+    dir: {...dir},
+    nextDir: {...dir},
+    alive: true,
+    colorIdx,
+    grow: false
+  };
+}
+
+function randomFood(exclude) {
+  const occupied = new Set();
+  for (const s of snakes) {
+    for (const seg of s.segments) {
+      occupied.add(seg.x + ',' + seg.y);
+    }
+  }
+  for (const f of foods) {
+    occupied.add(f.x + ',' + f.y);
+  }
+  let attempts = 0;
+  while (attempts < 900) {
+    const x = Math.floor(Math.random() * GRID);
+    const y = Math.floor(Math.random() * GRID);
+    if (!occupied.has(x + ',' + y)) {
+      return {x, y};
+    }
+    attempts++;
+  }
+  return {x: 0, y: 0};
+}
+
+function startGame(mode) {
+  gameMode = mode;
+  snakes = [];
+  foods = [];
+  scores = [];
+  playerNames = [];
+  playerColors = [];
+  aliveFlags = [];
+  gameRunning = true;
+  gamePaused = false;
+
+  document.getElementById('menu-screen').classList.add('hidden');
+  document.getElementById('gameover-screen').classList.add('hidden');
+  document.getElementById('game-area').classList.remove('hidden');
+
+  // Build score panel
+  const panel = document.getElementById('score-panel');
+  panel.innerHTML = '';
+
+  if (mode === 'pvp') {
+    // Player 1: top-left, moving right
+    snakes.push(createSnake(5, 15, DIR.RIGHT, 0));
+    playerNames.push('P1 (WASD)');
+    playerColors.push(COLOR_PALETTES[0]);
+    scores.push(0);
+
+    // Player 2: bottom-right, moving left
+    snakes.push(createSnake(24, 15, DIR.LEFT, 1));
+    playerNames.push('P2 (Arrows)');
+    playerColors.push(COLOR_PALETTES[1]);
+    scores.push(0);
+  } else if (mode === 'cpu') {
+    // Human: top-left
+    snakes.push(createSnake(5, 15, DIR.RIGHT, 0));
+    playerNames.push('You (WASD)');
+    playerColors.push(COLOR_PALETTES[0]);
+    scores.push(0);
+
+    // CPU: bottom-right
+    snakes.push(createSnake(24, 15, DIR.LEFT, 1));
+    playerNames.push('CPU');
+    playerColors.push(COLOR_PALETTES[1]);
+    scores.push(0);
+  } else if (mode === '4cpu') {
+    const starts = [
+      {x: 5, y: 5, dir: DIR.RIGHT},
+      {x: 24, y: 5, dir: DIR.LEFT},
+      {x: 5, y: 24, dir: DIR.RIGHT},
+      {x: 24, y: 24, dir: DIR.LEFT}
+    ];
+    for (let i = 0; i < 4; i++) {
+      snakes.push(createSnake(starts[i].x, starts[i].y, starts[i].dir, i));
+      playerNames.push('CPU ' + (i + 1));
+      playerColors.push(COLOR_PALETTES[i]);
+      scores.push(0);
+    }
+  }
+
+  // Spawn initial food
+  for (let i = 0; i < snakes.length; i++) {
+    foods.push(randomFood());
+  }
+
+  // Build score display
+  for (let i = 0; i < snakes.length; i++) {
+    const box = document.createElement('div');
+    box.className = 'score-box';
+    box.id = 'score-' + i;
+    box.innerHTML = '<div class="label">' + playerNames[i] + '</div><div class="value">0</div>';
+    panel.appendChild(box);
+  }
+
+  if (gameLoop) clearInterval(gameLoop);
+  gameLoop = setInterval(gameTick, tickInterval);
+}
+
+function gameTick() {
+  if (!gameRunning || gamePaused) return;
+
+  // CPU AI moves
+  for (let i = 0; i < snakes.length; i++) {
+    if (!snakes[i].alive) continue;
+    if (gameMode === 'cpu' && i === 1) {
+      cpuMove(i);
+    } else if (gameMode === '4cpu') {
+      cpuMove(i);
+    }
+  }
+
+  // Move all snakes
+  for (let i = 0; i < snakes.length; i++) {
+    if (!snakes[i].alive) continue;
+    moveSnake(i);
+  }
+
+  // Check collisions
+  for (let i = 0; i < snakes.length; i++) {
+    if (!snakes[i].alive) continue;
+    checkCollision(i);
+  }
+
+  // Check food eating
+  for (let i = 0; i < snakes.length; i++) {
+    if (!snakes[i].alive) continue;
+    checkFood(i);
+  }
+
+  // Check win/lose
+  checkGameEnd();
+
+  // Draw
+  draw();
+}
+
+function moveSnake(idx) {
+  const snake = snakes[idx];
+  snake.dir = {...snake.nextDir};
+  const head = snake.segments[0];
+  const newHead = {x: head.x + snake.dir.x, y: head.y + snake.dir.y};
+
+  // Wrap or die at walls
+  if (newHead.x < 0 || newHead.x >= GRID || newHead.y < 0 || newHead.y >= GRID) {
+    snake.alive = false;
+    return;
+  }
+
+  snake.segments.unshift(newHead);
+  if (!snake.grow) {
+    snake.segments.pop();
+  } else {
+    snake.grow = false;
+  }
+}
+
+function checkCollision(idx) {
+  const snake = snakes[idx];
+  if (!snake.alive) return;
+  const head = snake.segments[0];
+
+  // Check against all snakes
+  for (let i = 0; i < snakes.length; i++) {
+    const other = snakes[i];
+    if (!other.alive) continue;
+    const start = (i === idx) ? 1 : 0;
+    for (let j = start; j < other.segments.length; j++) {
+      if (other.segments[j].x === head.x && other.segments[j].y === head.y) {
+        snake.alive = false;
+        return;
+      }
+    }
+  }
+}
+
+function checkFood(idx) {
+  const snake = snakes[idx];
+  if (!snake.alive) return;
+  const head = snake.segments[0];
+
+  for (let i = foods.length - 1; i >= 0; i--) {
+    if (foods[i].x === head.x && foods[i].y === head.y) {
+      snake.grow = true;
+      scores[idx]++;
+      foods[i] = randomFood();
+      updateScoreDisplay();
+      break;
+    }
+  }
+}
+
+function updateScoreDisplay() {
+  for (let i = 0; i < snakes.length; i++) {
+    const el = document.getElementById('score-' + i);
+    if (el) {
+      el.querySelector('.value').textContent = scores[i];
+    }
+  }
+}
+
+function checkGameEnd() {
+  const aliveCount = snakes.filter(s => s.alive).length;
+
+  if (gameMode === 'pvp') {
+    if (snakes[0].alive && !snakes[1].alive) {
+      endGame('Player 1 Wins! 🎉');
+    } else if (snakes[1].alive && !snakes[0].alive) {
+      endGame('Player 2 Wins! 🎉');
+    } else if (!snakes[0].alive && !snakes[1].alive) {
+      endGame('Draw! 🤝');
+    }
+  } else if (gameMode === 'cpu') {
+    if (!snakes[0].alive) {
+      endGame('CPU Wins! 🤖');
+    } else if (!snakes[1].alive) {
+      endGame('You Win! 🎉');
+    }
+  } else if (gameMode === '4cpu') {
+    if (aliveCount <= 1) {
+      const winnerIdx = snakes.findIndex(s => s.alive);
+      if (winnerIdx >= 0) {
+        endGame('CPU ' + (winnerIdx + 1) + ' Wins! 🏆');
+      } else {
+        endGame('All Crashed! 💀');
+      }
+    }
+  }
+}
+
+function endGame(message) {
+  gameRunning = false;
+  clearInterval(gameLoop);
+  gameLoop = null;
+
+  document.getElementById('game-area').classList.add('hidden');
+  document.getElementById('gameover-screen').classList.remove('hidden');
+  document.getElementById('winner-text').textContent = message;
+
+  let scoreText = '';
+  for (let i = 0; i < snakes.length; i++) {
+    scoreText += playerNames[i] + ': ' + scores[i] + '  |  ';
+  }
+  document.getElementById('final-scores').textContent = scoreText;
+}
+
+function backToMenu() {
+  document.getElementById('game-area').classList.add('hidden');
+  document.getElementById('gameover-screen').classList.add('hidden');
+  document.getElementById('menu-screen').classList.remove('hidden');
+}
+
+// CPU AI - uses BFS to find nearest food, avoids walls and bodies
+function cpuMove(idx) {
+  const snake = snakes[idx];
+  if (!snake.alive) return;
+
+  const head = snake.segments[0];
+  const targetFood = findNearestFood(head);
+
+  if (!targetFood) {
+    // No food found, just keep going or pick safe direction
+    pickSafeDirection(snake);
+    return;
+  }
+
+  // BFS to find path to food
+  const path = bfsToTarget(head, targetFood, idx);
+
+  if (path && path.length > 1) {
+    const next = path[1];
+    const dx = next.x - head.x;
+    const dy = next.y - head.y;
+    let newDir = null;
+    if (dx === 1) newDir = DIR.RIGHT;
+    else if (dx === -1) newDir = DIR.LEFT;
+    else if (dy === 1) newDir = DIR.DOWN;
+    else if (dy === -1) newDir = DIR.UP;
+
+    if (newDir && !isOpposite(snake.dir, newDir)) {
+      snake.nextDir = newDir;
+      return;
+    }
+  }
+
+  // Fallback: pick any safe direction
+  pickSafeDirection(snake);
+}
+
+function findNearestFood(head) {
+  if (foods.length === 0) return null;
+  let nearest = null;
+  let minDist = Infinity;
+  for (const f of foods) {
+    const dist = Math.abs(f.x - head.x) + Math.abs(f.y - head.y);
+    if (dist < minDist) {
+      minDist = dist;
+      nearest = f;
+    }
+  }
+  return nearest;
+}
+
+function bfsToTarget(start, target, selfIdx) {
+  const visited = new Set();
+  const queue = [{x: start.x, y: start.y, path: [{x: start.x, y: start.y}]}];
+  visited.add(start.x + ',' + start.y);
+
+  // Build occupied set (all snake bodies)
+  const occupied = new Set();
+  for (let i = 0; i < snakes.length; i++) {
+    const s = snakes[i];
+    if (!s.alive) continue;
+    for (let j = 0; j < s.segments.length; j++) {
+      // Skip the head of self (it will move)
+      if (i === selfIdx && j === 0) continue;
+      occupied.add(s.segments[j].x + ',' + s.segments[j].y);
+    }
+  }
+
+  const dirs = [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT];
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head++];
+    if (current.x === target.x && current.y === target.y) {
+      return current.path;
+    }
+
+    for (const d of dirs) {
+      const nx = current.x + d.x;
+      const ny = current.y + d.y;
+      const key = nx + ',' + ny;
+      if (nx < 0 || nx >= GRID || ny < 0 || ny >= GRID) continue;
+      if (visited.has(key)) continue;
+      if (occupied.has(key)) continue;
+      visited.add(key);
+      queue.push({x: nx, y: ny, path: current.path.concat([{x: nx, y: ny}])});
+    }
+  }
+  return null;
+}
+
+function isOpposite(d1, d2) {
+  return (d1.x + d2.x === 0 && d1.y + d2.y === 0);
+}
+
+function pickSafeDirection(snake) {
+  const head = snake.segments[0];
+  const dirs = [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT];
+  const safe = [];
+
+  for (const d of dirs) {
+    if (isOpposite(snake.dir, d)) continue;
+    const nx = head.x + d.x;
+    const ny = head.y + d.y;
+    if (nx < 0 || nx >= GRID || ny < 0 || ny >= GRID) continue;
+
+    let blocked = false;
+    for (let i = 0; i < snakes.length; i++) {
+      const s = snakes[i];
+      if (!s.alive) continue;
+      for (let j = 0; j < s.segments.length; j++) {
+        if (s.segments[j].x === nx && s.segments[j].y === ny) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) break;
+    }
+    if (!blocked) safe.push(d);
+  }
+
+  if (safe.length > 0) {
+    // Prefer current direction, then random
+    const current = safe.find(d => d.x === snake.dir.x && d.y === snake.dir.y);
+    if (current) {
+      snake.nextDir = current;
+    } else {
+      snake.nextDir = safe[Math.floor(Math.random() * safe.length)];
+    }
+  }
+}
+
+// Drawing
+function draw() {
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Draw grid lines (subtle)
+  ctx.strokeStyle = '#16213e';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i <= GRID; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * CELL, 0);
+    ctx.lineTo(i * CELL, canvas.height);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i * CELL);
+    ctx.lineTo(canvas.width, i * CELL);
+    ctx.stroke();
+  }
+
+  // Draw food
+  for (const f of foods) {
+    ctx.fillStyle = '#e94560';
+    ctx.beginPath();
+    ctx.arc(f.x * CELL + CELL / 2, f.y * CELL + CELL / 2, CELL / 2 - 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Draw snakes
+  for (let i = 0; i < snakes.length; i++) {
+    const snake = snakes[i];
+    if (!snake.alive) continue;
+    const palette = playerColors[i];
+
+    for (let j = 0; j < snake.segments.length; j++) {
+      const seg = snake.segments[j];
+      if (j === 0) {
+        // Head
+        ctx.fillStyle = palette.head;
+        ctx.fillRect(seg.x * CELL + 1, seg.y * CELL + 1, CELL - 2, CELL - 2);
+        // Eyes
+        ctx.fillStyle = '#fff';
+        const eyeSize = CELL / 5;
+        const cx = seg.x * CELL + CELL / 2;
+        const cy = seg.y * CELL + CELL / 2;
+        ctx.beginPath();
+        ctx.arc(cx - CELL / 5, cy - CELL / 5, eyeSize, 0, Math.PI * 2);
+        ctx.arc(cx + CELL / 5, cy + CELL / 5, eyeSize, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Body
+        ctx.fillStyle = palette.body;
+        ctx.fillRect(seg.x * CELL + 1, seg.y * CELL + 1, CELL - 2, CELL - 2);
+      }
+    }
+  }
+}
+
+// Keyboard input
+document.addEventListener('keydown', function(e) {
+  // Game over screen: any key restarts
+  if (!document.getElementById('gameover-screen').classList.contains('hidden')) {
+    startGame(gameMode);
+    return;
+  }
+
+  // Menu screen: don't handle game keys
+  if (!document.getElementById('game-area') || document.getElementById('game-area').classList.contains('hidden')) return;
+
+  if (e.key === 'Escape') {
+    backToMenu();
+    return;
+  }
+
+  if (e.key === ' ') {
+    e.preventDefault();
+    gamePaused = !gamePaused;
+    return;
+  }
+
+  if (!gameRunning || gamePaused) return;
+
+  // Player 1: WASD
+  if (snakes.length > 0 && snakes[0].alive) {
+    handleInput(0, e.key);
+  }
+
+  // Player 2: Arrows (in pvp mode)
+  if (gameMode === 'pvp' && snakes.length > 1 && snakes[1].alive) {
+    handleInput(1, e.key);
+  }
+});
+
+function handleInput(snakeIdx, key) {
+  const snake = snakes[snakeIdx];
+  const current = snake.dir;
+
+  switch (key) {
+    case 'w': case 'W':
+      if (current.y !== 1) snake.nextDir = DIR.UP;
+      break;
+    case 's': case 'S':
+      if (current.y !== -1) snake.nextDir = DIR.DOWN;
+      break;
+    case 'a': case 'A':
+      if (current.x !== 1) snake.nextDir = DIR.LEFT;
+      break;
+    case 'd': case 'D':
+      if (current.x !== -1) snake.nextDir = DIR.RIGHT;
+      break;
+    case 'ArrowUp':
+      if (current.y !== 1) snake.nextDir = DIR.UP;
+      break;
+    case 'ArrowDown':
+      if (current.y !== -1) snake.nextDir = DIR.DOWN;
+      break;
+    case 'ArrowLeft':
+      if (current.x !== 1) snake.nextDir = DIR.LEFT;
+      break;
+    case 'ArrowRight':
+      if (current.x !== -1) snake.nextDir = DIR.RIGHT;
+      break;
+  }
+}
+</script>
+</body>
+</html>

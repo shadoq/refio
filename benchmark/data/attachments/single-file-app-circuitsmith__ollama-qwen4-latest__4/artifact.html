@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CircuitSmith — Digital Logic Simulator</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{--bg:#1e1e1e;--bg2:#252526;--bg3:#2d2d2d;--bg4:#3c3c3c;--text:#e0e0e0;--text2:#a0a0a0;--accent:#007bff;--accent2:#0056b3;--green:#4ec92e;--red:#f44747;--yellow:#dcdcaa;--border:#444;--wire0:#555;--wire1:#4ec92e;--wireU:#dcdcaa;--wireZ:#f44747;}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Segoe UI',Tahoma,sans-serif;font-size:13px;background:var(--bg);color:var(--text);}
+#app{display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:200px 1fr 220px;width:100%;height:100%;}
+#toolbar{grid-column:1/-1;display:flex;align-items:center;gap:4px;padding:4px 8px;background:var(--bg2);border-bottom:1px solid var(--border);flex-wrap:wrap;z-index:10;}
+#toolbar .sep{width:1px;height:24px;background:var(--border);margin:0 4px;}
+#toolbar button,#toolbar select{background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:4px 10px;border-radius:3px;cursor:pointer;font-size:12px;white-space:nowrap;}
+#toolbar button:hover,#toolbar select:hover{background:var(--bg4);}
+#toolbar button.active{background:var(--accent);color:#fff;border-color:var(--accent);}
+#toolbar input[type=range]{width:100px;vertical-align:middle;}
+#toolbar label{font-size:11px;color:var(--text2);}
+#sidebar{grid-row:2;grid-column:1;background:var(--bg2);border-right:1px solid var(--border);overflow-y:auto;padding:6px;}
+#sidebar h3{font-size:11px;text-transform:uppercase;color:var(--accent);margin:8px 0 4px;padding-bottom:2px;border-bottom:1px solid var(--border);}
+.palette-item{display:block;width:100%;text-align:left;background:var(--bg3);color:var(--text);border:1px solid transparent;padding:5px 8px;margin:2px 0;border-radius:3px;cursor:pointer;font-size:12px;}
+.palette-item:hover{border-color:var(--accent);background:var(--bg4);}
+#canvas-wrap{grid-row:2;grid-column:2;position:relative;overflow:hidden;background:#1a1a2e;}
+#mainCanvas{display:block;width:100%;height:100%;}
+#inspector{grid-row:2;grid-column:3;background:var(--bg2);border-left:1px solid var(--border);overflow-y:auto;padding:8px;}
+#inspector h3{font-size:12px;color:var(--accent);margin-bottom:6px;}
+#inspector .prop{display:flex;justify-content:space-between;align-items:center;margin:3px 0;font-size:12px;}
+#inspector .prop label{color:var(--text2);min-width:60px;}
+#inspector .prop span,#inspector .prop input,#inspector .prop select{color:var(--text);background:var(--bg3);border:1px solid var(--border);padding:2px 6px;border-radius:2px;font-size:12px;}
+#inspector .prop input{width:80px;}
+#statusbar{grid-column:1/-1;display:flex;gap:16px;padding:3px 10px;background:var(--bg2);border-top:1px solid var(--border);font-size:11px;color:var(--text2);}
+#statusbar span{white-space:nowrap;}
+.modal-overlay{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:100;justify-content:center;align-items:center;}
+.modal-overlay.show{display:flex;}
+.modal-box{background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:16px;max-width:90vw;max-height:85vh;overflow:auto;min-width:400px;min-height:200px;}
+.modal-box h2{font-size:14px;color:var(--accent);margin-bottom:8px;}
+.modal-box .close-btn{float:right;background:var(--red);color:#fff;border:none;padding:2px 8px;border-radius:3px;cursor:pointer;}
+.modal-box table{border-collapse:collapse;font-size:12px;margin-top:8px;}
+.modal-box table th,.modal-box table td{border:1px solid var(--border);padding:4px 8px;text-align:center;}
+.modal-box table th{background:var(--bg3);color:var(--accent);}
+.modal-box table td{background:var(--bg);}
+.modal-box .timing-canvas{border:1px solid var(--border);margin-top:8px;background:#111;}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="toolbar">
+<button id="btnRun" title="Run simulation">▶ Run</button>
+<button id="btnPause" title="Pause simulation">⏸ Pause</button>
+<button id="btnStep" title="Step one cycle">⏭ Step</button>
+<div class="sep"></div>
+<label>Speed: <input type="range" id="clockSpeed" min="1" max="60" value="4"> <span id="speedVal">4</span>Hz</label>
+<div class="sep"></div>
+<button id="btnUndo" title="Undo (Ctrl+Z)">↩ Undo</button>
+<button id="btnRedo" title="Redo (Ctrl+Y)">↪ Redo</button>
+<div class="sep"></div>
+<button id="btnCopy" title="Copy (Ctrl+C)">📋 Copy</button>
+<button id="btnPaste" title="Paste (Ctrl+V)">📌 Paste</button>
+<button id="btnRotate" title="Rotate (R)">🔄 Rotate</button>
+<button id="btnDelete" title="Delete (Del)">🗑 Delete</button>
+<div class="sep"></div>
+<button id="btnValidate" title="Validate circuit">✔ Validate</button>
+<button id="btnTruthTable" title="Truth Table">📊 Truth Table</button>
+<button id="btnTiming" title="Timing Diagram">📈 Timing</button>
+<div class="sep"></div>
+<button id="btnSave" title="Save to localStorage">💾 Save</button>
+<button id="btnLoad" title="Load from localStorage">📂 Load</button>
+<button id="btnExport" title="Export JSON">⬇ Export</button>
+<button id="btnImport" title="Import JSON">⬆ Import</button>
+<input type="file" id="fileInput" accept=".json" style="display:none">
+<div class="sep"></div>
+<select id="examplesSelect" title="Load example circuit">
+<option value="">— Examples —</option>
+<option value="halfAdder">Half Adder</option>
+<option value="fullAdder4bit">4-bit Adder</option>
+<option value="binaryCounter">Binary Counter</option>
+</select>
+<div class="sep"></div>
+<button id="btnGrid" class="active" title="Toggle grid">⊞ Grid</button>
+<button id="btnZoomIn" title="Zoom In">🔍+</button>
+<button id="btnZoomOut" title="Zoom Out">🔍−</button>
+<button id="btnZoomReset" title="Reset Zoom">1:1</button>
+<button id="btnClear" title="Clear all">✖ Clear</button>
+</div>
+
+<div id="sidebar">
+<h3>Sources</h3>
+<button class="palette-item" data-comp="InputSwitch">⏻ Input Switch</button>
+<button class="palette-item" data-comp="Button">⎚ Push Button</button>
+<button class="palette-item" data-comp="Clock">⏱ Clock</button>
+<button class="palette-item" data-comp="Constant">⏚ Constant</button>
+<h3>Gates</h3>
+<button class="palette-item" data-comp="NOT">¬ NOT</button>
+<button class="palette-item" data-comp="AND">&amp; AND</button>
+<button class="palette-item" data-comp="NAND">⊼ NAND</button>
+<button class="palette-item" data-comp="OR">∨ OR</button>
+<button class="palette-item" data-comp="NOR">⊽ NOR</button>
+<button class="palette-item" data-comp="XOR">⊕ XOR</button>
+<button class="palette-item" data-comp="XNOR">⊙ XNOR</button>
+<button class="palette-item" data-comp="TriState">▷ Tri-State Buffer</button>
+<h3>Sequential</h3>
+<button class="palette-item" data-comp="DFF">D Flip-Flop</button>
+<button class="palette-item" data-comp="JKFF">JK Flip-Flop</button>
+<button class="palette-item" data-comp="Register">⊟ Register (4-bit)</button>
+<button class="palette-item" data-comp="Counter">⊞ Counter (4-bit)</button>
+<h3>Display</h3>
+<button class="palette-item" data-comp="LED">💡 LED</button>
+<button class="palette-item" data-comp="SevenSegment">𝟖 Seven Segment</button>
+<h3> Misc</h3>
+<button class="palette-item" data-comp="Mux">⊵ Multiplexer (2:1)</button>
+<button class="palette-item" data-comp="Demux">⊶ Demultiplexer (1:2)</button>
+<button class="palette-item" data-comp="HalfAdder">⊕ Half Adder</button>
+<button class="palette-item" data-comp="FullAdder">⊕ Full Adder</button>
+<button class="palette-item" data-comp="Probe">🔍 Probe</button>
+</div>
+
+<div id="canvas-wrap">
+<canvas id="mainCanvas"></canvas>
+</div>
+
+<div id="inspector">
+<h3>Inspector</h3>
+<div id="inspectorContent"><em style="color:var(--text2)">Select a component</em></div>
+</div>
+
+<div id="statusbar">
+<span id="stCursor">Cursor: 0, 0</span>
+<span id="stZoom">Zoom: 100%</span>
+<span id="stSelection">Selected: 0</span>
+<span id="stSimState">State: Paused</span>
+<span id="stIterations">Iterations: 0</span>
+</div>
+</div>
+
+<div class="modal-overlay" id="modalOverlay">
+<div class="modal-box" id="modalBox">
+<button class="close-btn" id="modalClose">✕ Close</button>
+<div id="modalContent"></div>
+</div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+const GRID=20;
+const COMP_W=60,COMP_H=40;
+const MAX_ITER=200;
+const LS_KEY='circuitSmith_circuit';
+
+// ─── State ───
+let components=new Map();
+let wires=[];
+let selection=new Set();
+let clipboard=[];
+let historyStack=[];
+let historyIndex=-1;
+let simRunning=false;
+let simTime=0;
+let iterationCount=0;
+let unstable=false;
+let showGrid=true;
+let view={x:0,y:0,zoom:1};
+let nextId=1;
+let dragState=null;
+let wireState=null;
+let spaceDown=false;
+let lastMouse={x:0,y:0};
+let canvasMouse={x:0,y:0};
+let boxSelect=null;
+let clockPhase=0;
+let simInterval=null;
+let probeData={};
+
+// ─── Canvas ───
+const canvas=document.getElementById('mainCanvas');
+const ctx=canvas.getContext('2d');
+function resizeCanvas(){
+const r=canvas.parentElement.getBoundingClientRect();
+canvas.width=r.width*devicePixelRatio;
+canvas.height=r.height*devicePixelRatio;
+canvas.style.width=r.width+'px';
+canvas.style.height=r.height+'px';
+ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+window.addEventListener('resize',resizeCanvas);
+setTimeout(resizeCanvas,0);
+
+// ─── Component Base ───
+class Component{
+constructor(type,x,y){
+this.id=nextId++;
+this.type=type;
+this.x=x;this.y=y;
+this.rotation=0;
+this.inputs=[];
+this.outputs=[];
+this.state={};
+this.label='';
+this.initPins();
+}
+initPins(){
+switch(this.type){
+case'InputSwitch':this.inputs=[];this.outputs=[{name:'Q',value:0}];this.state={value:0};break;
+case'Button':this.inputs=[];this.outputs=[{name:'Q',value:0}];this.state={value:0,pressed:false};break;
+case'Clock':this.inputs=[];this.outputs=[{name:'Q',value:0}];this.state={value:0};break;
+case'Constant':this.inputs=[];this.outputs=[{name:'Q',value:1}];this.state={value:1};break;
+case'NOT':this.inputs=[{name:'A',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'AND':this.inputs=[{name:'A',value:0},{name:'B',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'NAND':this.inputs=[{name:'A',value:0},{name:'B',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'OR':this.inputs=[{name:'A',value:0},{name:'B',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'NOR':this.inputs=[{name:'A',value:0},{name:'B',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'XOR':this.inputs=[{name:'A',value:0},{name:'B',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'XNOR':this.inputs=[{name:'A',value:0},{name:'B',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'TriState':this.inputs=[{name:'A',value:0},{name:'EN',value:1}];this.outputs=[{name:'Y',value:'Z'}];break;
+case'LED':this.inputs=[{name:'A',value:0}];this.outputs=[];break;
+case'SevenSegment':this.inputs=[];for(let i=0;i<4;i++)this.inputs.push({name:'D'+i,value:0});this.outputs=[];break;
+case'Mux':this.inputs=[{name:'A',value:0},{name:'B',value:0},{name:'S',value:0}];this.outputs=[{name:'Y',value:0}];break;
+case'Demux':this.inputs=[{name:'A',value:0},{name:'S',value:0}];this.outputs=[{name:'Y0',value:0},{name:'Y1',value:0}];break;
+case'HalfAdder':this.inputs=[{name:'A',value:0},{name:'B',value:0}];this.outputs=[{name:'Sum',value:0},{name:'Carry',value:0}];break;
+case'FullAdder':this.inputs=[{name:'A',value:0},{name:'B',value:0},{name:'Cin',value:0}];this.outputs=[{name:'Sum',value:0},{name:'Cout',value:0}];break;
+case'DFF':this.inputs=[{name:'D',value:0},{name:'CLK',value:0},{name:'RST',value:0}];this.outputs=[{name:'Q',value:0},{name:'Qn',value:1}];break;
+case'JKFF':this.inputs=[{name:'J',value:0},{name:'K',value:0},{name:'CLK',value:0},{name:'RST',value:0}];this.outputs=[{name:'Q',value:0},{name:'Qn',value:1}];break;
+case'Register':this.inputs=[];for(let i=0;i<4;i++)this.inputs.push({name:'D'+i,value:0});this.inputs.push({name:'CLK',value:0});this.inputs.push({name:'RST',value:0});this.outputs=[];for(let i=0;i<4;i++)this.outputs.push({name:'Q'+i,value:0});break;
+case'Counter':this.inputs=[{name:'CLK',value:0},{name:'RST',value:0}];this.outputs=[];for(let i=0;i<4;i++)this.outputs.push({name:'Q'+i,value:0});this.state={count:0};break;
+case'Probe':this.inputs=[{name:'A',value:0}];this.outputs=[];break;
+}
+}
+getPinWorldPos(isInput,index){
+const r=this.rotation;
+const pins=isInput?this.inputs:this.outputs;
+if(!pins||pins.length===0)return{x:this.x,y:this.y};
+const i=index;
+const total=pins.length;
+let lx,ly;
+if(isInput){
+lx=0;ly=(i-(total-1)/2)*16;
+}else{
+lx=COMP_W;ly=(i-(total-1)/2)*16;
+}
+const cos=Math.cos(r*Math.PI/180),sin=Math.sin(r*Math.PI/180);
+return{x:this.x+lx*cos-ly*sin,y:this.y+lx*sin+ly*cos};
+}
+getBounds(){
+const r=this.rotation*Math.PI/180;
+const cos=Math.abs(Math.cos(r)),sin=Math.abs(Math.sin(r));
+const w=COMP_W*cos+COMP_H*sin;
+const h=COMP_W*sin+COMP_H*cos;
+return{x:this.x-w/2,y:this.y-h/2,w,h};
+}
+evaluate(){return;}
+serialize(){
+return{id:this.id,type:this.type,x:this.x,y:this.y,rotation:this.rotation,label:this.label,
+inputs:this.inputs.map(p=>({name:p.name,value:p.value})),
+outputs:this.outputs.map(p=>({name:p.name,value:p.value})),
+state:JSON.parse(JSON.stringify(this.state))};
+}
+static deserialize(d){
+const c=new Component(d.type,0,0);
+c.id=d.id;c.x=d.x;c.y=d.y;c.rotation=d.rotation;c.label=d.label||'';
+if(d.inputs)c.inputs=d.inputs.map(p=>({...p}));
+if(d.outputs)c.outputs=d.outputs.map(p=>({...p}));
+if(d.state)c.state=JSON.parse(JSON.stringify(d.state));
+if(d.id>=nextId)nextId=d.id+1;
+return c;
+}
+}
+
+// ─── Gate Evaluations ───
+function resolveVal(v){
+if(v==='Z')return 0;
+if(v==='U')return 0;
+return v;
+}
+function hasU(vals){return vals.some(v=>v==='U');}
+function hasZ(vals){return vals.some(v=>v==='Z');}
+
+const gateEvals={
+NOT(c){const a=c.inputs[0].value;c.outputs[0].value=(a==='U')?'U':(a===0?1:0);},
+AND(c){const vals=c.inputs.map(p=>p.value);if(hasU(vals))c.outputs[0].value='U';else c.outputs[0].value=vals.every(v=>v===1)?1:0;},
+NAND(c){const vals=c.inputs.map(p=>p.value);if(hasU(vals))c.outputs[0].value='U';else c.outputs[0].value=vals.every(v=>v===1)?0:1;},
+OR(c){const vals=c.inputs.map(p=>p.value);if(hasU(vals))c.outputs[0].value='U';else c.outputs[0].value=vals.some(v=>v===1)?1:0;},
+NOR(c){const vals=c.inputs.map(p=>p.value);if(hasU(vals))c.outputs[0].value='U';else c.outputs[0].value=vals.some(v=>v===1)?0:1;},
+XOR(c){const vals=c.inputs.map(p=>p.value);if(hasU(vals))c.outputs[0].value='U';else c.outputs[0].value=vals.reduce((a,v)=>a^resolveVal(v),0);},
+XNOR(c){const vals=c.inputs.map(p=>p.value);if(hasU(vals))c.outputs[0].value='U';else{const x=vals.reduce((a,v)=>a^resolveVal(v),0);c.outputs[0].value=x?0:1;}},
+TriState(c){const en=c.inputs[1].value;c.outputs[0].value=(en===1)?c.inputs[0].value:'Z';},
+LED(c){/* LED just displays */},
+SevenSegment(c){},
+Mux(c){const s=c.inputs[2].value;if(s==='U')c.outputs[0].value='U';else c.outputs[0].value=(s===1)?c.inputs[1].value:c.inputs[0].value;},
+Demux(c){const s=c.inputs[1].value;c.outputs[0].value=(s===0)?c.inputs[0].value:'Z';c.outputs[1].value=(s===1)?c.inputs[0].value:'Z';},
+HalfAdder(c){const a=resolveVal(c.inputs[0].value),b=resolveVal(c.inputs[1].value);c.outputs[0].value=a^b;c.outputs[1].value=a&b;},
+FullAdder(c){const a=resolveVal(c.inputs[0].value),b=resolveVal(c.inputs[1].value),ci=resolveVal(c.inputs[2].value);const s=a^b^ci;c.outputs[0].value=s;c.outputs[1].value=(a&b)|((a^b)&ci);},
+DFF(c){
+if(c.state._lastClk===0&&c.inputs[0+1].value===1){/* rising edge */}
+const clk=c.inputs[1].value;
+const rst=c.inputs[2].value;
+if(rst===1){c.outputs[0].value=0;c.outputs[1].value=1;}
+else if(c.state._lastClk===0&&clk===1){c.outputs[0].value=c.inputs[0].value;c.outputs[1].value=c.inputs[0].value===1?0:1;}
+c.state._lastClk=clk;
+},
+JKFF(c){
+const clk=c.inputs[2].value;
+const rst=c.inputs[3].value;
+if(rst===1){c.outputs[0].value=0;c.outputs[1].value=1;}
+else if(c.state._lastClk===0&&clk===1){
+const j=c.inputs[0].value,k=c.inputs[1].value;
+if(j===1&&k===0)c.outputs[0].value=1;
+else if(j===0&&k===1)c.outputs[0].value=0;
+else if(j===1&&k===1)c.outputs[0].value=c.outputs[0].value===1?0:1;
+}
+c.state._lastClk=clk;
+},
+Register(c){
+const clk=c.inputs[4].value;
+const rst=c.inputs[5].value;
+if(rst===1){for(let i=0;i<4;i++)c.outputs[i].value=0;}
+else if(c.state._lastClk===0&&clk===1){for(let i=0;i<4;i++)c.outputs[i].value=c.inputs[i].value;}
+c.state._lastClk=clk;
+},
+Counter(c){
+const clk=c.inputs[0].value;
+const rst=c.inputs[1].value;
+if(rst===1){c.state.count=0;}
+else if(c.state._lastClk===0&&clk===1){c.state.count=(c.state.count+1)&0xF;}
+for(let i=0;i<4;i++)c.outputs[i].value=(c.state.count>>i)&1;
+c.state._lastClk=clk;
+},
+Probe(c){
+if(!probeData[c.id])probeData[c.id]=[];
+probeData[c.id].push(c.inputs[0].value);
+if(probeData[c.id].length>256)probeData[c.id].shift();
+},
+Clock(c){/* handled by sim */},
+Button(c){/* handled by mouse */},
+InputSwitch(c){/* handled by mouse */},
+Constant(c){c.outputs[0].value=c.state.value;}
+};
+
+function evaluateComponent(c){
+if(gateEvals[c.type])gateEvals[c.type](c);
+}
+
+// ─── Simulation ───
+let feedbackDetected=false;
+let stateHashHistory=[];
+
+function detectFeedback(){
+const comps=[...components.values()];
+const stateHash=comps.map(c=>JSON.stringify(c.state)+JSON.stringify(c.inputs)+JSON.stringify(c.outputs)).join('|');
+stateHashHistory.push(stateHash);
+if(stateHashHistory.length>10)stateHashHistory.shift();
+// Detect oscillation: if same state appears twice in history
+for(let i=0;i<stateHashHistory.length-1;i++){
+if(stateHashHistory[i]===stateHash){
+feedbackDetected=true;
+return true;
+}
+}
+feedbackDetected=false;
+return false;
+}
+
+function simulateStep(){
+const comps=[...components.values()];
+stateHashHistory=[];
+feedbackDetected=false;
+for(let iter=0;iter<MAX_ITER;iter++){
+iterationCount=iter;
+for(const c of comps){
+propagateToInputs(c);
+evaluateComponent(c);
+}
+// Check for unstable feedback oscillation
+if(detectFeedback()){
+flash('⚠ Unstable feedback detected - oscillation stopped!');
+break;
+}
+// Check if state stabilized
+const currentHash=comps.map(c=>JSON.stringify(c.state)+JSON.stringify(c.inputs)+JSON.stringify(c.outputs)).join('|');
+if(stateHashHistory.length>=2&&stateHashHistory[stateHashHistory.length-1]===stateHashHistory[stateHashHistory.length-2]){
+break;
+}
+}
+}
+
+function propagateToInputs(c){
+for(let pi=0;pi<c.inputs.length;pi++){
+for(const w of wires){
+if(w.to.comp===c.id&&w.to.pin===pi){
+const src=components.get(w.from.comp);
+if(src){
+const outVal=src.outputs[w.from.pin]?src.outputs[w.from.pin].value:0;
+c.inputs[pi].value=outVal;
+}
+}
+}
+}
+}
+
+// ─── Clock Control ───
+let clockPeriod=250; // ms
+let clockFrequency=4; // Hz
+
+document.getElementById('clockSpeed').addEventListener('input',e=>{
+const speed=parseInt(e.target.value);
+clockFrequency=speed;
+clockPeriod=1000/speed;
+document.getElementById('speedVal').textContent=speed;
+});
+
+function tickClocks(){
+const now=performance.now();
+const interval=clockPeriod;
+if(now-lastSimTick>=interval){
+lastSimTick=now;
+clockPhase=1-clockPhase;
+for(const c of components.values()){
+if(c.type==='Clock'){c.outputs[0].value=clockPhase;}
+}
+}
+}
+
+function simLoop(){
+if(!simRunning)return;
+tickClocks();
+simulateStep();
+updateStatus();
+requestAnimationFrame(simLoop);
+}
+
+// ─── Undo/Redo ───
+function saveHistory(){
+historyIndex++;
+historyStack=historyStack.slice(0,historyIndex);
+historyStack.push(serializeCircuit());
+if(historyStack.length>100){historyStack.shift();historyIndex--;}
+}
+function undo(){
+if(historyIndex>0){historyIndex--;deserializeCircuit(historyStack[historyIndex]);}
+}
+function redo(){
+if(historyIndex<historyStack.length-1){historyIndex++;deserializeCircuit(historyStack[historyIndex]);}
+}
+
+function serializeCircuit(){
+const comps=[];
+for(const c of components.values())comps.push(c.serialize());
+return JSON.stringify({components:comps,wires:wires.map(w=>({from:{comp:w.from.comp,pin:w.from.pin},to:{comp:w.to.comp,pin:w.to.pin}}))});
+}
+function deserializeCircuit(data){
+const d=typeof data==='string'?JSON.parse(data):data;
+components.clear();
+wires=[];
+selection.clear();
+for(const cd of d.components){
+const c=Component.deserialize(cd);
+components.set(c.id,c);
+}
+if(d.wires){
+wires=d.wires.map(w=>({from:{comp:w.from.comp,pin:w.from.pin},to:{comp:w.to.comp,pin:w.to.pin}}));
+}
+}
+
+// ─── Persistence ───
+function saveToLS(){
+localStorage.setItem(LS_KEY,serializeCircuit());
+flash('Saved!');
+}
+function loadFromLS(){
+const d=localStorage.getItem(LS_KEY);
+if(d){deserializeCircuit(d);saveHistory();flash('Loaded!');}
+else flash('No saved circuit');
+}
+function exportJSON(){
+const blob=new Blob([serializeCircuit()],{type:'application/json'});
+const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='circuit.json';a.click();
+}
+function importJSON(file){
+const reader=new FileReader();
+reader.onload=e=>{deserializeCircuit(e.target.result);saveHistory();flash('Imported!');};
+reader.readAsText(file);
+}
+
+// ─── Coordinate transforms ───
+function screenToWorld(sx,sy){
+const r=canvas.getBoundingClientRect();
+return{x:(sx-r.left)/view.zoom+view.x,y:(sy-r.top)/view.zoom+view.y};
+}
+function worldToScreen(wx,wy){
+return{x:(wx-view.x)*view.zoom,y:(wy-view.y)*view.zoom};
+}
+function snapToGrid(v){return showGrid?Math.round(v/GRID)*GRID:v;}
+
+// ─── Hit testing ───
+function hitTestComponent(wx,wy){
+for(const c of components.values()){
+const b=c.getBounds();
+if(wx>=b.x&&wx<=b.x+b.w&&wy>=b.y&&wy<=b.y+b.h)return c;
+}
+return null;
+}
+function hitTestPin(wx,wy,rad=8){
+for(const c of components.values()){
+for(let i=0;i<c.inputs.length;i++){
+const p=c.getPinWorldPos(true,i);
+if(Math.hypot(wx-p.x,wy-p.y)<rad)return{comp:c.id,pin:i,isInput:true};
+}
+for(let i=0;i<c.outputs.length;i++){
+const p=c.getPinWorldPos(false,i);
+if(Math.hypot(wx-p.x,wy-p.y)<rad)return{comp:c.id,pin:i,isInput:false};
+}
+}
+return null;
+}
+
+// ─── Drawing ───
+function drawGrid(){
+if(!showGrid)return;
+const r=canvas.getBoundingClientRect();
+const w=r.width,h=r.height;
+ctx.strokeStyle='#2a2a3a';
+ctx.lineWidth=0.5;
+const gs=GRID*view.zoom;
+const offX=(-view.x*view.zoom)%gs;
+const offY=(-view.y*view.zoom)%gs;
+for(let x=offX;x<w;x+=gs){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
+for(let y=offY;y<h;y+=gs){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+}
+
+// ─── Wire Routing ───
+function routeWire(p1,p2){
+// Orthogonal routing with Manhattan paths
+const midX=(p1.x+p2.x)/2;
+const midY=(p1.y+p2.y)/2;
+return[
+{x:p1.x,y:p1.y},
+{x:midX,y:p1.y},
+{x:midX,y:p2.y},
+{x:p2.x,y:p2.y}
+];
+}
+
+function drawWire(w){
+const fromComp=components.get(w.from.comp);
+const toComp=components.get(w.to.comp);
+if(!fromComp||!toComp)return;
+const p1=fromComp.getPinWorldPos(false,w.from.pin);
+const p2=toComp.getPinWorldPos(true,w.to.pin);
+const s1=worldToScreen(p1.x,p1.y);
+const s2=worldToScreen(p2.x,p2.y);
+const val=fromComp.outputs[w.from.pin]?fromComp.outputs[w.from.pin].value:0;
+ctx.strokeStyle=val===1?'#4ec92e':val==='U'?'#dcdcaa':val==='Z'?'#f44747':'#555';
+ctx.lineWidth=val===1?2.5:1.5;
+// Draw orthogonal wire path
+const path=routeWire(s1,s2);
+ctx.beginPath();
+ctx.moveTo(path[0].x,path[0].y);
+for(let i=1;i<path.length;i++){
+ctx.lineTo(path[i].x,path[i].y);
+}
+ctx.stroke();
+}
+
+function drawComponent(c){
+const r=canvas.getBoundingClientRect();
+const s=worldToScreen(c.x,c.y);
+const w=COMP_W*view.zoom,h=COMP_H*view.zoom;
+const sel=selection.has(c.id);
+ctx.save();
+ctx.translate(s.x,s.y);
+ctx.rotate(c.rotation*Math.PI/180);
+// Body
+ctx.fillStyle=sel?'#1a3a5c':'#2a2a3a';
+ctx.strokeStyle=sel?'#007bff':'#555';
+ctx.lineWidth=sel?2:1;
+roundRect(ctx,-w/2,-h/2,w,h,4);
+ctx.fill();ctx.stroke();
+// Label
+ctx.fillStyle='#e0e0e0';
+ctx.font=(11*view.zoom)+'px Segoe UI,sans-serif';
+ctx.textAlign='center';ctx.textBaseline='middle';
+ctx.fillText(c.label||c.type,0,0);
+// Pins
+for(let i=0;i<c.inputs.length;i++){
+const p=c.getPinWorldPos(true,i);
+const sp=worldToScreen(p.x,p.y);
+ctx.save();ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+ctx.fillStyle=c.inputs[i].value===1?'#4ec92e':'#888';
+ctx.beginPath();ctx.arc(sp.x,sp.y,4*view.zoom,0,Math.PI*2);ctx.fill();
+ctx.restore();
+}
+for(let i=0;i<c.outputs.length;i++){
+const p=c.getPinWorldPos(false,i);
+const sp=worldToScreen(p.x,p.y);
+ctx.save();ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+const v=c.outputs[i].value;
+ctx.fillStyle=v===1?'#4ec92e':v==='Z'?'#f44747':v==='U'?'#dcdcaa':'#888';
+ctx.beginPath();ctx.arc(sp.x,sp.y,4*view.zoom,0,Math.PI*2);ctx.fill();
+ctx.restore();
+}
+// LED glow
+if(c.type==='LED'&&c.inputs[0].value===1){
+ctx.save();ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+const sp=worldToScreen(c.x,c.y);
+ctx.fillStyle='rgba(78,201,46,0.3)';
+ctx.beginPath();ctx.arc(sp.x,sp.y,20*view.zoom,0,Math.PI*2);ctx.fill();
+ctx.restore();
+}
+// Seven segment display
+if(c.type==='SevenSegment'){
+const val=(c.inputs[3].value<<3)|(c.inputs[2].value<<2)|(c.inputs[1].value<<1)|c.inputs[0].value;
+ctx.fillStyle='#111';ctx.fillRect(-w/2+4,-h/2+4,w-8,h-8);
+ctx.fillStyle=val>0?'#f44':'#400';
+ctx.font=(18*view.zoom)+'px monospace';
+ctx.fillText(val.toString(16).toUpperCase(),0,0);
+}
+// Probe display
+if(c.type==='Probe'){
+const v=c.inputs[0].value;
+ctx.fillStyle=v===1?'#4ec92e':'#888';
+ctx.font=(14*view.zoom)+'px monospace';
+ctx.fillText(String(v),0,-h/2-8*view.zoom);
+}
+// Counter display
+if(c.type==='Counter'){
+const val=c.state.count||0;
+ctx.fillStyle='#0f0';
+ctx.font=(12*view.zoom)+'px monospace';
+ctx.fillText(val.toString(16).toUpperCase(),0,h/2+10*view.zoom);
+}
+// Register display
+if(c.type==='Register'){
+let val=0;
+for(let i=0;i<4;i++)val|=(c.outputs[i].value<<i);
+ctx.fillStyle='#0af';
+ctx.font=(12*view.zoom)+'px monospace';
+ctx.fillText(val.toString(16).toUpperCase(),0,h/2+10*view.zoom);
+}
+ctx.restore();
+}
+
+function roundRect(ctx,x,y,w,h,r){
+ctx.beginPath();
+ctx.moveTo(x+r,y);
+ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);
+ctx.closePath();
+}
+
+function drawBoxSelect(){
+if(!boxSelect)return;
+const x1=Math.min(boxSelect.x1,boxSelect.x2);
+const y1=Math.min(boxSelect.y1,boxSelect.y2);
+const x2=Math.max(boxSelect.x1,boxSelect.x2);
+const y2=Math.max(boxSelect.y1,boxSelect.y2);
+ctx.strokeStyle='#007bff';ctx.lineWidth=1;
+ctx.setLineDash([4,4]);
+ctx.strokeRect(x1,y1,x2-x1,y2-y1);
+ctx.setLineDash([]);
+ctx.fillStyle='rgba(0,123,255,0.1)';
+ctx.fillRect(x1,y1,x2-x1,y2-y1);
+}
+
+function render(){
+const r=canvas.getBoundingClientRect();
+ctx.clearRect(0,0,r.width,r.height);
+drawGrid();
+for(const w of wires)drawWire(w);
+for(const c of components.values())drawComponent(c);
+drawBoxSelect();
+// Wire being drawn
+if(wireState&&wireState.active){
+const s1=worldToScreen(wireState.startWorld.x,wireState.startWorld.y);
+ctx.strokeStyle='#007bff';ctx.lineWidth=2;ctx.setLineDash([4,4]);
+ctx.beginPath();ctx.moveTo(s1.x,s1.y);ctx.lineTo(canvasMouse.x,canvasMouse.y);ctx.stroke();
+ctx.setLineDash([]);
+}
+requestAnimationFrame(render);
+}
+
+// ─── Mouse Handlers ───
+canvas.addEventListener('mousedown',e=>{
+const rect=canvas.getBoundingClientRect();
+const mx=e.clientX-rect.left,my=e.clientY-rect.top;
+canvasMouse={x:mx,y:my};
+const wp=screenToWorld(e.clientX,e.clientY);
+lastMouse={x:e.clientX,y:e.clientY};
+
+if(e.button===1||e.button===2||spaceDown){
+dragState={type:'pan',startX:e.clientX,startY:e.clientY,vx:view.x,vy:view.y};
+e.preventDefault();return;
+}
+
+// Pin hit
+const pin=hitTestPin(wp.x,wp.y,10/view.zoom);
+if(pin){
+wireState={active:true,startPin:pin,startWorld:{x:0,y:0}};
+const c=components.get(pin.comp);
+const p=c.getPinWorldPos(pin.isInput,pin.pin);
+wireState.startWorld={x:p.x,y:p.y};
+return;
+}
+
+// Component hit
+const comp=hitTestComponent(wp.x,wp.y);
+if(comp){
+if(e.shiftKey){
+if(selection.has(comp.id))selection.delete(comp.id);
+else selection.add(comp.id);
+}else if(!selection.has(comp.id)){
+selection.clear();selection.add(comp.id);
+}
+dragState={type:'move',startWx:wp.x,startWy:wp.y,positions:new Map()};
+for(const id of selection){
+const c=components.get(id);
+if(c)dragState.positions.set(id,{x:c.x,y:c.y});
+}
+saveHistory();
+}else{
+if(!e.shiftKey){selection.clear();}
+boxSelect={x1:mx,y1:my,x2:mx,y2:my};
+}
+updateInspector();
+updateStatus();
+});
+
+canvas.addEventListener('mousemove',e=>{
+const rect=canvas.getBoundingClientRect();
+canvasMouse={x:e.clientX-rect.left,y:e.clientY-rect.top};
+const wp=screenToWorld(e.clientX,e.clientY);
+document.getElementById('stCursor').textContent=`Cursor: ${Math.round(wp.x)}, ${Math.round(wp.y)}`;
+
+if(dragState){
+if(dragState.type==='pan'){
+view.x=dragState.vx-(e.clientX-dragState.startX)/view.zoom;
+view.y=dragState.vy-(e.clientY-dragState.startY)/view.zoom;
+}else if(dragState.type==='move'){
+const dx=wp.x-dragState.startWx;
+const dy=wp.y-dragState.startWy;
+for(const[id,pos]of dragState.positions){
+const c=components.get(id);
+if(c){c.x=snapToGrid(pos.x+dx);c.y=snapToGrid(pos.y+dy);}
+}
+}
+}
+if(boxSelect){
+boxSelect.x2=canvasMouse.x;boxSelect.y2=canvasMouse.y;
+}
+});
+
+canvas.addEventListener('mouseup',e=>{
+if(boxSelect){
+const x1=Math.min(boxSelect.x1,boxSelect.x2);
+const y1=Math.min(boxSelect.y1,boxSelect.y2);
+const x2=Math.max(boxSelect.x1,boxSelect.x2);
+const y2=Math.max(boxSelect.y1,boxSelect.y2);
+const tl=screenToWorld(x1+canvas.getBoundingClientRect().left,y1+canvas.getBoundingClientRect().top);
+const br=screenToWorld(x2+canvas.getBoundingClientRect().left,y2+canvas.getBoundingClientRect().top);
+for(const c of components.values()){
+const b=c.getBounds();
+if(b.x>=tl.x&&b.y>=tl.y&&b.x+b.w<=br.x&&b.y+b.h<=br.y){
+selection.add(c.id);
+}
+}
+boxSelect=null;
+updateInspector();updateStatus();
+}
+if(wireState&&wireState.active){
+const wp=screenToWorld(e.clientX,e.clientY);
+const pin=hitTestPin(wp.x,wp.y,10/view.zoom);
+if(pin){
+const from=wireState.startPin;
+const to=pin;
+// Don't connect output to output or input to input
+if(from.isInput!==to.isInput){
+// Remove existing wire to this input
+wires=wires.filter(w=>!(w.to.comp===to.comp&&w.to.pin===to.pin));
+if(from.isInput){
+wires.push({from:{comp:to.comp,pin:to.pin},to:{comp:from.comp,pin:from.pin}});
+}else{
+wires.push({from:{comp:from.comp,pin:from.pin},to:{comp:to.comp,pin:to.pin}});
+}
+saveHistory();
+}
+}
+wireState=null;
+}
+dragState=null;
+});
+
+canvas.addEventListener('wheel',e=>{
+e.preventDefault();
+const oldZoom=view.zoom;
+const factor=e.deltaY<0?1.1:1/1.1;
+view.zoom=Math.max(0.1,Math.min(5,view.zoom*factor));
+// Zoom toward mouse
+const rect=canvas.getBoundingClientRect();
+const mx=e.clientX-rect.left;
+const my=e.clientY-rect.top;
+view.x+=(mx/view.zoom-mx/oldZoom);
+view.y+=(my/view.zoom-my/oldZoom);
+updateStatus();
+},{passive:false});
+
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+
+// ─── Keyboard ───
+document.addEventListener('keydown',e=>{
+if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.target.tagName==='TEXTAREA')return;
+if(e.code==='Space'){spaceDown=true;e.preventDefault();}
+if(e.code==='Delete'||e.code==='Backspace'){deleteSelected();e.preventDefault();}
+if(e.code==='KeyR'){rotateSelected();e.preventDefault();}
+if(e.code==='KeyZ'&&(e.ctrlKey||e.metaKey)){undo();e.preventDefault();}
+if(e.code==='KeyY'&&(e.ctrlKey||e.metaKey)){redo();e.preventDefault();}
+if(e.code==='KeyC'&&(e.ctrlKey||e.metaKey)){copySelected();e.preventDefault();}
+if(e.code==='KeyV'&&(e.ctrlKey||e.metaKey)){pasteClipboard();e.preventDefault();}
+if(e.code==='KeyA'&&(e.ctrlKey||e.metaKey)){selection=new Set([...components.keys()]);updateInspector();updateStatus();e.preventDefault();}
+});
+document.addEventListener('keyup',e=>{
+if(e.code==='Space')spaceDown=false;
+});
+
+// ─── Actions ───
+function deleteSelected(){
+if(selection.size===0)return;
+saveHistory();
+for(const id of selection){
+components.delete(id);
+wires=wires.filter(w=>w.from.comp!==id&&w.to.comp!==id);
+}
+selection.clear();
+updateInspector();updateStatus();
+}
+function rotateSelected(){
+if(selection.size===0)return;
+saveHistory();
+for(const id of selection){
+const c=components.get(id);
+if(c)c.rotation=(c.rotation+90)%360;
+}
+}
+function copySelected(){
+clipboard=[];
+for(const id of selection){
+const c=components.get(id);
+if(c)clipboard.push(c.serialize());
+}
+}
+function pasteClipboard(){
+if(clipboard.length===0)return;
+saveHistory();
+selection.clear();
+const idMap=new Map();
+for(const d of clipboard){
+const c=Component.deserialize(d);
+c.x+=GRID*2;c.y+=GRID*2;
+idMap.set(d.id,c.id);
+components.set(c.id,c);
+selection.add(c.id);
+}
+// Copy internal wires
+for(const d of clipboard){
+for(const w of wires){
+if(w.from.comp===d.id){
+const toComp=components.get(w.to.comp);
+if(toComp&&idMap.has(w.to.comp)){
+wires.push({from:{comp:idMap.get(d.id),pin:w.from.pin},to:{comp:idMap.get(w.to.comp),pin:w.to.pin}});
+}
+}
+}
+}
+updateInspector();updateStatus();
+}
+
+function addComponent(type,wx,wy){
+saveHistory();
+const c=new Component(type,snapToGrid(wx),snapToGrid(wy));
+components.set(c.id,c);
+selection.clear();selection.add(c.id);
+updateInspector();updateStatus();
+}
+
+// ─── Palette clicks ───
+document.querySelectorAll('.palette-item').forEach(btn=>{
+btn.addEventListener('click',()=>{
+const type=btn.dataset.comp;
+const r=canvas.getBoundingClientRect();
+const wp=screenToWorld(r.left+r.width/2,r.top+r.height/2);
+addComponent(type,wp.x,wp.y);
+});
+});
+
+// ─── Toolbar ───
+document.getElementById('btnRun').addEventListener('click',()=>{
+if(!simRunning){simRunning=true;lastSimTick=performance.now();simLoop();}
+updateStatus();
+});
+document.getElementById('btnPause').addEventListener('click',()=>{
+simRunning=false;updateStatus();
+});
+document.getElementById('btnStep').addEventListener('click',()=>{
+clockPhase=1-clockPhase;
+for(const c of components.values()){if(c.type==='Clock')c.outputs[0].value=clockPhase;}
+simulateStep();updateStatus();
+});
+document.getElementById('clockSpeed').addEventListener('input',e=>{
+document.getElementById('speedVal').textContent=e.target.value;
+});
+document.getElementById('btnUndo').addEventListener('click',undo);
+document.getElementById('btnRedo').addEventListener('click',redo);
+document.getElementById('btnCopy').addEventListener('click',copySelected);
+document.getElementById('btnPaste').addEventListener('click',pasteClipboard);
+document.getElementById('btnRotate').addEventListener('click',rotateSelected);
+document.getElementById('btnDelete').addEventListener('click',deleteSelected);
+document.getElementById('btnSave').addEventListener('click',saveToLS);
+document.getElementById('btnLoad').addEventListener('click',loadFromLS);
+document.getElementById('btnExport').addEventListener('click',exportJSON);
+document.getElementById('btnImport').addEventListener('click',()=>document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change',e=>{if(e.target.files[0])importJSON(e.target.files[0]);});
+document.getElementById('btnGrid').addEventListener('click',()=>{showGrid=!showGrid;document.getElementById('btnGrid').classList.toggle('active');});
+document.getElementById('btnZoomIn').addEventListener('click',()=>{view.zoom=Math.min(5,view.zoom*1.2);updateStatus();});
+document.getElementById('btnZoomOut').addEventListener('click',()=>{view.zoom=Math.max(0.1,view.zoom/1.2);updateStatus();});
+document.getElementById('btnZoomReset').addEventListener('click',()=>{view.zoom=1;view.x=0;view.y=0;updateStatus();});
+document.getElementById('btnClear').addEventListener('click',()=>{
+if(confirm('Clear all?')){saveHistory();components.clear();wires=[];selection.clear();probeData={};updateInspector();updateStatus();}
+});
+document.getElementById('btnValidate').addEventListener('click',validateCircuit);
+document.getElementById('btnTruthTable').addEventListener('click',showTruthTable);
+document.getElementById('btnTiming').addEventListener('click',showTimingDiagram);
+document.getElementById('examplesSelect').addEventListener('change',e=>{
+if(e.target.value)loadExample(e.target.value);
+e.target.value='';
+});
+document.getElementById('modalClose').addEventListener('click',()=>{document.getElementById('modalOverlay').classList.remove('show');});
+document.getElementById('modalOverlay').addEventListener('click',e=>{if(e.target===document.getElementById('modalOverlay'))document.getElementById('modalOverlay').classList.remove('show');});
+
+// ─── Inspector ───
+function updateInspector(){
+const el=document.getElementById('inspectorContent');
+if(selection.size===0){el.innerHTML='<em style="color:var(--text2)">No selection</em>';return;}
+if(selection.size>1){el.innerHTML=`<em>${selection.size} components selected</em>`;return;}
+const id=[...selection][0];
+const c=components.get(id);
+if(!c){el.innerHTML='<em>Component not found</em>';return;}
+let html=`<div class="prop"><label>ID</label><span>${c.id}</span></div>`;
+html+=`<div class="prop"><label>Type</label><span>${c.type}</span></div>`;
+html+=`<div class="prop"><label>Rotation</label><span>${c.rotation}°</span></div>`;
+html+=`<div class="prop"><label>Label</label><input type="text" id="inspLabel" value="${c.label||''}"></div>`;
+html+=`<div class="prop"><label>Inputs</label><span>${c.inputs.map(p=>p.name+'='+p.value).join(', ')||'none'}</span></div>`;
+html+=`<div class="prop"><label>Outputs</label><span>${c.outputs.map(p=>p.name+'='+p.value).join(', ')||'none'}</span></div>`;
+if(c.type==='InputSwitch'||c.type==='Constant'){
+html+=`<div class="prop"><label>Value</label><button id="inspToggle">${c.state.value}</button></div>`;
+}
+el.innerHTML=html;
+const lbl=document.getElementById('inspLabel');
+if(lbl)lbl.addEventListener('input',e=>{c.label=e.target.value;});
+const tog=document.getElementById('inspToggle');
+if(tog)tog.addEventListener('click',()=>{
+if(c.type==='InputSwitch'){c.state.value=c.state.value?0:1;c.outputs[0].value=c.state.value;tog.textContent=c.state.value;}
+if(c.type==='Constant'){c.state.value=c.state.value?0:1;c.outputs[0].value=c.state.value;tog.textContent=c.state.value;}
+});
+}
+
+// ─── Status ───
+function updateStatus(){
+document.getElementById('stZoom').textContent=`Zoom: ${Math.round(view.zoom*100)}%`;
+document.getElementById('stSelection').textContent=`Selected: ${selection.size}`;
+document.getElementById('stSimState').textContent=`State: ${simRunning?'Running':'Paused'}${unstable?' (UNSTABLE)':''}`;
+document.getElementById('stIterations').textContent=`Iterations: ${iterationCount}`;
+}
+
+// ─── Flash message ───
+function flash(msg){
+const d=document.createElement('div');
+d.style.cssText='position:fixed;top:50px;left:50%;transform:translateX(-50%);background:#007bff;color:#fff;padding:8px 20px;border-radius:4px;z-index:200;font-size:13px;';
+d.textContent=msg;document.body.appendChild(d);
+setTimeout(()=>d.remove(),1500);
+}
+
+// ─── Validation ───
+function validateCircuit(){
+if(components.size===0){flash('Circuit is empty');return;}
+let issues=[];
+for(const c of components.values()){
+if(c.inputs.some(p=>p.value==='U'))issues.push(`Component ${c.type}#${c.id} has undefined inputs`);
+}
+// Check for floating inputs
+for(const c of components.values()){
+for(let i=0;i<c.inputs.length;i++){
+let connected=false;
+for(const w of wires){if(w.to.comp===c.id&&w.to.pin===i){connected=true;break;}}
+if(!connected)issues.push(`${c.type}#${c.id} input ${c.inputs[i].name} is unconnected`);
+}
+}
+if(issues.length===0)flash('Circuit is valid ✓');
+else flash(`Found ${issues.length} issue(s): ${issues.slice(0,3).join('; ')}`);
+}
+
+// ─── Truth Table ───
+function showTruthTable(){
+const inputs=[];
+const outputs=[];
+for(const c of components.values()){
+if(c.type==='InputSwitch'||c.type==='Button'||c.type==='Constant'){
+inputs.push({id:c.id,name:c.label||c.type+'#'+c.id});
+}
+if(c.type==='LED'||c.type==='Probe'){
+outputs.push({id:c.id,name:c.label||c.type+'#'+c.id});
+}
+}
+if(inputs.length===0){flash('No input components found');return;}
+if(inputs.length>16){flash('Too many inputs for truth table');return;}
+const rows=[];
+const n=inputs.length;
+for(let i=0;i<(1<<n);i++){
+const row=[];
+for(let b=0;b<n;b++){
+const val=(i>>(b))&1;
+const c=components.get(inputs[b].id);
+c.state.value=val;c.outputs[0].value=val;
+}
+simulateStep();
+const vals=[];
+for(const inp of inputs){
+const c=components.get(inp.id);
+vals.push(c.outputs[0].value);
+}
+const outVals=[];
+for(const out of outputs){
+const c=components.get(out.id);
+outVals.push(c.inputs[0].value);
+}
+rows.push({inputs:vals,outputs:outVals});
+}
+let html='<h2>Truth Table</h2><table><tr>';
+for(const inp of inputs)html+='<th>'+inp.name+'</th>';
+for(const out of outputs)html+='<th>'+out.name+'</th>';
+html+='</tr>';
+for(const row of rows){
+html+='<tr>';
+for(const v of row.inputs)html+='<td>'+v+'</td>';
+for(const v of row.outputs)html+='<td>'+v+'</td>';
+html+='</tr>';
+}
+html+='</table>';
+document.getElementById('modalContent').innerHTML=html;
+document.getElementById('modalOverlay').classList.add('show');
+}
+
+// ─── Timing Diagram ───
+function showTimingDiagram(){
+const probes=[];
+for(const c of components.values()){
+if(c.type==='Probe'){probes.push(c);}
+}
+if(probes.length===0){flash('No probes found. Add Probe components to monitor signals.');return;}
+let html='<h2>Timing Diagram</h2>';
+html+='<canvas class="timing-canvas" id="timingCanvas" width="800" height="'+(probes.length*40+40)+'"></canvas>';
+html+='<script>setTimeout(()=>{const tc=document.getElementById("timingCanvas");if(!tc)return;const ctx=tc.getContext("2d");ctx.fillStyle="#111";ctx.fillRect(0,0,tc.width,tc.height);'+
+'const probes='+JSON.stringify(probes.map(p=>({name:p.label||"Probe#"+p.id,data:probeData[p.id]||[]}))).replace(/"/g,'&quot;')+';'+
+'probes.forEach((p,i)=>{const y0=i*40+20;ctx.strokeStyle="#555";ctx.beginPath();ctx.moveTo(0,y0+15);ctx.lineTo(tc.width,y0+15);ctx.stroke();'+
+'ctx.fillStyle="#0af";ctx.font="10px monospace";ctx.fillText(p.name,2,y0+10);'+
+'ctx.strokeStyle="#4ec92e";ctx.lineWidth=2;ctx.beginPath();let started=false;'+
+'for(let j=0;j<p.data.length;j++){const x=40+j*3;const y=p.data[j]===1?y0:y0+15;'+
+'if(!started){ctx.moveTo(x,y);started=true;}else{ctx.lineTo(x,y);}'+
+'if(j<p.data.length-1){const ny=p.data[j+1]===1?y0:y0+15;if(ny!==y){ctx.lineTo(x+3,y);}}}'+
+'ctx.stroke();});},100);<\/script>';
+document.getElementById('modalContent').innerHTML=html;
+document.getElementById('modalOverlay').classList.add('show');
+}
+
+// ─── Examples ───
+
+
+// ─── Init ───
+saveHistory();
+updateStatus();
+requestAnimationFrame(render);
+
+// ─── Examples ───
+function loadExample(name){
+saveHistory();
+components.clear();wires=[];selection.clear();probeData={};
+nextId=1;
+
+if(name==='halfAdder'){
+const a=new Component('InputSwitch',100,100);a.label='A';
+const b=new Component('InputSwitch',100,150);a.label='B';
+const ha=new Component('HalfAdder',250,125);
+const sumLed=new Component('LED',400,100);sumLed.label='Sum';
+const carryLed=new Component('LED',400,150);carryLed.label='Carry';
+components.set(a.id,a);components.set(b.id,b);components.set(ha.id,ha);
+components.set(sumLed.id,sumLed);components.set(carryLed.id,carryLed);
+wires.push({from:{comp:a.id,pin:0},to:{comp:ha.id,pin:0}});
+wires.push({from:{comp:b.id,pin:0},to:{comp:ha.id,pin:1}});
+wires.push({from:{comp:ha.id,pin:0},to:{comp:sumLed.id,pin:0}});
+wires.push({from:{comp:ha.id,pin:1},to:{comp:carryLed.id,pin:0}});
+flash('Half Adder example loaded');
+}
+
+else if(name==='fullAdder4bit'){
+// 4-bit adder using full adders
+for(let i=0;i<4;i++){
+const a=new Component('InputSwitch',50,50+i*60);a.label='A'+i;
+const b=new Component('InputSwitch',50,80+i*60);b.label='B'+i;
+const fa=new Component('FullAdder',200,65+i*60);
+const sumLed=new Component('LED',350,50+i*60);sumLed.label='S'+i;
+components.set(a.id,a);components.set(b.id,b);components.set(fa.id,fa);
+components.set(sumLed.id,sumLed);
+wires.push({from:{comp:a.id,pin:0},to:{comp:fa.id,pin:0}});
+wires.push({from:{comp:b.id,pin:0},to:{comp:fa.id,pin:1}});
+wires.push({from:{comp:fa.id,pin:0},to:{comp:sumLed.id,pin:0}});
+// Chain carry
+if(i>0){
+const prevFa=[...components.values()].filter(c=>c.type==='FullAdder')[i-1];
+wires.push({from:{comp:prevFa.id,pin:1},to:{comp:fa.id,pin:2}});
+}
+}
+flash('4-bit Adder example loaded');
+}
+
+else if(name==='binaryCounter'){
+const clk=new Component('Clock',50,100);clk.label='CLK';
+const rst=new Component('InputSwitch',50,150);rst.label='RESET';
+const counter=new Component('Counter',200,125);
+for(let i=0;i<4;i++){
+const led=new Component('LED',350,50+i*40);led.label='Q'+i;
+components.set(led.id,led);
+wires.push({from:{comp:counter.id,pin:i},to:{comp:led.id,pin:0}});
+}
+components.set(clk.id,clk);components.set(rst.id,rst);components.set(counter.id,counter);
+wires.push({from:{comp:clk.id,pin:0},to:{comp:counter.id,pin:0}});
+wires.push({from:{comp:rst.id,pin:0},to:{comp:counter.id,pin:1}});
+flash('Binary Counter example loaded');
+}
+
+updateInspector();updateStatus();
+}
+
+// ─── Initialization ───
+setTimeout(()=>{
+resizeCanvas();
+render();
+updateStatus();
+// Auto-load from localStorage
+const saved=localStorage.getItem(LS_KEY);
+if(saved){try{deserializeCircuit(saved);}catch(e){}}
+},100);
+
+})();
+</script>
+</body>
+</html>

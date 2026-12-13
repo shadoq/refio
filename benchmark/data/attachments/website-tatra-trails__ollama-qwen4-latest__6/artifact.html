@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tatrzański Przewodnik Szlakowy — Tatry</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --clr-primary:#2d6a4f;--clr-primary-light:#40916c;--clr-primary-dark:#1b4332;
+  --clr-accent:#d8f3dc;--clr-accent2:#95d5b2;--clr-warm:#e07a5f;
+  --clr-bg:#f8faf8;--clr-card:#fff;--clr-text:#1a1a2e;--clr-text-light:#4a5568;
+  --clr-border:#c8e6c9;--clr-shadow:rgba(0,0,0,.1);--clr-overlay:rgba(0,0,0,.75);
+  --radius:12px;--radius-sm:8px;--header-h:60px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+body.winter{
+  --clr-primary:#1a5276;--clr-primary-light:#2980b9;--clr-primary-dark:#0b2545;
+  --clr-accent:#d6eaf8;--clr-accent2:#aed6f1;--clr-warm:#5dade2;
+  --clr-bg:#f0f4f8;--clr-card:#fff;--clr-border:#b0c4de;
+}
+html{scroll-behavior:smooth;scroll-padding-top:var(--header-h)}
+body{font-family:var(--font);color:var(--clr-text);background:var(--clr-bg);line-height:1.6;overflow-x:hidden}
+a{color:var(--clr-primary-light);text-decoration:none}
+a:hover,a:focus{text-decoration:underline}
+img{max-width:100%;height:auto;display:block}
+:focus-visible{outline:3px solid var(--clr-primary-light);outline-offset:2px}
+.skip-link{position:absolute;top:-100%;left:1rem;background:var(--clr-primary-dark);color:#fff;padding:.5rem 1rem;border-radius:0 0 var(--radius-sm) var(--radius-sm);z-index:1000;font-weight:700;transition:top .2s}
+.skip-link:focus{top:0}
+
+/* NAV */
+.site-nav{position:sticky;top:0;z-index:100;background:var(--clr-primary-dark);padding:0 1rem;display:flex;align-items:center;gap:.25rem;height:var(--header-h);box-shadow:0 2px 8px var(--clr-shadow);overflow-x:auto}
+.site-nav a{color:#fff;padding:.5rem .75rem;border-radius:var(--radius-sm);white-space:nowrap;font-size:clamp(.8rem,2vw,.95rem);transition:background .2s}
+.site-nav a:hover,.site-nav a:focus,.site-nav a.active{background:rgba(255,255,255,.2);text-decoration:none}
+.nav-spacer{flex:1}
+.winter-toggle{background:rgba(255,255,255,.15);border:2px solid rgba(255,255,255,.4);color:#fff;padding:.4rem .8rem;border-radius:2rem;cursor:pointer;font-size:.85rem;font-family:var(--font);transition:all .3s;white-space:nowrap}
+.winter-toggle:hover{background:rgba(255,255,255,.3)}
+.winter-toggle[aria-checked="true"]{background:rgba(100,180,255,.3);border-color:rgba(100,180,255,.6)}
+
+/* HERO */
+.hero{position:relative;min-height:clamp(50vh,60vw,85vh);display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--clr-primary-dark)}
+.hero-bg{position:absolute;inset:0;background-size:cover;background-position:center;animation:kenburns 25s ease-in-out infinite alternate;will-change:transform}
+body.winter .hero-bg{background-image:url('https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Winter_in_Tatry_Mountains_-_Poland.jpg/1280px-Winter_in_Tatry_Mountains_-_Poland.jpg')!important}
+@keyframes kenburns{0%{transform:scale(1) translate(0,0)}50%{transform:scale(1.08) translate(-1%,-1%)}100%{transform:scale(1.12) translate(1%,0)}}
+@media(prefers-reduced-motion:reduce){.hero-bg{animation:none!important;transform:none!important}}
+.hero-overlay{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.3) 0%,rgba(0,0,0,.55) 100%)}
+.hero-content{position:relative;z-index:2;text-align:center;color:#fff;padding:2rem 1.5rem;max-width:800px}
+.hero-content h1{font-size:clamp(1.8rem,5vw,3.2rem);margin-bottom:.75rem;text-shadow:0 2px 12px rgba(0,0,0,.5);line-height:1.15}
+.hero-content p{font-size:clamp(.95rem,2.5vw,1.2rem);margin-bottom:1.5rem;text-shadow:0 1px 6px rgba(0,0,0,.4)}
+.btn{display:inline-block;padding:.75rem 1.75rem;border-radius:2rem;font-weight:700;font-size:1rem;cursor:pointer;border:none;transition:all .25s;font-family:var(--font)}
+.btn-primary{background:var(--clr-primary);color:#fff}
+.btn-primary:hover,.btn-primary:focus{background:var(--clr-primary-light);transform:translateY(-1px);text-decoration:none}
+.btn-hero{background:rgba(255,255,255,.9);color:var(--clr-primary-dark);font-size:1.1rem}
+.btn-hero:hover{background:#fff;transform:translateY(-2px)}
+
+/* SECTIONS */
+.section{padding:clamp(2rem,5vw,4rem) clamp(1rem,4vw,2rem);max-width:1280px;margin:0 auto}
+.section-title{font-size:clamp(1.4rem,3.5vw,2.2rem);color:var(--clr-primary-dark);margin-bottom:1.5rem;text-align:center;position:relative;padding-bottom:.75rem}
+.section-title::after{content:'';position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:60px;height:4px;background:var(--clr-primary-light);border-radius:2px}
+
+/* WINTER BANNER */
+.winter-banner{display:none;background:linear-gradient(135deg,#1a5276,#2471a3);color:#fff;padding:1rem 1.5rem;border-radius:var(--radius);margin-bottom:1.5rem;text-align:center;font-weight:600}
+body.winter .winter-banner{display:block}
+
+/* FILTERS */
+.filters{display:flex;flex-wrap:wrap;gap:.75rem;margin-bottom:1.5rem;align-items:center;justify-content:center}
+.filters input,.filters select{padding:.5rem .75rem;border:2px solid var(--clr-border);border-radius:var(--radius-sm);font-size:.9rem;font-family:var(--font);background:var(--clr-card);color:var(--clr-text);transition:border-color .2s}
+.filters input:focus,.filters select:focus{border-color:var(--clr-primary-light)}
+.filters input[type="search"]{min-width:200px}
+.results-count{text-align:center;font-size:.95rem;color:var(--clr-text-light);margin-bottom:1rem;font-weight:600}
+
+/* TRAIL CARDS */
+.trails-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:1.25rem}
+.trail-card{background:var(--clr-card);border-radius:var(--radius);overflow:hidden;box-shadow:0 2px 12px var(--clr-shadow);cursor:pointer;transition:transform .25s,box-shadow .25s;display:flex;flex-direction:column}
+.trail-card:hover,.trail-card:focus-within{transform:translateY(-4px);box-shadow:0 8px 24px rgba(0,0,0,.15)}
+.trail-card-img{position:relative;aspect-ratio:16/10;overflow:hidden;background:var(--clr-accent)}
+.trail-card-img img{width:100%;height:100%;object-fit:cover;transition:transform .4s}
+.trail-card:hover .trail-card-img img{transform:scale(1.05)}
+.difficulty-badge{position:absolute;top:.75rem;right:.75rem;padding:.25rem .65rem;border-radius:2rem;font-size:.75rem;font-weight:700;color:#fff;text-transform:uppercase;letter-spacing:.5px}
+.diff-easy{background:#27ae60}.diff-medium{background:#f39c12}.diff-hard{background:#e74c3c}.diff-vhard{background:#8e44ad}
+.trail-card-body{padding:1rem;flex:1;display:flex;flex-direction:column}
+.trail-card-body h3{font-size:1.05rem;margin-bottom:.5rem;color:var(--clr-primary-dark)}
+.trail-meta{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.5rem}
+.trail-meta span{font-size:.8rem;background:var(--clr-accent);padding:.2rem .55rem;border-radius:1rem;color:var(--clr-primary-dark)}
+.trail-card-body p{font-size:.88rem;color:var(--clr-text-light);flex:1}
+.trail-card-btn{margin-top:.75rem;align-self:flex-start;background:var(--clr-primary);color:#fff;border:none;padding:.45rem 1rem;border-radius:2rem;cursor:pointer;font-size:.85rem;font-family:var(--font);transition:background .2s}
+.trail-card-btn:hover{background:var(--clr-primary-light)}
+
+/* MODAL */
+.modal-overlay{position:fixed;inset:0;background:var(--clr-overlay);z-index:200;display:none;align-items:center;justify-content:center;padding:1rem}
+.modal-overlay.open{display:flex}
+.modal{background:var(--clr-card);border-radius:var(--radius);max-width:720px;width:100%;max-height:90vh;overflow-y:auto;position:relative;padding:1.5rem}
+.modal-close{position:absolute;top:.75rem;right:.75rem;background:rgba(0,0,0,.6);color:#fff;border:none;width:36px;height:36px;border-radius:50%;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:5}
+.modal-close:hover{background:rgba(0,0,0,.8)}
+.modal h2{font-size:1.3rem;color:var(--clr-primary-dark);margin-bottom:1rem;padding-right:2.5rem}
+.modal-img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:var(--radius-sm);margin-bottom:1rem}
+.modal-desc{font-size:.95rem;line-height:1.7;margin-bottom:1rem;color:var(--clr-text-light)}
+.modal-ways{margin-bottom:1rem}
+.modal-ways h3{font-size:1rem;margin-bottom:.5rem;color:var(--clr-primary-dark)}
+.modal-ways ul{padding-left:1.25rem;font-size:.9rem;color:var(--clr-text-light)}
+.modal-ways li{margin-bottom:.25rem}
+.elevation-container{position:relative;margin:1rem 0;background:var(--clr-accent);border-radius:var(--radius-sm);padding:.5rem;overflow:hidden}
+.elevation-container svg{width:100%;height:120px;display:block}
+.elevation-tooltip{position:absolute;background:var(--clr-primary-dark);color:#fff;padding:.25rem .5rem;border-radius:4px;font-size:.75rem;pointer-events:none;display:none;white-space:nowrap;z-index:5}
+
+/* GALLERY */
+.gallery-grid{columns:3;column-gap:1rem}
+@media(max-width:900px){.gallery-grid{columns:2}}
+@media(max-width:500px){.gallery-grid{columns:1}}
+.gallery-item{break-inside:avoid;margin-bottom:1rem;border-radius:var(--radius-sm);overflow:hidden;cursor:pointer;position:relative;background:var(--clr-accent)}
+.gallery-item img{width:100%;display:block;transition:transform .3s}
+.gallery-item:hover img{transform:scale(1.03)}
+.gallery-caption{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(transparent,rgba(0,0,0,.7));color:#fff;padding:2rem .75rem .75rem;font-size:.8rem;opacity:0;transition:opacity .3s}
+.gallery-item:hover .gallery-caption{opacity:1}
+
+/* LIGHTBOX */
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:300;display:none;align-items:center;justify-content:center;flex-direction:column;padding:1rem}
+.lightbox.open{display:flex}
+.lightbox img{max-width:90vw;max-height:75vh;object-fit:contain;border-radius:var(--radius-sm)}
+.lightbox-info{color:#fff;text-align:center;margin-top:.75rem;font-size:.9rem;max-width:600px}
+.lightbox-info a{color:#aed6f1}
+.lightbox-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);border:none;color:#fff;font-size:2rem;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s}
+.lightbox-nav:hover{background:rgba(255,255,255,.3)}
+.lightbox-prev{left:1rem}
+.lightbox-next{right:1rem}
+.lightbox-close{position:absolute;top:1rem;right:1rem;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:1.5rem;width:40px;height:40px;border-radius:50%;cursor:pointer}
+.lightbox-close:hover{background:rgba(255,255,255,.3)}
+
+/* NATURE */
+.nature-grid{display:grid;grid-template-columns:1fr 1fr;gap:2rem;align-items:start}
+@media(max-width:700px){.nature-grid{grid-template-columns:1fr}}
+.nature-img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--radius)}
+.nature-text h3{color:var(--clr-primary-dark);margin-bottom:.5rem;font-size:1.1rem}
+.nature-text p{margin-bottom:1rem;color:var(--clr-text-light);font-size:.95rem}
+.rules-list{list-style:none;padding:0}
+.rules-list li{padding:.4rem 0 .4rem 1.5rem;position:relative;font-size:.92rem;color:var(--clr-text-light)}
+.rules-list li::before{content:'✓';position:absolute;left:0;color:var(--clr-primary);font-weight:700}
+
+/* SAFETY */
+.safety-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:1.25rem}
+.safety-card{background:var(--clr-card);border-radius:var(--radius);padding:1.25rem;box-shadow:0 2px 8px var(--clr-shadow);border-left:4px solid var(--clr-primary)}
+.safety-card h3{color:var(--clr-primary-dark);margin-bottom:.5rem;font-size:1rem}
+.safety-card p,.safety-card a{font-size:.9rem;color:var(--clr-text-light)}
+.safety-card a{font-weight:700;color:var(--clr-primary)}
+.safety-card a:hover{color:var(--clr-primary-light)}
+
+/* CREDITS */
+.credits-table{width:100%;border-collapse:collapse;font-size:.85rem}
+.credits-table th{text-align:left;padding:.6rem .5rem;background:var(--clr-accent);color:var(--clr-primary-dark);font-weight:700}
+.credits-table td{padding:.5rem;border-bottom:1px solid var(--clr-border);color:var(--clr-text-light)}
+.credits-table a{color:var(--clr-primary-light)}
+.credits-wrap{overflow-x:auto}
+
+/* FOOTER */
+.site-footer{background:var(--clr-primary-dark);color:rgba(255,255,255,.8);text-align:center;padding:2rem 1rem;font-size:.85rem;line-height:1.7}
+.site-footer a{color:rgba(255,255,255,.9)}
+
+/* FALLBACK */
+.img-fallback{width:100%;height:100%;min-height:120px;display:flex;align-items:center;justify-content:center;background:var(--clr-accent);color:var(--clr-primary-dark);font-size:.85rem;text-align:center;padding:1rem;font-style:italic}
+
+/* WINTER WARNING */
+.winter-warning{display:none;background:linear-gradient(135deg,#c0392b,#e74c3c);color:#fff;padding:1rem 1.5rem;border-radius:var(--radius);margin-bottom:1.5rem;text-align:center}
+body.winter .winter-warning{display:block}
+</style>
+</head>
+<body>
+<a href="#main" class="skip-link">Przejdź do treści głównej</a>
+
+<nav class="site-nav" role="navigation" aria-label="Nawigacja główna">
+  <a href="#szlaki" data-nav>Szlaki</a>
+  <a href="#galeria" data-nav>Galeria</a>
+  <a href="#przyroda" data-nav>Przyroda</a>
+  <a href="#bezpieczenstwo" data-nav>Bezpieczeństwo</a>
+  <a href="#zdjecia-autorstwo" data-nav>Zdjęcia</a>
+  <span class="nav-spacer"></span>
+  <button class="winter-toggle" role="switch" aria-checked="false" aria-label="Przełącz tryb zimowy" onclick="toggleWinter(this)">🌿 Lato / ❄️ Zima</button>
+</nav>
+
+<header class="hero" id="hero">
+  <div class="hero-bg" id="heroBg" style="background-image:url('https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Tatry_-_panorama_z_Polskiego_Spiszu.jpg/1280px-Tatry_-_panorama_z_Polskiego_Spiszu.jpg')"></div>
+  <div class="hero-overlay"></div>
+  <div class="hero-content">
+    <h1>Tatrzański Przewodnik Szlakowy</h1>
+    <p>Odkryj najpiękniejsze szlaki Tatr Zachodnich — od spokojnych spacerów po wymagające traversy. Sprawdź pogodę, zaplanuj trasę i ruszaj w góry!</p>
+    <a href="#szlaki" class="btn btn-hero">Znajdź szlak ↓</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- SZLAKI -->
+<section class="section" id="szlaki">
+  <h2 class="section-title">Znajdź szlak</h2>
+  <div class="winter-banner">⚠️ Zimą obowiązuje zagrożenie lawinowe! Sprawdź komunikaty TOPR, wyposaż się w rakiety, probe i czujnik lawinowy.</div>
+  <div class="filters" role="search" aria-label="Filtrowanie szlaków">
+    <input type="search" id="searchInput" placeholder="Szukaj szlaku…" aria-label="Szukaj szlaku">
+    <select id="filterDifficulty" aria-label="Filtruj wg trudności">
+      <option value="">Wszystkie trudności</option>
+      <option value="łatwy">Łatwy</option>
+      <option value="średni">Średni</option>
+      <option value="trudny">Trudny</option>
+      <option value="bardzo trudny">Bardzo trudny</option>
+    </select>
+    <select id="filterSort" aria-label="Sortowanie">
+      <option value="difficulty">Sortuj: trudność</option>
+      <option value="distance">Sortuj: dystans</option>
+      <option value="time">Sortuj: czas</option>
+    </select>
+  </div>
+  <p class="results-count" id="resultsCount" aria-live="polite"></p>
+  <div class="trails-grid" id="trailsGrid"></div>
+</section>
+
+<!-- GALERIA -->
+<section class="section" id="galeria">
+  <h2 class="section-title">Galeria zdjęć</h2>
+  <div class="gallery-grid" id="galleryGrid"></div>
+</section>
+
+<!-- PRZYRODA -->
+<section class="section" id="przyroda">
+  <h2 class="section-title">Przyroda i regulamin TPN</h2>
+  <div class="nature-grid">
+    <div>
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/8/89/Tatra_Chamois.jpg/1280px-Tatra_Chamois.jpg" alt="Kozica tatrzańska na skalistym stoku Tatr" loading="lazy" width="640" height="480" style="aspect-ratio:4/3" onerror="this.outerHTML='<div class=\'img-fallback\'>Kozica tatrzańska</div>'">
+    </div>
+    <div class="nature-text">
+      <h3>Fauna Tatr</h3>
+      <p>Tatry Zachodnie to dom dla wielu unikalnych gatunków. <strong>Kozica tatrzańska</strong> (Rupicapra rupicapra tatrica) to jedna z najrzadszych podgatunków na świecie — żyje wyłącznie w Tatrach. Spotkać ją można także u marmot, orła przedniego, puszczyka i很多 innych gatunków ptaków i ssaków.</p>
+      <h3>Regulamin Tatrzańskiego Parku Narodowego</h3>
+      <ul class="rules-list">
+        <li>Ruszaj wyłącznie wyznaczonymi szlakami</li>
+        <li>Nie schodź z tras — chronisz przyrodę i siebie</li>
+        <li>Zakaz zrywania roślin,尤其 chronionych i kwitnących</li>
+        <li>Nie karm zwierząt — to zmienia ich zachowanie</li>
+        <li>Zachowaj ciszę, by nie płoszyć dzikich zwierząt</li>
+        <li>Psy wyłącznie na smyczy i tylko tam, gdzie dozwolone</li>
+        <li>Noclegi tylko w schroniskach lub biwakach gdzie dozwolone</li>
+        <li>Zakaz rozpalania ognisk poza wyznaczonymi miejscami</li>
+        <li>Wynieś śmieci — nie zostawiaj nic w górach</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- BEZPIECZEŃSTWO -->
+<section class="section" id="bezpieczenstwo">
+  <h2 class="section-title">Bezpieczeństwo w górach</h2>
+  <div class="winter-warning">🚨 Zimą zagrożenie lawinowe! Zawsze sprawdzaj komunikaty lawinowe TOPR i IMGW. Nie wychodź na samotne szlaki bez odpowiedniego wyposażenia: rakiety, probe, czujnik (aparnawca).</div>
+  <div class="safety-grid">
+    <div class="safety-card">
+      <h3>📞 Numery ratunkowe</h3>
+      <p><strong>TOPR</strong> (Tatrzańskie Ochotnicze Pogotowie Ratunkowe): <a href="tel:985">985</a></p>
+      <p><strong>GOPR</strong> (Górskie Ochotnicze Pogotowie Ratunkowe): <a href="tel:601100300">601 100 300</a></p>
+      <p>Pamiętaj — dzwonimy na 112 lub te numery, gdy komuś jest zagrożenie życie.</p>
+    </div>
+    <div class="safety-card">
+      <h3>🌤️ Pogoda i komunikaty</h3>
+      <p>Zawsze sprawdzaj prognozę IMGW przed wyjściem. W Tatrach pogoda zmienia się szybko — burze mogą być gwałtowne. Zimą sprawdzaj also komunikaty lawinowe.</p>
+    </div>
+    <div class="safety-card">
+      <h3>🥾 Odpowiednie wyposażenie</h3>
+      <p>Powiedz komuś o planowanej trasie. Zabierz: wodę, prowiant, kurtkę przeciwdeszczową, czapkę, krem z filtrem, latarkę, apteczkę, naftę do nóg (na otarcia), nastrój do zapalania. Buty muszą być wygodne i z podeszwą antypoślizgową.</p>
+    </div>
+    <div class="safety-card">
+      <h3>⚠️ Nie ryzykuj</h3>
+      <p>Nie wchodź na szlaki, których nie jesteś w stanie przejść. Zmęczenie i niewłaściwe buty to najczęstsze przyczyny wypadków. Ekspozycja na Kościelcu czy Orla Perci wymaga sprawności i doświadczenia. Zimą — rakiety, czujnik, probe są obowiązkowe poza głównymi szlakami.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ZDJĘCIA I AUTORSTWO -->
+<section class="section" id="zdjecia-autorstwo">
+  <h2 class="section-title">Zdjęcia i autorstwo</h2>
+  <div class="credits-wrap">
+    <table class="credits-table">
+      <thead><tr><th>#</th><th>Autor</th><th>Licencja</th><th>Opis</th></tr></thead>
+      <tbody id="creditsBody"></tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <p>© 2024 Tatrzański Przewodnik Szlakowy. Zdjęcia udostępniane na licencjach Creative Commons przez Wikimedia Commons — hot-linkowane, nie przechowywane lokalnie.</p>
+  <p>Informacje o szlakach mają charakter poglądowy. Zawsze sprawdzaj aktualne warunki i komunikaty TOPR/TPN przed wyjściem w góry.</p>
+</footer>
+
+<!-- MODAL -->
+<div class="modal-overlay" id="modalOverlay" role="dialog" aria-modal="true" aria-label="Szczegóły szlaku">
+  <div class="modal" id="modalContent">
+    <button class="modal-close" aria-label="Zamknij" onclick="closeModal()">✕</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<!-- LIGHTBOX -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Podgląd zdjęcia">
+  <button class="lightbox-close" aria-label="Zamknij galerię" onclick="closeLightbox()">✕</button>
+  <button class="lightbox-nav lightbox-prev" aria-label="Poprzednie zdjęcie" onclick="navigateLightbox(-1)">‹</button>
+  <button class="lightbox-nav lightbox-next" aria-label="Następne zdjęcie" onclick="navigateLightbox(1)">›</button>
+  <img id="lightboxImg" src="" alt="">
+  <div class="lightbox-info" id="lightboxInfo"></div>
+</div>
+
+<script>
+/* ===== IMAGE DATA ===== */
+const IMAGES = [
+  {id:1,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Tatry_-_panorama_z_Polskiego_Spiszu.jpg/1280px-Tatry_-_panorama_z_Polskiego_Spiszu.jpg',caption:'Panorama Tatr z Polskiego Spiszu',author:'Qvidemus',license:'CC BY 3.0',licenseUrl:'https://creativecommons.org/licenses/by/3.0',source:'https://commons.wikimedia.org/wiki/File:Tatry_-_panorama_z_Polskiego_Spiszu.jpg'},
+  {id:2,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/71/Morskie_Oko_o_poranku.jpg/1280px-Morskie_Oko_o_poranku.jpg',caption:'Morskie Oko o poranku, odbicie szczytów w wodzie',author:'Aneta Pawska',license:'CC BY 3.0',licenseUrl:'https://creativecommons.org/licenses/by/3.0',source:'https://commons.wikimedia.org/wiki/File:Morskie_Oko_o_poranku.jpg'},
+  {id:3,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/60/Frozen_Morskie_Oko_2019.jpg/1280px-Frozen_Morskie_Oko_2019.jpg',caption:'Zamarznięte Morskie Oko zimą',author:'kallerna',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0',source:'https://commons.wikimedia.org/wiki/File:Frozen_Morskie_Oko_2019.jpg'},
+  {id:4,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/Ko%C5%9Bcielec_view_2.jpg/1280px-Ko%C5%9Bcielec_view_2.jpg',caption:'Kościelec zimą',author:'kallerna',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0',source:'https://commons.wikimedia.org/wiki/File:Ko%C5%9Bcielec_view_2.jpg'},
+  {id:5,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/37/Giewont%2C_Tatry%2C_20210906_1101_2347.jpg/1280px-Giewont%2C_Tatry%2C_20210906_1101_2347.jpg',caption:'Giewont latem, szlak w kosodrzewinie',author:'Jakub Hałun',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0',source:'https://commons.wikimedia.org/wiki/File:Giewont,_Tatry,_20210906_1101_2347.jpg'},
+  {id:6,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/20161230_Kasprowy_Wierch_2443.jpg/1280px-20161230_Kasprowy_Wierch_2443.jpg',caption:'Kasprowy Wierch zimą, stacja kolejki',author:'Jakub Hałun',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0',source:'https://commons.wikimedia.org/wiki/File:20161230_Kasprowy_Wierch_2443.jpg'},
+  {id:7,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/Dolina_Pi%C4%99ciu_Staw%C3%B3w_Polskich%2C_Tatry%2C_20201010_0940_1787.jpg/1280px-Dolina_Pi%C4%99ciu_Staw%C3%B3w_Polskich%2C_Tatry%2C_20201010_0940_1787.jpg',caption:'Dolina Pięciu Stawów Polskich',author:'Jakub Hałun',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0',source:'https://commons.wikimedia.org/wiki/File:Dolina_Pi%C4%99ciu_Staw%C3%B3w_Polskich,_Tatry,_20201010_0940_1787.jpg'},
+  {id:8,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Hala_G%C4%85sienicowa_-_sierpie%C5%84.jpg/1280px-Hala_G%C4%85sienicowa_-_sierpie%C5%84.jpg',caption:'Hala Gąsienicowa w sierpniu, szałasy i wierzbówka',author:'Aneta Pawska',license:'CC BY 3.0',licenseUrl:'https://creativecommons.org/licenses/by/3.0',source:'https://commons.wikimedia.org/wiki/File:Hala_G%C4%85sienicowa_-_sierpie%C5%84.jpg'},
+  {id:9,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Winter_in_Tatry_Mountains_-_Poland.jpg/1280px-Winter_in_Tatry_Mountains_-_Poland.jpg',caption:'Zimowe Tatry Zachodnie',author:'Radek Kucharski',license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0',source:'https://commons.wikimedia.org/wiki/File:Winter_in_Tatry_Mountains_-_Poland.jpg'},
+  {id:10,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/89/Tatra_Chamois.jpg/1280px-Tatra_Chamois.jpg',caption:'Kozica tatrzańska',author:'Jakub Fryš',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0',source:'https://commons.wikimedia.org/wiki/File:Tatra_Chamois.jpg'},
+  {id:11,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Nosal_i_widok_na_Tatry.jpg/1280px-Nosal_i_widok_na_Tatry.jpg',caption:'Nosal i Zakopane o zmierzchu',author:'Qvidemus',license:'CC BY 3.0',licenseUrl:'https://creativecommons.org/licenses/by/3.0',source:'https://commons.wikimedia.org/wiki/File:Nosal_i_widok_na_Tatry.jpg'}
+];
+
+/* ===== TRAIL DATA ===== */
+const TRAILS = [
+  {
+    name:'Morskie Oko z Palenicy Białczańskiej',
+    difficulty:'łatwy',diffClass:'diff-easy',
+    distance:'8,6 km',ascent:'+340 m',time:'2,5 h',season:'lato, jesień',
+    color:'żółty szlak',
+    imgSummer:2,imgWinter:3,
+    desc:'Najpopularniejszy szlak w Tatrach — prowadzi wzdłuż Drogi do Morskiego Oka, jednego z najpiękniejszych jezior tatrzańskich. Szeroka, dobrze utwardzona droga, dostępna dla wózków. Liczby turystów są ogromne w sezonie — warto wyjść wcześnie rano.',
+    waypoints:['Palenica Białczańska (900 m)','Wodogrzmoty Mickiewicza (980 m)','Raszynka (980 m)','Morskie Oko (1395 m)'],
+    elevation:[{d:0,h:900},{d:1,h:920},{d:2,h:950},{d:3,h:980},{d:4,h:980},{d:5,h:1100},{d:6,h:1250},{d:7,h:1350},{d:8,h:1395},{d:8.6,h:1395}]
+  },
+  {
+    name:'Giewont z Kuźnic / Kasprowego Wierchu',
+    difficulty:'trudny',diffClass:'diff-hard',
+    distance:'ok. 12 km',ascent:'+880 m',time:'5 h',season:'lato',
+    color:'czerwony szlak',
+    imgSummer:5,imgWinter:5,
+    desc:'Klasyczna trasa na symbol Tatr — Giewont (1895 m). Szlak czerwony z Kuźnic przez Kasprowy Wierch i przełęcz Strążyską. Szczytowy grzbiet jest eksponowany — na odcinku do szczytu trzeba trzymać się łańcuchów. Piękne widoki na Tatry Zachodnie i Dolinę Pięciu Stawów.',
+    waypoints:['Kuźnice (860 m)','Kasprowy Wierch (1987 m)','Przełęcz Strążyska','Giewont (1895 m)'],
+    elevation:[{d:0,h:860},{d:2,h:1200},{d:4,h:1600},{d:5,h:1987},{d:7,h:1700},{d:9,h:1500},{d:11,h:1895},{d:12,h:1895}]
+  },
+  {
+    name:'Kasprowy Wierch z Kuźnic',
+    difficulty:'łatwy',diffClass:'diff-easy',
+    distance:'ok. 4,5 km',ascent:'+500 m',time:'1,75 h',season:'lato, zima',
+    color:'niebieski szlak / kolejka linowa',
+    imgSummer:6,imgWinter:6,
+    desc:'Najszybszy sposób na wysoki punkt Tatr — kolejka linowa z Kuźnic na Kasprowy Wierch (1987 m). Stamtąd można iść niebieskim szlakiem na Bellakową Przełęcz lub czerwonym w stronę Giewontu. Roztaczają się stąd panoramy na całe Tatry.',
+    waypoints:['Kuźnice (860 m)','Kolejka linowa','Kasprowy Wierch (1987 m)','Bellakowa Przełęcz (1908 m)'],
+    elevation:[{d:0,h:860},{d:0.5,h:1400},{d:1,h:1987},{d:2,h:1987},{d:3,h:1908},{d:4,h:1700},{d:4.5,h:1500}]
+  },
+  {
+    name:'Dolina Pięciu Stawów Polskich z Morskiego Oka',
+    difficulty:'średni',diffClass:'diff-medium',
+    distance:'ok. 12 km',ascent:'+700 m',time:'4 h',season:'lato, wczesna jesień',
+    color:'żółty + zielony szlak',
+    imgSummer:7,imgWinter:7,
+    desc:'Jedna z najpiękniejszych dolin Tatr. Szlak żółty z Morskiego Oka przez Wołowy Staw Gąsienicowy do Doliny Pięciu Stawów Polskich. Kryształowe stawy otoczone przez granitowe ściany — widok zapiera dech. Powrót zielonym szlakiem przez Rówienkę lub żółtą drogą.',
+    waypoints:['Morskie Oko (1395 m)','Wołowy Staw Gąsienicowy (1480 m)','Czarny Staw Gąsienicowy (1620 m)','Wimszlowa Przełęcz','Dolina Pięciu Stawów (1660 m)'],
+    elevation:[{d:0,h:1395},{d:2,h:1480},{d:4,h:1620},{d:6,h:1660},{d:8,h:1660},{d:10,h:1500},{d:12,h:1395}]
+  },
+  {
+    name:'Kościelec z Kasprowego Wierchu',
+    difficulty:'trudny',diffClass:'diff-hard',
+    distance:'ok. 5 km',ascent:'+200 m',time:'2 h',season:'lato',
+    color:'czerwony szlak',
+    imgSummer:4,imgWinter:4,
+    desc:'Klasyczna traversa na Kościelec (2155 m) — jeden z najbardziej fotogenicznych szczytów Tatr. Czerwony szlak z Kasprowego Wierchu przez Kościelec, potem kontynuacja na Wołowy Wierch lub powrót. Odcinek szczytowy jest eksponowany — wymaga użycia rąk i łańcuchów. Nie dla osób z lękiem wysokości.',
+    waypoints:['Kasprowy Wierch (1987 m)','Kościelec (2155 m)','Wołowy Wierch (2138 m)'],
+    elevation:[{d:0,h:1987},{d:1,h:2050},{d:2,h:2155},{d:3,h:2100},{d:4,h:2138},{d:5,h:2050}]
+  },
+  {
+    name:'Rysy z Morskiego Oka',
+    difficulty:'bardzo trudny',diffClass:'diff-vhard',
+    distance:'18–21 km',ascent:'+800–900 m',time:'6–7 h',season:'lato',
+    color:'żółty szlak',
+    imgSummer:2,imgWinter:3,
+    desc:'Najwyższy punkt Tatr polskich (2499 m na granicy ze Słowacją). Długi i wyczerpujący szlak żółty z Morskiego Oka przez Dolinę Pięciu Stawów, Wołowy Wierch, Kościelec, Kasprowy Wierch, granicę i Rysy. Wymaga kondycji i wytrwałości. Od strony słowackiej stromość jest większa.',
+    waypoints:['Morskie Oko (1395 m)','Dolina Pięciu Stawów (1660 m)','Wołowy Wierch (2138 m)','Kasprowy Wierch (1987 m)','Rysy (2499 m)'],
+    elevation:[{d:0,h:1395},{d:3,h:1660},{d:6,h:2138},{d:9,h:1987},{d:14,h:2200},{d:18,h:2499},{d:21,h:2499}]
+  },
+  {
+    name:'Orla Perć z Kasprowego do Kieżmarskiego Szczytu',
+    difficulty:'bardzo trudny',diffClass:'diff-vhard',
+    distance:'ok. 14 km',ascent:'+800 m',time:'7–8 h',season:'lato',
+    color:'żółty szlak główny',
+    imgSummer:6,imgWinter:9,
+    desc:'Najbardziej eksponowany i niebezpieczny szlak w Tatrach — Orla Perć. Prowadzi granią po eksponowanych traversach z łańcuchami, mostkami i kładkami. Zakręty: Wielicki, Kobyliński, Kościelec, Żar, Kasprowy. Wyłącznie dla doświadczonych górskich wspinaczy. Zimą nie zalecana.',
+    waypoints:['Kasprowy Wierch (1987 m)','Zakręt Kasprowiecki','Zakręt Kościelecki','Zakręt Żarski','Kieżmarski Szczyt (2286 m)'],
+    elevation:[{d:0,h:1987},{d:2,h:2100},{d:4,h:2050},{d:6,h:2155},{d:8,h:2000},{d:10,h:2100},{d:12,h:2200},{d:14,h:2286}]
+  },
+  {
+    name:'Czarny Staw Gąsienicowy z Hali Gąsienicowej',
+    difficulty:'łatwy',diffClass:'diff-easy',
+    distance:'ok. 5 km',ascent:'+250 m',time:'1,5 h',season:'lato, jesień',
+    color:'zielony szlak',
+    imgSummer:8,imgWinter:8,
+    desc:'Krótka i malownicza trasa z Hali Gąsienicowej nad Czarny Staw Gąsienicowy (1620 m). Szlak zielony prowadzi przez las kosodrzewiny, a ze stawu roztwierają się widoki na Giewont, Kościelec i Kasprowy Wierch. Idealna trasa dla rodzin z dziećmi.',
+    waypoints:['Hala Gąsienicowa (1420 m)','Czarny Staw Gąsienicowy (1620 m)','Widok na Giewont'],
+    elevation:[{d:0,h:1420},{d:1,h:1480},{d:2,h:1550},{d:3,h:1620},{d:4,h:1620},{d:5,h:1500}]
+  },
+  {
+    name:'Nosal z Zakopanego / Kudrowy Wierch',
+    difficulty:'łatwy',diffClass:'diff-easy',
+    distance:'ok. 4 km',ascent:'+350 m',time:'1,25 h',season:'cały rok',
+    color:'żółty / zielony szlak',
+    imgSummer:11,imgWinter:11,
+    desc:'Niski szczyt (1266 m) nad Zakopanem — idealny na krótką wycieczkę z widokiem na miasto i Tatry. Szlak żółty z Kudrowego Wierchu lub zielony z Doliny Kościeliskiej. Na szczycie krzyż i panorama na Zakopane, Giewont i Tatry Highlanckie.',
+    waypoints:['Kudrowy Wierch (920 m)','Nosal (1266 m)','Panorama na Zakopane'],
+    elevation:[{d:0,h:920},{d:0.5,h:1000},{d:1,h:1100},{d:1.5,h:1200},{d:2,h:1266},{d:3,h:1100},{d:4,h:920}]
+  }
+];
+
+/* ===== RENDER TRAILS ===== */
+function getTrailImage(trail){
+  const isWinter = document.body.classList.contains('winter');
+  const imgId = isWinter ? trail.imgWinter : trail.imgSummer;
+  return IMAGES.find(i=>i.id===imgId);
+}
+
+function renderTrails(){
+  const grid = document.getElementById('trailsGrid');
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const diff = document.getElementById('filterDifficulty').value;
+  const sort = document.getElementById('filterSort').value;
+
+  let filtered = TRAILS.filter(t=>{
+    if(search && !t.name.toLowerCase().includes(search) && !t.color.toLowerCase().includes(search) && !t.season.toLowerCase().includes(search)) return false;
+    if(diff && t.difficulty !== diff) return false;
+    return true;
+  });
+
+  const diffOrder = {'łatwy':1,'średni':2,'trudny':3,'bardzo trudny':4};
+  filtered.sort((a,b)=>{
+    if(sort==='difficulty') return diffOrder[a.difficulty]-diffOrder[b.difficulty];
+    if(sort==='distance'){
+      const da=parseFloat(a.distance.replace(/[^\d.,]/g,'').replace(',','.'));
+      const db=parseFloat(b.distance.replace(/[^\d.,]/g,'').replace(',','.'));
+      return da-db;
+    }
+    if(sort==='time'){
+      const ta=parseFloat(a.time);
+      const tb=parseFloat(b.time);
+      return ta-tb;
+    }
+    return 0;
+  });
+
+  document.getElementById('resultsCount').textContent = `Znaleziono ${filtered.length} szlak${filtered.length===1?'':'ów'}`;
+
+  grid.innerHTML = filtered.map((t,i)=>{
+    const img = getTrailImage(t);
+    return `<article class="trail-card" tabindex="0" data-index="${TRAILS.indexOf(t)}" role="button" aria-label="Szczegóły szlaku: ${t.name}">
+      <div class="trail-card-img">
+        <img src="${img.url}" alt="${img.caption}" loading="lazy" width="400" height="250" style="aspect-ratio:16/10" onerror="this.outerHTML='<div class=\\'img-fallback\\'>${img.caption}</div>'">
+        <span class="difficulty-badge ${t.diffClass}">${t.difficulty}</span>
+      </div>
+      <div class="trail-card-body">
+        <h3>${t.name}</h3>
+        <div class="trail-meta">
+          <span>📏 ${t.distance}</span>
+          <span>⬆ ${t.ascent}</span>
+          <span>⏱ ${t.time}</span>
+          <span>🎨 ${t.color}</span>
+          <span>📅 ${t.season}</span>
+        </div>
+        <p>${t.desc.substring(0,120)}…</p>
+        <button class="trail-card-btn" aria-label="Zobacz szczegóły: ${t.name}">Szczegóły →</button>
+      </div>
+    </article>`;
+  }).join('');
+
+  grid.querySelectorAll('.trail-card').forEach(card=>{
+    card.addEventListener('click',()=>openModal(parseInt(card.dataset.index)));
+    card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openModal(parseInt(card.dataset.index))}});
+  });
+}
+
+document.getElementById('searchInput').addEventListener('input',renderTrails);
+document.getElementById('filterDifficulty').addEventListener('change',renderTrails);
+document.getElementById('filterSort').addEventListener('change',renderTrails);
+
+/* ===== MODAL ===== */
+let lastFocusedCard = null;
+function openModal(index){
+  const t = TRAILS[index];
+  const img = getTrailImage(t);
+  lastFocusedCard = document.querySelector(`.trail-card[data-index="${index}"]`);
+
+  const elevSvg = buildElevationSVG(t.elevation);
+
+  document.getElementById('modalBody').innerHTML = `
+    <h2>${t.name}</h2>
+    <img class="modal-img" src="${img.url}" alt="${img.caption}" width="720" height="405" style="aspect-ratio:16/9" onerror="this.outerHTML='<div class=\\'img-fallback\\'>${img.caption}</div>'">
+    <div class="trail-meta" style="margin-bottom:1rem">
+      <span>📏 ${t.distance}</span>
+      <span>⬆ ${t.ascent}</span>
+      <span>⏱ ${t.time}</span>
+      <span>🎨 ${t.color}</span>
+      <span class="difficulty-badge ${t.diffClass}" style="position:static">${t.difficulty}</span>
+    </div>
+    <p class="modal-desc">${t.desc}</p>
+    <div class="elevation-container" id="elevContainer">
+      <div class="elevation-tooltip" id="elevTooltip"></div>
+      ${elevSvg}
+    </div>
+    <div class="modal-ways">
+      <h3>Punkty na trasie</h3>
+      <ul>${t.waypoints.map(w=>`<li>${w}</li>`).join('')}</ul>
+    </div>
+  `;
+
+  const overlay = document.getElementById('modalOverlay');
+  overlay.classList.add('open');
+  document.body.style.overflow='hidden';
+
+  // Focus trap
+  const modal = document.getElementById('modalContent');
+  const focusable = modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  if(focusable.length) focusable[0].focus();
+
+  // Elevation tooltip
+  const elevContainer = document.getElementById('elevContainer');
+  const elevTooltip = document.getElementById('elevTooltip');
+  const svg = elevContainer.querySelector('svg');
+  if(svg){
+    svg.addEventListener('mousemove',function(e){
+      const rect = svg.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const pct = x / rect.width;
+      const pts = t.elevation;
+      const idx = Math.min(Math.round(pct * (pts.length-1)), pts.length-1);
+      const pt = pts[idx];
+      elevTooltip.textContent = `${pt.d} km — ${pt.h} m n.p.m.`;
+      elevTooltip.style.display = 'block';
+      elevTooltip.style.left = (e.clientX - elevContainer.getBoundingClientRect().left + 10) + 'px';
+      elevTooltip.style.top = (e.clientY - elevContainer.getBoundingClientRect().top - 30) + 'px';
+    });
+    svg.addEventListener('mouseleave',()=>{elevTooltip.style.display='none'});
+  }
+}
+
+function closeModal(){
+  document.getElementById('modalOverlay').classList.remove('open');
+  document.body.style.overflow='';
+  if(lastFocusedCard) lastFocusedCard.focus();
+}
+
+document.getElementById('modalOverlay').addEventListener('click',e=>{
+  if(e.target===document.getElementById('modalOverlay')) closeModal();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    if(document.getElementById('lightbox').classList.contains('open')) closeLightbox();
+    else if(document.getElementById('modalOverlay').classList.contains('open')) closeModal();
+  }
+});
+
+/* ===== ELEVATION SVG ===== */
+function buildElevationSVG(points){
+  if(!points||points.length<2) return '';
+  const w=600, h=120, pad=10;
+  const maxH = Math.max(...points.map(p=>p.h));
+  const minH = Math.min(...points.map(p=>p.h));
+  const maxD = Math.max(...points.map(p=>p.d));
+  const rangeH = maxH - minH || 1;
+
+  const pathPoints = points.map(p=>{
+    const x = pad + (p.d / maxD) * (w - 2*pad);
+    const y = h - pad - ((p.h - minH) / rangeH) * (h - 2*pad);
+    return `${x},${y}`;
+  });
+
+  const areaPoints = pathPoints.join(' ') + ` ${w-pad},${h-pad} ${pad},${h-pad}`;
+
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Profil wysokościowy szlaku">
+    <defs><linearGradient id="elevGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--clr-primary-light)" stop-opacity="0.4"/><stop offset="100%" stop-color="var(--clr-primary-light)" stop-opacity="0.05"/></linearGradient></defs>
+    <polygon points="${areaPoints}" fill="url(#elevGrad)"/>
+    <polyline points="${pathPoints.join(' ')}" fill="none" stroke="var(--clr-primary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+/* ===== GALLERY ===== */
+function renderGallery(){
+  const grid = document.getElementById('galleryGrid');
+  grid.innerHTML = IMAGES.map((img,i)=>`
+    <div class="gallery-item" tabindex="0" role="button" aria-label="Powiększ zdjęcie: ${img.caption}" data-index="${i}" onclick="openLightbox(${i})" onkeydown="if(event.key==='Enter')openLightbox(${i})">
+      <img src="${img.url}" alt="${img.caption}" loading="lazy" width="400" height="300" onerror="this.outerHTML='<div class=\\'img-fallback\\'>${img.caption}</div>'">
+      <div class="gallery-caption">${img.caption} — ${img.author}</div>
+    </div>
+  `).join('');
+}
+
+/* ===== LIGHTBOX ===== */
+let currentLightbox = 0;
+let touchStartX = 0;
+
+function openLightbox(index){
+  currentLightbox = index;
+  updateLightbox();
+  document.getElementById('lightbox').classList.add('open');
+  document.body.style.overflow='hidden';
+}
+
+function updateLightbox(){
+  const img = IMAGES[currentLightbox];
+  document.getElementById('lightboxImg').src = img.url;
+  document.getElementById('lightboxImg').alt = img.caption;
+  document.getElementById('lightboxInfo').innerHTML = `${img.caption} — <strong>${img.author}</strong>, <a href="${img.licenseUrl}" target="_blank" rel="noopener">${img.license}</a>, <a href="${img.source}" target="_blank" rel="noopener">Wikimedia Commons</a>`;
+}
+
+function navigateLightbox(dir){
+  currentLightbox = (currentLightbox + dir + IMAGES.length) % IMAGES.length;
+  updateLightbox();
+}
+
+function closeLightbox(){
+  document.getElementById('lightbox').classList.remove('open');
+  document.body.style.overflow='';
+}
+
+document.getElementById('lightbox').addEventListener('click',e=>{
+  if(e.target===document.getElementById('lightbox')) closeLightbox();
+});
+
+document.addEventListener('keydown',e=>{
+  if(!document.getElementById('lightbox').classList.contains('open')) return;
+  if(e.key==='ArrowLeft') navigateLightbox(-1);
+  if(e.key==='ArrowRight') navigateLightbox(1);
+});
+
+// Touch swipe
+document.getElementById('lightbox').addEventListener('touchstart',e=>{touchStartX=e.changedTouches[0].screenX},{passive:true});
+document.getElementById('lightbox').addEventListener('touchend',e=>{
+  const diff = e.changedTouches[0].screenX - touchStartX;
+  if(Math.abs(diff)>50){navigateLightbox(diff>0?-1:1)}
+},{passive:true});
+
+/* ===== CREDITS ===== */
+function renderCredits(){
+  const body = document.getElementById('creditsBody');
+  body.innerHTML = IMAGES.map((img,i)=>`<tr>
+    <td>${i+1}</td>
+    <td>${img.author}</td>
+    <td><a href="${img.licenseUrl}" target="_blank" rel="noopener">${img.license}</a></td>
+    <td><a href="${img.source}" target="_blank" rel="noopener">${img.caption}</a></td>
+  </tr>`).join('');
+}
+
+/* ===== WINTER TOGGLE ===== */
+function toggleWinter(btn){
+  const isWinter = document.body.classList.toggle('winter');
+  btn.setAttribute('aria-checked', isWinter);
+  renderTrails();
+}
+
+/* ===== NAV HIGHLIGHTING ===== */
+function setupNavHighlighting(){
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.site-nav a[data-nav]');
+  const observer = new IntersectionObserver(entries=>{
+    entries.forEach(entry=>{
+      if(entry.isIntersecting){
+        navLinks.forEach(l=>l.classList.remove('active'));
+        const id = entry.target.getAttribute('id');
+        const link = document.querySelector(`.site-nav a[href="#${id}"]`);
+        if(link) link.classList.add('active');
+      }
+    });
+  },{rootMargin:'-30% 0px -70% 0px'});
+  sections.forEach(s=>observer.observe(s));
+}
+
+/* ===== INIT ===== */
+renderTrails();
+renderGallery();
+renderCredits();
+setupNavHighlighting();
+</script>
+</body>
+</html>

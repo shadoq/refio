@@ -1,0 +1,2018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Clockwork Spire</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a14;color:#c8c8d0;font-family:monospace;overflow:hidden;user-select:none}
+#wrap{display:flex;width:100vw;height:100vh}
+#gameCanvas{display:block;cursor:crosshair}
+#panel{width:280px;min-width:280px;background:#12121f;display:flex;flex-direction:column;border-left:2px solid #2a2a3e;padding:4px;overflow:hidden}
+.psec{padding:3px 4px;border-bottom:1px solid #2a2a3e}
+.ptitle{color:#b5a642;font-weight:bold;font-size:13px;margin-bottom:2px}
+.pstat{font-size:12px;line-height:1.5}
+.pstat span{color:#e0e0e8}
+.bar-wrap{background:#1a1a2e;height:14px;border:1px solid #3a3a5e;margin:2px 0;position:relative}
+.bar-fill{height:100%;transition:width .2s}
+.bar-text{position:absolute;top:0;left:0;right:0;text-align:center;font-size:11px;line-height:14px;color:#fff}
+#msgLog{flex:1;overflow-y:auto;font-size:11px;line-height:1.4;padding:2px;background:#0e0e1a;border:1px solid #2a2a3e;margin-top:2px}
+#msgLog::-webkit-scrollbar{width:6px}
+#msgLog::-webkit-scrollbar-track{background:#0e0e1a}
+#msgLog::-webkit-scrollbar-thumb{background:#3a3a5e}
+#minimapCanvas{border:1px solid #2a2a3e;margin-top:2px;image-rendering:pixelated}
+#overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(5,5,15,0.92);display:flex;align-items:center;justify-content:center;z-index:100}
+#overlayContent{max-width:700px;width:90%;max-height:85vh;overflow-y:auto;padding:20px;background:#16162a;border:2px solid #b5a642;color:#c8c8d0;font-size:13px}
+#overlayContent h1{color:#FFD700;text-align:center;margin-bottom:10px;font-size:22px}
+#overlayContent h2{color:#b5a642;margin:8px 0 4px}
+#overlayContent .opt{padding:4px 8px;margin:2px 0;cursor:pointer;border:1px solid #2a2a3e}
+#overlayContent .opt:hover{background:#2a2a4e;border-color:#b5a642}
+#overlayContent input{background:#1a1a2e;color:#e0e0e8;border:1px solid #3a3a5e;padding:4px 8px;font-family:monospace;font-size:13px;width:200px}
+#overlayContent button{background:#2a2a4e;color:#b5a642;border:1px solid #b5a642;padding:6px 16px;cursor:pointer;font-family:monospace;font-size:13px;margin:4px}
+#overlayContent button:hover{background:#3a3a6e}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="gameCanvas"></canvas>
+<div id="panel">
+<div class="psec" id="statsPanel"></div>
+<div class="psec" id="equipPanel"></div>
+<div class="psec" id="invPanel"></div>
+<div class="psec" style="flex:1;display:flex;flex-direction:column;min-height:0">
+<div class="ptitle">Messages</div>
+<div id="msgLog"></div>
+</div>
+<div class="psec" id="mapPanel"></div>
+<div class="psec" id="helpPanel" style="font-size:10px;color:#666"></div>
+</div>
+</div>
+<div id="overlay"><div id="overlayContent"></div></div>
+<script>
+// ============================================================
+// THE CLOCKWORK SPIRE - A Steampunk Roguelike
+// ============================================================
+
+// === CONSTANTS ===
+const MW=60,MH=40,NUM_FLOORS=10,FOV_BASE=8,TILE_SIZE=20;
+const T_VOID=0,T_FLOOR=1,T_WALL=2,T_DOOR=3,T_STAIRS_D=4,T_STAIRS_U=5,T_TRAP=6,T_SECRET=7,T_SHOP_F=8,T_SHRINE_F=9,T_TREASURE_F=10;
+const M={MELEE:0,TANK:1,RANGED:2,SPLITTER:3,FAST:4,STATIONARY:5,SLOW_DEBUFF:6,INVISIBLE:7,MIMIC:8,CHARGER:9,SUMMONER:10,FLEEING:11,BOSS:12};
+const I_POTION=0,I_SCROLL=1,I_WAND=2,I_FOOD=3,I_WEAPON=4,I_ARMOR=5,I_GOLD=6;
+
+// === SEEDED PRNG ===
+class PRNG{
+constructor(seed){this.s=[seed>>>0||1,seed*1878613+1>>>0||2,seed*31337+7>>>0||3,seed*69069+1>>>0||4]}
+next(){let t=this.s[3],s=this.s[0];this.s[3]=this.s[2];this.s[2]=this.s[1];this.s[1]=s;t^=t<<11;t^=t>>>8;this.s[0]=t;return(this.s[0]+this.s[1]+this.s[2]+this.s[3])>>>0}
+rand(){return this.next()/4294967296}
+randInt(a,b){return a+Math.floor(this.rand()*(b-a+1))}
+pick(arr){return arr[this.randInt(0,arr.length-1)]}
+shuffle(arr){for(let i=arr.length-1;i>0;i--){let j=this.randInt(0,i);[arr[i],arr[j]]=[arr[j],arr[i]]}return arr}
+}
+
+// === GLOBALS ===
+let G=null,RNG=null,canvas=null,ctx=null;
+let gameState='title'; // title, playing, dead, victory, overlay
+let overlayMode=null; // null, 'help','inventory','equip','look','shop','levelup','title','death','victory'
+let lookMode=false,lookPos=null;
+let messages=[];
+let animFrame=0;
+let keysDown={};
+let mouseX=0,mouseY=0;
+let camX=0,camY=0;
+let panelW=280;
+let saveExists=false;
+
+// === MAP HELPERS ===
+function idx(x,y){return y*MW+x}
+function inBounds(x,y){return x>=0&&x<MW&&y>=0&&y<MH}
+function getTile(x,y){if(!inBounds(x,y))return T_VOID;return G.map[idx(x,y)]}
+function setTile(x,y,v){if(inBounds(x,y))G.map[idx(x,y)]=v}
+function getExplored(x,y){if(!inBounds(x,y))return false;return G.explored[idx(x,y)]!==0}
+function setExplored(x,y){if(inBounds(x,y))G.explored[idx(x,y)]=1}
+function getVisible(x,y){if(!inBounds(x,y))return false;return G.visible[idx(x,y)]!==0}
+function getMonsterAt(x,y){for(let m of G.monsters)if(m.alive&&m.x===x&&m.y===y)return m;return null}
+function getItemsAt(x,y){return G.items.filter(it=>it.x===x&&it.y===y)}
+function getNPCAt(x,y){return G.npcs.find(n=>n.alive&&n.x===x&&n.y===y)}
+
+// === MONSTER DEFINITIONS ===
+const MONSTER_DEFS=[
+{name:'Cogwork Rat',glyph:'r',color:'#8B7355',hp:8,atk:3,def:1,speed:1.4,xp:5,behavior:M.MELEE,minFloor:1,maxFloor:10},
+{name:'Brass Sentinel',glyph:'S',color:'#B5A642',hp:30,atk:6,def:5,speed:0.5,xp:20,behavior:M.TANK,minFloor:2,maxFloor:10},
+{name:'Steam Wraith',glyph:'W',color:'#C4C3D0',hp:12,atk:5,def:1,speed:1.0,xp:15,behavior:M.RANGED,minFloor:3,maxFloor:10},
+{name:'Gear Golem',glyph:'G',color:'#8B8378',hp:20,atk:4,def:3,speed:0.8,xp:18,behavior:M.SPLITTER,minFloor:3,maxFloor:8},
+{name:'Clockwork Spider',glyph:'s',color:'#556B2F',hp:6,atk:3,def:0,speed:2.0,xp:8,behavior:M.FAST,minFloor:1,maxFloor:7},
+{name:'Tesla Sphere',glyph:'T',color:'#00CED1',hp:15,atk:7,def:2,speed:0,behavior:M.STATIONARY,minFloor:4,maxFloor:10},
+{name:'Oil Slime',glyph:'o',color:'#4A3728',hp:18,atk:3,def:2,speed:0.6,xp:12,behavior:M.SLOW_DEBUFF,minFloor:2,maxFloor:8},
+{name:'Phantom Artificer',glyph:'A',color:'#9370DB',hp:14,atk:6,def:2,speed:1.0,xp:20,behavior:M.INVISIBLE,minFloor:5,maxFloor:10},
+{name:'Bronze Mimic',glyph:'M',color:'#CD7F32',hp:25,atk:8,def:4,speed:0,behavior:M.MIMIC,minFloor:4,maxFloor:10},
+{name:'Piston Hound',glyph:'H',color:'#BC8F8F',hp:16,atk:5,def:2,speed:1.2,xp:15,behavior:M.CHARGER,minFloor:3,maxFloor:9},
+{name:'Alchemical Homunculus',glyph:'h',color:'#DA70D6',hp:12,atk:3,def:1,speed:0.8,xp:14,behavior:M.SUMMONER,minFloor:4,maxFloor:9},
+{name:'Chrono Beetle',glyph:'b',color:'#20B2AA',hp:10,atk:4,def:1,speed:1.5,xp:12,behavior:M.FLEEING,minFloor:2,maxFloor:10},
+{name:'Spire Warden',glyph:'Ω',color:'#FF4500',hp:120,atk:12,def:8,speed:1.0,xp:200,behavior:M.BOSS,minFloor:10,maxFloor:10},
+];
+
+// === ITEM GENERATION ===
+const WEAPON_NAMES=['Spanner','Wrench','Piston Blade','Gear Axe','Rivet Hammer','Crank Sword','Flywheel Mace','Steam Saber','Cogsword','Bolt Lance'];
+const ARMOR_NAMES=['Plate Vest','Copper Mail','Brass Cuirass','Iron Shell','Rivet Coat','Steam Guard','Gear Plate','Bolt Harness'];
+const POTION_ADJ=['fizzy','murky','bubbling','viscous','shimmering','thick','effervescent','dark','glowing','cloudy'];
+const POTION_NOUN=['red liquid','green brew','blue draught','amber fluid','purple mixture','smoky tonic','golden elixir','black extract'];
+const SCROLL_ADJ=['crackling','faded','glowing','ancient','humming','pulsing','runic','etched'];
+const SCROLL_NOUN=['page','tome','scroll','parchment','tablet','inscription'];
+const WAND_NAMES=['Cog Wand','Steam Rod','Bolt Scepter','Gear Staff','Rivet Rod'];
+
+let potionNames=[],scrollNames=[];
+
+function generateItemNames(rng){
+potionNames=[];scrollNames=[];
+for(let i=0;i<20;i++){
+potionNames.push(rng.pick(POTION_ADJ)+' '+rng.pick(POTION_NOUN));
+scrollNames.push(rng.pick(SCROLL_ADJ)+' '+rng.pick(SCROLL_NOUN));
+}
+}
+
+function makeWeapon(rng,floor){
+let tier=Math.min(Math.floor(floor/3),3);
+let atk=rng.randInt(2+floor,4+floor*2);
+let name=WEAPON_NAMES[rng.randInt(0,WEAPON_NAMES.length-1)];
+let special=null;
+if(rng.rand()<0.15)special='fire';
+else if(rng.rand()<0.15)special='lightning';
+else if(rng.rand()<0.1)special='lifesteal';
+if(special)name+=' of '+special;
+return{type:I_WEAPON,name,atk,def:0,special,weight:1}
+}
+function makeArmor(rng,floor){
+let tier=Math.min(Math.floor(floor/3),3);
+let def=rng.randInt(1+Math.floor(floor/2),3+floor);
+let name=ARMOR_NAMES[rng.randInt(0,ARMOR_NAMES.length-1)];
+let special=null;
+if(rng.rand()<0.12)special='reflect';
+else if(rng.rand()<0.12)special='speed';
+if(special)name+=' of '+special;
+return{type:I_ARMOR,name,atk:0,def,special,weight:1}
+}
+function makePotion(rng,floor){
+let effects=['heal','heal','heal','speed','strength','invis','haste'];
+let eff=rng.pick(effects);
+let name=potionNames[rng.randInt(0,potionNames.length-1)];
+return{type:I_POTION,name,effect:eff,identified:false,weight:0.3}
+}
+function makeScroll(rng,floor){
+let effects=['teleport','fireball','mapreveal','teleport','fireball'];
+let eff=rng.pick(effects);
+let name=scrollNames[rng.randInt(0,scrollNames.length-1)];
+return{type:I_SCROLL,name,effect:eff,identified:false,weight:0.3}
+}
+function makeWand(rng,floor){
+let effects=['firebolt','lightning','teleport'];
+let eff=rng.pick(effects);
+let name=WAND_NAMES[rng.randInt(0,WAND_NAMES.length-1)];
+let charges=rng.randInt(3,8);
+return{type:I_WAND,name,effect:eff,charges,maxCharges:charges,weight:0.5}
+}
+function makeFood(rng){
+let qualities=['stale bread','hard cheese','gear jerky','oily biscuit','copper ration'];
+let name=rng.pick(qualities);
+let nutrition=rng.randInt(200,800);
+return{type:I_FOOD,name,nutrition,weight:0.5}
+}
+function makeGold(rng,floor){
+let amt=rng.randInt(5+floor*2,20+floor*8);
+return{type:I_GOLD,name:'gold',amount:amt,weight:0}
+}
+function randomItem(rng,floor){
+let r=rng.rand();
+if(r<0.15)return makeWeapon(rng,floor);
+if(r<0.25)return makeArmor(rng,floor);
+if(r<0.40)return makePotion(rng,floor);
+if(r<0.52)return makeScroll(rng,floor);
+if(r<0.62)return makeWand(rng,floor);
+if(r<0.78)return makeFood(rng);
+return makeGold(rng,floor);
+}
+
+// === DUNGEON GENERATION ===
+function generateFloor(floor){
+let map=new Uint8Array(MW*MH);
+let rooms=[];
+let genType=RNG.rand()<0.5?'bsp':'cave';
+if(genType==='bsp')generateBSP(map,rooms,floor);
+else generateCaves(map,rooms,floor);
+ensureConnectivity(map,rooms,floor);
+placeFeatures(map,rooms,floor);
+return{map,rooms,genType}
+}
+
+function generateBSP(map,rooms,floor){
+// Fill with walls
+map.fill(T_WALL);
+let leaves=[];
+bspSplit(null,0,0,MW,MH,4,leaves);
+for(let leaf of leaves){
+let rx=leaf.x+RNG.randInt(1,3);
+let ry=leaf.y+RNG.randInt(1,3);
+let rw=leaf.w-RNG.randInt(2,4);
+let rh=leaf.h-RNG.randInt(2,4);
+if(rw<3)rw=3;if(rh<3)rh=3;
+rx=Math.min(rx,MW-rw-1);ry=Math.min(ry,MH-rh-1);
+if(rx<1)rx=1;if(ry<1)ry=1;
+if(rx+rw>=MW)rw=MW-rx-2;
+if(ry+rh>=MH)rh=MH-ry-2;
+if(rw<3||rh<3)continue;
+let room={x:rx,y:ry,w:rw,h:rh,cx:Math.floor(rx+rw/2),cy:Math.floor(ry+rh/2),type:'normal'};
+rooms.push(room);
+carveRoom(map,room);
+}
+// Connect rooms using MST (Prim's algorithm) + extra loops
+connectRoomsMST(map,rooms);
+}
+
+function connectRoomsMST(map,rooms){
+if(rooms.length<2)return;
+let inTree=new Array(rooms.length).fill(false);
+inTree[0]=true;
+let edges=[];
+for(let i=1;i<rooms.length;i++)edges.push({a:0,b:i,d:Math.abs(rooms[0].cx-rooms[i].cx)+Math.abs(rooms[0].cy-rooms[i].cy)});
+let added=1;
+while(added<rooms.length&&edges.length>0){
+edges.sort((a,b)=>a.d-b.d);
+let e=edges.shift();
+if(inTree[e.b])continue;
+inTree[e.b]=true;
+connectRooms(map,rooms[e.a],rooms[e.b]);
+added++;
+for(let i=0;i<rooms.length;i++){
+if(!inTree[i])edges.push({a:e.b,b:i,d:Math.abs(rooms[e.b].cx-rooms[i].cx)+Math.abs(rooms[e.b].cy-rooms[i].cy)});
+}
+}
+// Add a few random loops
+for(let i=0;i<Math.min(3,rooms.length-1);i++){
+let a=RNG.randInt(0,rooms.length-1);
+let b=RNG.randInt(0,rooms.length-1);
+if(a!==b)connectRooms(map,rooms[a],rooms[b]);
+}
+}
+
+function bspSplit(node,x,y,w,h,depth,leaves){
+if(depth<=0||w<10||h<10){
+leaves.push({x,y,w,h});return;
+}
+if(RNG.rand()<0.5){
+let split=RNG.randInt(Math.floor(h*0.35),Math.floor(h*0.65));
+bspSplit(null,x,y,w,split,depth-1,leaves);
+bspSplit(null,x,y+split,w,h-split,depth-1,leaves);
+}else{
+let split=RNG.randInt(Math.floor(w*0.35),Math.floor(w*0.65));
+bspSplit(null,x,y,split,h,depth-1,leaves);
+bspSplit(null,x+split,y,w-split,h,depth-1,leaves);
+}
+}
+
+function carveRoom(map,room){
+for(let y=room.y;y<room.y+room.h;y++)
+for(let x=room.x;x<room.x+room.w;x++)
+if(inBounds(x,y))map[idx(x,y)]=T_FLOOR;
+}
+
+function connectRooms(map,a,b){
+let ax=a.cx,ay=a.cy,bx=b.cx,by=b.cy;
+if(RNG.rand()<0.5){
+carveHCorridor(map,ax,bx,ay);
+carveVCorridor(map,ay,by,bx);
+}else{
+carveVCorridor(map,ay,by,ax);
+carveHCorridor(map,ax,bx,by);
+}
+}
+
+function carveHCorridor(map,x1,x2,y){
+let s=Math.min(x1,x2),e=Math.max(x1,x2);
+for(let x=s;x<=e;x++){
+if(inBounds(x,y)){
+if(map[idx(x,y)]===T_WALL)map[idx(x,y)]=T_FLOOR;
+}}}
+
+function carveVCorridor(map,y1,y2,x){
+let s=Math.min(y1,y2),e=Math.max(y1,y2);
+for(let y=s;y<=e;y++){
+if(inBounds(x,y)){
+if(map[idx(x,y)]===T_WALL)map[idx(x,y)]=T_FLOOR;
+}}}
+
+function generateCaves(map,rooms,floor){
+// Random noise fill
+let cells=new Uint8Array(MW*MH);
+for(let i=0;i<MW*MH;i++)cells[i]=RNG.rand()<0.55?1:0;
+// Border walls
+for(let x=0;x<MW;x++){cells[idx(x,0)]=1;cells[idx(x,MH-1)]=1;}
+for(let y=0;y<MH;y++){cells[idx(0,y)]=1;cells[idx(MW-1,y)]=1;}
+// CA iterations
+for(let iter=0;iter<5;iter++){
+let newCells=new Uint8Array(MW*MH);
+for(let y=1;y<MH-1;y++)for(let x=1;x<MW-1;x++){
+let n=0;
+for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+if(dx===0&&dy===0)continue;
+n+=cells[idx(x+dx,y+dy)];
+}
+newCells[idx(x,y)]=(n>=5)?1:0;
+}
+cells=newCells;
+}
+// Convert to map
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+map[idx(x,y)]=cells[idx(x,y)]?T_FLOOR:T_WALL;
+}
+// Find open areas as "rooms"
+let visited=new Uint8Array(MW*MH);
+for(let y=1;y<MH-1;y++)for(let x=1;x<MW-1;x++){
+if(map[idx(x,y)]===T_FLOOR&&!visited[idx(x,y)]){
+let region=floodFillRegion(map,x,y,visited);
+if(region.length>4){
+let cx=0,cy=0;
+for(let p of region){cx+=p%MW;cy+=Math.floor(p/MW);}
+cx=Math.floor(cx/region.length);cy=Math.floor(cy/region.length);
+rooms.push({x:cx-1,y:cy-1,w:3,h:3,cx,cy,type:'normal'});
+}
+}
+}
+}
+
+function floodFillRegion(map,sx,sy,visited){
+let result=[];
+let queue=[idx(sx,sy)];
+visited[idx(sx,sy)]=1;
+while(queue.length>0){
+let i=queue.shift();
+let x=i%MW,y=Math.floor(i/MW);
+if(map[i]!==T_FLOOR)continue;
+result.push(i);
+for(let[dx,dy]of[[0,-1],[0,1],[-1,0],[1,0]]){
+let nx=x+dx,ny=y+dy;
+if(inBounds(nx,ny)&&!visited[idx(nx,ny)]){
+visited[idx(nx,ny)]=1;
+queue.push(idx(nx,ny));
+}}}
+return result;
+}
+
+function ensureConnectivity(map,rooms,floor){
+if(rooms.length===0){
+rooms.push({x:5,y:5,w:6,h:6,cx:8,cy:8,type:'normal'});
+carveRoom(map,rooms[0]);
+}
+// Find all floor regions
+let visited=new Uint8Array(MW*MH);
+let regions=[];
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+if(map[idx(x,y)]===T_FLOOR&&!visited[idx(x,y)]){
+let region=floodFillRegion(map,x,y,visited);
+regions.push(region);
+}
+}
+// Connect disconnected regions
+for(let i=1;i<regions.length;i++){
+let r1=regions[i];
+let r0=regions[0];
+// Find closest points between regions
+let best=null,bestDist=Infinity;
+for(let p1 of r1.slice(0,20)){
+let x1=p1%MW,y1=Math.floor(p1/MW);
+for(let p0 of r0.slice(0,20)){
+let x0=p0%MW,y0=Math.floor(p0/MW);
+let d=Math.abs(x1-x0)+Math.abs(y1-y0);
+if(d<bestDist){bestDist=d;best=[x1,y1,x0,y0];}
+}
+}
+if(best){
+// Carve corridor between them
+let[x1,y1,x0,y0]=best;
+if(RNG.rand()<0.5){
+carveHCorridor(map,x1,x0,y1);
+carveVCorridor(map,y1,y0,x0);
+}else{
+carveVCorridor(map,y1,y0,x1);
+carveHCorridor(map,x1,x0,y0);
+}
+}
+}
+}
+
+function placeFeatures(map,rooms,floor){
+if(rooms.length<2)return;
+// Place stairs down (not on floor 10)
+let lastRoom=rooms[rooms.length-1];
+if(floor<NUM_FLOORS){
+setTile(lastRoom.cx,lastRoom.cy,T_STAIRS_D);
+}
+// Place stairs up on all floors except 1
+if(floor>1){
+let firstRoom=rooms[0];
+setTile(firstRoom.cx,firstRoom.cy,T_STAIRS_U);
+}
+// Place special rooms
+let specialTypes=['treasure','shrine','shop'];
+let shuffled=RNG.shuffle(rooms.slice(1,rooms.length-1));
+for(let i=0;i<Math.min(specialTypes.length,shuffled.length);i++){
+let room=shuffled[i];
+if(specialTypes[i]==='treasure'){
+for(let y=room.y;y<room.y+room.h;y++)
+for(let x=room.x;x<room.x+room.w;x++)
+if(inBounds(x,y)&&getTile(x,y)===T_FLOOR)setTile(x,y,T_TREASURE_F);
+}else if(specialTypes[i]==='shrine'){
+for(let y=room.y;y<room.y+room.h;y++)
+for(let x=room.x;x<room.x+room.w;x++)
+if(inBounds(x,y)&&getTile(x,y)===T_FLOOR)setTile(x,y,T_SHRINE_F);
+}else if(specialTypes[i]==='shop'){
+for(let y=room.y;y<room.y+room.h;y++)
+for(let x=room.x;x<room.x+room.w;x++)
+if(inBounds(x,y)&&getTile(x,y)===T_FLOOR)setTile(x,y,T_SHOP_F);
+}
+}
+// Place doors at room entrances (BSP only)
+for(let i=1;i<rooms.length;i++){
+let room=rooms[i];
+// Find wall tiles adjacent to room floor
+for(let y=room.y;y<room.y+room.h;y++){
+if(inBounds(room.x-1,y)&&getTile(room.x-1,y)===T_WALL&&getTile(room.x,y)===T_FLOOR){
+if(RNG.rand()<0.3)setTile(room.x-1,y,T_DOOR);
+}
+if(inBounds(room.x+room.w,y)&&getTile(room.x+room.w,y)===T_WALL&&getTile(room.x+room.w-1,y)===T_FLOOR){
+if(RNG.rand()<0.3)setTile(room.x+room.w,y,T_DOOR);
+}
+}
+for(let x=room.x;x<room.x+room.w;x++){
+if(inBounds(x,room.y-1)&&getTile(x,room.y-1)===T_WALL&&getTile(x,room.y)===T_FLOOR){
+if(RNG.rand()<0.3)setTile(x,room.y-1,T_DOOR);
+}
+if(inBounds(x,room.y+room.h)&&getTile(x,room.y+room.h)===T_WALL&&getTile(x,room.y+room.h-1)===T_FLOOR){
+if(RNG.rand()<0.3)setTile(x,room.y+room.h,T_DOOR);
+}
+}
+}
+// Place traps in corridors
+let trapCount=floor*2+RNG.randInt(1,3);
+for(let t=0;t<trapCount;t++){
+let x=RNG.randInt(1,MW-2),y=RNG.randInt(1,MH-2);
+if(getTile(x,y)===T_FLOOR){
+let trapType=RNG.randInt(0,2);
+setTile(x,y,T_TRAP);
+// Store trap type in a separate array
+if(!G.traps)G.traps={};
+G.traps[idx(x,y)]=trapType;
+}
+}
+// Place secret doors
+let secretCount=RNG.randInt(1,3)+Math.floor(floor/3);
+for(let s=0;s<secretCount;s++){
+let x=RNG.randInt(1,MW-2),y=RNG.randInt(1,MH-2);
+if(getTile(x,y)===T_WALL){
+// Check if adjacent to floor on at least 2 sides
+let floorAdj=0;
+for(let[dx,dy]of[[0,-1],[0,1],[-1,0],[1,0]])
+if(getTile(x+dx,y+dy)===T_FLOOR)floorAdj++;
+if(floorAdj>=2)setTile(x,y,T_SECRET);
+}
+}
+}
+
+// === FOV (Symmetric Shadowcasting) ===
+function computeFOV(){
+G.visible.fill(0);
+let px=G.player.x,py=G.player.y;
+let radius=FOV_BASE+(G.player.fovBonus||0);
+setExplored(px,py);
+G.visible[idx(px,py)]=1;
+setExplored(px,py);
+// Simple raycasting for each angle
+for(let angle=0;angle<360;angle+=1){
+let rad=angle*Math.PI/180;
+let dx=Math.cos(rad),dy=Math.sin(rad);
+let x=px+0.5,y=py+0.5;
+let dist=0;
+let lastX=Math.floor(x),lastY=Math.floor(y);
+while(dist<radius){
+x+=dx*0.5;y+=dy*0.5;dist+=0.5;
+let tx=Math.floor(x),ty=Math.floor(y);
+if(tx<0||tx>=MW||ty<0||ty>=MH)break;
+setExplored(tx,ty);
+G.visible[idx(tx,ty)]=1;
+let tile=getTile(tx,ty);
+if(tile===T_WALL||tile===T_VOID)break;
+if(tile===T_DOOR){/* can see through but it blocks light partially */}
+}
+}
+}
+
+// === A* PATHFINDING ===
+function astar(sx,sy,tx,ty,maxSteps){
+if(sx===tx&&sy===ty)return[];
+if(maxSteps===undefined)maxSteps=200;
+let open=[{x:sx,y:sy,g:0,h:0,f:0,parent:null}];
+let closed=new Set();
+closed.add(idx(sx,sy));
+let steps=0;
+while(open.length>0&&steps<maxSteps){
+steps++;
+open.sort((a,b)=>a.f-b.f);
+let cur=open.shift();
+if(cur.x===tx&&cur.y===ty){
+let path=[];let n=cur;
+while(n.parent){path.unshift({x:n.x,y:n.y});n=n.parent;}
+return path;
+}
+closed.add(idx(cur.x,cur.y));
+for(let[dx,dy]of[[0,-1],[0,1],[-1,0],[1,0]]){
+let nx=cur.x+dx,ny=cur.y+dy;
+if(!inBounds(nx,ny))continue;
+let ni=idx(nx,ny);
+if(closed.has(ni))continue;
+let tile=getTile(nx,ny);
+if(tile===T_WALL||tile===T_VOID)continue;
+if(tile===T_DOOR){
+// Monsters can open doors
+}
+let g=cur.g+1;
+let h=Math.abs(nx-tx)+Math.abs(ny-ty);
+let existing=open.find(n=>n.x===nx&&n.y===ny);
+if(!existing){
+open.push({x:nx,y:ny,g,h,f:g+h,parent:cur});
+}else if(g<existing.g){
+existing.g=g;existing.f=g+existing.h;existing.parent=cur;
+}
+}
+}
+return null;
+}
+
+// === GAME STATE ===
+function newGame(seed){
+if(seed===undefined)seed=Date.now()&0xFFFFFFFF;
+RNG=new PRNG(seed);
+generateItemNames(RNG);
+G={
+seed,
+floor:1,
+map:null,
+explored:null,
+visible:null,
+rooms:[],
+monsters:[],
+items:[],
+npcs:[],
+traps:{},
+player:{
+x:0,y:0,hp:30,maxHp:30,atk:5,def:2,speed:1.0,energy:0,
+level:1,xp:0,xpNext:20,hunger:1000,maxHunger:1000,
+gold:0,fovBonus:0,
+weapon:null,armor:null,
+inventory:[],
+perks:[],
+kills:0,
+critChance:0.05,
+hungerResist:0,
+hpRegen:0,
+alive:true,
+lastKnownPlayerPos:null,
+slowTurns:0,
+invisTurns:0,
+},
+messages:[],
+turnCount:0,
+startTime:Date.now(),
+floorStartTime:Date.now(),
+shopItems:[],
+shopFloor:-1,
+dead:false,
+victory:false,
+deathCause:'',
+};
+G.explored=new Uint8Array(MW*MH);
+G.visible=new Uint8Array(MW*MH);
+startFloor(1);
+}
+
+function startFloor(floor){
+G.floor=floor;
+G.explored.fill(0);
+G.visible.fill(0);
+G.monsters=[];
+G.items=[];
+G.npcs=[];
+G.traps={};
+let result=generateFloor(floor);
+G.map=result.map;
+G.rooms=result.rooms;
+// Place player at first room
+if(G.rooms.length>0){
+let r=G.rooms[0];
+G.player.x=r.cx;G.player.y=r.cy;
+}else{
+G.player.x=Math.floor(MW/2);G.player.y=Math.floor(MH/2);
+}
+// Spawn monsters
+spawnMonsters(floor);
+// Spawn items
+spawnItems(floor);
+// Spawn shop NPC
+if(floor>=2){
+for(let room of G.rooms){
+let tile=getTile(room.cx,room.cy);
+if(tile===T_SHOP_F){
+G.npcs.push({x:room.cx,y:room.cy,name:'Merchant Gnome',glyph:'¤',color:'#FFD700',alive:true,type:'shop'});
+// Generate shop inventory
+G.shopItems=[];
+for(let i=0;i<6;i++){
+let item=randomItem(RNG,floor);
+item.price=Math.floor((item.atk+item.def+5)*10+RNG.randInt(5,20));
+G.shopItems.push(item);
+}
+G.shopFloor=floor;
+break;
+}
+}
+}
+computeFOV();
+msg('You enter floor '+floor+'.','yellow');
+if(floor===NUM_FLOORS)msg('You sense a powerful presence on this floor...','red');
+saveGame();
+}
+
+function spawnMonsters(floor){
+let count=3+floor*2+RNG.randInt(0,3);
+let available=MONSTER_DEFS.filter(m=>m.minFloor<=floor&&m.maxFloor>=floor&&m.behavior!==M.BOSS);
+for(let i=0;i<count;i++){
+let def=RNG.pick(available);
+let m=makeMonster(def,floor);
+if(m)G.monsters.push(m);
+}
+// Boss on floor 10
+if(floor===NUM_FLOORS){
+let bossDef=MONSTER_DEFS.find(m=>m.behavior===M.BOSS);
+if(bossDef){
+let boss=makeMonster(bossDef,floor);
+if(boss){
+// Place boss in last room
+let lastRoom=G.rooms[G.rooms.length-1];
+if(lastRoom){boss.x=lastRoom.cx;boss.y=lastRoom.cy;}
+G.monsters.push(boss);
+}
+}
+}
+}
+
+function makeMonster(def,floor){
+// Find a valid spawn position
+for(let attempts=0;attempts<100;attempts++){
+let x=RNG.randInt(1,MW-2),y=RNG.randInt(1,MH-2);
+if(getTile(x,y)!==T_FLOOR)continue;
+if(Math.abs(x-G.player.x)+Math.abs(y-G.player.y)<6)continue;
+if(getMonsterAt(x,y))continue;
+let hpMod=1+floor*0.1;
+let atkMod=1+floor*0.08;
+return{
+x,y,type:def.behavior,name:def.name,glyph:def.glyph,color:def.color,
+hp:Math.floor(def.hp*hpMod),maxHp:Math.floor(def.hp*hpMod),
+atk:Math.floor(def.atk*atkMod),def:def.def,
+speed:def.speed,xp:def.xp,
+alive:true,energy:0,
+lastSeenPlayer:null,
+splitGen:0,
+}
+}
+return null;
+}
+
+function spawnItems(floor){
+// Place items in rooms
+for(let room of G.rooms){
+let itemCount=RNG.randInt(0,2);
+if(getTile(room.cx,room.cy)===T_TREASURE_F)itemCount+=3;
+for(let i=0;i<itemCount;i++){
+let x=room.x+RNG.randInt(0,room.w-1);
+let y=room.y+RNG.randInt(0,room.h-1);
+if(getTile(x,y)===T_FLOOR||getTile(x,y)===T_TREASURE_F){
+let item=randomItem(RNG,floor);
+item.x=x;item.y=y;
+G.items.push(item);
+}
+}
+}
+// Place gold piles
+let goldPiles=2+floor;
+for(let i=0;i<goldPiles;i++){
+let x=RNG.randInt(1,MW-2),y=RNG.randInt(1,MH-2);
+if(getTile(x,y)===T_FLOOR){
+let g=makeGold(RNG,floor);g.x=x;g.y=y;
+G.items.push(g);
+}
+}
+}
+
+// === MESSAGES ===
+function msg(text,color){
+color=color||'#c8c8d0';
+G.messages.push({text,color,time:G.turnCount});
+if(G.messages.length>200)G.messages.shift();
+updateMsgLog();
+}
+
+// === PLAYER ACTIONS ===
+function playerMove(dx,dy){
+if(!G.player.alive||gameState!=='playing')return;
+let nx=G.player.x+dx,ny=G.player.y+dy;
+if(!inBounds(nx,ny))return;
+let tile=getTile(nx,ny);
+// Check for monster
+let mon=getMonsterAt(nx,ny);
+if(mon&&mon.alive){
+attackMonster(mon);
+doTurn();
+return;
+}
+// Check for NPC
+let npc=getNPCAt(nx,ny);
+if(npc){
+msg('You bump into '+npc.name+'.','yellow');
+doTurn();
+return;
+}
+// Move
+if(tile===T_WALL||tile===T_VOID)return;
+if(tile===T_DOOR){
+setTile(nx,ny,T_FLOOR);
+msg('You open a door.','white');
+}
+if(tile===T_SECRET){
+setTile(nx,ny,T_FLOOR);
+msg('You found a secret door!','cyan');
+}
+G.player.x=nx;G.player.y=ny;
+// Check traps
+if(getTile(nx,ny)===T_TRAP){
+triggerTrap(nx,ny);
+}
+// Check shrine
+if(getTile(nx,ny)===T_SHRINE_F){
+if(RNG.rand()<0.3){
+G.player.hp=Math.min(G.player.maxHp,G.player.hp+5);
+msg('The shrine glows warmly. You feel healed.','green');
+setTile(nx,ny,T_FLOOR);
+}
+}
+doTurn();
+}
+
+function triggerTrap(x,y){
+let trapType=G.traps[idx(x,y)]||0;
+if(trapType===0){
+let dmg=RNG.randInt(3,8)+G.floor;
+G.player.hp-=dmg;
+msg('A dart trap hits you for '+dmg+' damage!','red');
+}else if(trapType===1){
+// Teleport trap
+let tx=RNG.randInt(1,MW-2),ty=RNG.randInt(1,MH-2);
+let attempts=0;
+while(getTile(tx,ty)===T_WALL&&attempts<50){tx=RNG.randInt(1,MW-2);ty=RNG.randInt(1,MH-2);attempts++;}
+if(getTile(tx,ty)!==T_WALL){
+G.player.x=tx;G.player.y=ty;
+msg('A teleport trap sends you flying!','cyan');
+}
+}else{
+// Paralysis trap
+G.player.slowTurns=3;
+msg('A paralysis trap slows you!','yellow');
+}
+delete G.traps[idx(x,y)];
+setTile(x,y,T_FLOOR);
+if(G.player.hp<=0)playerDeath('a trap');
+}
+
+function attackMonster(mon){
+let atk=G.player.atk;
+if(G.player.weapon)atk+=G.player.weapon.atk;
+// Critical hit
+let crit=false;
+if(RNG.rand()<G.player.critChance){atk=Math.floor(atk*2);crit=true;}
+let dmg=Math.max(1,atk-mon.def+RNG.randInt(-1,2));
+mon.hp-=dmg;
+msg('You hit the '+mon.name+' for '+dmg+(crit?' (CRITICAL!)':'')+' damage.','white');
+// Weapon special effects
+if(G.player.weapon&&G.player.weapon.special==='fire'){
+let bonus=RNG.randInt(1,4);mon.hp-=bonus;
+msg('Fire damage: '+bonus+' extra!','red');
+}else if(G.player.weapon&&G.player.weapon.special==='lightning'){
+if(RNG.rand()<0.2){
+let bonus=RNG.randInt(3,8);mon.hp-=bonus;
+msg('Lightning bolts for '+bonus+' extra!','cyan');
+}
+}else if(G.player.weapon&&G.player.weapon.special==='lifesteal'){
+let heal=Math.floor(dmg*0.2);
+if(heal>0){G.player.hp=Math.min(G.player.maxHp,G.player.hp+heal);msg('Life steal: +'+heal+' HP.','green');}
+}
+if(mon.hp<=0){
+killMonster(mon);
+}else{
+// Some monsters react
+if(mon.type===M.FLEEING||mon.type===M.MIMIC){
+// They might flee or become aggressive
+}
+}
+}
+
+function killMonster(mon){
+mon.alive=false;
+G.player.kills++;
+G.player.xp+=mon.xp;
+msg('You kill the '+mon.name+'!','green');
+// Drop loot
+if(RNG.rand()<0.4){
+let item=randomItem(RNG,G.floor);
+item.x=mon.x;item.y=mon.y;
+G.items.push(item);
+}
+if(RNG.rand()<0.3){
+let g=makeGold(RNG,G.floor);g.x=mon.x;g.y=mon.y;
+G.items.push(g);
+}
+// Splitter behavior
+if(mon.type===M.SPLITTER&&mon.splitGen<1){
+for(let i=0;i<2;i++){
+let small={...mon,hp:Math.floor(mon.maxHp*0.4),maxHp:Math.floor(mon.maxHp*0.4),
+atk:Math.floor(mon.atk*0.6),splitGen:mon.splitGen+1,alive:true,energy:0,
+name:'Small '+mon.name,xp:Math.floor(mon.xp*0.5)};
+// Offset position
+let ox=mon.x+(i===0?-1:1),oy=mon.y;
+if(getTile(ox,oy)!==T_WALL&&getTile(ox,oy)!==T_VOID){
+small.x=ox;small.y=oy;
+G.monsters.push(small);
+}
+}
+msg('The '+mon.name+' splits!','yellow');
+}
+// Summoner drops summon
+if(mon.type===M.SUMMONER&&RNG.rand()<0.5){
+// Summon a rat
+let ratDef=MONSTER_DEFS[0];
+let rat=makeMonster(ratDef,G.floor);
+if(rat){rat.x=mon.x;rat.y=mon.y;G.monsters.push(rat);}
+msg('The homunculus releases a cogwork rat!','yellow');
+}
+// Check level up
+checkLevelUp();
+// Check boss kill
+if(mon.type===M.BOSS){
+G.victory=true;
+gameState='victory';
+showVictoryScreen();
+}
+}
+
+function checkLevelUp(){
+while(G.player.xp>=G.player.xpNext){
+G.player.xp-=G.player.xpNext;
+G.player.level++;
+G.player.xpNext=Math.floor(G.player.xpNext*1.5);
+msg('LEVEL UP! You are now level '+G.player.level+'.','yellow');
+offerPerkChoice();
+}
+}
+
+const PERK_POOL=[
+{name:'+3 ATK',apply:()=>{G.player.atk+=3},desc:'+3 Attack'},
+{name:'+3 DEF',apply:()=>{G.player.def+=3},desc:'+3 Defense'},
+{name:'+8 Max HP',apply:()=>{G.player.maxHp+=8;G.player.hp+=8},desc:'+8 Max HP'},
+{name:'+0.2 Speed',apply:()=>{G.player.speed+=0.2},desc:'+0.2 Speed'},
+{name:'+1 FOV',apply:()=>{G.player.fovBonus+=1},desc:'+1 Vision radius'},
+{name:'Hunger Resist',apply:()=>{G.player.hungerResist+=0.3},desc:'Hunger depletes slower'},
+{name:'HP Regen',apply:()=>{G.player.hpRegen+=1},desc:'Regenerate 1 HP per 10 turns'},
+{name:'Critical +10%',apply:()=>{G.player.critChance+=0.1},desc:'+10% crit chance'},
+{name:'+2 ATK, +1 DEF',apply:()=>{G.player.atk+=2;G.player.def+=1},desc:'+2 ATK, +1 DEF'},
+{name:'+5 Max HP, +1 ATK',apply:()=>{G.player.maxHp+=5;G.player.hp+=5;G.player.atk+=1},desc:'+5 HP, +1 ATK'},
+];
+
+function offerPerkChoice(){
+let choices=[];
+let pool=[...PERK_POOL];
+RNG.shuffle(pool);
+for(let i=0;i<3&&i<pool.length;i++)choices.push(pool[i]);
+showPerkOverlay(choices);
+}
+
+// === MONSTER AI ===
+function monsterTurn(mon){
+if(!mon.alive)return;
+let px=G.player.x,py=G.player.y;
+let dist=Math.abs(mon.x-px)+Math.abs(mon.y-py);
+let canSeePlayer=dist<=FOV_BASE+2&&hasLineOfSight(mon.x,mon.y,px,py);
+if(canSeePlayer){
+mon.lastSeenPlayer={x:px,y:py};
+}
+let target=mon.lastSeenPlayer||{x:px,y:py};
+switch(mon.type){
+case M.MELEE:case M.TANK:case M.FAST:case M.SLOW_DEBUFF:case M.INVISIBLE:case M.CHARGER:
+monsterChaseAndAttack(mon,target);break;
+case M.RANGED:
+monsterRanged(mon,target);break;
+case M.STATIONARY:
+monsterStationary(mon);break;
+case M.SPLITTER:
+monsterChaseAndAttack(mon,target);break;
+case M.SUMMONER:
+monsterSummoner(mon,target);break;
+case M.FLEEING:
+monsterFleeing(mon);break;
+case M.MIMIC:
+monsterMimic(mon);break;
+case M.BOSS:
+monsterBoss(mon,target);break;
+}
+}
+
+function monsterChaseAndAttack(mon,target){
+let px=G.player.x,py=G.player.y;
+let dist=Math.abs(mon.x-px)+Math.abs(mon.y-py);
+if(dist<=1){
+monsterAttackPlayer(mon);
+return;
+}
+let path=astar(mon.x,mon.y,target.x,target.y,100);
+if(path&&path.length>0){
+let next=path[0];
+if(!getMonsterAt(next.x,next.y)&&getTile(next.x,next.y)!==T_WALL&&getTile(next.x,next.y)!==T_VOID){
+// Open door
+if(getTile(next.x,next.y)===T_DOOR){setTile(next.x,next.y,T_FLOOR);}
+if(getTile(next.x,next.y)===T_SECRET){/* don't reveal */}
+mon.x=next.x;mon.y=next.y;
+}else if(path.length>1){
+let next2=path[1];
+if(!getMonsterAt(next2.x,next2.y)&&getTile(next2.x,next2.y)!==T_WALL){
+mon.x=next2.x;mon.y=next2.y;
+}
+}
+}
+}
+
+function monsterAttackPlayer(mon){
+let def=G.player.def;
+if(G.player.armor)def+=G.player.armor.def;
+let dmg=Math.max(1,mon.atk-def+RNG.randInt(-1,2));
+G.player.hp-=dmg;
+msg('The '+mon.name+' hits you for '+dmg+' damage!','red');
+// Armor reflect
+if(G.player.armor&&G.player.armor.special==='reflect'&&RNG.rand()<0.2){
+let ref=Math.floor(dmg*0.5);
+mon.hp-=ref;
+msg('Reflect damage: '+ref+'!','cyan');
+if(mon.hp<=0)killMonster(mon);
+}
+// Slow debuff
+if(mon.type===M.SLOW_DEBUFF&&RNG.rand()<0.3){
+G.player.slowTurns=3;
+msg('You are slowed by oil!','yellow');
+}
+if(G.player.hp<=0)playerDeath('the '+mon.name);
+}
+
+function monsterRanged(mon,target){
+let dist=Math.abs(mon.x-target.x)+Math.abs(mon.y-target.y);
+if(dist<=1){monsterAttackPlayer(mon);return;}
+if(dist<=6&&hasLineOfSight(mon.x,mon.y,G.player.x,G.player.y)){
+if(RNG.rand()<0.4){
+let dmg=Math.max(1,mon.atk-G.player.def+RNG.randInt(-1,1));
+G.player.hp-=dmg;
+msg('Steam blast hits you for '+dmg+'!','red');
+if(G.player.hp<=0)playerDeath('a steam blast');
+}
+}else{
+monsterChaseAndAttack(mon,target);
+}
+}
+
+function monsterStationary(mon){
+let dist=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+if(dist<=2&&hasLineOfSight(mon.x,mon.y,G.player.x,G.player.y)){
+if(RNG.rand()<0.5){
+let dmg=Math.max(1,mon.atk-G.player.def+RNG.randInt(0,3));
+G.player.hp-=dmg;
+msg('Tesla zap hits you for '+dmg+'!','red');
+if(G.player.hp<=0)playerDeath('a tesla sphere');
+}
+}
+}
+
+function monsterSummoner(mon,target){
+monsterChaseAndAttack(mon,target);
+if(RNG.rand()<0.05){
+let ratDef=MONSTER_DEFS[0];
+let rat=makeMonster(ratDef,G.floor);
+if(rat){
+let ox=mon.x+RNG.randInt(-1,1),oy=mon.y+RNG.randInt(-1,1);
+if(getTile(ox,oy)===T_FLOOR&&!getMonsterAt(ox,oy)){
+rat.x=ox;rat.y=oy;G.monsters.push(rat);
+msg('The homunculus summons a cogwork rat!','yellow');
+}
+}
+}
+}
+
+function monsterFleeing(mon){
+let dist=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+if(mon.hp<mon.maxHp*0.3||dist<3){
+// Flee away from player
+let dx=G.player.x-mon.x,dy=G.player.y-mon.y;
+let fx=mon.x-Math.sign(dx),fy=mon.y-Math.sign(dy);
+if(RNG.rand()<0.15){
+// Teleport
+let tx=RNG.randInt(1,MW-2),ty=RNG.randInt(1,MH-2);
+if(getTile(tx,ty)===T_FLOOR&&!getMonsterAt(tx,ty)){
+mon.x=tx;mon.y=ty;
+msg('The Chrono Beetle teleports away!','cyan');
+return;
+}
+}
+if(getTile(fx,mon.y)===T_FLOOR&&!getMonsterAt(fx,mon.y)){mon.x=fx;}
+else if(getTile(mon.x,fy)===T_FLOOR&&!getMonsterAt(mon.x,fy)){mon.y=fy;}
+}else{
+monsterChaseAndAttack(mon,{x:G.player.x,y:G.player.y});
+}
+}
+
+function monsterMimic(mon){
+let dist=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+if(dist<=1){
+// Ambush!
+monsterAttackPlayer(mon);
+msg('The Bronze Mimic attacks!','red');
+}
+}
+
+function monsterBoss(mon,target){
+let dist=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+if(dist<=1){
+monsterAttackPlayer(mon);
+// Boss special attacks
+if(RNG.rand()<0.3){
+let dmg=RNG.randInt(3,6);
+G.player.hp-=dmg;
+msg('The Spire Warden crushes you for '+dmg+' bonus damage!','red');
+if(G.player.hp<=0)playerDeath('the Spire Warden');
+}
+return;
+}
+// Summon minions
+if(RNG.rand()<0.08){
+let ratDef=RNG.pick(MONSTER_DEFS.filter(m=>m.behavior!==M.BOSS&&m.minFloor<=G.floor));
+let minion=makeMonster(ratDef,G.floor);
+if(minion){
+let ox=mon.x+RNG.randInt(-2,2),oy=mon.y+RNG.randInt(-2,2);
+if(getTile(ox,oy)===T_FLOOR&&!getMonsterAt(ox,oy)){
+minion.x=ox;minion.y=oy;G.monsters.push(minion);
+msg('The Spire Warden summons a '+minion.name+'!','red');
+}
+}
+}
+monsterChaseAndAttack(mon,target);
+}
+
+function hasLineOfSight(x0,y0,x1,y1){
+let dx=Math.abs(x1-x0),dy=Math.abs(y1-y0);
+let sx=x0<x1?1:-1,sy=y0<y1?1:-1;
+let err=dx-dy;
+let x=x0,y=y0;
+while(x!==x1||y!==y1){
+let e2=2*err;
+if(e2>-dy){err-=dy;x+=sx;}
+if(e2<dx){err+=dx;y+=sy;}
+if(x===x1&&y===y1)break;
+if(getTile(x,y)===T_WALL)return false;
+}
+return true;
+}
+
+// === TURN SYSTEM ===
+function doTurn(){
+G.turnCount++;
+// Player energy
+let pSpeed=G.player.speed;
+if(G.player.slowTurns>0){pSpeed*=0.5;G.player.slowTurns--;}
+G.player.energy+=pSpeed;
+while(G.player.energy>=1.0){
+G.player.energy-=1.0;
+// Player regen
+if(G.player.hpRegen>0&&G.player.hp<G.player.maxHp&&G.turnCount%10===0){
+G.player.hp=Math.min(G.player.maxHp,G.player.hp+G.player.hpRegen);
+}
+// Hunger
+if(G.turnCount%20===0){
+let hungerLoss=Math.max(0.5,2-G.player.hungerResist);
+G.player.hunger-=hungerLoss;
+if(G.player.hunger<=0){
+G.player.hunger=0;
+G.player.hp-=1;
+if(G.turnCount%50===0)msg('You are starving!','red');
+if(G.player.hp<=0)playerDeath('starvation');
+}
+}
+}
+// Monster turns
+for(let mon of G.monsters){
+if(!mon.alive)continue;
+mon.energy+=mon.speed;
+while(mon.energy>=1.0){
+mon.energy-=1.0;
+monsterTurn(mon);
+}
+}
+// Clean dead monsters
+G.monsters=G.monsters.filter(m=>m.alive);
+// Compute FOV
+computeFOV();
+// Update UI
+updateUI();
+}
+
+function playerDeath(cause){
+G.player.alive=false;
+G.dead=true;
+G.deathCause=cause;
+gameState='dead';
+deleteSave();
+showDeathScreen();
+}
+
+// === INVENTORY ===
+function pickupItem(){
+let items=getItemsAt(G.player.x,G.player.y);
+if(items.length===0){msg('Nothing here to pick up.','white');return;}
+for(let item of items){
+if(item.type===I_GOLD){
+G.player.gold+=item.amount;
+msg('You pick up '+item.amount+' gold.','yellow');
+G.items=G.items.filter(i=>i!==item);
+}else{
+if(G.player.inventory.length<20){
+G.player.inventory.push(item);
+msg('You pick up: '+item.name,'white');
+G.items=G.items.filter(i=>i!==item);
+}else{
+msg('Inventory full!','red');
+}
+}
+}
+}
+
+function useItem(invIdx){
+if(invIdx<0||invIdx>=G.player.inventory.length)return;
+let item=G.player.inventory[invIdx];
+if(item.type===I_POTION){
+usePotion(item);
+item.identified=true;
+G.player.inventory.splice(invIdx,1);
+}else if(item.type===I_SCROLL){
+useScroll(item);
+item.identified=true;
+G.player.inventory.splice(invIdx,1);
+}else if(item.type===I_FOOD){
+eatFood(item);
+G.player.inventory.splice(invIdx,1);
+}else if(item.type===I_WAND){
+useWand(item,invIdx);
+}else{
+msg('You cannot use that.','white');
+}
+}
+
+function usePotion(potion){
+switch(potion.effect){
+case'heal':
+let heal=RNG.randInt(10,25)+G.player.level*2;
+G.player.hp=Math.min(G.player.maxHp,G.player.hp+heal);
+msg('You feel restored. +'+heal+' HP.','green');break;
+case'speed':
+G.player.speed+=0.3;msg('You feel faster!','cyan');break;
+case'strength':
+G.player.atk+=2;msg('You feel stronger!','cyan');break;
+case'invis':
+G.player.invisTurns=10;msg('You become invisible!','cyan');break;
+case'haste':
+G.player.energy+=2;msg('You gain energy!','cyan');break;
+}
+doTurn();
+}
+
+function useScroll(scroll){
+switch(scroll.effect){
+case'teleport':
+let tx=RNG.randInt(1,MW-2),ty=RNG.randInt(1,MH-2);
+let att=0;while(getTile(tx,ty)===T_WALL&&att<50){tx=RNG.randInt(1,MW-2);ty=RNG.randInt(1,MH-2);att++;}
+if(getTile(tx,ty)!==T_WALL){G.player.x=tx;G.player.y=ty;msg('You teleport!','cyan');}
+break;
+case'fireball':
+// Damage all visible monsters in range
+let dmg=RNG.randInt(8,15)+G.player.level*2;
+for(let mon of G.monsters){
+if(mon.alive&&Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y)<=5){
+mon.hp-=dmg;msg('Fireball hits '+mon.name+' for '+dmg+'!','red');
+if(mon.hp<=0)killMonster(mon);
+}
+}
+break;
+case'mapreveal':
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+if(getTile(x,y)!==T_WALL&&getTile(x,y)!==T_VOID)setExplored(x,y);
+}
+msg('The map is revealed!','cyan');
+break;
+}
+doTurn();
+}
+
+function useWand(wand,invIdx){
+if(wand.charges<=0){msg('The wand is exhausted.','white');G.player.inventory.splice(invIdx,1);return;}
+wand.charges--;
+switch(wand.effect){
+case'firebolt':
+// Find nearest monster
+let nearest=null,minDist=Infinity;
+for(let mon of G.monsters){
+if(!mon.alive)continue;
+let d=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+if(d<minDist){minDist=d;nearest=mon;}
+}
+if(nearest&&minDist<=8){
+let dmg=RNG.randInt(6,12);
+nearest.hp-=dmg;
+msg('Fire bolt hits '+nearest.name+' for '+dmg+'!','red');
+if(nearest.hp<=0)killMonster(nearest);
+}else msg('No target in range.','white');
+break;
+case'lightning':
+let ldmg=RNG.randInt(4,10);
+for(let mon of G.monsters){
+if(mon.alive&&Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y)<=3){
+mon.hp-=ldmg;
+if(mon.hp<=0)killMonster(mon);
+}
+}
+msg('Lightning crackles!','cyan');
+break;
+case'teleport':
+let tx=RNG.randInt(1,MW-2),ty=RNG.randInt(1,MH-2);
+let att=0;while(getTile(tx,ty)===T_WALL&&att<50){tx=RNG.randInt(1,MW-2);ty=RNG.randInt(1,MH-2);att++;}
+if(getTile(tx,ty)!==T_WALL){G.player.x=tx;G.player.y=ty;msg('You teleport!','cyan');}
+break;
+}
+doTurn();
+}
+
+function eatFood(food){
+G.player.hunger=Math.min(G.player.maxHunger,G.player.hunger+food.nutrition);
+msg('You eat the '+food.name+'.','white');
+doTurn();
+}
+
+function equipItem(invIdx){
+if(invIdx<0||invIdx>=G.player.inventory.length)return;
+let item=G.player.inventory[invIdx];
+if(item.type===I_WEAPON){
+if(G.player.weapon)G.player.inventory.push(G.player.weapon);
+G.player.weapon=item;
+G.player.inventory.splice(invIdx,1);
+msg('You wield '+item.name+'.','white');
+}else if(item.type===I_ARMOR){
+if(G.player.armor)G.player.inventory.push(G.player.armor);
+G.player.armor=item;
+G.player.inventory.splice(invIdx,1);
+msg('You wear '+item.name+'.','white');
+}else{
+msg('Cannot equip that.','white');
+}
+doTurn();
+}
+
+function dropItem(invIdx){
+if(invIdx<0||invIdx>=G.player.inventory.length)return;
+let item=G.player.inventory.splice(invIdx,1)[0];
+item.x=G.player.x;item.y=G.player.y;
+G.items.push(item);
+msg('You drop '+item.name+'.','white');
+doTurn();
+}
+
+function throwItem(invIdx){
+if(invIdx<0||invIdx>=G.player.inventory.length)return;
+let item=G.player.inventory.splice(invIdx,1)[0];
+// Throw in a random direction toward nearest monster
+let dmg=Math.floor((item.atk||1)*0.5)+RNG.randInt(1,3);
+let hit=false;
+for(let mon of G.monsters){
+if(mon.alive&&Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y)<=4){
+mon.hp-=dmg;
+msg('You throw '+item.name+' at '+mon.name+' for '+dmg+'!','white');
+if(mon.hp<=0)killMonster(mon);
+hit=true;break;
+}
+}
+if(!hit)msg('You throw '+item.name+' but miss.','white');
+doTurn();
+}
+
+function takeStairs(){
+let tile=getTile(G.player.x,G.player.y);
+if(tile===T_STAIRS_D){
+if(G.floor<NUM_FLOORS){
+startFloor(G.floor+1);
+}else{
+msg('You have reached the bottom.','yellow');
+}
+}else if(tile===T_STAIRS_U){
+if(G.floor>1){
+startFloor(G.floor-1);
+}
+}
+}
+
+// === SHOP ===
+function openShop(){
+if(G.shopFloor!==G.floor){msg('No shop here.','white');return;}
+showShopOverlay();
+}
+
+function buyItem(shopIdx){
+if(shopIdx<0||shopIdx>=G.shopItems.length)return;
+let item=G.shopItems[shopIdx];
+if(G.player.gold>=item.price){
+G.player.gold-=item.price;
+G.player.inventory.push({...item});
+msg('Bought '+item.name+' for '+item.price+' gold.','yellow');
+G.shopItems.splice(shopIdx,1);
+}else{
+msg('Not enough gold!','red');
+}
+updateUI();
+}
+
+function sellItem(invIdx){
+if(invIdx<0||invIdx>=G.player.inventory.length)return;
+let item=G.player.inventory[invIdx];
+let price=Math.max(1,Math.floor((item.atk+item.def+3)*5));
+G.player.gold+=price;
+G.player.inventory.splice(invIdx,1);
+msg('Sold '+item.name+' for '+price+' gold.','yellow');
+updateUI();
+}
+
+// === SAVE/LOAD ===
+function saveGame(){
+try{
+let save={
+seed:G.seed,floor:G.floor,turnCount:G.turnCount,
+player:{...G.player},
+};
+localStorage.setItem('clockwork_spire_save',JSON.stringify(save));
+saveExists=true;
+}catch(e){}
+}
+
+function loadGame(){
+try{
+let data=localStorage.getItem('clockwork_spire_save');
+if(!data)return false;
+let save=JSON.parse(data);
+newGame(save.seed);
+// Restore player state
+Object.assign(G.player,save.player);
+if(save.floor>1)startFloor(save.floor);
+return true;
+}catch(e){return false;}
+}
+
+function deleteSave(){
+localStorage.removeItem('clockwork_spire_save');
+saveExists=false;
+}
+
+function saveHallOfFame(entry){
+try{
+lethof=JSON.parse(localStorage.getItem('clockwork_spire_hof')||'[]');
+hof.push(entry);
+hof.sort((a,b)=>b.score-a.score);
+hof=hof.slice(0,10);
+localStorage.setItem('clockwork_spire_hof',JSON.stringify(hof));
+}catch(e){}
+}
+
+function getHallOfFame(){
+try{return JSON.parse(localStorage.getItem('clockwork_spire_hof')||'[]');}
+catch(e){return[];}
+}
+
+// === RENDERING ===
+const TILE_COLORS={
+[T_VOID]:'#0a0a14',
+[T_FLOOR]:'#3a3a5c',
+[T_WALL]:'#71797E',
+[T_DOOR]:'#b87333',
+[T_STAIRS_D]:'#FFD700',
+[T_STAIRS_U]:'#FFD700',
+[T_TRAP]:'#3a3a5c',
+[T_SECRET]:'#71797E',
+[T_SHOP_F]:'#4a3a2c',
+[T_SHRINE_F]:'#2c3a4a',
+[T_TREASURE_F]:'#4a4a2c',
+};
+const TILE_GLYPHS={
+[T_VOID]:' ',
+[T_FLOOR]:'·',
+[T_WALL]:'█',
+[T_DOOR]:'+',
+[T_STAIRS_D]:'>',
+[T_STAIRS_U]:'<',
+[T_TRAP]:'·',
+[T_SECRET]:'█',
+[T_SHOP_F]:'·',
+[T_SHRINE_F]:'·',
+[T_TREASURE_F]:'·',
+};
+
+function dimColor(hex,factor){
+let r=parseInt(hex.slice(1,3),16);
+let g=parseInt(hex.slice(3,5),16);
+let b=parseInt(hex.slice(5,7),16);
+r=Math.floor(r*factor);g=Math.floor(g*factor);b=Math.floor(b*factor);
+return'#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+}
+
+function render(){
+if(!G||!ctx)return;
+let cw=canvas.width-panelW;
+let ch=canvas.height;
+let viewW=Math.floor(cw/TILE_SIZE);
+let viewH=Math.floor(ch/TILE_SIZE);
+// Camera
+camX=Math.max(0,Math.min(G.player.x-Math.floor(viewW/2),MW-viewW));
+camY=Math.max(0,Math.min(G.player.y-Math.floor(viewH/2),MH-viewH));
+if(camX<0)camX=0;if(camY<0)camY=0;
+// Clear
+ctx.fillStyle='#0a0a14';
+ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.font=TILE_SIZE+'px monospace';
+ctx.textBaseline='top';
+// Draw map
+for(let vy=0;vy<viewH&&camY+vy<MH;vy++){
+for(let vx=0;vx<viewW&&camX+vx<MW;vx++){
+let mx=camX+vx,my=camY+vy;
+let tile=getTile(mx,my);
+let explored=getExplored(mx,my);
+let visible=getVisible(mx,my);
+if(!explored)continue;
+let color=TILE_COLORS[tile]||'#3a3a5c';
+let glyph=TILE_GLYPHS[tile]||' ';
+if(!visible)color=dimColor(color,0.3);
+ctx.fillStyle=color;
+ctx.fillText(glyph,vx*TILE_SIZE,vy*TILE_SIZE);
+}
+}
+// Draw items on ground
+for(let item of G.items){
+let vx=item.x-camX,vy=item.y-camY;
+if(vx<0||vx>=viewW||vy<0||vy>=viewH)continue;
+if(!getVisible(item.x,item.y))continue;
+let color='#FFD700';
+if(item.type===I_POTION)color='#FF6B6B';
+else if(item.type===I_SCROLL)color='#87CEEB';
+else if(item.type===I_WAND)color='#DDA0DD';
+else if(item.type===I_FOOD)color='#90EE90';
+else if(item.type===I_WEAPON)color='#C0C0C0';
+else if(item.type===I_ARMOR)color='#B8860B';
+else if(item.type===I_GOLD)color='#FFD700';
+ctx.fillStyle=color;
+let glyph=item.type===I_GOLD?'$':item.type===I_WEAPON?'(':item.type===I_ARMOR?'[':item.type===I_POTION?'!':item.type===I_SCROLL?'?':item.type===I_WAND?'*':'%';
+ctx.fillText(glyph,vx*TILE_SIZE,vy*TILE_SIZE);
+}
+// Draw NPCs
+for(let npc of G.npcs){
+if(!npc.alive)continue;
+let vx=npc.x-camX,vy=npc.y-camY;
+if(vx<0||vx>=viewW||vy<0||vy>=viewH)continue;
+if(!getVisible(npc.x,npc.y))continue;
+ctx.fillStyle=npc.color;
+ctx.fillText(npc.glyph,vx*TILE_SIZE,vy*TILE_SIZE);
+}
+// Draw monsters
+for(let mon of G.monsters){
+if(!mon.alive)continue;
+let vx=mon.x-camX,vy=mon.y-camY;
+if(vx<0||vx>=viewW||vy<0||vy>=viewH)continue;
+if(!getVisible(mon.x,mon.y))continue;
+// Invisible monsters only show when adjacent
+if(mon.type===M.INVISIBLE&&G.player.invisTurns<=0){
+let dist=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+if(dist>1)continue;
+}
+ctx.fillStyle=mon.color;
+ctx.fillText(mon.glyph,vx*TILE_SIZE,vy*TILE_SIZE);
+}
+// Draw player
+ctx.fillStyle='#00ff00';
+ctx.fillText('@',Math.floor(viewW/2)*TILE_SIZE,Math.floor(viewH/2)*TILE_SIZE);
+// Look mode cursor
+if(lookMode&&lookPos){
+let vx=lookPos.x-camX,vy=lookPos.y-camY;
+if(vx>=0&&vx<viewW&&vy>=0&&vy<viewH){
+ctx.strokeStyle='#FFD700';
+ctx.strokeRect(vx*TILE_SIZE,vy*TILE_SIZE,TILE_SIZE,TILE_SIZE);
+}
+}
+// Render minimap
+renderMinimap();
+}
+
+function renderMinimap(){
+let mc=document.getElementById('minimapCanvas');
+if(!mc)return;
+let mctx=mc.getContext('2d');
+let scale=3;
+mc.width=MW*scale;mc.height=MH*scale;
+mctx.fillStyle='#0a0a14';
+mctx.fillRect(0,0,mc.width,mc.height);
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+if(!getExplored(x,y))continue;
+let tile=getTile(x,y);
+let color='#1a1a2e';
+if(tile===T_FLOOR||tile===T_DOOR||tile===T_STAIRS_D||tile===T_STAIRS_U)color='#3a3a5c';
+else if(tile===T_WALL)color='#5a5a6e';
+else if(tile===T_SHOP_F)color='#4a3a2c';
+else if(tile===T_SHRINE_F)color='#2c3a4a';
+else if(tile===T_TREASURE_F)color='#4a4a2c';
+mctx.fillStyle=color;
+mctx.fillRect(x*scale,y*scale,scale,scale);
+}
+// Monsters on minimap
+for(let mon of G.monsters){
+if(!mon.alive||!getVisible(mon.x,mon.y))continue;
+mctx.fillStyle=mon.color;
+mctx.fillRect(mon.x*scale,mon.y*scale,scale,scale);
+}
+// Player
+mctx.fillStyle='#00ff00';
+mctx.fillRect(G.player.x*scale,G.player.y*scale,scale,scale);
+}
+
+// === UI UPDATES ===
+function updateUI(){
+if(!G)return;
+let p=G.player;
+// Stats panel
+let hpPct=Math.max(0,p.hp/p.maxHp*100);
+let xpPct=p.xp/p.xpNext*100;
+let hungerPct=p.hunger/p.maxHunger*100;
+let statsHTML=`<div class="ptitle">The Clockwork Spire - Floor ${G.floor}</div>
+<div class="pstat">HP: <span>${p.hp}/${p.maxHp}</span>
+<div class="bar-wrap"><div class="bar-fill" style="width:${hpPct}%;background:${hpPct>50?'#2d8a2d':hpPct>25?'#8a8a2d':'#8a2d2d'}"></div><div class="bar-text">${p.hp}/${p.maxHp}</div></div></div>
+<div class="pstat">XP: <span>${p.xp}/${p.xpNext}</span>
+<div class="bar-wrap"><div class="bar-fill" style="width:${xpPct}%;background:#4a4aaa"></div><div class="bar-text">${p.xp}/${p.xpNext}</div></div></div>
+<div class="pstat">Hunger: <span>${Math.floor(p.hunger)}/${p.maxHunger}</span>
+<div class="bar-wrap"><div class="bar-fill" style="width:${hungerPct}%;background:${hungerPct>50?'#8a6a2d':'#8a2d2d'}"></div><div class="bar-text">${Math.floor(p.hunger)}</div></div></div>
+<div class="pstat">ATK:<span>${p.atk}${p.weapon?' (+'+p.weapon.atk+')':''}</span> DEF:<span>${p.def}${p.armor?' (+'+p.armor.def+')':''}</span></div>
+<div class="pstat">LVL:<span>${p.level}</span> SPD:<span>${p.speed.toFixed(1)}</span> Gold:<span style="color:#FFD700">${p.gold}</span></div>
+<div class="pstat">Kills:<span>${p.kills}</span> Turn:<span>${G.turnCount}</span></div>`;
+document.getElementById('statsPanel').innerHTML=statsHTML;
+// Equipment
+let eqHTML='<div class="ptitle">Equipment</div>';
+eqHTML+='<div class="pstat">Weapon: <span>'+(p.weapon?p.weapon.name:'none')+'</span></div>';
+eqHTML+='<div class="pstat">Armor: <span>'+(p.armor?p.armor.name:'none')+'</span></div>';
+document.getElementById('equipPanel').innerHTML=eqHTML;
+// Inventory
+let invHTML='<div class="ptitle">Inventory ('+p.inventory.length+'/20)</div>';
+for(let i=0;i<p.inventory.length;i++){
+let item=p.inventory[i];
+let color='#c8c8d0';
+if(item.type===I_POTION)color='#FF6B6B';
+else if(item.type===I_SCROLL)color='#87CEEB';
+else if(item.type===I_WAND)color='#DDA0DD';
+else if(item.type===I_FOOD)color='#90EE90';
+else if(item.type===I_WEAPON)color='#C0C0C0';
+else if(item.type===I_ARMOR)color='#B8860B';
+invHTML+=`<div class="pstat" style="color:${color};cursor:pointer" onclick="useItem(${i})">${i}: ${item.name}${item.type===I_WAND?' ('+item.charges+'/'+item.maxCharges+')':''}</div>`;
+}
+document.getElementById('invPanel').innerHTML=invHTML;
+// Help
+document.getElementById('helpPanel').innerHTML='Arrows/hjkl:move | >:stairs | g:pickup | i:inv | ?:help | l:look';
+}
+
+function updateMsgLog(){
+let log=document.getElementById('msgLog');
+if(!log||!G)return;
+let html='';
+let start=Math.max(0,G.messages.length-50);
+for(let i=start;i<G.messages.length;i++){
+let m=G.messages[i];
+html+='<div style="color:'+m.color+'">'+m.text+'</div>';
+}
+log.innerHTML=html;
+log.scrollTop=log.scrollHeight;
+}
+
+// === OVERLAY SCREENS ===
+function showOverlay(html){
+document.getElementById('overlay').classList.remove('hidden');
+document.getElementById('overlayContent').innerHTML=html;
+}
+function hideOverlay(){
+document.getElementById('overlay').classList.add('hidden');
+overlayMode=null;
+}
+
+function showTitleScreen(){
+gameState='title';
+let savedGame=localStorage.getItem('clockwork_spire_save');
+let hof=getHallOfFame();
+let html=`<h1>⚙ THE CLOCKWORK SPIRE ⚙</h1>
+<p style="text-align:center;color:#b5a642">A Steampunk Dungeon Crawl</p><br>
+<div style="text-align:center">
+${savedGame?'<button onclick="continueGame()">Continue Saved Game</button><br><br>':''}
+<input type="text" id="seedInput" placeholder="Seed (leave blank for random)" style="width:250px"><br><br>
+<button onclick="startNewGame()">Begin Descent</button>
+<button onclick="showHofScreen()">Hall of Fame</button>
+</div><br>
+<h2>Controls</h2>
+<p style="font-size:11px;color:#888">Arrow keys/hjkl/numpad: Move | >: Descend | g: Pick up | i: Inventory<br>
+e: Equip | r: Use item | t: Throw | d: Drop | .: Wait | ?: Help | l: Look<br>
+Mouse click: Move/Path | Shop floors have merchants</p>`;
+showOverlay(html);
+}
+
+function startNewGame(){
+let seedInput=document.getElementById('seedInput');
+let seed=seedInput?seedInput.value.trim():'';
+if(!seed)seed=Date.now()&0xFFFFFFFF;
+else if(isNaN(Number(seed))){
+// Hash string to number
+let h=0;for(let i=0;i<seed.length;i++){h=((h<<5)-h)+seed.charCodeAt(i);h|=0;}
+seed=Math.abs(h);
+}else seed=Number(seed);
+newGame(seed);
+gameState='playing';
+hideOverlay();
+updateUI();
+}
+
+function continueGame(){
+if(loadGame()){
+gameState='playing';
+hideOverlay();
+updateUI();
+}else{
+msg('No save found!','red');
+}
+}
+
+function showHofScreen(){
+let hof=getHallOfFame();
+let html='<h1>Hall of Fame</h1>';
+if(hof.length===0){html+='<p>No victories recorded yet.</p>';}
+else{
+html+='<table style="width:100%;font-size:12px"><tr style="color:#b5a642"><th>Rank</th><th>Seed</th><th>Kills</th><th>Turns</th><th>Score</th><th>Time</th></tr>';
+for(let i=0;i<hof.length;i++){
+let e=hof[i];
+html+=`<tr><td>${i+1}</td><td>${e.seed}</td><td>${e.kills}</td><td>${e.turns}</td><td>${e.score}</td><td>${e.time}</td></tr>`;
+}
+html+='</table>';
+}
+html+='<br><button onclick="showTitleScreen()">Back</button>';
+showOverlay(html);
+}
+
+function showDeathScreen(){
+let elapsed=Math.floor((Date.now()-G.startTime)/1000);
+let mins=Math.floor(elapsed/60);
+let secs=elapsed%60;
+let score=G.player.kills*10+G.player.gold+G.floor*100;
+showOverlay(`<h1 style="color:#ff4444">YOU HAVE PERISHED</h1>
+<p style="text-align:center">Cause of death: ${G.deathCause}</p><br>
+<h2>Run Summary</h2>
+<div class="pstat">Floors reached: ${G.floor}</div>
+<div class="pstat">Kills: ${G.player.kills}</div>
+<div class="pstat">Gold: ${G.player.gold}</div>
+<div class="pstat">Turns: ${G.turnCount}</div>
+<div class="pstat">Time: ${mins}m ${secs}s</div>
+<div class="pstat">Score: ${score}</div>
+<div class="pstat">Seed: ${G.seed}</div>
+<br><button onclick="showTitleScreen()">Return to Title</button>`);
+}
+
+function showVictoryScreen(){
+let elapsed=Math.floor((Date.now()-G.startTime)/1000);
+let mins=Math.floor(elapsed/60);
+let secs=elapsed%60;
+let score=G.player.kills*10+G.player.gold+G.floor*100+1000;
+saveHallOfFame({seed:G.seed,kills:G.player.kills,turns:G.turnCount,score,time:`${mins}m ${secs}s`});
+deleteSave();
+showOverlay(`<h1 style="color:#FFD700">VICTORY!</h1>
+<p style="text-align:center;color:#b5a642">You have conquered The Clockwork Spire!</p><br>
+<h2>Run Summary</h2>
+<div class="pstat">Kills: ${G.player.kills}</div>
+<div class="pstat">Gold: ${G.player.gold}</div>
+<div class="pstat">Turns: ${G.turnCount}</div>
+<div class="pstat">Time: ${mins}m ${secs}s</div>
+<div class="pstat">Score: ${score}</div>
+<div class="pstat">Seed: ${G.seed}</div>
+<br><button onclick="showTitleScreen()">Return to Title</button>`);
+}
+
+function showHelpOverlay(){
+let html=`<h1>Key Help</h1>
+<h2>Movement</h2>
+<p>Arrow keys, Numpad 8462, or vi keys h,j,k,l</p>
+<h2>Actions</h2>
+<p>&gt; or Enter: Take stairs down<br>
+g: Pick up items<br>
+i: Inventory<br>
+e: Equip screen<br>
+r: Use/Read item<br>
+t: Throw item<br>
+d: Drop item<br>
+w: Wield/Wear<br>
+.: Wait one turn<br>
+\\: Rest<br>
+l or Tab: Look mode</p>
+<h2>Other</h2>
+<p>?: This help screen<br>
+m: Toggle minimap<br>
+Mouse click: Move toward clicked tile</p>
+<br><button onclick="hideOverlay()">Close</button>`;
+showOverlay(html);
+overlayMode='help';
+}
+
+function showInventoryOverlay(){
+let p=G.player;
+let html='<h1>Inventory</h1>';
+if(p.inventory.length===0){html+='<p>Empty.</p>';}
+else{
+for(let i=0;i<p.inventory.length;i++){
+let item=p.inventory[i];
+let color='#c8c8d0';
+if(item.type===I_POTION)color='#FF6B6B';
+else if(item.type===I_SCROLL)color='#87CEEB';
+else if(item.type===I_WAND)color='#DDA0DD';
+else if(item.type===I_FOOD)color='#90EE90';
+else if(item.type===I_WEAPON)color='#C0C0C0';
+else if(item.type===I_ARMOR)color='#B8860B';
+let actions=[];
+if(item.type===I_WEAPON||item.type===I_ARMOR)actions.push(`<button onclick="equipItem(${i});showInventoryOverlay()">Equip</button>`);
+if(item.type===I_POTION||item.type===I_SCROLL||item.type===I_FOOD||item.type===I_WAND)actions.push(`<button onclick="useItem(${i});showInventoryOverlay()">Use</button>`);
+actions.push(`<button onclick="dropItem(${i});showInventoryOverlay()">Drop</button>`);
+actions.push(`<button onclick="throwItem(${i});showInventoryOverlay()">Throw</button>`);
+html+=`<div class="opt" style="color:${color}">${i}: ${item.name}${item.type===I_WAND?' ('+item.charges+'/'+item.maxCharges+')':''} ${actions.join(' ')}</div>`;
+}
+}
+html+='<br><button onclick="hideOverlay()">Close</button>';
+showOverlay(html);
+overlayMode='inventory';
+}
+
+function showShopOverlay(){
+let html='<h1>Merchant Gnome\'s Shop</h1>';
+html+='<p>Gold: '+G.player.gold+'</p>';
+if(G.shopItems.length===0){html+='<p>Sold out!</p>';}
+else{
+for(let i=0;i<G.shopItems.length;i++){
+let item=G.shopItems[i];
+html+=`<div class="opt">${item.name} - ${item.price}g <button onclick="buyItem(${i});showShopOverlay()">Buy</button></div>`;
+}
+}
+html+='<h2>Sell Items</h2>';
+for(let i=0;i<G.player.inventory.length;i++){
+let item=G.player.inventory[i];
+let price=Math.max(1,Math.floor((item.atk+item.def+3)*5));
+html+=`<div class="opt">${item.name} <button onclick="sellItem(${i});showShopOverlay()">Sell (${price}g)</button></div>`;
+}
+html+='<br><button onclick="hideOverlay()">Close</button>';
+showOverlay(html);
+overlayMode='shop';
+}
+
+function showPerkOverlay(choices){
+let html='<h1>Level Up! Choose a Perk</h1>';
+for(let i=0;i<choices.length;i++){
+html+=`<div class="opt" onclick="choosePerk(${i})"><strong>${choices[i].name}</strong> - ${choices[i].desc}</div>`;
+}
+showOverlay(html);
+overlayMode='levelup';
+window._perkChoices=choices;
+}
+
+function choosePerk(idx){
+if(window._perkChoices&&window._perkChoices[idx]){
+window._perkChoices[idx].apply();
+G.player.perks.push(window._perkChoices[idx].name);
+msg('Chosen perk: '+window._perkChoices[idx].name,'yellow');
+}
+window._perkChoices=null;
+hideOverlay();
+updateUI();
+}
+
+// === INPUT ===
+function handleKey(e){
+if(gameState!=='playing')return;
+let key=e.key;
+// Prevent default for game keys
+if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab',' '].includes(key))e.preventDefault();
+if(overlayMode){
+if(key==='Escape'||key==='?'||key==='i'){hideOverlay();return;}
+return;
+}
+// Movement
+let dx=0,dy=0;
+if(key==='ArrowUp'||key==='k'||key==='8')dy=-1;
+else if(key==='ArrowDown'||key==='j'||key==='2')dy=1;
+else if(key==='ArrowLeft'||key==='h'||key==='4')dx=-1;
+else if(key==='ArrowRight'||key==='l'||key==='6')dx=1;
+else if(key==='y'||key==='7'){dx=-1;dy=-1;}
+else if(key==='u'||key==='9'){dx=1;dy=-1;}
+else if(key==='b'||key==='1'){dx=-1;dy=1;}
+else if(key==='n'||key==='3'){dx=1;dy=1;}
+else if(key==='.'||key===' '){doTurn();return;}
+else if(key==='>'){takeStairs();return;}
+else if(key==='Enter'){takeStairs();return;}
+else if(key===','){pickupItem();doTurn();return;}
+else if(key==='g'){pickupItem();doTurn();return;}
+else if(key==='i'){showInventoryOverlay();return;}
+else if(key==='e'){showInventoryOverlay();return;}
+else if(key==='r'){
+// Quick use first consumable
+let idx=G.player.inventory.findIndex(it=>it.type===I_POTION||it.type===I_SCROLL||it.type===I_FOOD||it.type===I_WAND);
+if(idx>=0)useItem(idx);else msg('No usable items.','white');
+return;
+}
+else if(key==='d'){
+if(G.player.inventory.length>0)dropItem(0);
+return;
+}
+else if(key==='t'){
+if(G.player.inventory.length>0)throwItem(0);
+return;
+}
+else if(key==='w'){
+let idx=G.player.inventory.findIndex(it=>it.type===I_WEAPON||it.type===I_ARMOR);
+if(idx>=0)equipItem(idx);else msg('No equippable items.','white');
+return;
+}
+else if(key==='?'){showHelpOverlay();return;}
+else if(key==='m'){/* toggle minimap */return;}
+else if(key==='l'||key==='Tab'){
+lookMode=!lookMode;
+if(lookMode){lookPos={x:G.player.x,y:G.player.y};msg('Look mode: use arrows to look, any action key to exit.','cyan');}
+else{lookPos=null;msg('Look mode off.','white');}
+return;
+}
+else if(key==='Escape'){hideOverlay();return;}
+else return;
+if(lookMode){
+lookPos.x=Math.max(0,Math.min(MW-1,lookPos.x+dx));
+lookPos.y=Math.max(0,Math.min(MH-1,lookPos.y+dy));
+let tile=getTile(lookPos.x,lookPos.y);
+let desc=describeTile(lookPos.x,lookPos.y);
+msg(desc,'cyan');
+return;
+}
+if(dx!==0||dy!==0){
+playerMove(dx,dy);
+}
+}
+
+function describeTile(x,y){
+if(!inBounds(x,y))return'Void.';
+let tile=getTile(x,y);
+let mon=getMonsterAt(x,y);
+let items=getItemsAt(x,y);
+let npc=getNPCAt(x,y);
+let vis=getVisible(x,y);
+let desc='';
+if(!getExplored(x,y))return'Unexplored darkness.';
+if(mon&&vis)desc+=mon.name+' (HP:'+mon.hp+'/'+mon.maxHp+') ';
+if(npc)desc+=npc.name+' ';
+if(items.length>0)desc+=items.length+' item(s) here ';
+switch(tile){
+case T_WALL:desc+='A wall.';break;
+case T_FLOOR:desc+='Floor.';break;
+case T_DOOR:desc+='A door.';break;
+case T_STAIRS_D:desc+='Stairs down.';break;
+case T_STAIRS_U:desc+='Stairs up.';break;
+case T_TRAP:desc+='Something seems off about this floor.';break;
+case T_SHOP_F:desc+='Shop floor.';break;
+case T_SHRINE_F:desc+='Shrine floor.';break;
+case T_TREASURE_F:desc+='Treasure floor.';break;
+default:desc+='Unknown tile.';
+}
+return desc;
+}
+
+function handleClick(e){
+if(gameState!=='playing'||overlayMode)return;
+let rect=canvas.getBoundingClientRect();
+let mx=e.clientX-rect.left;
+let my=e.clientY-rect.top;
+let tx=Math.floor(mx/TILE_SIZE)+camX;
+let ty=Math.floor(my/TILE_SIZE)+camY;
+if(e.button===1||e.altKey){
+// Look mode
+lookMode=true;lookPos={x:tx,y:ty};
+msg(describeTile(tx,ty),'cyan');
+return;
+}
+if(tx===G.player.x&&ty===G.player.y)return;
+// Check if shop NPC clicked
+let npc=getNPCAt(tx,ty);
+if(npc&&npc.type==='shop'){
+let dist=Math.abs(tx-G.player.x)+Math.abs(ty-G.player.y);
+if(dist<=1){openShop();return;}
+}
+// Path to clicked tile - auto-explore: follow full path over multiple turns
+if(getExplored(tx,ty)){
+let path=astar(G.player.x,G.player.y,tx,ty,200);
+if(path&&path.length>0){
+G.autoMovePath=path;
+msg('Auto-moving ('+path.length+' steps)...','white');
+}
+}
+}
+
+function processAutoMove(){
+if(!G.autoMovePath||G.autoMovePath.length===0){G.autoMovePath=null;return;}
+// Stop if monster visible in near path
+for(let m of G.monsters){
+if(m.hp<=0)continue;
+let mi=G.autoMovePath.findIndex(p=>p.x===m.x&&p.y===m.y);
+if(mi>=0&&mi<=2){G.autoMovePath=null;msg('Monster blocks path!','yellow');return;}
+}
+let next=G.autoMovePath[0];
+let dx=next.x-G.player.x,dy=next.y-G.player.y;
+if(Math.abs(dx)+Math.abs(dy)!==1){G.autoMovePath=null;return;}
+let nx=G.player.x+dx,ny=G.player.y+dy;
+let tile=getTile(nx,ny);
+if(tile===T_WALL||tile===T_VOID){G.autoMovePath=null;return;}
+playerMove(dx,dy);
+G.autoMovePath.shift();
+if(G.autoMovePath.length===0){G.autoMovePath=null;msg('Arrived.','green');}
+}
+
+// === GAME LOOP ===
+let lastTime=0;
+let inputQueue=[];
+let inputCooldown=0;
+
+function gameLoop(time){
+requestAnimationFrame(gameLoop);
+if(gameState!=='playing')return;
+// Process input queue
+if(inputQueue.length>0&&inputCooldown<=0){
+let action=inputQueue.shift();
+action();
+inputCooldown=2;
+}
+if(inputCooldown>0)inputCooldown--;
+// Process auto-move path (click-to-move auto-explore)
+if(G.autoMovePath&&G.autoMovePath.length>0){
+processAutoMove();
+}
+render();
+}
+
+// === INIT ===
+function init(){
+canvas=document.getElementById('gameCanvas');
+ctx=canvas.getContext('2d');
+function resize(){
+canvas.width=window.innerWidth-panelW;
+canvas.height=window.innerHeight;
+}
+window.addEventListener('resize',resize);
+resize();
+window.addEventListener('keydown',function(e){
+if(gameState==='playing'){
+if(!overlayMode){
+inputQueue.push(()=>handleKey(e));
+}else{
+handleKey(e);
+}
+}
+});
+canvas.addEventListener('click',handleClick);
+canvas.addEventListener('contextmenu',e=>{e.preventDefault();});
+// Check for saved game
+saveExists=!!localStorage.getItem('clockwork_spire_save');
+showTitleScreen();
+requestAnimationFrame(gameLoop);
+}
+
+// === START ===
+window.addEventListener('load',init);
+</script>
+</body>
+</html>

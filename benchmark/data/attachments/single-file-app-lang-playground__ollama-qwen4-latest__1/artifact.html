@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniLang Playground</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;background:#1e1e2e;color:#cdd6f4}
+#app{display:flex;flex-direction:column;height:100vh}
+#toolbar{display:flex;align-items:center;gap:8px;padding:6px 12px;background:#181825;border-bottom:1px solid #313244;flex-shrink:0;flex-wrap:wrap}
+#toolbar button{padding:5px 14px;border:none;border-radius:4px;cursor:pointer;font-size:13px;font-weight:600}
+#btn-run{background:#a6e3a1;color:#1e1e2e}
+#btn-run:hover{background:#94e2d5}
+#btn-stop{background:#f38ba8;color:#1e1e2e}
+#btn-stop:hover{background:#eba0ac}
+#btn-stop:disabled{background:#585b70;color:#9399b2;cursor:default}
+#example-select{padding:5px 8px;border-radius:4px;border:1px solid #45475a;background:#313244;color:#cdd6f4;font-size:13px;max-width:240px}
+#speed-slider{width:110px;accent-color:#89b4fa}
+.sep{width:1px;height:24px;background:#45475a}
+#main{display:flex;flex:1;overflow:hidden}
+#editor-panel{display:flex;flex:1;min-width:0;background:#1e1e2e}
+#line-numbers{width:46px;padding:8px 6px 8px 0;text-align:right;font-family:'Cascadia Code','Fira Code',Consolas,monospace;font-size:14px;line-height:1.5;color:#585b70;background:#181825;overflow:hidden;user-select:none;flex-shrink:0;white-space:pre}
+#editor-wrap{flex:1;position:relative;overflow:hidden}
+#highlight-pre,#code-editor{position:absolute;top:0;left:0;width:100%;height:100%;padding:8px;font-family:'Cascadia Code','Fira Code',Consolas,monospace;font-size:14px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word;overflow-y:auto;tab-size:4;border:none}
+#highlight-pre{margin:0;pointer-events:none;color:#cdd6f4;background:transparent;z-index:0}
+#code-editor{background:transparent;color:transparent;caret-color:#f5e0dc;outline:none;resize:none;z-index:1}
+#code-editor::selection{background:rgba(137,180,250,.35)}
+#right-panel{width:430px;display:flex;flex-direction:column;border-left:1px solid #313244;flex-shrink:0}
+#tab-bar{display:flex;background:#181825;border-bottom:1px solid #313244;flex-shrink:0}
+.tab-btn{padding:7px 16px;border:none;background:transparent;color:#a6adc8;cursor:pointer;font-size:13px;border-bottom:2px solid transparent}
+.tab-btn.active{color:#89b4fa;border-bottom-color:#89b4fa}
+.tab-content{flex:1;overflow:hidden;display:none}
+.tab-content.active{display:flex;flex-direction:column}
+#console-output{flex:1;overflow-y:auto;padding:8px;font-family:'Cascadia Code','Fira Code',Consolas,monospace;font-size:13px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word}
+.console-error{color:#f38ba8;cursor:pointer;text-decoration:underline dotted}
+.console-info{color:#89b4fa}
+#canvas-container{flex:1;display:flex;align-items:center;justify-content:center;background:#11111b;overflow:hidden}
+#turtle-canvas{background:#fdf6e3}
+#ast-view{flex:1;overflow:auto;padding:8px;font-family:'Cascadia Code','Fira Code',Consolas,monospace;font-size:12px;line-height:1.45;white-space:pre;color:#cdd6f4}
+.tok-kw{color:#cba6f7;font-weight:bold}
+.tok-str{color:#a6e3a1}
+.tok-num{color:#fab387}
+.tok-cm{color:#6c7086;font-style:italic}
+.tok-op{color:#89dceb}
+#status-bar{padding:3px 12px;background:#181825;border-top:1px solid #313244;font-size:11px;color:#585b70;flex-shrink:0;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="toolbar">
+<button id="btn-run" onclick="runCode()">▶ Run</button>
+<button id="btn-stop" onclick="stopExecution()" disabled>■ Stop</button>
+<div class="sep"></div>
+<select id="example-select" onchange="loadExample()"></select>
+<div class="sep"></div>
+<label style="font-size:12px;color:#a6adc8">Speed:</label>
+<input type="range" id="speed-slider" min="0" max="100" value="60" oninput="updateSpeed()">
+<span id="speed-val" style="font-size:12px;color:#a6adc8">60</span>
+<div class="sep"></div>
+<button onclick="clearConsole()" style="background:#45475a;color:#cdd6f4">Clear Console</button>
+<button onclick="clearCanvas()" style="background:#45475a;color:#cdd6f4">Clear Canvas</button>
+</div>
+<div id="main">
+<div id="editor-panel">
+<div id="line-numbers"></div>
+<div id="editor-wrap">
+<pre id="highlight-pre" aria-hidden="true"></pre>
+<textarea id="code-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" oninput="onEditorInput()" onscroll="syncScroll()"></textarea>
+</div>
+</div>
+<div id="right-panel">
+<div id="tab-bar">
+<button class="tab-btn active" data-tab="console" onclick="switchTab('console')">Console</button>
+<button class="tab-btn" data-tab="canvas" onclick="switchTab('canvas')">Canvas</button>
+<button class="tab-btn" data-tab="ast" onclick="switchTab('ast')">AST</button>
+</div>
+<div id="tab-console" class="tab-content active"><div id="console-output"></div></div>
+<div id="tab-canvas" class="tab-content"><div id="canvas-container"><canvas id="turtle-canvas" width="420" height="420"></canvas></div></div>
+<div id="tab-ast" class="tab-content"><div id="ast-view"></div></div>
+</div>
+</div>
+<div id="status-bar"><span id="status-left">Ready</span><span id="status-right"></span></div>
+</div>
+<!-- ===================== LANGUAGE CORE (DOM-FREE) ===================== -->
+<script>
+"use strict";
+// ===== TOKENIZER =====
+var KEYWORDS = new Set(['let','if','else','while','for','in','fn','return','true','false','null','and','or','not']);
+
+function LangError(msg, line, col) {
+  var e = new Error(msg + ' (line ' + line + ', col ' + col + ')');
+  e.langLine = line; e.langCol = col; e.isLangError = true;
+  return e;
+}
+
+function tokenize(source) {
+  var tokens = [], pos = 0, line = 1, col = 1, len = source.length;
+  function peek() { return pos < len ? source[pos] : null; }
+  function atEnd() { return pos >= len; }
+  function advance() {
+    if (atEnd()) return null;
+    var ch = source[pos++];
+    if (ch === '\n') { line++; col = 1; } else { col++; }
+    return ch;
+  }
+  function addToken(type, value, tLine, tCol) {
+    tokens.push({ type: type, value: value, line: tLine, col: tCol });
+  }
+  while (!atEnd()) {
+    var startLine = line, startCol = col;
+    var ch = peek();
+    // whitespace
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') { advance(); continue; }
+    // line comment
+    if (ch === '/' && pos + 1 < len && source[pos + 1] === '/') {
+      while (!atEnd() && peek() !== '\n') advance();
+      continue;
+    }
+    // block comment
+    if (ch === '/' && pos + 1 < len && source[pos + 1] === '*') {
+      advance(); advance();
+      while (!atEnd()) {
+        if (peek() === '*' && pos + 1 < len && source[pos + 1] === '/') { advance(); advance(); break; }
+        advance();
+      }
+      continue;
+    }
+    // numbers
+    if ((ch >= '0' && ch <= '9') || (ch === '.' && pos + 1 < len && source[pos + 1] >= '0' && source[pos + 1] <= '9')) {
+      var num = '';
+      while (!atEnd() && ((peek() >= '0' && peek() <= '9') || peek() === '.')) num += advance();
+      addToken('NUMBER', parseFloat(num), startLine, startCol);
+      continue;
+    }
+    // strings
+    if (ch === '"' || ch === "'") {
+      var quote = advance();
+      var str = '';
+      while (!atEnd() && peek() !== quote) {
+        if (peek() === '\\') {
+          advance();
+          var esc = advance();
+          if (esc === null) throw LangError('Unterminated string', startLine, startCol);
+          if (esc === 'n') str += '\n';
+          else if (esc === 't') str += '\t';
+          else if (esc === '\\') str += '\\';
+          else if (esc === quote) str += quote;
+          else str += esc;
+        } else {
+          str += advance();
+        }
+      }
+      if (atEnd()) throw LangError('Unterminated string', startLine, startCol);
+      advance(); // closing quote
+      addToken('STRING', str, startLine, startCol);
+      continue;
+    }
+    // identifiers and keywords
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
+      var ident = '';
+      while (!atEnd()) {
+        var c = peek();
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_') {
+          ident += advance();
+        } else break;
+      }
+      if (KEYWORDS.has(ident)) {
+        addToken('KEYWORD', ident, startLine, startCol);
+      } else {
+        addToken('IDENT', ident, startLine, startCol);
+      }
+      continue;
+    }
+    // two-character operators
+    if (pos + 1 < len) {
+      var two = ch + source[pos + 1];
+      if (two === '==' || two === '!=' || two === '<=' || two === '>=' || two === '&&' || two === '||') {
+        advance(); advance();
+        addToken('OP', two, startLine, startCol);
+        continue;
+      }
+    }
+    // single-character operators
+    if ('+-*/%<>!'.indexOf(ch) !== -1) {
+      advance();
+      addToken('OP', ch, startLine, startCol);
+      continue;
+    }
+    // punctuation
+    if (ch === '(' || ch === '[' || ch === '{') {
+      advance();
+      addToken(ch === '(' ? 'OPEN(' : ch === '[' ? 'OPEN[' : 'OPEN{', ch, startLine, startCol);
+      continue;
+    }
+    if (ch === ')' || ch === ']' || ch === '}') {
+      advance();
+      addToken(ch === ')' ? 'CLOSE)' : ch === ']' ? 'CLOSE]' : 'CLOSE}', ch, startLine, startCol);
+      continue;
+    }
+    if (ch === ',' || ch === ';' || ch === ':' || ch === '=') {
+      advance();
+      addToken(ch === ',' ? ',' : ch === ';' ? ';' : ch === ':' ? ':' : 'OP', ch, startLine, startCol);
+      continue;
+    }
+    throw LangError('Unexpected character: ' + ch, line, col);
+  }
+  addToken('EOF', null, line, col);
+  return tokens;
+}
+
+// ===== PARSER =====
+function parse(tokens) {
+  var pos = 0;
+  function peek() { return tokens[pos]; }
+  function atEnd() { return tokens[pos].type === 'EOF'; }
+  function expect(type, value) {
+    var tok = peek();
+    if (value !== undefined) {
+      if (tok.type !== type || tok.value !== value) {
+        throw LangError('Expected "' + value + '" but got "' + (tok.value !== null ? tok.value : tok.type) + '"', tok.line, tok.col);
+      }
+    } else {
+      if (tok.type !== type) {
+        throw LangError('Expected ' + type + ' but got "' + (tok.value !== null ? tok.value : tok.type) + '"', tok.line, tok.col);
+      }
+    }
+    pos++;
+    return tok;
+  }
+  function match(type, value) {
+    var tok = peek();
+    if (value !== undefined) {
+      if (tok.type === type && tok.value === value) { pos++; return tok; }
+    } else {
+      if (tok.type === type) { pos++; return tok; }
+    }
+    return null;
+  }
+  function isKeyword(kw) {
+    var tok = peek();
+    return tok.type === 'KEYWORD' && tok.value === kw;
+  }
+
+  function parseProgram() {
+    var body = [];
+    while (!atEnd()) body.push(parseStatement());
+    return { type: 'Program', body: body };
+  }
+
+  function parseStatement() {
+    var tok = peek();
+    // let
+    if (isKeyword('let')) {
+      pos++;
+      var nameTok = expect('IDENT');
+      var init = null;
+      if (match('OP', '=')) init = parseExpression();
+      match(';', undefined);
+      return { type: 'LetDecl', name: nameTok.value, init: init, line: tok.line, col: tok.col };
+    }
+    // if
+    if (isKeyword('if')) {
+      pos++;
+      var cond = parseExpression();
+      var thenBlock = parseBlock();
+      var elseBlock = null;
+      if (isKeyword('else')) {
+        pos++;
+        if (isKeyword('if')) {
+          elseBlock = [parseIfStatement(peek())];
+        } else {
+          elseBlock = parseBlock();
+        }
+      }
+      return { type: 'IfStmt', cond: cond, thenBlock: thenBlock, elseBlock: elseBlock, line: tok.line, col: tok.col };
+    }
+    // while
+    if (isKeyword('while')) {
+      pos++;
+      var cond = parseExpression();
+      var bodyBlock = parseBlock();
+      return { type: 'WhileStmt', cond: cond, body: bodyBlock, line: tok.line, col: tok.col };
+    }
+    // for
+    if (isKeyword('for')) {
+      pos++;
+      var varName = expect('IDENT');
+      expect('KEYWORD', 'in');
+      var iterable = parseExpression();
+      var bodyBlock = parseBlock();
+      return { type: 'ForStmt', varName: varName.value, iterable: iterable, body: bodyBlock, line: tok.line, col: tok.col };
+    }
+    // fn declaration
+    if (isKeyword('fn')) {
+      pos++;
+      var nameTok = expect('IDENT');
+      expect('OPEN(');
+      var params = parseParams();
+      expect('CLOSE)');
+      var bodyBlock = parseBlock();
+      return { type: 'FnDecl', name: nameTok.value, params: params, body: bodyBlock, line: tok.line, col: tok.col };
+    }
+    // return
+    if (isKeyword('return')) {
+      pos++;
+      var value = null;
+      if (!atEnd() && !isKeyword('else') && peek().type !== 'CLOSE}' && peek().type !== 'EOF') {
+        value = parseExpression();
+      }
+      match(';', undefined);
+      return { type: 'ReturnStmt', value: value, line: tok.line, col: tok.col };
+    }
+    // expression statement or assignment
+    var expr = parseExpression();
+    // Check for assignment: expr = value
+    if (peek().type === 'OP' && peek().value === '=') {
+      if (expr.type !== 'Ident') {
+        throw LangError('Invalid assignment target', expr.line, expr.col);
+      }
+      pos++; // consume '='
+      var value = parseExpression();
+      match(';', undefined);
+      return { type: 'AssignStmt', name: expr.name, value: value, line: tok.line, col: tok.col };
+    }
+    match(';', undefined);
+    return { type: 'ExprStmt', expr: expr, line: tok.line, col: tok.col };
+  }
+
+  function parseIfStatement(tok) {
+    pos++; // consume 'if'
+    var cond = parseExpression();
+    var thenBlock = parseBlock();
+    var elseBlock = null;
+    if (isKeyword('else')) {
+      pos++;
+      if (isKeyword('if')) {
+        elseBlock = [parseIfStatement(peek())];
+      } else {
+        elseBlock = parseBlock();
+      }
+    }
+    return { type: 'IfStmt', cond: cond, thenBlock: thenBlock, elseBlock: elseBlock, line: tok.line, col: tok.col };
+  }
+
+  function parseBlock() {
+    if (peek().type === 'OPEN{') {
+      pos++;
+      var body = [];
+      while (!atEnd() && peek().type !== 'CLOSE}') body.push(parseStatement());
+      expect('CLOSE}');
+      return body;
+    } else {
+      return [parseStatement()];
+    }
+  }
+
+  function parseParams() {
+    var params = [];
+    if (peek().type === 'CLOSE)') return params;
+    params.push(expect('IDENT').value);
+    while (match(',', undefined)) params.push(expect('IDENT').value);
+    return params;
+  }
+
+  // Expression parsing with precedence climbing
+  function parseExpression() { return parseOr(); }
+
+  function parseOr() {
+    var left = parseAnd();
+    while ((peek().type === 'OP' && peek().value === '||') || (peek().type === 'KEYWORD' && peek().value === 'or')) {
+      var tok = peek(); pos++;
+      var right = parseAnd();
+      left = { type: 'BinaryExpr', op: tok.value, left: left, right: right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseAnd() {
+    var left = parseEquality();
+    while ((peek().type === 'OP' && peek().value === '&&') || (peek().type === 'KEYWORD' && peek().value === 'and')) {
+      var tok = peek(); pos++;
+      var right = parseEquality();
+      left = { type: 'BinaryExpr', op: tok.value, left: left, right: right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseEquality() {
+    var left = parseComparison();
+    while (peek().type === 'OP' && (peek().value === '==' || peek().value === '!=')) {
+      var tok = peek(); pos++;
+      var right = parseComparison();
+      left = { type: 'BinaryExpr', op: tok.value, left: left, right: right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseComparison() {
+    var left = parseAdditive();
+    while (peek().type === 'OP' && (peek().value === '<' || peek().value === '>' || peek().value === '<=' || peek().value === '>=')) {
+      var tok = peek(); pos++;
+      var right = parseAdditive();
+      left = { type: 'BinaryExpr', op: tok.value, left: left, right: right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseAdditive() {
+    var left = parseMultiplicative();
+    while (peek().type === 'OP' && (peek().value === '+' || peek().value === '-')) {
+      var tok = peek(); pos++;
+      var right = parseMultiplicative();
+      left = { type: 'BinaryExpr', op: tok.value, left: left, right: right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseMultiplicative() {
+    var left = parseUnary();
+    while (peek().type === 'OP' && (peek().value === '*' || peek().value === '/' || peek().value === '%')) {
+      var tok = peek(); pos++;
+      var right = parseUnary();
+      left = { type: 'BinaryExpr', op: tok.value, left: left, right: right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseUnary() {
+    if (peek().type === 'OP' && (peek().value === '-' || peek().value === '!')) {
+      var tok = peek(); pos++;
+      var operand = parseUnary();
+      return { type: 'UnaryExpr', op: tok.value, operand: operand, line: tok.line, col: tok.col };
+    }
+    if (peek().type === 'KEYWORD' && peek().value === 'not') {
+      var tok = peek(); pos++;
+      var operand = parseUnary();
+      return { type: 'UnaryExpr', op: '!', operand: operand, line: tok.line, col: tok.col };
+    }
+    return parsePostfix();
+  }
+
+  function parsePostfix() {
+    var expr = parsePrimary();
+    while (true) {
+      if (peek().type === 'OPEN(') {
+        pos++;
+        var args = [];
+        if (peek().type !== 'CLOSE)') {
+          args.push(parseExpression());
+          while (match(',', undefined)) args.push(parseExpression());
+        }
+        expect('CLOSE)');
+        expr = { type: 'CallExpr', callee: expr, args: args, line: expr.line || 0, col: expr.col || 0 };
+      } else if (peek().type === 'OPEN[') {
+        pos++;
+        var index = parseExpression();
+        expect('CLOSE]');
+        expr = { type: 'IndexExpr', object: expr, index: index, line: expr.line || 0, col: expr.col || 0 };
+      } else {
+        break;
+      }
+    }
+    return expr;
+  }
+
+  function parsePrimary() {
+    var tok = peek();
+    if (tok.type === 'NUMBER') { pos++; return { type: 'NumberLit', value: tok.value, line: tok.line, col: tok.col }; }
+    if (tok.type === 'STRING') { pos++; return { type: 'StringLit', value: tok.value, line: tok.line, col: tok.col }; }
+    if (tok.type === 'KEYWORD' && (tok.value === 'true' || tok.value === 'false')) { pos++; return { type: 'BoolLit', value: tok.value === 'true', line: tok.line, col: tok.col }; }
+    if (tok.type === 'KEYWORD' && tok.value === 'null') { pos++; return { type: 'NullLit', line: tok.line, col: tok.col }; }
+    if (tok.type === 'IDENT') { pos++; return { type: 'Ident', name: tok.value, line: tok.line, col: tok.col }; }
+    if (tok.type === 'OPEN(') { pos++; var expr = parseExpression(); expect('CLOSE)'); return expr; }
+    if (tok.type === 'OPEN[') {
+      pos++;
+      var elements = [];
+      if (peek().type !== 'CLOSE]') {
+        elements.push(parseExpression());
+        while (match(',', undefined)) {
+          if (peek().type === 'CLOSE]') break;
+          elements.push(parseExpression());
+        }
+      }
+      expect('CLOSE]');
+      return { type: 'ListLit', elements: elements, line: tok.line, col: tok.col };
+    }
+    if (tok.type === 'OPEN{') {
+      pos++;
+      var pairs = [];
+      if (peek().type !== 'CLOSE}') {
+        var keyTok = peek();
+        var key;
+        if (keyTok.type === 'STRING') { pos++; key = { type: 'StringLit', value: keyTok.value, line: keyTok.line, col: keyTok.col }; }
+        else if (keyTok.type === 'IDENT') { pos++; key = { type: 'StringLit', value: keyTok.value, line: keyTok.line, col: keyTok.col }; }
+        else throw LangError('Expected map key', keyTok.line, keyTok.col);
+        expect(':', undefined);
+        var val = parseExpression();
+        pairs.push({ key: key, value: val });
+        while (match(',', undefined)) {
+          if (peek().type === 'CLOSE}') break;
+          var keyTok2 = peek();
+          var key2;
+          if (keyTok2.type === 'STRING') { pos++; key2 = { type: 'StringLit', value: keyTok2.value, line: keyTok2.line, col: keyTok2.col }; }
+          else if (keyTok2.type === 'IDENT') { pos++; key2 = { type: 'StringLit', value: keyTok2.value, line: keyTok2.line, col: keyTok2.col }; }
+          else throw LangError('Expected map key', keyTok2.line, keyTok2.col);
+          expect(':', undefined);
+          var val2 = parseExpression();
+          pairs.push({ key: key2, value: val2 });
+        }
+      }
+      expect('CLOSE}');
+      return { type: 'MapLit', pairs: pairs, line: tok.line, col: tok.col };
+    }
+    if (isKeyword('fn')) {
+      pos++;
+      expect('OPEN(');
+      var params = parseParams();
+      expect('CLOSE)');
+      var bodyBlock = parseBlock();
+      return { type: 'FnExpr', params: params, body: bodyBlock, line: tok.line, col: tok.col };
+    }
+    throw LangError('Unexpected token: ' + (tok.value !== null ? tok.value : tok.type), tok.line, tok.col);
+  }
+
+  var ast = parseProgram();
+  return ast;
+}
+
+// ===== INTERPRETER =====
+var stepCount = 0;
+var STEP_BUDGET = 10000000; // 10 million steps
+
+function makeEnv(parent) {
+  return { vars: Object.create(null), parent: parent };
+}
+
+function envLookup(env, name) {
+  var cur = env;
+  while (cur) {
+    if (name in cur.vars) return cur.vars[name];
+    cur = cur.parent;
+  }
+  throw LangError('Undefined variable: ' + name, 0, 0); // line/col filled by caller
+}
+
+function envAssign(env, name, value) {
+  var cur = env;
+  while (cur) {
+    if (name in cur.vars) { cur.vars[name] = value; return; }
+    cur = cur.parent;
+  }
+  // Not found in any scope — create in current (for simplicity, allow global creation)
+  env.vars[name] = value;
+}
+
+function envDeclare(env, name, value) {
+  env.vars[name] = value;
+}
+
+function formatValue(v) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number') {
+    if (Number.isInteger(v)) return String(v);
+    return String(v);
+  }
+  if (typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return '[' + v.map(formatValue).join(', ') + ']';
+  if (typeof v === 'object' && v.__fn) return '<fn>';
+  if (typeof v === 'object') {
+    var keys = Object.keys(v);
+    if (keys.length === 0) return '{}';
+    return '{' + keys.map(function(k) { return k + ': ' + formatValue(v[k]); }).join(', ') + '}';
+  }
+  return String(v);
+}
+
+function makeClosure(params, body, closureEnv, outputFn, turtleState, fnName) {
+  var fn = function() {
+    var args = Array.prototype.slice.call(arguments);
+    var env = makeEnv(closureEnv);
+    for (var i = 0; i < params.length; i++) {
+      env.vars[params[i]] = i < args.length ? args[i] : null;
+    }
+    // Bind function name for recursion
+    if (fnName) {
+      env.vars[fnName] = fn;
+    }
+    return execBlock(body, env, outputFn, turtleState);
+  };
+  fn.__fn = true;
+  fn.__params = params;
+  return fn;
+}
+
+function makeBuiltin(name, fn) {
+  var wrapper = function() {
+    var args = Array.prototype.slice.call(arguments);
+    return fn.apply(null, args);
+  };
+  wrapper.__fn = true;
+  wrapper.__name = name;
+  return wrapper;
+}
+
+function setupInterpreter(globalEnv, turtleState, outputFn) {
+  // print
+  globalEnv.vars['print'] = makeBuiltin('print', function() {
+    var parts = Array.prototype.slice.call(arguments);
+    outputFn(parts.map(formatValue).join(' '));
+    return null;
+  });
+  // len
+  globalEnv.vars['len'] = makeBuiltin('len', function(v) {
+    if (typeof v === 'string') return v.length;
+    if (Array.isArray(v)) return v.length;
+    if (v && typeof v === 'object') return Object.keys(v).length;
+    throw LangError('len: expected string, list or map', 0, 0);
+  });
+  // push
+  globalEnv.vars['push'] = makeBuiltin('push', function(list, value) {
+    if (!Array.isArray(list)) throw LangError('push: first argument must be a list', 0, 0);
+    list.push(value);
+    return null;
+  });
+  // range
+  globalEnv.vars['range'] = makeBuiltin('range', function(start, end) {
+    var result = [];
+    if (arguments.length === 1) { end = start; start = 0; }
+    for (var i = start; i < end; i++) result.push(i);
+    return result;
+  });
+  // str
+  globalEnv.vars['str'] = makeBuiltin('str', function(v) {
+    return formatValue(v);
+  });
+  // Turtle commands — they modify turtleState
+  function turtleCmd(name, fn) {
+    globalEnv.vars[name] = makeBuiltin(name, fn);
+  }
+  turtleCmd('forward', function(d) { if (turtleState) turtleState.forward(d); return null; });
+  turtleCmd('back', function(d) { if (turtleState) turtleState.back(d); return null; });
+  turtleCmd('left', function(d) { if (turtleState) turtleState.left(d); return null; });
+  turtleCmd('right', function(d) { if (turtleState) turtleState.right(d); return null; });
+  turtleCmd('penup', function() { if (turtleState) turtleState.penup(); return null; });
+  turtleCmd('pendown', function() { if (turtleState) turtleState.pendown(); return null; });
+  turtleCmd('color', function(c) { if (turtleState) turtleState.color(c); return null; });
+}
+
+function checkSteps() {
+  stepCount++;
+  if (stepCount > STEP_BUDGET) {
+    throw LangError('Step budget exceeded (possible infinite loop)', 0, 0);
+  }
+}
+
+function execBlock(block, env, outputFn, turtleState) {
+  var result = null;
+  for (var i = 0; i < block.length; i++) {
+    result = execStmt(block[i], env, outputFn, turtleState);
+    if (result && result.__return) return result.value;
+  }
+  return null;
+}
+
+function execStmt(stmt, env, outputFn, turtleState) {
+  checkSteps();
+  switch (stmt.type) {
+    case 'LetDecl': {
+      var val = stmt.init ? evalExpr(stmt.init, env, outputFn, turtleState) : null;
+      envDeclare(env, stmt.name, val);
+      return null;
+    }
+    case 'ExprStmt': {
+      evalExpr(stmt.expr, env, outputFn, turtleState);
+      return null;
+    }
+    case 'AssignStmt': {
+      envAssign(env, stmt.name, evalExpr(stmt.value, env, outputFn, turtleState));
+      return null;
+    }
+    case 'IndexAssignStmt': {
+      var obj = evalExpr(stmt.object, env, outputFn, turtleState);
+      var idx = evalExpr(stmt.index, env, outputFn, turtleState);
+      var val = evalExpr(stmt.value, env, outputFn, turtleState);
+      if (Array.isArray(obj)) obj[idx] = val;
+      else if (obj && typeof obj === 'object') obj[idx] = val;
+      else throw LangError('Cannot index assign on non-container', stmt.line, stmt.col);
+      return null;
+    }
+    case 'AssignStmt': {
+      envAssign(env, stmt.name, evalExpr(stmt.value, env, outputFn, turtleState));
+      return null;
+    }
+    case 'IfStmt': {
+      var cond = evalExpr(stmt.cond, env, outputFn, turtleState);
+      if (truthy(cond)) {
+        var r = execBlock(stmt.thenBlock, env, outputFn, turtleState);
+        if (r && r.__return) return r;
+      } else if (stmt.elseBlock) {
+        var r2 = execBlock(stmt.elseBlock, env, outputFn, turtleState);
+        if (r2 && r2.__return) return r2;
+      }
+      return null;
+    }
+    case 'WhileStmt': {
+      while (truthy(evalExpr(stmt.cond, env, outputFn, turtleState))) {
+        checkSteps();
+        var r = execBlock(stmt.body, env, outputFn, turtleState);
+        if (r && r.__return) return r;
+      }
+      return null;
+    }
+    case 'ForStmt': {
+      var iterable = evalExpr(stmt.iterable, env, outputFn, turtleState);
+      if (!Array.isArray(iterable)) throw LangError('for: expected a list', stmt.line, stmt.col);
+      for (var i = 0; i < iterable.length; i++) {
+        checkSteps();
+        var loopEnv = makeEnv(env);
+        envDeclare(loopEnv, stmt.varName, iterable[i]);
+        var r = execBlock(stmt.body, loopEnv, outputFn, turtleState);
+        if (r && r.__return) return r;
+      }
+      return null;
+    }
+    case 'FnDecl': {
+      var closure = makeClosure(stmt.params, stmt.body, env, outputFn, turtleState);
+      envDeclare(env, stmt.name, closure);
+      return null;
+    }
+    case 'ReturnStmt': {
+      var val = stmt.value ? evalExpr(stmt.value, env, outputFn, turtleState) : null;
+      return { __return: true, value: val };
+    }
+    default:
+      throw LangError('Unknown statement type: ' + stmt.type, stmt.line || 0, stmt.col || 0);
+  }
+}
+
+function truthy(v) {
+  if (v === null || v === undefined) return false;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== 0;
+  if (typeof v === 'string') return v.length > 0;
+  if (Array.isArray(v)) return v.length > 0;
+  return true;
+}
+
+function evalExpr(node, env, outputFn, turtleState) {
+  checkSteps();
+  switch (node.type) {
+    case 'NumberLit': return node.value;
+    case 'StringLit': return node.value;
+    case 'BoolLit': return node.value;
+    case 'NullLit': return null;
+    case 'Ident': {
+      try {
+        return envLookup(env, node.name);
+      } catch(e) {
+        if (e.isLangError) { e.langLine = node.line; e.langCol = node.col; }
+        throw e;
+      }
+    }
+    case 'BinaryExpr': return evalBinary(node, env, outputFn, turtleState);
+    case 'UnaryExpr': return evalUnary(node, env, outputFn, turtleState);
+    case 'CallExpr': return evalCall(node, env, outputFn, turtleState);
+    case 'IndexExpr': {
+      var obj = evalExpr(node.object, env, outputFn, turtleState);
+      var idx = evalExpr(node.index, env, outputFn, turtleState);
+      if (typeof obj === 'string') {
+        if (typeof idx !== 'number' || idx < 0 || idx >= obj.length) throw LangError('String index out of bounds', node.line, node.col);
+        return obj[idx];
+      }
+      if (Array.isArray(obj)) {
+        if (typeof idx !== 'number' || idx < 0 || idx >= obj.length) throw LangError('List index out of bounds', node.line, node.col);
+        return obj[idx];
+      }
+      if (obj && typeof obj === 'object') {
+        var key = String(idx);
+        if (!(key in obj)) throw LangError('Map key not found: ' + key, node.line, node.col);
+        return obj[key];
+      }
+      throw LangError('Cannot index into ' + formatValue(obj), node.line, node.col);
+    }
+    case 'ListLit': {
+      var result = [];
+      for (var i = 0; i < node.elements.length; i++) {
+        result.push(evalExpr(node.elements[i], env, outputFn, turtleState));
+      }
+      return result;
+    }
+    case 'MapLit': {
+      var result = {};
+      for (var i = 0; i < node.pairs.length; i++) {
+        var k = evalExpr(node.pairs[i].key, env, outputFn, turtleState);
+        var v = evalExpr(node.pairs[i].value, env, outputFn, turtleState);
+        result[String(k)] = v;
+      }
+      return result;
+    }
+    case 'FnExpr': {
+      return makeClosure(node.params, node.body, env, outputFn, turtleState);
+    }
+    default:
+      throw LangError('Unknown expression type: ' + node.type, node.line || 0, node.col || 0);
+  }
+}
+
+function evalBinary(node, env, outputFn, turtleState) {
+  var left = evalExpr(node.left, env, outputFn, turtleState);
+  var right = evalExpr(node.right, env, outputFn, turtleState);
+  var op = node.op;
+  // String concatenation
+  if (op === '+' && (typeof left === 'string' || typeof right === 'string')) {
+    return String(left) + String(right);
+  }
+  // Numeric operations
+  if (op === '+') return left + right;
+  if (op === '-') return left - right;
+  if (op === '*') return left * right;
+  if (op === '/') {
+    if (right === 0) throw LangError('Division by zero', node.line, node.col);
+    return left / right;
+  }
+  if (op === '%') {
+    if (right === 0) throw LangError('Modulo by zero', node.line, node.col);
+    return left % right;
+  }
+  // Comparison
+  if (op === '==') return left === right;
+  if (op === '!=') return left !== right;
+  if (op === '<') return left < right;
+  if (op === '>') return left > right;
+  if (op === '<=') return left <= right;
+  if (op === '>=') return left >= right;
+  // Logical
+  if (op === '&&') return truthy(left) ? truthy(right) : false;
+  if (op === '||') return truthy(left) ? true : truthy(right);
+  throw LangError('Unknown operator: ' + op, node.line, node.col);
+}
+
+function evalUnary(node, env, outputFn, turtleState) {
+  var val = evalExpr(node.operand, env, outputFn, turtleState);
+  if (node.op === '-') return -val;
+  if (node.op === '!') return !truthy(val);
+  throw LangError('Unknown unary operator: ' + node.op, node.line, node.col);
+}
+
+function evalCall(node, env, outputFn, turtleState) {
+  var callee = evalExpr(node.callee, env, outputFn, turtleState);
+  if (typeof callee !== 'function' || !callee.__fn) {
+    throw LangError('Not a function: ' + formatValue(callee), node.line, node.col);
+  }
+  var args = [];
+  for (var i = 0; i < node.args.length; i++) {
+    args.push(evalExpr(node.args[i], env, outputFn, turtleState));
+  }
+  return callee.apply(null, args);
+}
+
+function runProgram(source, outputFn, turtleState) {
+  stepCount = 0;
+  var tokens = tokenize(source);
+  var ast = parse(tokens);
+  var globalEnv = makeEnv(null);
+  setupInterpreter(globalEnv, turtleState, outputFn);
+  execBlock(ast.body, globalEnv, outputFn, turtleState);
+  return ast;
+}
+
+// Export for Node
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { tokenize: tokenize, parse: parse, runProgram: runProgram, makeEnv: makeEnv, setupInterpreter: setupInterpreter, formatValue: formatValue, LangError: LangError };
+}
+</script>
+<!-- ===================== EXAMPLES + UI ===================== -->
+<script>
+// ===== EXAMPLE PROGRAMS =====
+var EXAMPLES = {};
+
+EXAMPLES['Hello World + Basics'] = `// Hello World and language basics
+let name = "World"
+print("Hello, " + name + "!")
+
+// Arithmetic with correct precedence
+let x = 2 + 3 * 4
+print("2 + 3 * 4 = " + str(x))
+
+// Comparison and booleans
+print(10 > 5)
+print(3 == 3)
+print(true && false)
+
+// Lists
+let fruits = ["apple", "banana", "cherry"]
+print("Fruits: " + str(fruits))
+print("Length: " + str(len(fruits)))
+push(fruits, "date")
+print("After push: " + str(fruits))
+
+// Maps
+let person = {name: "Alice", age: 30}
+print("Person: " + str(person))
+
+// Range
+let nums = range(1, 6)
+print("Range 1..5: " + str(nums))
+
+// While loop
+let i = 0
+let sum = 0
+while i < 5 {
+    sum = sum + i
+    i = i + 1
+}
+print("Sum 0..4: " + str(sum))
+
+// For loop
+for n in range(1, 4) {
+    print("n = " + str(n))
+}
+
+// Closures
+let makeAdder = fn(x) {
+    return fn(y) {
+        return x + y
+    }
+}
+let add5 = makeAdder(5)
+print("add5(3) = " + str(add5(3)))
+`;
+
+EXAMPLES['Factorial (Recursive)'] = `// Recursive factorial
+fn factorial(n) {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+print("Factorial examples:")
+for i in range(1, 11) {
+    print(str(i) + "! = " + str(factorial(i)))
+}
+`;
+
+EXAMPLES['Fibonacci (Recursive)'] = `// Recursive fibonacci
+fn fib(n) {
+    if n <= 1 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+print("Fibonacci sequence:")
+for i in range(0, 15) {
+    print("fib(" + str(i) + ") = " + str(fib(i)))
+}
+`;
+
+EXAMPLES['FizzBuzz'] = `// Classic FizzBuzz
+for i in range(1, 101) {
+    if i % 15 == 0 {
+        print("FizzBuzz")
+    } else if i % 3 == 0 {
+        print("Fizz")
+    } else if i % 5 == 0 {
+        print("Buzz")
+    } else {
+        print(str(i))
+    }
+}
+`;
+
+EXAMPLES['Fractal Tree'] = `// Recursive fractal tree
+fn drawTree(len, depth) {
+    if depth == 0 { return null }
+    forward(len)
+    left(25)
+    drawTree(len * 0.7, depth - 1)
+    right(50)
+    drawTree(len * 0.7, depth - 1)
+    left(25)
+    back(len)
+}
+
+penup()
+forward(-150)
+pendown()
+left(90)
+color("#2d6a4f")
+drawTree(80, 9)
+`;
+
+EXAMPLES['Koch Snowflake'] = `// Koch snowflake
+fn koch(len, depth) {
+    if depth == 0 {
+        forward(len)
+        return null
+    }
+    koch(len / 3, depth - 1)
+    left(60)
+    koch(len / 3, depth - 1)
+    right(120)
+    koch(len / 3, depth - 1)
+    left(60)
+    koch(len / 3, depth - 1)
+}
+
+penup()
+forward(-120)
+right(90)
+pendown()
+color("#e76f51")
+koch(240, 4)
+`;
+
+EXAMPLES['Colorful Spiral'] = `// Colorful spiral
+fn spiral(steps, angle, maxLen, depth) {
+    if depth == 0 { return null }
+    color("#" + str(Math.floor(Math.random()*16777215).toString(16)))
+    forward(maxLen * depth / 10)
+    right(angle)
+    spiral(steps, angle, maxLen, depth - 1)
+}
+
+penup()
+forward(-100)
+pendown()
+color("#264653")
+spiral(60, 91, 200, 12)
+`;
+
+EXAMPLES['Higher-Order Functions'] = `// Higher-order functions and closures
+fn compose(f, g) {
+    return fn(x) { return f(g(x)) }
+}
+
+fn double(x) { return x * 2 }
+fn inc(x) { return x + 1 }
+
+let f = compose(double, inc)
+print("compose(double, inc)(5) = " + str(f(5)))
+
+// Fibonacci with memoization via closure
+fn makeFibMemo() {
+    let memo = {}
+    fn fib(n) {
+        if n <= 1 { return n }
+        if str(n) in memo { return memo[str(n)] }
+        let result = fib(n - 1) + fib(n - 2)
+        memo[str(n)] = result
+        return result
+    }
+    return fib
+}
+let fastFib = makeFibMemo()
+print("fastFib(40) = " + str(fastFib(40)))
+`;
+
+// ===== TURTLE STATE =====
+function TurtleState(canvas, speed) {
+  this.ctx = canvas.getContext('2d');
+  this.x = canvas.width / 2;
+  this.y = canvas.height / 2;
+  this.angle = -90; // degrees, 0 = right, -90 = up
+  this.penDown = true;
+  this.strokeColor = '#000';
+  this.speed = speed || 50; // 0-100
+  this.queue = []; // queue of drawing actions
+  this.running = false;
+  this.stopped = false;
+}
+
+TurtleState.prototype.reset = function() {
+  this.x = this.ctx.canvas.width / 2;
+  this.y = this.ctx.canvas.height / 2;
+  this.angle = -90;
+  this.penDown = true;
+  this.strokeColor = '#000';
+  this.queue = [];
+  this.running = false;
+  this.stopped = false;
+  this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
+  this.ctx.fillStyle = '#fdf6e3';
+  this.ctx.fillRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
+};
+
+TurtleState.prototype.forward = function(d) {
+  var rad = this.angle * Math.PI / 180;
+  var nx = this.x + d * Math.cos(rad);
+  var ny = this.y + d * Math.sin(rad);
+  this.queue.push({ type: 'line', x1: this.x, y1: this.y, x2: nx, y2: ny, color: this.strokeColor });
+  this.x = nx;
+  this.y = ny;
+};
+
+TurtleState.prototype.back = function(d) { this.forward(-d); };
+
+TurtleState.prototype.left = function(d) { this.angle -= d; };
+TurtleState.prototype.right = function(d) { this.angle += d; };
+TurtleState.prototype.penup = function() { this.penDown = false; };
+TurtleState.prototype.pendown = function() { this.penDown = true; };
+TurtleState.prototype.color = function(c) { this.strokeColor = c; };
+
+// ===== SYNTAX HIGHLIGHTING =====
+function highlightCode(code) {
+  var lines = code.split('\n');
+  var result = [];
+  for (var i = 0; i < lines.length; i++) {
+    result.push(highlightLine(lines[i]));
+  }
+  return result.join('\n');
+}
+
+function highlightLine(line) {
+  var out = '';
+  var i = 0;
+  var len = line.length;
+  while (i < len) {
+    var ch = line[i];
+    // comments
+    if (ch === '/' && i + 1 < len && line[i + 1] === '/') {
+      out += '<span class="cm">' + escHtml(line.substring(i)) + '</span>';
+      break;
+    }
+    // strings
+    if (ch === '"' || ch === "'") {
+      var quote = ch;
+      var j = i + 1;
+      while (j < len && line[j] !== quote) {
+        if (line[j] === '\\') j++;
+        j++;
+      }
+      j++; // closing quote
+      out += '<span class="str">' + escHtml(line.substring(i, j)) + '</span>';
+      i = j;
+      continue;
+    }
+    // numbers
+    if ((ch >= '0' && ch <= '9') || (ch === '.' && i + 1 < len && line[i + 1] >= '0' && line[i + 1] <= '9')) {
+      var j = i;
+      while (j < len && ((line[j] >= '0' && line[j] <= '9') || line[j] === '.')) j++;
+      out += '<span class="num">' + escHtml(line.substring(i, j)) + '</span>';
+      i = j;
+      continue;
+    }
+    // keywords
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
+      var j = i;
+      while (j < len && ((line[j] >= 'a' && line[j] <= 'z') || (line[j] >= 'A' && line[j] <= 'Z') || (line[j] >= '0' && line[j] <= '9') || line[j] === '_')) j++;
+      var word = line.substring(i, j);
+      if (KEYWORDS.has(word)) {
+        out += '<span class="kw">' + escHtml(word) + '</span>';
+      } else {
+        out += escHtml(word);
+      }
+      i = j;
+      continue;
+    }
+    // operators
+    if ('+-*/%<>!=&|'.indexOf(ch) !== -1) {
+      out += '<span class="op">' + escHtml(ch) + '</span>';
+      i++;
+      continue;
+    }
+    out += escHtml(ch);
+    i++;
+  }
+  return out;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// ===== UI STATE =====
+var editorEl = document.getElementById('code-editor');
+var highlightEl = document.getElementById('highlight-pre');
+var lineNumbersEl = document.getElementById('line-numbers');
+var consoleOutput = document.getElementById('console-output');
+var astView = document.getElementById('ast-view');
+var canvas = document.getElementById('turtle-canvas');
+var turtleState = new TurtleState(canvas, 50);
+var isRunning = false;
+var animFrameId = null;
+var currentExampleName = '';
+
+// ===== UI FUNCTIONS =====
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-tab') === tabName); });
+  document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.toggle('active', c.id === 'tab-' + tabName); });
+}
+
+function updateLineNumbers() {
+  var lines = editorEl.value.split('\n').length;
+  var nums = '';
+  for (var i = 1; i <= lines; i++) nums += i + '\n';
+  lineNumbersEl.textContent = nums;
+}
+
+function syncScroll() {
+  highlightEl.scrollTop = editorEl.scrollTop;
+  highlightEl.scrollLeft = editorEl.scrollLeft;
+  lineNumbersEl.scrollTop = editorEl.scrollTop;
+}
+
+function onEditorInput() {
+  highlightEl.innerHTML = highlightCode(editorEl.value) + '\n';
+  updateLineNumbers();
+  // Save to localStorage
+  try { localStorage.setItem('minilang_editor', editorEl.value); } catch(e) {}
+}
+
+function clearConsole() { consoleOutput.innerHTML = ''; }
+
+function clearCanvas() { turtleState.reset(); }
+
+function updateSpeed() {
+  var val = parseInt(document.getElementById('speed-slider').value);
+  document.getElementById('speed-val').textContent = val;
+  turtleState.speed = val;
+}
+
+function loadExample() {
+  var sel = document.getElementById('example-select');
+  var name = sel.value;
+  if (EXAMPLES[name]) {
+    editorEl.value = EXAMPLES[name];
+    onEditorInput();
+    currentExampleName = name;
+    try { localStorage.setItem('minilang_editor', editorEl.value); } catch(e) {}
+  }
+}
+
+function appendConsole(text, isError) {
+  var span = document.createElement('span');
+  if (isError) {
+    span.className = 'console-error';
+    span.title = 'Click to jump to error line';
+    span.onclick = function() { jumpToErrorLine(text); };
+  }
+  span.textContent = text + '\n';
+  consoleOutput.appendChild(span);
+  consoleOutput.scrollTop = consoleOutput.scrollHeight;
+}
+
+function jumpToErrorLine(errorText) {
+  // Parse line number from error text like "msg (line N, col M)"
+  var match = errorText.match(/\(line (\d+), col (\d+)\)/);
+  if (match) {
+    var line = parseInt(match[1]);
+    var lines = editorEl.value.split('\n');
+    if (line >= 1 && line <= lines.length) {
+      // Focus editor and select the line
+      var charPos = 0;
+      for (var i = 0; i < line - 1; i++) {
+        charPos += lines[i].length + 1; // +1 for newline
+      }
+      editorEl.focus();
+      editorEl.setSelectionRange(charPos, charPos + lines[line - 1].length);
+      // Scroll to line
+      var lineHeight = parseInt(getComputedStyle(editorEl).lineHeight);
+      editorEl.scrollTop = Math.max(0, (line - 5) * lineHeight);
+    }
+  }
+}
+
+function stopExecution() {
+  isRunning = false;
+  turtleState.stopped = true;
+  if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+  document.getElementById('btn-run').disabled = false;
+  document.getElementById('btn-stop').disabled = true;
+  document.getElementById('status-left').textContent = 'Stopped';
+}
+
+function runCode() {
+  if (isRunning) return;
+  isRunning = true;
+  document.getElementById('btn-run').disabled = true;
+  document.getElementById('btn-stop').disabled = false;
+  document.getElementById('status-left').textContent = 'Running...';
+  clearConsole();
+  turtleState.reset();
+  switchTab('console');
+
+  var source = editorEl.value;
+  var outputLines = [];
+  var startTime = performance.now();
+
+  function outputFn(text) {
+    outputLines.push(text);
+  }
+
+  try {
+    var ast = runProgram(source, outputFn, turtleState);
+    var elapsed = performance.now() - startTime;
+
+    // Show output
+    for (var i = 0; i < outputLines.length; i++) {
+      appendConsole(outputLines[i], false);
+    }
+
+    // Show AST
+    astView.textContent = JSON.stringify(ast, null, 2);
+
+    document.getElementById('status-right').textContent = 'Steps: ' + stepCount + ' | Time: ' + elapsed.toFixed(1) + 'ms';
+    document.getElementById('status-left').textContent = 'Done';
+
+    // Animate turtle drawing
+    animateTurtle();
+  } catch(e) {
+    if (e.isLangError) {
+      appendConsole(e.message, true);
+      document.getElementById('status-left').textContent = 'Error';
+    } else {
+      appendConsole('Internal error: ' + e.message, true);
+      document.getElementById('status-left').textContent = 'Error';
+    }
+  }
+
+  isRunning = false;
+  document.getElementById('btn-run').disabled = false;
+  document.getElementById('btn-stop').disabled = true;
+}
+
+function animateTurtle() {
+  var queue = turtleState.queue;
+  if (queue.length === 0) return;
+
+  var ctx = turtleState.ctx;
+  var speed = turtleState.speed;
+  // speed 0 = instant, 100 = very slow
+  var linesPerFrame = Math.max(1, Math.floor((101 - speed) / 5));
+
+  var idx = 0;
+  function drawBatch() {
+    if (turtleState.stopped) return;
+    var count = 0;
+    while (idx < queue.length && count < linesPerFrame) {
+      var item = queue[idx++];
+      if (item.type === 'line') {
+        ctx.beginPath();
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = 2;
+        ctx.moveTo(item.x1, item.y1);
+        ctx.lineTo(item.x2, item.y2);
+        ctx.stroke();
+      }
+      count++;
+    }
+    if (idx < queue.length) {
+      animFrameId = requestAnimationFrame(drawBatch);
+    } else {
+      animFrameId = null;
+    }
+  }
+  animFrameId = requestAnimationFrame(drawBatch);
+}
+
+// ===== INIT =====
+function init() {
+  // Populate example dropdown
+  var sel = document.getElementById('example-select');
+  var names = Object.keys(EXAMPLES);
+  for (var i = 0; i < names.length; i++) {
+    var opt = document.createElement('option');
+    opt.value = names[i];
+    opt.textContent = names[i];
+    sel.appendChild(opt);
+  }
+
+  // Load saved editor content or default to Fractal Tree
+  var saved = null;
+  try { saved = localStorage.getItem('minilang_editor'); } catch(e) {}
+  if (saved !== null && saved !== '') {
+    editorEl.value = saved;
+  } else {
+    editorEl.value = EXAMPLES['Fractal Tree'];
+  }
+  onEditorInput();
+  document.getElementById('speed-slider').oninput = updateSpeed;
+
+  // Keyboard shortcut: Ctrl+Enter to run
+  editorEl.addEventListener('keydown', function(e) {
+    if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); runCode(); }
+  });
+
+  // Auto-run fractal tree on start
+  setTimeout(function() {
+    if (currentExampleName === '' || currentExampleName === 'Fractal Tree') {
+      runCode();
+    }
+  }, 100);
+}
+
+init();
+</script>
+</body>
+</html>

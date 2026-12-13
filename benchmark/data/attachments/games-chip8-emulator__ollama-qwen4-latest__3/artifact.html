@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHIP-8 Emulator</title>
+<style>
+  :root{
+    --bg:#12141a;
+    --panel:#1b1f28;
+    --panel2:#232836;
+    --line:#333a4a;
+    --fg:#e6e9ef;
+    --dim:#9aa3b2;
+    --accent:#5ad1a6;
+    --accent2:#e0a458;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--fg);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    font-size:14px;
+    line-height:1.45;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:18px 12px 40px;
+  }
+  h1{
+    font-size:20px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    margin:0 0 4px;
+    color:var(--accent);
+  }
+  .sub{color:var(--dim);font-size:12px;margin-bottom:14px}
+  .wrap{width:100%;max-width:700px;display:flex;flex-direction:column;gap:14px}
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:12px;
+  }
+  .panel h2{
+    font-size:11px;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    color:var(--dim);
+    margin:0 0 10px;
+    font-weight:600;
+  }
+  /* ---- display ---- */
+  #screen{
+    display:block;
+    width:100%;
+    max-width:640px;
+    height:auto;
+    aspect-ratio:2 / 1;
+    margin:0 auto;
+    background:#000;
+    border:1px solid var(--line);
+    border-radius:4px;
+    image-rendering:pixelated;
+    image-rendering:crisp-edges;
+  }
+  /* ---- keypad ---- */
+  .keypad{
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    gap:8px;
+    max-width:340px;
+    margin:0 auto;
+  }
+  .key{
+    appearance:none;
+    background:var(--panel2);
+    color:var(--fg);
+    border:1px solid var(--line);
+    border-radius:6px;
+    padding:10px 4px 8px;
+    font:inherit;
+    cursor:pointer;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:2px;
+    touch-action:none;
+    user-select:none;
+    -webkit-user-select:none;
+  }
+  .key .hex{font-size:16px;font-weight:700}
+  .key .kb{font-size:10px;color:var(--dim);text-transform:uppercase}
+  .key:hover{border-color:var(--accent)}
+  .key.down{
+    background:var(--accent);
+    color:#0b0d10;
+    border-color:var(--accent);
+  }
+  .key.down .kb{color:#0b0d10}
+  /* ---- controls ---- */
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  button.btn{
+    appearance:none;
+    background:var(--panel2);
+    color:var(--fg);
+    border:1px solid var(--line);
+    border-radius:6px;
+    padding:8px 14px;
+    font:inherit;
+    cursor:pointer;
+  }
+  button.btn:hover{border-color:var(--accent);color:var(--accent)}
+  button.btn:active{background:var(--accent);color:#0b0d10}
+  .filelabel{
+    background:var(--panel2);
+    border:1px solid var(--line);
+    border-radius:6px;
+    padding:8px 14px;
+    cursor:pointer;
+  }
+  .filelabel:hover{border-color:var(--accent2);color:var(--accent2)}
+  input[type=file]{display:none}
+  .speed{display:flex;align-items:center;gap:8px;flex:1;min-width:220px}
+  input[type=range]{flex:1;accent-color:var(--accent)}
+  .readout{color:var(--accent2);min-width:5.5em;text-align:right}
+  .status{color:var(--dim);font-size:12px}
+  .status b{color:var(--fg);font-weight:600}
+  /* ---- debugger ---- */
+  .regs{
+    display:grid;
+    grid-template-columns:repeat(8,1fr);
+    gap:6px;
+    margin-bottom:10px;
+  }
+  .reg{
+    background:var(--panel2);
+    border:1px solid var(--line);
+    border-radius:4px;
+    padding:4px 6px;
+    text-align:center;
+  }
+  .reg .n{display:block;font-size:10px;color:var(--dim)}
+  .reg .v{font-size:15px;font-weight:700;color:var(--accent)}
+  .rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}
+  .row{
+    background:var(--panel2);
+    border:1px solid var(--line);
+    border-radius:4px;
+    padding:4px 8px;
+    display:flex;
+    justify-content:space-between;
+    gap:8px;
+  }
+  .row span:first-child{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+  .row span:last-child{color:var(--fg);font-weight:600}
+  .wide{grid-column:1 / -1}
+  .decoded{
+    background:#0d0f14;
+    border:1px solid var(--line);
+    border-radius:4px;
+    padding:8px;
+    margin-top:6px;
+    color:var(--accent2);
+    white-space:pre-wrap;
+    word-break:break-word;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>CHIP-8 Emulator</h1>
+    <div class="sub">64&times;32 &middot; 35 opcodes &middot; single file, no dependencies</div>
+  </header>
+
+  <section class="panel">
+    <h2>Display</h2>
+    <canvas id="screen" width="64" height="32"></canvas>
+  </section>
+
+  <section class="panel">
+    <h2>Keypad</h2>
+    <div class="keypad" id="keypad"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Controls</h2>
+    <div class="controls">
+      <button class="btn" id="btnRun" type="button">Run</button>
+      <button class="btn" id="btnPause" type="button">Pause</button>
+      <button class="btn" id="btnStep" type="button">Step</button>
+      <button class="btn" id="btnReset" type="button">Reset</button>
+      <label class="filelabel" for="fileInput">Load ROM</label>
+      <input type="file" id="fileInput" accept=".ch8,.hex,.rom,application/octet-stream">
+      <div class="speed">
+        <span class="status">Speed</span>
+        <input type="range" id="speed" min="0" max="3" step="0.01" value="1.5">
+        <span class="readout" id="speedOut">32 /frame</span>
+      </div>
+    </div>
+    <div class="status" style="margin-top:10px">ROM: <b id="romName">built-in demo</b></div>
+  </section>
+
+  <section class="panel">
+    <h2>Debugger</h2>
+    <div class="regs" id="regs"></div>
+    <div class="rows">
+      <div class="row"><span>I</span><span id="dbgI">0000</span></div>
+      <div class="row"><span>PC</span><span id="dbgPC">0200</span></div>
+      <div class="row"><span>Delay</span><span id="dbgDelay">0</span></div>
+      <div class="row"><span>Sound</span><span id="dbgSound">0</span></div>
+      <div class="row"><span>Stack</span><span id="dbgStack">empty</span></div>
+      <div class="row"><span>Last opcode</span><span id="dbgOp">0000</span></div>
+      <div class="row wide"><span>Decoded</span><span id="dbgDecoded">&mdash;</span></div>
+    </div>
+    <div class="decoded" id="dbgBlock">&mdash;</div>
+  </section>
+</div>
+
+<script>
+'use strict';
+(function () {
+
+  /* =====================================================================
+   * CHIP-8 emulator core
+   * ===================================================================== */
+
+  var W = 64, H = 32;
+
+  /* Standard 4x5 font set, 0..F, 80 bytes. Loaded at 0x050. */
+  var FONTSET = [
+    0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
+    0x20, 0x60, 0x20, 0x20, 0x70, // 1
+    0xF0, 0x10, 0xF0, 0x80, 0xF0, // 2
+    0xF0, 0x10, 0xF0, 0x10, 0xF0, // 3
+    0x90, 0x90, 0xF0, 0x10, 0x10, // 4
+    0xF0, 0x80, 0xF0, 0x10, 0xF0, // 5
+    0xF0, 0x80, 0xF0, 0x90, 0xF0, // 6
+    0xF0, 0x10, 0x20, 0x40, 0x40, // 7
+    0xF0, 0x90, 0xF0, 0x90, 0xF0, // 8
+    0xF0, 0x90, 0xF0, 0x10, 0xF0, // 9
+    0xF0, 0x90, 0xF0, 0x90, 0xF0, // A
+    0xF0, 0x90, 0xF0, 0x90, 0xF0, // B
+    0xF0, 0x80, 0x80, 0x80, 0xF0, // C
+    0xE0, 0x90, 0x90, 0x90, 0xE0, // D
+    0xF0, 0x80, 0xF0, 0x80, 0xF0, // E
+    0xF0, 0x80, 0xF0, 0x80, 0x80  // F
+  ];
+
+  function Chip8() {
+    this.memory = new Uint8Array(4096);
+    this.V = new Uint8Array(16);
+    this.gfx = new Uint8Array(W * H);
+    this.keypad = new Uint8Array(16);
+    this.stack = new Uint8Array(16);
+    this.I = 0;
+    this.PC = 0x200;
+    this.SP = 0;
+    this.delayTimer = 0;
+    this.soundTimer = 0;
+    this.lastOpcode = 0;
+    this.waitingKey = -1;   // key index the FX0A is parked on, -1 = none
+    this.reset();
+  }
+
+  Chip8.prototype.reset = function () {
+    this.memory.fill(0);
+    this.V.fill(0);
+    this.gfx.fill(0);
+    this.keypad.fill(0);
+    this.stack.fill(0);
+    this.I = 0;
+    this.PC = 0x200;
+    this.SP = 0;
+    this.delayTimer = 0;
+    this.soundTimer = 0;
+    this.lastOpcode = 0;
+    this.waitingKey = -1;
+    for (var i = 0; i < FONTSET.length; i++) this.memory[0x050 + i] = FONTSET[i];
+  };
+
+  Chip8.prototype.loadProgram = function (bytes) {
+    this.reset();
+    var n = Math.min(bytes.length, 4096 - 0x200);
+    for (var i = 0; i < n; i++) this.memory[0x200 + i] = bytes[i];
+  };
+
+  Chip8.prototype.push = function (addr) {
+    if (this.SP < 16) { this.stack[this.SP++] = (addr >> 8) & 0xFF; this.stack[this.SP++] = addr & 0xFF; }
+  };
+
+  Chip8.prototype.pop = function () {
+    if (this.SP < 2) { this.SP = 0; return 0x200; }
+    this.SP -= 2;
+    return (this.stack[this.SP] << 8) | this.stack[this.SP + 1];
+  };
+
+  /* --- key handling ------------------------------------------------- */
+  Chip8.prototype.setKey = function (k, down) {
+    if (k < 0 || k > 15) return;
+    this.keypad[k] = down ? 1 : 0;
+    /* If the interpreter is parked on FX0A, a press releases it. */
+    if (down && this.waitingKey === k) this.waitingKey = -1;
+  };
+
+  Chip8.prototype.anyKeyDown = function () {
+    for (var i = 0; i < 16; i++) if (this.keypad[i]) return true;
+    return false;
+  };
+
+  /* --- timers ------------------------------------------------------- */
+  Chip8.prototype.tickTimers = function (dt) {
+    if (this.delayTimer > 0) {
+      this.delayTimer -= dt;
+      if (this.delayTimer < 0) this.delayTimer = 0;
+    }
+    if (this.soundTimer > 0) {
+      this.soundTimer -= dt;
+      if (this.soundTimer < 0) this.soundTimer = 0;
+    }
+  };
+
+  /* --- main fetch/decode/execute ------------------------------------- */
+  Chip8.prototype.runInstruction = function () {
+    var m = this.memory, V = this.V;
+
+    /* An FX0A that parked itself must not advance until a key arrives. */
+    if (this.waitingKey !== -1) {
+      if (this.keypad[this.waitingKey]) this.waitingKey = -1;
+      else return;
+    }
+
+    var pc = this.PC;
+    if (pc + 1 >= 4096) { this.PC = pc; return; }
+    var op = (m[pc] << 8) | m[pc + 1];
+    this.PC = (pc + 2) & 0xFFF;
+    this.lastOpcode = op;
+
+    var n = op & 0x000F;          // 4-bit nibble
+    var x = (op >> 8) & 0xF;      // first register
+    var y = (op >> 4) & 0xF;      // second register
+    var nn = op & 0x00FF;         // low byte
+    var nnn = op & 0x0FFF;        // 12-bit address
+    var kk = op & 0x00FF;
+    var vx, vy, tmp, a, b;
+
+    switch (op & 0xF000) {
+
+      case 0x0000:
+        switch (op) {
+          case 0x00E0:                       // CLS
+            this.gfx.fill(0);
+            break;
+          case 0x00EE:                         // RET
+            this.PC = this.pop();
+            break;
+          case 0x00FB: this.scrollRight(); break;
+          case 0x00FC: this.scrollLeft();  break;
+          case 0x00FD: this.exitRequested = true; break;
+          case 0x00FE: this.lowDelay = true; break;
+          case 0x00FF: this.highDelay = true; break;
+          default: break;                        // 0nnn SYS: no-op
+        }
+        break;
+
+      case 0x1000:                             // 1NNN JP addr
+        this.PC = nnn;
+        break;
+
+      case 0x2000:                             // 2NNN CALL addr
+        this.push(this.PC);
+        this.PC = nnn;
+        break;
+
+      case 0x3000:                             // 3XKK skip if Vx == KK
+        if (V[x] === kk) this.PC = (this.PC + 2) & 0xFFF;
+        break;
+
+      case 0x4000:                             // 4XKK skip if Vx != KK
+        if (V[x] !== kk) this.PC = (this.PC + 2) & 0xFFF;
+        break;
+
+      case 0x5000:
+        if (n === 0) {                            // 5XY0 skip if Vx == Vy
+          if (V[x] === V[y]) this.PC = (this.PC + 2) & 0xFFF;
+        }
+        break;
+
+      case 0x6000: V[x] = kk; break;               // 6XKK Vx = KK
+
+      case 0x7000:                                 // 7XKK Vx += KK (no carry)
+        V[x] = (V[x] + kk) & 0xFF;
+        break;
+
+      case 0x8000:
+        switch (n) {
+          case 0x0: V[x] = V[y]; break;               // 8XY0
+          case 0x1: V[x] |= V[y]; break;              // 8XY1
+          case 0x2: V[x] &= V[y]; break;              // 8XY2
+          case 0x3: V[x] ^= V[y]; break;              // 8XY3
+          case 0x4:                                    // 8XY4 Vx += Vy, VF = carry
+            tmp = V[x] + V[y];
+            V[0xF] = tmp > 0xFF ? 1 : 0;
+            V[x] = tmp & 0xFF;
+            break;
+          case 0x5:                                    // 8XY5 Vx -= Vy, VF = NOT borrow
+            tmp = V[x] - V[y];
+            V[0xF] = tmp < 0 ? 0 : 1;
+            V[x] = tmp & 0xFF;
+            break;
+          case 0x6:                                    // 8XY6 Vx >>= 1, VF = LSB of Vx
+            V[0xF] = V[x] & 1;
+            V[x] >>= 1;
+            break;
+          case 0x7:                                    // 8XY7 Vx = Vy - Vx, VF = NOT borrow
+            tmp = V[y] - V[x];
+            V[0xF] = tmp < 0 ? 0 : 1;
+            V[x] = tmp & 0xFF;
+            break;
+          case 0xE:                                    // 8XYE Vx <<= 1, VF = MSB
+            V[0xF] = (V[x] >> 7) & 1;
+            V[x] = (V[x] << 1) & 0xFF;
+            break;
+          default: break;
+        }
+        break;
+
+      case 0x9000:
+        if (n === 0) {                                // 9XY0 skip if Vx != Vy
+          if (V[x] !== V[y]) this.PC = (this.PC + 2) & 0xFFF;
+        }
+        break;
+
+      case 0xA000: this.I = nnn; break;                // ANNN I = NNN
+
+      case 0xB000:                                     // BNNN JP V0 + NNN
+        this.PC = (this.PC - 2 + V[0] + nnn) & 0xFFF;
+        break;
+
+      case 0xC000:                                       // CXNN Vx = rand & NN
+        V[x] = (Math.floor(Math.random() * 256) & nn);
+        break;
+
+      case 0xD000: this.draw(x, y, n); break;             // DXYN sprite
+
+      case 0xE000:
+        switch (kk) {
+          case 0x009E:                                       // EX9E skip if key down
+            if (this.keypad[V[x]]) this.PC = (this.PC + 2) & 0xFFF;
+            break;
+          case 0x00A1:                                       // EXA1 skip if key NOT down
+            if (!this.keypad[V[x]]) this.PC = (this.PC + 2) & 0xFFF;
+            break;
+          default: break;
+        }
+        break;
+
+      case 0xF000:
+        switch (kk) {
+          case 0x0007: V[x] = this.delayTimer; break;           // FX07
+          case 0x000A:                                           // FX0A wait for key
+            if (!this.anyKeyDown()) {
+              var found = -1;
+              for (var i = 0; i < 16; i++) if (this.keypad[i]) { found = i; break; }
+              if (found === -1) {
+                this.PC = pc;              // rewind: re-execute once a key is held
+                this.waitingKey = -1;
+              } else {
+                V[x] = found;
+              }
+            } else {
+              var k = -1;
+              for (var j = 0; j < 16; j++) if (this.keypad[j]) { k = j; break; }
+              V[x] = k;
+            }
+            break;
+          case 0x0015: this.delayTimer = V[x]; break;             // FX15
+          case 0x0018: this.soundTimer = V[x]; break;              // FX18
+          case 0x001E: this.I = (this.I + V[x]) & 0x0FFF; break;  // FX1E
+          case 0x0029: this.I = 0x050 + (V[x] & 0xF) * 5; break;  // FX29 font addr
+          case 0x0033:                                           // FX33 BCD
+            vx = V[x];
+            m[(this.I + 2) & 0xFFF] = vx % 10;
+            m[(this.I + 1) & 0xFFF] = Math.floor(vx / 10) % 10;
+            m[this.I & 0xFFF] = Math.floor(vx / 100) % 10;
+            break;
+          case 0x0055:                                           // FX55 store V0..Vx at I
+            for (var s = 0; s <= x; s++) m[(this.I + s) & 0xFFF] = V[s];
+            this.I = (this.I + x + 1) & 0x0FFF;
+            break;
+          case 0x0065:                                           // FX65 load V0..Vx from I
+            for (var l = 0; l <= x; l++) V[l] = m[(this.I + l) & 0xFFF];
+            this.I = (this.I + x + 1) & 0x0FFF;
+            break;
+          default: break;
+        }
+        break;
+    }
+  };
+
+  /* --- DXYN ---------------------------------------------------------- */
+  Chip8.prototype.draw = function (x, y, height) {
+    var m = this.memory, V = this.V;
+    var sx = V[x] & 0x3F, sy = V[y] & 0x1F;
+    var collision = 0;
+    for (var row = 0; row < height; row++) {
+      var byte = m[(this.I + row) & 0xFFF];
+      var py = (sy + row) & (H - 1);
+      for (var bit = 0; bit < 8; bit++) {
+        if (byte & (0x80 >> bit)) {
+          var px = (sx + bit) & (W - 1);
+          var idx = py * W + px;
+          if (this.gfx[idx]) collision = 1;
+          this.gfx[idx] ^= 1;
+        }
+      }
+    }
+    V[0xF] = collision;
+  };
+
+  Chip8.prototype.scrollRight = function () {
+    for (var row = 0; row < H; row++) {
+      for (var col = W - 1; col > 0; col--) this.gfx[row * W + col] = this.gfx[row * W + col - 1];
+      this.gfx[row * W] = 0;
+    }
+  };
+  Chip8.prototype.scrollLeft = function () {
+    for (var row = 0; row < H; row++) {
+      for (var col = 0; col < W - 1; col++) this.gfx[row * W + col] = this.gfx[row * W + col + 1];
+      this.gfx[row * W + W - 1] = 0;
+    }
+  };
+
+  /* =====================================================================
+   * Instruction decoder used by the debugger panel
+   * ===================================================================== */
+  function decodeInstruction(op) {
+    var n = op & 0x000F, x = (op >> 8) & 0xF, y = (op >> 4) & 0xF;
+    var nn = op & 0x00FF, nnn = op & 0x0FFF, kk = op & 0x00FF;
+    var hex = function (v, w) { return v.toString(16).toUpperCase().padStart(w, '0'); };
+
+    switch (op & 0xF000) {
+      case 0x0000:
+        if (op === 0x00E0) return 'CLS';
+        if (op === 0x00EE) return 'RET';
+        if (op === 0x00FB) return 'SCRD (scroll right)';
+        if (op === 0x00FC) return 'SCRL (scroll left)';
+        if (op === 0x00FD) return 'EXIT';
+        if (op === 0x00FE) return 'LOWD';
+        if (op === 0x00FF) return 'HIGHD';
+        return 'SYS ' + hex(nnn, 3) + ' (ignored)';
+      case 0x1000: return 'JP ' + hex(nnn, 3);
+      case 0x2000: return 'CALL ' + hex(nnn, 3);
+      case 0x3000: return 'SE V' + hex(x, 1) + ', ' + hex(kk, 2);
+      case 0x4000: return 'SNE V' + hex(x, 1) + ', ' + hex(kk, 2);
+      case 0x5000: return n === 0 ? 'SE V' + hex(x, 1) + ', V' + hex(y, 1) : '??? (5XYn)';
+      case 0x6000: return 'LD V' + hex(x, 1) + ', ' + hex(kk, 2);
+      case 0x7000: return 'ADD V' + hex(x, 1) + ', ' + hex(kk, 2);
+      case 0x8000:
+        switch (n) {
+          case 0x0: return 'LD V' + hex(x, 1) + ', V' + hex(y, 1);
+          case 0x1: return 'OR V' + hex(x, 1) + ', V' + hex(y, 1);
+          case 0x2: return 'AND V' + hex(x, 1) + ', V' + hex(y, 1);
+          case 0x3: return 'XOR V' + hex(x, 1) + ', V' + hex(y, 1);
+          case 0x4: return 'ADD V' + hex(x, 1) + ', V' + hex(y, 1) + '  (VF=carry)';
+          case 0x5: return 'SUB V' + hex(x, 1) + ', V' + hex(y, 1) + '  (VF=!borrow)';
+          case 0x6: return 'SHR V' + hex(x, 1) + '  (VF=LSB)';
+          case 0x7: return 'SUBN V' + hex(x, 1) + ', V' + hex(y, 1) + '  (VF=!borrow)';
+          case 0xE: return 'SHL V' + hex(x, 1) + '  (VF=MSB)';
+          default: return '??? (8XYn)';
+        }
+      case 0x9000: return n === 0 ? 'SNE V' + hex(x, 1) + ', V' + hex(y, 1) : '??? (9XYn)';
+      case 0xA000: return 'LD I, ' + hex(nnn, 3);
+      case 0xB000: return 'JP V0, ' + hex(nnn, 3);
+      case 0xC000: return 'RND V' + hex(x, 1) + ', ' + hex(nn, 2);
+      case 0xD000: return 'DRW V' + hex(x, 1) + ', V' + hex(y, 1) + ', ' + n;
+      case 0xE000:
+        if (kk === 0x009E) return 'SKP V' + hex(x, 1);
+        if (kk === 0x00A1) return 'SKNP V' + hex(x, 1);
+        return '??? (EXkk)';
+      case 0xF000:
+        switch (kk) {
+          case 0x0007: return 'LD V' + hex(x, 1) + ', DT';
+          case 0x000A: return 'LD V' + hex(x, 1) + ', K';
+          case 0x0015: return 'LD DT, V' + hex(x, 1);
+          case 0x0018: return 'LD ST, V' + hex(x, 1);
+          case 0x001E: return 'ADD I, V' + hex(x, 1);
+          case 0x0029: return 'LD F, V' + hex(x, 1);
+          case 0x0033: return 'LD B, V' + hex(x, 1);
+          case 0x0055: return 'LD [I], V0..V' + hex(x, 1);
+          case 0x0065: return 'LD V0..V' + hex(x, 1) + ', [I]';
+          default: return '??? (FXkk)';
+        }
+    }
+    return '???';
+  }
+
+  /* =====================================================================
+   * Built-in demo ROM  --  hand-assembled, listed with its addresses.
+   *
+   *   0x200  6018  LD  V0, 18        sprite x = 24
+   *   0x202  610C  LD  V1, 0C        sprite y = 12
+   *   0x204  620A  LD  V2, 0A        V2 = 10  (frame pacing value)
+   *   0x206  A2A0  LD  I, 2A0         point I at the sprite data
+   *   0x208  00E0  CLS
+   *   loop:
+   *   0x20A  D018  DRW V0, V1, 8      draw the 8x8 sprite (XOR)
+   *   0x20C  F215  LD  DT, V2          arm the delay timer
+   *   wait:
+   *   0x20E  F307  LD  V3, DT
+   *   0x210  3300  SE  V3, 00           skip when the timer expires
+   *   0x212  120E  JP  wait
+   *   0x214  6401  LD  V4, 01           key index 1  (left)
+   *   0x216  E4A1  SKNP V4               skip if key 1 is NOT held
+   *   0x218  70FF  ADD V0, FF             move left while held
+   *   0x21A  6402  LD  V4, 02           key index 2  (right)
+   *   0x21C  E4A1  SKNP V4
+   *   0x21E  7001  ADD V0, 01             move right while held
+   *   0x220  6403  LD  V4, 03           key index 3  (up)
+   *   0x222  E4A1  SKNP V4
+   *   0x224  71FE  ADD V1, FE             move up while held
+   *   0x226  640C  LD  V4, 0C           key index C  (down)
+   *   0x228  E4A1  SKNP V4
+   *   0x22A  7101  ADD V1, 01             move down while held
+   *   0x22C  120A  JP  loop
+   *   0x2A0  <8 bytes of sprite data>
+   * ===================================================================== */
+  function buildDemoRom() {
+    var prog = [];
+    function w(v) { prog.push((v >> 8) & 0xFF, v & 0xFF); }
+
+    /* --- prologue ---------------------------------------------------- */
+    w(0x6018); // 0x200  LD V.0, 18     sprite x = 24
+    w(0x610C); // 0x202  LD V.1, 0C     sprite y = 12
+    w(0x620A); // 0x204  LD V.2, 0A     V.2 = 10 (frame pacing)
+    w(0xA2A0); // 0x206  LD I, 2A0       point I at the sprite data
+    w(0x00E0); // 0x208  CLS
+
+    /* --- main loop --------------------------------------------------- */
+    w(0xD018); // 0x20A  DRW V.0, V.1, 8  draw the 8x8 sprite (XOR)
+    w(0xF215); // 0x20C  LD DT, V.2       arm the delay timer
+
+    /* frame pacing: spin until the delay timer expires */
+    w(0xF307); // 0x20E  LD V.3, DT
+    w(0x3300); // 0x210  SE V.3, 00        skip when it reaches 0
+    w(0x120E); // 0x212  JP 0x20E
+
+    /* key probes: SKNP skips the following ADD when the key is NOT held, */
+    /* so the ADD runs exactly while its key is held down.                 */
+    w(0x6401); // 0x214  LD V.4, 01     key index 1
+    w(0xE4A1); // 0x216  SKNP V.4
+    w(0x70FF); // 0x218  ADD V.0, FF     move left
+    w(0x6402); // 0x21A  LD V.4, 02     key index 2
+    w(0xE4A1); // 0x21C  SKNP V.4
+    w(0x7001); // 0x21E  ADD V.0, 01     move right
+    w(0x6403); // 0x220  LD V.4, 03     key index 3
+    w(0xE4A1); // 0x222  SKNP V.4
+    w(0x71FE); // 0x224  ADD V.1, FE     move up
+    w(0x640C); // 0x226  LD V.4, 0C     key index C
+    w(0xE4A1); // 0x228  SKNP V.4
+    w(0x7101); // 0x22A  ADD V.1, 01     move down
+    w(0x120A); // 0x22C  JP 0x20A         back to the top of the loop
+
+    /* --- data block at 0x2A0: an 8x8 sprite ---------------------------- */
+    while (prog.length < 0xA0) prog.push(0x00);
+    var sprite = [0x3C, 0x42, 0x81, 0x81, 0x99, 0x81, 0x42, 0x3C];
+    for (var s2 = 0; s2 < sprite.length; s2++) prog.push(sprite[s2]);
+
+    return new Uint8Array(prog);
+  }
+
+  var DEMO_ROM = buildDemoRom();
+
+
+
+
+  /* =====================================================================
+   * UI wiring
+   * ===================================================================== */
+
+  var canvas = document.getElementById('screen');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var imgData = ctx.createImageData(W, H);
+  var pixels = imgData.data;
+  for (var p = 0; p < pixels.length; p += 4) { pixels[p + 3] = 255; }
+
+  var emu = new Chip8();
+  var currentRom = DEMO_ROM;
+  var currentRomName = 'built-in demo';
+  var running = true;
+  var instructionsPerFrame = 32;
+  var timerAccumulator = 0;
+  var lastTime = performance.now();
+
+  /* --- keypad -------------------------------------------------------- */
+  var KEY_LAYOUT = [
+    ['1', '2', '3', 'C'],
+    ['4', '5', '6', 'D'],
+    ['7', '8', '9', 'E'],
+    ['A', '0', 'B', 'F']
+  ];
+  var KEYBOARD_MAP = {
+    '1': 0x1, '2': 0x2, '3': 0x3, '4': 0xC,
+    'q': 0x4, 'w': 0x5, 'e': 0x6, 'r': 0xD,
+    'a': 0x7, 's': 0x8, 'd': 0x9, 'f': 0xE,
+    'z': 0xA, 'x': 0x0, 'c': 0xB, 'v': 0xF
+  };
+  var keyButtons = new Array(16);
+
+  var keypadEl = document.getElementById('keypad');
+  for (var r = 0; r < 4; r++) {
+    for (var c = 0; c < 4; c++) {
+      var hex = KEY_LAYOUT[r][c];
+      var kb = Object.keys(KEYBOARD_MAP).filter(function (k) {
+        return KEYBOARD_MAP[k] === parseInt(hex, 16);
+      })[0];
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'key';
+      btn.dataset.key = hex;
+      btn.innerHTML = '<span class="hex">' + hex + '</span><span class="kb">' + kb + '</span>';
+      keypadEl.appendChild(btn);
+      keyButtons[parseInt(hex, 16)] = btn;
+    }
+  }
+
+  function pressKey(hex, down) {
+    var k = parseInt(hex, 16);
+    emu.setKey(k, down);
+    if (keyButtons[k]) keyButtons[k].classList.toggle('down', down);
+  }
+
+  keypadEl.addEventListener('pointerdown', function (e) {
+    var b = e.target.closest('.key');
+    if (!b) return;
+    e.preventDefault();
+    pressKey(b.dataset.key, true);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+    keypadEl.addEventListener(ev, function (e) {
+      var b = e.target.closest('.key');
+      if (!b) return;
+      pressKey(b.dataset.key, false);
+    });
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.repeat) return;
+    var k = e.key.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(KEYBOARD_MAP, k)) {
+      e.preventDefault();
+      pressKey(KEYBOARD_MAP[k].toString(16), true);
+    }
+  });
+  window.addEventListener('keyup', function (e) {
+    var k = e.key.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(KEYBOARD_MAP, k)) {
+      e.preventDefault();
+      pressKey(KEYBOARD_MAP[k].toString(16), false);
+    }
+  });
+  window.addEventListener('blur', function () {
+    for (var i = 0; i < 16; i++) pressKey(i.toString(16), false);
+  });
+
+  /* --- controls ------------------------------------------------------ */
+  var btnRun = document.getElementById('btnRun');
+  var btnPause = document.getElementById('btnPause');
+  var btnStep = document.getElementById('btnStep');
+  var btnReset = document.getElementById('btnReset');
+  var fileInput = document.getElementById('fileInput');
+  var speed = document.getElementById('speed');
+  var speedOut = document.getElementById('speedOut');
+  var romName = document.getElementById('romName');
+
+  btnRun.addEventListener('click', function () { running = true; });
+  btnPause.addEventListener('click', function () { running = false; });
+  btnStep.addEventListener('click', function () {
+    running = false;
+    emu.runInstruction();
+    updateDebugger();
+    render();
+  });
+  btnReset.addEventListener('click', function () {
+    emu.loadProgram(currentRom);
+    for (var i = 0; i < 16; i++) pressKey(i.toString(16), false);
+    updateDebugger();
+    render();
+  });
+
+  fileInput.addEventListener('change', function () {
+    var f = fileInput.files && fileInput.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var bytes = new Uint8Array(reader.result);
+      currentRom = bytes;
+      currentRomName = f.name + ' (' + bytes.length + ' bytes)';
+      romName.textContent = currentRomName;
+      emu.loadProgram(bytes);
+      running = true;
+      updateDebugger();
+      render();
+    };
+    reader.readAsArrayBuffer(f);
+  });
+
+  /* Slider is logarithmic: 0..3 maps to 1..1000 instructions per frame. */
+  function sliderToIpf(v) {
+    var min = 1, max = 1000;
+    var val = Math.round(min * Math.pow(max / min, v / 3));
+    return Math.max(1, Math.min(max, val));
+  }
+  function updateSpeed() {
+    instructionsPerFrame = sliderToIpf(parseFloat(speed.value));
+    speedOut.textContent = instructionsPerFrame + ' /frame';
+  }
+  speed.addEventListener('input', updateSpeed);
+  updateSpeed();
+
+  /* --- debugger panel ------------------------------------------------ */
+  var regsEl = document.getElementById('regs');
+  var regCells = [];
+  for (var i = 0; i < 16; i++) {
+    var cell = document.createElement('div');
+    cell.className = 'reg';
+    cell.innerHTML = '<span class="n">V' + i.toString(16).toUpperCase() + '</span><span class="v">00</span>';
+    regsEl.appendChild(cell);
+    regCells.push(cell.querySelector('.v'));
+  }
+  var dbgI = document.getElementById('dbgI');
+  var dbgPC = document.getElementById('dbgPC');
+  var dbgDelay = document.getElementById('dbgDelay');
+  var dbgSound = document.getElementById('dbgSound');
+  var dbgStack = document.getElementById('dbgStack');
+  var dbgOp = document.getElementById('dbgOp');
+  var dbgDecoded = document.getElementById('dbgDecoded');
+  var dbgBlock = document.getElementById('dbgBlock');
+
+  function updateDebugger() {
+    for (var i = 0; i < 16; i++) {
+      regCells[i].textContent = emu.V[i].toString(16).toUpperCase().padStart(2, '0');
+    }
+    dbgI.textContent = emu.I.toString(16).toUpperCase().padStart(4, '0');
+    dbgPC.textContent = emu.PC.toString(16).toUpperCase().padStart(4, '0');
+    dbgDelay.textContent = Math.ceil(emu.delayTimer);
+    dbgSound.textContent = Math.ceil(emu.soundTimer);
+
+    var depth = emu.SP / 2;
+    if (depth === 0) {
+      dbgStack.textContent = 'empty';
+    } else {
+      var vals = [];
+      for (var s = 0; s < depth; s++) {
+        vals.push(((emu.stack[s * 2] << 8) | emu.stack[s * 2 + 1]).toString(16).toUpperCase().padStart(4, '0'));
+      }
+      dbgStack.textContent = depth + ' [' + vals.join(' ') + ']';
+    }
+
+    var op = emu.lastOpcode;
+    dbgOp.textContent = op.toString(16).toUpperCase().padStart(4, '0');
+    dbgDecoded.textContent = decodeInstruction(op);
+
+    /* a small window around the program counter */
+    var lines = [];
+    var start = emu.PC & ~0xF;
+    for (var a = start; a < start + 32 && a < 4096; a += 2) {
+      var word = (emu.memory[a] << 8) | emu.memory[a + 1];
+      var mark = (a === (emu.PC - 2) & 0xFFF) ? '>' : ' ';
+      lines.push(mark + ' ' + a.toString(16).toUpperCase().padStart(4, '0') + ':  ' +
+                 word.toString(16).toUpperCase().padStart(4, '0') + '  ' +
+                 decodeInstruction(word));
+    }
+    dbgBlock.textContent = lines.join('\n');
+  }
+
+  /* --- rendering ----------------------------------------------------- */
+  function render() {
+    for (var i = 0; i < W * H; i++) {
+      var o = i * 4;
+      var v = emu.gfx[i] ? 255 : 0;
+      pixels[o] = v;
+      pixels[o + 1] = v;
+      pixels[o + 2] = v;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  /* --- main loop ----------------------------------------------------- */
+  function frame(now) {
+    var elapsed = now - lastTime;
+    lastTime = now;
+    if (elapsed > 250) elapsed = 250;
+
+    /* timers run on a fixed 60 Hz clock, independent of the instruction rate */
+    timerAccumulator += elapsed;
+    var step = 1000 / 60;
+    var ticks = 0;
+    while (timerAccumulator >= step && ticks < 240) {
+      emu.tickTimers(1);
+      timerAccumulator -= step;
+      ticks++;
+    }
+
+    if (running) {
+      for (var i = 0; i < instructionsPerFrame; i++) emu.runInstruction();
+    }
+
+    render();
+    updateDebugger();
+    requestAnimationFrame(frame);
+  }
+
+  /* --- boot ---------------------------------------------------------- */
+  emu.loadProgram(DEMO_ROM);
+  romName.textContent = currentRomName;
+  updateDebugger();
+  render();
+  requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

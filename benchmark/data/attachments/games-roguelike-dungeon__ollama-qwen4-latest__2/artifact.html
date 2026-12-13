@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Depths of the Umbral Core</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a12;color:#c8c8d0;font-family:'Courier New',monospace;overflow:hidden;user-select:none}
+#wrap{display:flex;height:100vh;width:100vw}
+#game-area{flex:1;display:flex;justify-content:center;align-items:center;background:#06060e}
+#canvas{cursor:crosshair;image-rendering:pixelated}
+#side{width:340px;display:flex;flex-direction:column;background:#0e0e1a;border-left:2px solid #2a2a3a}
+.panel{padding:6px 8px;border-bottom:11px solid #1a1a2e}
+.panel h3{color:#e8c84a;font-size:13px;margin-bottom:3px;letter-spacing:1px}
+#stats-panel{font-size:12px;line-height:1.5}
+#stats-panel .hp-bar{background:#1a1a2e;height:14px;border:1px solid #333;margin:2px 0;border-radius:2px;overflow:hidden}
+#stats-panel .hp-fill{height:100%;background:#c03030;transition:width .2s}
+#stats-panel .en-bar{background:#1a1a2e;height:8px;border:1px solid #333;margin:2px 0;border-radius:2px;overflow:hidden}
+#stats-panel .en-fill{height:100%;background:#3070c0;transition:width .2s}
+#stats-panel .xp-bar{background:#1a1a2e;height:8px;border:1px solid #333;margin:2px 0;border-radius:2px;overflow:hidden}
+#stats-panel .xp-fill{height:100%;background:#c0a030;transition:width .2s}
+#equip-panel{font-size:11px;line-height:1.4}
+#msg-panel{flex:1;overflow-y:auto;font-size:11px;line-height:1.35;padding:4px 8px}
+#msg-panel::-webkit-scrollbar{width:6px}
+#msg-panel::-webkit-scrollbar-thumb{background:#333}
+#minimap-panel{padding:4px 8px}
+#minimap{border:1px solid #2a2a3a;image-rendering:pixelated}
+#help-panel{font-size:10px;color:#888;padding:4px 8px;max-height:80px;overflow-y:auto}
+#overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(5,5,15,0.92);display:flex;justify-content:center;align-items:center;z-index:100}
+#overlay-content{max-width:600px;width:90%;padding:30px;text-align:center;border:2px solid #3a3a5a;background:#0e0e1a;border-radius:4px}
+#overlay-content h1{color:#e8c84a;font-size:28px;margin-bottom:15px}
+#overlay-content h2{color:#e8c84a;font-size:20px;margin-bottom:10px}
+#overlay-content p{margin:6px 0;font-size:14px;line-height:1.5}
+#overlay-content .choice-btn{display:block;width:100%;margin:6px 0;padding:10px;background:#1a1a2e;color:#c8c8d0;border:1px solid #3a3a5a;font-family:inherit;font-size:13px;cursor:pointer;text-align:left}
+#overlay-content .choice-btn:hover{background:#2a2a4e;border-color:#e8c84a}
+#overlay-content input{background:#1a1a2e;color:#c8c8d0;border:1px solid #3a3a5a;padding:8px;font-family:inherit;font-size:14px;width:200px;text-align:center}
+#overlay-content button{margin-top:10px;padding:8px 20px;background:#2a2a4e;color:#e8c84a;border:1px solid #3a3a5a;font-family:inherit;font-size:14px;cursor:pointer}
+#overlay-content button:hover{background:#3a3a6e}
+.msg-normal{color:#a0a0a8}.msg-item{color:#60c0e0}.msg-combat{color:#e06060}.msg-good{color:#60e060}
+.msg-special{color:#e8c84a}.msg-danger{color:#ff4040}.msg-info{color:#8888a0}.msg-magic{color:#c080ff}
+</style>
+</head>
+<body>
+<div id="wrap">
+<div id="game-area"><canvas id="canvas"></canvas></div>
+<div id="side">
+<div class="panel" id="stats-panel"><h3>⚔ STATUS</h3><div id="stats-content"></div></div>
+<div class="panel" id="equip-panel"><h3>🛡 EQUIPMENT</h3><div id="equip-content"></div></div>
+<div class="panel" id="minimap-panel"><h3>🗺 MAP</h3><canvas id="minimap" width="160" height="160"></canvas></div>
+<div class="panel" id="msg-panel"><h3>📜 LOG</h3><div id="messages"></div></div>
+<div class="panel" id="help-panel"><h3>⌨ KEYS</h3><div id="help-content"></div></div>
+</div>
+</div>
+<div id="overlay"><div id="overlay-content"></div></div>
+<script>
+// ==================== CONSTANTS ====================
+const MW=60,MH=40,MAX_FLOORS=10,TILE_FLOOR=0,TILE_WALL=1,TILE_DOOR=2,TILE_STAIRS_DOWN=3,TILE_STAIRS_UP=4,
+TILE_TRAP=5,TILE_SECRET=6,TILE_SHRINE=7,TILE_SHOP_FLOOR=8,TILE_TREASURE=9,TILE_WATER=10;
+const TILE_COLORS={[TILE_FLOOR]:'#2a2a35',[TILE_WALL]:'#5a5a6a',[TILE_DOOR]:'#8B6914',[TILE_STAIRS_DOWN]:'#e8c84a',
+[TILE_STAIRS_UP]:'#e8c84a',[TILE_TRAP]:'#2a2a35',[TILE_SECRET]:'#2a2a35',[TILE_SHRINE]:'#2a2a45',
+[TILE_SHOP_FLOOR]:'#2a3530',[TILE_TREASURE]:'#2a2a35',[TILE_WATER]:'#1a3050'};
+const TILE_GLYPHS={[TILE_FLOOR]:'·',[TILE_WALL]:'█',[TILE_DOOR]:'▓',[TILE_STAIRS_DOWN]:'▼',[TILE_STAIRS_UP]:'▲',
+[TILE_TRAP]:'·',[TILE_SECRET]:'·',[TILE_SHRINE]:'≈',[TILE_SHOP_FLOOR]:'·',[TILE_TREASURE]:'·',[TILE_WATER]:'~'};
+const TILE_COLORS_EXPLORED={[TILE_FLOOR]:'#15151d',[TILE_WALL]:'#2a2a35',[TILE_DOOR]:'#3a2a08',[TILE_STAIRS_DOWN]:'#5a4a10',
+[TILE_STAIRS_UP]:'#5a4a10',[TILE_TRAP]:'#15151d',[TILE_SECRET]:'#15151d',[TILE_SHRINE]:'#101020',
+[TILE_SHOP_FLOOR]:'#101a15',[TILE_TREASURE]:'#15151d',[TILE_WATER]:'#0a1520'};
+const PERKS=[
+{name:'Iron Body',desc:'+3 Max HP, heal 3',apply:g=>{g.player.maxHp+=3;g.player.hp=Math.min(g.player.hp+3,g.player.maxHp)}},
+{name:'Sharp Edge',desc:'+2 Attack',apply:g=>{g.player.attack+=2}},
+{name:'Tough Hide',desc:'+2 Defense',apply:g=>{g.player.defense+=2}},
+{name:'Swift Feet',desc:'+15 Energy regen',apply:g=>{g.player.speed+=15}},
+{name:'Vital Surge',desc:'+5 Max HP',apply:g=>{g.player.maxHp+=5;g.player.hp=Math.min(g.player.hp+5,g.player.maxHp)}},
+{name:'Keen Eye',desc:'+2 FOV radius',apply:g=>{g.player.fovRadius+=2}},
+{name:'Battle Hardened',desc:'+1 All stats',apply:g=>{g.player.attack+=1;g.player.defense+=1;g.player.maxHp+=1}},
+{name:'Arcane Touch',desc:'+3 Magic damage',apply:g=>{g.player.magicPower+=3}},
+{name:'Second Wind',desc:'Heal 2/turn',apply:g=>{g.player.regen+=2}},
+{name:'Thick Skull',desc:'+4 Max HP',apply:g=>{g.player.maxHp+=4;g.player.hp=Math.min(g.player.hp+4,g.player.maxHp)}},
+{name:'Deadly Strike',desc:'+3 Attack, -1 Defense',apply:g=>{g.player.attack+=3;g.player.defense=Math.max(0,g.player.defense-1)}},
+{name:'Haggler',desc:'Shop 20% discount',apply:g=>{g.player.haggle=true}}
+];
+const MONSTER_DEFS=[
+{name:'Gloom Rat',glyph:'r',color:'#8a7a60',hp:8,attack:2,defense:0,speed:120,xp:5,minFloor:1,maxFloor:4,behavior:'melee',ranged:false},
+{name:'Cave Slime',glyph:'s',color:'#40a040',hp:12,attack:3,defense:1,speed:60,xp:8,minFloor:1,maxFloor:5,behavior:'melee',ranged:false},
+{name:'Shadow Bat',glyph:'b',color:'#6050a0',hp:6,attack:2,defense:0,speed:150,xp:6,minFloor:1,maxFloor:6,behavior:'melee',ranged:false},
+{name:'Bone Sentry',glyph:'z',color:'#c0c0a0',hp:15,attack:5,defense:3,speed:70,xp:15,minFloor:2,maxFloor:7,behavior:'melee',ranged:false},
+{name:'Venom Crawler',glyph:'v',color:'#a0a020',hp:10,attack:4,defense:1,speed:90,xp:12,minFloor:2,maxFloor:6,behavior:'melee',ranged:false},
+{name:'Flame Wisp',glyph:'w',color:'#ff6030',hp:8,attack:6,defense:0,speed:100,xp:18,minFloor:3,maxFloor:8,behavior:'ranged',ranged:true,rangedDmg:5,rangedRange:5},
+{name:'Frost Ghoul',glyph:'g',color:'#80c0e0',hp:20,attack:5,defense:2,speed:80,xp:20,minFloor:4,maxFloor:9,behavior:'melee',ranged:false},
+{name:'Void Stalker',glyph:'x',color:'#a040c0',hp:14,attack:7,defense:1,speed:110,xp:25,minFloor:5,maxFloor:9,behavior:'fleeing',ranged:false},
+{name:'Crypt Summoner',glyph:'S',color:'#e0e060',hp:18,attack:3,defense:2,speed:75,xp:30,minFloor:4,maxFloor:9,behavior:'summoner',ranged:false},
+{name:'Phase Wraith',glyph:'W',color:'#c0c0ff',hp:12,attack:6,defense:0,speed:130,xp:22,minFloor:5,maxFloor:10,behavior:'invisible',ranged:false},
+{name:'Blight Splitter',glyph:'&',color:'#80a030',hp:16,attack:4,defense:1,speed:85,xp:20,minFloor:3,maxFloor:8,behavior:'splitting',ranged:false},
+{name:'Stone Sentinel',glyph:'T',color:'#909090',hp:30,attack:8,defense:5,speed:40,xp:35,minFloor:6,maxFloor:10,behavior:'stationary',ranged:false},
+{name:'Abyss Horror',glyph:'H',color:'#ff2020',hp:25,attack:9,defense:3,speed:95,xp:40,minFloor:7,maxFloor:10,behavior:'melee',ranged:false},
+{name:'Umbra Lord',glyph:'Ω',color:'#ff40ff',hp:80,attack:12,defense:5,speed:100,xp:200,minFloor:10,maxFloor:10,behavior:'summoner',ranged:true,rangedDmg:8,rangedRange:4,isBoss:true}
+];
+const WEAPON_NAMES=['Rust Blade','Iron Shortsword','Steel Longsword','Void Edge','Crystal Saber','Flame Brand','Frost Axe','Shadow Dagger','Thunder Glaive','Umbral Scythe'];
+const ARMOR_NAMES=['Leather Vest','Chain Mail','Plate Armor','Shadow Cloak','Crystal Mail','Bone Plate','Void Shroud','Iron Buckler','Mystic Robe','Scale Hauberk'];
+const POTION_BASES=['Crimson','Azure','Verdant','Golden','Obsidian','Sapphire','Amber','Violet'];
+const SCROLL_BASES=['Ancient','Arcane','Eldritch','Forbidden','Celestial','Abyssal','Runic','Ephemeral'];
+const WAND_BASES=['Sparks','Frost','Flames','Venom','Shadow','Light','Storm','Chaos'];
+const FOOD_NAMES=['Ration','Hard Bread','Dried Meat','Mystery Pie','Trail Mix','Preserved Fruit'];
+
+// ==================== RNG ====================
+class RNG{
+constructor(seed){this.seed=seed;this.state=seed|0;if(!this.state)this.state=1}
+next(){this.state^=this.state<<13;this.state^=this.state>>17;this.state^=this.state<<5;return(this.state>>>0)/4294967296}
+nextInt(min,max){return min+Math.floor(this.next()*(max-min+1))}
+pick(arr){return arr[this.nextInt(0,arr.length-1)]}
+shuffle(arr){for(let i=arr.length-1;i>0;i--){const j=this.nextInt(0,i);[arr[i],arr[j]]=[arr[j],arr[i]]}return arr}
+}
+
+// ==================== GAME STATE ====================
+let G=null;
+let gameStarted=false,gameOver=false;
+let animFrame=0;
+
+function newGame(seed){
+const rng=new RNG(seed);
+const g={
+seed,rng,
+floor:1,turn:0,
+player:{x:0,y:0,hp:30,maxHp:30,attack:5,defense:2,speed:100,energy:100,maxEnergy:100,
+xp:0,xpLevel:0,level:1,fovRadius:8,regen:0,magicPower:0,haggle:false,
+hunger:30,maxHunger:50,
+weapon:null,armor:null,
+inventory:[],gold:0,kills:0,
+perks:[],
+lastTarget:null,
+poisoned:0,
+dead:false,deathCause:''},
+floors:[],
+currentMap:null,
+explored:null,
+visible:null,
+monsters:[],
+items:[],
+messages:[],
+shopItems:[],
+inShop:false,
+inLookMode:false,
+lookX:0,lookY:0,
+autoExplore:false,
+autoExplored:0,
+potionNames:{},scrollNames:{},wandNames:{},
+gameOver:false,victory:false,
+floorStartTime:Date.now(),
+startTime:Date.now()
+};
+// Generate potion/scroll/wand name mappings
+for(let i=0;i<8;i++){
+g.potionNames[i]=POTION_BASES[i]+' '+(rng.pick(['of Vigor','of Healing','of Vitality','of Life','of Blood','of Soul','of Essence','of Renewal']));
+g.scrollNames[i]=SCROLL_BASES[i]+' '+(rng.pick(['Teleport','Fire','Ward','Identify','Light','Summon','Warding','Enchantment']));
+g.wandNames[i]=WAND_BASES[i]+' Wand';
+}
+for(let f=1;f<=MAX_FLOORS;f++){
+g.floors[f]=generateFloor(g,f);
+}
+G=g;
+return g;
+}
+
+// ==================== MAP GENERATION ====================
+function generateFloor(g,floor){
+const rng=g.rng;
+const useCaves=floor%2===0&&floor>1;
+let map,rooms,monsters,items;
+if(useCaves){
+const r=generateCaves(MW,MH,rng);
+map=r.map;rooms=r.rooms;
+}else{
+const r=generateBSP(MW,MH,rng);
+map=r.map;rooms=r.rooms;
+}
+// Ensure connectivity
+ensureConnectivity(map,rng);
+// Place features
+placeFeatures(g,map,rooms,floor);
+// Generate monsters
+monsters=generateMonsters(g,map,rooms,floor);
+// Generate items
+items=generateItems(g,map,rooms,floor);
+return{map,rooms,monsters,items,visited:false};
+}
+
+function generateBSP(w,h,rng){
+const map=Array.from({length:h},()=>Array(w).fill(TILE_WALL));
+const rooms=[];
+bspSplit(map,rooms,rng,2,2,w-2,h-2,0);
+// Connect rooms with corridors
+for(let i=1;i<rooms.length;i++){
+const a=rooms[rng.nextInt(0,i-1)];
+const b=rooms[i];
+carveCorridor(map,rng,Math.floor(a.x+a.w/2),Math.floor(a.y+a.h/2),Math.floor(b.x+b.w/2),Math.floor(b.y+b.h/2));
+}
+// Add a few loops
+for(let i=0;i<3&&rooms.length>2;i++){
+const a=rng.pick(rooms);const b=rng.pick(rooms);
+if(a!==b)carveCorridor(map,rng,Math.floor(a.x+a.w/2),Math.floor(a.y+a.h/2),Math.floor(b.x+b.w/2),Math.floor(b.y+b.h/2));
+}
+return{map,rooms};
+}
+
+function bspSplit(map,rooms,rng,x,y,w,h,depth){
+if(depth>4||w<8||h<8){
+if(w>=4&&h>=4){
+const rx=x+rng.nextInt(1,Math.max(1,w-4));
+const ry=y+rng.nextInt(1,Math.max(1,h-4));
+const rw=Math.min(rng.nextInt(3,Math.max(4,Math.floor(w/2))),x+w-1-rx);
+const rh=Math.min(rng.nextInt(3,Math.max(4,Math.floor(h/2))),y+h-1-ry);
+if(rw>=3&&rh>=3){
+for(let dy=0;dy<rh;dy++)for(let dx=0;dx<rw;dx++)map[ry+dy][rx+dx]=TILE_FLOOR;
+rooms.push({x:rx,y:ry,w:rw,h:rh,type:'normal'});
+}
+}
+return;
+}
+if(rng.next()<0.5){
+const split=x+Math.floor(w*(0.35+rng.next()*0.3));
+bspSplit(map,rooms,rng,x,y,split-x,h,depth+1);
+bspSplit(map,rooms,rng,split,y,x+w-split,h,depth+1);
+}else{
+const split=y+Math.floor(h*(0.35+rng.next()*0.3));
+bspSplit(map,rooms,rng,x,y,w,split-y,depth+1);
+bspSplit(map,rooms,rng,x,split,y+h-split,w,depth+1);
+}
+}
+
+function carveCorridor(map,rng,x1,y1,x2,y2){
+let x=x1,y=y1;
+if(rng.next()<0.5){
+while(x!==x2){x+=x<x2?1:-1;if(y>=0&&y<map.length&&x>=0&&x<map[0].length)map[y][x]=TILE_FLOOR;}
+while(y!==y2){y+=y<y2?1:-1;if(y>=0&&y<map.length&&x>=0&&x<map[0].length)map[y][x]=TILE_FLOOR;}
+}else{
+while(y!==y2){y+=y<y2?1:-1;if(y>=0&&y<map.length&&x>=0&&x<map[0].length)map[y][x]=TILE_FLOOR;}
+while(x!==x2){x+=x<x2?1:-1;if(y>=0&&y<map.length&&x>=0&&x<map[0].length)map[y][x]=TILE_FLOOR;}
+}
+}
+
+function generateCaves(w,h,rng){
+let map=Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>(x===0||y===0||x===w-1||y===h-1)?TILE_WALL:(rng.next()<0.45?TILE_WALL:TILE_FLOOR)));
+// Smooth with cellular automata
+for(let i=0;i<5;i++){
+const newMap=map.map(r=>[...r]);
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+let walls=0;
+for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(map[y+dy][x+dx]===TILE_WALL)walls++;
+newMap[y][x]=walls>=5?TILE_WALL:TILE_FLOOR;
+}
+map=newMap;
+}
+// Find rooms (open areas)
+const rooms=[];
+const visited=Array.from({length:h},()=>Array(w).fill(false));
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+if(map[y][x]===TILE_FLOOR&&!visited[y][x]){
+const region=floodFillRegion(map,visited,x,y,w,h);
+if(region.length>=6){
+let minX=w,maxX=0,minY=h,maxY=0;
+for(const[rx,ry]of region){minX=Math.min(minX,rx);maxX=Math.max(maxX,rx);minY=Math.min(minY,ry);maxY=Math.max(maxY,ry);}
+rooms.push({x:minX,y:minY,w:maxX-minX+1,h:maxY-minY+1,type:'normal'});
+}
+}
+}
+// Connect rooms
+for(let i=1;i<rooms.length;i++){
+const a=rooms[rng.nextInt(0,i-1)];const b=rooms[i];
+carveCorridor(map,rng,Math.floor(a.x+a.w/2),Math.floor(a.y+a.h/2),Math.floor(b.x+b.w/2),Math.floor(b.y+b.h/2));
+}
+return{map,rooms};
+}
+
+function floodFillRegion(map,visited,sx,sy,w,h){
+const result=[];const queue=[[sx,sy]];visited[sy][sx]=true;
+while(queue.length){
+const[x,y]=queue.pop();
+if(x<0||y<0||x>=w||y>=h||map[y][x]===TILE_WALL||visited[y][x])continue;
+visited[y][x]=true;result.push([x,y]);
+if(x+1<w)queue.push([x+1,y]);if(x-1>=0)queue.push([x-1,y]);
+if(y+1<h)queue.push([x,y+1]);if(y-1>=0)queue.push([x,y-1]);
+}
+return result;
+}
+
+function ensureConnectivity(map,rng){
+const h=map.length,w=map[0].length;
+const visited=Array.from({length:h},()=>Array(w).fill(false));
+let largestRegion=[],largestSize=0;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+if(map[y][x]!==TILE_WALL&&!visited[y][x]){
+const region=floodFillRegion(map,visited,x,y,w,h);
+if(region.length>largestSize){largestSize=region.length;largestRegion=region;}
+}
+}
+// Fill all non-largest floor areas with walls
+const inLargest=new Set(largestRegion.map(([x,y])=>y*w+x));
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+if(map[y][x]!==TILE_WALL&&!inLargest.has(y*w+x))map[y][x]=TILE_WALL;
+}
+}
+
+function placeFeatures(g,map,rooms,floor){
+const rng=g.rng;
+if(rooms.length===0)return;
+// Place stairs
+const firstRoom=rooms[0];
+const lastRoom=rooms[rooms.length-1];
+if(floor>1){
+const sx=Math.floor(firstRoom.x+firstRoom.w/2);
+const sy=Math.floor(firstRoom.y+firstRoom.h/2);
+map[sy][sx]=TILE_STAIRS_UP;
+}
+if(floor<MAX_FLOORS){
+const sx=Math.floor(lastRoom.x+lastRoom.w/2);
+const sy=Math.floor(lastRoom.y+lastRoom.h/2);
+map[sy][sx]=TILE_STAIRS_DOWN;
+}
+// Special rooms
+const shuffled=rng.shuffle([...rooms.slice(1,-(floor<MAX_FLOORS?1:0))]);
+let specialCount=0;
+for(const room of shuffled){
+if(specialCount>=3)break;
+if(room.w>=4&&room.h>=4){
+const type=rng.nextInt(0,2);
+const cx=Math.floor(room.x+room.w/2);
+const cy=Math.floor(room.y+room.h/2);
+if(type===0){
+// Treasure room
+for(let dy=0;dy<room.h;dy++)for(let dx=0;dx<room.w;dx++)map[room.y+dy][room.x+dx]=TILE_TREASURE;
+room.type='treasure';specialCount++;
+}else if(type===1){
+// Shrine room
+for(let dy=0;dy<room.h;dy++)for(let dx=0;dx<room.w;dx++)map[room.y+dy][room.x+dx]=TILE_SHRINE;
+room.type='shrine';specialCount++;
+}else{
+// Shop room
+for(let dy=0;dy<room.h;dy++)for(let dx=0;dx<room.w;dx++)map[room.y+dy][room.x+dx]=TILE_SHOP_FLOOR;
+room.type='shop';specialCount++;
+}
+}
+}
+// Place doors at room entrances (corridor connections)
+for(const room of rooms){
+for(let x=room.x-1;x<=room.x+room.w;x++){
+if(x>=0&&x<map[0].length){
+if(room.y>=1&&map[room.y][x]===TILE_FLOOR&&map[room.y-1]&&map[room.y-1][x]===TILE_WALL){
+if(rng.next()<0.3)map[room.y][x]=TILE_DOOR;
+}
+}
+}
+for(let y=room.y-1;y<=room.y+room.h;y++){
+if(y>=0&&y<map.length){
+if(room.x>=1&&map[y][room.x]===TILE_FLOOR&&map[y][room.x-1]===TILE_WALL){
+if(rng.next()<0.3)map[y][room.x]=TILE_DOOR;
+}
+}
+}
+}
+// Place traps
+for(let i=0;i<floor*2+3;i++){
+const tx=rng.nextInt(1,MW-2);const ty=rng.nextInt(1,MH-2);
+if(map[ty][tx]===TILE_FLOOR)map[ty][tx]=TILE_TRAP;
+}
+// Place secret doors
+for(let i=0;i<floor+2;i++){
+const tx=rng.nextInt(1,MW-2);const ty=rng.nextInt(1,MH-2);
+if(map[ty][tx]===TILE_WALL){
+// Check if adjacent to floor on two opposite sides
+const horiz=map[ty][tx-1]!==TILE_WALL&&map[ty][tx+1]!==TILE_WALL;
+const vert=ty>0&&ty<map.length-1&&map[ty-1][tx]!==TILE_WALL&&map[ty+1][tx]!==TILE_WALL;
+if(horiz||vert)map[ty][tx]=TILE_SECRET;
+}
+}
+}
+
+function generateMonsters(g,map,rooms,floor){
+const rng=g.rng;
+const monsters=[];
+const available=MONSTER_DEFS.filter(m=>floor>=m.minFloor&&floor<=m.maxFloor);
+if(available.length===0)return monsters;
+const count=Math.min(3+floor*2,20);
+for(let i=0;i<count;i++){
+const room=rooms.length>0?rng.pick(rooms):null;
+if(!room)continue;
+const mx=room.x+rng.nextInt(1,Math.max(1,room.w-2));
+const my=room.y+rng.nextInt(1,Math.max(1,room.h-2));
+if(map[my]&&map[my][mx]===TILE_FLOOR){
+const def=rng.pick(available);
+monsters.push(createMonster(def,mx,my,floor));
+}
+}
+// Boss on floor 10
+if(floor===MAX_FLOORS){
+const bossRoom=rooms[rooms.length-1]||rooms[0];
+if(bossRoom){
+const bx=Math.floor(bossRoom.x+bossRoom.w/2);
+const by=Math.floor(bossRoom.y+bossRoom.h/2);
+const bossDef=MONSTER_DEFS.find(m=>m.isBoss);
+if(bossDef)monsters.push(createMonster(bossDef,bx,by,floor));
+}
+}
+return monsters;
+}
+
+function createMonster(def,x,y,floor){
+const scaling=1+(floor-1)*0.15;
+return{
+x,y,type:def.name,glyph:def.glyph,color:def.color,
+hp:Math.floor(def.hp*scaling),maxHp:Math.floor(def.hp*scaling),
+attack:Math.floor(def.attack*scaling),defense:def.defense,
+speed:def.speed,xp:def.xp,
+behavior:def.behavior,ranged:def.ranged||false,
+rangedDmg:def.rangedDmg||0,rangedRange:def.rangedRange||0,
+isBoss:def.isBoss||false,
+lastSeenPlayer:null,energy:def.speed,
+alive:true,splitGen:0
+};
+}
+
+function generateItems(g,map,rooms,floor){
+const rng=g.rng;
+const items=[];
+if(rooms.length===0)return items;
+const count=2+floor;
+for(let i=0;i<count;i++){
+const room=rng.pick(rooms);
+const ix=room.x+rng.nextInt(0,Math.max(0,room.w-1));
+const iy=room.y+rng.nextInt(0,Math.max(0,room.h-1));
+if(map[iy]&&map[iy][ix]===TILE_FLOOR){
+const type=rng.nextInt(0,4);
+items.push(createItem(g,type,ix,iy,floor));
+}
+}
+// Gold piles
+for(let i=0;i<1+Math.floor(floor/2);i++){
+const room=rng.pick(rooms);
+const gx=room.x+rng.nextInt(0,Math.max(0,room.w-1));
+const gy=room.y+rng.nextInt(0,Math.max(0,room.h-1));
+if(map[gy]&&map[gy][gx]===TILE_FLOOR){
+items.push({x:gx,y:gy,type:'gold',amount:rng.nextInt(5,10+floor*5),name:'Gold',color:'#e8c84a',glyph:'$'});
+}
+}
+return items;
+}
+
+function createItem(g,type,x,y,floor){
+const rng=g.rng;
+const scaling=1+(floor-1)*0.2;
+if(type===0){
+// Weapon
+const name=WEAPON_NAMES[Math.min(floor-1,WEAPON_NAMES.length-1)];
+const atk=Math.floor((2+floor)*scaling);
+return{x,y,type:'weapon',name:`${name}`,atk,defense:0,color:'#c0c0e0',glyph:')',value:10+floor*5};
+}else if(type===1){
+// Armor
+const name=ARMOR_NAMES[Math.min(floor-1,ARMOR_NAMES.length-1)];
+const def=Math.floor((1+floor)*scaling);
+return{x,y,type:'armor',name:`${name}`,atk:0,defense:def,color:'#c0e0c0',glyph:'[',value:10+floor*5};
+}else if(type===2){
+// Potion
+const idx=rng.nextInt(0,7);
+const effects=['heal','haste','strength','shield','poison_cure','xp','magic','teleport'];
+return{x,y,type:'potion',name:g.potionNames[idx],effect:effects[idx],color:'#e06060',glyph:'!',value:5+floor*3,identified:false};
+}else if(type===3){
+// Scroll
+const idx=rng.nextInt(0,7);
+const effects=['teleport_level','map_reveal','fire_blast','identify','light','summon_banish','warding','enchant_weapon'];
+return{x,y,type:'scroll',name:g.scrollNames[idx],effect:effects[idx],color:'#6060e0',glyph:'?',value:8+floor*3,identified:false};
+}else{
+// Wand or food
+if(rng.next()<0.5){
+const idx=rng.nextInt(0,7);
+return{x,y,type:'wand',name:g.wandNames[idx],charges:rng.nextInt(3,8),color:'#c060e0',glyph:'*',value:15+floor*5,identified:false};
+}else{
+const name=rng.pick(FOOD_NAMES);
+return{x,y,type:'food',name,color:'#a0a060',glyph:'%',value:3,nutrition:rng.nextInt(10,25)};
+}
+}
+}
+
+// ==================== FOV (Shadowcasting) ====================
+function computeFOV(g){
+const map=g.currentMap.map;
+const px=g.player.x,py=g.player.y;
+const radius=g.player.fovRadius;
+// Reset visibility
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)g.visible[y][x]=false;
+g.visible[py][px]=true;
+g.explored[py][px]=true;
+// Symmetric shadowcasting
+const transforms=[
+(x,y)=>[x,y],(x,y)=>[y,x],(x,y)=>[-y,x],(x,y)=>[-x,y],
+(x,y)=>[-x,-y],(x,y)=>[-y,-x],(x,y)=>[y,-x],(x,y)=>[x,-y]
+];
+for(const transform of transforms){
+shadowcast(map,px,py,radius,transform,g);
+}
+}
+
+function shadowcast(map,px,py,radius,transform,game){
+const rows=Math.ceil(radius);
+let current=1;
+let radius2=radius*radius;
+let prevRadius2=radius2;
+while(current<=rows){
+const dy=current-1;
+let blocked=false;
+for(let dx=-current;dx<=current;dx++){
+const sx=px+dx,sy=py+dy;
+if(sx<0||sx>=MW||sy<0||sy>=MH)continue;
+const[tx,ty]=transform(dx,dy);
+const mx=px+tx,my=py+ty;
+if(mx<0||mx>=MW||my<0||my>=MH)continue;
+const dist2=dx*dx+dy*dy;
+if(dist2>radius2)continue;
+if(current<rows&&prevRadius2!==radius2){
+const prevDx=current-0.5;
+if(dx<0&&(dx+0.5)/(dy||0.001)>-prevDx)continue;
+if(dx>0&&(dx-0.5)/(dy||0.001)<prevDx)continue;
+}
+game.visible[my][mx]=true;
+game.explored[my][mx]=true;
+if(map[my]&&map[my][mx]===TILE_WALL){
+if(!blocked){
+blocked=true;
+current++;
+prevRadius2=radius2;
+radius2+=2*current-1;
+}
+}else{
+if(blocked&&dx*dx+dy*dy<=radius2){
+// Continue scanning
+}
+}
+}
+if(blocked)break;
+// Check if we need to expand
+let foundOpen=false;
+for(let dx=-current-1;dx<=current+1;dx++){
+const sx=px+dx,sy=py+dy;
+if(sx>=0&&sx<MW&&sy>=0&&sy<MH&&map[sy][sx]!==TILE_WALL){foundOpen=true;break;}
+}
+if(!foundOpen)break;
+if(!blocked){current++;prevRadius2=radius2;radius2+=2*current-1;}
+}
+}
+
+// ==================== A* PATHFINDING ====================
+function astar(map,sx,sy,tx,ty,maxSteps=200){
+if(sx===tx&&sy===ty)return null;
+const open=[{x:sx,y:sy,g:0,h:0,f:0,parent:null}];
+const closed=new Set();
+const key=(x,y)=>y*MW+x;
+closed.add(key(sx,sy));
+let steps=0;
+while(open.length>0&&steps<maxSteps){
+steps++;
+open.sort((a,b)=>a.f-b.f);
+const current=open.shift();
+if(current.x===tx&&current.y===ty){
+const path=[];let node=current;
+while(node.parent){path.unshift({x:node.x,y:node.y});node=node.parent;}
+return path;
+}
+closed.add(key(current.x,current.y));
+const dirs=[[0,-1],[1,0],[0,1],[-1,0]];
+for(const[dx,dy]of dirs){
+const nx=current.x+dx,ny=current.y+dy;
+if(nx<0||nx>=MW||ny<0||ny>=MH)continue;
+if(closed.has(key(nx,ny)))continue;
+const tile=map[ny][nx];
+if(tile===TILE_WALL)continue;
+const g=current.g+1;
+const h=Math.abs(nx-tx)+Math.abs(ny-ty);
+const existing=open.find(n=>n.x===nx&&n.y===ny);
+if(!existing){
+open.push({x:nx,y:ny,g,h,f:g+h,parent:current});
+}else if(g<existing.g){
+existing.g=g;existing.f=g+existing.h;existing.parent=current;
+}
+}
+}
+return null;
+}
+
+// ==================== COMBAT ====================
+function playerAttackMonster(monster){
+const g=G;
+const p=g.player;
+let dmg=Math.max(1,p.attack-monster.defense+g.rng.nextInt(-1,2));
+if(p.magicPower>0&&g.rng.next()<0.2)dmg+=p.magicPower;
+monster.hp-=dmg;
+addMessage(`You hit the ${monster.type} for ${dmg} damage!`,'combat');
+if(monster.hp<=0){
+monster.alive=false;
+p.kills++;
+p.xp+=monster.xp;
+addMessage(`You slay the ${monster.type}!`,'good');
+if(monster.isBoss){
+addMessage('The Umbra Lord falls! The darkness recedes!','special');
+g.victory=true;
+}
+checkLevelUp();
+}else{
+if(monster.behavior==='splitting'&&monster.hp<=monster.maxHp/2&&monster.splitGen<1){
+splitMonster(monster);
+}
+}
+}
+
+function splitMonster(monster){
+const g=G;
+const dirs=[[0,-1],[1,0],[0,1],[-1,0]];
+for(const[dx,dy]of dirs){
+const nx=monster.x+dx,ny=monster.y+dy;
+if(nx>=0&&nx<MW&&ny>=0&&ny<MH&&g.currentMap.map[ny][nx]===TILE_FLOOR){
+const child=createMonster(MONSTER_DEFS.find(m=>m.name===monster.type)||MONSTER_DEFS[0],nx,ny,g.floor);
+child.hp=Math.floor(monster.maxHp/3);child.maxHp=child.hp;
+child.splitGen=monster.splitGen+1;
+g.monsters.push(child);
+addMessage(`The ${monster.type} splits!`,'danger');
+return;
+}
+}
+}
+
+function monsterAttackPlayer(monster){
+const g=G;
+const p=g.player;
+let dmg=Math.max(1,monster.attack-p.defense+g.rng.nextInt(-1,2));
+p.hp-=dmg;
+addMessage(`The ${monster.type} hits you for ${dmg} damage!`,'danger');
+if(p.hp<=0){
+p.hp=0;p.dead=true;
+p.deathCause=`Slain by ${monster.type} on floor ${g.floor}`;
+g.gameOver=true;
+}
+}
+
+function monsterRangedAttackPlayer(monster){
+const g=G;
+const p=g.player;
+const dmg=Math.max(1,monster.rangedDmg-p.defense/2+g.rng.nextInt(-1,2));
+p.hp-=dmg;
+addMessage(`The ${monster.type} blasts you for ${dmg} damage!`,'danger');
+if(p.hp<=0){
+p.hp=0;p.dead=true;
+p.deathCause=`Blasted by ${monster.type} on floor ${g.floor}`;
+g.gameOver=true;
+}
+}
+
+function checkLevelUp(){
+const g=G;const p=g.player;
+const xpNeeded=p.level*25;
+while(p.xp>=xpNeeded){
+p.xp-=p.level*25;
+p.level++;
+addMessage(`You reach level ${p.level}!`,'special');
+showPerkChoice();
+}
+}
+
+// ==================== MESSAGES ====================
+function addMessage(text,cls='normal'){
+if(!G)return;
+G.messages.push({text,cls,time:Date.now()});
+if(G.messages.length>200)G.messages.shift();
+updateMessageLog();
+}
+
+// ==================== INPUT ====================
+const keyMap={
+'ArrowUp':[0,-1],'ArrowDown':[0,1],'ArrowLeft':[-1,0],'ArrowRight':[1,0],
+'7':[-1,-1],'8':[0,-1],'9':[1,-1],'4':[-1,0],'6':[1,0],'1':[-1,1],'2':[0,1],'3':[1,1],
+'k':[0,-1],'j':[0,1],'h':[-1,0],'l':[1,0],'y':[-1,-1],'u':[1,-1],'b':[-1,1],'n':[1,1],
+'w':[0,-1],'s':[0,1],'a':[-1,0],'d':[1,0],
+'q':[-1,-1],'e':[1,-1],'z':[-1,1],'c':[1,1]
+};
+
+document.addEventListener('keydown',e=>{
+if(!gameStarted||gameOver)return;
+const overlay=document.getElementById('overlay');
+if(overlay.style.display!=='none')return;
+e.preventDefault();
+const key=e.key;
+if(key==='Escape'){
+if(G.inLookMode){G.inLookMode=false;addMessage('Look mode off.','info');}
+return;
+}
+if(key==='.'||key===' '){
+processTurn(0,0);return;
+}
+if(key==='l'||key==='L'){
+// Look mode toggle handled separately
+}
+if(key==='>'){
+tryDescend();return;
+}
+if(key==='i'){
+showInventory();return;
+}
+if(key==='/'){
+G.inLookMode=!G.inLookMode;
+addMessage(G.inLookMode?'Look mode ON (click a tile, ESC to exit)':'Look mode off.','info');
+return;
+}
+if(key==='x'){
+// Auto-explore toggle
+G.autoExplore=!G.autoExplore;
+addMessage(G.autoExplore?'Auto-explore ON':'Auto-explore OFF','info');
+return;
+}
+const dir=keyMap[key];
+if(dir){
+processTurn(dir[0],dir[1]);
+}
+});
+
+// Mouse click
+document.getElementById('canvas').addEventListener('click',e=>{
+if(!gameStarted||gameOver)return;
+const overlay=document.getElementById('overlay');
+if(overlay.style.display!=='none')return;
+const rect=e.target.getBoundingClientRect();
+const scaleX=MW*12/(rect.width);
+const scaleY=MH*16/(rect.height);
+const mx=Math.floor((e.clientX-rect.left)*scaleX/12);
+const my=Math.floor((e.clientY-rect.top)*scaleY/16);
+if(G.inLookMode){
+G.inLookMode=false;
+if(mx>=0&&mx<MW&&my>=0&&my<MH){
+describeTile(mx,my);
+}
+return;
+}
+if(mx>=0&&mx<MW&&my>=0&&my<MH){
+const dx=mx-G.player.x,dy=my-G.player.y;
+if(Math.abs(dx)<=1&&Math.abs(dy)<=1){
+processTurn(Math.sign(dx),Math.sign(dy));
+}else{
+// Click-to-move: find path
+const path=astar(G.currentMap.map,G.player.x,G.player.y,mx,my,100);
+if(path&&path.length>0){
+const next=path[0];
+processTurn(Math.sign(next.x-G.player.x),Math.sign(next.y-G.player.y));
+}
+}
+}
+});
+
+// ==================== GAME LOOP ====================
+function processTurn(dx,dy){
+if(!G||G.gameOver||G.player.dead)return;
+const g=G;const p=g.player;
+g.turn++;
+// Player action
+if(dx!==0||dy!==0){
+movePlayer(dx,dy);
+}
+// Hunger
+if(g.turn%20===0){
+p.hunger--;
+if(p.hunger<=0){
+p.hp--;
+if(g.turn%5===0)addMessage('You are starving!','danger');
+if(p.hp<=0){p.dead=true;p.deathCause='Starved to death on floor '+g.floor;g.gameOver=true;}
+}
+}
+// Regen
+if(p.regen>0&&g.turn%10===0&&p.hp<p.maxHp){
+p.hp=Math.min(p.maxHp,p.hp+p.regen);
+}
+// Energy system for monsters
+for(const m of g.monsters){
+if(!m.alive)continue;
+m.energy+=m.speed;
+while(m.energy>=100){
+m.energy-=100;
+monsterTurn(m);
+}
+}
+// Recompute FOV
+computeFOV(g);
+// Check traps
+const tile=g.currentMap.map[p.y][p.x];
+if(tile===TILE_TRAP){
+g.currentMap.map[p.y][p.x]=TILE_FLOOR;
+const dmg=g.rng.nextInt(2,6);
+p.hp-=dmg;
+addMessage(`You trigger a trap! ${dmg} damage!`,'danger');
+if(p.hp<=0){p.dead=true;p.deathCause='Trap on floor '+g.floor;g.gameOver=true;}
+}
+if(tile===TILE_SHRINE){
+if(g.rng.next()<0.3){
+const perk=g.rng.pick(PERKS);
+perk.apply(g);
+addMessage(`The shrine empowers you! ${perk.name}: ${perk.desc}`,'magic');
+}
+}
+// Pick up items
+pickupItems();
+// Check game over
+if(g.gameOver){
+endGame();
+}
+if(g.victory){
+endGame(true);
+}
+// Auto-explore
+if(g.autoExplore&&!g.gameOver){
+autoExploreStep();
+}
+// Render
+render();
+updateUI();
+}
+
+function movePlayer(dx,dy){
+const g=G;const p=g.player;
+const nx=p.x+dx,ny=p.y+dy;
+if(nx<0||nx>=MW||ny<0||ny>=MH)return;
+const map=g.currentMap.map;
+const tile=map[ny][nx];
+// Check for monster
+const mon=g.monsters.find(m=>m.alive&&m.x===nx&&m.y===ny);
+if(mon){
+playerAttackMonster(mon);
+return;
+}
+if(tile===TILE_WALL)return;
+if(tile===TILE_DOOR){
+map[ny][nx]=TILE_FLOOR;
+addMessage('You open a door.','info');
+return;
+}
+if(tile===TILE_SECRET){
+map[ny][nx]=TILE_FLOOR;
+addMessage('You find a secret passage!','special');
+return;
+}
+p.x=nx;p.y=ny;
+// Check shop
+if(tile===TILE_SHOP_FLOOR&&!g.inShop){
+g.inShop=true;
+generateShopInventory();
+showShop();
+}
+if(tile!==TILE_SHOP_FLOOR)g.inShop=false;
+}
+
+function pickupItems(){
+const g=G;const p=g.player;
+const floorItems=g.currentMap.items.filter(it=>it.x===p.x&&it.y===p.y);
+for(const item of floorItems){
+if(item.type==='gold'){
+p.gold+=item.amount;
+addMessage(`You pick up ${item.amount} gold.`,'item');
+}else{
+p.inventory.push(item);
+addMessage(`You pick up ${item.name}.`,'item');
+}
+}
+g.currentMap.items=g.currentMap.items.filter(it=>!(it.x===p.x&&it.y===p.y));
+}
+
+function monsterTurn(monster){
+if(!monster.alive||!G||G.gameOver)return;
+const g=G;const p=g.player;
+const map=g.currentMap.map;
+const dist=Math.abs(monster.x-p.x)+Math.abs(monster.y-p.y);
+// Check if monster can see player
+const canSee=dist<=g.player.fovRadius+2&&g.visible[monster.y]&&g.visible[monster.y][monster.x];
+if(canSee){
+monster.lastSeenPlayer={x:p.x,y:p.y};
+}
+// Behavior
+if(monster.behavior==='stationary')return;
+if(monster.behavior==='fleeing'&&monster.hp<monster.maxHp/3){
+// Flee from player
+const fdx=Math.sign(monster.x-p.x);
+const fdy=Math.sign(monster.y-p.y);
+tryMoveMonster(monster,fdx,fdy);
+return;
+}
+if(monster.behavior==='invisible'&&g.rng.next()<0.3)return;
+if(monster.behavior==='summoner'&&g.rng.next()<0.08){
+// Summon a weak monster nearby
+const dirs=[[0,-1],[1,0],[0,1],[-1,0]];
+for(const[dx,dy]of dirs){
+const nx=monster.x+dx,ny=monster.y+dy;
+if(nx>=0&&nx<MW&&ny>=0&&ny<MH&&map[ny][nx]===TILE_FLOOR){
+const summon=createMonster(MONSTER_DEFS[0],nx,ny,g.floor);
+g.monsters.push(summon);
+addMessage(`The ${monster.type} summons a ${summon.type}!`,'danger');
+break;
+}
+}
+}
+if(monster.ranged&&canSee&&dist<=monster.rangedRange){
+if(g.rng.next()<0.4){
+monsterRangedAttackPlayer(monster);
+return;
+}
+}
+if(monster.lastSeenPlayer||canSee){
+const target=monster.lastSeenPlayer||{x:p.x,y:p.y};
+const path=astar(map,monster.x,monster.y,target.x,target.y,50);
+if(path&&path.length>0){
+const next=path[0];
+tryMoveMonster(monster,Math.sign(next.x-monster.x),Math.sign(next.y-monster.y));
+}else if(dist<=1){
+monsterAttackPlayer(monster);
+}
+}
+}
+
+function tryMoveMonster(monster,dx,dy){
+const g=G;const p=g.player;
+const nx=monster.x+dx,ny=monster.y+dy;
+if(nx<0||nx>=MW||ny<0||ny>=MH)return;
+const map=g.currentMap.map;
+if(monster.x===p.x&&monster.y===p.y)return;
+// Check if moving onto player
+if(nx===p.x&&ny===p.y){
+monsterAttackPlayer(monster);
+return;
+}
+const tile=map[ny][nx];
+if(tile===TILE_WALL)return;
+if(tile===TILE_DOOR){
+map[ny][nx]=TILE_FLOOR;
+}
+monster.x=nx;monster.y=ny;
+}
+
+function autoExploreStep(){
+const g=G;const p=g.player;
+const map=g.currentMap.map;
+// Find unexplored adjacent area
+const dirs=[[0,-1],[1,0],[0,1],[-1,0],[1,-1],[1,1],[-1,1],[-1,-1]];
+for(const[dx,dy]of dirs){
+const nx=p.x+dx,ny=p.y+dy;
+if(nx>=0&&nx<MW&&ny>=0&&ny<MH){
+if(!g.explored[ny][nx]){
+processTurn(dx,dy);
+return;
+}
+}
+}
+// Move toward stairs
+const stairs=findStairs();
+if(stairs){
+const path=astar(map,p.x,p.y,stairs.x,stairs.y,30);
+if(path&&path.length>0){
+const next=path[0];
+processTurn(Math.sign(next.x-p.x),Math.sign(next.y-p.y));
+}
+}
+}
+
+function findStairs(){
+const g=G;const map=g.currentMap.map;
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+if(map[y][x]===TILE_STAIRS_DOWN&&g.explored[y][x])return{x,y};
+}
+return null;
+}
+
+function tryDescend(){
+const g=G;const p=g.player;
+if(g.currentMap.map[p.y][p.x]===TILE_STAIRS_DOWN){
+g.floor++;
+if(g.floor>MAX_FLOORS){
+g.victory=true;endGame(true);return;
+}
+enterFloor(g.floor);
+saveGame();
+addMessage(`You descend to floor ${g.floor}.`,'special');
+}
+}
+
+function enterFloor(floor){
+const g=G;
+g.currentMap=g.floors[floor];
+g.explored=Array.from({length:MH},()=>Array(MW).fill(false));
+g.visible=Array.from({length:MH},()=>Array(MW).fill(false));
+g.monsters=[...g.floors[floor].monsters];
+// Place player at stairs up or first room
+const map=g.currentMap.map;
+let placed=false;
+for(let y=0;y<MH&&!placed;y++)for(let x=0;x<MW&&!placed;x++){
+if(map[y][x]===TILE_STAIRS_UP){g.player.x=x;g.player.y=y;placed=true;}
+}
+if(!placed&&g.floors[floor].rooms.length>0){
+const r=g.floors[floor].rooms[0];
+g.player.x=Math.floor(r.x+r.w/2);
+g.player.y=Math.floor(r.y+r.h/2);
+}
+computeFOV(g);
+render();
+updateUI();
+}
+
+// ==================== RENDERING ====================
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const TILE_W=12,TILE_H=16;
+canvas.width=MW*TILE_W;canvas.height=MH*TILE_H;
+
+function render(){
+if(!G)return;
+const g=G;
+ctx.fillStyle='#06060e';
+ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.font=`${TILE_H-2}px Courier New`;
+ctx.textBaseline='top';
+const map=g.currentMap.map;
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+if(!g.explored[y][x])continue;
+const vis=g.visible[y][x];
+const tile=map[y][x];
+const color=vis?TILE_COLORS[tile]:TILE_COLORS_EXPLORED[tile];
+const glyph=TILE_GLYPHS[tile]||'·';
+ctx.fillStyle=color;
+ctx.fillText(glyph,x*TILE_W,y*TILE_H);
+}
+// Draw items
+for(const item of g.currentMap.items){
+if(g.visible[item.y]&&g.visible[item.y][item.x]){
+ctx.fillStyle=item.color;
+ctx.fillText(item.glyph||'•',item.x*TILE_W,item.y*TILE_H);
+}
+}
+// Draw monsters (only in FOV)
+for(const mon of g.monsters){
+if(!mon.alive)continue;
+if(g.visible[mon.y]&&g.visible[mon.y][mon.x]){
+ctx.fillStyle=mon.color;
+ctx.fillText(mon.glyph,mon.x*TILE_W,mon.y*TILE_H);
+// HP bar for damaged monsters
+if(mon.hp<mon.maxHp){
+const hpPct=mon.hp/mon.maxHp;
+ctx.fillStyle='#300';
+ctx.fillRect(mon.x*TILE_W,mon.y*TILE_H-2,TILE_W,2);
+ctx.fillStyle=hpPct>0.5?'#0a0':'#a00';
+ctx.fillRect(mon.x*TILE_W,mon.y*TILE_H-2,Math.floor(TILE_W*hpPct),2);
+}
+}
+}
+// Draw player
+ctx.fillStyle='#ffffff';
+ctx.fillText('@',g.player.x*TILE_W,g.player.y*TILE_H);
+// Look mode cursor
+if(g.inLookMode){
+ctx.strokeStyle='#e8c84a';
+ctx.lineWidth=2;
+ctx.strokeRect(g.player.x*TILE_W-1,g.player.y*TILE_H-1,TILE_W+2,TILE_H+2);
+}
+// Minimap
+renderMinimap();
+}
+
+function renderMinimap(){
+if(!G)return;
+const mc=document.getElementById('minimap');
+const mctx=mc.getContext('2d');
+const scale=2;
+mc.width=MW*scale;mc.height=MH*scale;
+mctx.fillStyle='#06060e';
+mctx.fillRect(0,0,mc.width,mc.height);
+const map=G.currentMap.map;
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+if(!G.explored[y][x])continue;
+const tile=map[y][x];
+if(tile===TILE_WALL){mctx.fillStyle='#2a2a3a';}
+else if(tile===TILE_STAIRS_DOWN||tile===TILE_STAIRS_UP){mctx.fillStyle='#e8c84a';}
+else{mctx.fillStyle='#1a1a25';}
+mctx.fillRect(x*scale,y*scale,scale,scale);
+}
+// Monsters on minimap
+for(const mon of G.monsters){
+if(!mon.alive)continue;
+if(G.visible[mon.y]&&G.visible[mon.y][mon.x]){
+mctx.fillStyle=mon.color;
+mctx.fillRect(mon.x*scale,mon.y*scale,scale,scale);
+}
+}
+// Player
+mctx.fillStyle='#ffffff';
+mctx.fillRect(G.player.x*scale,G.player.y*scale,scale,scale);
+}
+
+// ==================== UI ====================
+function updateUI(){
+if(!G)return;
+const p=G.player;
+const statsEl=document.getElementById('stats-content');
+const hpPct=Math.max(0,p.hp/p.maxHp*100);
+const enPct=p.energy/p.maxEnergy*100;
+const xpNeeded=p.level*25;
+const xpPct=Math.min(100,p.xp/xpNeeded*100);
+statsEl.innerHTML=`
+<div>Floor: ${G.floor}/${MAX_FLOORS} | Level: ${p.level} | Turn: ${G.turn}</div>
+<div>HP: ${p.hp}/${p.maxHp} <div class="hp-bar"><div class="hp-fill" style="width:${hpPct}%"></div></div></div>
+<div>Hunger: ${p.hunger}/${p.maxHunger} | Gold: ${p.gold} | Kills: ${p.kills}</div>
+<div>Attack: ${p.attack} | Defense: ${p.defense} | Speed: ${p.speed}</div>
+<div>XP: ${p.xp}/${xpNeeded} <div class="xp-bar"><div class="xp-fill" style="width:${xpPct}%"></div></div></div>
+<div>Inventory: ${p.inventory.length} items</div>
+`;
+const equipEl=document.getElementById('equip-content');
+equipEl.innerHTML=`
+<div>Weapon: ${p.weapon?p.weapon.name+' (+'+p.weapon.atk+' ATK)':'None'}</div>
+<div>Armor: ${p.armor?p.armor.name+' (+'+p.armor.defense+' DEF)':'None'}</div>
+`;
+document.getElementById('help-content').innerHTML=`
+Arrows/Numpad/Vi keys: Move | >: Descend | .: Wait | i: Inventory | /: Look | x: Auto-explore | ESC: Cancel
+`;
+}
+
+function updateMessageLog(){
+if(!G)return;
+const el=document.getElementById('messages');
+const recent=G.messages.slice(-30);
+el.innerHTML=recent.map(m=>`<div class="msg-${m.cls}">${m.text}</div>`).join('');
+el.scrollTop=el.scrollHeight;
+}
+
+function describeTile(x,y){
+if(!G)return;
+const g=G;
+if(x<0||x>=MW||y<0||y>=MH)return;
+const map=g.currentMap.map;
+const tile=map[y][x];
+let desc='';
+if(tile===TILE_WALL)desc='A rough stone wall.';
+else if(tile===TILE_FLOOR)desc='Stone floor.';
+else if(tile===TILE_DOOR)desc='A wooden door.';
+else if(tile===TILE_STAIRS_DOWN)desc='Stairs leading down.';
+else if(tile===TILE_STAIRS_UP)desc='Stairs leading up.';
+else if(tile===TILE_TRAP)desc='The floor looks slightly uneven...';
+else if(tile===TILE_SHRINE)desc='A glowing shrine emanates power.';
+else if(tile===TILE_SHOP_FLOOR)desc='A merchant\'s stall.';
+else if(tile===TILE_TREASURE)desc='This room feels rich.';
+else desc='Unknown terrain.';
+const mon=g.monsters.find(m=>m.alive&&m.x===x&&m.y===y&&g.visible[y]&&g.visible[y][x]);
+if(mon)desc+=` A ${mon.type} (${mon.hp}/${mon.maxHp} HP) is here.`;
+const item=g.currentMap.items.find(it=>it.x===x&&it.y===y);
+if(item)desc+=` You see ${item.name}.`;
+addMessage(desc,'info');
+}
+
+// ==================== INVENTORY ====================
+function showInventory(){
+if(!G||G.gameOver)return;
+const g=G;const p=g.player;
+if(p.inventory.length===0){addMessage('Your inventory is empty.','info');return;}
+const overlay=document.getElementById('overlay');
+const content=document.getElementById('overlay-content');
+overlay.style.display='flex';
+let html='<h2>Inventory</h2>';
+p.inventory.forEach((item,i)=>{
+html+=`<button class="choice-btn" onclick="useInventoryItem(${i})">${item.name} [${item.type}] ${item.type==='weapon'?'ATK:'+item.atk:item.type==='armor'?'DEF:'+item.defense:item.type==='wand'?'Charges:'+item.charges:item.type==='food'?'Nutrition:'+item.nutrition:''}</button>`;
+});
+html+=`<button class="choice-btn" onclick="closeOverlay()" style="text-align:center;color:#e8c84a">Close (i)</button>`;
+content.innerHTML=html;
+}
+
+function useInventoryItem(idx){
+const g=G;const p=g.player;
+if(idx<0||idx>=p.inventory.length)return;
+const item=p.inventory[idx];
+if(item.type==='weapon'){
+if(p.weapon)p.inventory.push(p.weapon);
+p.weapon=item;
+p.inventory.splice(idx,1);
+addMessage(`You equip ${item.name}. (+${item.atk} ATK)`,'item');
+}else if(item.type==='armor'){
+if(p.armor)p.inventory.push(p.armor);
+p.armor=item;
+p.inventory.splice(idx,1);
+addMessage(`You equip ${item.name}. (+${item.defense} DEF)`,'item');
+}else if(item.type==='potion'){
+usePotion(item);
+p.inventory.splice(idx,1);
+}else if(item.type==='scroll'){
+useScroll(item);
+p.inventory.splice(idx,1);
+}else if(item.type==='wand'){
+useWand(item);
+if(item.charges<=0)p.inventory.splice(idx,1);
+}else if(item.type==='food'){
+p.hunger=Math.min(p.maxHunger,p.hunger+item.nutrition);
+addMessage(`You eat the ${item.name}. Hunger: ${p.hunger}/${p.maxHunger}`,'item');
+p.inventory.splice(idx,1);
+}
+closeOverlay();
+render();updateUI();
+}
+
+function usePotion(potion){
+const g=G;const p=g.player;
+potion.identified=true;
+switch(potion.effect){
+case'heal':p.hp=Math.min(p.maxHp,p.hp+10+g.floor*2);addMessage('You feel restored!','good');break;
+case'haste':p.speed+=20;addMessage('You feel swift!','good');break;
+case'strength':p.attack+=2;addMessage('Your strength surges!','good');break;
+case'shield':p.defense+=2;addMessage('Your skin hardens!','good');break;
+case'poison_cure':p.poisoned=0;addMessage('You feel cleansed.','good');break;
+case'xp':p.xp+=15;addMessage('Knowledge flows into you!','magic');checkLevelUp();break;
+case'magic':p.magicPower+=3;addMessage('Arcane power courses through you!','magic');break;
+case'teleport':teleportPlayer();break;
+}
+}
+
+function useScroll(scroll){
+const g=G;const p=g.player;
+scroll.identified=true;
+switch(scroll.effect){
+case'teleport_level':teleportPlayer();break;
+case'map_reveal':revealMap();break;
+case'fire_blast':fireBlast();break;
+case'identify':identifyAll();break;
+case'light':p.fovRadius+=3;addMessage('Your vision expands!','magic');break;
+case'summon_banish':banishMonsters();break;
+case'warding':p.defense+=3;addMessage('A protective ward surrounds you!','magic');break;
+case'enchant_weapon':if(p.weapon){p.weapon.atk+=3;addMessage(`${p.weapon.name} glows brighter!`,'magic');}break;
+}
+}
+
+function useWand(wand){
+const g=G;const p=g.player;
+wand.charges--;
+wand.identified=true;
+const targets=g.monsters.filter(m=>m.alive&&Math.abs(m.x-p.x)+Math.abs(m.y-p.y)<=6);
+if(targets.length>0){
+const target=g.rng.pick(targets);
+const dmg=5+g.floor*2;
+target.hp-=dmg;
+addMessage(`Your wand zaps the ${target.type} for ${dmg}!`,'magic');
+if(target.hp<=0){target.alive=false;p.kills++;p.xp+=target.xp;addMessage(`The ${target.type} is destroyed!`,'good');checkLevelUp();}
+}else{
+addMessage('The wand fires but hits nothing.','info');
+}
+}
+
+function teleportPlayer(){
+const g=G;const p=g.player;
+const map=g.currentMap.map;
+for(let attempts=0;attempts<100;attempts++){
+const tx=g.rng.nextInt(1,MW-2);const ty=g.rng.nextInt(1,MH-2);
+if(map[ty][tx]===TILE_FLOOR){p.x=tx;p.y=ty;break;}
+}
+computeFOV(g);render();updateUI();
+addMessage('You teleport!','magic');
+}
+
+function revealMap(){
+for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)G.explored[y][x]=true;
+addMessage('The map is revealed!','magic');
+}
+
+function fireBlast(){
+const g=G;const p=g.player;
+const targets=g.monsters.filter(m=>m.alive&&Math.abs(m.x-p.x)<=3&&Math.abs(m.y-p.y)<=3);
+for(const t of targets){
+const dmg=10+g.floor*3;
+t.hp-=dmg;
+addMessage(`Fire blasts the ${t.type} for ${dmg}!`,'combat');
+if(t.hp<=0){t.alive=false;p.kills++;p.xp+=t.xp;checkLevelUp();}
+}
+}
+
+function identifyAll(){
+for(const item of G.player.inventory){
+if(item.type==='potion'||item.type==='scroll'||item.type==='wand')item.identified=true;
+}
+addMessage('All items are identified!','magic');
+}
+
+function banishMonsters(){
+const g=G;
+const count=g.monsters.filter(m=>m.alive&&m.isBoss===false).length;
+let banished=0;
+for(const m of g.monsters){
+if(m.alive&&!m.isBoss&&g.rng.next()<0.5){m.alive=false;banished++;}
+}
+addMessage(`${banished} monsters are banished!`,'magic');
+}
+
+function closeOverlay(){
+document.getElementById('overlay').style.display='none';
+}
+
+// ==================== PERK CHOICE ====================
+function showPerkChoice(){
+const g=G;
+const overlay=document.getElementById('overlay');
+const content=document.getElementById('overlay-content');
+overlay.style.display='flex';
+const perks=[];
+const available=[...PERKS];
+for(let i=0;i<3&&available.length>0;i++){
+const idx=g.rng.nextInt(0,available.length-1);
+perks.push(available.splice(idx,1)[0]);
+}
+let html=`<h2>Level ${g.player.level}! Choose a Perk:</h2>`;
+perks.forEach((perk,i)=>{
+html+=`<button class="choice-btn" onclick="choosePerk(${i})">${perk.name}: ${perk.desc}</button>`;
+});
+content.innerHTML=html;
+window._perkChoices=perks;
+}
+
+function choosePerk(idx){
+const g=G;
+const perk=window._perkChoices[idx];
+perk.apply(g);
+g.player.perks.push(perk.name);
+addMessage(`You choose: ${perk.name} - ${perk.desc}`,'special');
+closeOverlay();
+render();updateUI();
+}
+
+// ==================== SHOP ====================
+function generateShopInventory(){
+const g=G;
+g.shopItems=[];
+const count=5+g.floor;
+for(let i=0;i<count;i++){
+const type=g.rng.nextInt(0,4);
+const item=createItem(g,type,0,0,g.floor);
+const price=Math.floor(item.value*(g.player.haggle?0.8:1.0));
+item.price=price;
+g.shopItems.push(item);
+}
+}
+
+function showShop(){
+const g=G;
+const overlay=document.getElementById('overlay');
+const content=document.getElementById('overlay-content');
+overlay.style.display='flex';
+let html='<h2>Merchant\'s Stall</h2><p>Gold: '+g.player.gold+'</p>';
+g.shopItems.forEach((item,i)=>{
+html+=`<button class="choice-btn" onclick="buyItem(${i})">${item.name} [${item.type}] - ${item.price}g</button>`;
+});
+html+=`<button class="choice-btn" onclick="closeOverlay()" style="text-align:center;color:#e8c84a">Leave Shop</button>`;
+content.innerHTML=html;
+}
+
+function buyItem(idx){
+const g=G;const p=g.player;
+if(idx<0||idx>=g.shopItems.length)return;
+const item=g.shopItems[idx];
+if(p.gold>=item.price){
+p.gold-=item.price;
+p.inventory.push(item);
+g.shopItems.splice(idx,1);
+addMessage(`Bought ${item.name} for ${item.price}g.`,'item');
+showShop();
+}else{
+addMessage('Not enough gold!','danger');
+}
+}
+
+// ==================== SAVE/LOAD ====================
+function saveGame(){
+if(!G||G.gameOver)return;
+try{
+const save={
+seed:G.seed,floor:G.floor,turn:G.turn,
+player:{...G.player,inventory:G.player.inventory.map(i=>({...i}))},
+potionNames:G.potionNames,scrollNames:G.scrollNames,wandNames:G.wandNames,
+startTime:G.startTime
+};
+localStorage.setItem('umbral_core_save',JSON.stringify(save));
+}catch(e){console.warn('Save failed',e);}
+}
+
+function loadGame(){
+try{
+const data=localStorage.getItem('umbral_core_save');
+if(!data)return false;
+const save=JSON.parse(data);
+const g=newGame(save.seed);
+g.floor=save.floor;g.turn=save.turn;
+Object.assign(g.player,save.player);
+g.potionNames=save.potionNames;
+g.scrollNames=save.scrollNames;
+g.wandNames=save.wandNames;
+g.startTime=save.startTime;
+G=g;
+enterFloor(g.floor);
+return true;
+}catch(e){return false;}
+}
+
+function deleteSave(){
+localStorage.removeItem('umbral_core_save');
+}
+
+// ==================== HALL OF FAME ====================
+function recordRun(victory,cause){
+try{
+const hall=JSON.parse(localStorage.getItem('umbral_core_hof')||'[]');
+hall.push({
+victory,cause,floor:G.floor,level:G.player.level,kills:G.player.kills,
+gold:G.player.gold,turns:G.turn,time:Date.now()-G.startTime,
+date:new Date().toLocaleDateString()
+});
+hall.sort((a,b)=>{
+if(a.victory!==b.victory)return a.victory?-1:1;
+return b.floor-a.floor||b.kills-a.kills;
+});
+localStorage.setItem('umbral_core_hof',JSON.stringify(hall.slice(0,10)));
+}catch(e){console.warn('HOF save failed',e);}
+}
+
+function showHallOfFame(){
+try{
+const hall=JSON.parse(localStorage.getItem('umbral_core_hof')||'[]');
+if(hall.length===0)return'No runs recorded yet.';
+return hall.map((r,i)=>
+`<div>${i+1}. ${r.victory?'★ VICTORY':'✝ Died'} - Floor ${r.floor}, Lv${r.level}, ${r.kills} kills, ${r.gold}g, ${r.turns} turns (${r.date})</div>`
+).join('');
+}catch(e){return'';}
+}
+
+// ==================== END GAME ====================
+function endGame(victory=false){
+if(!G)return;
+gameOver=true;
+deleteSave();
+recordRun(victory||G.victory,G.player.deathCause||'Victory!');
+const overlay=document.getElementById('overlay');
+const content=document.getElementById('overlay-content');
+overlay.style.display='flex';
+const elapsed=Math.floor((Date.now()-G.startTime)/1000);
+const mins=Math.floor(elapsed/60);
+const secs=elapsed%60;
+let html='';
+if(victory||G.victory){
+html=`<h1>★ VICTORY ★</h1>
+<p>You have conquered the Depths of the Umbral Core!</p>
+<p>Final Level: ${G.player.level} | Kills: ${G.player.kills} | Gold: ${G.player.gold}</p>
+<p>Turns: ${G.turn} | Time: ${mins}m ${secs}s</p>
+<h2>Hall of Fame</h2>${showHallOfFame()}
+<button onclick="showTitleScreen()">Play Again</button>`;
+}else{
+html=`<h1>☠ YOU HAVE DIED ☠</h1>
+<p>${G.player.deathCause||'Unknown causes'}</p>
+<p>Reached Floor ${G.floor} | Level ${G.player.level} | Kills: ${G.player.kills}</p>
+<p>Gold: ${G.player.gold} | Turns: ${G.turn} | Time: ${mins}m ${secs}s</p>
+<h2>Hall of Fame</h2>${showHallOfFame()}
+<button onclick="showTitleScreen()">Try Again</button>`;
+}
+content.innerHTML=html;
+}
+
+// ==================== TITLE SCREEN ====================
+function showTitleScreen(){
+gameOver=false;
+const overlay=document.getElementById('overlay');
+const content=document.getElementById('overlay-content');
+overlay.style.display='flex';
+content.innerHTML=`
+<h1>Depths of the Umbral Core</h1>
+<p style="color:#8888a0;font-size:12px;margin-bottom:20px">A turn-based roguelike adventure</p>
+<p>Descend through 10 floors of a procedurally generated dungeon.</p>
+<p>Survive monsters, traps, and hunger. Defeat the Umbra Lord on floor 10.</p>
+<div style="margin:20px 0">
+<input type="text" id="seed-input" placeholder="Seed (leave blank for random)" value="">
+</div>
+<button onclick="startGame()">New Game</button>
+<button onclick="continueGame()" id="continue-btn" style="display:none">Continue</button>
+<div style="margin-top:20px"><h2>Hall of Fame</h2>${showHallOfFame()}</div>
+`;
+// Check for save
+if(localStorage.getItem('umbral_core_save')){
+document.getElementById('continue-btn').style.display='inline-block';
+}
+}
+
+function startGame(){
+const seedInput=document.getElementById('seed-input');
+let seed=seedInput?seedInput.value.trim():'';
+if(!seed)seed=Math.floor(Math.random()*2147483647)||1;
+else seed=parseInt(seed)||seed.split('').reduce((a,c)=>((a<<5)-a+c.charCodeAt(0))|0,0);
+seed=Math.abs(seed)||1;
+newGame(seed);
+gameStarted=true;gameOver=false;
+enterFloor(1);
+addMessage('Welcome to the Depths of the Umbral Core!','special');
+addMessage('Use arrow keys/numpad/vi keys to move. Press > to descend stairs.','info');
+addMessage('Press i for inventory, / for look mode, x for auto-explore.','info');
+render();updateUI();
+closeOverlay();
+}
+
+function continueGame(){
+if(loadGame()){
+gameStarted=true;gameOver=false;
+addMessage('Game loaded.','info');
+render();updateUI();
+closeOverlay();
+}else{
+addMessage('No save found!','danger');
+}
+}
+
+// ==================== INIT ====================
+showTitleScreen();
+</script>
+</body>
+</html>

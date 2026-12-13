@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Verdania - Isometric City Builder</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#0a0a1a;font-family:'Segoe UI',Arial,sans-serif;user-select:none}
+#gameCanvas{display:block;cursor:crosshair}
+#toolbar{position:fixed;left:0;top:0;bottom:0;width:52px;background:rgba(15,15,35,0.92);display:flex;flex-direction:column;align-items:center;padding:4px 2px;gap:1px;z-index:10;border-right:1px solid rgba(255,255,255,0.08);overflow-y:auto}
+.tool-btn{width:44px;height:44px;border:2px solid transparent;border-radius:6px;background:rgba(255,255,255,0.04);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;flex-shrink:0}
+.tool-btn:hover{background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2)}
+.tool-btn.active{background:rgba(0,180,255,0.2);border-color:#0af}
+.tool-btn canvas{border-radius:3px}
+#topBar{position:fixed;top:0;left:52px;right:0;height:36px;background:rgba(15,15,35,0.92);display:flex;align-items:center;padding:0 10px;gap:12px;z-index:10;border-bottom:1px solid rgba(255,255,255,0.08);font-size:12px;color:#ccc}
+.stat{display:flex;align-items:center;gap:4px}
+.stat-val{color:#fff;font-weight:600}
+#speedControls{display:flex;gap:2px;margin-left:auto}
+.spd-btn{padding:2px 8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.05);color:#aaa;cursor:pointer;border-radius:3px;font-size:11px}
+.spd-btn.active{background:rgba(0,180,255,0.25);color:#fff;border-color:#0af}
+#overlayBar{position:fixed;bottom:0;left:52px;right:0;height:30px;background:rgba(15,15,35,0.92);display:flex;align-items:center;padding:0 10px;gap:6px;z-index:10;border-top:1px solid rgba(255,255,255,0.08)}
+.ov-btn{padding:2px 8px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);color:#999;cursor:pointer;border-radius:3px;font-size:10px}
+.ov-btn.active{background:rgba(0,180,255,0.2);color:#fff;border-color:#0af}
+#infoPanel{position:fixed;right:8px;top:44px;width:220px;background:rgba(15,15,35,0.92);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:10px;color:#ccc;font-size:11px;z-index:10;display:none}
+#infoPanel h3{color:#fff;margin-bottom:6px;font-size:13px}
+#infoPanel .row{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.05)}
+#demandPanel{position:fixed;left:58px;top:44px;width:60px;background:rgba(15,15,35,0.85);border:1px solid rgba(255,255,255,0.08);border-radius:6px;padding:6px;z-index:10;display:flex;flex-direction:column;align-items:center;gap:4px}
+#demandPanel canvas{border-radius:2px}
+#msgBox{position:fixed;left:50%;transform:translateX(-50%);bottom:40px;background:rgba(0,0,0,0.85);color:#fff;padding:8px 16px;border-radius:6px;font-size:12px;z-index:20;display:none;max-width:400px;text-align:center}
+#newCityDialog{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);z-index:100;display:flex;align-items:center;justify-content:center}
+#newCityDialog .dialog{background:#1a1a2e;border:1px solid rgba(255,255,255,0.15);border-radius:12px;padding:24px;color:#fff;min-width:320px}
+#newCityDialog h2{margin-bottom:12px;font-size:18px}
+#newCityDialog label{display:block;margin:8px 0 4px;font-size:12px;color:#aaa}
+#newCityDialog input,#newCityDialog select{width:100%;padding:6px 8px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:4px;color:#fff;font-size:13px}
+#newCityDialog button{margin-top:16px;padding:8px 24px;background:#0af;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px;font-weight:600}
+#newCityDialog button:hover{background:#0bf}
+#saveLoadPanel{position:fixed;right:8px;bottom:40px;background:rgba(15,15,35,0.92);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:8px;z-index:10;display:none;color:#ccc;font-size:11px}
+#saveLoadPanel button{padding:3px 8px;margin:2px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:#ccc;border-radius:3px;cursor:pointer;font-size:10px}
+#saveLoadPanel button:hover{background:rgba(0,180,255,0.2)}
+#chartPanel{position:fixed;right:8px;bottom:80px;background:rgba(15,15,35,0.92);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:8px;z-index:10;display:none}
+#chartPanel canvas{border-radius:4px}
+#milestonePopup{position:fixed;left:50%;transform:translateX(-50%);top:50px;background:rgba(0,100,0,0.9);color:#fff;padding:10px 20px;border-radius:8px;font-size:13px;z-index:30;display:none;text-align:center}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<div id="toolbar"></div>
+<div id="topBar">
+<div class="stat">💰 <span class="stat-val" id="moneyDisplay">$10,000</span></div>
+<div class="stat">👥 <span class="stat-val" id="popDisplay">0</span></div>
+<div class="stat">📅 <span class="stat-val" id="dateDisplay">Jan Y1</span></div>
+<div class="stat">⚡ <span class="stat-val" id="powerDisplay">0/0</span></div>
+<div class="stat">💧 <span class="stat-val" id="waterDisplay">0/0</span></div>
+<div id="speedControls">
+<button class="spd-btn" data-speed="0">⏸</button>
+<button class="spd-btn active" data-speed="1">▶</button>
+<button class="spd-btn" data-speed="2">▶▶</button>
+<button class="spd-btn" data-speed="3">▶▶▶</button>
+</div>
+</div>
+<div id="overlayBar">
+<span style="color:#888;font-size:10px;margin-right:4px">Overlay:</span>
+<button class="ov-btn active" data-ov="none">None</button>
+<button class="ov-btn" data-ov="power">Power</button>
+<button class="ov-btn" data-ov="water">Water</button>
+<button class="ov-btn" data-ov="traffic">Traffic</button>
+<button class="ov-btn" data-ov="pollution">Pollution</button>
+<button class="ov-btn" data-ov="landvalue">Land Value</button>
+<button class="ov-btn" data-ov="crime">Crime</button>
+<button class="ov-btn" data-ov="coverage">Coverage</button>
+</div>
+<div id="infoPanel"><h3 id="infoTitle">Info</h3><div id="infoBody"></div></div>
+<div id="demandPanel"><canvas id="demandCanvas" width="50" height="120"></canvas></div>
+<div id="msgBox"></div>
+<div id="milestonePopup"></div>
+<div id="saveLoadPanel">
+<div style="margin-bottom:4px;font-weight:600;color:#fff">Saved Cities</div>
+<div id="saveList"></div>
+<button onclick="saveCity()">💾 Save</button>
+<button onclick="showSaveLoad(false)">Close</button>
+</div>
+<div id="chartPanel"><canvas id="chartCanvas" width="200" height="100"></canvas></div>
+<div id="newCityDialog">
+<div class="dialog">
+<h2>🏗️ New City</h2>
+<label>City Name</label>
+<input type="text" id="cityNameInput" value="Verdania" maxlength="30">
+<label>Seed (leave blank for random)</label>
+<input type="text" id="seedInput" placeholder="random">
+<label>Map Size</label>
+<select id="mapSizeSelect">
+<option value="64">64×64</option>
+<option value="96">96×96</option>
+<option value="128">128×128</option>
+</select>
+<div style="display:flex;gap:8px;margin-top:16px">
+<button onclick="startNewCity()">Create City</button>
+<button onclick="loadSavedCity()" style="background:#555">Load Saved</button>
+</div>
+</div>
+</div>
+<script>
+// ==================== CONSTANTS ====================
+const T={EMPTY:0,WATER:1,BEACH:2,FOREST:3,SLOPE:4,ROAD:5,RES:6,COM:7,IND:8,PWRPLANT:9,WATERPUMP:10,PIPE:11,PARK:12,POLICE:13,FIRE:14,SCHOOL:15,HOSPITAL:16,POWERLINE:17};
+const TERRAIN_COLORS={0:'#5a7c3a',1:'#2266aa',2:'#d4b86a',3:'#2d5a1e',4:'#7a8a5a'};
+const BUILDING_COLORS={[T.ROAD]:'#666',[T.RES]:'#4a9',[T.COM]:'#48a',[T.IND]:'#a64',[T.PWRPLANT]:'#da5',[T.WATERPUMP]:'#39a',[T.PIPE]:'#357',[T.PARK]:'#3a3',[T.POLICE]:'#33a',[T.FIRE]:'#d33',[T.SCHOOL]:'#da5',[T.HOSPITAL]:'#e55',[T.POWERLINE]:'#aa8'};
+const COSTS={[T.ROAD]:100,[T.RES]:50,[T.COM]:80,[T.IND]:80,[T.PWRPLANT]:3000,[T.WATERPUMP]:1500,[T.PIPE]:20,[T.PARK]:200,[T.POLICE]:1000,[T.FIRE]:1000,[T.SCHOOL]:1500,[T.HOSPITAL]:2000,[T.POWERLINE]:10};
+const UPKEEP={[T.PWRPLANT]:100,[T.WATERPUMP]:50,[T.POLICE]:80,[T.FIRE]:80,[T.SCHOOL]:60,[T.HOSPITAL]:70};
+const TOOL_LIST=[
+{id:'select',name:'Select',icon:'sel',cost:0},
+{id:'bulldoze',name:'Bulldoze',icon:'bull',cost:-10},
+{id:'road',name:'Road',icon:'road',tile:T.ROAD},
+{id:'res',name:'Residential',icon:'res',tile:T.RES},
+{id:'com',name:'Commercial',icon:'com',tile:T.COM},
+{id:'ind',name:'Industrial',icon:'ind',tile:T.IND},
+{id:'pwrplant',name:'Power Plant',icon:'pwr',tile:T.PWRPLANT},
+{id:'waterpump',name:'Water Pump',icon:'wpump',tile:T.WATERPUMP},
+{id:'pipe',name:'Pipe',icon:'pipe',tile:T.PIPE},
+{id:'park',name:'Park',icon:'park',tile:T.PARK},
+{id:'police',name:'Police',icon:'police',tile:T.POLICE},
+{id:'fire',name:'Fire Station',icon:'fire',tile:T.FIRE},
+{id:'school',name:'School',icon:'school',tile:T.SCHOOL},
+{id:'hospital',name:'Hospital',icon:'hosp',tile:T.HOSPITAL},
+{id:'powerline',name:'Power Line',icon:'pline',tile:T.POWERLINE},
+];
+
+// ==================== GLOBALS ====================
+let canvas,ctx,W,H;
+let mapSize=64;
+let map=[];
+let buildings=[];
+let vehicles=[];
+let fires=[];
+let camX=0,camY=0,camZoom=1,camRot=0;
+let money=10000,population=0,tick=0,gameSpeed=1;
+let selectedTool='select';
+let overlayMode='none';
+let dragStart=null,isDragging=false;
+let mouseX=0,mouseY=0;
+let hoveredTile=null;
+let seed=12345;
+let rngState=0;
+let dayNightCycle=0;
+let milestones=[];
+let advisorMsg='',advisorTimer=0;
+let budgetHistory=[],popHistory=[];
+let demand={res:0,com:0,ind:0};
+let powerNetwork=null,waterNetwork=null;
+let totalPowerCap=0,totalPowerUse=0,totalWaterCap=0,totalWaterUse=0;
+let stormActive=false,stormTimer=0;
+let citySeed=0;
+let gameStarted=false;
+let saveSlots=[];
+
+// ==================== RNG ====================
+function initRng(s){rngState=s||1;if(rngState===0)rngState=1;}
+function rng(){rngState=(rngState*16807+0)%2147483647;return(rngState&0x7fffffff)/0x7fffffff;}
+function rngInt(a,b){return a+Math.floor(rng()*(b-a+1));}
+
+// ==================== NOISE ====================
+function noise2d(x,y,s){
+let n=Math.sin(x*12.9898+y*78.233+s*43.12345)*43758.5453;
+return n-Math.floor(n);
+}
+function smoothNoise(x,y,s){
+let ix=Math.floor(x),iy=Math.floor(y);
+let fx=x-ix,fy=y-iy;
+fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+let a=noise2d(ix,iy,s),b=noise2d(ix+1,iy,s);
+let c=noise2d(ix,iy+1,s),d=noise2d(ix+1,iy+1,s);
+return a+(b-a)*fx+(c-a)*fy+(d-a-c+b)*fx*fy;
+}
+function fbm(x,y,s,oct){
+let v=0,amp=1,freq=1,tot=0;
+for(let i=0;i<oct;i++){v+=smoothNoise(x*freq,y*freq,s+i*100)*amp;tot+=amp;amp*=0.5;freq*=2;}
+return v/tot;
+}
+
+// ==================== MAP GENERATION ====================
+function generateMap(){
+map=[];
+for(let i=0;i<mapSize*mapSize;i++)map[i]={type:T.EMPTY,elev:0,power:false,water:false,pollution:0,landValue:50,crime:0,traffic:0,building:null,fire:0,hasRoadAccess:false};
+let s=citySeed;
+for(let y=0;y<mapSize;y++)for(let x=0;x<mapSize;x++){
+let idx=y*mapSize+x;
+let nx=x/mapSize*4,ny=y/mapSize*4;
+let e=fbm(nx,ny,s,5);
+let m=fbm(nx+5.3,ny+5.3,s+50,4);
+map[idx].elev=e;
+if(e<0.3){map[idx].type=T.WATER;}
+else if(e<0.38){map[idx].type=T.BEACH;}
+else if(m>0.6&&e>0.4){map[idx].type=T.FOREST;}
+else if(e>0.7){map[idx].type=T.SLOPE;}
+else{map[idx].type=T.EMPTY;}
+}
+}
+
+// ==================== ISO PROJECTION ====================
+const TILE_W=32,TILE_H=16;
+function worldToScreen(wx,wy){
+let rx=wx,ry=wy;
+if(camRot===1){rx=wy;ry=mapSize-1-wx;}
+else if(camRot===2){rx=mapSize-1-wx;ry=mapSize-1-wy;}
+else if(camRot===3){rx=mapSize-1-wy;ry=wx;}
+let sx=(rx-ry)*TILE_W/2*camZoom+W/2-camX*camZoom;
+let sy=(rx+ry)*TILE_H/2*camZoom-H/2-camY*camZoom+100*camZoom;
+return[sx,sy];
+}
+function screenToWorld(sx,sy){
+let rx=(sx-W/2+camX*camZoom)/(TILE_W/2*camZoom)+(sy-H/2+camY*camZoom-100*camZoom)/(TILE_H/2*camZoom);
+let ry=(sy-H/2+camY*camZoom-100*camZoom)/(TILE_H/2*camZoom)-(sx-W/2+camX*camZoom)/(TILE_W/2*camZoom);
+let wx,wy;
+if(camRot===0){wx=(rx+ry)/2;wy=(ry-rx)/2;}
+else if(camRot===1){wx=mapSize-1-(ry-rx)/2;wy=(rx+ry)/2;}
+else if(camRot===2){wx=mapSize-1-(rx+ry)/2;wy=mapSize-1-(ry-rx)/2;}
+else{wx=(ry-rx)/2;wy=mapSize-1-(rx+ry)/2;}
+return[Math.floor(wx),Math.floor(wy)];
+}
+function getTile(x,y){
+if(x<0||y<0||x>=mapSize||y>=mapSize)return null;
+return map[y*mapSize+x];
+}
+
+// ==================== DRAWING ====================
+function drawIsoDiamond(sx,sy,color,w,h){
+ctx.fillStyle=color;
+ctx.beginPath();
+ctx.moveTo(sx,sy-h/2);
+ctx.lineTo(sx+w/2,sy);
+ctx.lineTo(sx,sy+h/2);
+ctx.lineTo(sx-w/2,sy);
+ctx.closePath();
+ctx.fill();
+}
+function drawIsoBlock(sx,sy,w,h,ht,topCol,sideCol1,sideCol2){
+let hw=w/2,hh=h/2;
+// top face
+ctx.fillStyle=topCol;
+ctx.beginPath();
+ctx.moveTo(sx,sy-hh-ht);
+ctx.lineTo(sx+hw,sy-ht);
+ctx.lineTo(sx,sy+hh-ht);
+ctx.lineTo(sx-hw,sy-ht);
+ctx.closePath();
+ctx.fill();
+// right face
+ctx.fillStyle=sideCol1;
+ctx.beginPath();
+ctx.moveTo(sx+hw,sy-ht);
+ctx.lineTo(sx,sy+hh-ht);
+ctx.lineTo(sx,sy+hh);
+ctx.lineTo(sx+hw,sy);
+ctx.closePath();
+ctx.fill();
+// left face
+ctx.fillStyle=sideCol2;
+ctx.beginPath();
+ctx.moveTo(sx-hw,sy-ht);
+ctx.lineTo(sx,sy+hh-ht);
+ctx.lineTo(sx,sy+hh);
+ctx.lineTo(sx-hw,sy);
+ctx.closePath();
+ctx.fill();
+}
+function darkenColor(hex,amt){
+let r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
+r=Math.max(0,Math.min(255,r-amt));g=Math.max(0,Math.min(255,g-amt));b=Math.max(0,Math.min(255,b-amt));
+return'#'+(r<<16|g<<8|b).toString(16).padStart(6,'0');
+}
+function lightenColor(hex,amt){
+let r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
+r=Math.min(255,r+amt);g=Math.min(255,g+amt);b=Math.min(255,b+amt);
+return'#'+(r<<16|g<<8|b).toString(16).padStart(6,'0');
+}
+
+function getOverlayColor(tile){
+if(!tile)return null;
+if(overlayMode==='power')return tile.power?'rgba(255,255,0,0.4)':'rgba(255,0,0,0.2)';
+if(overlayMode==='water')return tile.water?'rgba(0,100,255,0.4)':'rgba(255,0,0,0.2)';
+if(overlayMode==='traffic'){let v=Math.min(1,tile.traffic/10);return`rgba(${Math.floor(v*255)},${Math.floor((1-v)*255)},0,0.5)`;}
+if(overlayMode==='pollution'){let v=Math.min(1,tile.pollution/100);return`rgba(${Math.floor(v*200)},${Math.floor((1-v)*50)},${Math.floor(v*100)},0.5)`;}
+if(overlayMode==='landvalue'){let v=Math.min(1,tile.landValue/100);return`rgba(0,${Math.floor(v*255)},${Math.floor((1-v)*100)},0.4)`;}
+if(overlayMode==='crime'){let v=Math.min(1,tile.crime/100);return`rgba(${Math.floor(v*255)},0,${Math.floor(v*100)},0.4)`;}
+if(overlayMode==='coverage'){return tile.hasRoadAccess?'rgba(0,255,0,0.2)':'rgba(255,0,0,0.2)';}
+return null;
+}
+
+function drawTile(x,y){
+let tile=getTile(x,y);
+if(!tile)return;
+let[sx,sy]=worldToScreen(x,y);
+if(sx<-100||sx>W+100||sy<-100||sy>H+100)return;
+let w=TILE_W*camZoom,h=TILE_H*camZoom;
+let baseColor=TERRAIN_COLORS[tile.type]||'#5a7c3a';
+if(tile.type===T.EMPTY&&tile.building)baseColor=BUILDING_COLORS[tile.building.type]||'#888';
+// night dimming
+let nightFactor=0.5+0.5*Math.cos(dayNightCycle*Math.PI*2);
+if(nightFactor<0.3)baseColor=darkenColor(baseColor,Math.floor((0.3-nightFactor)*200));
+drawIsoDiamond(sx,sy,baseColor,w,h);
+// overlay
+let ov=getOverlayColor(tile);
+if(ov){
+ctx.globalAlpha=0.6;
+drawIsoDiamond(sx,sy,ov,w,h);
+ctx.globalAlpha=1;
+}
+// buildings
+if(tile.building){
+drawBuilding(sx,sy,tile.building,w,h);
+}
+// fire
+if(tile.fire>0){
+drawFire(sx,sy,w,h,tile.fire);
+}
+// hover highlight
+if(hoveredTile&&hoveredTile[0]===x&&hoveredTile[1]===y){
+ctx.strokeStyle='rgba(255,255,255,0.6)';
+ctx.lineWidth=2;
+ctx.beginPath();
+ctx.moveTo(sx,sy-h/2);ctx.lineTo(sx+w/2,sy);ctx.lineTo(sx,sy+h/2);ctx.lineTo(sx-w/2,sy);ctx.closePath();
+ctx.stroke();
+}
+}
+
+function drawBuilding(sx,sy,b,w,h){
+let ht=0;
+let baseCol=BUILDING_COLORS[b.type]||'#888';
+let density=b.density||1;
+if(b.type===T.ROAD){
+ht=2*camZoom;
+drawIsoBlock(sx,sy,w,h,ht,'#555','#444','#3a3a3a');
+return;
+}
+if(b.type===T.POWERLINE){
+ht=20*camZoom;
+ctx.strokeStyle='#aa8844';ctx.lineWidth=2*camZoom;
+ctx.beginPath();ctx.moveTo(sx,sy-ht);ctx.lineTo(sx,sy);ctx.stroke();
+ctx.beginPath();ctx.moveTo(sx-4*camZoom,sy-ht);ctx.lineTo(sx+4*camZoom,sy-ht);ctx.stroke();
+return;
+}
+if(b.type===T.PIPE){
+ht=1*camZoom;
+drawIsoBlock(sx,sy,w*0.3,h*0.3,ht,'#357','#246','#135');
+return;
+}
+if(b.type===T.PARK){
+ht=3*camZoom;
+drawIsoBlock(sx,sy,w*0.8,h*0.8,ht,'#3a3','#2a2','#1a1');
+// tree
+ctx.fillStyle='#2a5a1a';
+ctx.beginPath();ctx.moveTo(sx,sy-ht-12*camZoom);ctx.lineTo(sx+5*camZoom,sy-ht);ctx.lineTo(sx-5*camZoom,sy-ht);ctx.closePath();ctx.fill();
+return;
+}
+ht=(8+density*6)*camZoom;
+let topC=lightenColor(baseCol,30);
+let side1=darkenColor(baseCol,40);
+let side2=darkenColor(baseCol,70);
+drawIsoBlock(sx,sy,w*0.85,h*0.85,ht,topC,side1,side2);
+// windows at night
+if(dayNightCycle>0.6&&density>0){
+ctx.fillStyle='rgba(255,255,150,0.8)';
+let rows=Math.min(density,4);
+for(let r=0;r<rows;r++){
+let wy=sy-ht+r*(ht/rows)+ht/(rows*2);
+ctx.fillRect(sx-2*camZoom,wy-1*camZoom,2*camZoom,2*camZoom);
+ctx.fillRect(sx+2*camZoom,wy-1*camZoom,2*camZoom,2*camZoom);
+}
+}
+// special building decorations
+if(b.type===T.PWRPLANT){
+ctx.fillStyle='#ff4';ctx.beginPath();ctx.arc(sx,sy-ht-5*camZoom,3*camZoom,0,Math.PI*2);ctx.fill();
+}
+if(b.type===T.WATERPUMP){
+ctx.fillStyle='#3af';ctx.beginPath();ctx.arc(sx,sy-ht-4*camZoom,3*camZoom,0,Math.PI*2);ctx.fill();
+}
+if(b.type===T.FIRE){
+ctx.fillStyle='#f00';
+ctx.beginPath();ctx.moveTo(sx,sy-ht-8*camZoom);ctx.lineTo(sx+3*camZoom,sy-ht);ctx.lineTo(sx-3*camZoom,sy-ht);ctx.closePath();ctx.fill();
+}
+if(b.type===T.HOSPITAL){
+ctx.fillStyle='#fff';
+ctx.fillRect(sx-1*camZoom,sy-ht-6*camZoom,2*camZoom,6*camZoom);
+ctx.fillRect(sx-3*camZoom,sy-ht-4*camZoom,6*camZoom,2*camZoom);
+}
+}
+
+function drawFire(sx,sy,w,h,intensity){
+let t=tick*0.1;
+ctx.fillStyle=`rgba(255,${100+Math.sin(t)*50},0,${0.5+Math.sin(t*2)*0.3})`;
+let fh=(10+intensity*3)*camZoom;
+ctx.beginPath();
+ctx.moveTo(sx,sy-fh-Math.sin(t)*5*camZoom);
+ctx.lineTo(sx+4*camZoom,sy);
+ctx.lineTo(sx-4*camZoom,sy);
+ctx.closePath();
+ctx.fill();
+ctx.fillStyle=`rgba(255,200,0,${0.3+Math.sin(t*3)*0.2})`;
+ctx.beginPath();
+ctx.moveTo(sx+Math.sin(t)*2*camZoom,sy-fh*0.7);
+ctx.lineTo(sx+2*camZoom,sy);
+ctx.lineTo(sx-2*camZoom,sy);
+ctx.closePath();
+ctx.fill();
+}
+
+function drawVehicle(v){
+let[sx,sy]=worldToScreen(v.x,v.y);
+if(sx<-50||sx>W+50||sy<-50||sy>H+50)return;
+let s=3*camZoom;
+ctx.fillStyle=v.color||'#e55';
+ctx.fillRect(sx-s/2,sy-s/2-2*camZoom,s,s);
+}
+
+// ==================== SIMULATION ====================
+function simulate(){
+if(gameSpeed===0)return;
+for(let s=0;s<gameSpeed;s++){
+tick++;
+dayNightCycle=(tick%600)/600;
+if(tick%10===0)simulateTick();
+}
+}
+
+function simulateTick(){
+// update power/water networks every 50 ticks
+if(tick%50===0){
+computeNetworks();
+}
+// update demand
+demand.res=Math.max(0,Math.min(1,(population+100)/5000));
+demand.com=Math.max(0,Math.min(1,population/3000));
+demand.ind=Math.max(0,Math.min(1,population/2000));
+// grow/decline buildings
+if(tick%20===0){
+growBuildings();
+}
+// vehicles
+if(tick%5===0){
+updateVehicles();
+}
+// pollution spread
+if(tick%30===0){
+spreadPollution();
+}
+// fires
+if(tick%15===0){
+updateFires();
+}
+// random events
+if(tick%500===0&&rng()>0.7){
+triggerStorm();
+}
+if(tick%300===0){
+triggerFireEvent();
+}
+// budget
+if(tick%60===0){
+updateBudget();
+}
+// milestones
+if(tick%100===0){
+checkMilestones();
+}
+// advisor
+if(tick%200===0){
+updateAdvisor();
+}
+}
+
+function computeNetworks(){
+// Power flood fill
+totalPowerCap=0;totalPowerUse=0;
+for(let i=0;i<mapSize*mapSize;i++)map[i].power=false;
+let powerSources=[];
+for(let y=0;y<mapSize;y++)for(let x=0;x<mapSize;x++){
+let t=getTile(x,y);
+if(t&&t.building&&t.building.type===T.PWRPLANT){
+powerSources.push([x,y]);
+totalPowerCap+=500;
+}
+}
+// BFS power spread
+let visited=new Set();
+let queue=[...powerSources];
+let powerCount=0;
+while(queue.length>0&&powerCount<totalPowerCap){
+let[x,y]=queue.shift();
+let key=y*mapSize+x;
+if(visited.has(key))continue;
+visited.add(key);
+let t=getTile(x,y);
+if(!t)continue;
+t.power=true;
+powerCount++;
+if(t.building&&t.building.type!==T.PWRPLANT&&t.building.type!==T.POWERLINE&&t.building.type!==T.PIPE){
+totalPowerUse+=5+t.building.density*3;
+}
+// spread to adjacent
+for(let[dx,dy]of[[0,1],[0,-1],[1,0],[-1,0]]){
+let nx=x+dx,ny=y+dy;
+let nt=getTile(nx,ny);
+if(nt&&(nt.type===T.ROAD||nt.type===T.EMPTY||nt.type>=T.RES&&nt.type<=T.HOSPITAL||nt.type===T.POWERLINE)){
+if(!visited.has(ny*mapSize+nx))queue.push([nx,ny]);
+}
+}
+}
+// Water network
+totalWaterCap=0;totalWaterUse=0;
+for(let i=0;i<mapSize*mapSize;i++)map[i].water=false;
+let waterSources=[];
+for(let y=0;y<mapSize;y++)for(let x=0;x<mapSize;x++){
+let t=getTile(x,y);
+if(t&&t.building&&t.building.type===T.WATERPUMP){
+waterSources.push([x,y]);
+totalWaterCap+=300;
+}
+}
+visited=new Set();
+queue=[...waterSources];
+let waterCount=0;
+while(queue.length>0&&waterCount<totalWaterCap){
+let[x,y]=queue.shift();
+let key=y*mapSize+x;
+if(visited.has(key))continue;
+visited.add(key);
+let t=getTile(x,y);
+if(!t)continue;
+t.water=true;
+waterCount++;
+if(t.building&&t.building.type!==T.WATERPUMP&&t.building.type!==T.PIPE){
+totalWaterUse+=3+t.building.density*2;
+}
+for(let[dx,dy]of[[0,1],[0,-1],[1,0],[-1,0]]){
+let nx=x+dx,ny=y+dy;
+let nt=getTile(nx,ny);
+if(nt&&(nt.type===T.ROAD||nt.type===T.EMPTY||nt.type>=T.RES&&nt.type<=T.HOSPITAL||nt.type===T.PIPE)){
+if(!visited.has(ny*mapSize+nx))queue.push([nx,ny]);
+}
+}
+}
+}
+
+function growBuildings(){
+for(let y=0;y<mapSize;y++)for(let x=0;x<mapSize;x++){
+let t=getTile(x,y);
+if(!t)continue;
+if(t.type>=T.RES&&t.type<=T.IND){
+if(!t.building){
+// check if can grow
+if(t.power&&t.water&&hasRoadAccess(x,y)){
+let lv=t.landValue;
+let d=t.type===T.RES?demand.res:t.type===T.COM?demand.com:demand.ind;
+if(d>0.1&&lv>30&&rng()<d*0.3){
+t.building={type:t.type,density:1,residents:t.type===T.RES?rngInt(4,10):0,jobs:t.type===T.COM||t.type===T.IND?rngInt(5,15):0,age:0};
+}
+}
+}else{
+t.building.age++;
+// grow density
+if(t.building.density<5&&t.power&&t.water&&t.landValue>50&&rng()<0.05){
+t.building.density++;
+if(t.building.type===T.RES)t.building.residents=t.building.density*rngInt(6,12);
+else t.building.jobs=t.building.density*rngInt(5,10);
+}
+// decline
+if(!t.power||!t.water){
+if(rng()<0.1)t.building.density=Math.max(0,t.building.density-1);
+if(t.building.density<=0){t.building=null;}
+}
+}
+}
+// update land value
+if(t.type>=T.RES&&t.type<=T.IND){
+let lv=50;
+lv-=t.pollution*0.5;
+lv+=t.landValue>50?5:-2;
+// service bonus
+lv+=getServiceBonus(x,y);
+t.landValue=Math.max(0,Math.min(100,lv));
+}
+}
+// update population
+population=0;
+for(let i=0;i<mapSize*mapSize;i++){
+if(map[i].building&&map[i].building.type===T.RES){
+population+=map[i].building.residents;
+}
+}
+}
+
+function hasRoadAccess(x,y){
+for(let[dx,dy]of[[0,1],[0,-1],[1,0],[-1,0]]){
+let t=getTile(x+dx,y+dy);
+if(t&&t.type===T.ROAD)return true;
+}
+return false;
+}
+
+function getServiceBonus(x,y){
+let bonus=0;
+let services=[[T.PARK,3],[T.POLICE,5],[T.FIRE,4],[T.SCHOOL,6],[T.HOSPITAL,5]];
+for(let[stype,val]of services){
+for(let dy=-5;dy<=5;dy++)for(let dx=-5;dx<=5;dx++){
+let t=getTile(x+dx,y+dy);
+if(t&&t.building&&t.building.type===stype){
+let dist=Math.abs(dx)+Math.abs(dy);
+if(dist<=5)bonus+=val*(1-dist/6);
+}
+}
+}
+return Math.min(bonus,30);
+}
+
+function spreadPollution(){
+let newPollution=new Float32Array(mapSize*mapSize);
+for(let y=0;y<mapSize;y++)for(let x=0;x<mapSize;x++){
+let idx=y*mapSize+x;
+let t=map[idx];
+let source=0;
+if(t.building&&t.building.type===T.IND)source=10+t.building.density*5;
+if(t.type===T.ROAD)source=2+t.traffic*0.5;
+if(t.fire>0)source=20;
+newPollution[idx]=source;
+}
+for(let y=0;y<mapSize;y++)for(let x=0;x<mapSize;x++){
+let idx=y*mapSize+x;
+let sum=newPollution[idx];
+let count=1;
+for(let[dx,dy]of[[0,1],[0,-1],[1,0],[-1,0]]){
+let nx=x+dx,ny=y+dy;
+if(nx>=0&&ny>=0&&nx<mapSize&&ny<mapSize){
+sum+=newPollution[ny*mapSize+nx]*0.3;
+count+=0.3;
+}
+}
+map[idx].pollution=Math.max(0,map[idx].pollution*0.9+sum/count*0.1);
+}
+}
+
+function updateVehicles(){
+// spawn vehicles on roads
+if(vehicles.length<50+population/50){
+for(let attempts=0;attempts<5;attempts++){
+let x=rngInt(0,mapSize-1),y=rngInt(0,mapSize-1);
+let t=getTile(x,y);
+if(t&&t.type===T.ROAD&&!t.building){
+vehicles.push({x:x,y:y,tx:x,ty:y,progress:0,speed:0.05+rng()*0.05,color:`hsl(${rng()*360},60%,50%)`,path:[]});
+break;
+}
+}
+}
+// move vehicles
+for(let i=vehicles.length-1;i>=0;i--){
+let v=vehicles[i];
+v.progress+=v.speed;
+if(v.progress>=1){
+v.x=v.tx;v.y=v.ty;
+v.progress=0;
+// pick new direction
+let dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+let valid=dirs.filter(([dx,dy])=>{
+let t=getTile(v.x+dx,v.y+dy);
+return t&&t.type===T.ROAD;
+});
+if(valid.length>0){
+let[dx,dy]=valid[Math.floor(rng()*valid.length)];
+v.tx=v.x+dx;v.ty=v.y+dy;
+// congestion
+let t=getTile(v.x,v.y);
+if(t)t.traffic=Math.min(20,t.traffic+0.1);
+}else{
+vehicles.splice(i,1);
+}
+}else{
+v.x=v.x+(v.tx-v.x)*v.progress;
+v.y=v.y+(v.ty-v.y)*v.progress;
+}
+}
+// decay traffic
+if(tick%10===0){
+for(let i=0;i<mapSize*mapSize;i++){
+map[i].traffic=Math.max(0,map[i].traffic-0.05);
+}
+}
+}
+
+function updateFires(){
+for(let i=fires.length-1;i>=0;i--){
+let[x,y,intensity]=fires[i];
+let t=getTile(x,y);
+if(t){
+t.fire=intensity;
+// spread
+if(rng()<0.1*intensity){
+for(let[dx,dy]of[[0,1],[0,-1],[1,0],[-1,0]]){
+let nt=getTile(x+dx,y+dy);
+if(nt&&nt.type!==T.WATER&&nt.fire===0&&rng()<0.3){
+fires.push([x+dx,y+dy,1]);
+}
+}
+}
+// fire station coverage
+if(isCoveredByService(x,y,T.FIRE,5)){
+intensity-=0.3;
+fires[i][2]=intensity;
+}
+if(intensity<=0){
+t.fire=0;
+fires.splice(i,1);
+}
+}
+}
+}
+
+function isCoveredByService(x,y,type,range){
+for(let dy=-range;dy<=range;dy++)for(let dx=-range;dx<=range;dx++){
+let t=getTile(x+dx,y+dy);
+if(t&&t.building&&t.building.type===type){
+if(Math.abs(dx)+Math.abs(dy)<=range)return true;
+}
+}
+return false;
+}
+
+function triggerFireEvent(){
+let x=rngInt(0,mapSize-1),y=rngInt(0,mapSize-1);
+let t=getTile(x,y);
+if(t&&t.building&&t.building.type===T.IND&&rng()>0.5){
+fires.push([x,y,3]);
+showMessage('🔥 Fire reported in industrial district!');
+}
+}
+
+function triggerStorm(){
+stormActive=true;stormTimer=200;
+showMessage('⛈️ Storm approaching! Buildings may take damage.');
+setTimeout(()=>{
+stormActive=false;
+// damage random buildings
+for(let i=0;i<5;i++){
+let x=rngInt(0,mapSize-1),y=rngInt(0,mapSize-1);
+let t=getTile(x,y);
+if(t&&t.building&&rng()>0.7){
+t.building.density=Math.max(0,t.building.density-1);
+if(t.building.density<=0)t.building=null;
+}
+}
+},5000);
+}
+
+function updateBudget(){
+let income=0,expenses=0;
+// tax income
+for(let i=0;i<mapSize*mapSize;i++){
+let t=map[i];
+if(t.building){
+if(t.building.type===T.RES)income+=t.building.residents*0.5;
+if(t.building.type===T.COM||t.building.type===T.IND)income+=t.building.jobs*0.8;
+}
+}
+// service upkeep
+for(let i=0;i<mapSize*mapSize;i++){
+let t=map[i];
+if(t.building&&UPKEEP[t.building.type]){
+expenses+=UPKEEP[t.building.type];
+}
+}
+money+=Math.floor(income-expenses);
+budgetHistory.push({income:Math.floor(income),expenses:Math.floor(expenses),money:money});
+if(budgetHistory.length>100)budgetHistory.shift();
+popHistory.push(population);
+if(popHistory.length>100)popHistory.shift();
+}
+
+function checkMilestones(){
+let ms=[
+{name:'Hamlet',pop:100,unlocked:true},
+{name:'Village',pop:500,unlocked:false},
+{name:'Town',pop:2000,unlocked:false},
+{name:'City',pop:5000,unlocked:false},
+{name:'Metropolis',pop:15000,unlocked:false},
+];
+for(let m of ms){
+if(!m.unlocked&&population>=m.pop){
+m.unlocked=true;
+showMilestone(`🎉 Milestone: ${m.name}! Population ${m.pop}`);
+}
+}
+}
+
+function updateAdvisor(){
+let msgs=[];
+if(totalPowerUse>totalPowerCap*0.9)msgs.push('⚠️ Power shortage! Build more power plants.');
+if(totalWaterUse>totalWaterCap*0.9)msgs.push('⚠️ Water shortage! Build more water pumps.');
+if(money<1000)msgs.push('⚠️ Low funds! Increase taxes or reduce spending.');
+if(population>1000&&demand.res<0.1)msgs.push('📊 Residential demand is low.');
+if(fires.length>3)msgs.push('🔥 Multiple fires! Build fire stations.');
+if(msgs.length>0)showMessage(msgs[Math.floor(rng()*msgs.length)]);
+}
+
+// ==================== UI ====================
+function showMessage(msg){
+let box=document.getElementById('msgBox');
+box.textContent=msg;box.style.display='block';
+advisorTimer=180;
+}
+function showMilestone(msg){
+let box=document.getElementById('milestonePopup');
+box.textContent=msg;box.style.display='block';
+setTimeout(()=>box.style.display='none',4000);
+}
+
+function createToolbar(){
+let tb=document.getElementById('toolbar');
+tb.innerHTML='';
+for(let tool of TOOL_LIST){
+let btn=document.createElement('div');
+btn.className='tool-btn'+(selectedTool===tool.id?' active':'');
+btn.title=tool.name;
+let c=document.createElement('canvas');
+c.width=36;c.height=36;
+drawToolIcon(c,tool);
+btn.appendChild(c);
+btn.onclick=()=>{selectedTool=tool.id;createToolbar();};
+tb.appendChild(btn);
+}
+// save/load button
+let btn=document.createElement('div');
+btn.className='tool-btn';btn.title='Save/Load';
+btn.innerHTML='<span style="color:#fff;font-size:16px">💾</span>';
+btn.onclick=()=>{
+let p=document.getElementById('saveLoadPanel');
+p.style.display=p.style.display==='none'?'block':'none';
+refreshSaveList();
+};
+tb.appendChild(btn);
+}
+
+function drawToolIcon(c,tool){
+let cx=c.getContext('2d');
+cx.fillStyle='#222';cx.fillRect(0,0,36,36);
+cx.fillStyle='#aaa';cx.font='10px Arial';cx.textAlign='center';
+let icons={sel:'🔍',bull:'🗑️',road:'🛣️',res:'🏠',com:'🏢',ind:'🏭',pwr:'⚡',wpump:'💧',pipe:'🔧',park:'🌳',police:'🚔',fire:'🚒',school:'🏫',hosp:'🏥',pline:'🔌'};
+cx.font='20px serif';
+cx.fillText(icons[tool.icon]||'?',18,24);
+}
+
+function updateUI(){
+document.getElementById('moneyDisplay').textContent='$'+money.toLocaleString();
+document.getElementById('popDisplay').textContent=population.toLocaleString();
+let months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+let yr=Math.floor(tick/720)+1;
+let mo=Math.floor((tick%720)/60);
+document.getElementById('dateDisplay').textContent=months[mo]+' Y'+yr;
+document.getElementById('powerDisplay').textContent=totalPowerUse+'/'+totalPowerCap;
+document.getElementById('waterDisplay').textContent=totalWaterUse+'/'+totalWaterCap;
+// demand bars
+let dc=document.getElementById('demandCanvas');
+let dctx=dc.getContext('2d');
+dctx.fillStyle='#111';dctx.fillRect(0,0,50,120);
+dctx.fillStyle='#4a9';dctx.fillRect(5,100-demand.res*90,12,demand.res*90);
+dctx.fillStyle='#48a';dctx.fillRect(19,100-demand.com*90,12,demand.com*90);
+dctx.fillStyle='#a64';dctx.fillRect(33,100-demand.ind*90,12,demand.ind*90);
+dctx.fillStyle='#fff';dctx.font='8px Arial';dctx.textAlign='center';
+dctx.fillText('R',11,115);dctx.fillText('C',25,115);dctx.fillText('I',39,115);
+// advisor timer
+if(advisorTimer>0){advisorTimer--;if(advisorTimer<=0)document.getElementById('msgBox').style.display='none';}
+}
+
+function updateInfoPanel(x,y){
+let t=getTile(x,y);
+let panel=document.getElementById('infoPanel');
+if(!t){panel.style.display='none';return;}
+panel.style.display='block';
+let title='Tile ('+x+','+y+')';
+let body='';
+body+=`<div class="row"><span>Type</span><span>${getTileTypeName(t.type)}</span></div>`;
+body+=`<div class="row"><span>Land Value</span><span>${Math.floor(t.landValue)}</span></div>`;
+body+=`<div class="row"><span>Pollution</span><span>${Math.floor(t.pollution)}</span></div>`;
+body+=`<div class="row"><span>Power</span><span>${t.power?'✓':'✗'}</span></div>`;
+body+=`<div class="row"><span>Water</span><span>${t.water?'✓':'✗'}</span></div>`;
+if(t.building){
+body+=`<div class="row"><span>Density</span><span>${t.building.density}</span></div>`;
+if(t.building.residents)body+=`<div class="row"><span>Residents</span><span>${t.building.residents}</span></div>`;
+if(t.building.jobs)body+=`<div class="row"><span>Jobs</span><span>${t.building.jobs}</span></div>`;
+}
+document.getElementById('infoTitle').textContent=title;
+document.getElementById('infoBody').innerHTML=body;
+}
+
+function getTileTypeName(type){
+const names={[T.EMPTY]:'Empty',[T.WATER]:'Water',[T.BEACH]:'Beach',[T.FOREST]:'Forest',[T.SLOPE]:'Slope',[T.ROAD]:'Road',[T.RES]:'Residential',[T.COM]:'Commercial',[T.IND]:'Industrial',[T.PWRPLANT]:'Power Plant',[T.WATERPUMP]:'Water Pump',[T.PIPE]:'Pipe',[T.PARK]:'Park',[T.POLICE]:'Police',[T.FIRE]:'Fire Station',[T.SCHOOL]:'School',[T.HOSPITAL]:'Hospital',[T.POWERLINE]:'Power Line'};
+return names[type]||'Unknown';
+}
+
+function drawChart(){
+let c=document.getElementById('chartCanvas');
+let cx=c.getContext('2d');
+cx.fillStyle='#111';cx.fillRect(0,0,200,100);
+if(budgetHistory.length<2)return;
+let maxVal=Math.max(...budgetHistory.map(b=>Math.max(b.money,b.income,b.expenses)),1);
+let minVal=Math.min(...budgetHistory.map(b=>Math.min(b.money,0)),0);
+let range=maxVal-minVal||1;
+// money line
+cx.strokeStyle='#0f0';cx.lineWidth=1;cx.beginPath();
+for(let i=0;i<budgetHistory.length;i++){
+let x=i/budgetHistory.length*190+5;
+let y=95-(budgetHistory[i].money-minVal)/range*90;
+i===0?cx.moveTo(x,y):cx.lineTo(x,y);
+}cx.stroke();
+// income line
+cx.strokeStyle='#0af';cx.beginPath();
+for(let i=0;i<budgetHistory.length;i++){
+let x=i/budgetHistory.length*190+5;
+let y=95-(budgetHistory[i].income-minVal)/range*90;
+i===0?cx.moveTo(x,y):cx.lineTo(x,y);
+}cx.stroke();
+// labels
+cx.fillStyle='#0f0';cx.font='8px Arial';cx.fillText('Money',5,10);
+cx.fillStyle='#0af';cx.fillText('Income',50,10);
+}
+
+// ==================== SAVE/LOAD ====================
+function saveCity(){
+let name=document.getElementById('cityNameInput').value||'City';
+let data={name:name,seed:citySeed,money:money,tick:tick,population:population,
+mapData:Array.from(map,t=>({type:t.type,elev:t.elev,pollution:t.pollution,landValue:t.landValue,
+building:t.building?{type:t.building.type,density:t.building.density,residents:t.building.residents,jobs:t.building.jobs}:null}))};
+let saves=JSON.parse(localStorage.getItem('isometricCitySaves')||'[]');
+saves.push({name:name,date:new Date().toISOString(),data:btoa(JSON.stringify(data))});
+if(saves.length>10)saves.shift();
+localStorage.setItem('isometricCitySaves',JSON.stringify(saves));
+showMessage('💾 City saved!');
+refreshSaveList();
+}
+
+function loadSavedCity(){
+let saves=JSON.parse(localStorage.getItem('isometricCitySaves')||'[]');
+if(saves.length===0){showMessage('No saved cities found.');return;}
+let save=saves[saves.length-1];
+let data=JSON.parse(atob(save.data));
+initRng(data.seed);
+citySeed=data.seed;
+mapSize=Math.sqrt(data.mapData.length)|0;
+generateMap();
+for(let i=0;i<data.mapData.length;i++){
+let d=data.mapData[i];
+map[i].type=d.type;map[i].elev=d.elev;map[i].pollution=d.pollution;map[i].landValue=d.landValue;
+map[i].building=d.building;
+}
+money=data.money;tick=data.tick;
+document.getElementById('newCityDialog').style.display='none';
+gameStarted=true;
+showMessage('📂 City loaded!');
+}
+
+function refreshSaveList(){
+let list=document.getElementById('saveList');
+let saves=JSON.parse(localStorage.getItem('isometricCitySaves')||'[]');
+list.innerHTML='';
+for(let s of saves){
+let btn=document.createElement('button');
+btn.textContent=s.name+' ('+new Date(s.date).toLocaleDateString()+')';
+btn.onclick=()=>{
+let data=JSON.parse(atob(s.data));
+initRng(data.seed);citySeed=data.seed;
+mapSize=Math.sqrt(data.mapData.length)|0;
+generateMap();
+for(let i=0;i<data.mapData.length;i++){
+let d=data.mapData[i];
+map[i].type=d.type;map[i].elev=d.elev;map[i].pollution=d.pollution;map[i].landValue=d.landValue;
+map[i].building=d.building;
+}
+money=data.money;tick=data.tick;
+document.getElementById('newCityDialog').style.display='none';
+gameStarted=true;
+};
+list.appendChild(btn);
+}
+}
+
+// ==================== INPUT ====================
+let keys={};
+let isPanning=false,panStartX=0,panStartY=0,panCamX=0,panCamY=0;
+
+function setupInput(){
+canvas.addEventListener('mousedown',e=>{
+if(e.button===0){
+if(selectedTool==='select'){
+isPanning=true;panStartX=e.clientX;panStartY=e.clientY;panCamX=camX;panCamY=camY;
+}else{
+dragStart=[e.clientX,e.clientY];isDragging=true;
+}
+}else if(e.button===2){
+isPanning=true;panStartX=e.clientX;panStartY=e.clientY;panCamX=camX;panCamY=camY;
+}
+});
+canvas.addEventListener('mousemove',e=>{
+mouseX=e.clientX;mouseY=e.clientY;
+let[wx,wy]=screenToWorld(e.clientX,e.clientY);
+hoveredTile=[wx,wy];
+if(isPanning){
+camX=panCamX-(e.clientX-panStartX)/camZoom;
+camY=panCamY-(e.clientY-panStartY)/camZoom;
+}
+if(isDragging&&dragStart){
+// paint while dragging
+let[px,py]=screenToWorld(e.clientX,e.clientY);
+paintTile(px,py);
+}
+});
+canvas.addEventListener('mouseup',e=>{
+if(e.button===0&&isDragging&&dragStart){
+let[wx,wy]=screenToWorld(e.clientX,e.clientY);
+paintTile(wx,wy);
+}
+isPanning=false;isDragging=false;dragStart=null;
+});
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+canvas.addEventListener('wheel',e=>{
+e.preventDefault();
+let oldZoom=camZoom;
+camZoom*=e.deltaY<0?1.1:0.9;
+camZoom=Math.max(0.3,Math.min(4,camZoom));
+},{passive:false});
+
+document.addEventListener('keydown',e=>{
+keys[e.key]=true;
+if(e.key==='r'||e.key==='R'){camRot=(camRot+1)%4;}
+if(e.key==='Escape'){selectedTool='select';createToolbar();}
+if(e.key===' '){gameSpeed=gameSpeed===0?1:0;updateSpeedButtons();}
+});
+document.addEventListener('keyup',e=>{keys[e.key]=false;});
+
+// speed buttons
+document.querySelectorAll('.spd-btn').forEach(btn=>{
+btn.addEventListener('click',()=>{
+gameSpeed=parseInt(btn.dataset.speed);
+updateSpeedButtons();
+});
+});
+// overlay buttons
+document.querySelectorAll('.ov-btn').forEach(btn=>{
+btn.addEventListener('click',()=>{
+overlayMode=btn.dataset.ov;
+document.querySelectorAll('.ov-btn').forEach(b=>b.classList.remove('active'));
+btn.classList.add('active');
+});
+});
+}
+
+function updateSpeedButtons(){
+document.querySelectorAll('.spd-btn').forEach(btn=>{
+btn.classList.toggle('active',parseInt(btn.dataset.speed)===gameSpeed);
+});
+}
+
+function paintTile(x,y){
+if(!gameStarted)return;
+let t=getTile(x,y);
+if(!t)return;
+if(selectedTool==='bulldoze'){
+if(t.building){
+let cost=COSTS[t.building.type]||50;
+if(money>=Math.abs(cost)){
+money-=Math.abs(cost);
+t.building=null;t.fire=0;
+}
+}
+return;
+}
+let tool=TOOL_LIST.find(tl=>tl.id===selectedTool);
+if(!tool||!tool.tile&&tool.tile!==0)return;
+let tileType=tool.tile;
+if(tileType===undefined)return;
+if(tileType===T.ROAD){
+if(t.type===T.WATER)return;
+if(money>=COSTS[T.ROAD]){
+money-=COSTS[T.ROAD];
+t.type=T.ROAD;t.building={type:T.ROAD,density:1};
+}
+return;
+}
+if(tileType>=T.RES&&tileType<=T.HOSPITAL){
+if(t.type===T.WATER)return;
+if(money>=(COSTS[tileType]||100)){
+money-=(COSTS[tileType]||100);
+t.type=tileType;
+if(tileType===T.PWRPLANT||tileType===T.WATERPUMP||tileType===T.POLICE||tileType===T.FIRE||tileType===T.SCHOOL||tileType===T.HOSPITAL){
+t.building={type:tileType,density:1,residents:0,jobs:0,age:0};
+}else{
+t.building=null;
+}
+}
+return;
+}
+if(tileType===T.POWERLINE){
+if(t.type===T.WATER)return;
+if(money>=COSTS[T.POWERLINE]){
+money-=COSTS[T.POWERLINE];
+t.type=T.POWERLINE;t.building={type:T.POWERLINE,density:1};
+}
+return;
+}
+if(tileType===T.PIPE){
+if(money>=COSTS[T.PIPE]){
+money-=COSTS[T.PIPE];
+t.type=T.PIPE;t.building={type:T.PIPE,density:1};
+}
+return;
+}
+}
+
+// ==================== MAIN LOOP ====================
+function resize(){
+W=window.innerWidth;H=window.innerHeight;
+canvas.width=W;canvas.height=H;
+}
+
+function render(){
+ctx.fillStyle=stormActive?'#1a1a2a':'#0a0a1a';
+ctx.fillRect(0,0,W,H);
+// sky gradient based on day/night
+let nightFactor=0.5+0.5*Math.cos(dayNightCycle*Math.PI*2);
+let skyTop=`rgb(${Math.floor(10+nightFactor*30)},${Math.floor(10+nightFactor*20)},${Math.floor(30+nightFactor*60)})`;
+ctx.fillStyle=skyTop;
+ctx.fillRect(0,0,W,H*0.3);
+// draw tiles with depth sorting
+let tiles=[];
+for(let y=0;y<mapSize;y++)for(let x=0;x<mapSize;x++){
+let[sx,sy]=worldToScreen(x,y);
+if(sx>-50&&sx<W+50&&sy>-50&&sy<H+50){
+tiles.push({x,y,sx,sy,depth:x+y});
+}
+}
+tiles.sort((a,b)=>a.depth-b.depth);
+for(let t of tiles){
+drawTile(t.x,t.y);
+}
+// draw vehicles
+for(let v of vehicles){
+drawVehicle(v);
+}
+// storm effect
+if(stormActive){
+ctx.fillStyle='rgba(0,0,30,0.3)';
+ctx.fillRect(0,0,W,H);
+// rain
+ctx.strokeStyle='rgba(150,150,255,0.3)';
+ctx.lineWidth=1;
+for(let i=0;i<50;i++){
+let rx=(tick*3+i*73)%W;
+let ry=(tick*5+i*137)%H;
+ctx.beginPath();ctx.moveTo(rx,ry);ctx.lineTo(rx-2,ry+10);ctx.stroke();
+}
+}
+// night overlay
+if(nightFactor<0.4){
+ctx.fillStyle=`rgba(0,0,30,${(0.4-nightFactor)*0.5})`;
+ctx.fillRect(0,0,W,H);
+}
+}
+
+function gameLoop(){
+if(!gameStarted){requestAnimationFrame(gameLoop);return;}
+// keyboard pan
+let panSpeed=5/camZoom;
+if(keys['ArrowLeft']||keys['a'])camX-=panSpeed;
+if(keys['ArrowRight']||keys['d'])camX+=panSpeed;
+if(keys['ArrowUp']||keys['w'])camY-=panSpeed;
+if(keys['ArrowDown']||keys['s'])camY+=panSpeed;
+simulate();
+render();
+if(tick%10===0)updateUI();
+if(tick%60===0)drawChart();
+requestAnimationFrame(gameLoop);
+}
+
+function startNewCity(){
+let nameInput=document.getElementById('cityNameInput').value;
+let seedInput=document.getElementById('seedInput').value;
+let sizeInput=parseInt(document.getElementById('mapSizeSelect').value);
+citySeed=seedInput?parseInt(seedInput)||seedInput.split('').reduce((a,c)=>a+c.charCodeAt(0),0):Math.floor(Math.random()*999999);
+initRng(citySeed);
+mapSize=sizeInput;
+generateMap();
+money=10000;population=0;tick=0;
+vehicles=[];fires=[];
+budgetHistory=[];popHistory=[];
+camX=mapSize*TILE_W/4;camY=mapSize*TILE_H/2;
+camZoom=1;camRot=0;
+document.getElementById('newCityDialog').style.display='none';
+gameStarted=true;
+showMessage('🏗️ Welcome to '+nameInput+'! Start building your city.');
+computeNetworks();
+}
+
+// ==================== INIT ====================
+function init(){
+canvas=document.getElementById('gameCanvas');
+ctx=canvas.getContext('2d');
+resize();
+window.addEventListener('resize',resize);
+setupInput();
+createToolbar();
+gameLoop();
+}
+
+init();
+</script>
+</body>
+</html>

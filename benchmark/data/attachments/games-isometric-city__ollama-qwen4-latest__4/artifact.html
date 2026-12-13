@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Verdant Sparks</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0e14; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+  #canvas { display: block; cursor: crosshair; }
+  #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+  #toolbar { position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 4px; pointer-events: all; }
+  .tool-btn { width: 44px; height: 44px; border: 2px solid #2a3a4a; border-radius: 6px;
+    background: #111820; cursor: pointer; display: flex; align-items: center;
+    justify-content: center; transition: border-color 0.15s; }
+  .tool-btn:hover { border-color: #4a9eff; }
+  .tool-btn.active { border-color: #4a9eff; background: #1a2a3a; }
+  .tool-btn canvas { border-radius: 4px; }
+  #topbar { position: absolute; top: 0; left: 0; right: 0; height: 40px;
+    background: rgba(10,14,20,0.9); border-bottom: 1px solid #2a3a4a;
+    display: flex; align-items: center; padding: 0 12px; gap: 16px;
+    pointer-events: all; font-size: 13px; color: #8ab4d4; }
+  #topbar span { display: flex; align-items: center; gap: 4px; }
+  #topbar .val { color: #e0f0ff; font-weight: 600; }
+  #speed-btns { display: flex; gap: 4px; margin-left: auto; }
+  .spd-btn { padding: 4px 10px; border: 1px solid #2a3a4a; border-radius: 4px;
+    background: #111820; color: #8ab4d4; cursor: pointer; font-size: 12px; }
+  .spd-btn.active { border-color: #4a9eff; color: #e0f0ff; background: #1a2a3a; }
+  #overlay-btns { display: flex; gap: 4px; }
+  .ov-btn { padding: 3px 8px; border: 1px solid #2a3a4a; border-radius: 4px;
+    background: #111820; color: #6a8a9a; cursor: pointer; font-size: 11px; }
+  .ov-btn.active { border-color: #4a9eff; color: #e0f0ff; }
+  #infopanel { position: absolute; right: 10px; top: 50px; width: 220px;
+    background: rgba(10,14,20,0.92); border: 1px solid #2a3a4a; border-radius: 8px;
+    padding: 12px; pointer-events: all; font-size: 12px; color: #8ab4d4; display: none; }
+  #infopanel h3 { color: #e0f0ff; margin-bottom: 8px; font-size: 14px; }
+  #infopanel .row { display: flex; justify-content: space-between; margin: 3px 0; }
+  #infopanel .row .val { color: #e0f0ff; }
+  #demand-bar { position: absolute; right: 10px; bottom: 60px; width: 120px;
+    background: rgba(10,14,20,0.85); border: 1px solid #2a3a4a; border-radius: 8px;
+    padding: 8px; pointer-events: all; }
+  #demand-bar canvas { width: 100%; }
+  #minimap { position: absolute; left: 64px; bottom: 10px; pointer-events: all; }
+  #advisors { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    max-width: 500px; pointer-events: none; }
+  .advisor-msg { background: rgba(10,14,20,0.9); border: 1px solid #2a4a3a;
+    border-radius: 6px; padding: 6px 12px; margin: 3px 0; font-size: 12px;
+    color: #8ab4d4; animation: fadeIn 0.3s; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  #new-city-dialog { position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.8); display: flex; align-items: center;
+    justify-content: center; pointer-events: all; }
+  #new-city-dialog .box { background: #111820; border: 1px solid #2a3a4a;
+    border-radius: 12px; padding: 24px; min-width: 300px; color: #8ab4d4; }
+  #new-city-dialog h2 { color: #e0f0ff; margin-bottom: 16px; }
+  #new-city-dialog label { display: block; margin: 8px 0 4px; font-size: 12px; }
+  #new-city-dialog input, #new-city-dialog select {
+    width: 100%; padding: 6px 10px; background: #0a0e14; border: 1px solid #2a3a4a;
+    border-radius: 4px; color: #e0f0ff; font-size: 13px; }
+  #new-city-dialog button { margin-top: 16px; width: 100%; padding: 8px;
+    background: #1a3a5a; border: 1px solid #4a9eff; border-radius: 6px;
+    color: #e0f0ff; cursor: pointer; font-size: 14px; }
+  #new-city-dialog button:hover { background: #2a4a6a; }
+  #load-dialog { position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.8); display: none; align-items: center;
+    justify-content: center; pointer-events: all; }
+  #load-dialog .box { background: #111820; border: 1px solid #2a3a4a;
+    border-radius: 12px; padding: 24px; min-width: 300px; color: #8ab4d4; }
+  #load-dialog h2 { color: #e0f0ff; margin-bottom: 16px; }
+  .save-slot { padding: 8px; margin: 4px 0; background: #0a0e14;
+    border: 1px solid #2a3a4a; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .save-slot:hover { border-color: #4a9eff; }
+  #chart-panel { position: absolute; left: 64px; top: 50px; width: 200px;
+    background: rgba(10,14,20,0.85); border: 1px solid #2a3a4a; border-radius: 8px;
+    padding: 8px; pointer-events: all; display: none; }
+  #chart-panel canvas { width: 100%; }
+  #chart-toggle { position: absolute; left: 10px; top: 50px; pointer-events: all; }
+  #milestone-popup { position: absolute; top: 50px; left: 50%; transform: translateX(-50%);
+    background: rgba(20,40,20,0.95); border: 1px solid #4a9a4a; border-radius: 8px;
+    padding: 10px 20px; font-size: 13px; color: #a0ffa0; display: none;
+    pointer-events: none; text-align: center; }
+  #tooltip { position: absolute; background: rgba(10,14,20,0.95); border: 1px solid #2a3a4a;
+    border-radius: 4px; padding: 4px 8px; font-size: 11px; color: #8ab4d4;
+    pointer-events: none; display: none; white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="ui">
+  <div id="topbar">
+    <span>💰 <span class="val" id="money-display">$10,000</span></span>
+    <span>👥 <span class="val" id="pop-display">0</span></span>
+    <span>📅 <span class="val" id="date-display">Year 1, Month 1</span></span>
+    <span>⚡ <span class="val" id="power-display">0/0</span></span>
+    <span>💧 <span class="val" id="water-display">0/0</span></span>
+    <div id="overlay-btns">
+      <button class="ov-btn active" data-ov="none">None</button>
+      <button class="ov-btn" data-ov="power">Power</button>
+      <button class="ov-btn" data-ov="water">Water</button>
+      <button class="ov-btn" data-ov="pollution">Pollute</button>
+      <button class="ov-btn" data-ov="landvalue">Land</button>
+      <button class="ov-btn" data-ov="crime">Crime</button>
+      <button class="ov-btn" data-ov="traffic">Traffic</button>
+    </div>
+    <div id="speed-btns">
+      <button class="spd-btn" data-spd="0">⏸</button>
+      <button class="spd-btn active" data-spd="1">▶</button>
+      <button class="spd-btn" data-spd="2">▶▶</button>
+      <button class="spd-btn" data-spd="3">▶▶▶</button>
+    </div>
+  </div>
+  <div id="toolbar"></div>
+  <div id="infopanel">
+    <h3 id="info-title">—</h3>
+    <div class="row"><span>Level</span><span class="val" id="info-level">—</span></div>
+    <div class="row"><span>Residents</span><span class="val" id="info-res">—</span></div>
+    <div class="row"><span>Jobs</span><span class="val" id="info-jobs">—</span></div>
+    <div class="row"><span>Power</span><span class="val" id="info-power">—</span></div>
+    <div class="row"><span>Water</span><span class="val" id="info-water">—</span></div>
+    <div class="row"><span>Land Value</span><span class="val" id="info-lv">—</span></div>
+    <div class="row"><span>Crime</span><span class="val" id="info-crime">—</span></div>
+    <div class="row"><span>Pollution</span><span class="val" id="info-poll">—</span></div>
+  </div>
+  <div id="demand-bar">
+    <div style="font-size:11px;color:#6a8a9a;margin-bottom:4px;">Zone Demand</div>
+    <canvas id="demand-canvas" width="120" height="60"></canvas>
+  </div>
+  <canvas id="minimap" width="150" height="150"></canvas>
+  <div id="advisors"></div>
+  <div id="chart-panel">
+    <div style="font-size:11px;color:#6a8a9a;margin-bottom:4px;">Budget History</div>
+    <canvas id="chart-canvas" width="180" height="80"></canvas>
+  </div>
+  <button id="chart-toggle" class="ov-btn">📊</button>
+  <div id="milestone-popup"></div>
+  <div id="tooltip"></div>
+</div>
+<div id="new-city-dialog">
+  <div class="box">
+    <h2>🌱 Verdant Sparks</h2>
+    <label>City Name</label>
+    <input type="text" id="city-name-input" value="New Verdant" maxlength="24">
+    <label>Seed (leave blank for random)</label>
+    <input type="text" id="seed-input" placeholder="random">
+    <label>Starting Funds</label>
+    <select id="funds-select">
+      <option value="10000">Easy ($10,000)</option>
+      <option value="5000">Normal ($5,000)</option>
+      <option value="2000">Hard ($2,000)</option>
+    </select>
+    <br>
+    <button id="start-btn">Create City</button>
+    <button id="load-btn" style="margin-top:8px;background:#0a1a2a;">Load Saved City</button>
+  </div>
+</div>
+<div id="load-dialog">
+  <div class="box">
+    <h2>Load City</h2>
+    <div id="save-slots"></div>
+    <button onclick="document.getElementById('load-dialog').style.display='none'" style="margin-top:12px;width:100%;padding:6px;background:#0a1a2a;border:1px solid #2a3a4a;border-radius:4px;color:#8ab4d4;cursor:pointer;">Cancel</button>
+  </div>
+</div>
+
+<script>
+// ─── CONSTANTS ────────────────────────────────────────────────────────────────
+const MAP_W = 64, MAP_H = 64;
+const TILE_W = 64, TILE_H = 32;
+const SPEEDS = [0, 1, 3, 8]; // ticks per frame: pause, slow, medium, fast
+const MONTH_TICKS = 30;
+const DAY_TICKS = 4;
+
+// Tile types
+const T_WATER=0, T_SAND=1, T_GRASS=2, T_FOREST=3, T_ROCK=4;
+// Building types
+const B_NONE=0, B_ROAD=1, B_RES=2, B_COM=3, B_IND=4,
+      B_POWER=5, B_PUMP=6, B_PIPE=7, B_WIRE=8,
+      B_PARK=9, B_POLICE=10, B_FIRE=11, B_SCHOOL=12, B_HOSP=13;
+
+// Tool definitions
+const TOOLS = [
+  {id:'bulldoze', label:'🔨', name:'Bulldoze', cost:10},
+  {id:'road',     label:'🛣',  name:'Road', cost:20},
+  {id:'res',      label:'🏠', name:'Residential', cost:50},
+  {id:'com',      label:'🏪', name:'Commercial', cost:60},
+  {id:'ind',      label:'🏭', name:'Industrial', cost:80},
+  {id:'power',    label:'⚡', name:'Power Plant', cost:500},
+  {id:'pump',     label:'💧', name:'Water Pump', cost:300},
+  {id:'pipe',     label:'〰',  name:'Pipe', cost:15},
+  {id:'wire',     label:'⚡', name:'Power Line', cost:15},
+  {id:'park',     label:'🌳', name:'Park', cost:40},
+  {id:'police',   label:'🚔', name:'Police', cost:400},
+  {id:'fire',     label:'🚒', name:'Fire Station', cost:400},
+  {id:'school',   label:'🏫', name:'School', cost:600},
+  {id:'hosp',     label:'🏥', name:'Hospital', cost:800},
+  {id:'underground', label:'⬇', name:'Underground View', cost:0},
+];
+
+// ─── STATE ────────────────────────────────────────────────────────────────────
+let G = {
+  money: 10000, pop: 0, year: 1, month: 1, tick: 0,
+  speed: 1, overlay: 'none', tool: 'road',
+  camX: 0, camY: 0, zoom: 1, rotation: 0, // 0=NE,1=SE,2=SW,3=NW
+  underground: false,
+  demand: {res:0.5, com:0.3, ind:0.2},
+  citySeed: 0, cityName: 'New Verdant',
+  loans: [], // {amount, rate, monthsLeft}
+  budgetHistory: [], // [{income, expense}]
+  milestones: [],
+  advisorMsgs: [],
+  fires: [], // [{x,y,timer}]
+  storm: null, // {x,y,radius,timer}
+  dayTime: 0, // 0..1 day/night cycle
+  loanDebt: 0,
+};
+
+let tiles, buildings, powered, watered;
+let cars = []; // {x,y,tx,ty,progress,speed,type}
+let rng; // seeded random
+
+// ─── RNG ──────────────────────────────────────────────────────────────────────
+function makeRNG(seed) {
+  let s = seed >>> 0;
+  return function() {
+    s ^= s << 13; s ^= s >> 17; s ^= s << 5; s >>>= 0;
+    return s / 0xFFFFFFFF;
+  };
+}
+rng = makeRNG(Date.now());
+
+// ─── MAP GENERATION ───────────────────────────────────────────────────────────
+function generateMap(seed) {
+  rng = makeRNG(seed);
+  tiles = new Uint8Array(MAP_W * MAP_H);
+  buildings = new Uint8Array(MAP_W * MAP_H);
+  powered = new Uint8Array(MAP_W * MAP_H);
+  watered = new Uint8Array(MAP_W * MAP_H);
+
+  // Simplex-like noise via layered random
+  const noise = new Float32Array(MAP_W * MAP_H);
+  const noise2 = new Float32Array(MAP_W * MAP_H);
+  // Generate base noise
+  for (let i = 0; i < MAP_W * MAP_H; i++) noise[i] = rng();
+  // Smooth it
+  for (let pass = 0; pass < 4; pass++) {
+    const tmp = new Float32Array(noise);
+    for (let y = 1; y < MAP_H-1; y++) for (let x = 1; x < MAP_W-1; x++) {
+      const i = y*MAP_W+x;
+      tmp[i] = (tmp[i]*4 + tmp[i-1] + tmp[i+1] + tmp[i-MAP_W] + tmp[i+MAP_W]) / 8;
+    }
+    noise.set(tmp);
+  }
+  // Second layer for forests
+  for (let i = 0; i < MAP_W * MAP_H; i++) noise2[i] = rng();
+  for (let pass = 0; pass < 3; pass++) {
+    const tmp = new Float32Array(noise2);
+    for (let y = 1; y < MAP_H-1; y++) for (let x = 1; x < MAP_W-1; x++) {
+      const i = y*MAP_W+x;
+      tmp[i] = (tmp[i]*4 + tmp[i-1] + tmp[i+1] + tmp[i-MAP_W] + tmp[i+MAP_W]) / 8;
+    }
+    noise2.set(tmp);
+  }
+
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    const n = noise[i];
+    const n2 = noise2[i];
+    // Distance from center for water
+    const cx = MAP_W/2, cy = MAP_H/2;
+    const dist = Math.sqrt((x-cx)*(x-cx)+(y-cy)*(y-cy)) / (MAP_W*0.5);
+    if (n < 0.3 && dist > 0.7) tiles[i] = T_WATER;
+    else if (n < 0.35 && dist > 0.5) tiles[i] = T_SAND;
+    else if (n2 > 0.65 && n > 0.4) tiles[i] = T_FOREST;
+    else if (n > 0.7) tiles[i] = T_ROCK;
+    else tiles[i] = T_GRASS;
+  }
+}
+
+// ─── ISO COORDS ───────────────────────────────────────────────────────────────
+function isoToScreen(tx, ty) {
+  const r = G.rotation;
+  let rx = tx, ry = ty;
+  if (r === 1) { rx = MAP_H-1-ty; ry = tx; }
+  else if (r === 2) { rx = MAP_W-1-tx; ry = MAP_H-1-ty; }
+  else if (r === 3) { rx = ty; ry = MAP_W-1-tx; }
+  const sx = (rx - ry) * TILE_W * 0.5;
+  const sy = (rx + ry) * TILE_H * 0.5;
+  return [sx, sy];
+}
+
+function screenToTile(sx, sy) {
+  // Inverse
+  const rx = (sx / (TILE_W*0.5) + sy / (TILE_H*0.5)) * 0.5;
+  const ry = (sy / (TILE_H*0.5) - sx / (TILE_W*0.5)) * 0.5;
+  let tx = rx, ty = ry;
+  const r = G.rotation;
+  if (r === 1) { tx = ry; ty = MAP_H-1-rx; }
+  else if (r === 2) { tx = MAP_W-1-rx; ty = MAP_H-1-ry; }
+  else if (r === 3) { tx = MAP_W-1-ry; ty = rx; }
+  return [Math.floor(tx), Math.floor(ry)];
+}
+
+// ─── CANVAS SETUP ─────────────────────────────────────────────────────────────
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const mmCanvas = document.getElementById('minimap');
+const mmCtx = mmCanvas.getContext('2d');
+const demandCanvas = document.getElementById('demand-canvas');
+const demandCtx = demandCanvas.getContext('2d');
+const chartCanvas = document.getElementById('chart-canvas');
+const chartCtx = chartCanvas.getContext('2d');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ─── DRAWING HELPERS ──────────────────────────────────────────────────────────
+function drawIsoDiamond(ctx, sx, sy, w, h, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - h*0.5);
+  ctx.lineTo(sx + w*0.5, sy);
+  ctx.lineTo(sx, sy + h*0.5);
+  ctx.lineTo(sx - w*0.5, sy);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.5; ctx.stroke(); }
+}
+
+function getTileColor(type, powered, watered, overlay) {
+  if (overlay === 'power') return powered ? 'rgba(255,220,0,0.6)' : 'rgba(0,0,0,0.4)';
+  if (overlay === 'water') return watered ? 'rgba(0,150,255,0.6)' : 'rgba(0,0,0,0.4)';
+  if (overlay === 'pollution') return null; // handled separately
+  if (overlay === 'landvalue') return null;
+  if (overlay === 'crime') return null;
+  if (overlay === 'traffic') return null;
+  switch(type) {
+    case T_WATER: return '#1a4a7a';
+    case T_SAND: return '#c4a86a';
+    case T_GRASS: return '#3a7a3a';
+    case T_FOREST: return '#1a4a1a';
+    case T_ROCK: return '#5a5a5a';
+    default: return '#3a7a3a';
+  }
+}
+
+function getBuildingColor(type) {
+  switch(type) {
+    case B_ROAD: return '#4a4a4a';
+    case B_RES: return '#5a8abf';
+    case B_COM: return '#bf8a3a';
+    case B_IND: return '#8a5a3a';
+    case B_POWER: return '#ffdd00';
+    case B_PUMP: return '#3a9fff';
+    case B_PIPE: return '#2a6a9a';
+    case B_WIRE: return '#9a9a00';
+    case B_PARK: return '#2aaa2a';
+    case B_POLICE: return '#3a3abf';
+    case B_FIRE: return '#bf3a3a';
+    case B_SCHOOL: return '#3abf8a';
+    case B_HOSP: return '#ff6a6a';
+    default: return null;
+  }
+}
+
+// ─── BUILDING DATA ────────────────────────────────────────────────────────────
+// Per-tile building info: level, powered, watered, residents, jobs
+const bldgData = new Map(); // key: y*MAP_W+x, value: {type, level, res, jobs, powered, watered}
+
+function setBuilding(tx, ty, type) {
+  if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return;
+  const i = ty * MAP_W + tx;
+  buildings[i] = type;
+  if (type === B_NONE) { bldgData.delete(i); return; }
+  if (!bldgData.has(i)) bldgData.set(i, {type, level:1, res:0, jobs:0, powered:0, watered:0, fireTimer:0});
+  const d = bldgData.get(i);
+  d.type = type;
+  if (type === B_RES) { d.res = 4; d.jobs = 0; }
+  else if (type === B_COM) { d.res = 0; d.jobs = 6; }
+  else if (type === B_IND) { d.res = 0; d.jobs = 10; }
+  else if (type === B_POWER) { d.level = 99; } // unlimited
+  else if (type === B_PUMP) { d.level = 99; }
+  else { d.level = 1; }
+}
+
+function getBldgData(tx, ty) {
+  if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return null;
+  return bldgData.get(ty * MAP_W + tx) || null;
+}
+
+// ─── NETWORK SIMULATION (flood fill) ──────────────────────────────────────────
+function runPowerNetwork() {
+  // Find all power sources with capacity
+  const sources = [];
+  powerCapacity = 0;
+  for (let i = 0; i < MAP_W*MAP_H; i++) {
+    if (buildings[i] === B_POWER) { sources.push(i); powerCapacity += 30; }
+  }
+  // BFS through wire tiles and roads (roads conduct power)
+  const queue = [...sources];
+  const visited = new Set(sources);
+  while (queue.length > 0) {
+    const i = queue.shift();
+    const x = i % MAP_W, y = Math.floor(i / MAP_W);
+    const neighbors = [[x-1,y],[x+1,y],[x,y-1],[x,y+1]];
+    for (const [nx,ny] of neighbors) {
+      if (nx<0||nx>=MAP_W||ny<0||ny>=MAP_H) continue;
+      const ni = ny*MAP_W+nx;
+      if (visited.has(ni)) continue;
+      const bt = buildings[ni];
+      if (bt === B_WIRE || bt === B_ROAD || bt === B_RES || bt === B_COM ||
+          bt === B_IND || bt === B_POLICE || bt === B_FIRE || bt === B_SCHOOL || bt === B_HOSP ||
+          bt === B_PARK) {
+        visited.add(ni);
+        queue.push(ni);
+      }
+    }
+  }
+  // Capacity limit: keep tiles powered until capacity runs out (prioritize zones over wires)
+  const consumers = [];
+  for (const i of visited) {
+    const bt = buildings[i];
+    if (bt === B_RES || bt === B_COM || bt === B_IND || bt === B_POLICE || bt === B_FIRE ||
+        bt === B_SCHOOL || bt === B_HOSP) consumers.push(i);
+  }
+  const capacityPer = powerCapacity / Math.max(1, consumers.length);
+  for (const i of visited) powered[i] = 0;
+  let used = 0;
+  for (const i of consumers) {
+    used++;
+    if (used <= powerCapacity) powered[i] = 1;
+  }
+  powerUsed = Math.min(used, powerCapacity);
+  // Wires stay powered if any adjacent consumer is powered (visual)
+  for (const i of visited) {
+    if (buildings[i] === B_WIRE || buildings[i] === B_ROAD) powered[i] = 1;
+  }
+}
+
+function runWaterNetwork() {
+  const sources = [];
+  waterCapacity = 0;
+  for (let i = 0; i < MAP_W*MAP_H; i++) {
+    if (buildings[i] === B_PUMP) { sources.push(i); waterCapacity += 25; }
+  }
+  const queue = [...sources];
+  const visited = new Set(sources);
+  while (queue.length > 0) {
+    const i = queue.shift();
+    const x = i % MAP_W, y = Math.floor(i / MAP_W);
+    const neighbors = [[x-1,y],[x+1,y],[x,y-1],[x,y+1]];
+    for (const [nx,ny] of neighbors) {
+      if (nx<0||nx>=MAP_W||ny<0||ny>=MAP_H) continue;
+      const ni = ny*MAP_W+nx;
+      if (visited.has(ni)) continue;
+      const bt = buildings[ni];
+      if (bt === B_PIPE || bt === B_RES || bt === B_COM || bt === B_IND ||
+          bt === B_POLICE || bt === B_FIRE || bt === B_SCHOOL || bt === B_HOSP) {
+        visited.add(ni);
+        queue.push(ni);
+      }
+    }
+  }
+  for (let i = 0; i < MAP_W*MAP_H; i++) watered[i] = 0;
+  const consumers = [];
+  for (const i of visited) {
+    const bt = buildings[i];
+    if (bt === B_RES || bt === B_COM || bt === B_IND || bt === B_POLICE || bt === B_FIRE ||
+        bt === B_SCHOOL || bt === B_HOSP) consumers.push(i);
+  }
+  let used = 0;
+  for (const i of consumers) {
+    used++;
+    if (used <= waterCapacity) watered[i] = 1;
+  }
+  waterUsed = Math.min(used, waterCapacity);
+  for (const i of visited) {
+    if (buildings[i] === B_PIPE) watered[i] = 1;
+  }
+}
+
+// Service coverage: police/fire/school/hospital project a radius
+function updateCoverage() {
+  for (let i = 0; i < MAP_W*MAP_H; i++) coverageMap[i] = 0;
+  const radii = {10:6, 11:6, 12:8, 13:8}; // police, fire, school, hosp
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    const bt = buildings[i];
+    const r = radii[bt];
+    if (!r) continue;
+    for (let dy=-r;dy<=r;dy++) for (let dx=-r;dx<=r;dx++) {
+      const dist = Math.sqrt(dx*dx+dy*dy);
+      if (dist > r) continue;
+      const nx=x+dx, ny=y+dy;
+      if (nx<0||nx>=MAP_W||ny>=0&&ny<MAP_H) {
+        const ni = ny*MAP_W+nx;
+        coverageMap[ni] = Math.max(coverageMap[ni], 1 - dist/r);
+      }
+    }
+  }
+}
+
+// ─── POLLUTION & LAND VALUE ───────────────────────────────────────────────────
+const pollutionMap = new Float32Array(MAP_W * MAP_H);
+const landValueMap = new Float32Array(MAP_W * MAP_H);
+const crimeMap = new Float32Array(MAP_W * MAP_H);
+const trafficMap = new Float32Array(MAP_W * MAP_H);
+const powerDemand = new Float32Array(MAP_W * MAP_H);
+const waterDemand = new Float32Array(MAP_W * MAP_H);
+const coverageMap = new Float32Array(MAP_W * MAP_H); // service coverage 0..1
+const commuteMap = new Float32Array(MAP_W * MAP_H);
+let powerCapacity = 0, waterCapacity = 0;
+let powerUsed = 0, waterUsed = 0;
+
+function updatePollution() {
+  // Decay
+  for (let i = 0; i < MAP_W*MAP_H; i++) pollutionMap[i] *= 0.9;
+  // Industry pollution
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    if (buildings[i] === B_IND) {
+      pollutionMap[i] += 2.0;
+      // Spread to neighbors
+      for (let dy=-2;dy<=2;dy++) for (let dx=-2;dx<=2;dx++) {
+        const nx=x+dx, ny=y+dy;
+        if (nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H) {
+          pollutionMap[ny*MAP_W+nx] += 0.1 / (1+Math.abs(dx)+Math.abs(dy));
+        }
+      }
+    }
+    if (buildings[i] === B_ROAD) pollutionMap[i] += 0.1;
+  }
+}
+
+function updateLandValue() {
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    let lv = 50;
+    // Parks boost
+    for (let dy=-3;dy<=3;dy++) for (let dx=-3;dx<=3;dx++) {
+      const nx=x+dx, ny=y+dy;
+      if (nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H) {
+        const ni = ny*MAP_W+nx;
+        if (buildings[ni] === B_PARK) lv += 5 / (1+Math.abs(dx)+Math.abs(dy));
+        if (buildings[ni] === B_HOSP) lv += 3 / (1+Math.abs(dx)+Math.abs(dy));
+        if (buildings[ni] === B_SCHOOL) lv += 3 / (1+Math.abs(dx)+Math.abs(dy));
+      }
+    }
+    // Water adjacency
+    if (tiles[i] === T_WATER) lv += 10;
+    // Pollution penalty
+    lv -= pollutionMap[i] * 0.5;
+    landValueMap[i] = Math.max(0, Math.min(100, lv));
+  }
+}
+
+function updateCrime() {
+  for (let i = 0; i < MAP_W*MAP_H; i++) crimeMap[i] *= 0.95;
+  // Police reduce crime
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    if (buildings[i] === B_POLICE) {
+      for (let dy=-4;dy<=4;dy++) for (let dx=-4;dx<=4;dx++) {
+        const nx=x+dx, ny=y+dy;
+        if (nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H) {
+          crimeMap[ny*MAP_W+nx] *= 0.8;
+        }
+      }
+    }
+  }
+  // High pollution increases crime
+  for (let i = 0; i < MAP_W*MAP_H; i++) {
+    crimeMap[i] += pollutionMap[i] * 0.01;
+    crimeMap[i] = Math.min(1, crimeMap[i]);
+  }
+}
+
+// Traffic congestion map: count cars per tile, slow down when crowded
+function updateTrafficMap() {
+  for (let i = 0; i < MAP_W*MAP_H; i++) trafficMap[i] = 0;
+  for (const car of cars) {
+    if (car.x>=0&&car.x<MAP_W&&car.y>=0&&car.y<MAP_H) {
+      trafficMap[car.y*MAP_W+car.x]++;
+    }
+  }
+}
+
+// ─── GROWTH SIMULATION ────────────────────────────────────────────────────────
+function runGrowth() {
+  let totalRes = 0, totalCom = 0, totalInd = 0;
+  for (let i = 0; i < MAP_W*MAP_H; i++) {
+    const bt = buildings[i];
+    if (bt === B_RES) totalRes++;
+    if (bt === B_COM) totalCom++;
+    if (bt === B_IND) totalInd++;
+  }
+  // Demand based on balance
+  const resDemand = Math.max(0, 1 - totalCom / (totalRes+1));
+  const comDemand = Math.max(0, 0.5 - totalInd / (totalCom+1));
+  const indDemand = Math.max(0, 0.5 - totalRes / (totalInd+1));
+  G.demand.res = G.demand.res * 0.9 + resDemand * 0.1;
+  G.demand.com = G.demand.com * 0.9 + comDemand * 0.1;
+  G.demand.ind = G.demand.ind * 0.9 + indDemand * 0.1;
+
+  // Grow/decline buildings
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    const bt = buildings[i];
+    if (bt === B_NONE) continue;
+    if (!bldgData.has(i)) continue;
+    const d = bldgData.get(i);
+    if (!powered[i] || !watered[i]) {
+      if (d.level > 1) d.level--;
+      continue;
+    }
+    // Check road access
+    let hasRoad = false;
+    for (const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+      const nx=x+dx, ny=y+dy;
+      if (nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H && buildings[ny*MAP_W+nx] === B_ROAD) {
+        hasRoad = true; break;
+      }
+    }
+    if (!hasRoad) continue;
+
+    const lv = landValueMap[i];
+    let growChance = 0;
+    if (bt === B_RES) growChance = G.demand.res * (lv/100);
+    else if (bt === B_COM) growChance = G.demand.com * (lv/100);
+    else if (bt === B_IND) growChance = G.demand.ind * (lv/100);
+    else growChance = 0.5;
+
+    if (rng() < growChance * 0.1 && d.level < 5) d.level++;
+    else if (rng() < 0.02 && d.level > 1) d.level--;
+
+    // Update population
+    if (bt === B_RES) {
+      d.res = d.level * 4;
+      G.pop += d.res;
+    }
+  }
+  // Recalculate pop
+  G.pop = 0;
+  for (const [,d] of bldgData) {
+    if (d.type === B_RES) G.pop += d.res;
+  }
+}
+
+// ─── CARS ─────────────────────────────────────────────────────────────────────
+function spawnCars() {
+  // Spawn from residential tiles
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    if (buildings[i] === B_RES && rng() < 0.005 && cars.length < 200) {
+      // Find adjacent road
+      for (const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+        const nx=x+dx, ny=y+dy;
+        if (nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H && buildings[ny*MAP_W+nx] === B_ROAD) {
+          cars.push({x:nx, y:ny, tx:nx, ty:ny, progress:0, speed:0.05+rng()*0.05, color:`hsl(${rng()*360},60%,60%)`});
+          break;
+        }
+      }
+    }
+  }
+}
+
+function moveCars() {
+  for (let i = cars.length-1; i >= 0; i--) {
+    const car = cars[i];
+    // Congestion: slow down when many cars on same tile
+    const congestion = trafficMap[car.y*MAP_W+car.x] || 0;
+    const speedMod = Math.max(0.2, 1 - congestion * 0.15);
+    car.progress += car.speed * speedMod;
+    if (car.progress >= 1) {
+      car.x = car.tx; car.y = car.ty;
+      car.progress = 0;
+      // Pick new direction (avoid backtracking when possible)
+      const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+      const valid = dirs.filter(([dx,dy]) => {
+        const nx=car.x+dx, ny=car.y+dy;
+        return nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H && buildings[ny*MAP_W+nx] === B_ROAD;
+      });
+      if (valid.length === 0) { cars.splice(i,1); continue; }
+      // Prefer not to reverse unless dead end
+      const reverse = valid.find(([dx,dy]) => dx === -(car.tx-car.x) && dy === -(car.ty-car.y));
+      let choice;
+      if (valid.length === 1 || (valid.length > 1 && rng() < 0.7)) {
+        choice = valid.filter(d => !(d[0] === -(car.tx-car.x) && d[1] === -(car.ty-car.y)));
+        if (choice.length === 0) choice = valid;
+      } else {
+        choice = valid;
+      }
+      const [dx,dy] = choice[Math.floor(rng()*choice.length)];
+      car.tx = car.x+dx; car.ty = car.y+dy;
+    }
+  }
+}
+
+// ─── FIRES & STORMS ───────────────────────────────────────────────────────────
+function updateFires() {
+  // Random fire
+  if (rng() < 0.002 && buildings.length > 0) {
+    const candidates = [];
+    for (let i = 0; i < MAP_W*MAP_H; i++) {
+      if (buildings[i] !== B_NONE && buildings[i] !== B_ROAD) candidates.push(i);
+    }
+    if (candidates.length > 0) {
+      const i = candidates[Math.floor(rng()*candidates.length)];
+      G.fires.push({x: i%MAP_W, y: Math.floor(i/MAP_W), timer: 20, spread: 0});
+    }
+  }
+  // Spread fires
+  for (let fi = G.fires.length-1; fi >= 0; fi--) {
+    const fire = G.fires[fi];
+    fire.timer--;
+    // Check fire station coverage
+    let covered = false;
+    for (let dy=-5;dy<=5;dy++) for (let dx=-5;dx<=5;dx++) {
+      const nx=fire.x+dx, ny=fire.y+dy;
+      if (nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H && buildings[ny*MAP_W+nx] === B_FIRE) {
+        covered = true; break;
+      }
+    }
+    if (covered) { G.fires.splice(fi,1); continue; }
+    // Spread
+    if (rng() < 0.1) {
+      const dirs = [[0,-1],[0,1],[-1,0],[1,0]];
+      const [dx,dy] = dirs[Math.floor(rng()*4)];
+      const nx=fire.x+dx, ny=fire.y+dy;
+      if (nx>=0&&nx<MAP_W&&ny>=0&&ny<MAP_H) {
+        const ni = ny*MAP_W+nx;
+        if (buildings[ni] !== B_NONE && buildings[ni] !== B_ROAD && buildings[ni] !== B_WATER) {
+          G.fires.push({x:nx, y:ny, timer:20, spread:0});
+          buildings[ni] = B_NONE;
+          bldgData.delete(ni);
+        }
+      }
+    }
+    if (fire.timer <= 0) G.fires.splice(fi,1);
+  }
+  // Storm
+  if (!G.storm && rng() < 0.0005) {
+    G.storm = {x: Math.floor(rng()*MAP_W), y: Math.floor(rng()*MAP_H), radius: 5, timer: 30};
+  }
+  if (G.storm) {
+    G.storm.timer--;
+    if (G.storm.timer <= 0) G.storm = null;
+  }
+}
+
+// ─── BUDGET ───────────────────────────────────────────────────────────────────
+function runBudget() {
+  let income = 0, expense = 0;
+  // Tax income
+  for (let i = 0; i < MAP_W*MAP_H; i++) {
+    const bt = buildings[i];
+    if (bt === B_RES) income += 2;
+    else if (bt === B_COM) income += 4;
+    else if (bt === B_IND) income += 6;
+  }
+  // Service upkeep
+  for (let i = 0; i < MAP_W*MAP_H; i++) {
+    const bt = buildings[i];
+    if (bt === B_POWER) expense += 20;
+    else if (bt === B_PUMP) expense += 15;
+    else if (bt === B_POLICE) expense += 10;
+    else if (bt === B_FIRE) expense += 10;
+    else if (bt === B_SCHOOL) expense += 8;
+    else if (bt === B_HOSP) expense += 12;
+  }
+  // Loan interest
+  for (const loan of G.loans) {
+    if (loan.monthsLeft > 0) {
+      expense += Math.ceil(loan.amount * loan.rate / 100);
+      loan.monthsLeft--;
+    }
+  }
+  G.money += income - expense;
+  G.budgetHistory.push({income, expense, money: G.money});
+  if (G.budgetHistory.length > 60) G.budgetHistory.shift();
+
+  // Month advance
+  G.tick++;
+  if (G.tick % MONTH_TICKS === 0) {
+    G.month++;
+    if (G.month > 12) { G.month = 1; G.year++; }
+  }
+}
+
+// ─── ADVISORS ─────────────────────────────────────────────────────────────────
+function updateAdvisors() {
+  G.advisorMsgs = G.advisorMsgs.slice(-3);
+  if (G.money < 0) addAdvisor('⚠️ Treasury is negative! Consider taking a loan or cutting services.');
+  if (G.demand.res > 0.7) addAdvisor('🏠 High residential demand — zones are growing fast!');
+  if (G.demand.ind > 0.7) addAdvisor('🏭 Industrial demand is high — industry is booming.');
+  if (G.fires.length > 3) addAdvisor('🔥 Multiple fires! Build fire stations.');
+  if (G.storm) addAdvisor('🌩 A storm is passing through the city!');
+  // Milestones
+  if (G.pop > 100 && !G.milestones.includes('small_town')) {
+    G.milestones.push('small_town');
+    showMilestone('🎉 Milestone: Small Town! Population over 100.');
+  }
+  if (G.pop > 500 && !G.milestones.includes('village')) {
+    G.milestones.push('village');
+    showMilestone('🎉 Milestone: Village! Population over 500.');
+  }
+  if (G.pop > 2000 && !G.milestones.includes('city')) {
+    G.milestones.push('city');
+    showMilestone('🎉 Milestone: City! Population over 2,000.');
+  }
+}
+
+function addAdvisor(msg) {
+  if (G.advisorMsgs[G.advisorMsgs.length-1] !== msg) G.advisorMsgs.push(msg);
+  renderAdvisorMsgs();
+}
+
+function renderAdvisorMsgs() {
+  const el = document.getElementById('advisors');
+  el.innerHTML = G.advisorMsgs.map(m => `<div class="advisor-msg">${m}</div>`).join('');
+}
+
+function showMilestone(msg) {
+  const el = document.getElementById('milestone-popup');
+  el.textContent = msg;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 4000);
+}
+
+// ─── TOOL ICONS ───────────────────────────────────────────────────────────────
+function makeToolIcon(tool) {
+  const c = document.createElement('canvas');
+  c.width = 40; c.height = 40;
+  const ctx2 = c.getContext('2d');
+  ctx2.fillStyle = '#1a2a3a';
+  ctx2.fillRect(0,0,40,40);
+  ctx2.font = '20px serif';
+  ctx2.textAlign = 'center';
+  ctx2.textBaseline = 'middle';
+  ctx2.fillText(tool.label, 20, 20);
+  return c;
+}
+
+function buildToolbar() {
+  const toolbar = document.getElementById('toolbar');
+  toolbar.innerHTML = '';
+  for (const tool of TOOLS) {
+    const btn = document.createElement('div');
+    btn.className = 'tool-btn' + (tool.id === G.tool ? ' active' : '');
+    btn.title = `${tool.name} ($${tool.cost})`;
+    const icon = makeToolIcon(tool);
+    btn.appendChild(icon);
+    btn.addEventListener('click', () => {
+      if (tool.id === 'underground') {
+        G.underground = !G.underground;
+        return;
+      }
+      G.tool = tool.id;
+      document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+    toolbar.appendChild(btn);
+  }
+}
+
+// ─── INPUT ────────────────────────────────────────────────────────────────────
+let isDragging = false, dragStart = null, dragEnd = null;
+let hoverTile = null;
+
+canvas.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  isDragging = true;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left - canvas.width/2;
+  const sy = e.clientY - rect.top - canvas.height/2;
+  dragStart = screenToTile(sx + G.camX * G.zoom, sy + G.camY * G.zoom);
+  dragEnd = dragStart;
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left - canvas.width/2;
+  const sy = e.clientY - rect.top - canvas.height/2;
+  hoverTile = screenToTile(sx + G.camX * G.zoom, sy + G.camY * G.zoom);
+  if (isDragging) {
+    dragEnd = hoverTile;
+  }
+  // Tooltip
+  const tooltip = document.getElementById('tooltip');
+  if (hoverTile) {
+    const [tx,ty] = hoverTile;
+    if (tx>=0&&tx<MAP_W&&ty>=0&&ty<MAP_H) {
+      const i = ty*MAP_W+tx;
+      const bt = buildings[i];
+      const d = bldgData.get(i);
+      tooltip.style.display = 'block';
+      tooltip.style.left = (e.clientX+12)+'px';
+      tooltip.style.top = (e.clientY-8)+'px';
+      tooltip.textContent = `(${tx},${ty}) ${bt?getToolName(bt):'Empty'} ${powered[i]?'⚡':''} ${watered[i]?'💧':''}`;
+    }
+  } else {
+    document.getElementById('tooltip').style.display = 'none';
+  }
+});
+
+canvas.addEventListener('mouseup', e => {
+  if (e.button !== 0) return;
+  if (!isDragging) return;
+  isDragging = false;
+  if (!dragStart || !dragEnd) return;
+  applyTool(dragStart, dragEnd);
+  dragStart = dragEnd = null;
+});
+
+canvas.addEventListener('wheel', e => {
+  G.zoom = Math.max(0.3, Math.min(3, G.zoom * (e.deltaY > 0 ? 0.9 : 1.1)));
+  e.preventDefault();
+}, {passive:false});
+
+// Pan with right-click or middle
+let panStart = null, panCamStart = null;
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 1 || e.button === 2) {
+    panStart = {x: e.clientX, y: e.clientY};
+    panCamStart = {x: G.camX, y: G.camY};
+    e.preventDefault();
+  }
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('mousemove', e => {
+  if (panStart) {
+    G.camX = panCamStart.x - (e.clientX - panStart.x) / G.zoom;
+    G.camY = panCamStart.y - (e.clientY - panStart.y) / G.zoom;
+  }
+});
+canvas.addEventListener('mouseup', e => {
+  if (e.button === 1 || e.button === 2) panStart = null;
+});
+
+// Rotation with R key
+window.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') {
+    G.rotation = (G.rotation + 1) % 4;
+  }
+  if (e.key === ' ') {
+    G.speed = G.speed === 0 ? 1 : 0;
+    updateSpeedButtons();
+  }
+});
+
+function getToolName(bt) {
+  const names = ['','Road','Residential','Commercial','Industrial','Power Plant','Water Pump','Pipe','Power Line','Park','Police','Fire Station','School','Hospital'];
+  return names[bt] || 'Unknown';
+}
+
+function applyTool(start, end) {
+  const tool = G.tool;
+  const toolDef = TOOLS.find(t => t.id === tool);
+  if (!toolDef) return;
+  if (G.money < toolDef.cost) { addAdvisor('⚠️ Not enough money!'); return; }
+
+  const [x1,y1] = start, [x2,y2] = end;
+  const x0 = Math.min(x1,x2), y0 = Math.min(y1,y2);
+  const xE = Math.max(x1,x2), yE = Math.max(y1,y2);
+
+  let cost = 0;
+  for (let y = y0; y <= yE; y++) for (let x = x0; x <= xE; x++) {
+    if (x<0||x>=MAP_W||y<0||y>=MAP_H) continue;
+    const i = y*MAP_W+x;
+    const tt = tiles[i];
+    if (tt === T_WATER && tool !== 'pump' && tool !== 'pipe') continue;
+    // Bulldoze
+    if (tool === 'bulldoze') {
+      if (buildings[i] !== B_NONE) {
+        buildings[i] = B_NONE;
+        bldgData.delete(i);
+        cost += toolDef.cost;
+      }
+      continue;
+    }
+    // Roads
+    if (tool === 'road') {
+      if (buildings[i] === B_NONE && tt !== T_WATER) {
+        setBuilding(x, y, B_ROAD);
+        cost += toolDef.cost;
+      }
+      continue;
+    }
+    // Zones
+    if (tool === 'res' || tool === 'com' || tool === 'ind') {
+      if (buildings[i] === B_NONE && tt !== T_WATER && tt !== T_ROCK) {
+        const bt = tool === 'res' ? B_RES : tool === 'com' ? B_COM : B_IND;
+        setBuilding(x, y, bt);
+        cost += toolDef.cost;
+      }
+      continue;
+    }
+    // Infrastructure
+    if (tool === 'power') { setBuilding(x,y,B_POWER); cost += toolDef.cost; continue; }
+    if (tool === 'pump') { setBuilding(x,y,B_PUMP); cost += toolDef.cost; continue; }
+    if (tool === 'pipe') { setBuilding(x,y,B_PIPE); cost += toolDef.cost; continue; }
+    if (tool === 'wire') { setBuilding(x,y,B_WIRE); cost += toolDef.cost; continue; }
+    if (tool === 'park') { setBuilding(x,y,B_PARK); cost += toolDef.cost; continue; }
+    if (tool === 'police') { setBuilding(x,y,B_POLICE); cost += toolDef.cost; continue; }
+    if (tool === 'fire') { setBuilding(x,y,B_FIRE); cost += toolDef.cost; continue; }
+    if (tool === 'school') { setBuilding(x,y,B_SCHOOL); cost += toolDef.cost; continue; }
+    if (tool === 'hosp') { setBuilding(x,y,B_HOSP); cost += toolDef.cost; continue; }
+  }
+  G.money -= cost;
+  // Update info panel
+  updateTopBar();
+}
+
+function updateTopBar() {
+  document.getElementById('money-display').textContent = '$' + G.money.toLocaleString();
+  document.getElementById('pop-display').textContent = G.pop.toLocaleString();
+  document.getElementById('date-display').textContent = `Year ${G.year}, Month ${G.month}`;
+  let pw = 0, pwCap = 0, wt = 0, wtCap = 0;
+  for (let i = 0; i < MAP_W*MAP_H; i++) {
+    if (powered[i]) pw++;
+    if (buildings[i] === B_POWER) pwCap += 20;
+    if (watered[i]) wt++;
+    if (buildings[i] === B_PUMP) wtCap += 15;
+  }
+  document.getElementById('power-display').textContent = `${pw}/${pwCap}`;
+  document.getElementById('water-display').textContent = `${wt}/${wtCap}`;
+}
+
+function updateSpeedButtons() {
+  document.querySelectorAll('.spd-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.spd) === G.speed);
+  });
+}
+
+document.querySelectorAll('.spd-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    G.speed = parseInt(b.dataset.spd);
+    updateSpeedButtons();
+  });
+});
+
+document.querySelectorAll('.ov-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    G.overlay = b.dataset.ov;
+    document.querySelectorAll('.ov-btn').forEach(bb => bb.classList.remove('active'));
+    b.classList.add('active');
+  });
+});
+
+document.getElementById('chart-toggle').addEventListener('click', () => {
+  const cp = document.getElementById('chart-panel');
+  cp.style.display = cp.style.display === 'none' ? 'block' : 'none';
+});
+
+// ─── INFO PANEL ───────────────────────────────────────────────────────────────
+canvas.addEventListener('click', e => {
+  if (!hoverTile) return;
+  const [tx,ty] = hoverTile;
+  if (tx<0||tx>=MAP_W||ty>=0&&ty<MAP_H) {
+    const i = ty*MAP_W+tx;
+    const bt = buildings[i];
+    const d = bldgData.get(i);
+    const panel = document.getElementById('infopanel');
+    if (bt === B_NONE) { panel.style.display = 'none'; return; }
+    panel.style.display = 'block';
+    document.getElementById('info-title').textContent = getToolName(bt);
+    document.getElementById('info-level').textContent = d ? d.level : '—';
+    document.getElementById('info-res').textContent = d ? d.res : '—';
+    document.getElementById('info-jobs').textContent = d ? d.jobs : '—';
+    document.getElementById('info-power').textContent = powered[i] ? '✓' : '✗';
+    document.getElementById('info-water').textContent = watered[i] ? '✓' : '✗';
+    document.getElementById('info-lv').textContent = Math.round(landValueMap[i]);
+    document.getElementById('info-crime').textContent = (crimeMap[i]*100).toFixed(1)+'%';
+    document.getElementById('info-poll').textContent = pollutionMap[i].toFixed(2);
+  }
+});
+
+// ─── DEMAND BARS ─────────────────────────────────────────────────────────────
+function drawDemandBars() {
+  const c = demandCtx;
+  c.clearRect(0,0,120,60);
+  const bars = [
+    {label:'R', val: G.demand.res, color:'#5a8abf'},
+    {label:'C', val: G.demand.com, color:'#bf8a3a'},
+    {label:'I', val: G.demand.ind, color:'#8a5a3a'},
+  ];
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    const bh = b.val * 50;
+    c.fillStyle = b.color;
+    c.fillRect(10 + i*38, 55-bh, 28, bh);
+    c.fillStyle = '#8ab4d4';
+    c.font = '10px sans-serif';
+    c.textAlign = 'center';
+    c.fillText(b.label, 24+i*38, 58);
+  }
+}
+
+// ─── BUDGET CHART ─────────────────────────────────────────────────────────────
+function drawBudgetChart() {
+  if (G.budgetHistory.length < 2) return;
+  const c = chartCtx;
+  c.clearRect(0,0,180,80);
+  const data = G.budgetHistory;
+  const maxM = Math.max(...data.map(d=>d.money), 1);
+  const minM = Math.min(...data.map(d=>d.money), 0);
+  const range = maxM - minM || 1;
+  // Draw line
+  c.beginPath();
+  c.strokeStyle = '#4a9eff';
+  c.lineWidth = 1.5;
+  for (let i = 0; i < data.length; i++) {
+    const x = (i/(data.length-1))*180;
+    const y = 80 - ((data[i].money-minM)/range)*75;
+    if (i===0) c.moveTo(x,y); else c.lineTo(x,y);
+  }
+  c.stroke();
+}
+
+// ─── MINIMAP ──────────────────────────────────────────────────────────────────
+function drawMinimap() {
+  const c = mmCtx;
+  c.clearRect(0,0,150,150);
+  c.fillStyle = '#0a0e14';
+  c.fillRect(0,0,150,150);
+  const scale = 150 / MAP_W;
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y*MAP_W+x;
+    const tt = tiles[i];
+    const bt = buildings[i];
+    let col = null;
+    if (bt === B_ROAD) col = '#4a4a4a';
+    else if (bt === B_RES) col = '#5a8abf';
+    else if (bt === B_COM) col = '#bf8a3a';
+    else if (bt === B_IND) col = '#8a5a3a';
+    else if (bt === B_POWER) col = '#ffdd00';
+    else if (tt === T_WATER) col = '#1a4a7a';
+    else if (tt === T_FOREST) col = '#1a4a1a';
+    if (col) {
+      c.fillStyle = col;
+      c.fillRect(x*scale, y*scale, Math.ceil(scale), Math.ceil(scale));
+    }
+  }
+}
+
+// ─── MAIN RENDER ──────────────────────────────────────────────────────────────
+function render() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.save();
+  ctx.translate(canvas.width/2, canvas.height/2);
+  ctx.scale(G.zoom, G.zoom);
+  ctx.translate(-G.camX, -G.camY);
+
+  const ov = G.overlay;
+  const isNight = (G.tick % (DAY_TICKS * 12)) > DAY_TICKS * 8;
+  const nightAlpha = isNight ? 0.4 : 0;
+
+  // Depth sort: draw back to front
+  // For rotation, determine draw order
+  for (let ry = 0; ry < MAP_H; ry++) {
+    for (let rx = 0; rx < MAP_W; rx++) {
+      // Map back to world coords based on rotation
+      let tx, ty;
+      const r = G.rotation;
+      if (r === 0) { tx = rx; ty = ry; }
+      else if (r === 1) { tx = ry; ty = MAP_H-1-rx; }
+      else if (r === 2) { tx = MAP_W-1-rx; ty = MAP_H-1-ry; }
+      else { tx = MAP_W-1-ry; ty = rx; }
+
+      const i = ty*MAP_W+tx;
+      const [sx, sy] = isoToScreen(tx, ty);
+      const tt = tiles[i];
+      const bt = buildings[i];
+
+      // Tile color
+      let tileCol = getTileColor(tt, powered[i], watered[i], ov);
+      if (ov === 'pollution') {
+        const p = Math.min(1, pollutionMap[i]/5);
+        tileCol = `rgba(${Math.floor(255*p)},${Math.floor(100*(1-p))},0,0.6)`;
+      } else if (ov === 'landvalue') {
+        const lv = landValueMap[i]/100;
+        tileCol = `rgba(0,${Math.floor(255*lv)},0,0.5)`;
+      } else if (ov === 'crime') {
+        const cr = crimeMap[i];
+        tileCol = `rgba(${Math.floor(255*cr)},0,0,0.6)`;
+      } else if (ov === 'traffic') {
+        // Count cars nearby
+        let carCount = 0;
+        for (const car of cars) {
+          if (Math.abs(car.x-tx)<3 && Math.abs(car.y-ty)<3) carCount++;
+        }
+        tileCol = `rgba(${Math.min(255,carCount*40)},${Math.max(0,200-carCount*20)},0,0.5)`;
+      }
+
+      if (tileCol) {
+        drawIsoDiamond(ctx, sx, sy, TILE_W*G.zoom, TILE_H*G.zoom, tileCol, 'rgba(0,0,0,0.1)');
+      }
+
+      // Underground view: show pipes/wires
+      if (G.underground && (bt === B_PIPE || bt === B_WIRE)) {
+        drawIsoDiamond(ctx, sx, sy, TILE_W*G.zoom*0.6, TILE_H*G.zoom*0.6,
+          bt === B_PIPE ? '#2a6a9a' : '#9a9a00', null);
+      }
+
+      // Buildings
+      if (bt !== B_NONE) {
+        const bCol = getBuildingColor(bt);
+        if (bCol) {
+          const d = bldgData.get(i);
+          const level = d ? d.level : 1;
+          const bh = level * 8;
+          // Draw building as extruded diamond
+          ctx.save();
+          ctx.translate(sx, sy);
+          // Top face
+          ctx.fillStyle = bCol;
+          ctx.beginPath();
+          ctx.moveTo(0, -TILE_H*0.5 - bh);
+          ctx.lineTo(TILE_W*0.5, -bh);
+          ctx.lineTo(0, TILE_H*0.5 - bh);
+          ctx.lineTo(-TILE_W*0.5, -bh);
+          ctx.closePath();
+          ctx.fill();
+          // Right face
+          ctx.fillStyle = shadeColor(bCol, -30);
+          ctx.beginPath();
+          ctx.moveTo(TILE_W*0.5, -bh);
+          ctx.lineTo(TILE_W*0.5, 0);
+          ctx.lineTo(0, TILE_H*0.5);
+          ctx.lineTo(0, TILE_H*0.5 - bh);
+          ctx.closePath();
+          ctx.fill();
+          // Left face
+          ctx.fillStyle = shadeColor(bCol, -50);
+          ctx.beginPath();
+          ctx.moveTo(-TILE_W*0.5, -bh);
+          ctx.lineTo(-TILE_W*0.5, 0);
+          ctx.lineTo(0, TILE_H*0.5);
+          ctx.lineTo(0, TILE_H*0.5 - bh);
+          ctx.closePath();
+          ctx.fill();
+          // Windows at night
+          if (isNight && (bt === B_RES || bt === B_COM || bt === B_IND)) {
+            ctx.fillStyle = 'rgba(255,220,100,0.8)';
+            const wSize = 4;
+            for (let wy = 0; wy < level; wy++) {
+              for (let wx = -1; wx <= 1; wx++) {
+                if (rng() > 0.3) {
+                  ctx.fillRect(wx*8-2, -bh+wy*8+2, wSize, wSize);
+                }
+              }
+            }
+          }
+          ctx.restore();
+        }
+      }
+
+      // Fires
+      for (const fire of G.fires) {
+        if (fire.x === tx && fire.y === ty) {
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.fillStyle = 'rgba(255,100,0,0.8)';
+          ctx.beginPath();
+          ctx.moveTo(0, -TILE_H*0.5-10);
+          ctx.lineTo(TILE_W*0.3, 0);
+          ctx.lineTo(0, TILE_H*0.3);
+          ctx.lineTo(-TILE_W*0.3, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Cars
+      for (const car of cars) {
+        if (car.x === tx && car.y === ty) {
+          const cx = sx + (car.tx-car.x)*TILE_W*0.5*car.progress;
+          const cy = sy + (car.ty-car.y)*TILE_H*0.5*car.progress;
+          ctx.fillStyle = car.color;
+          ctx.fillRect(cx-3, cy-3, 6, 6);
+        }
+      }
+
+      // Night overlay
+      if (isNight) {
+        ctx.fillStyle = `rgba(0,0,30,${nightAlpha})`;
+        ctx.fillRect(sx-TILE_W*0.5, sy-TILE_H*0.5, TILE_W, TILE_H);
+      }
+    }
+  }
+
+  // Hover highlight
+  if (hoverTile) {
+    const [hx,hy] = hoverTile;
+    if (hx>=0&&hx<MAP_W&&hy>=0&&hy<MAP_H) {
+      const [sx,sy] = isoToScreen(hx,hy);
+      ctx.strokeStyle = '#4a9eff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy-TILE_H*0.5);
+      ctx.lineTo(sx+TILE_W*0.5, sy);
+      ctx.lineTo(sx, sy+TILE_H*0.5);
+      ctx.lineTo(sx-TILE_W*0.5, sy);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+
+  // Storm overlay
+  if (G.storm) {
+    ctx.fillStyle = 'rgba(0,0,50,0.3)';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    // Rain
+    ctx.strokeStyle = 'rgba(100,150,255,0.4)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 50; i++) {
+      const rx = rng()*canvas.width;
+      const ry2 = rng()*canvas.height;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry2);
+      ctx.lineTo(rx-3, ry2+10);
+      ctx.stroke();
+    }
+  }
+
+  drawMinimap();
+  drawDemandBars();
+  drawBudgetChart();
+}
+
+function shadeColor(color, percent) {
+  const num = parseInt(color.replace('#',''), 16);
+  const r = Math.min(255, Math.max(0, (num >> 16) + percent));
+  const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00FF) + percent));
+  const b = Math.min(255, Math.max(0, (num & 0x0000FF) + percent));
+  return `rgb(${r},${g},${b})`;
+}
+
+// ─── GAME LOOP ─────────────────────────────────────────────────────────────────
+let lastTime = 0;
+let tickAccum = 0;
+
+function gameLoop(time) {
+  const dt = time - lastTime;
+  lastTime = time;
+  tickAccum += dt;
+
+  const tickInterval = 100; // ms per tick
+  while (tickAccum >= tickInterval && G.speed > 0) {
+    tickAccum -= tickInterval;
+    for (let s = 0; s < SPEEDS[G.speed]; s++) {
+      runPowerNetwork();
+      runWaterNetwork();
+      updatePollution();
+      updateLandValue();
+      updateCrime();
+      runGrowth();
+      spawnCars();
+      moveCars();
+      updateFires();
+      if (G.tick % MONTH_TICKS === 0) runBudget();
+      updateAdvisors();
+      G.tick++;
+    }
+    updateTopBar();
+  }
+
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+// ─── SAVE/LOAD ────────────────────────────────────────────────────────────────
+function saveCity(slot) {
+  const save = {
+    name: G.cityName, seed: G.citySeed,
+    money: G.money, pop: G.pop, year: G.year, month: G.month,
+    tiles: Array.from(tiles), buildings: Array.from(buildings),
+    bldgData: Array.from(bldgData.entries()),
+    loans: G.loans, budgetHistory: G.budgetHistory,
+    milestones: G.milestones,
+  };
+  localStorage.setItem('verdant_save_'+slot, JSON.stringify(save));
+  addAdvisor(`💾 City saved to slot ${slot+1}.`);
+}
+
+function loadCity(slot) {
+  const raw = localStorage.getItem('verdant_save_'+slot);
+  if (!raw) return;
+  const save = JSON.parse(raw);
+  G.cityName = save.name; G.citySeed = save.seed;
+  G.money = save.money; G.pop = save.pop;
+  G.year = save.year; G.month = save.month;
+  tiles = new Uint8Array(save.tiles);
+  buildings = new Uint8Array(save.buildings);
+  bldgData.clear();
+  for (const [k,v] of save.bldgData) bldgData.set(k,v);
+  G.loans = save.loans || [];
+  G.budgetHistory = save.budgetHistory || [];
+  G.milestones = save.milestones || [];
+  document.getElementById('new-city-dialog').style.display = 'none';
+  document.getElementById('load-dialog').style.display = 'none';
+  addAdvisor('📂 City loaded!');
+}
+
+function showLoadDialog() {
+  const el = document.getElementById('save-slots');
+  el.innerHTML = '';
+  for (let i = 0; i < 5; i++) {
+    const raw = localStorage.getItem('verdant_save_'+i);
+    const slot = document.createElement('div');
+    slot.className = 'save-slot';
+    if (raw) {
+      const save = JSON.parse(raw);
+      slot.textContent = `Slot ${i+1}: ${save.name} (Year ${save.year}, Pop ${save.pop})`;
+      slot.addEventListener('click', () => loadCity(i));
+    } else {
+      slot.textContent = `Slot ${i+1}: (empty)`;
+      slot.style.opacity = '0.5';
+    }
+    el.appendChild(slot);
+  }
+  document.getElementById('load-dialog').style.display = 'flex';
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+document.getElementById('start-btn').addEventListener('click', () => {
+  const seedStr = document.getElementById('seed-input').value.trim();
+  const seed = seedStr ? parseInt(seedStr) || seedStr.split('').reduce((a,c)=>a+c.charCodeAt(0),0) : Math.floor(Math.random()*999999);
+  G.cityName = document.getElementById('city-name-input').value || 'New Verdant';
+  G.money = parseInt(document.getElementById('funds-select').value);
+  generateMap(seed);
+  G.citySeed = seed;
+  document.getElementById('new-city-dialog').style.display = 'none';
+  buildToolbar();
+  updateTopBar();
+  addAdvisor(`🌱 Welcome to ${G.cityName}! Build roads and zones to grow your city.`);
+  requestAnimationFrame(gameLoop);
+});
+
+document.getElementById('load-btn').addEventListener('click', showLoadDialog);
+
+// Keyboard shortcuts for save
+window.addEventListener('keydown', e => {
+  if (e.key === 'F5') { e.preventDefault(); saveCity(0); }
+  if (e.key === 'F9') { e.preventDefault(); showLoadDialog(); }
+});
+</script>
+</body>
+</html>

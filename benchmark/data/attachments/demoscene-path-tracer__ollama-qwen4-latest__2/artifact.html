@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Progressive Path Tracer</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #1a1a2e;
+  color: #e0e0e0;
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+#container {
+  display: flex;
+  flex: 1;
+  gap: 0;
+}
+#canvas-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  min-width: 0;
+}
+#renderCanvas {
+  background: #000;
+  cursor: crosshair;
+  max-width: 100%;
+  max-height: calc(100vh - 60px);
+  image-rendering: pixelated;
+}
+#stats {
+  font-size: 12px;
+  color: #aaa;
+  padding: 4px 8px;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#panel {
+  width: 280px;
+  min-width: 280px;
+  background: #16213e;
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-left: 1px solid #0f3460;
+}
+#panel h2 {
+  font-size: 14px;
+  color: #e94560;
+  border-bottom: 1px solid #0f3460;
+  padding-bottom: 4px;
+  margin-top: 4px;
+}
+.ctrl-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.ctrl-row label {
+  flex: 0 0 auto;
+  min-width: 90px;
+  color: #bbb;
+}
+.ctrl-row input[type=range] {
+  flex: 1;
+  accent-color: #e94560;
+}
+.ctrl-row input[type=number] {
+  width: 50px;
+  background: #0f3460;
+  border: 1px solid #333;
+  color: #fff;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.ctrl-row select {
+  flex: 1;
+  background: #0f3460;
+  border: 1px solid #333;
+  color: #fff;
+  padding: 3px;
+  border-radius: 3px;
+}
+.ctrl-row input[type=checkbox] {
+  accent-color: #e94560;
+}
+.ctrl-row input[type=color] {
+  width: 32px;
+  height: 22px;
+  border: 1px solid #333;
+  background: none;
+  cursor: pointer;
+}
+button {
+  background: #e94560;
+  color: #fff;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+button:hover { background: #ff6b6b; }
+.val-display {
+  min-width: 30px;
+  text-align: right;
+  color: #e94560;
+  font-weight: bold;
+  font-size: 11px;
+}
+#matEditor {
+  background: #0f3460;
+  padding: 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+#matEditor h3 { font-size: 12px; color: #e94560; margin-bottom: 4px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="container">
+  <div id="canvas-wrap">
+    <canvas id="renderCanvas"></canvas>
+    <div id="stats">Initializing...</div>
+  </div>
+  <div id="panel">
+    <h2>Renderer</h2>
+    <div class="ctrl-row">
+      <label>Max Bounces</label>
+      <input type="range" id="maxBounces" min="1" max="12" value="6" step="1">
+      <span class="val-display" id="maxBouncesVal">6</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Resolution</label>
+      <select id="resScale">
+        <option value="0.25">25%</option>
+        <option value="0.5">50%</option>
+        <option value="1" selected>100%</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label>Scene Preset</label>
+      <select id="scenePreset">
+        <option value="cornell">Cornell Box</option>
+        <option value="outdoor">Outdoor</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label>Denoise Preview</label>
+      <input type="checkbox" id="denoiseToggle" checked>
+    </div>
+    <h2>Depth of Field</h2>
+    <div class="ctrl-row">
+      <label>Enable DoF</label>
+      <input type="checkbox" id="dofToggle">
+    </div>
+    <div class="ctrl-row">
+      <label>Aperture</label>
+      <input type="range" id="aperture" min="0" max="0.5" value="0.1" step="0.01">
+      <span class="val-display" id="apertureVal">0.1</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Focus Dist</label>
+      <input type="number" id="focusDist" value="5.0" step="0.1" min="0.1">
+    </div>
+    <h2>Material Editor</h2>
+    <div id="matEditor">
+      <h3 id="matTitle">Click a sphere to select</h3>
+      <div class="ctrl-row" id="matTypeRow" style="display:none">
+        <label>Type</label>
+        <select id="matType">
+          <option value="diffuse">Diffuse</option>
+          <option value="mirror">Mirror</option>
+          <option value="metal">Metal</option>
+          <option value="glass">Glass</option>
+          <option value="emissive">Emissive</option>
+          <option value="plastic">Plastic</option>
+        </select>
+      </div>
+      <div class="ctrl-row" id="matColorRow" style="display:none">
+        <label>Color</label>
+        <input type="color" id="matColor" value="#ffffff">
+      </div>
+      <div class="ctrl-row" id="matRoughRow" style="display:none">
+        <label>Roughness</label>
+        <input type="range" id="matRoughness" min="0" max="1" value="0.3" step="0.01">
+        <span class="val-display" id="matRoughVal">0.3</span>
+      </div>
+      <div class="ctrl-row" id="matIorRow" style="display:none">
+        <label>IOR</label>
+        <input type="number" id="matIor" value="1.5" step="0.01" min="1.0">
+      </div>
+      <div class="ctrl-row" id="matEmisRow" style="display:none">
+        <label>Emission</label>
+        <input type="range" id="matEmission" min="0" max="20" value="1" step="0.1">
+        <span class="val-display" id="matEmisVal">1</span>
+      </div>
+    </div>
+    <h2>Actions</h2>
+    <div class="ctrl-row">
+      <button id="saveBtn">Save PNG</button>
+      <button id="resetBtn">Reset Accumulation</button>
+    </div>
+    <h2>Camera Controls</h2>
+    <div style="font-size:11px;color:#888;line-height:1.4">
+      Drag: orbit camera<br>
+      Shift+Drag: pan<br>
+      Scroll: zoom<br>
+      Click sphere: select for editing<br>
+      Click (DoF on): set focus point
+    </div>
+  </div>
+</div>
+
+<script>
+// ===================== VECTOR MATH =====================
+class Vec3 {
+  constructor(x=0, y=0, z=0) { this.x=x; this.y=y; this.z=z; }
+  add(v) { return new Vec3(this.x+v.x, this.y+v.y, this.z+v.z); }
+  sub(v) { return new Vec3(this.x-v.x, this.y-v.y, this.z-v.z); }
+  mul(s) { return new Vec3(this.x*s, this.y*s, this.z*s); }
+  dot(v) { return this.x*v.x + this.y*v.y + this.z*v.z; }
+  cross(v) { return new Vec3(this.y*v.z-this.z*v.y, this.z*v.x-this.x*v.z, this.x*v.y-this.y*v.x); }
+  len() { return Math.sqrt(this.x*this.x + this.y*this.y + this.z*this.z); }
+  lenSq() { return this.x*this.x + this.y*this.y + this.z*this.z; }
+  norm() { const l=this.len(); return l>0?this.mul(1/l):new Vec3(0,0,0); }
+  negate() { return new Vec3(-this.x,-this.y,-this.z); }
+  reflect(n) { return this.sub(n.mul(2*this.dot(n))); }
+  refract(n, etaRatio) {
+    const cosI = -this.dot(n);
+    const sinI2 = Math.max(0, 1 - cosI*cosI);
+    const sinT2 = (etaRatio*etaRatio) * sinI2;
+    if (sinT2 > 1.0) return null;
+    const cosT = Math.sqrt(1.0 - sinT2);
+    return this.mul(etaRatio).add(n.mul(etaRatio * cosI - cosT));
+  }
+  clone() { return new Vec3(this.x, this.y, this.z); }
+  static zero() { return new Vec3(0,0,0); }
+  static one() { return new Vec3(1,1,1); }
+}
+
+function randInUnitSphere() {
+  while(true) {
+    const v = new Vec3(Math.random()*2-1, Math.random()*2-1, Math.random()*2-1);
+    if (v.lenSq() < 1) return v;
+  }
+}
+
+function randInUnitDisk() {
+  while(true) {
+    const v = new Vec3(Math.random()*2-1, Math.random()*2-1, 0);
+    if (v.lenSq() < 1) return v;
+  }
+}
+
+function cosineSampleHemisphere(n) {
+  const r = Math.random();
+  const phi = 2 * Math.PI * Math.random();
+  const sinTheta = Math.sqrt(r);
+  const cosTheta = Math.sqrt(1 - r);
+  let tangent;
+  if (Math.abs(n.x) > 0.9) {
+    tangent = new Vec3(0, 1, 0).cross(n).norm();
+  } else {
+    tangent = new Vec3(1, 0, 0).cross(n).norm();
+  }
+  const bitangent = n.cross(tangent);
+  return tangent.mul(sinTheta * Math.cos(phi)).add(bitangent.mul(sinTheta * Math.sin(phi))).add(n.mul(cosTheta));
+}
+
+function schlickFresnel(cos, etaI, etaT) {
+  const r0 = (etaI - etaT) / (etaI + etaT);
+  const R0 = r0 * r0;
+  return R0 + (1 - R0) * Math.pow(1 - cos, 5);
+}
+
+// ===================== MATERIALS =====================
+const MAT_DIFFUSE = 0;
+const MAT_MIRROR = 1;
+const MAT_METAL = 2;
+const MAT_GLASS = 3;
+const MAT_EMISSIVE = 4;
+const MAT_PLASTIC = 5;
+
+class Material {
+  constructor(type, color, roughness=0, ior=1.5, emission=1) {
+    this.type = type;
+    this.color = color;
+    this.roughness = roughness;
+    this.ior = ior;
+    this.emission = emission;
+  }
+}
+
+// ===================== HIT RECORD =====================
+class HitRecord {
+  constructor() {
+    this.p = new Vec3();
+    this.normal = new Vec3();
+    this.frontFace = true;
+    this.t = 1e9;
+    this.material = null;
+  }
+}
+
+// ===================== SPHERE =====================
+class Sphere {
+  constructor(center, radius, material) {
+    this.center = center;
+    this.radius = radius;
+    this.material = material;
+    this.id = Sphere.nextId++;
+  }
+  hit(ray, tMin, tMax) {
+    const oc = ray.origin.sub(this.center);
+    const a = ray.direction.lenSq();
+    const halfB = oc.dot(ray.direction);
+    const c = oc.lenSq() - this.radius*this.radius;
+    const discriminant = halfB*halfB - a*c;
+    if (discriminant < 0) return null;
+    const sqrtD = Math.sqrt(discriminant);
+    let t = (-halfB - sqrtD) / a;
+    if (t < tMin || t > tMax) t = (-halfB + sqrtD) / a;
+    if (t < tMin || t > tMax) return null;
+    const rec = new HitRecord();
+    rec.t = t;
+    rec.p = ray.at(t);
+    const outwardNormal = rec.p.sub(this.center).mul(1/this.radius);
+    rec.frontFace = ray.direction.dot(outwardNormal) < 0;
+    rec.normal = rec.frontFace ? outwardNormal : outwardNormal.negate();
+    rec.material = this.material;
+    return rec;
+  }
+  static nextId = 0;
+}
+
+// ===================== QUAD =====================
+class Quad {
+  constructor(corner, u, v, material) {
+    this.corner = corner;
+    this.u = u;
+    this.v = v;
+    this.normal = u.cross(v).norm();
+    this.material = material;
+  }
+  hit(ray, tMin, tMax) {
+    const denom = ray.direction.dot(this.normal);
+    if (Math.abs(denom) < 1e-6) return null;
+    const t = this.corner.sub(ray.origin).dot(this.normal) / denom;
+    if (t < tMin || t > tMax) return null;
+    const p = ray.at(t);
+    const w = p.sub(this.corner);
+    const uu = this.u.lenSq();
+    const vv = this.v.lenSq();
+    const du = w.dot(this.u) / uu;
+    const dv = w.dot(this.v) / vv;
+    if (du < 0 || du > 1 || dv < 0 || dv > 1) return null;
+    const rec = new HitRecord();
+    rec.t = t;
+    rec.p = p;
+    rec.normal = this.normal;
+    rec.frontFace = ray.direction.dot(this.normal) < 0;
+    rec.material = this.material;
+    return rec;
+  }
+}
+
+// ===================== PLANE =====================
+class Plane {
+  constructor(point, normal, material) {
+    this.point = point;
+    this.normal = normal.norm();
+    this.material = material;
+  }
+  hit(ray, tMin, tMax) {
+    const denom = ray.direction.dot(this.normal);
+    if (Math.abs(denom) < 1e-6) return null;
+    const t = this.point.sub(ray.origin).dot(this.normal) / denom;
+    if (t < tMin || t > tMax) return null;
+    const rec = new HitRecord();
+    rec.t = t;
+    rec.p = ray.at(t);
+    rec.normal = this.normal;
+    rec.frontFace = true;
+    rec.material = this.material;
+    return rec;
+  }
+}
+
+// ===================== RAY =====================
+class Ray {
+  constructor(origin, direction) {
+    this.origin = origin;
+    this.direction = direction;
+  }
+  at(t) { return this.origin.add(this.direction.mul(t)); }
+}
+
+// ===================== CAMERA =====================
+class Camera {
+  constructor() {
+    this.position = new Vec3(13, 2, 3);
+    this.lookAt = new Vec3(0, 1, 0);
+    this.up = new Vec3(0, 1, 0);
+    this.verticalFov = 20;
+    this.aperture = 0;
+    this.focusDist = 5;
+    this.aspectRatio = 1;
+    this.imageWidth = 400;
+    this.imageHeight = 400;
+  }
+  getRay(u, v, lensRadius, focusDist) {
+    const halfHeight = Math.tan(this.verticalFov * Math.PI / 360);
+    const halfWidth = halfHeight * this.aspectRatio;
+    const jitterU = (Math.random() - 0.5) / this.imageWidth;
+    const jitterV = (Math.random() - 0.5) / this.imageHeight;
+    const px = u * halfWidth - halfWidth + jitterU * halfWidth * 2;
+    const py = v * halfHeight - halfHeight + jitterV * halfHeight * 2;
+    const forward = this.lookAt.sub(this.position).norm();
+    const right = forward.cross(this.up).norm();
+    const up = right.cross(forward);
+    let dir = forward.add(right.mul(px)).add(up.mul(py)).norm();
+    let origin = this.position.clone();
+    if (lensRadius > 0) {
+      const lensSamples = randInUnitDisk();
+      const offset = right.mul(lensSamples.x * lensRadius).add(up.mul(lensSamples.y * lensRadius));
+      origin = this.position.add(offset);
+      const focusPoint = this.position.add(dir.mul(focusDist / Math.max(dir.dot(forward), 0.001)));
+      dir = focusPoint.sub(origin).norm();
+    }
+    return new Ray(origin, dir);
+  }
+}
+
+// ===================== SCENE =====================
+class Scene {
+  constructor() {
+    this.spheres = [];
+    this.quads = [];
+    this.planes = [];
+    this.areaLight = null;
+    this.skyColor = null;
+  }
+  addSphere(sphere) { this.spheres.push(sphere); }
+  addQuad(quad) { this.quads.push(quad); }
+  addPlane(plane) { this.planes.push(plane); }
+  hit(ray, tMin, tMax) {
+    let closestRec = null;
+    let closestT = tMax;
+    for (const s of this.spheres) {
+      const rec = s.hit(ray, tMin, closestT);
+      if (rec) { closestT = rec.t; closestRec = rec; }
+    }
+    for (const q of this.quads) {
+      const rec = q.hit(ray, tMin, closestT);
+      if (rec) { closestT = rec.t; closestRec = rec; }
+    }
+    for (const p of this.planes) {
+      const rec = p.hit(ray, tMin, closestT);
+      if (rec) { closestT = rec.t; closestRec = rec; }
+    }
+    return closestRec;
+  }
+}
+
+// ===================== SCENE BUILDERS =====================
+function buildCornellBox(scene) {
+  scene.spheres = [];
+  scene.quads = [];
+  scene.planes = [];
+  scene.areaLight = null;
+  scene.skyColor = null;
+  Sphere.nextId = 0;
+
+  const whiteMat = new Material(MAT_DIFFUSE, new Vec3(0.73, 0.73, 0.73));
+  const redMat = new Material(MAT_DIFFUSE, new Vec3(0.65, 0.05, 0.05));
+  const greenMat = new Material(MAT_DIFFUSE, new Vec3(0.12, 0.45, 0.12));
+
+  // Floor (normal up)
+  scene.addQuad(new Quad(new Vec3(-2, 0, -2), new Vec3(4, 0, 0), new Vec3(0, 0, 4), whiteMat));
+  // Ceiling (normal down)
+  scene.addQuad(new Quad(new Vec3(-2, 4, 2), new Vec3(4, 0, 0), new Vec3(0, 0, -4), whiteMat));
+  // Back wall (normal -z)
+  scene.addQuad(new Quad(new Vec3(-2, 0, 2), new Vec3(4, 0, 0), new Vec3(0, 4, 0), whiteMat));
+  // Left wall red (normal +x)
+  scene.addQuad(new Quad(new Vec3(-2, 0, -2), new Vec3(0, 0, 4), new Vec3(0, 4, 0), redMat));
+  // Right wall green (normal -x)
+  scene.addQuad(new Quad(new Vec3(2, 0, 2), new Vec3(0, 0, -4), new Vec3(0, 4, 0), greenMat));
+
+  // Area light on ceiling (normal down)
+  const lightMat = new Material(MAT_EMISSIVE, new Vec3(1, 1, 1), 0, 1, 15);
+  const areaLight = new Quad(new Vec3(-0.6, 3.99, -0.6), new Vec3(1.2, 0, 0), new Vec3(0, 0, 1.2), lightMat);
+  scene.quads.push(areaLight);
+  scene.areaLight = areaLight;
+
+  // 1. Large glass sphere
+  const glassMat = new Material(MAT_GLASS, new Vec3(1, 1, 1), 0, 1.5);
+  scene.addSphere(new Sphere(new Vec3(-0.5, 0.8, -0.3), 0.8, glassMat));
+  // 2. Mirror sphere
+  const mirrorMat = new Material(MAT_MIRROR, new Vec3(0.95, 0.95, 0.95));
+  scene.addSphere(new Sphere(new Vec3(1.2, 0.6, 0.8), 0.6, mirrorMat));
+  // 3. Gold rough metal sphere
+  const goldMat = new Material(MAT_METAL, new Vec3(1.0, 0.75, 0.3), 0.3);
+  scene.addSphere(new Sphere(new Vec3(0.8, 0.5, -0.8), 0.5, goldMat));
+  // 4. White diffuse sphere
+  const whiteSphereMat = new Material(MAT_DIFFUSE, new Vec3(0.9, 0.9, 0.9));
+  scene.addSphere(new Sphere(new Vec3(-1.2, 0.5, 1.0), 0.5, whiteSphereMat));
+  // 5. Small emissive sphere in corner
+  const emissiveMat = new Material(MAT_EMISSIVE, new Vec3(0.2, 0.4, 1.0), 0, 1, 5);
+  scene.addSphere(new Sphere(new Vec3(1.5, 0.25, -1.5), 0.25, emissiveMat));
+  // 6. Glossy plastic sphere
+  const plasticMat = new Material(MAT_PLASTIC, new Vec3(0.8, 0.1, 0.3), 0.15);
+  scene.addSphere(new Sphere(new Vec3(0.0, 0.4, 1.2), 0.4, plasticMat));
+}
+
+function buildOutdoorScene(scene) {
+  scene.spheres = [];
+  scene.quads = [];
+  scene.planes = [];
+  scene.areaLight = null;
+  scene.skyColor = { top: new Vec3(0.3, 0.5, 0.9), bottom: new Vec3(0.8, 0.85, 0.9) };
+  Sphere.nextId = 0;
+
+  const groundMat = new Material(MAT_DIFFUSE, new Vec3(0.35, 0.3, 0.25));
+  scene.addPlane(new Plane(new Vec3(0, 0, 0), new Vec3(0, 1, 0), groundMat));
+
+  // Sun sphere
+  const sunMat = new Material(MAT_EMISSIVE, new Vec3(1, 0.95, 0.8), 0, 1, 20);
+  scene.addSphere(new Sphere(new Vec3(5, 8, -5), 1.5, sunMat));
+
+  const colors = [
+    new Vec3(0.9, 0.2, 0.2),
+    new Vec3(0.2, 0.9, 0.2),
+    new Vec3(0.2, 0.2, 0.9),
+    new Vec3(0.9, 0.9, 0.2),
+    new Vec3(0.9, 0.2, 0.9),
+    new Vec3(0.2, 0.9, 0.9),
+  ];
+  const roughnessValues = [0.0, 0.1, 0.3, 0.5, 0.7, 0.95];
+  const types = [MAT_MIRROR, MAT_METAL, MAT_METAL, MAT_DIFFUSE, MAT_PLASTIC, MAT_DIFFUSE];
+
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * 1.5;
+    const mat = new Material(types[i], colors[i], roughnessValues[i]);
+    scene.addSphere(new Sphere(new Vec3(x, 0.7, 0), 0.7, mat));
+  }
+}
+
+// ===================== PATH TRACER =====================
+class PathTracer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.width = 400;
+    this.height = 400;
+    this.scene = new Scene();
+    this.camera = new Camera();
+    this.maxBounces = 6;
+    this.accumBuffer = null;
+    this.sampleCount = 0;
+    this.running = false;
+    this.frameId = null;
+    this.startTime = 0;
+    this.selectedSphere = null;
+    this.dofEnabled = false;
+    this.denoiseEnabled = true;
+    this.rayCount = 0;
+    this.resize();
+  }
+
+  resize() {
+    const wrap = document.getElementById('canvas-wrap');
+    const size = Math.min(wrap.clientWidth - 16, wrap.clientHeight - 40);
+    this.width = Math.max(100, Math.floor(size));
+    this.height = Math.max(100, Math.floor(size));
+    this.canvas.width = this.width;
+    this.canvas.height = this.height;
+    this.camera.aspectRatio = this.width / this.height;
+    this.camera.imageWidth = this.width;
+    this.camera.imageHeight = this.height;
+    this.resetAccumulation();
+  }
+
+  resetAccumulation() {
+    const n = this.width * this.height;
+    this.accumBuffer = new Float32Array(n * 3);
+    this.sampleCount = 0;
+    this.rayCount = 0;
+    this.startTime = performance.now();
+  }
+
+  start() {
+    this.running = true;
+    this.renderLoop();
+  }
+
+  stop() {
+    this.running = false;
+    if (this.frameId) {
+      cancelAnimationFrame(this.frameId);
+      this.frameId = null;
+    }
+  }
+
+  renderLoop() {
+    if (!this.running) return;
+    const frameStart = performance.now();
+    const timeBudget = 12;
+    let rowsRendered = 0;
+
+    while (performance.now() - frameStart < timeBudget) {
+      this.renderRowBand(rowsRendered);
+      rowsRendered += 4;
+      if (rowsRendered >= this.height) {
+        this.sampleCount++;
+        rowsRendered = 0;
+        break;
+      }
+    }
+    if (rowsRendered >= this.height) {
+      // already counted above
+    } else if (performance.now() - frameStart >= timeBudget) {
+      // partial band rendered, don't increment sample count yet
+    }
+
+    this.updateDisplay();
+    this.updateStats();
+    this.frameId = requestAnimationFrame(() => this.renderLoop());
+  }
+
+  renderRowBand(startRow) {
+    const endRow = Math.min(startRow + 4, this.height);
+    const w = this.width;
+    const h = this.height;
+    const lensRadius = this.dofEnabled ? parseFloat(document.getElementById('aperture').value) : 0;
+    const focusDist = this.dofEnabled ? parseFloat(document.getElementById('focusDist').value) : 0;
+
+    for (let y = startRow; y < endRow; y++) {
+      for (let x = 0; x < w; x++) {
+        const u = (x + 0.5) / w;
+        const v = 1.0 - (y + 0.5) / h;
+        const ray = this.camera.getRay(u, v, lensRadius, focusDist);
+        const color = this.rayColor(ray, this.maxBounces);
+        const idx = (y * w + x) * 3;
+        this.accumBuffer[idx] += color.x;
+        this.accumBuffer[idx + 1] += color.y;
+        this.accumBuffer[idx + 2] += color.z;
+        this.rayCount++;
+      }
+    }
+  }
+
+  rayColor(ray, depth) {
+    if (depth <= 0) return new Vec3(0, 0, 0);
+
+    // Russian roulette after depth 3
+    if (depth <= 3) {
+      const p = Math.max(0.1, 1.0 - 0.9);
+      if (Math.random() > p) return new Vec3(0, 0, 0);
+    }
+
+    const rec = this.scene.hit(ray, 0.001, 1e9);
+    if (!rec) {
+      if (this.scene.skyColor) {
+        const t = 0.5 * (ray.direction.norm().y + 1.0);
+        return this.scene.skyColor.bottom.mul(1 - t).add(this.scene.skyColor.top.mul(t));
+      }
+      return new Vec3(0.02, 0.02, 0.05);
+    }
+
+    const mat = rec.material;
+    if (mat.type === MAT_EMISSIVE) {
+      return mat.color.mul(mat.emission);
+    }
+
+    // Next event estimation
+    let directLight = new Vec3(0, 0, 0);
+    if (this.scene.areaLight) {
+      directLight = this.sampleAreaLight(rec.p, rec.normal, rec.material);
+    }
+
+    // Scatter
+    const scattered = this.scatterRay(ray, rec);
+    if (scattered === null) return directLight;
+
+    const attenuation = this.getAttenuation(mat, ray, rec);
+    if (attenuation === null) return directLight;
+
+    const bounceColor = this.rayColor(scattered, depth - 1);
+    return directLight.add(attenuation.mul(bounceColor));
+  }
+
+  sampleAreaLight(p, normal, surfaceMat) {
+    if (!this.scene.areaLight) return new Vec3(0, 0, 0);
+    const light = this.scene.areaLight;
+    const su = Math.random();
+    const sv = Math.random();
+    const lightPoint = light.corner.add(light.u.mul(su)).add(light.v.mul(sv));
+    const toLight = lightPoint.sub(p);
+    const dist = toLight.len();
+    if (dist < 0.001) return new Vec3(0, 0, 0);
+    const lightDir = toLight.norm();
+
+    // Light must face toward the surface
+    const lightNormal = light.normal;
+    const cosLightExit = lightNormal.dot(lightDir.negate());
+    if (cosLightExit <= 0) return new Vec3(0, 0, 0);
+
+    // Shadow ray
+    const shadowRay = new Ray(p.add(normal.mul(0.001)), lightDir);
+    const shadowRec = this.scene.hit(shadowRay, 0.001, dist - 0.002);
+    if (shadowRec) return new Vec3(0, 0, 0);
+
+    // NEE contribution: emission * cos_theta_surface * area / (dist^2)
+    // PDF = 1/area for uniform sampling, so contribution = emission * cos_theta * area / (dist^2 * pdf)
+    // = emission * cos_theta * area / (dist^2 * (1/area)) ... no
+    // Standard formula: L_o += f * L_i * cos_theta / pdf * pdf_area
+    // For area light with uniform PDF = 1/area:
+    // contribution = emission * cos_theta_surface * area / dist^2
+    const cosSurface = Math.max(0, normal.dot(lightDir));
+    const area = light.u.len() * light.v.len();
+    const emission = light.material.color.mul(light.material.emission);
+    const contrib = emission.mul(cosSurface * area / (Math.PI * dist * dist));
+    return contrib;
+  }
+
+  scatterRay(ray, rec) {
+    const mat = rec.material;
+    const outPoint = rec.p.add(rec.normal.mul(0.001));
+
+    switch (mat.type) {
+      case MAT_DIFFUSE: {
+        const scatterDir = cosineSampleHemisphere(rec.normal);
+        return new Ray(outPoint, scatterDir);
+      }
+      case MAT_MIRROR: {
+        const reflected = ray.direction.reflect(rec.normal);
+        return new Ray(outPoint, reflected.norm());
+      }
+      case MAT_METAL: {
+        const reflected = ray.direction.reflect(rec.normal);
+        // Perturb around reflection direction using cosine-weighted hemisphere
+        const perturbed = cosineSampleHemisphere(reflected.norm());
+        // Blend between perfect reflection and perturbation based on roughness
+        const finalDir = reflected.norm().mul(1 - mat.roughness).add(perturbed.mul(mat.roughness)).norm();
+        if (finalDir.dot(rec.normal) <= 0) return null;
+        return new Ray(outPoint, finalDir);
+      }
+      case MAT_GLASS: {
+        const cosTheta = Math.min(ray.direction.negate().dot(rec.normal), 1.0);
+        let reflectProb;
+        if (rec.frontFace) {
+          reflectProb = schlickFresnel(cosTheta, 1.0, mat.ior);
+        } else {
+          reflectProb = schlickFresnel(cosTheta, mat.ior, 1.0);
+        }
+
+        if (Math.random() < reflectProb) {
+          const reflected = ray.direction.reflect(rec.normal);
+          return new Ray(outPoint, reflected.norm());
+        } else {
+          const etaRatio = rec.frontFace ? (1.0 / mat.ior) : mat.ior;
+          const refracted = ray.direction.refract(rec.normal, etaRatio);
+          if (refracted) {
+            return new Ray(outPoint, refracted.norm());
+          } else {
+            const reflected = ray.direction.reflect(rec.normal);
+            return new Ray(outPoint, reflected.norm());
+          }
+        }
+      }
+      case MAT_PLASTIC: {
+        // Fresnel-weighted specular + diffuse base
+        const cosTheta = Math.min(ray.direction.negate().dot(rec.normal), 1.0);
+        const fresnel = schlickFresnel(cosTheta, 1.0, 1.5);
+        if (Math.random() < fresnel) {
+          const reflected = ray.direction.reflect(rec.normal);
+          return new Ray(outPoint, reflected.norm());
+        } else {
+          const scatterDir = cosineSampleHemisphere(rec.normal);
+          return new Ray(outPoint, scatterDir);
+        }
+      }
+      default:
+        return null;
+    }
+  }
+
+  getAttenuation(mat, ray, rec) {
+    switch (mat.type) {
+      case MAT_DIFFUSE: return mat.color;
+      case MAT_MIRROR: return new Vec3(1, 1, 1);
+      case MAT_METAL: return mat.color;
+      case MAT_GLASS: return new Vec3(1, 1, 1);
+      case MAT_PLASTIC: return mat.color;
+      default: return new Vec3(0, 0, 0);
+    }
+  }
+
+  updateDisplay() {
+    const w = this.width;
+    const h = this.height;
+    const n = w * h;
+    const sampleN = Math.max(1, this.sampleCount);
+    const imageData = this.ctx.createImageData(w, h);
+    const data = imageData.data;
+
+    const doDenoise = this.denoiseEnabled && this.sampleCount <= 8 && this.sampleCount > 1;
+
+    for (let i = 0; i < n; i++) {
+      const idx = i * 3;
+      let r = this.accumBuffer[idx] / sampleN;
+      let g = this.accumBuffer[idx + 1] / sampleN;
+      let b = this.accumBuffer[idx + 2] / sampleN;
+
+      // Simple box blur denoise for low sample counts
+      if (doDenoise) {
+        const px = i % w;
+        const py = Math.floor(i / w);
+        let sumR = 0, sumG = 0, sumB = 0, count = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = px + dx;
+            const ny = py + dy;
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+              const ni = (ny * w + nx) * 3;
+              sumR += this.accumBuffer[ni] / sampleN;
+              sumG += this.accumBuffer[ni + 1] / sampleN;
+              sumB += this.accumBuffer[ni + 2] / sampleN;
+              count++;
+            }
+          }
+        }
+        r = sumR / count;
+        g = sumG / count;
+        b = sumB / count;
+      }
+
+      // Reinhard tone mapping
+      r = r / (1 + r);
+      g = g / (1 + g);
+      b = b / (1 + b);
+
+      // Gamma correction
+      r = Math.pow(Math.max(0, r), 1/2.2);
+      g = Math.pow(Math.max(0, g), 1/2.2);
+      b = Math.pow(Math.max(0, b), 1/2.2);
+
+      const pi = i * 4;
+      data[pi] = Math.floor(r * 255);
+      data[pi + 1] = Math.floor(g * 255);
+      data[pi + 2] = Math.floor(b * 255);
+      data[pi + 3] = 255;
+    }
+
+    this.ctx.putImageData(imageData, 0, 0);
+  }
+
+  updateStats() {
+    const elapsed = (performance.now() - this.startTime) / 1000;
+    const spp = this.sampleCount;
+    const sps = elapsed > 0 ? spp / elapsed : 0;
+    const totalRays = this.rayCount;
+    const rps = elapsed > 0 ? totalRays / elapsed : 0;
+
+    document.getElementById('stats').textContent =
+      `SPP: ${spp} | SPS: ${sps.toFixed(1)} | Rays/s: ${(rps/1e6).toFixed(2)}M | Time: ${elapsed.toFixed(1)}s`;
+  }
+}
+
+// ===================== APP =====================
+let tracer = null;
+let isDragging = false;
+let dragStartPos = { x: 0, y: 0 };
+let lastMouse = { x: 0, y: 0 };
+let cameraTheta = 0;
+let cameraPhi = Math.PI / 4;
+let cameraRadius = 8;
+let cameraTarget = new Vec3(0, 1, 0);
+
+function init() {
+  const canvas = document.getElementById('renderCanvas');
+  tracer = new PathTracer(canvas);
+  buildCornellBox(tracer.scene);
+  updateCameraPosition();
+  tracer.start();
+  setupUI();
+  setupCanvasEvents(canvas);
+}
+
+function updateCameraPosition() {
+  const x = cameraTarget.x + cameraRadius * Math.sin(cameraPhi) * Math.cos(cameraTheta);
+  const y = cameraTarget.y + cameraRadius * Math.cos(cameraPhi);
+  const z = cameraTarget.z + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta);
+  tracer.camera.position = new Vec3(x, y, z);
+  tracer.camera.lookAt = cameraTarget.clone();
+  tracer.resetAccumulation();
+}
+
+function setupCanvasEvents(canvas) {
+  canvas.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    dragStartPos = { x: e.clientX, y: e.clientY };
+    lastMouse = { x: e.clientX, y: e.clientY };
+    if (e.shiftKey) canvas.style.cursor = 'grabbing';
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - lastMouse.x;
+    const dy = e.clientY - lastMouse.y;
+    lastMouse = { x: e.clientX, y: e.clientY };
+
+    if (e.shiftKey) {
+      const panSpeed = 0.01 * cameraRadius;
+      const forward = tracer.camera.lookAt.sub(tracer.camera.position).norm();
+      const right = forward.cross(tracer.camera.up).norm();
+      const up = right.cross(forward);
+      cameraTarget = cameraTarget.add(right.mul(-dx * panSpeed)).add(up.mul(dy * panSpeed));
+    } else {
+      cameraTheta -= dx * 0.01;
+      cameraPhi = Math.max(0.1, Math.min(Math.PI - 0.1, cameraPhi - dy * 0.01));
+    }
+    updateCameraPosition();
+  });
+
+  canvas.addEventListener('mouseup', (e) => {
+    const movedDist = Math.sqrt(
+      Math.pow(e.clientX - dragStartPos.x, 2) + Math.pow(e.clientY - dragStartPos.y, 2)
+    );
+    if (movedDist < 3) {
+      handleClick(e);
+    }
+    isDragging = false;
+    canvas.style.cursor = 'crosshair';
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    isDragging = false;
+    canvas.style.cursor = 'crosshair';
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    cameraRadius *= (1 + e.deltaY * 0.001);
+    cameraRadius = Math.max(1, Math.min(30, cameraRadius));
+    updateCameraPosition();
+  }, { passive: false });
+}
+
+function handleClick(e) {
+  const canvas = document.getElementById('renderCanvas');
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  const u = x / tracer.width;
+  const v = 1.0 - y / tracer.height;
+  const ray = tracer.camera.getRay(u, v, 0, 5);
+  const rec = tracer.scene.hit(ray, 0.001, 1e9);
+
+  if (rec) {
+    for (const s of tracer.scene.spheres) {
+      const sphereRec = s.hit(ray, 0.001, 1e9);
+      if (sphereRec && Math.abs(sphereRec.t - rec.t) < 0.01) {
+        tracer.selectedSphere = s;
+        showMaterialEditor(s);
+
+        // DoF focus on click
+        if (tracer.dofEnabled) {
+          const dist = tracer.camera.position.sub(s.center).len();
+          document.getElementById('focusDist').value = dist.toFixed(2);
+          tracer.resetAccumulation();
+        }
+        break;
+      }
+    }
+  }
+}
+
+function showMaterialEditor(sphere) {
+  document.getElementById('matTitle').textContent = `Sphere #${sphere.id} (r=${sphere.radius.toFixed(2)})`;
+  document.getElementById('matTypeRow').style.display = 'flex';
+  document.getElementById('matColorRow').style.display = 'flex';
+  document.getElementById('matRoughRow').style.display = 'flex';
+
+  const mat = sphere.material;
+  const typeNames = ['diffuse', 'mirror', 'metal', 'glass', 'emissive', 'plastic'];
+  document.getElementById('matType').value = typeNames[mat.type];
+
+  const r = Math.floor(Math.max(0, Math.min(1, mat.color.x)) * 255);
+  const g = Math.floor(Math.max(0, Math.min(1, mat.color.y)) * 255);
+  const b = Math.floor(Math.max(0, Math.min(1, mat.color.z)) * 255);
+  document.getElementById('matColor').value = '#' + [r,g,b].map(c => c.toString(16).padStart(2,'0')).join('');
+
+  document.getElementById('matRoughness').value = mat.roughness;
+  document.getElementById('matRoughVal').textContent = mat.roughness.toFixed(2);
+  document.getElementById('matIor').value = mat.ior;
+  document.getElementById('matEmission').value = mat.emission;
+  document.getElementById('matEmisVal').textContent = mat.emission.toFixed(1);
+
+  updateMaterialEditorVisibility(mat.type);
+}
+
+function updateMaterialEditorVisibility(type) {
+  document.getElementById('matIorRow').style.display = (type === MAT_GLASS) ? 'flex' : 'none';
+  document.getElementById('matEmisRow').style.display = (type === MAT_EMISSIVE) ? 'flex' : 'none';
+  document.getElementById('matRoughRow').style.display = (type === MAT_METAL || type === MAT_PLASTIC) ? 'flex' : 'none';
+}
+
+function setupUI() {
+  document.getElementById('maxBounces').addEventListener('input', (e) => {
+    tracer.maxBounces = parseInt(e.target.value);
+    document.getElementById('maxBouncesVal').textContent = e.target.value;
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('resScale').addEventListener('change', (e) => {
+    const scale = parseFloat(e.target.value);
+    const wrap = document.getElementById('canvas-wrap');
+    const size = Math.min(wrap.clientWidth - 16, wrap.clientHeight - 40);
+    const newSize = Math.max(100, Math.floor(size * scale));
+    tracer.width = newSize;
+    tracer.height = newSize;
+    tracer.canvas.width = newSize;
+    tracer.canvas.height = newSize;
+    tracer.camera.aspectRatio = 1;
+    tracer.camera.imageWidth = newSize;
+    tracer.camera.imageHeight = newSize;
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('scenePreset').addEventListener('change', (e) => {
+    if (e.target.value === 'cornell') {
+      buildCornellBox(tracer.scene);
+    } else {
+      buildOutdoorScene(tracer.scene);
+    }
+    tracer.resetAccumulation();
+    tracer.selectedSphere = null;
+    document.getElementById('matTitle').textContent = 'Click a sphere to select';
+    document.getElementById('matTypeRow').style.display = 'none';
+    document.getElementById('matColorRow').style.display = 'none';
+    document.getElementById('matRoughRow').style.display = 'none';
+    document.getElementById('matIorRow').style.display = 'none';
+    document.getElementById('matEmisRow').style.display = 'none';
+  });
+
+  document.getElementById('dofToggle').addEventListener('change', (e) => {
+    tracer.dofEnabled = e.target.checked;
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('aperture').addEventListener('input', (e) => {
+    document.getElementById('apertureVal').textContent = parseFloat(e.target.value).toFixed(2);
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('focusDist').addEventListener('change', () => {
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('denoiseToggle').addEventListener('change', (e) => {
+    tracer.denoiseEnabled = e.target.checked;
+  });
+
+  document.getElementById('matType').addEventListener('change', (e) => {
+    if (!tracer.selectedSphere) return;
+    const typeMap = { diffuse: 0, mirror: 1, metal: 2, glass: 3, emissive: 4, plastic: 5 };
+    tracer.selectedSphere.material.type = typeMap[e.target.value];
+    updateMaterialEditorVisibility(tracer.selectedSphere.material.type);
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('matColor').addEventListener('input', (e) => {
+    if (!tracer.selectedSphere) return;
+    const hex = e.target.value;
+    const r = parseInt(hex.substr(1,2), 16) / 255;
+    const g = parseInt(hex.substr(3,2), 16) / 255;
+    const b = parseInt(hex.substr(5,2), 16) / 255;
+    tracer.selectedSphere.material.color = new Vec3(r, g, b);
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('matRoughness').addEventListener('input', (e) => {
+    if (!tracer.selectedSphere) return;
+    tracer.selectedSphere.material.roughness = parseFloat(e.target.value);
+    document.getElementById('matRoughVal').textContent = parseFloat(e.target.value).toFixed(2);
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('matIor').addEventListener('change', (e) => {
+    if (!tracer.selectedSphere) return;
+    tracer.selectedSphere.material.ior = parseFloat(e.target.value);
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('matEmission').addEventListener('input', (e) => {
+    if (!tracer.selectedSphere) return;
+    tracer.selectedSphere.material.emission = parseFloat(e.target.value);
+    document.getElementById('matEmisVal').textContent = parseFloat(e.target.value).toFixed(1);
+    tracer.resetAccumulation();
+  });
+
+  document.getElementById('saveBtn').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'pathtrace.png';
+    link.href = tracer.canvas.toDataURL('image/png');
+    link.click();
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    tracer.resetAccumulation();
+  });
+}
+
+window.addEventListener('load', init);
+window.addEventListener('resize', () => {
+  if (tracer) tracer.resize();
+});
+</script>
+</body>
+</html>

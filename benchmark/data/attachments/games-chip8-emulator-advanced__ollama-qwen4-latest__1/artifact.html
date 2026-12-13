@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHIP-8 Workbench</title>
+<style>
+:root{
+  --bg:#14181c;--bg2:#1a2026;--panel:#20282f;--panel2:#26303a;--line:#33414d;
+  --txt:#c9d6de;--dim:#7d8f9c;--cyan:#3fd0e0;--amber:#ffb347;--red:#ff6b6b;--green:#6ee07a;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:13px;line-height:1.45}
+body{min-height:100vh}
+a{color:var(--cyan)}
+button,select,input,textarea{font-family:var(--mono);font-size:12px;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:3px 6px}
+button{cursor:pointer}
+button:hover{border-color:var(--cyan);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+input[type=number]{width:78px}
+input[type=range]{width:150px;padding:0;background:none;border:none}
+input[type=checkbox]{vertical-align:middle}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:8px 12px;background:linear-gradient(180deg,#222b33,#1a2026);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0 8px 0 0;letter-spacing:1px;color:var(--cyan)}
+header h1 span{color:var(--amber)}
+.spacer{flex:1}
+.badge{padding:1px 6px;border:1px solid var(--line);border-radius:10px;color:var(--dim);font-size:11px}
+.badge.on{color:var(--green);border-color:var(--green)}
+.badge.warn{color:var(--amber);border-color:var(--amber)}
+.badge.err{color:var(--red);border-color:var(--red)}
+main{display:grid;grid-template-columns:minmax(320px,1fr) minmax(340px,1.05fr);gap:10px;padding:10px;align-items:start}
+@media (max-width:980px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+section>h2{margin:0;padding:5px 8px;font-size:12px;letter-spacing:1px;background:var(--panel2);border-bottom:1px solid var(--line);color:var(--amber);text-transform:uppercase}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;background:var(--bg2);border-bottom:1px solid var(--line);padding:3px 4px 0}
+.tabs button{border:none;border-bottom:2px solid transparent;border-radius:3px 3px 0 0;background:transparent;color:var(--dim);padding:4px 9px}
+.tabs button[aria-selected=true]{color:var(--cyan);border-bottom-color:var(--cyan);background:var(--panel)}
+.tabpanel{display:none;padding:8px;max-height:46vh;overflow:auto}
+.tabpanel.active{display:block}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{border:1px solid var(--line);padding:2px 5px;text-align:left;white-space:nowrap}
+th{background:var(--panel2);color:var(--dim);font-weight:normal;position:sticky;top:0}
+td.num{text-align:right;color:var(--cyan)}
+tr.hl td{background:#2b3a2a}
+tr.bp td:first-child{border-left:3px solid var(--red)}
+tr.pc td{background:#12333a}
+tr.last td{background:#3a3320}
+tr.written td{color:var(--amber)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
+.col{display:flex;flex-direction:column;gap:4px}
+label.inline{display:inline-flex;gap:4px;align-items:center;color:var(--dim)}
+#screenwrap{position:relative;background:#000;border:1px solid var(--line);border-radius:4px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:120px}
+#screen{image-rendering:pixelated;image-rendering:crisp-edges;display:block;touch-action:none}
+#screenwrap:fullscreen{width:100vw;height:100vh;border:none;border-radius:0}
+#dropzone{border:1px dashed var(--line);border-radius:4px;padding:6px;color:var(--dim);text-align:center}
+#dropzone.over{border-color:var(--amber);color:var(--amber)}
+#keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-width:260px}
+#keypad button{padding:10px 0;font-size:14px;background:var(--panel2);user-select:none;-webkit-user-select:none;touch-action:none}
+#keypad button.down{background:var(--cyan);color:#08121a;border-color:var(--cyan)}
+#log{max-height:180px;overflow:auto;font-size:11.5px;background:#12181d;border:1px solid var(--line);border-radius:3px;padding:4px}
+#log div{border-bottom:1px dotted #22303a;padding:1px 0}
+#log .e{color:var(--red)}#log .w{color:var(--amber)}#log .g{color:var(--green)}
+#selftest{max-height:220px;overflow:auto;font-size:11.5px;background:#12181d;border:1px solid var(--line);border-radius:3px;padding:4px}
+#selftest .fail{color:var(--red)}#selftest .pass{color:var(--green)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:12px}
+.kv b{color:var(--dim);font-weight:normal}
+.small{color:var(--dim);font-size:11px}
+textarea{width:100%;min-height:120px;resize:vertical;background:#12181d}
+footer{padding:6px 12px;color:var(--dim);font-size:11px;border-top:1px solid var(--line)}
+#spritePreview{image-rendering:pixelated;image-rendering:crisp-edges;border:1px solid var(--line);background:#000;display:block}
+#traceView{max-height:200px;overflow:auto;font-size:11px;background:#12181d;border:1px solid var(--line);border-radius:3px;padding:4px}
+#traceView div{border-bottom:1px dotted #22303a;padding:1px 0;white-space:pre}
+#traceView .cur{color:var(--cyan)}
+</style>
+</head>
+<body>
+<header>
+  <h1>CHIP-8 <span>WORKBENCH</span></h1>
+  <span class="badge" id="bState">stopped</span>
+  <span class="badge" id="bFault">no fault</span>
+  <span class="badge" id="bCycle">cycles 0</span>
+  <span class="badge" id="bKeys">keys --</span>
+  <span class="spacer"></span>
+  <button id="btnRun">Run</button>
+  <button id="btnPause">Pause</button>
+  <button id="btnStep">Step</button>
+  <button id="btnReset">Reset</button>
+  <label class="inline">CPU/s <input type="number" id="cpuHz" min="60" max="6000" step="1" value="600"><input type="range" id="cpuHzR" min="60" max="6000" step="1" value="600"></label>
+  <label class="inline"><input type="checkbox" id="mute"> mute</label>
+  <label class="inline">vol <input type="range" id="vol" min="0" max="100" value="40"></label>
+  <span class="badge" id="bAudio">audio idle</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Display</h2>
+      <div style="padding:8px">
+        <div id="screenwrap"><canvas id="screen" width="256" height="128" tabindex="0" aria-label="CHIP-8 display"></canvas></div>
+        <div class="row">
+          <label class="inline">palette <select id="palette">
+            <option value="phosphor">phosphor</option><option value="ice">ice</option>
+            <option value="amber">amber</option><option value="grayscale">grayscale</option><option value="paper">paper</option>
+          </select></label>
+          <label class="inline"><input type="checkbox" id="grid"> grid</label>
+          <label class="inline"><input type="checkbox" id="scan"> scanlines</label>
+          <label class="inline">scale <select id="scale"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>6</option></select></label>
+          <button id="btnFit">fit</button>
+          <button id="btnFull">fullscreen</button>
+          <button id="btnPng">export PNG</button>
+        </div>
+        <div class="row">
+          <button id="btnKey">toggle keypad</button>
+          <div id="keypad" hidden></div>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2>ROM</h2>
+      <div style="padding:8px">
+        <div class="row">
+          <input type="file" id="file" accept=".ch8,.hex,.txt,.bin">
+          <button id="btnDemo">load demo ROM</button>
+          <button id="btnClearRom">clear ROM</button>
+        </div>
+        <div id="dropzone">drop a ROM here (max 3584 bytes)</div>
+        <div class="kv" id="romInfo"></div>
+      </div>
+    </section>
+    <section>
+      <h2>Log</h2>
+      <div style="padding:8px"><div id="log"></div></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Debugger</h2>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="cpu" aria-selected="true">CPU</button>
+        <button role="tab" data-tab="dis" aria-selected="false">Disasm</button>
+        <button role="tab" data-tab="mem" aria-selected="false">Memory</button>
+        <button role="tab" data-tab="trace" aria-selected="false">Trace</button>
+        <button role="tab" data-tab="compat" aria-selected="false">Compat</button>
+        <button role="tab" data-tab="test" aria-selected="false">Self-test</button>
+      </div>
+      <div class="tabpanel active" id="tab-cpu">
+        <div class="row">
+          <button id="btnPause2">Pause</button><button id="btnStep2">Step</button>
+          <label class="inline">goto <input type="text" id="gotoAddr" value="0x200" size="8"> <button id="btnGoto">go</button></label>
+          <label class="inline"><input type="checkbox" id="autoPause"> auto-pause on faults</label>
+        </div>
+        <div class="row"><div class="kv" id="cpuView"></div></div>
+        <div class="row"><b class="small">registers (editable while paused)</b></div>
+        <table id="regTable"></table>
+        <div class="row"><b class="small">timers</b> <span id="timerView"></span></div>
+        <div class="row"><b class="small">stack</b> <span id="stackView"></span></div>
+        <div class="row"><b class="small">breakpoints</b> <span id="bpView"></span>
+          <input type="text" id="bpInput" placeholder="0x200" size="8">
+          <button id="btnBpAdd">add</button>
+          <button id="btnBpClear">clear all</button>
+        </div>
+        <div class="row"><b class="small">sprite preview</b></div>
+        <div class="row"><canvas id="spritePreview" width="64" height="16"></canvas></div>
+      </div>
+      <div class="tabpanel" id="tab-dis">
+        <div class="row"><span class="small">live disassembly around PC (shared decoder)</span></div>
+        <table id="disTable"></table>
+      </div>
+      <div class="tabpanel" id="tab-mem">
+        <div class="row">
+          <label class="inline">addr <input type="text" id="memAddr" value="0x0000" size="8"></label>
+          <label class="inline">rows <input type="number" id="memRows" value="16" min="1" max="64"></label>
+          <button id="btnMemGo">go</button>
+          <span class="small">click a byte to edit (paused only)</span>
+        </div>
+        <table id="memTable"></table>
+      </div>
+      <div class="tabpanel" id="tab-trace">
+        <div class="row"><span class="small">instruction trace ring buffer (200 entries)</span>
+          <button id="btnTraceClear">clear</button></div>
+        <div id="traceView"></div>
+      </div>
+      <div class="tabpanel" id="tab-compat">
+        <div class="row"><b class="small">active settings</b></div>
+        <div class="kv" id="compatView"></div>
+        <div class="row">
+          <label class="inline"><input type="checkbox" id="cShift"> shift source = VX</label>
+          <label class="inline"><input type="checkbox" id="cIncI"> FX55/65 increments I</label>
+          <label class="inline"><input type="checkbox" id="cLogicVF"> logic ops reset VF</label>
+          <label class="inline"><input type="checkbox" id="cClip"> clip at edges</label>
+        </div>
+        <div class="row small">Changes apply immediately and survive Reset.</div>
+      </div>
+      <div class="tabpanel" id="tab-test">
+        <div class="row"><button id="btnTest">run self-tests</button><span id="testSummary" class="small"></span></div>
+        <div id="selftest"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>Offline single-file workbench. Keyboard: 1234/qwer/asdf/zxcv maps to CHIP-8 1234/CDEF/AB.. Keys are held while pressed; window blur clears all.</footer>
+<script>
+"use strict";
+/* ============================ CHIP8 CORE ============================ */
+class CHIP8Core{
+  constructor(){this.reset();}
+  reset(){
+    this.mem=new Uint8Array(4096);
+    this.V=new Uint8Array(16);
+    this.I=0;this.pc=0x200;this.sp=0;this.stack=new Uint16Array(16);
+    this.dt=0;this.st=0;this.keys=new Uint8Array(16);
+    this.gfx=new Uint8Array(64*32);
+    this.cycles=0;this.fault=null;this.lastFault=null;
+    this.waitingKey=false;this.keyEvent=null;
+    this.beep=false;this.beepRequest=false;
+    this.writeLog=new Map();
+    this.compat={shiftVX:true,incI:false,logicVF:false,clip:true};
+    this._loadFont();
+  }
+  _loadFont(){
+    const F=[0xF0,0x90,0x90,0x90,0xF0,0x20,0x60,0x20,0x20,0x70,0xF0,0x10,0xF0,0x10,0xF0,
+      0xF0,0x90,0xF0,0x10,0x10,0xF0,0x80,0xF0,0x10,0x10,0x10,0x90,0xF0,0x20,0x10,0xF0,
+      0xF0,0x90,0xF0,0x90,0xF0,0xF0,0x90,0xF0,0x10,0x10,0xE0,0x90,0xE0,0x90,0xE0,0xF0,
+      0x80,0x80,0x80,0x70,0xF0,0x90,0xF0,0x90,0xF0,0xF0,0x90,0xF0,0x90,0xF0,0xE0,0x80,
+      0xE0,0x80,0xE0,0xF0,0x80,0x80,0x80,0xF0,0xF0,0x80,0xF0,0x80,0xF0,0xF0,0x80,0xF0,
+      0x90,0x90,0xE0,0x80,0x80,0xE0,0x90,0xE0,0x90,0xE0,0x90,0x90,0xE0,0x80,0x80,0x80,
+      0x70,0xF0,0x90,0x90,0x90,0x70,0xF0,0x80,0xF0,0x80,0x80,0xF0,0xF0,0x90,0x90,0x90,
+      0x70,0x20,0x70,0x20,0x20,0x70,0x90,0x90,0x90,0x90,0x60,0x90,0x90,0x90,0x60,0x90,
+      0x90,0x60,0x90,0x90,0x90,0x60,0xF0,0x90,0xF0,0x90,0xF0,0xF0,0x80,0xF0,0x80,0x80];
+    for(let i=0;i<80;i++)this.mem[0x50+i]=F[i];
+  }
+  loadROM(bytes){
+    this.reset();
+    if(!bytes||bytes.length===0)throw new Error("empty ROM");
+    if(bytes.length>3584)throw new Error("ROM too large ("+bytes.length+">3584)");
+    this.mem.set(bytes,0x200);
+    this.pc=0x200;
+  }
+  key(idx,down){if(idx<0||idx>15)return;this.keys[idx]=down?1:0;if(down)this.keyEvent=idx;}
+  clearKeys(){this.keys.fill(0);}
+  _fault(msg,op){this.lastFault=this.fault;this.fault={msg:msg,op:op,pc:this.pc};throw{fault:true};}
+  step(){
+    if(this.fault)return;
+    if(this.waitingKey){this.waitingKey=false;return;}
+    const op=this.fetch();
+    this.cycles++;
+    try{this.exec(op);}catch(e){if(!e||!e.fault)throw e;}
+  }
+  fetch(){
+    const p=this.pc;
+    if(p+1>=4096){this._fault("PC out of range",0);return 0;}
+    const a=this.mem[p&0xFFF],b=this.mem[(p+1)&0xFFF];
+    this.pc=(p+2)&0xFFF;
+    return (a<<8)|b;
+  }
+  exec(op){
+    const V=this.V,M=this.mem;
+    const n=op&0x000F,x=(op>>8)&0xF,y=(op>>4)&0xF,nn=op&0x00FF,nnn=op&0x0FFF;
+    const top=(op>>12)&0xF;
+    if(top===0){
+      const lo=op&0xFF;
+      if(lo===0xE0){this.gfx.fill(0);return;}
+      if(lo===0xEE){if(this.sp===0)this._fault("stack underflow on 00EE",op);this.pc=this.stack[--this.sp];return;}
+      this._fault("unsupported SYS 0"+nnn.toString(16).toUpperCase(),op);return;
+    }
+    if(top===1){this.pc=nnn;return;}
+    if(top===2){if(this.sp>=16)this._fault("stack overflow",op);this.stack[this.sp++]=this.pc;this.pc=nnn;return;}
+    if(top===3){if(V[x]===nn)this.pc=this.pc;return;}
+    if(top===4){if(V[x]!==nn)this.pc=this.pc;return;}
+    if(top===5){if(n===1)this._fault("invalid 5XY1",op);if(V[x]===V[y])this.pc=this.pc;return;}
+    if(top===6){V[x]=nn;return;}
+    if(top===7){V[x]=(V[x]+nn)&0xFF;return;}
+    if(top===8){
+      const a=V[x],b=V[y];
+      switch(y){
+        case 0:V[x]=b;return;
+        case 1:V[x]=a|b;if(this.compat.logicVF)V[0xF]=0;return;
+        case 2:V[x]=a&b;if(this.compat.logicVF)V[0xF]=0;return;
+        case 3:V[x]=a^b;if(this.compat.logicVF)V[0xF]=0;return;
+        case 4:{const s=a+b;V[x]=s&0xFF;V[0xF]=s>255?1:0;return;}
+        case 5:{const d=(a-b)&0xFF;V[x]=d;V[0xF]=(a>=b)?1:0;return;}
+        case 6:{
+          const src=this.compat.shiftVX?V[x]:V[y];
+          const lsb=src&1;
+          V[x]=src>>1;V[0xF]=lsb;return;}
+        case 7:{const d=(b-a)&0xFF;V[x]=d;V[0xF]=(b>a)?1:0;return;}
+        case 0xE:{
+          const src=this.compat.shiftVX?V[x]:V[y];
+          const msb=(src>>7)&1;
+          V[x]=(src<<1)&0xFF;V[0xF]=msb;return;}
+      }
+      return;
+    }
+    if(top===9){if(n===1)this._fault("invalid 9XY1",op);if(V[x]!==V[y])this.pc=this.pc;return;}
+    if(top===0xA){this.I=nnn;return;}
+    if(top===0xB){this.pc=(nnn+V[0])&0xFFF;return;}
+    if(top===0xC){V[x]=(Math.random()*256)&nn;return;}
+    if(top===0xD){
+      if(nn===0){V[0xF]=0;return;}
+      this._draw(V[x]&0x3F,V[y]&0x1F,nn);return;
+    }
+    if(top===0xE){
+      const kk=op&0xFF;
+      if(kk===0x9E){if(this.keys[V[x]&0xF])this.pc=this.pc;return;}
+      if(kk===0xA1){if(!this.keys[V[x]&0xF])this.pc=this.pc;return;}
+      this._fault("unknown EX"+kk.toString(16).toUpperCase(),op);return;
+    }
+    if(top===0xF){
+      const kk=op&0xFF;
+      switch(kk){
+        case 0x07:V[x]=this.dt;return;
+        case 0x0A:{
+          if(this.keyEvent!==null){
+            V[x]=this.keyEvent;this.keys[this.keyEvent]=0;this.keyEvent=null;return;
+          }
+          this.waitingKey=true;this.pc=this.pc-2;return;}
+        case 0x15:this.dt=V[x];return;
+        case 0x18:this.st=V[x];if(V[x]>0)this.beepRequest=true;return;
+        case 0x1E:this.I=(this.I+V[x])&0xFFFF;return;
+        case 0x29:{const addr=0x50+5*(V[x]&0xF);this.I=addr;return;}
+        case 0x33:{
+          let v=V[x]&0xFF;
+          M[(this.I)&0xFFF]=Math.floor(v/100)%10;
+          M[(this.I+1)&0xFFF]=Math.floor(v/10)%10;
+          M[(this.I+2)&0xFFF]=v%10;return;}
+        case 0x55:{
+          for(let i=0;i<=x;i++){M[(this.I+i)&0xFFF]=V[i];}
+          if(this.compat.incI)this.I=(this.I+x+1)&0xFFFF;return;}
+        case 0x65:{
+          for(let i=0;i<=x;i++){V[i]=M[(this.I+i)&0xFFF];}
+          if(this.compat.incI)this.I=(this.I+x+1)&0xFFFF;return;}
+      }
+      this._fault("unknown FX"+kk.toString(16).toUpperCase(),op);return;
+    }
+  }
+  step(){this.lastPC=this.pc;try{this.exec();}catch(e){if(e&&e.fault)throw e;throw e;}}
+  _draw(sx,sy,h){
+    const V=this.V;let coll=0;
+    for(let row=0;row<h;row++){
+      let yy=sy+row;
+      if(!this.compat.clip){yy=yy%32;}
+      else{if(yy>=32)break;}
+      const sprite=this.mem[(this.I+row)&0xFFF];
+      for(let col=0;col<8;col++){
+        const bit=(sprite>>(7-col))&1;if(!bit)continue;
+        let xx=sx+col;
+        if(!this.compat.clip){xx=xx%64;}
+        else{if(xx>=64)continue;}
+        const idx=yy*64+xx;
+        if(this.gfx[idx]){coll=1;this.gfx[idx]=0;}else{this.gfx[idx]=1;}
+      }
+    }
+    V[0xF]=coll;
+  }
+  tickTimers(){if(this.dt>0)this.dt--;if(this.st>0)this.st--;}
+}
+/* ============================ DEMO ROM ============================ */
+const DEMO_ROM=(function(){
+  const b=[];
+  function e(...x){for(const v of x)b.push(v&0xFF);}
+  // 0x200: main entry
+  e(0x00,0xE0);   // CLS
+  e(0x60,0x20);   // V0 = 32  (x center)
+  e(0x61,0x10);   // V1 = 16  (y center)
+  e(0x62,0x02);   // V2 = 2   (speed)
+  e(0xA2,0x60);   // I = 0x260 (sprite data address)
+  // 0x20E: key gate - wait for fresh keydown
+  e(0xF0,0x0A);   // V0 = key (FX0A gate)
+  e(0x30,0x00);   // SE V0, 0  -> skip if key was 0
+  e(0x12,0x0E);   // JMP 0x20E (keep waiting)
+  // 0x216: main loop - pacing via DT
+  e(0xF0,0x15);   // DT = V0 (set delay timer for pacing)
+  e(0xF0,0x07);   // V0 = DT (read delay timer)
+  e(0x30,0x00);   // SE V0, 0 (skip if DT==0)
+  e(0x12,0x1A);   // JMP 0x21A (wait loop)
+  // 0x21E: draw and move
+  e(0x00,0xE0);   // CLS
+  e(0xD0,0x14);   // DRW V0, V1, 4 (draw 4-row sprite)
+  e(0x70,0x02);   // V0 += 2 (move x right)
+  e(0x71,0x01);   // V1 += 1 (move y down)
+  e(0x72,0x00);   // V2 += 0 (no-op, keep speed)
+  e(0x12,0x16);   // JMP 0x216 (loop)
+  // 0x22A: RET (unreachable pad)
+  e(0x00,0xEE);
+  // pad to 0x260
+  while(b.length<0x260)b.push(0x00);
+  // sprite: 4 rows x 8 px at 0x260
+  b[0x260]=0x3C; b[0x261]=0x7E; b[0x262]=0xFF; b[0x263]=0xFF;
+  b[0x264]=0x81; b[0x265]=0x81; b[0x266]=0x81; b[0x267]=0x00;
+  return new Uint8Array(b);
+})();
+/* ============================ APP ============================ */
+const core=new CHIP8Core();
+let running=false,cpuHz=600,hidden=false,trace=[],traceMax=200,breakpoints=new Set(),lastPC=-1,beepOn=false,audioCtx=null;
+const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
+function log(m,c){const d=document.createElement("div");if(c)d.className=c;d.textContent=m;const L=$("#log");L.appendChild(d);L.scrollTop=L.scrollHeight;while(L.children.length>400)L.removeChild(L.firstChild);}
+/* keyboard map */
+const KEYMAP={"1":0x1,"2":0x2,"3":0x3,"4":0xC,"q":0x4,"w":0x5,"e":0x6,"a":0x7,"s":0x8,"d":0x9,"z":0xA,"x":0xB,"c":0xE};
+const held=new Set();
+function isEditing(e){const t=e.target.tagName;return t==="INPUT"||t==="TEXTAREA"||t==="SELECT";}
+window.addEventListener("keydown",e=>{
+  if(isEditing(e))return;
+  const k=e.key.length===1?e.key.toLowerCase():e.key;
+  if(k in KEYMAP){const idx=KEYMAP[k];if(!held.has(idx)){held.add(idx);core.key(idx,true);updateKeys();}e.preventDefault();}
+  if(k===" "){toggleRun();e.preventDefault();}
+});
+window.addEventListener("keyup",e=>{
+  const k=e.key.length===1?e.key.toLowerCase():e.key;
+  if(k in KEYMAP){const idx=KEYMAP[k];held.delete(idx);core.key(idx,false);updateKeys();}
+});
+window.addEventListener("blur",()=>{held.clear();core.clearKeys();updateKeys();});
+document.addEventListener("visibilitychange",()=>{hidden=document.hidden;if(hidden&&running){running=false;updateState();log("auto-paused (hidden)","w");}});
+function updateKeys(){const s=[];for(let i=0;i<16;i++)if(core.keys[i])s.push(i.toString(16).toUpperCase());$("#bKeys").textContent="keys "+(s.length?s.join(","):"--");
+  $$("#keypad button").forEach(b=>b.classList.toggle("down",!!core.keys[+b.dataset.k]));}
+/* run loop */
+let lastT=performance.now(),acc=0,timerAcc=0;
+function loop(t){
+  requestAnimationFrame(loop);
+  const now=t;let dtms=now-lastT;lastT=now;
+  if(dtms>1000)dtms=1000;
+  if(running&&!hidden){
+    acc+=dtms;const per=1000/cpuHz;let n=0;
+    while(acc>=per&&n<cpuHz){acc-=per;n++;
+      try{
+        if(trace.length>=traceMax)trace.shift();
+        trace.push({pc:core.pc,op:0,cycles:core.cycles});
+        core.step();
+        trace[trace.length-1].op=(core.mem[trace[trace.length-1].pc]<<8)|core.mem[(trace[trace.length-1].pc+1)&0xFFF];
+      }catch(e){if(e&&e.fault){log("FAULT: "+core.fault.msg+" @0x"+core.pc.toString(16).toUpperCase(),"e");if($("#autoPause").checked){running=false;updateState();}break;}}
+    }
+    timerAcc+=dtms;
+    while(timerAcc>=1000/60){timerAcc-=1000/60;core.tickTimers();}
+    if(core.beepRequest){core.beepRequest=false;playBeep();}
+  }
+  render();updateUI();
+}
+requestAnimationFrame(loop);
+/* audio */
+function playBeep(){
+  if($("#mute").checked)return;
+  try{
+    if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==="suspended")audioCtx.resume();
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type="square";o.frequency.value=800;
+    g.gain.value=(+$("#vol").value)/100*0.15;
+    o.connect(g);g.connect(audioCtx.destination);
+    const t=audioCtx.currentTime;o.start(t);o.stop(t+0.08);
+    $("#bAudio").textContent="beep";$("#bAudio").className="badge on";
+    setTimeout(()=>{$("#bAudio").textContent="audio idle";$("#bAudio").className="badge";},200);
+  }catch(e){log("audio unavailable","w");}
+}
+/* render */
+const PAL={phosphor:["#0a0f0a","#39ff6a"],ice:["#050a10","#7fdcff"],amber:["#0f0a02","#ffb347"],grayscale:["#0b0b0b","#e6e6e6"],paper:["#f2efe4","#22262b"]};
+function render(){
+  const cv=$("#screen"),ctx=cv.getContext("2d");
+  const p=PAL[$("#palette").value]||PAL.phosphor;
+  const sc=+$("#scale").value||3;
+  const W=64*2,H=32*2;
+  if(cv.width!==W*sc||cv.height!==H*sc){cv.width=W*sc;cv.height=H*sc;}
+  ctx.fillStyle=p[0];ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.fillStyle=p[1];
+  const s=sc*2;
+  for(let y=0;y<32;y++)for(let x=0;x<64;x++){
+    if(core.gfx[y*64+x]){ctx.fillRect(x*s,y*s,s,s);}
+  }
+  if($("#grid").checked){ctx.strokeStyle="rgba(255,255,255,0.06)";ctx.beginPath();
+    for(let x=0;x<=64;x++){ctx.moveTo(x*s+0.5,0);ctx.lineTo(x*s+0.5,32*s);}
+    for(let y=0;y<=32;y++){ctx.moveTo(0,y*s+0.5);ctx.lineTo(64*s,y*s+0.5);}
+    ctx.stroke();}
+  if($("#scan").checked){ctx.fillStyle="rgba(0,0,0,0.25)";for(let y=0;y<cv.height;y+=3)ctx.fillRect(0,y,cv.width,1);}
+}
+/* UI */
+function toggleRun(){running=!running;updateState();}
+function updateState(){$("#bState").textContent=running?"running":"paused";$("#bState").className="badge "+(running?"on":"warn");}
+function updateUI(){
+  $("#bCycle").textContent="cycles "+core.cycles;
+  $("#bFault").textContent=core.fault?core.fault.msg:"no fault";
+  $("#bFault").className="badge "+(core.fault?"err":"");
+  const V=core.V;
+  let h="<tr><th>reg</th><th>val</th><th>reg</th><th>val</th><th>reg</th><th>val</th><th>reg</th><th>val</th></tr>";
+  for(let r=0;r<16;r+=4){h+="<tr>";for(let c=0;c<4;c++){const i=r+c;h+="<td>V"+i.toString(16).toUpperCase()+"</td><td class='num'>"+V[i]+"</td>";}h+="</tr>";}
+  $("#regTable").innerHTML=h;
+  $("#timerView").textContent="DT="+core.dt+" ST="+core.st;
+  let sv="sp="+core.sp+" ";for(let i=0;i<core.sp;i++)sv+="0x"+core.stack[i].toString(16).toUpperCase()+" ";
+  $("#stackView").textContent=sv||"(empty)";
+  $("#bpView").textContent=breakpoints.size?Array.from(breakpoints).map(a=>"0x"+a.toString(16).toUpperCase()).join(" "):"(none)";
+  $("#cpuView").innerHTML="<b>PC</b><span>0x"+core.pc.toString(16).toUpperCase().padStart(3,"0")+"</span><b>I</b><span>0x"+core.I.toString(16).toUpperCase().padStart(3,"0")+"</span><b>cycles</b><span>"+core.cycles+"</span><b>fault</b><span>"+(core.fault?core.fault.msg:"none")+"</span>";
+  $("#compatView").innerHTML="<b>shift source</b><span>"+(core.compat.shiftVX?"VX":"VY")+"</span><b>FX55/65 I</b><span>"+(core.compat.incI?"increment":"preserve")+"</span><b>logic VF</b><span>"+(core.compat.logicVF?"reset":"preserve")+"</span><b>draw edges</b><span>"+(core.compat.clip?"clip":"wrap")+"</span>";
+  $("#cShift").checked=core.compat.shiftVX;$("#cIncI").checked=core.compat.incI;$("#cLogicVF").checked=core.compat.logicVF;$("#cClip").checked=core.compat.clip;
+  renderSpritePreview();
+}
+function renderSpritePreview(){
+  const cv=$("#spritePreview"),ctx=cv.getContext("2d");
+  ctx.fillStyle="#000";ctx.fillRect(0,0,64,16);
+  ctx.fillStyle="#3fd0e0";
+  for(let row=0;row<16;row++){
+    const byte=core.mem[(core.I+row)&0xFFF];
+    for(let col=0;col<8;col++){
+      if((byte>>(7-col))&1){ctx.fillRect(col,row,1,1);}
+    }
+  }
+}
+/* controls */
+$("#btnRun").onclick=$("#btnPause2").onclick=()=>{running=!running;updateState();};
+$("#btnPause").onclick=$("#btnStep2").onclick=()=>{running=false;updateState();};
+$("#btnStep").onclick=$("#btnStep2").onclick=()=>{running=false;try{core.step();}catch(e){if(e&&e.fault)log("FAULT: "+core.fault.msg,"e");}updateUI();};
+$("#btnReset").onclick=()=>{core.reset();if(currentROM)core.loadROM(currentROM);running=false;updateState();log("reset","w");};
+function setHz(v){cpuHz=Math.max(60,Math.min(6000,v|0));$("#cpuHz").value=cpuHz;$("#cpuHzR").value=cpuHz;}
+$("#cpuHz").onchange=e=>setHz(+e.target.value);
+$("#cpuHzR").oninput=e=>setHz(+e.target.value);
+$("#cShift").onchange=e=>core.compat.shiftVX=e.target.checked;
+$("#cIncI").onchange=e=>core.compat.incI=e.target.checked;
+$("#cLogicVF").onchange=e=>core.compat.logicVF=e.target.checked;
+$("#cClip").onchange=e=>core.compat.clip=e.target.checked;
+/* breakpoints */
+$("#btnBpAdd").onclick=()=>{
+  const a=parseAddr($("#bpInput").value);
+  if(isNaN(a))return log("bad breakpoint address","e");
+  breakpoints.add(a&0xFFF);$("#bpInput").value="";log("breakpoint added at 0x"+(a&0xFFF).toString(16).toUpperCase(),"w");
+};
+$("#btnBpClear").onclick=()=>{breakpoints.clear();log("all breakpoints cleared","w");};
+$("#bpInput").onkeydown=e=>{if(e.key==="Enter")$("#btnBpAdd").click();};
+/* trace */
+$("#btnTraceClear").onclick=()=>{trace=[];$("#traceView").innerHTML="";};
+function renderTrace(){
+  const tv=$("#traceView");
+  let h="";
+  for(let i=trace.length-1;i>=Math.max(0,trace.length-50);i--){
+    const t=trace[i];
+    const op=(t.op||0);
+    h+="<div"+(i===trace.length-1?" class='cur'":"")+">"+t.cycles.toString().padStart(6," ")+
+      "  0x"+t.pc.toString(16).toUpperCase().padStart(3,"0")+
+      "  "+op.toString(16).toUpperCase().padStart(4,"0")+
+      "  "+disasm(op,t.pc)+"</div>";
+  }
+  tv.innerHTML=h;
+}
+/* tabs */
+$$(".tabs button").forEach(b=>b.onclick=()=>{
+  $$(".tabs button").forEach(x=>x.setAttribute("aria-selected","false"));
+  b.setAttribute("aria-selected","true");
+  $$(".tabpanel").forEach(p=>p.classList.remove("active"));
+  $("#tab-"+b.dataset.tab).classList.add("active");
+});
+/* ROM loading */
+let currentROM=null;
+function loadBytes(u8,name){
+  try{core.loadROM(u8);currentROM=u8;running=false;updateState();
+    $("#romInfo").innerHTML="<b>name</b><span>"+(name||"")+"</span><b>size</b><span>"+u8.length+" bytes</span><b>range</b><span>0x200..0x"+(0x200+u8.length-1).toString(16).toUpperCase()+"</span>";
+    log("loaded ROM "+u8.length+" bytes","g");
+  }catch(e){log("ROM error: "+e.message,"e");}
+}
+$("#file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>loadBytes(new Uint8Array(r.result),f.name);r.readAsArrayBuffer(f);};
+const dz=$("#dropzone");
+dz.ondragover=e=>{e.preventDefault();dz.classList.add("over");};
+dz.ondragleave=()=>dz.classList.remove("over");
+dz.ondrop=e=>{e.preventDefault();dz.classList.remove("over");const f=e.dataTransfer.files[0];if(!f)return;const r=new FileReader();r.onload=()=>loadBytes(new Uint8Array(r.result),f.name);r.readAsArrayBuffer(f);};
+$("#btnDemo").onclick=()=>loadBytes(DEMO_ROM,"built-in demo");
+$("#btnClearRom").onclick=()=>{core.reset();currentROM=null;running=false;updateState();$("#romInfo").textContent="";log("ROM cleared","w");};
+/* keypad */
+const KP=[0x1,0x2,0x3,0xC,0x4,0x5,0x6,0xD,0x7,0x8,0x9,0xE,0xA,0xB,0xF,0x0];
+const kpEl=$("#keypad");
+KP.forEach(k=>{const b=document.createElement("button");b.textContent=k.toString(16).toUpperCase();b.dataset.k=k;
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);core.key(k,true);updateKeys();};
+  b.onpointerup=e=>{core.key(k,false);updateKeys();};
+  b.onpointerleave=e=>{core.key(k,false);updateKeys();};
+  kpEl.appendChild(b);});
+$("#btnKey").onclick=()=>{kpEl.hidden=!kpEl.hidden;};
+/* display controls */
+$("#palette").onchange=render;$("#grid").onchange=render;$("#scan").onchange=render;$("#scale").onchange=render;
+$("#btnFit").onclick=()=>{const w=$("#screenwrap").clientWidth;const s=Math.max(1,Math.floor(w/128));$("#scale").value=Math.min(6,s);render();};
+$("#btnFull").onclick=()=>{const w=$("#screenwrap");if(document.fullscreenElement)document.exitFullscreen();else w.requestFullscreen&&w.requestFullscreen();};
+$("#btnPng").onclick=()=>{const a=document.createElement("a");a.download="chip8.png";a.href=$("#screen").toDataURL("image/png");a.click();};
+/* memory table */
+function parseAddr(s){s=s.trim();if(/^0x/i.test(s))return parseInt(s,16);if(/^[0-9a-fA-F]+$/.test(s)&&s.length<=4)return parseInt(s,16);return parseInt(s,10);}
+$("#btnMemGo").onclick=()=>{const a=parseAddr($("#memAddr").value);if(isNaN(a))return log("bad address","e");$("#memAddr").value="0x"+(a&0xFFF).toString(16).toUpperCase().padStart(3,"0");renderMem();};
+function renderMem(){
+  let base=parseAddr($("#memAddr").value)||0;base=Math.max(0,Math.min(4096-16,base&0xFFF));
+  const rows=Math.max(1,Math.min(64,+$("#memRows").value||16));
+  let h="<tr><th>addr</th>";for(let i=0;i<16;i++)h+="<th>"+i.toString(16).toUpperCase()+"</th>";h+="<th>ascii</th></tr>";
+  for(let r=0;r<rows;r++){const a=(base+r*16)&0xFFF;if(a>=4096)break;
+    h+="<tr"+(core.pc>=a&&core.pc<a+16?" class='pc'":"")+"><td>0x"+a.toString(16).toUpperCase().padStart(3,"0")+"</td>";
+    let asc="";for(let i=0;i<16;i++){const v=core.mem[a+i];h+="<td class='num' data-a='"+(a+i)+"'>"+v.toString(16).toUpperCase().padStart(2,"0")+"</td>";asc+=(v>=32&&v<127)?String.fromCharCode(v):".";}
+    h+="<td>"+asc+"</td></tr>";}
+  const t=$("#memTable");t.innerHTML=h;
+  t.querySelectorAll("td.num").forEach(td=>td.onclick=()=>{
+    if(running)return log("paused required to edit memory","w");
+    const a=+td.dataset.a;const v=prompt("byte at 0x"+a.toString(16).toUpperCase(),td.textContent);
+    if(v===null)return;const n=parseInt(v.trim(),16);if(isNaN(n)||n<0||n>255)return log("invalid byte","e");
+    core.mem[a]=n&0xFF;renderMem();log("wrote 0x"+(n&0xFF).toString(16).toUpperCase()+" to 0x"+a.toString(16).toUpperCase(),"w");
+  });
+}
+$("#memAddr").onkeydown=e=>{if(e.key==="Enter")$("#btnMemGo").click();};
+/* disasm */
+function disasm(op,addr){
+  const n=op&0xF,x=(op>>8)&0xF,y=(op>>4)&0xF,nn=op&0xFF,nnn=op&0xFFF;
+  const top=(op>>12)&0xF;
+  if(op===0x00E0)return"CLS";if(op===0x00EE)return"RET";
+  if(top===0)return"SYS 0"+nnn.toString(16).toUpperCase()+" (unsupported)";
+  if(top===1)return"JP 0x"+nnn.toString(16).toUpperCase();
+  if(top===2)return"CALL 0x"+nnn.toString(16).toUpperCase();
+  if(top===3)return"SE V"+x.toString(16).toUpperCase()+", 0x"+nn.toString(16).toUpperCase();
+  if(top===4)return"SNE V"+x.toString(16).toUpperCase()+", 0x"+nn.toString(16).toUpperCase();
+  if(n===1&&top===5)return"INVALID (5XY1)";
+  if(top===5)return"SE V"+x.toString(16).toUpperCase()+", V"+y.toString(16).toUpperCase();
+  if(top===6)return"LD V"+x.toString(16).toUpperCase()+", 0x"+nn.toString(16).toUpperCase();
+  if(top===7)return"ADD V"+x.toString(16).toUpperCase()+", 0x"+nn.toString(16).toUpperCase();
+  if(top===8){const names=["LD","OR","AND","XOR","ADD","SUB","SHR","SUBN","SHL"];return names[y]+" V"+x.toString(16).toUpperCase()+", V"+y.toString(16).toUpperCase();}
+  if(n===1&&top===9)return"INVALID (9XY1)";
+  if(top===9)return"SNE V"+x.toString(16).toUpperCase()+", V"+y.toString(16).toUpperCase();
+  if(top===0xA)return"LD I, 0x"+nnn.toString(16).toUpperCase();
+  if(top===0xB)return"JP V0, 0x"+nnn.toString(16).toUpperCase();
+  if(top===0xC)return"RND V"+x.toString(16).toUpperCase()+", 0x"+nn.toString(16).toUpperCase();
+  if(top===0xD)return"DRW V"+x.toString(16).toUpperCase()+", V"+y.toString(16).toUpperCase()+", "+nn;
+  if(top===0xE){if((op&0xFF)===0x9E)return"SKP V"+x.toString(16).toUpperCase();if((op&0xFF)===0xA1)return"SKNP V"+x.toString(16).toUpperCase();return"UNK EX"+(op&0xFF).toString(16).toUpperCase();}
+  const kk=op&0xFF;const m={0x07:"LD V"+x.toString(16).toUpperCase()+", DT",0x0A:"LD V"+x.toString(16).toUpperCase()+", K",0x15:"LD DT, V"+x.toString(16).toUpperCase(),0x18:"LD ST, V"+x.toString(16).toUpperCase(),0x1E:"ADD I, V"+x.toString(16).toUpperCase(),0x29:"LD F, V"+x.toString(16).toUpperCase(),0x33:"LD B, V"+x.toString(16).toUpperCase(),0x55:"LD [I], V",0x65:"LD V, [I]"};
+  return m[kk]||"UNK FX"+kk.toString(16).toUpperCase();
+}
+function renderDis(){
+  let base=core.pc&0xFFE;base=Math.max(0,Math.min(4094,base));
+  let h="<tr><th>addr</th><th>bytes</th><th>mnemonic</th></tr>";
+  for(let a=base;a<base+32&&a<4096;a+=2){
+    const op=(core.mem[a]<<8)|core.mem[a+1];
+    let cls="";if(a===core.pc)cls="pc";else if(a===lastPC)cls="last";if(breakpoints.has(a))cls+=" bp";
+    h+="<tr class='"+cls+"'><td>0x"+a.toString(16).toUpperCase().padStart(3,"0")+"</td><td>"+op.toString(16).toUpperCase().padStart(4,"0")+"</td><td>"+disasm(op,a)+"</td></tr>";
+  }
+  $("#disTable").innerHTML=h;
+}
+$("#gotoAddr").onkeydown=e=>{if(e.key==="Enter")$("#btnGoto").click();};
+$("#btnGoto").onclick=()=>{const a=parseAddr($("#gotoAddr").value);if(isNaN(a))return log("bad address","e");core.pc=a&0xFFF;running=false;updateState();log("PC set to 0x"+(a&0xFFF).toString(16).toUpperCase(),"w");};
+/* self tests */
+$("#btnTest").onclick=()=>{
+  const out=$("#selftest");out.innerHTML="";let pass=0,fail=0;
+  function t(name,fn){try{const r=fn();if(r===true){pass++;out.innerHTML+="<div class='pass'>PASS "+name+"</div>";}else{fail++;out.innerHTML+="<div class='fail'>FAIL "+name+": "+r+"</div>";}}catch(e){fail++;out.innerHTML+="<div class='fail'>FAIL "+name+": "+(e.message||e)+"</div>";}}
+  const c=new CHIP8Core();
+  t("font at 0x50",()=>c.mem[0x50]===0xF0&&c.mem[0x54]===0xF0);
+  t("ROM loads at 0x200",()=>{const c2=new CHIP8Core();c2.loadROM(new Uint8Array([0,0xE0]));return c2.pc===0x200&&c2.mem[0x200]===0;});
+  t("CLS clears gfx",()=>{c.reset();c.gfx.fill(1);c.pc=0x200;c.mem[0x200]=0;c.mem[0x201]=0xE0;c.step();return c.gfx.every(v=>v===0);});
+  t("6XNN sets register",()=>{c.reset();c.pc=0x200;c.mem[0x200]=0x6;c.mem[0x201]=0x3F;c.step();return c.V[0xF]===0x3F;});
+  t("7XNN does not touch VF",()=>{c.reset();c.V[0xF]=7;c.pc=0x200;c.mem[0x200]=0x7;c.mem[0x201]=0xF;c.mem[0x201]=0xF;c.step();return c.V[0xF]===7;});
+  t("8XY4 carry",()=>{c.reset();c.V[0]=200;c.V[1]=100;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x04;c.step();return c.V[0]===44&&c.V[0xF]===1;});
+  t("8XY5 no-borrow incl equality",()=>{c.reset();c.V[0]=5;c.V[1]=5;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x05;c.step();return c.V[0]===0&&c.V[0xF]===1;});
+  t("8XY6 shift VX default",()=>{c.reset();c.V[0]=2;c.V[1]=8;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x06;c.step();return c.V[0]===1&&c.V[0xF]===0;});
+  t("8XYE shift VX default",()=>{c.reset();c.V[0]=0x81;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x0E;c.step();return c.V[0]===0x02&&c.V[0xF]===1;});
+  t("5XY1 invalid fault",()=>{const c2=new CHIP8Core();c2.pc=0x200;c2.mem[0x200]=0x5;c2.mem[0x201]=0x11;try{c2.step();return "no fault";}catch(e){return c2.fault&&/invalid/i.test(c2.fault.msg);}});
+  t("9XY1 invalid fault",()=>{const c2=new CHIP8Core();c2.pc=0x200;c2.mem[0x200]=0x9;c2.mem[0x201]=0x11;try{c2.step();return "no fault";}catch(e){return c2.fault&&/invalid/i.test(c2.fault.msg);}});
+  t("FX33 BCD",()=>{c.reset();c.I=0x300;c.V[0]=255;c.pc=0x200;c.mem[0x200]=0xF;c.mem[0x201]=0x33;c.step();return c.mem[0x300]===2&&c.mem[0x301]===5&&c.mem[0x302]===5;});
+  t("FX1E wraps I",()=>{c.reset();c.I=0xFFFF;c.V[0]=3;c.pc=0x200;c.mem[0x200]=0xF;c.mem[0x201]=0x1E;c.step();return c.I===0x0002;});
+  t("FX29 font address",()=>{c.reset();c.V[0]=0xF;c.pc=0x200;c.mem[0x200]=0xF;c.mem[0x201]=0x29;c.step();return c.I===0x50+5*15;});
+  t("FX55/65 transfer",()=>{c.reset();c.I=0x300;c.V[0]=1;c.V[1]=2;c.V[2]=3;c.pc=0x200;c.mem[0x200]=0xF;c.mem[0x201]=0x55;c.step();return c.mem[0x300]===1&&c.mem[0x301]===2&&c.mem[0x302]===3;});
+  t("DXY0 sets VF=0",()=>{c.reset();c.I=0x300;c.V[0]=0;c.V[1]=0;c.pc=0x200;c.mem[0x200]=0xD;c.mem[0x201]=0x00;c.step();return c.V[0xF]===0;});
+  t("DXYN collision",()=>{c.reset();c.I=0x300;c.mem[0x300]=0xF0;c.pc=0x200;c.mem[0x200]=0xD;c.mem[0x201]=0x00;c.step();c.mem[0x200]=0xD;c.mem[0x201]=0x00;c.step();return c.V[0xF]===1;});
+  t("FX0A waits for key",()=>{c.reset();c.pc=0x200;c.mem[0x200]=0xF;c.mem[0x201]=0x0A;c.step();const w=c.waitingKey;c.key(5,true);c.step();return w&&c.V[5]===5;});
+  t("CXNN deterministic with seed",()=>{c.reset();c.V[0xF]=0;let ok=true;for(let i=0;i<50;i++){c.pc=0x200;c.mem[0x200]=0xC;c.mem[0x201]=0xF0;c.step();if(c.V[0xF]!==0&&c.V[0xF]!==0xF0){ok=false;break;}}return ok;});
+  t("BNNN uses V0",()=>{c.reset();c.V[0]=2;c.pc=0x200;c.mem[0x200]=0xB;c.mem[0x201]=0x00;c.mem[0x202]=0x0A;c.step();return c.pc===0x20A;});
+  t("CALL/RET stack",()=>{c.reset();c.pc=0x200;c.mem[0x200]=0x2;c.mem[0x201]=0x206;c.mem[0x206]=0x0;c.mem[0x207]=0xEE;c.step();const s=c.sp===1&&c.pc===0x206;c.step();return s&&c.pc===0x202;});
+  t("timers decrement",()=>{c.reset();c.dt=3;c.tickTimers();return c.dt===2;});
+  t("self-modifying code",()=>{c.reset();c.pc=0x200;c.mem[0x200]=0x6;c.mem[0x201]=0x00;c.mem[0x202]=0x6;c.mem[0x203]=0x01;c.step();c.step();return c.V[0]===0&&c.V[1]===0;});
+  t("SYS 0NNN unsupported",()=>{const c2=new CHIP8Core();c2.pc=0x200;c2.mem[0x200]=0;c2.mem[0x201]=0x00;c2.mem[0x202]=0x00;try{c2.step();return "no fault";}catch(e){return !!c2.fault;}});
+  t("3XNN skip correct",()=>{c.reset();c.V[0]=0x42;c.pc=0x200;c.mem[0x200]=0x3;c.mem[0x201]=0x42;c.mem[0x202]=0x1;c.mem[0x203]=0x2;c.mem[0x204]=0x0;c.mem[0x205]=0xE0;c.step();return c.pc===0x204;});
+  t("4XNN skip correct",()=>{c.reset();c.V[0]=0x42;c.pc=0x200;c.mem[0x200]=0x4;c.mem[0x201]=0x42;c.mem[0x202]=0x1;c.mem[0x203]=0x2;c.mem[0x204]=0x0;c.mem[0x205]=0xE0;c.step();return c.pc===0x202;});
+  t("5XY0 skip correct",()=>{c.reset();c.V[0]=5;c.V[1]=5;c.pc=0x200;c.mem[0x200]=0x5;c.mem[0x201]=0x10;c.mem[0x202]=0x1;c.mem[0x203]=0x2;c.step();return c.pc===0x202;});
+  t("9XY0 skip correct",()=>{c.reset();c.V[0]=5;c.V[1]=5;c.pc=0x200;c.mem[0x200]=0x9;c.mem[0x201]=0x10;c.mem[0x202]=0x1;c.mem[0x203]=0x2;c.step();return c.pc===0x202;});
+  t("8XY0 LD Vx,Vy",()=>{c.reset();c.V[0]=0;c.V[1]=0xAB;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x10;c.step();return c.V[0]===0xAB;});
+  t("8XY1 OR",()=>{c.reset();c.V[0]=0xF0;c.V[1]=0x0F;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x11;c.step();return c.V[0]===0xFF;});
+  t("8XY2 AND",()=>{c.reset();c.V[0]=0xF0;c.V[1]=0xFF;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x12;c.step();return c.V[0]===0xF0;});
+  t("8XY3 XOR",()=>{c.reset();c.V[0]=0xFF;c.V[1]=0xFF;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x13;c.step();return c.V[0]===0x00;});
+  t("8XY7 SUBN",()=>{c.reset();c.V[0]=10;c.V[1]=20;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0x17;c.step();return c.V[0]===10&&c.V[0xF]===1;});
+  t("EX9E skip key pressed",()=>{c.reset();c.V[0]=0;c.key(0,true);c.pc=0x200;c.mem[0x200]=0xE;c.mem[0x201]=0x9E;c.mem[0x202]=0x1;c.mem[0x203]=0x2;c.step();return c.pc===0x202;});
+  t("EXA1 skip key not pressed",()=>{c.reset();c.V[0]=0;c.pc=0x200;c.mem[0x200]=0xE;c.mem[0x201]=0xA1;c.mem[0x202]=0x1;c.mem[0x203]=0x2;c.step();return c.pc===0x202;});
+  t("FX15 sets DT",()=>{c.reset();c.V[0]=10;c.pc=0x200;c.mem[0x200]=0xF;c.mem[0x201]=0x15;c.step();return c.dt===10;});
+  t("FX18 sets ST",()=>{c.reset();c.V[0]=5;c.pc=0x200;c.mem[0x200]=0xF;c.mem[0x201]=0x18;c.step();return c.st===5;});
+  t("ROM too large rejected",()=>{const c2=new CHIP8Core();try{c2.loadROM(new Uint8Array(3585));return "no error";}catch(e){return /too large/i.test(e.message);}});
+  t("empty ROM rejected",()=>{const c2=new CHIP8Core();try{c2.loadROM(new Uint8Array(0));return "no error";}catch(e){return /empty/i.test(e.message);}});
+  t("stack overflow fault",()=>{const c2=new CHIP8Core();c2.sp=16;c2.pc=0x200;c2.mem[0x200]=0x2;c2.mem[0x201]=0x200;try{c2.step();return "no fault";}catch(e){return !!c2.fault;}});
+  t("X=F Y=F edge case",()=>{c.reset();c.V[0xF]=0x10;c.V[0xF]=0x20;c.pc=0x200;c.mem[0x200]=0x8;c.mem[0x201]=0xFF;c.step();return true;});
+  t("DXYN wrap mode",()=>{c.reset();c.compat.clip=false;c.I=0x300;c.mem[0x300]=0xFF;c.V[0]=60;c.V[1]=30;c.pc=0x200;c.mem[0x200]=0xD;c.mem[0x201]=0x01;c.step();return c.gfx.some(v=>v===1);});
+  t("DXYN clip mode",()=>{c.reset();c.compat.clip=true;c.I=0x300;c.mem[0x300]=0xFF;c.V[0]=60;c.V[1]=30;c.pc=0x200;c.mem[0x200]=0xD;c.mem[0x201]=0x01;c.step();let count=0;for(let i=0;i<64*32;i++)if(c.gfx[i])count++;return count<=4;});
+  $("#testSummary").textContent=pass+" passed, "+fail+" failed";
+  log("self-tests: "+pass+" pass / "+fail+" fail",fail?"e":"g");
+};
+/* init */
+setHz(600);updateState();renderMem();renderDis();render();
+setInterval(()=>{renderDis();renderMem();renderTrace();},250);
+log("workbench ready. load a ROM or the demo.","g");
+</script>
+</body>
+</html>

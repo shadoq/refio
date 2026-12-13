@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interactive Perceptron Visualization</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:#1e1e1e;color:#e0e0e0;overflow:hidden;height:100vh;display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:220px 1fr 240px;grid-template-areas:"toolbar toolbar toolbar" "config workspace diagnostics" "bottom bottom bottom"}
+#toolbar{grid-area:toolbar;background:#2d2d2d;border-bottom:1px solid #404040;padding:8px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#toolbar h1{font-size:16px;font-weight:600;color:#4a9eff;white-space:nowrap;margin-right:8px}
+#config{grid-area:config;background:#2d2d2d;border-right:1px solid #404040;padding:12px;overflow-y:auto;font-size:13px}
+#workspace{grid-area:workspace;display:flex;gap:0;overflow:hidden;background:#1a1a1a}
+#diagnostics{grid-area:diagnostics;background:#2d2d2d;border-left:1px solid #404040;padding:12px;overflow-y:auto;font-size:13px}
+#bottom{grid-area:bottom;background:#2d2d2d;border-top:1px solid #404040;padding:8px 16px;display:flex;gap:16px;height:160px;overflow:hidden}
+button{background:#404040;color:#e0e0e0;border:1px solid #555;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:13px;transition:background .15s,border-color .15s}
+button:hover{background:#505050;border-color:#4a9eff}
+button:focus{outline:2px solid #4a9eff;outline-offset:2px}
+button.active{background:#4a9eff;color:#fff;border-color:#4a9eff}
+select,input[type=range]{background:#353535;color:#e0e0e0;border:1px solid #555;border-radius:3px;padding:4px 8px;font-size:13px}
+select:focus,input[type=range]:focus{outline:2px solid #4a9eff;outline-offset:1px}
+input[type=range]{width:100%;cursor:pointer}
+label{display:block;margin-top:10px;margin-bottom:3px;color:#aaa;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.panel-section{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #404040}
+.panel-section:last-child{border-bottom:none}
+.panel-title{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:8px;font-weight:600}
+.weight-display{font-family:'Courier New',monospace;font-size:14px;padding:4px 8px;background:#1e1e1e;border-radius:3px;margin:3px 0;display:flex;justify-content:space-between}
+.weight-val{color:#4a9eff;font-weight:bold}
+.weight-val.changed{color:#ff9800;transition:color .3s}
+.stat-row{display:flex;justify-content:space-between;padding:3px 0;font-size:13px}
+.stat-label{color:#888}
+.stat-value{font-family:'Courier New',monospace;color:#4a9eff}
+#pointCanvas{background:#1a1a2e;border:1px solid #404040;border-radius:4px;cursor:crosshair}
+#diagramCanvas{background:#1a1a2e;border:1px solid #404040;border-radius:4px}
+#sparklineCanvas{background:#1a1a2e;border:1px solid #404040;border-radius:3px;width:100%;height:60px}
+#accuracyChart{background:#1a1a2e;border:1px solid #404040;border-radius:3px;flex:1}
+#mistakeLog{flex:1;overflow-y:auto;background:#1a1a2e;border:1px solid #404040;border-radius:3px;padding:8px;font-family:'Courier New',monospace;font-size:11px;line-height:1.6}
+#mistakeLog::-webkit-scrollbar{width:6px}
+#mistakeLog::-webkit-scrollbar-track{background:#1a1a2e}
+#mistakeLog::-webkit-scrollbar-thumb{background:#555;border-radius:3px}
+.mistake-entry{padding:2px 0;border-bottom:1px solid #2a2a2a}
+.mistake-entry .epoch{color:#888}
+.mistake-entry .coords{color:#4a9eff}
+.mistake-entry .pred{color:#f44336}
+.mistake-entry .actual{color:#4caf50}
+#xorExplanation{font-size:12px;line-height:1.6;color:#ccc}
+#xorExplanation h3{color:#ff9800;margin-bottom:6px;font-size:13px}
+#xorExplanation table{border-collapse:collapse;margin:8px 0;width:100%}
+#xorExplanation th,#xorExplanation td{border:1px solid #404040;padding:4px 8px;text-align:center;font-family:'Courier New',monospace;font-size:12px}
+#xorExplanation th{background:#353535;color:#4a9eff}
+#xorExplanation td{background:#1e1e1e}
+.convergence-badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.convergence-badge.converged{background:#4caf50;color:#fff}
+.convergence-badge.training{background:#ff9800;color:#fff}
+.convergence-badge.not-started{background:#555;color:#aaa}
+.speed-display{font-family:'Courier New',monospace;font-size:12px;color:#888;min-width:50px;text-align:center}
+.toolbar-group{display:flex;align-items:center;gap:6px}
+.toolbar-separator{width:1px;height:24px;background:#555;margin:0 4px}
+#workspace canvas{display:block}
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <h1>⚡ Perceptron Visualizer</h1>
+  <div class="toolbar-separator"></div>
+  <div class="toolbar-group">
+    <label for="datasetPreset" style="margin:0">Dataset:</label>
+    <select id="datasetPreset" aria-label="Dataset preset selection">
+      <option value="separable">Linearly Separable</option>
+      <option value="spiral">Non-Separable (Spiral)</option>
+      <option value="xor">XOR Problem</option>
+    </select>
+  </div>
+  <div class="toolbar-separator"></div>
+  <div class="toolbar-group">
+    <button id="btnStart" aria-label="Start training">▶ Start</button>
+    <button id="btnPause" aria-label="Pause training">⏸ Pause</button>
+    <button id="btnStep" aria-label="Step one epoch">⏭ Step</button>
+    <button id="btnReset" aria-label="Reset training">↺ Reset</button>
+    <button id="btnRandomize" aria-label="Randomize dataset">🎲 Randomize</button>
+  </div>
+  <div class="toolbar-separator"></div>
+  <div class="toolbar-group">
+    <label for="speedSlider" style="margin:0">Speed:</label>
+    <input type="range" id="speedSlider" min="10" max="500" value="100" aria-label="Training speed interval">
+    <span class="speed-display" id="speedDisplay">100ms</span>
+  </div>
+</div>
+
+<div id="config">
+  <div class="panel-section">
+    <div class="panel-title">Dataset</div>
+    <label for="pointCount">Points: <span id="pointCountVal">200</span></label>
+    <input type="range" id="pointCount" min="50" max="500" value="200" aria-label="Number of data points">
+    <label for="noiseLevel">Noise: <span id="noiseLevelVal">0.50</span></label>
+    <input type="range" id="noiseLevel" min="10" max="200" value="50" aria-label="Noise level">
+  </div>
+  <div class="panel-section">
+    <div class="panel-title">Learning Rate</div>
+    <label for="learningRate">LR: <span id="learningRateVal">0.10</span></label>
+    <input type="range" id="learningRate" min="1" max="100" value="10" aria-label="Learning rate">
+  </div>
+  <div class="panel-section">
+    <div class="panel-title">Weights</div>
+    <div class="weight-display"><span>w₁</span><span class="weight-val" id="w1Display">0.000</span></div>
+    <div class="weight-display"><span>w₂</span><span class="weight-val" id="w2Display">0.000</span></div>
+    <div class="weight-display"><span>b</span><span class="weight-val" id="biasDisplay">0.000</span></div>
+  </div>
+  <div class="panel-section">
+    <div class="panel-title">Status</div>
+    <div class="stat-row"><span class="stat-label">Epoch</span><span class="stat-value" id="epochDisplay">0</span></div>
+    <div class="stat-row"><span class="stat-label">Accuracy</span><span class="stat-value" id="accuracyDisplay">—</span></div>
+    <div class="stat-row"><span class="stat-label">Mistakes</span><span class="stat-value" id="mistakeCountDisplay">0</span></div>
+    <div class="stat-row"><span class="stat-label">Status</span><span class="convergence-badge not-started" id="convergenceBadge">Not Started</span></div>
+  </div>
+</div>
+
+<div id="workspace">
+  <canvas id="pointCanvas" width="600" height="500"></canvas>
+  <canvas id="diagramCanvas" width="400" height="500"></canvas>
+</div>
+
+<div id="diagnostics">
+  <div class="panel-section">
+    <div class="panel-title">Accuracy History</div>
+    <canvas id="sparklineCanvas" width="216" height="60"></canvas>
+  </div>
+  <div class="panel-section">
+    <div class="panel-title">Why XOR Fails</div>
+    <div id="xorExplanation">
+      <h3>Linear Inseparability</h3>
+      <p>A single-layer perceptron can only learn <em>linear</em> decision boundaries — a single straight line (or hyperplane in higher dimensions).</p>
+      <table>
+        <tr><th>x₁</th><th>x₂</th><th>XOR</th></tr>
+        <tr><td>0</td><td>0</td><td>0</td></tr>
+        <tr><td>0</td><td>1</td><td>1</td></tr>
+        <tr><td>1</td><td>0</td><td>1</td></tr>
+        <tr><td>1</td><td>1</td><td>0</td></tr>
+      </table>
+      <p>No single line can separate the XOR classes. The points (0,1) and (1,0) are class 1, while (0,0) and (1,1) are class 0 — they form a pattern that requires a <strong>non-linear</strong> boundary.</p>
+      <p style="margin-top:6px"><strong>Solutions:</strong> Multi-layer networks with hidden neurons, kernel tricks (RBF, polynomial), or feature expansion (add x₁·x₂ as input).</p>
+    </div>
+  </div>
+</div>
+
+<div id="bottom">
+  <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+    <div class="panel-title" style="margin-bottom:4px">Accuracy Over Epochs</div>
+    <canvas id="accuracyChart" width="600" height="120"></canvas>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+    <div class="panel-title" style="margin-bottom:4px">Mistake Log</div>
+    <div id="mistakeLog"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  // --- State ---
+  let points = [];
+  let w1 = 0, w2 = 0, bias = 0;
+  let targetW1 = 0, targetW2 = 0, targetBias = 0;
+  let isTraining = false;
+  let trainingInterval = null;
+  let currentEpoch = 0;
+  let totalMistakes = 0;
+  let accuracyHistory = [];
+  let mistakeLog = [];
+  let lastWeightChangeTime = 0;
+  let animFrameId = null;
+  let converged = false;
+  let prevAccuracy = -1;
+  let stableEpochs = 0;
+
+  // --- DOM refs ---
+  const pointCanvas = document.getElementById('pointCanvas');
+  const pointCtx = pointCanvas.getContext('2d');
+  const diagramCanvas = document.getElementById('diagramCanvas');
+  const diagramCtx = diagramCanvas.getContext('2d');
+  const sparklineCanvas = document.getElementById('sparklineCanvas');
+  const sparklineCtx = sparklineCanvas.getContext('2d');
+  const accuracyChart = document.getElementById('accuracyChart');
+  const accuracyCtx = accuracyChart.getContext('2d');
+  const mistakeLogDiv = document.getElementById('mistakeLog');
+
+  const btnStart = document.getElementById('btnStart');
+  const btnPause = document.getElementById('btnPause');
+  const btnStep = document.getElementById('btnStep');
+  const btnReset = document.getElementById('btnReset');
+  const btnRandomize = document.getElementById('btnRandomize');
+  const datasetPreset = document.getElementById('datasetPreset');
+  const pointCountSlider = document.getElementById('pointCount');
+  const noiseLevelSlider = document.getElementById('noiseLevel');
+  const learningRateSlider = document.getElementById('learningRate');
+  const speedSlider = document.getElementById('speedSlider');
+
+  const w1Display = document.getElementById('w1Display');
+  const w2Display = document.getElementById('w2Display');
+  const biasDisplay = document.getElementById('biasDisplay');
+  const epochDisplay = document.getElementById('epochDisplay');
+  const accuracyDisplay = document.getElementById('accuracyDisplay');
+  const mistakeCountDisplay = document.getElementById('mistakeCountDisplay');
+  const convergenceBadge = document.getElementById('convergenceBadge');
+  const pointCountVal = document.getElementById('pointCountVal');
+  const noiseLevelVal = document.getElementById('noiseLevelVal');
+  const learningRateVal = document.getElementById('learningRateVal');
+  const speedDisplay = document.getElementById('speedDisplay');
+
+  // --- Gaussian random ---
+  function gaussRandom() {
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
+
+  // --- Dataset generation ---
+  function generateSeparableDataset(n, noise) {
+    const pts = [];
+    const half = Math.floor(n / 2);
+    for (let i = 0; i < half; i++) {
+      pts.push({ x: -2 + gaussRandom() * noise, y: -2 + gaussRandom() * noise, label: 0 });
+    }
+    for (let i = 0; i < n - half; i++) {
+      pts.push({ x: 2 + gaussRandom() * noise, y: 2 + gaussRandom() * noise, label: 1 });
+    }
+    return pts;
+  }
+
+  function generateNonSeparableDataset(n, noise) {
+    const pts = [];
+    const half = Math.floor(n / 2);
+    for (let i = 0; i < half; i++) {
+      const t = (i / half) * 2 * Math.PI;
+      const r = 1.5 + gaussRandom() * noise * 0.3;
+      pts.push({ x: r * Math.cos(t) + gaussRandom() * noise * 0.2, y: r * Math.sin(t) + gaussRandom() * noise * 0.2, label: 0 });
+    }
+    for (let i = 0; i < n - half; i++) {
+      const t = (i / (n - half)) * 2 * Math.PI;
+      const r = 3.0 + gaussRandom() * noise * 0.3;
+      pts.push({ x: r * Math.cos(t) + gaussRandom() * noise * 0.2, y: r * Math.sin(t) + gaussRandom() * noise * 0.2, label: 1 });
+    }
+    return pts;
+  }
+
+  function generateXORDataset(n, noise) {
+    const pts = [];
+    const quarters = Math.floor(n / 4);
+    const centers = [
+      { cx: -2, cy: -2, label: 0 },
+      { cx: 2, cy: -2, label: 1 },
+      { cx: -2, cy: 2, label: 1 },
+      { cx: 2, cy: 2, label: 0 }
+    ];
+    for (const c of centers) {
+      for (let i = 0; i < quarters; i++) {
+        pts.push({ x: c.cx + gaussRandom() * noise * 0.5, y: c.cy + gaussRandom() * noise * 0.5, label: c.label });
+      }
+    }
+    while (pts.length < n) {
+      const c = centers[Math.floor(Math.random() * 4)];
+      pts.push({ x: c.cx + gaussRandom() * noise * 0.5, y: c.cy + gaussRandom() * noise * 0.5, label: c.label });
+    }
+    return pts;
+  }
+
+  function generateDataset() {
+    const n = parseInt(pointCountSlider.value);
+    const noise = parseInt(noiseLevelSlider.value) / 100;
+    const preset = datasetPreset.value;
+    pauseTraining();
+    resetTraining();
+    if (preset === 'separable') points = generateSeparableDataset(n, noise);
+    else if (preset === 'spiral') points = generateNonSeparableDataset(n, noise);
+    else points = generateXORDataset(n, noise);
+    renderAll();
+  }
+
+  // --- Perceptron ---
+  function forward(x1, x2) {
+    const activation = w1 * x1 + w2 * x2 + bias;
+    return activation >= 0 ? 1 : 0;
+  }
+
+  function trainPoint(x1, x2, target) {
+    const prediction = forward(x1, x2);
+    if (prediction !== target) {
+      const lr = parseInt(learningRateSlider.value) / 100;
+      const error = target - prediction;
+      w1 += lr * error * x1;
+      w2 += lr * error * x2;
+      bias += lr * error;
+      targetW1 = w1;
+      targetW2 = w2;
+      targetBias = bias;
+      lastWeightChangeTime = performance.now();
+      totalMistakes++;
+      mistakeLog.unshift({ epoch: currentEpoch, x: x1, y: x2, predicted: prediction, actual: target });
+      if (mistakeLog.length > 200) mistakeLog.pop();
+      return true;
+    }
+    return false;
+  }
+
+  function step() {
+    let mistakesThisEpoch = 0;
+    for (const p of points) {
+      if (trainPoint(p.x, p.y, p.label)) mistakesThisEpoch++;
+    }
+    currentEpoch++;
+    const correct = points.length - mistakesThisEpoch;
+    const acc = points.length > 0 ? correct / points.length : 0;
+    accuracyHistory.push(acc);
+    if (accuracyHistory.length > 500) accuracyHistory.shift();
+
+    if (acc === prevAccuracy) {
+      stableEpochs++;
+    } else {
+      stableEpochs = 0;
+    }
+    prevAccuracy = acc;
+    converged = stableEpochs > 20 && mistakesThisEpoch === 0;
+
+    updateDisplays();
+    updateMistakeLog();
+  }
+
+  function startTraining() {
+    if (isTraining) return;
+    isTraining = true;
+    converged = false;
+    convergenceBadge.textContent = 'Training';
+    convergenceBadge.className = 'convergence-badge training';
+    const interval = parseInt(speedSlider.value);
+    trainingInterval = setInterval(() => {
+      step();
+      if (converged) {
+        pauseTraining();
+        convergenceBadge.textContent = 'Converged';
+        convergenceBadge.className = 'convergence-badge converged';
+      }
+    }, interval);
+    btnStart.classList.add('active');
+    btnPause.classList.remove('active');
+  }
+
+  function pauseTraining() {
+    isTraining = false;
+    if (trainingInterval) {
+      clearInterval(trainingInterval);
+      trainingInterval = null;
+    }
+    btnStart.classList.remove('active');
+    btnPause.classList.add('active');
+    if (!converged) {
+      convergenceBadge.textContent = 'Paused';
+      convergenceBadge.className = 'convergence-badge training';
+    }
+  }
+
+  function resetTraining() {
+    pauseTraining();
+    w1 = 0; w2 = 0; bias = 0;
+    targetW1 = 0; targetW2 = 0; targetBias = 0;
+    currentEpoch = 0;
+    totalMistakes = 0;
+    accuracyHistory = [];
+    mistakeLog = [];
+    converged = false;
+    prevAccuracy = -1;
+    stableEpochs = 0;
+    mistakeLogDiv.innerHTML = '';
+    convergenceBadge.textContent = 'Not Started';
+    convergenceBadge.className = 'convergence-badge not-started';
+    btnPause.classList.remove('active');
+    updateDisplays();
+    renderAll();
+  }
+
+  // --- Coordinate transform for point plane ---
+  function getDataBounds() {
+    if (points.length === 0) return { xMin: -5, xMax: 5, yMin: -5, yMax: 5 };
+    let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+    for (const p of points) {
+      if (p.x < xMin) xMin = p.x;
+      if (p.x > xMax) xMax = p.x;
+      if (p.y < yMin) yMin = p.y;
+      if (p.y > yMax) yMax = p.y;
+    }
+    const padX = Math.max((xMax - xMin) * 0.15, 1);
+    const padY = Math.max((yMax - yMin) * 0.15, 1);
+    return { xMin: xMin - padX, xMax: xMax + padX, yMin: yMin - padY, yMax: yMax + padY };
+  }
+
+  let bounds = { xMin: -5, xMax: 5, yMin: -5, yMax: 5 };
+
+  function dataToCanvas(dx, dy) {
+    const cw = pointCanvas.width;
+    const ch = pointCanvas.height;
+    const cx = ((dx - bounds.xMin) / (bounds.xMax - bounds.xMin)) * cw;
+    const cy = ch - ((dy - bounds.yMin) / (bounds.yMax - bounds.yMin)) * ch;
+    return [cx, cy];
+  }
+
+  // --- Render point plane ---
+  function renderPointPlane() {
+    const ctx = pointCtx;
+    const cw = pointCanvas.width;
+    const ch = pointCanvas.height;
+    bounds = getDataBounds();
+
+    ctx.clearRect(0, 0, cw, ch);
+
+    // Background gradient for regions
+    // Draw decision boundary shading
+    if (Math.abs(w1) > 0.001 || Math.abs(w2) > 0.001 || Math.abs(bias) > 0.001) {
+      const imgData = ctx.createImageData(cw, ch);
+      for (let py = 0; py < ch; py++) {
+        for (let px = 0; px < cw; px++) {
+          const dx = bounds.xMin + (px / cw) * (bounds.xMax - bounds.xMin);
+          const dy = bounds.yMin + ((ch - py) / ch) * (bounds.yMax - bounds.yMin);
+          const activation = w1 * dx + w2 * dy + bias;
+          const idx = (py * cw + px) * 4;
+          if (activation >= 0) {
+            imgData.data[idx] = 40;
+            imgData.data[idx + 1] = 30;
+            imgData.data[idx + 2] = 10;
+            imgData.data[idx + 3] = 40;
+          } else {
+            imgData.data[idx] = 10;
+            imgData.data[idx + 1] = 20;
+            imgData.data[idx + 2] = 50;
+            imgData.data[idx + 3] = 40;
+          }
+          imgData.data[idx + 3] = 60;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    // Grid lines
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 0.5;
+    const gridStep = 1;
+    const gxMin = Math.ceil(bounds.xMin / gridStep) * gridStep;
+    const gxMax = Math.floor(bounds.xMax / gridStep) * gridStep;
+    const gyMin = Math.ceil(bounds.yMin / gridStep) * gridStep;
+    const gyMax = Math.floor(bounds.yMax / gridStep) * gridStep;
+
+    for (let gx = gxMin; gx <= gxMax; gx += gridStep) {
+      const [cx] = dataToCanvas(gx, 0);
+      ctx.beginPath();
+      ctx.moveTo(cx, 0);
+      ctx.lineTo(cx, ch);
+      ctx.stroke();
+    }
+    for (let gy = gyMin; gy <= gyMax; gy += gridStep) {
+      const [, cy] = dataToCanvas(0, gy);
+      ctx.beginPath();
+      ctx.moveTo(0, cy);
+      ctx.lineTo(cw, cy);
+      ctx.stroke();
+    }
+
+    // Axes
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 1;
+    const [ox, oy] = dataToCanvas(0, 0);
+    if (ox >= 0 && ox <= cw) {
+      ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, ch); ctx.stroke();
+    }
+    if (oy >= 0 && oy <= ch) {
+      ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(cw, oy); ctx.stroke();
+    }
+
+    // Axis labels
+    ctx.fillStyle = '#666';
+    ctx.font = '10px Courier New';
+    ctx.textAlign = 'center';
+    for (let gx = gxMin; gx <= gxMax; gx += gridStep) {
+      if (gx === 0) continue;
+      const [cx] = dataToCanvas(gx, 0);
+      const [, cy0] = dataToCanvas(0, 0);
+      ctx.fillText(gx.toString(), cx, Math.min(Math.max(cy0 + 14, 14), ch - 4));
+    }
+    ctx.textAlign = 'right';
+    for (let gy = gyMin; gy <= gyMax; gy += gridStep) {
+      if (gy === 0) continue;
+      const [, cy] = dataToCanvas(0, gy);
+      const [cx0] = dataToCanvas(0, 0);
+      ctx.fillText(gy.toString(), Math.min(Math.max(cx0 - 4, 24), cw - 4), cy + 4);
+    }
+
+    // Decision boundary line
+    if (Math.abs(w1) > 0.0001 || Math.abs(w2) > 0.0001) {
+      ctx.strokeStyle = '#4caf50';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      let started = false;
+      // w1*x + w2*y + bias = 0
+      // Parametrize: sample x across visible range, compute y
+      const steps = 200;
+      for (let i = 0; i <= steps; i++) {
+        const dx = bounds.xMin + (i / steps) * (bounds.xMax - bounds.xMin);
+        let dy;
+        if (Math.abs(w2) > 0.0001) {
+          dy = -(w1 * dx + bias) / w2;
+        } else if (Math.abs(w1) > 0.0001) {
+          // Vertical line: x = -bias/w1
+          // Skip this parametrization, draw vertical
+          const vx = -bias / w1;
+          const [cx1, cy1] = dataToCanvas(vx, bounds.yMin);
+          const [, cy2] = dataToCanvas(vx, bounds.yMax);
+          ctx.beginPath();
+          ctx.moveTo(cx1, cy1);
+          ctx.lineTo(cx1, cy2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          started = true;
+          break;
+        } else {
+          continue;
+        }
+        if (dy >= bounds.yMin && dy <= bounds.yMax) {
+          const [cx, cy] = dataToCanvas(dx, dy);
+          if (!started) { ctx.moveTo(cx, cy); started = true; }
+          else ctx.lineTo(cx, cy);
+        }
+      }
+      if (!started || Math.abs(w2) > 0.0001) ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Points
+    for (const p of points) {
+      const [cx, cy] = dataToCanvas(p.x, p.y);
+      const prediction = forward(p.x, p.y);
+      const isMistake = prediction !== p.label;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      if (p.label === 0) {
+        ctx.fillStyle = '#4a9eff';
+      } else {
+        ctx.fillStyle = '#ff9800';
+      }
+      ctx.fill();
+
+      if (isMistake) {
+        ctx.strokeStyle = '#f44336';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // --- Render perceptron diagram ---
+  function renderDiagram() {
+    const ctx = diagramCtx;
+    const cw = diagramCanvas.width;
+    const ch = diagramCanvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const neuronX = cw * 0.65;
+    const neuronY = ch * 0.5;
+    const neuronR = 40;
+    const inputX = 60;
+    const inputSpacing = 100;
+    const inputY1 = neuronY - inputSpacing;
+    const inputY2 = neuronY + inputSpacing;
+    const biasY = neuronY + inputSpacing * 1.8;
+    const outputX = cw - 60;
+
+    const now = performance.now();
+    const flashDuration = 300;
+    const flashProgress = Math.min((now - lastWeightChangeTime) / flashDuration, 1);
+    const flashOpacity = 1 - flashProgress;
+
+    // Connections
+    function drawConnection(x1, y1, x2, y2, weight, label, isFlash) {
+      const alpha = isFlash ? 0.5 + flashOpacity * 0.5 : 0.7;
+      const color = isFlash ? `rgba(255, 152, 0, ${alpha})` : `rgba(74, 158, 255, ${alpha})`;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.min(Math.abs(weight) * 2 + 1, 6);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Weight label
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      ctx.fillStyle = isFlash ? '#ff9800' : '#4a9eff';
+      ctx.font = 'bold 13px Courier New';
+      ctx.textAlign = 'center';
+      ctx.fillText(label + '=' + weight.toFixed(3), mx, my - 8);
+    }
+
+    drawConnection(inputX + 20, inputY1, neuronX - neuronR, neuronY, w1, 'w₁', flashOpacity > 0);
+    drawConnection(inputX + 20, inputY2, neuronX - neuronR, neuronY, w2, 'w₂', flashOpacity > 0);
+    drawConnection(inputX + 20, biasY, neuronX - neuronR, neuronY, bias, 'b', flashOpacity > 0);
+
+    // Input nodes
+    function drawInputNode(x, y, label, color) {
+      ctx.beginPath();
+      ctx.arc(x, y, 20, 0, Math.PI * 2);
+      ctx.fillStyle = '#2d2d2d';
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.font = 'bold 14px Courier New';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x, y);
+    }
+
+    drawInputNode(inputX, inputY1, 'x₁', '#4a9eff');
+    drawInputNode(inputX, inputY2, 'x₂', '#4a9eff');
+    drawInputNode(inputX, biasY, 'b', '#888');
+
+    // Neuron body
+    ctx.beginPath();
+    ctx.arc(neuronX, neuronY, neuronR, 0, Math.PI * 2);
+    ctx.fillStyle = '#2d2d2d';
+    ctx.fill();
+    ctx.strokeStyle = flashOpacity > 0 ? '#ff9800' : '#4a9eff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Sigma symbol
+    ctx.fillStyle = '#e0e0e0';
+    ctx.font = 'bold 28px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Σ', neuronX, neuronY);
+
+    // Output connection
+    const activation = w1 * (points.length > 0 ? points[0].x : 0) + w2 * (points.length > 0 ? points[0].y : 0) + bias;
+    const output = activation >= 0 ? 1 : 0;
+
+    ctx.strokeStyle = output === 1 ? '#ff9800' : '#4a9eff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(neuronX + neuronR, neuronY);
+    ctx.lineTo(outputX - 20, neuronY);
+    ctx.stroke();
+
+    // Arrow
+    ctx.beginPath();
+    ctx.moveTo(outputX - 25, neuronY - 6);
+    ctx.lineTo(outputX - 15, neuronY);
+    ctx.lineTo(outputX - 25, neuronY + 6);
+    ctx.fillStyle = output === 1 ? '#ff9800' : '#4a9eff';
+    ctx.fill();
+
+    // Output node
+    ctx.beginPath();
+    ctx.arc(outputX, neuronY, 22, 0, Math.PI * 2);
+    ctx.fillStyle = output === 1 ? '#ff9800' : '#4a9eff';
+    ctx.fill();
+    ctx.fillStyle = '#1e1e1e';
+    ctx.font = 'bold 18px Courier New';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(output.toString(), outputX, neuronY);
+
+    // Output label
+    ctx.fillStyle = '#888';
+    ctx.font = '12px sans-serif';
+    ctx.fillText('Output', outputX, neuronY + 35);
+
+    // Activation value
+    ctx.fillStyle = '#666';
+    ctx.font = '11px Courier New';
+    ctx.fillText('a=' + activation.toFixed(3), neuronX, neuronY + neuronR + 20);
+  }
+
+  // --- Render sparkline ---
+  function renderSparkline() {
+    const ctx = sparklineCtx;
+    const cw = sparklineCanvas.width;
+    const ch = sparklineCanvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    if (accuracyHistory.length < 2) return;
+
+    const data = accuracyHistory.slice(-100);
+    const len = data.length;
+
+    // Background
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(0, 0, cw, ch);
+
+    // Grid lines at 0.25 intervals
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i <= 4; i++) {
+      const y = ch - (i / 4) * ch;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(cw, y);
+      ctx.stroke();
+    }
+
+    // Line
+    ctx.strokeStyle = '#4a9eff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < len; i++) {
+      const x = (i / (len - 1)) * cw;
+      const y = ch - data[i] * ch;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Fill under curve
+    ctx.lineTo(cw, ch);
+    ctx.lineTo(0, ch);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(74, 158, 255, 0.1)';
+    ctx.fill();
+  }
+
+  // --- Render accuracy chart (bottom) ---
+  function renderAccuracyChart() {
+    const ctx = accuracyCtx;
+    const cw = accuracyChart.width;
+    const ch = accuracyChart.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    if (accuracyHistory.length < 2) return;
+
+    const data = accuracyHistory;
+    const len = data.length;
+    const pad = { top: 10, bottom: 20, left: 40, right: 10 };
+    const plotW = cw - pad.left - pad.right;
+    const plotH = ch - pad.top - pad.bottom;
+
+    // Y axis labels
+    ctx.fillStyle = '#666';
+    ctx.font = '10px Courier New';
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) {
+      const val = i / 4;
+      const y = pad.top + plotH - val * plotH;
+      ctx.fillText((val * 100).toFixed(0) + '%', pad.left - 4, y + 3);
+      ctx.strokeStyle = '#333';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(cw - pad.right, y);
+      ctx.stroke();
+    }
+
+    // X axis
+    ctx.textAlign = 'center';
+    const xLabelStep = Math.max(1, Math.floor(len / 10));
+    for (let i = 0; i < len; i += xLabelStep) {
+      const x = pad.left + (i / (len - 1)) * plotW;
+      ctx.fillText(i.toString(), x, ch - 4);
+    }
+
+    // Line
+    ctx.strokeStyle = '#4a9eff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < len; i++) {
+      const x = pad.left + (i / (len - 1)) * plotW;
+      const y = pad.top + plotH - data[i] * plotH;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Fill
+    ctx.lineTo(pad.left + plotW, pad.top + plotH);
+    ctx.lineTo(pad.left, pad.top + plotH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(74, 158, 255, 0.08)';
+    ctx.fill();
+  }
+
+  // --- Update displays ---
+  function updateDisplays() {
+    w1Display.textContent = w1.toFixed(3);
+    w2Display.textContent = w2.toFixed(3);
+    biasDisplay.textContent = bias.toFixed(3);
+    epochDisplay.textContent = currentEpoch;
+    mistakeCountDisplay.textContent = totalMistakes;
+
+    if (accuracyHistory.length > 0) {
+      const latest = accuracyHistory[accuracyHistory.length - 1];
+      accuracyDisplay.textContent = (latest * 100).toFixed(1) + '%';
+    } else {
+      accuracyDisplay.textContent = '—';
+    }
+  }
+
+  function updateMistakeLog() {
+    const entries = mistakeLog.slice(0, 50);
+    let html = '';
+    for (const m of entries) {
+      html += `<div class="mistake-entry"><span class="epoch">Epoch ${m.epoch}:</span> <span class="coords">(${m.x.toFixed(2)}, ${m.y.toFixed(2)})</span> pred=<span class="pred">${m.predicted}</span> actual=<span class="actual">${m.actual}</span></div>`;
+    }
+    mistakeLogDiv.innerHTML = html;
+  }
+
+  // --- Animation loop ---
+  function renderAll() {
+    renderPointPlane();
+    renderDiagram();
+    renderSparkline();
+    renderAccuracyChart();
+  }
+
+  function animationLoop() {
+    renderAll();
+    animFrameId = requestAnimationFrame(animationLoop);
+  }
+
+  // --- Slider updates ---
+  pointCountSlider.addEventListener('input', () => {
+    pointCountVal.textContent = pointCountSlider.value;
+  });
+  pointCountSlider.addEventListener('change', generateDataset);
+
+  noiseLevelSlider.addEventListener('input', () => {
+    noiseLevelVal.textContent = (parseInt(noiseLevelSlider.value) / 100).toFixed(2);
+  });
+  noiseLevelSlider.addEventListener('change', generateDataset);
+
+  learningRateSlider.addEventListener('input', () => {
+    learningRateVal.textContent = (parseInt(learningRateSlider.value) / 100).toFixed(2);
+  });
+
+  speedSlider.addEventListener('input', () => {
+    speedDisplay.textContent = speedSlider.value + 'ms';
+    if (isTraining) {
+      clearInterval(trainingInterval);
+      trainingInterval = setInterval(step, parseInt(speedSlider.value));
+    }
+  });
+
+  datasetPreset.addEventListener('change', generateDataset);
+
+  // --- Button handlers ---
+  btnStart.addEventListener('click', startTraining);
+  btnPause.addEventListener('click', pauseTraining);
+  btnStep.addEventListener('click', () => {
+    if (isTraining) pauseTraining();
+    step();
+    renderAll();
+  });
+  btnReset.addEventListener('click', () => {
+    resetTraining();
+    renderAll();
+  });
+  btnRandomize.addEventListener('click', generateDataset);
+
+  // --- Resize handling ---
+  function resizeCanvases() {
+    const ws = document.getElementById('workspace');
+    const wsW = ws.clientWidth;
+    const wsH = ws.clientHeight;
+
+    const leftW = Math.floor(wsW * 0.6);
+    const rightW = wsW - leftW;
+
+    pointCanvas.width = leftW;
+    pointCanvas.height = wsH;
+    diagramCanvas.width = rightW;
+    diagramCanvas.height = wsH;
+
+    const bottom = document.getElementById('bottom');
+    accuracyChart.width = Math.floor(bottom.clientWidth * 0.5 - 20);
+    accuracyChart.height = bottom.clientHeight - 30;
+
+    const diag = document.getElementById('diagnostics');
+    sparklineCanvas.width = diag.clientWidth - 24;
+    sparklineCanvas.height = 60;
+
+    renderAll();
+  }
+
+  window.addEventListener('resize', resizeCanvases);
+
+  // --- Init ---
+  function init() {
+    generateDataset();
+    resizeCanvases();
+    animationLoop();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHIP-8 Emulator</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #1a1a2e;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    min-height: 100vh;
+  }
+  h1 { color: #00ff88; font-size: 1.4em; margin-bottom: 12px; letter-spacing: 2px; }
+  #main { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  #left { display: flex; flex-direction: column; gap: 12px; }
+  canvas {
+    border: 2px solid #00ff88;
+    background: #000;
+    image-rendering: pixelated;
+    width: 512px;
+    height: 256px;
+  }
+  #controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  button {
+    background: #16213e;
+    color: #00ff88;
+    border: 1px solid #00ff88;
+    padding: 6px 14px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.9em;
+    border-radius: 3px;
+  }
+  button:hover { background: #0f3460; }
+  button.active { background: #00ff88; color: #1a1a2e; }
+  label { font-size: 0.85em; color: #aaa; }
+  input[type=range] { width: 120px; accent-color: #00ff88; }
+  #speedVal { color: #00ff88; min-width: 50px; display: inline-block; }
+  #keypad {
+    display: grid;
+    grid-template-columns: repeat(4, 52px);
+    grid-template-rows: repeat(4, 40px);
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .key {
+    background: #16213e;
+    border: 1px solid #0f3460;
+    color: #e0e0e0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75em;
+    cursor: pointer;
+    border-radius: 3px;
+    user-select: none;
+  }
+  .key .sub { font-size: 0.7em; color: #666; }
+  .key.pressed { background: #00ff88; color: #1a1a2e; border-color: #00ff88; }
+  #debug {
+    background: #0d0d1a;
+    border: 1px solid #333;
+    padding: 12px;
+    font-size: 0.78em;
+    min-width: 260px;
+    border-radius: 3px;
+  }
+  #debug h2 { color: #00ff88; font-size: 1em; margin-bottom: 8px; }
+  .dbg-row { display: flex; gap: 6px; margin-bottom: 3px; flex-wrap: wrap; }
+  .dbg-label { color: #666; min-width: 30px; }
+  .dbg-val { color: #00ff88; }
+  .reg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px 8px; margin: 6px 0; }
+  .reg-cell { display: flex; gap: 4px; }
+  .reg-name { color: #888; }
+  .reg-val { color: #00ff88; min-width: 20px; display: inline-block; }
+  #stackView { color: #aaa; font-size: 0.9em; max-height: 80px; overflow-y: auto; }
+  #instrView { color: #ffcc00; margin: 6px 0; }
+  #romInput { display: none; }
+  #romLabel { cursor: pointer; }
+  #status { font-size: 0.8em; color: #666; margin-top: 4px; }
+  hr { border-color: #333; margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>CHIP-8 EMULATOR</h1>
+<div id="main">
+  <div id="left">
+    <canvas id="screen" width="64" height="32"></canvas>
+    <div id="controls">
+      <button id="btnRun" class="active">▶ Run</button>
+      <button id="btnPause">⏸ Pause</button>
+      <button id="btnStep">⏭ Step</button>
+      <button id="btnReset">↺ Reset</button>
+      <label id="romLabel" for="romInput">📂 Load ROM</label>
+      <input type="file" id="romInput" accept=".ch8,.rom,.bin">
+      <label>Speed: <input type="range" id="speedSlider" min="1" max="1000" value="60"> <span id="speedVal">60</span> i/f</label>
+    </div>
+    <div id="keypad"></div>
+    <div id="status">Ready. Press keys 1-4, Q-R, A-F, Z-V or click keypad.</div>
+  </div>
+  <div id="debug">
+    <h2>DEBUGGER</h2>
+    <div id="instrView">PC: 0x0000 &nbsp; —</div>
+    <hr>
+    <div class="dbg-row"><span class="dbg-label">I:</span><span class="dbg-val" id="dbgI">0x0000</span></div>
+    <div class="dbg-row"><span class="dbg-label">PC:</span><span class="dbg-val" id="dbgPC">0x0200</span></div>
+    <div class="dbg-row"><span class="dbg-label">DT:</span><span class="dbg-val" id="dbgDT">0</span>
+      <span class="dbg-label" style="margin-left:12px">ST:</span><span class="dbg-val" id="dbgST">0</span></div>
+    <div class="dbg-row"><span class="dbg-label">Keys:</span><span class="dbg-val" id="dbgKeys">none</span></div>
+    <hr>
+    <div class="reg-grid" id="regGrid"></div>
+    <hr>
+    <div class="dbg-row"><span class="dbg-label">Stack:</span></div>
+    <div id="stackView">(empty)</div>
+  </div>
+</div>
+<script>
+(function(){
+'use strict';
+
+// ── CHIP-8 State ──────────────────────────────────────────────────────────────
+const MEM_SIZE = 4096;
+const W = 64, H = 32;
+const FONT_ADDR = 0x050;
+const PROG_ADDR = 0x200;
+const STACK_MAX = 16;
+
+let mem = new Uint8Array(MEM_SIZE);
+let V = new Uint8Array(16);
+let I = 0;
+let pc = PROG_ADDR;
+let stack = [];
+let dt = 0, st = 0;
+let delayEnabled = true, soundEnabled = true;
+let gfx = new Uint8Array(W * H); // 1 = on
+let keys = new Uint8Array(16);   // 1 = pressed
+let drawFlag = false;
+let running = true;
+let ipf = 60; // instructions per frame
+let instrCount = 0;
+let rng = () => Math.floor(Math.random() * 256);
+let lastInstr = 0; // last fetched word for debugger
+
+// ── Font Set ──────────────────────────────────────────────────────────────────
+const FONT = [
+  0xF0,0x90,0x90,0x90,0xF0, // 0
+  0x20,0x60,0x20,0x20,0x70, // 1
+  0xF0,0x10,0xF0,0x80,0xF0, // 2
+  0xF0,0x10,0xF0,0x10,0xF0, // 3
+  0x90,0x90,0xF0,0x10,0x10, // 4
+  0xF0,0x80,0xF0,0x10,0xF0, // 5
+  0xF0,0x80,0xF0,0x90,0xF0, // 6
+  0xF0,0x10,0x20,0x40,0x40, // 7
+  0xF0,0x90,0xF0,0x90,0xF0, // 8
+  0xF0,0x90,0xF0,0x10,0xF0, // 9
+  0xF0,0x90,0xF0,0x90,0x90, // A
+  0xE0,0x90,0xE0,0x90,0xE0, // B
+  0xF0,0x80,0x80,0x80,0xF0, // C
+  0xE0,0x90,0x90,0x90,0xE0, // D
+  0xF0,0x80,0xF0,0x80,0xF0, // E
+  0xF0,0x80,0xF0,0x80,0x80  // F
+];
+
+// ── Demo ROM: draws a 4x4 sprite that bounces around the screen ───────────────
+// Hand-assembled CHIP-8 program. Uses V0=x, V1=y, V2=dx, V3=dy.
+// Sprite data is placed at the end of the program block.
+//
+// Memory layout (addresses are offsets from 0x200):
+//   0x200: program code
+//   0x244: sprite data (4 bytes, 4x8 pixels)
+//
+// Assembled instruction listing:
+//   0x200: 00E0  CLS
+//   0x202: 6020  LD V0, 0x20   ; x = 32
+//   0x204: 7010  LD V1, 0x10   ; y = 16
+//   0x206: 6201  LD V2, 1      ; dx = 1
+//   0x208: 6301  LD V3, 1      ; dy = 1
+//   0x20A: 6404  LD V4, 4      ; sprite height = 4
+//   0x20C: A244  LD I, 0x244   ; I = sprite data address
+//  ── main loop ──
+//   0x20E: D041  DRW V0,V1,V4  ; draw 4-row sprite at (V0,V1)
+//   0x210: 7000  ADD V0,0      ; delay (nop)
+//   0x212: 7000  ADD V0,0
+//   0x214: 7000  ADD V0,0
+//   0x216: 7000  ADD V0,0
+//   0x218: 7000  ADD V0,0
+//   0x21A: 7000  ADD V0,0
+//   0x21C: 7000  ADD V0,0
+//   0x21E: 7000  ADD V0,0
+//   0x220: 7000  ADD V0,0
+//   0x222: 7000  ADD V0,0
+//   0x224: 303E  SE V0, 0x3E   ; skip next if x == 62
+//   0x226: 72FE  ADD V2, 0xFE  ; dx = -2 (bounce left)
+//   0x228: 3000  SE V0, 0      ; skip next if x == 0
+//   0x22A: 7202  ADD V2, 2     ; dx = 2 (bounce right)
+//   0x22C: 311E  SE V1, 0x1E   ; skip next if y == 30
+//   0x22E: 73FE  ADD V3, 0xFE  ; dy = -2 (bounce up)
+//   0x230: 3100  SE V1, 0      ; skip next if y == 0
+//   0x232: 7302  ADD V3, 2     ; dy = 2 (bounce down)
+//   0x234: 8020  ADD V0, V2    ; x += dx (carry in VF)
+//   0x236: 8130  ADD V1, V3    ; y += dy
+//   0x238: 120E  JP 0x20E      ; loop
+//   0x23A..0x243: padding (zeros)
+//   0x244: FF 00 00 00         ; 4-byte sprite (8x4 block)
+const DEMO_ROM = [
+  0x00,0xE0, // CLS
+  0x60,0x20, // LD V0, 0x20
+  0x70,0x10, // LD V1, 0x10
+  0x62,0x01, // LD V2, 1
+  0x63,0x01, // LD V3, 1
+  0x64,0x04, // LD V4, 4
+  0xA2,0x44, // LD I, 0x244
+  // main loop @ 0x20E
+  0xD0,0x41, // DRW V0,V1,V4
+  0x70,0x00, // nop delay x10
+  0x70,0x00,
+  0x70,0x00,
+  0x70,0x00,
+  0x70,0x00,
+  0x70,0x00,
+  0x70,0x00,
+  0x70,0x00,
+  0x70,0x00,
+  0x70,0x00,
+  // bounce check X
+  0x30,0x3E, // SE V0, 0x3E
+  0x72,0xFE, // ADD V2, 0xFE
+  0x30,0x00, // SE V0, 0
+  0x72,0x02, // ADD V2, 2
+  // bounce check Y
+  0x31,0x1E, // SE V1, 0x1E
+  0x73,0xFE, // ADD V3, 0xFE
+  0x31,0x00, // SE V1, 0
+  0x73,0x02, // ADD V3, 2
+  // move
+  0x80,0x20, // ADD V0, V2
+  0x81,0x30, // ADD V1, V3
+  0x12,0x0E, // JP 0x20E (main loop)
+  // padding to 0x244
+  0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+  // sprite data @ 0x244
+  0xFF,0x00,0x00,0x00
+];
+
+// ── Initialize ─────────────────────────────────────────────────────────────────
+function initMemory() {
+  mem = new Uint8Array(MEM_SIZE);
+  // Load font
+  for (let i = 0; i < FONT.length; i++) mem[FONT_ADDR + i] = FONT[i];
+  // Load program
+  for (let i = 0; i < DEMO_ROM.length; i++) mem[PROG_ADDR + i] = DEMO_ROM[i];
+}
+
+function resetState() {
+  V.fill(0);
+  I = 0;
+  pc = PROG_ADDR;
+  stack = [];
+  dt = 0; st = 0;
+  gfx.fill(0);
+  keys.fill(0);
+  drawFlag = false;
+  instrCount = 0;
+  initMemory();
+  updateDebug();
+}
+
+// ── Drawing ────────────────────────────────────────────────────────────────────
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+const imgData = ctx.createImageData(W, H);
+
+function drawPixel(x, y) {
+  x = x & 63; y = y & 31;
+  gfx[y * W + x] ^= 1;
+}
+
+function renderScreen() {
+  for (let i = 0; i < W * H; i++) {
+    const on = gfx[i];
+    const j = i * 4;
+    imgData.data[j]   = on ? 0 : 10;
+    imgData.data[j+1] = on ? 255 : 10;
+    imgData.data[j+2] = on ? 136 : 10;
+    imgData.data[j+3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+// ── Instruction Execution ──────────────────────────────────────────────────────
+function fetch() {
+  const hi = mem[pc];
+  const lo = mem[(pc + 1) & 0xFFF];
+  pc = (pc + 2) & 0xFFF;
+  return (hi << 8) | lo;
+}
+
+function execute(instr) {
+  lastInstr = instr;
+  const nnn = instr & 0x0FFF;
+  const nn  = instr & 0x00FF;
+  const n   = instr & 0x000F;
+  const x   = (instr >> 8) & 0xF;
+  const y   = (instr >> 4) & 0xF;
+  const vx = V[x], vy = V[y];
+
+  switch (instr & 0xF000) {
+    case 0x0000:
+      switch (nn) {
+        case 0xE0: // CLS
+          gfx.fill(0); drawFlag = true; break;
+        case 0xEE: // RET
+          if (stack.length) pc = stack.pop();
+          break;
+      }
+      break;
+
+    case 0x1000: // JP addr
+      pc = nnn; break;
+
+    case 0x2000: // CALL addr
+      stack.push(pc);
+      if (stack.length > STACK_MAX) stack.shift();
+      pc = nnn; break;
+
+    case 0x3000: // SE Vx, byte
+      if (V[x] === nn) pc += 2; break;
+
+    case 0x4000: // SNE Vx, byte
+      if (V[x] !== nn) pc += 2; break;
+
+    case 0x5000: // SE Vx, Vy
+      if (V[x] === V[y]) pc += 2; break;
+
+    case 0x6000: // LD Vx, byte
+      V[x] = nn; break;
+
+    case 0x7000: // ADD Vx, byte
+      V[x] = (V[x] + nn) & 0xFF; break;
+
+    case 0x8000:
+      switch (nn & 0x000F) {
+        case 0x0: // DXY = XY
+          V[x] = V[y]; break;
+        case 0x1: // VX |= VY
+          V[x] |= V[y]; V[0xF] = 0; break;
+        case 0x2: // VX &= VY
+          V[x] &= V[y]; V[0xF] = 0; break;
+        case 0x3: // VX ^= VY
+          V[x] ^= V[y]; V[0xF] = 0; break;
+        case 0x4: { // VX += VY, VF = carry
+          const sum = V[x] + V[y];
+          V[0xF] = sum > 255 ? 1 : 0;
+          V[x] = sum & 0xFF;
+          break;
+        }
+        case 0x5: { // VX -= VY, VF = NOT borrow
+          const borrow = V[x] < V[y] ? 0 : 1;
+          V[0xF] = borrow;
+          V[x] = (V[x] - V[y]) & 0xFF;
+          break;
+        }
+        case 0x6: // SHR Vx
+          V[0xF] = V[x] & 1;
+          V[x] >>= 1; break;
+        case 0x7: { // VX -= VY, VF = NOT borrow (inverse)
+          const borrow = V[x] < V[y] ? 1 : 0;
+          V[0xF] = borrow;
+          V[x] = (V[x] - V[y]) & 0xFF;
+          break;
+        }
+        case 0xE: // SHL Vx
+          V[0xF] = (V[x] >> 7) & 1;
+          V[x] = (V[x] << 1) & 0xFF; break;
+      }
+      break;
+
+    case 0x9000: // SNE Vx, Vy
+      if (V[x] !== V[y]) pc += 2; break;
+
+    case 0xA000: // LD I, addr
+      I = nnn; break;
+
+    case 0xB000: // JP V0, addr
+      pc = (nnn + V[0]) & 0xFFF; break;
+
+    case 0xC000: // RND Vx, byte
+      V[x] = rng() & nn; break;
+
+    case 0xD000: { // DRW Vx, Vy, nibble
+      const sx = V[x] & 63, sy = V[y] & 31;
+      const rows = n || 16;
+      V[0xF] = 0;
+      for (let row = 0; row < rows; row++) {
+        const byte = mem[(I + row) & 0xFFF];
+        for (let bit = 0; bit < 8; bit++) {
+          if (byte & (0x80 >> bit)) {
+            const px = (sx + bit) & 63;
+            const py = (sy + row) & 31;
+            if (gfx[py * W + px]) V[0xF] = 1;
+            gfx[py * W + px] ^= 1;
+          }
+        }
+      }
+      drawFlag = true;
+      break;
+    }
+
+    case 0xE000:
+      if (nn === 0x9E) { // SKP Vx
+        if (keys[V[x]]) pc += 2;
+      } else if (nn === 0xA1) { // SKNP Vx
+        if (!keys[V[x]]) pc += 2;
+      }
+      break;
+
+    case 0xF000:
+      switch (nn) {
+        case 0x07: V[x] = dt; break;
+        case 0x0A: { // LD Vx, [delay timer wait]
+          // Block until key pressed
+          let pressed = false;
+          for (let i = 0; i < 16; i++) {
+            if (keys[i]) { V[x] = i; pressed = true; break; }
+          }
+          if (!pressed) { pc -= 2; } // retry
+          break;
+        }
+        case 0x15: dt = V[x]; break;
+        case 0x18: st = V[x]; break;
+        case 0x1E: I = (I + V[x]) & 0xFFF; break;
+        case 0x29: { // LD F, Vx — font sprite
+          I = FONT_ADDR + V[x] * 5; break;
+        }
+        case 0x30: { // LD HF, Vx — font sprite (super chip)
+          I = FONT_ADDR + V[x] * 5; break;
+        }
+        case 0x33: { // LD B, Vx — BCD
+          mem[I & 0xFFF] = Math.floor(V[x] / 100);
+          mem[(I+1) & 0xFFF] = Math.floor(V[x] / 10) % 10;
+          mem[(I+2) & 0xFFF] = V[x] % 10;
+          break;
+        }
+        case 0x55: { // LD [I], V0..Vx
+          for (let i = 0; i <= x; i++) mem[(I + i) & 0xFFF] = V[i];
+          I = (I + x + 1) & 0xFFF; break;
+        }
+        case 0x65: { // LD V0..Vx, [I]
+          for (let i = 0; i <= x; i++) V[i] = mem[(I + i) & 0xFFF];
+          I = (I + x + 1) & 0xFFF; break;
+        }
+      }
+      break;
+  }
+}
+
+// ── Timer tick (60 Hz) ─────────────────────────────────────────────────────────
+let timerAccum = 0;
+function tickTimers(deltaMs) {
+  timerAccum += deltaMs;
+  while (timerAccum >= 16.667) {
+    timerAccum -= 16.667;
+    if (dt > 0) dt--;
+    if (st > 0) { st--; /* beep */ }
+  }
+}
+
+// ── Main Loop ──────────────────────────────────────────────────────────────────
+let lastTime = 0;
+function loop(time) {
+  if (!lastTime) lastTime = time;
+  const delta = time - lastTime;
+  lastTime = time;
+
+  if (running) {
+    tickTimers(delta);
+    for (let i = 0; i < ipf; i++) {
+      execute(fetch());
+      instrCount++;
+    }
+    if (drawFlag) { renderScreen(); drawFlag = false; }
+    updateDebug();
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// ── Keypad mapping ─────────────────────────────────────────────────────────────
+// CHIP-8 keypad layout:
+//  1 2 3 C   -> keys: 1 2 3 4
+//  4 5 6 D   -> keys: Q W E R
+//  7 8 9 E   -> keys: A S D F
+//  A 0 B F   -> keys: Z X C V
+const KEY_MAP = {
+  'Digit1':'1','Digit2':'2','Digit3':'3','Digit4':'4',
+  'KeyQ':'Q','KeyW':'W','KeyE':'E','KeyR':'R',
+  'KeyA':'A','KeyS':'S','KeyD':'D','KeyF':'F',
+  'KeyZ':'A','KeyX':'B','KeyC':'C','KeyV':'D'
+};
+// Simpler: just use 1234 QWER ASDF ZXCV
+const CHIP8_KEYMAP = {
+  '1':0,'2':1,'3':2,'4':3,
+  'q':4,'w':5,'e':6,'r':7,
+  'a':8,'s':9,'d':10,'f':11,
+  'z':12,'x':13,'c':14,'v':15
+};
+
+const keyEls = {};
+const keypadDiv = document.getElementById('keypad');
+const KEY_LAYOUT = [
+  ['1','1'],['2','2'],['3','3'],['4','C'],
+  ['q','4'],['w','5'],['e','6'],['r','D'],
+  ['a','7'],['s','8'],['d','9'],['f','E'],
+  ['z','A'],['x','0'],['c','B'],['v','F']
+];
+for (const [k, label] of KEY_LAYOUT) {
+  const el = document.createElement('div');
+  el.className = 'key';
+  el.innerHTML = `<span>${label}</span><span class="sub">${k.toUpperCase()}</span>`;
+  el.addEventListener('mousedown', () => { keys[CHIP8_KEYMAP[k]] = 1; el.classList.add('pressed'); });
+  el.addEventListener('mouseup',   () => { keys[CHIP8_KEYMAP[k]] = 0; el.classList.remove('pressed'); });
+  el.addEventListener('mouseleave',() => { keys[CHIP8_KEYMAP[k]] = 0; el.classList.remove('pressed'); });
+  keypadDiv.appendChild(el);
+  keyEls[k] = el;
+}
+
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (CHIP8_KEYMAP[k] !== undefined) {
+    keys[CHIP8_KEYMAP[k]] = 1;
+    if (keyEls[k]) keyEls[k].classList.add('pressed');
+    e.preventDefault();
+  }
+});
+document.addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (CHIP8_KEYMAP[k] !== undefined) {
+    keys[CHIP8_KEYMAP[k]] = 0;
+    if (keyEls[k]) keyEls[k].classList.remove('pressed');
+    e.preventDefault();
+  }
+});
+
+// ── Debug UI ───────────────────────────────────────────────────────────────────
+const regGrid = document.getElementById('regGrid');
+const regEls = [];
+for (let i = 0; i < 16; i++) {
+  const cell = document.createElement('div');
+  cell.className = 'reg-cell';
+  cell.innerHTML = `<span class="reg-name">V${i.toString(16).toUpperCase()}:</span><span class="reg-val" id="rv${i}">0</span>`;
+  regGrid.appendChild(cell);
+  regEls.push(cell.querySelector('.reg-val'));
+}
+
+function decode(instr) {
+  const nnn = instr & 0xFFF, nn = instr & 0xFF, n = instr & 0xF;
+  const x = (instr >> 8) & 0xF, y = (instr >> 4) & 0xF;
+  const hi = (instr >> 12) & 0xF;
+  if (instr === 0x00E0) return 'CLS';
+  if (instr === 0x00EE) return 'RET';
+  if ((instr & 0xF000) === 0x1000) return `JP 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+  if ((instr & 0xF000) === 0x2000) return `CALL 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+  if ((instr & 0xF000) === 0x3000) return `SE V${x.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+  if ((instr & 0xF000) === 0x4000) return `SNE V${x.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+  if ((instr & 0xF000) === 0x5000) return `SE V${x.toString(16).toUpperCase()}, V${y.toString(16).toUpperCase()}`;
+  if ((instr & 0xF000) === 0x6000) return `LD V${x.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+  if ((instr & 0xF000) === 0x7000) return `ADD V${x.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+  if ((instr & 0xF000) === 0x8000) {
+    const sub = ['LD','OR','AND','XOR','ADD','SUB','SHR','SUBN','SHL'][nn & 0xF];
+    return `${sub} V${x.toString(16).toUpperCase()}, V${y.toString(16).toUpperCase()}`;
+  }
+  if ((instr & 0xF000) === 0x9000) return `SNE V${x.toString(16).toUpperCase()}, V${y.toString(16).toUpperCase()}`;
+  if ((instr & 0xF000) === 0xA000) return `LD I, 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+  if ((instr & 0xF000) === 0xB000) return `JP V0, 0x${nnn.toString(16).toUpperCase().padStart(3,'0')}`;
+  if ((instr & 0xF000) === 0xC000) return `RND V${x.toString(16).toUpperCase()}, 0x${nn.toString(16).toUpperCase().padStart(2,'0')}`;
+  if ((instr & 0xF000) === 0xD000) return `DRW V${x.toString(16).toUpperCase()}, V${y.toString(16).toUpperCase()}, ${n}`;
+  if (instr === 0x0000) return 'NOP';
+  const e00 = nn === 0x9E ? `SKP V${x.toString(16).toUpperCase()}` : nn === 0xA1 ? `SKNP V${x.toString(16).toUpperCase()}` : `EX ${nn.toString(16)}`;
+  if ((instr & 0xF000) === 0xE000) return e00;
+  const f00 = {0x07:'LD V?, DT',0x0A:'LD V?, K',0x15:'LD DT, V?',0x18:'LD ST, V?',0x1E:'ADD I, V?',0x29:'LD F, V?',0x33:'LD B, V?',0x55:'LD [I], V?',0x65:'LD V?, [I]'}[nn];
+  if ((instr & 0xF000) === 0xF000) return f00 || `F000 ${nn.toString(16)}`;
+  return `??? ${instr.toString(16).toUpperCase().padStart(4,'0')}`;
+}
+
+function updateDebug() {
+  document.getElementById('dbgI').textContent = '0x' + I.toString(16).toUpperCase().padStart(3,'0');
+  document.getElementById('dbgPC').textContent = '0x' + ((pc - 2) & 0xFFF).toString(16).toUpperCase().padStart(3,'0');
+  document.getElementById('dbgDT').textContent = dt;
+  document.getElementById('dbgST').textContent = st;
+  const pressed = [];
+  for (let i = 0; i < 16; i++) if (keys[i]) pressed.push(i.toString(16).toUpperCase());
+  document.getElementById('dbgKeys').textContent = pressed.length ? pressed.join(',') : 'none';
+  for (let i = 0; i < 16; i++) regEls[i].textContent = V[i];
+  document.getElementById('instrView').textContent = `PC: 0x${((pc-2)&0xFFF).toString(16).toUpperCase().padStart(3,'0')}  ${decode(lastInstr)}`;
+  const sv = document.getElementById('stackView');
+  if (stack.length) {
+    sv.textContent = stack.map(a => '0x'+a.toString(16).toUpperCase().padStart(3,'0')).join(' ');
+  } else {
+    sv.textContent = '(empty)';
+  }
+}
+
+// ── Controls ───────────────────────────────────────────────────────────────────
+document.getElementById('btnRun').addEventListener('click', () => { running = true; });
+document.getElementById('btnPause').addEventListener('click', () => { running = false; });
+document.getElementById('btnStep').addEventListener('click', () => {
+  if (!running) { execute(fetch()); renderScreen(); updateDebug(); }
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  resetState();
+  renderScreen();
+});
+
+document.getElementById('speedSlider').addEventListener('input', function() {
+  ipf = parseInt(this.value);
+  document.getElementById('speedVal').textContent = ipf;
+});
+
+document.getElementById('romInput').addEventListener('change', function() {
+  const file = this.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const bytes = new Uint8Array(e.target.result);
+    mem = new Uint8Array(MEM_SIZE);
+    for (let i = 0; i < FONT.length; i++) mem[FONT_ADDR + i] = FONT[i];
+    const start = Math.min(PROG_ADDR, MEM_SIZE - bytes.length);
+    for (let i = 0; i < bytes.length; i++) mem[start + i] = bytes[i];
+    resetState();
+    renderScreen();
+    document.getElementById('status').textContent = `Loaded: ${file.name} (${bytes.length} bytes) at 0x${PROG_ADDR.toString(16)}`;
+  };
+  reader.readAsArrayBuffer(file);
+});
+
+// ── Start ──────────────────────────────────────────────────────────────────────
+resetState();
+renderScreen();
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Diagram Studio</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#1e1e1e;--bg2:#252526;--bg3:#2d2d2d;--bg4:#3c3c3c;--border:#444;--text:#ccc;--text2:#888;--accent:#0078d4;--accent2:#264f78;--pink:#ff4081;--green:#4caf50;--sel:#0078d4}
+html,body{width:100%;height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:13px;background:var(--bg);color:var(--text)}
+#app{display:grid;grid-template-columns:48px 1fr 260px;grid-template-rows:1fr 24px;width:100%;height:100%}
+#toolbar{grid-column:1;grid-row:1;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:4px 0;gap:2px;overflow-y:auto;z-index:10}
+.tool-btn{width:36px;height:36px;background:transparent;border:1px solid transparent;border-radius:4px;color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;position:relative}
+.tool-btn:hover{background:var(--bg4);border-color:var(--border)}
+.tool-btn.active{background:var(--accent2);border-color:var(--accent)}
+.tool-btn[title]:hover::after{content:attr(title);position:absolute;left:44px;top:50%;transform:translateY(-50%);background:#111;color:#eee;padding:3px 8px;border-radius:3px;white-space:nowrap;z-index:999;font-size:11px;pointer-events:none}
+.tool-sep{width:28px;height:1px;background:var(--border);margin:3px 0}
+#canvas-wrap{grid-column:2;grid-row:1;position:relative;overflow:hidden;background:#1a1a2e}
+#stage{width:100%;height:100%;display:block}
+#props{grid-column:3;grid-row:1;background:var(--bg2);border-left:1px solid var(--border);overflow-y:auto;padding:8px;font-size:12px}
+#statusbar{grid-column:1/4;grid-row:2;background:var(--bg3);border-top:1px solid var(--border);display:flex;align-items:center;padding:0 8px;gap:16px;font-size:11px;color:var(--text2)}
+.prop-group{margin-bottom:10px;border-bottom:1px solid var(--border);padding-bottom:8px}
+.prop-group h3{font-size:11px;text-transform:uppercase;color:var(--text2);margin-bottom:6px;letter-spacing:.5px}
+.prop-row{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.prop-row label{width:70px;text-align:right;color:var(--text2);font-size:11px;flex-shrink:0}
+.prop-row input[type=number]{width:60px;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:2px 4px;border-radius:3px;font-size:12px}
+.prop-row input[type=color]{width:32px;height:24;border:1px solid var(--border);padding:0;cursor:pointer;background:none}
+.prop-row input[type=range]{flex:1;accent-color:var(--accent)}
+.prop-row select{background:var(--bg);border:1px solid var(--border);color:var(--text);padding:2px 4px;border-radius:3px;font-size:12px;width:100%}
+.prop-row input[type=checkbox]{accent-color:var(--accent)}
+.prop-row input[type=text]{flex:1;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:2px 4px;border-radius:3px;font-size:12px}
+.prop-btn{background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:3px 8px;border-radius:3px;cursor:pointer;font-size:11px}
+.prop-btn:hover{background:var(--bg4)}
+#minimap{position:absolute;bottom:32px;right:8px;width:180px;height:130px;background:rgba(30,30,30,.9);border:1px solid var(--border);border-radius:4px;z-index:20;overflow:hidden;cursor:pointer}
+#minimap svg{width:100%;height:100%}
+#text-editor{position:absolute;display:none;z-index:100;border:2px solid var(--accent);background:rgba(255,255,255,.95);color:#111;padding:2px 4px;resize:none;outline:none;font-family:inherit;overflow:hidden;min-width:40px;min-height:20px}
+#history-panel{position:absolute;top:8px;right:276px;width:220px;max-height:400px;background:var(--bg2);border:1px solid var(--border);border-radius:4px;z-index:30;display:none;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.5)}
+#history-panel.open{display:block}
+.hist-item{padding:4px 8px;cursor:pointer;font-size:11px;border-bottom:1px solid #333}
+.hist-item:hover{background:var(--bg4)}
+.hist-item.current{background:var(--accent2);color:#fff}
+#context-menu{position:absolute;display:none;background:var(--bg3);border:1px solid var(--border);border-radius:4px;z-index:200;min-width:160px;box-shadow:0 4px 12px rgba(0,0,0,.5);padding:4px 0}
+.ctx-item{padding:4px 16px;cursor:pointer;font-size:12px;white-space:nowrap}
+.ctx-item:hover{background:var(--accent2)}
+.ctx-sep{height:1px;background:var(--border);margin:3px 0}
+#zoom-controls{position:absolute;bottom:32px;left:8px;display:flex;gap:2px;z-index:20}
+#zoom-controls button{width:28px;height:28px;background:var(--bg3);border:1px solid var(--border);color:var(--text);cursor:pointer;border-radius:3px;font-size:14px;display:flex;align-items:center;justify-content:center}
+#zoom-controls button:hover{background:var(--bg4)}
+#template-menu{position:absolute;top:8px;left:56px;display:flex;gap:4px;z-index:20}
+#template-menu button{background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:3px 10px;border-radius:3px;cursor:pointer;font-size:11px}
+#template-menu button:hover{background:var(--bg4)}
+@media print{#toolbar,#props,#statusbar,#minimap,#zoom-controls,#template-menu,#history-panel{display:none!important}#canvas-wrap{position:fixed;top:0;left:0;width:100vw;height:100vh}}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="toolbar"></div>
+<div id="canvas-wrap">
+<svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+<textarea id="text-editor"></textarea>
+<div id="minimap"><svg id="minimap-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div id="zoom-controls">
+<button onclick="zoomBy(1.25)" title="Zoom In">+</button>
+<button onclick="zoomBy(0.8)" title="Zoom Out">−</button>
+<button onclick="fitToContent()" title="Fit" style="font-size:11px">⊞</button>
+</div>
+<div id="template-menu">
+<button onclick="loadTemplate('flowchart')">Flowchart</button>
+<button onclick="loadTemplate('architecture')">Architecture</button>
+<button onclick="loadTemplate('orgchart')">Org Chart</button>
+<button onclick="newDoc()">New</button>
+</div>
+<div id="history-panel"></div>
+</div>
+<div id="props"></div>
+<div id="statusbar">
+<span id="st-zoom">100%</span>
+<span id="st-sel">No selection</span>
+<span id="st-tool">Select</span>
+<span id="st-pos">0, 0</span>
+</div>
+</div>
+<div id="context-menu"></div>
+<script>
+// ===== STATE =====
+let doc = {shapes:[], connectors:[]};
+let history = [];
+let historyIdx = -1;
+let selectedIds = new Set();
+let selectedConnectorId = null;
+let activeTool = 'select';
+let pan = {x:0, y:0};
+let zoom = 1;
+let spaceDown = false;
+let isPanning = false;
+let panStart = {x:0,y:0};
+let panStartView = {x:0,y:0};
+let isDragging = false;
+let dragStart = {x:0,y:0};
+let dragShapeStarts = {};
+let isResizing = false;
+let resizeHandle = '';
+let resizeStart = {};
+let isRotating = false;
+let rotateStart = {};
+let isRubberband = false;
+let rubberStart = {x:0,y:0};
+let isConnectorDrag = false;
+let connectorDragFrom = null;
+let connectorDragTarget = null;
+let snapGuides = [];
+let clipBoard = null;
+let idCounter = Date.now();
+let editingTextShapeId = null;
+let hoveredShapeId = null;
+let dragConnLabel = null;
+let isDraggingConnLabel = false;
+let shiftKey = false;
+let ctrlKey = false;
+let autosaveTimer = null;
+let snapEnabled = true;
+const SNAP_THRESH = 8;
+const GRID = 20;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 4;
+
+// ===== ELEMENTS =====
+const stage = document.getElementById('stage');
+const canvasWrap = document.getElementById('canvas-wrap');
+const propsPanel = document.getElementById('props');
+const toolbar = document.getElementById('toolbar');
+const textEditor = document.getElementById('text-editor');
+const minimapSvg = document.getElementById('minimap-svg');
+const minimapDiv = document.getElementById('minimap');
+const historyPanel = document.getElementById('history-panel');
+const contextMenu = document.getElementById('context-menu');
+
+// ===== SVG NAMESPACE =====
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs={}) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k,v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+// ===== ID GEN =====
+function genId() { return 's' + (idCounter++); }
+
+// ===== SHAPE DEFAULTS =====
+function shapeDefaults(type) {
+  return {
+    id: genId(), type, x:0, y:0, w:120, h:80, rotation:0,
+    fill:'#4a90d9', stroke:'#2c5f8a', strokeWidth:2, dashed:false,
+    radius:0, fontSize:13, bold:false, align:'center', opacity:1,
+    locked:false, text:'', groupId:null
+  };
+}
+
+function connectorDefaults(from, to) {
+  return {
+    id: genId(), from, to, fromPt:'S', toPt:'N',
+    style:'orthogonal', arrowStart:'none', arrowEnd:'arrow',
+    dashed:false, color:'#666', width:2, label:'', labelOffset:0.5
+  };
+}
+
+// ===== TEMPLATES =====
+function makeShape(type, x, y, w, h, text, extra={}) {
+  const s = shapeDefaults(type);
+  Object.assign(s, {x,y,w,h,text}, extra);
+  return s;
+}
+
+const templates = {};
+templates.flowchart = function() {
+  const shapes = [];
+  const conns = [];
+  function add(s) { shapes.push(s); return s; }
+  function conn(from, to, extra={}) { const c = connectorDefaults(from.id, to.id); Object.assign(c, extra); conns.push(c); return c; }
+
+  const start = add(makeShape('rounded', 280, 20, 120, 50, 'Start', {fill:'#4caf50',stroke:'#388e3c',radius:25}));
+  const receive = add(makeShape('rectangle', 280, 120, 120, 50, 'Receive Order', {fill:'#2196f3',stroke:'#1565c0'}));
+  const validate = add(makeShape('diamond', 270, 220, 140, 80, 'Valid?', {fill:'#ff9800',stroke:'#e65100'}));
+  const sendError = add(makeShape('rectangle', 500, 230, 120, 50, 'Send Error', {fill:'#f44336',stroke:'#c62828'}));
+  const end1 = add(makeShape('ellipse', 500, 340, 100, 50, 'End', {fill:'#9e9e9e',stroke:'#616161'}));
+  const charge = add(makeShape('rectangle', 100, 320, 120, 50, 'Charge Payment', {fill:'#2196f3',stroke:'#1565c0'}));
+  const ship = add(makeShape('rectangle', 100, 420, 120, 50, 'Ship Order', {fill:'#2196f3',stroke:'#1565c0'}));
+  const end2 = add(makeShape('ellipse', 100, 520, 100, 50, 'End', {fill:'#9e9e9e',stroke:'#616161'}));
+
+  conn(start, receive);
+  conn(receive, validate);
+  conn(validate, sendError, {label:'invalid'});
+  conn(sendError, end1);
+  conn(validate, charge, {label:'valid'});
+  conn(charge, ship);
+  conn(ship, end2);
+  conn(ship, receive, {label:'new order', fromPt:'W', toPt:'W'});
+
+  return {shapes, connectors:conns};
+};
+
+templates.architecture = function() {
+  const shapes = [];
+  const conns = [];
+  function add(s) { shapes.push(s); return s; }
+  function conn(from, to, extra={}) { const c = connectorDefaults(from.id, to.id); Object.assign(c, extra); conns.push(c); return c; }
+
+  const clients = add(makeShape('rectangle', 200, 20, 140, 50, 'Clients', {fill:'#4caf50',stroke:'#388e3c'}));
+  const lb = add(makeShape('diamond', 200, 120, 140, 70, 'Load Balancer', {fill:'#ff9800',stroke:'#e65100'}));
+  const svcA = add(makeShape('rounded', 80, 250, 130, 50, 'Service A', {fill:'#2196f3',stroke:'#1565c0'}));
+  const svcB = add(makeShape('rounded', 330, 250, 130, 50, 'Service B', {fill:'#2196f3',stroke:'#1565c0'}));
+  const queue = add(makeShape('cylinder', 200, 370, 120, 60, 'Queue', {fill:'#9c27b0',stroke:'#6a1b9a'}));
+  const db = add(makeShape('cylinder', 200, 480, 120, 60, 'Database', {fill:'#f44336',stroke:'#c62828'}));
+
+  conn(clients, lb);
+  conn(lb, svcA);
+  conn(lb, svcB);
+  conn(svcA, queue);
+  conn(svcB, queue);
+  conn(queue, db);
+
+  return {shapes, connectors:conns};
+};
+
+templates.orgchart = function() {
+  const shapes = [];
+  const conns = [];
+  function add(s) { shapes.push(s); return s; }
+  function conn(from, to, extra={}) { const c = connectorDefaults(from.id, to.id); Object.assign(c, extra); conns.push(c); return c; }
+
+  const ceo = add(makeShape('rounded', 250, 20, 140, 50, 'CEO', {fill:'#ff9800',stroke:'#e65100'}));
+  const mgr1 = add(makeShape('rounded', 120, 140, 120, 50, 'Manager 1', {fill:'#2196f3',stroke:'#1565c0'}));
+  const mgr2 = add(makeShape('rounded', 380, 140, 120, 50, 'Manager 2', {fill:'#2196f3',stroke:'#1565c0'}));
+  const s1 = add(makeShape('rectangle', 30, 270, 90, 45, 'Staff 1', {fill:'#4caf50',stroke:'#388e3c'}));
+  const s2 = add(makeShape('rectangle', 140, 270, 90, 45, 'Staff 2', {fill:'#4caf50',stroke:'#388e3c'}));
+  const s3 = add(makeShape('rectangle', 310, 270, 90, 45, 'Staff 3', {fill:'#4caf50',stroke:'#388e3c'}));
+  const s4 = add(makeShape('rectangle', 420, 270, 90, 45, 'Staff 4', {fill:'#4caf50',stroke:'#388e3c'}));
+
+  conn(ceo, mgr1);
+  conn(ceo, mgr2);
+  conn(mgr1, s1);
+  conn(mgr1, s2);
+  conn(mgr2, s3);
+  conn(mgr2, s4);
+
+  return {shapes, connectors:conns};
+};
+
+function loadTemplate(name) {
+  pushHistory('Load template: ' + name);
+  doc = templates[name]();
+  selectedIds.clear();
+  selectedConnectorId = null;
+  render();
+  fitToContent();
+  scheduleAutosave();
+}
+
+function newDoc() {
+  if (doc.shapes.length > 0 && !confirm('Create new document? Unsaved changes will be lost.')) return;
+  pushHistory('New document');
+  doc = {shapes:[], connectors:[]};
+  selectedIds.clear();
+  selectedConnectorId = null;
+  render();
+  scheduleAutosave();
+}
+
+// ===== HISTORY =====
+function pushHistory(label) {
+  const snap = JSON.parse(JSON.stringify(doc));
+  historyIdx++;
+  history = history.slice(0, historyIdx);
+  history.push({label, snap});
+  if (history.length > 200) { history.shift(); historyIdx--; }
+  updateHistoryPanel();
+}
+
+function undo() {
+  if (historyIdx <= 0) return;
+  historyIdx--;
+  doc = JSON.parse(JSON.stringify(history[historyIdx].snap));
+  selectedIds.clear();
+  selectedConnectorId = null;
+  render();
+  updateHistoryPanel();
+  scheduleAutosave();
+}
+
+function redo() {
+  if (historyIdx >= history.length - 1) return;
+  historyIdx++;
+  doc = JSON.parse(JSON.stringify(history[historyIdx].snap));
+  selectedIds.clear();
+  selectedConnectorId = null;
+  render();
+  updateHistoryPanel();
+  scheduleAutosave();
+}
+
+function jumpToHistory(idx) {
+  if (idx < 0 || idx >= history.length) return;
+  historyIdx = idx;
+  doc = JSON.parse(JSON.stringify(history[idx].snap));
+  selectedIds.clear();
+  selectedConnectorId = null;
+  render();
+  updateHistoryPanel();
+  scheduleAutosave();
+}
+
+function updateHistoryPanel() {
+  historyPanel.innerHTML = '';
+  history.forEach((h, i) => {
+    const div = document.createElement('div');
+    div.className = 'hist-item' + (i === historyIdx ? ' current' : '');
+    div.textContent = h.label;
+    div.onclick = () => jumpToHistory(i);
+    historyPanel.appendChild(div);
+  });
+}
+
+// ===== AUTOSAVE =====
+function scheduleAutosave() {
+  if (autosaveTimer) clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => {
+    try { localStorage.setItem('diagramStudio.autosave', JSON.stringify(doc)); } catch(e) {}
+  }, 500);
+}
+
+function loadAutosave() {
+  try {
+    const d = localStorage.getItem('diagramStudio.autosave');
+    if (d) { doc = JSON.parse(d); return true; }
+  } catch(e) {}
+  return false;
+}
+
+// ===== FILE OPERATIONS =====
+function saveJSON() {
+  const blob = new Blob([JSON.stringify(doc, null, 2)], {type:'application/json'});
+  downloadBlob(blob, 'diagram.json');
+}
+
+function openJSON() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        pushHistory('Open file');
+        doc = JSON.parse(ev.target.result);
+        selectedIds.clear();
+        render();
+        fitToContent();
+        scheduleAutosave();
+      } catch(err) { alert('Invalid JSON file'); }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function exportSVG() {
+  const worldG = document.getElementById('world');
+  const bbox = getContentBBox();
+  const pad = 20;
+  const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${bbox.x-pad} ${bbox.y-pad} ${bbox.w+pad*2} ${bbox.h+pad*2}" width="${bbox.w+pad*2}" height="${bbox.h+pad*2}">
+<rect width="100%" height="100%" fill="white"/>
+${worldG.innerHTML}
+</svg>`;
+  const blob = new Blob([svgStr], {type:'image/svg+xml'});
+  downloadBlob(blob, 'diagram.svg');
+}
+
+function exportPNG(scale) {
+  const worldG = document.getElementById('world');
+  const bbox = getContentBBox();
+  const pad = 20;
+  const w = (bbox.w + pad*2) * scale;
+  const h = (bbox.h + pad*2) * scale;
+  const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${bbox.x-pad} ${bbox.y-pad} ${bbox.w+pad*2} ${bbox.h+pad*2}" width="${w}" height="${h}">
+<rect width="100%" height="100%" fill="white"/>
+${worldG.innerHTML}
+</svg>`;
+  const blob = new Blob([svgStr], {type:'image/svg+xml'});
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    canvas.toBlob(b => {
+      downloadBlob(b, 'diagram.png');
+      URL.revokeObjectURL(url);
+    });
+  };
+  img.src = url;
+}
+
+// ===== TOOLBAR =====
+function buildToolbar() {
+  const tools = [
+    {id:'select', label:'Select', icon:'⊹', title:'Select (V)'},
+    {sep:true},
+    {id:'rectangle', label:'Rect', icon:'▭', title:'Rectangle (R)'},
+    {id:'rounded', label:'RRect', icon:'▢', title:'Rounded Rect'},
+    {id:'ellipse', label:'Oval', icon:'◯', title:'Ellipse (O)'},
+    {id:'diamond', label:'Diamond', icon:'◇', title:'Diamond (D)'},
+    {id:'parallelogram', label:'Para', icon:'▱', title:'Parallelogram'},
+    {id:'cylinder', label:'DB', icon:'⛁', title:'Cylinder/Database'},
+    {id:'document', label:'Doc', icon:'🗎', title:'Document'},
+    {id:'note', label:'Note', icon:'🗸', title:'Note'},
+    {id:'text', label:'Text', icon:'T', title:'Text Only'},
+    {id:'frame', label:'Frame', icon:'⧈', title:'Frame/Container'},
+    {sep:true},
+    {id:'connector', label:'Conn', icon:'↗', title:'Connector'},
+    {sep:true},
+    {id:'group', label:'Grp', icon:'⊞', title:'Group (Ctrl+G)', action:()=>groupSelected()},
+    {id:'ungroup', label:'Ung', icon:'⊟', title:'Ungroup (Ctrl+Shift+G)', action:()=>ungroupSelected()},
+    {sep:true},
+    {id:'delete', label:'Del', icon:'✕', title:'Delete', action:()=>deleteSelected()},
+    {id:'duplicate', label:'Dup', icon:'⊡', title:'Duplicate (Ctrl+D)', action:()=>duplicateSelected()},
+    {sep:true},
+    {id:'lock', label:'🔒', icon:'🔒', title:'Lock/Unlock', action:()=>toggleLock()},
+    {sep:true},
+    {id:'undo', label:'↶', icon:'↶', title:'Undo (Ctrl+Z)', action:()=>undo()},
+    {id:'redo', label:'↷', icon:'↷', title:'Redo (Ctrl+Y)', action:()=>redo()},
+    {id:'history', label:'⋮', icon:'☰', title:'History', action:()=>{historyPanel.classList.toggle('open')}},
+    {sep:true},
+    {id:'save', label:'💾', icon:'💾', title:'Save JSON', action:()=>saveJSON()},
+    {id:'open', label:'📂', icon:'📂', title:'Open JSON', action:()=>openJSON()},
+    {id:'exportsvg', label:'SVG', icon:'SVG', title:'Export SVG', action:()=>exportSVG(), style:'font-size:10px'},
+    {id:'exportpng', label:'PNG', icon:'PNG', title:'Export PNG', action:()=>exportPNG(2), style:'font-size:10px'},
+    {id:'print', label:'🖨', icon:'🖨', title:'Print', action:()=>window.print()},
+  ];
+
+  tools.forEach(t => {
+    if (t.sep) {
+      const sep = document.createElement('div');
+      sep.className = 'tool-sep';
+      toolbar.appendChild(sep);
+      return;
+    }
+    const btn = document.createElement('button');
+    btn.className = 'tool-btn';
+    btn.title = t.title || t.label;
+    btn.textContent = t.icon;
+    if (t.style) btn.setAttribute('style', t.style);
+    btn.dataset.tool = t.id;
+    if (t.action) {
+      btn.onclick = t.action;
+    } else {
+      btn.onclick = () => setTool(t.id);
+    }
+    toolbar.appendChild(btn);
+  });
+}
+
+function setTool(id) {
+  activeTool = id;
+  document.querySelectorAll('.tool-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tool === id);
+  });
+  stage.style.cursor = (id === 'select') ? 'default' : 'crosshair';
+  document.getElementById('st-tool').textContent = id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+// ===== COORDINATE TRANSFORMS =====
+function screenToWorld(sx, sy) {
+  const rect = stage.getBoundingClientRect();
+  return {
+    x: (sx - rect.left - pan.x) / zoom,
+    y: (sy - rect.top - pan.y) / zoom
+  };
+}
+
+function worldToScreen(wx, wy) {
+  const rect = stage.getBoundingClientRect();
+  return {
+    x: wx * zoom + pan.x + rect.left,
+    y: wy * zoom + pan.y + rect.top
+  };
+}
+
+function worldToCanvas(wx, wy) {
+  return { x: wx * zoom + pan.x, y: wy * zoom + pan.y };
+}
+
+// ===== CONTENT BBOX =====
+function getContentBBox() {
+  if (doc.shapes.length === 0) return {x:0, y:0, w:800, h:600};
+  let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+  doc.shapes.forEach(s => {
+    minX = Math.min(minX, s.x);
+    minY = Math.min(minY, s.y);
+    maxX = Math.max(maxX, s.x + s.w);
+    maxY = Math.max(maxY, s.y + s.h);
+  });
+  return {x:minX, y:minY, w:maxX-minX||1, h:maxY-minY||1};
+}
+
+function fitToContent() {
+  const bbox = getContentBBox();
+  const rect = stage.getBoundingClientRect();
+  const sw = rect.width;
+  const sh = rect.height;
+  const pad = 40;
+  zoom = Math.min((sw - pad*2) / (bbox.w || 1), (sh - pad*2) / (bbox.h || 1));
+  zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+  pan.x = (sw - bbox.w * zoom) / 2 - bbox.x * zoom;
+  pan.y = (sh - bbox.h * zoom) / 2 - bbox.y * zoom;
+  render();
+}
+
+function zoomBy(factor, cx, cy) {
+  const rect = stage.getBoundingClientRect();
+  if (cx === undefined) { cx = rect.width / 2; cy = rect.height / 2; }
+  const oldZoom = zoom;
+  zoom *= factor;
+  zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+  const wx = (cx - pan.x) / oldZoom;
+  const wy = (cy - pan.y) / oldZoom;
+  pan.x = cx - wx * zoom;
+  pan.y = cy - wy * zoom;
+  render();
+}
+
+// ===== RENDERING =====
+function render() {
+  renderCanvas();
+  renderMinimap();
+  renderProps();
+  updateStatus();
+}
+
+function updateStatus() {
+  document.getElementById('st-zoom').textContent = Math.round(zoom * 100) + '%';
+  const n = selectedIds.size;
+  document.getElementById('st-sel').textContent = n === 0 ? 'No selection' : n + ' selected';
+}
+
+function renderCanvas() {
+  // Clear
+  while (stage.firstChild) stage.removeChild(stage.firstChild);
+
+  // Defs
+  const defs = svgEl('defs');
+
+  // Dot grid pattern
+  const pattern = svgEl('pattern', {id:'grid-pattern', width:GRID, height:GRID, patternUnits:'userSpaceOnUse'});
+  const dot = svgEl('circle', {cx:GRID/2, cy:GRID/2, r:1, fill:'#444'});
+  pattern.appendChild(dot);
+  defs.appendChild(pattern);
+
+  // Arrow markers
+  ['arrow','open-arrow','diamond','circle'].forEach(type => {
+    if (type === 'none') return;
+    const marker = svgEl('marker', {
+      id:'marker-'+type, markerWidth:'10', markerHeight:'10',
+      refX: type==='diamond'?'5':'9', refY:'5', orient:'auto',
+      markerUnits:'strokeWidth'
+    });
+    if (type === 'arrow') {
+      marker.appendChild(svgEl('path', {d:'M0,0 L10,5 L0,10 L3,5 Z', fill:'#666'}));
+    } else if (type === 'open-arrow') {
+      marker.appendChild(svgEl('path', {d:'M0,0 L10,5 L0,10', fill:'none', stroke:'#666', 'stroke-width':'1.5'}));
+    } else if (type === 'diamond') {
+      marker.appendChild(svgEl('polygon', {points:'0,5 5,0 10,5 5,10', fill:'#666'}));
+    } else if (type === 'circle') {
+      marker.appendChild(svgEl('circle', {cx:'5', cy:'5', r:'4', fill:'#666'}));
+    }
+    defs.appendChild(marker);
+  });
+
+  stage.appendChild(defs);
+
+  // Background
+  const bgRect = svgEl('rect', {width:'100%', height:'100%', fill:'#1a1a2e'});
+  stage.appendChild(bgRect);
+
+  // World group
+  const world = svgEl('g', {id:'world'});
+  world.setAttribute('transform', `translate(${pan.x},${pan.y}) scale(${zoom})`);
+
+  // Grid background in world
+  const gridBg = svgEl('rect', {
+    x: -100000, y: -100000, width: 200000, height: 200000,
+    fill: 'url(#grid-pattern)', opacity: 0.5
+  });
+  world.appendChild(gridBg);
+
+  // Render connectors first (behind shapes)
+  doc.connectors.forEach(c => renderConnector(world, c));
+
+  // Render shapes
+  doc.shapes.forEach(s => renderShape(world, s));
+
+  // Render selection handles
+  renderSelectionHandles(world);
+
+  // Render snap guides
+  renderSnapGuides(world);
+
+  // Render connection points on hovered shape
+  if (hoveredShapeId && !isDragging && !isResizing && !isRotating) {
+    renderConnectionPoints(world, hoveredShapeId);
+  }
+
+  // Render rubber band
+  if (isRubberband) {
+    // handled via overlay
+  }
+
+  stage.appendChild(world);
+}
+
+function renderShape(parent, s) {
+  const g = svgEl('g', {'data-id': s.id});
+  const cx = s.x + s.w/2;
+  const cy = s.y + s.h/2;
+  let transform = '';
+  if (s.rotation) {
+    transform = `rotate(${s.rotation} ${cx} ${cy})`;
+  }
+  if (transform) g.setAttribute('transform', transform);
+  g.setAttribute('opacity', s.opacity);
+  g.style.cursor = s.locked ? 'not-allowed' : 'move';
+
+  const fill = s.fill;
+  const stroke = s.stroke;
+  const sw = s.strokeWidth;
+  const dashArr = s.dashed ? '6,3' : 'none';
+
+  let shapeEl;
+  switch(s.type) {
+    case 'rectangle':
+      shapeEl = svgEl('rect', {x:s.x, y:s.y, width:s.w, height:s.h, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr});
+      break;
+    case 'rounded':
+      shapeEl = svgEl('rect', {x:s.x, y:s.y, width:s.w, height:s.h, rx:s.radius||10, ry:s.radius||10, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr});
+      break;
+    case 'ellipse':
+      shapeEl = svgEl('ellipse', {cx:s.x+s.w/2, cy:s.y+s.h/2, rx:s.w/2, ry:s.h/2, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr});
+      break;
+    case 'diamond': {
+      const mx=s.x+s.w/2, my=s.y+s.h/2;
+      const pts = `${mx},${s.y} ${s.x+s.w},${my} ${mx},${s.y+s.h} ${s.x},${my}`;
+      shapeEl = svgEl('polygon', {points:pts, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr});
+      break;
+    }
+    case 'parallelogram': {
+      const off = s.w * 0.2;
+      const pts = `${s.x+off},${s.y} ${s.x+s.w},${s.y} ${s.x+s.w-off},${s.y+s.h} ${s.x},${s.y+s.h}`;
+      shapeEl = svgEl('polygon', {points:pts, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr});
+      break;
+    }
+    case 'cylinder': {
+      const ry = Math.min(s.h*0.15, 15);
+      const path = `M${s.x},${s.y+ry} A${s.w/2},${ry} 0 0,1 ${s.x+s.w},${s.y+ry} L${s.x+s.w},${s.y+s.h-ry} A${s.w/2},${ry} 0 0,1 ${s.x},${s.y+s.h-ry} Z M${s.x},${s.y+ry} A${s.w/2},${ry} 0 0,0 ${s.x+s.w},${s.y+ry}`;
+      shapeEl = svgEl('path', {d:path, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr});
+      break;
+    }
+    case 'document': {
+      const wave = s.h * 0.12;
+      const path = `M${s.x},${s.y} L${s.x+s.w},${s.y} L${s.x+s.w},${s.y+s.h-wave} Q${s.x+s.w*0.75},${s.y+s.h+wave} ${s.x+s.w*0.5},${s.y+s.h-wave*0.5} Q${s.x+s.w*0.25},${s.y+s.h-wave*1.5} ${s.x},${s.y+s.h-wave} Z`;
+      shapeEl = svgEl('path', {d:path, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr});
+      break;
+    }
+    case 'note': {
+      const fold = Math.min(s.w*0.2, s.h*0.2, 20);
+      const path = `M${s.x},${s.y} L${s.x+s.w-fold},${s.y} L${s.x+s.w},${s.y+fold} L${s.x+s.w},${s.y+s.h} L${s.x},${s.y+s.h} Z M${s.x+s.w-fold},${s.y} L${s.x+s.w-fold},${s.y+fold} L${s.x+s.w},${s.y+fold}`;
+      shapeEl = svgEl('path', {d:path, fill, stroke, 'stroke-width':sw, 'stroke-dasharray':dashArr, 'fill-rule':'evenodd'});
+      break;
+    }
+    case 'text':
+      shapeEl = svgEl('rect', {x:s.x, y:s.y, width:s.w, height:s.h, fill:'none', stroke:'none'});
+      break;
+    case 'frame':
+      shapeEl = svgEl('rect', {x:s.x, y:s.y, width:s.w, height:s.h, fill:'none', stroke, 'stroke-width':sw, 'stroke-dasharray':'8,4', rx:4});
+      break;
+    default:
+      shapeEl = svgEl('rect', {x:s.x, y:s.y, width:s.w, height:s.h, fill, stroke, 'stroke-width':sw});
+  }
+  g.appendChild(shapeEl);
+
+  // Text
+  if (s.text) {
+    const textEl = svgEl('text', {
+      x: s.x + s.w/2,
+      y: s.y + s.h/2,
+      fill: s.type === 'text' ? (s.fill === 'none' ? '#ccc' : s.fill) : '#fff',
+      'font-size': s.fontSize,
+      'font-weight': s.bold ? 'bold' : 'normal',
+      'text-anchor': s.align === 'left' ? 'start' : s.align === 'right' ? 'end' : 'middle',
+      'dominant-baseline': 'central',
+      'pointer-events': 'none'
+    });
+    if (s.align === 'left') textEl.setAttribute('x', s.x + 6);
+    if (s.align === 'right') textEl.setAttribute('x', s.x + s.w - 6);
+
+    const lines = wrapText(s.text, s.w - 12, s.fontSize);
+    const lineH = s.fontSize * 1.3;
+    const startY = s.y + s.h/2 - (lines.length - 1) * lineH / 2;
+    lines.forEach((line, i) => {
+      const tspan = svgEl('tspan', {
+        x: textEl.getAttribute('x'),
+        dy: i === 0 ? '0' : lineH
+      });
+      tspan.textContent = line;
+      textEl.appendChild(tspan);
+    });
+    // Adjust first tspan position
+    if (lines.length > 0) {
+      const firstTspan = textEl.querySelector('tspan');
+      if (firstTspan) {
+        firstTspan.setAttribute('dy', -(lines.length - 1) * lineH / 2);
+      }
+    }
+    g.appendChild(textEl);
+  }
+
+  // Selection highlight
+  if (selectedIds.has(s.id)) {
+    const selRect = svgEl('rect', {
+      x: s.x - 1, y: s.y - 1, width: s.w + 2, height: s.h + 2,
+      fill: 'none', stroke: '#0078d4', 'stroke-width': 2,
+      'stroke-dasharray': '4,2', 'pointer-events': 'none'
+    });
+    if (s.rotation) {
+      selRect.setAttribute('transform', `rotate(${s.rotation} ${cx} ${cy})`);
+    }
+    g.appendChild(selRect);
+  }
+
+  parent.appendChild(g);
+}
+
+function wrapText(text, maxWidth, fontSize) {
+  const charW = fontSize * 0.6;
+  const maxChars = Math.max(1, Math.floor(maxWidth / charW));
+  const paragraphs = text.split('\n');
+  const lines = [];
+  paragraphs.forEach(p => {
+    if (p.length <= maxChars) { lines.push(p); return; }
+    const words = p.split(/\s+/);
+    let cur = '';
+    words.forEach(w => {
+      if (cur.length === 0) cur = w;
+      else if (cur.length + 1 + w.length <= maxChars) cur += ' ' + w;
+      else { lines.push(cur); cur = w; }
+    });
+    if (cur) lines.push(cur);
+  });
+  return lines;
+}
+
+function renderConnector(parent, c) {
+  const fromShape = doc.shapes.find(s => s.id === c.from);
+  const toShape = doc.shapes.find(s => s.id === c.to);
+  if (!fromShape && !toShape) return;
+
+  const fromPt = getConnectorPoint(fromShape, c.fromPt);
+  const toPt = getConnectorPoint(toShape, c.toPt);
+  if (!fromPt || !toPt) return;
+
+  let pathD;
+  if (c.style === 'straight') {
+    pathD = `M${fromPt.x},${fromPt.y} L${toPt.x},${toPt.y}`;
+  } else if (c.style === 'curved') {
+    const mx = (fromPt.x + toPt.x) / 2;
+    const my = (fromPt.y + toPt.y) / 2;
+    const dx = toPt.x - fromPt.x;
+    const dy = toPt.y - fromPt.y;
+    pathD = `M${fromPt.x},${fromPt.y} C${fromPt.x+dx*0.5},${fromPt.y} ${toPt.x-dx*0.5},${toPt.y} ${toPt.x},${toPt.y}`;
+  } else {
+    pathD = orthogonalPath(fromPt, toPt, c.fromPt, c.toPt);
+  }
+
+  const g = svgEl('g', {'data-conn-id': c.id});
+  const path = svgEl('path', {
+    d: pathD,
+    fill: 'none',
+    stroke: c.color,
+    'stroke-width': c.width,
+    'stroke-dasharray': c.dashed ? '6,3' : 'none',
+    'marker-start': c.arrowStart !== 'none' ? `url(#marker-${c.arrowStart})` : '',
+    'marker-end': c.arrowEnd !== 'none' ? `url(#marker-${c.arrowEnd})` : '',
+    cursor: 'pointer'
+  });
+  if (selectedConnectorId === c.id) {
+    path.setAttribute('stroke', '#0078d4');
+    path.setAttribute('stroke-width', c.width + 1);
+  }
+  g.appendChild(path);
+
+  // Invisible fat path for easier clicking
+  const hitPath = svgEl('path', {
+    d: pathD, fill:'none', stroke:'transparent', 'stroke-width':12, cursor:'pointer'
+  });
+  hitPath.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    selectedConnectorId = c.id;
+    selectedIds.clear();
+    render();
+  });
+  g.appendChild(hitPath);
+
+  // Label
+  if (c.label) {
+    const pathEl = path;
+    const len = pathEl.getTotalLength ? pathEl.getTotalLength() : 0;
+    let lx, ly;
+    if (len > 0) {
+      const pt = pathEl.getPointAtLength(len * c.labelOffset);
+      lx = pt.x; ly = pt.y;
+    } else {
+      lx = (fromPt.x + toPt.x) / 2;
+      ly = (fromPt.y + toPt.y) / 2;
+    }
+    const labelBg = svgEl('rect', {
+      x: lx - 20, y: ly - 10, width: 40, height: 20,
+      fill: '#1a1a2e', rx: 3, 'pointer-events': 'none'
+    });
+    const labelEl = svgEl('text', {
+      x: lx, y: ly, fill: '#ccc', 'font-size': 11,
+      'text-anchor': 'middle', 'dominant-baseline': 'central',
+      'pointer-events': 'none'
+    });
+    labelEl.textContent = c.label;
+    g.appendChild(labelBg);
+    g.appendChild(labelEl);
+  }
+
+  parent.appendChild(g);
+}
+
+function getConnectorPoint(shape, ptName) {
+  if (!shape) return null;
+  const cx = shape.x + shape.w/2;
+  const cy = shape.y + shape.h/2;
+  switch(ptName) {
+    case 'N': return {x:cx, y:shape.y};
+    case 'S': return {x:cx, y:shape.y+shape.h};
+    case 'E': return {x:shape.x+shape.w, y:cy};
+    case 'W': return {x:shape.x, y:cy};
+    default: return {x:cx, y:cy};
+  }
+}
+
+function orthogonalPath(from, to, fromPt, toPt) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const midX = (from.x + to.x) / 2;
+  const midY = (from.y + to.y) / 2;
+
+  // Simple orthogonal routing
+  if (Math.abs(dx) < 2) {
+    return `M${from.x},${from.y} L${to.x},${to.y}`;
+  }
+  if (Math.abs(dy) < 2) {
+    return `M${from.x},${from.y} L${to.x},${to.y}`;
+  }
+
+  // Route with midpoint
+  if (fromPt === 'S' || fromPt === 'N') {
+    const midY2 = (from.y + to.y) / 2;
+    return `M${from.x},${from.y} L${from.x},${midY2} L${to.x},${midY2} L${to.x},${to.y}`;
+  }
+  if (fromPt === 'E' || fromPt === 'W') {
+    const midX2 = (from.x + to.x) / 2;
+    return `M${from.x},${from.y} L${midX2},${from.y} L${midX2},${to.y} L${to.x},${to.y}`;
+  }
+  return `M${from.x},${from.y} L${to.x},${to.y}`;
+}
+
+function renderSelectionHandles(parent) {
+  if (selectedIds.size === 0) return;
+  const bbox = getSelectedBBox();
+  if (!bbox) return;
+
+  const pad = 0;
+  const hs = 8 / zoom; // handle size in world coords
+
+  // Selection outline
+  const outline = svgEl('rect', {
+    x: bbox.x - pad, y: bbox.y - pad,
+    width: bbox.w + pad*2, height: bbox.h + pad*2,
+    fill: 'none', stroke: '#0078d4', 'stroke-width': 1/zoom,
+    'stroke-dasharray': `${4/zoom},${2/zoom}`, 'pointer-events': 'none'
+  });
+  parent.appendChild(outline);
+
+  // Resize handles (8)
+  const handles = [
+    {id:'nw', x:bbox.x, y:bbox.y, cursor:'nw-resize'},
+    {id:'n', x:bbox.x+bbox.w/2, y:bbox.y, cursor:'n-resize'},
+    {id:'ne', x:bbox.x+bbox.w, y:bbox.y, cursor:'ne-resize'},
+    {id:'e', x:bbox.x+bbox.w, y:bbox.y+bbox.h/2, cursor:'e-resize'},
+    {id:'se', x:bbox.x+bbox.w, y:bbox.y+bbox.h, cursor:'se-resize'},
+    {id:'s', x:bbox.x+bbox.w/2, y:bbox.y+bbox.h, cursor:'s-resize'},
+    {id:'sw', x:bbox.x, y:bbox.y+bbox.h, cursor:'sw-resize'},
+    {id:'w', x:bbox.x, y:bbox.y+bbox.h/2, cursor:'w-resize'},
+  ];
+
+  handles.forEach(h => {
+    const handle = svgEl('rect', {
+      x: h.x - hs/2, y: h.y - hs/2,
+      width: hs, height: hs,
+      fill: '#fff', stroke: '#0078d4', 'stroke-width': 1/zoom,
+      cursor: h.cursor
+    });
+    handle.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      startResize(e, h.id);
+    });
+    parent.appendChild(handle);
+  });
+
+  // Rotate handle
+  if (selectedIds.size === 1) {
+    const rotHandle = svgEl('circle', {
+      cx: bbox.x + bbox.w/2, cy: bbox.y - 25/zoom,
+      r: 6/zoom, fill: '#fff', stroke: '#0078d4', 'stroke-width': 1/zoom,
+      cursor: 'grab'
+    });
+    rotHandle.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      startRotate(e);
+    });
+    parent.appendChild(rotHandle);
+
+    // Line from shape to rotate handle
+    const rotLine = svgEl('line', {
+      x1: bbox.x + bbox.w/2, y1: bbox.y,
+      x2: bbox.x + bbox.w/2, y2: bbox.y - 25/zoom,
+      stroke: '#0078d4', 'stroke-width': 1/zoom, 'pointer-events': 'none'
+    });
+    parent.appendChild(rotLine);
+  }
+}
+
+function renderConnectionPoints(parent, shapeId) {
+  const s = doc.shapes.find(sh => sh.id === shapeId);
+  if (!s || s.locked) return;
+
+  const r = 5 / zoom;
+  const points = [
+    {name:'N', x:s.x+s.w/2, y:s.y},
+    {name:'S', x:s.x+s.w/2, y:s.y+s.h},
+    {name:'E', x:s.x+s.w, y:s.y+s.h/2},
+    {name:'W', x:s.x, y:s.y+s.h/2},
+  ];
+
+  points.forEach(p => {
+    const dot = svgEl('circle', {
+      cx: p.x, cy: p.y, r: r,
+      fill: '#0078d4', stroke: '#fff', 'stroke-width': 1/zoom,
+      cursor: 'crosshair'
+    });
+    dot.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      startConnectorDrag(e, shapeId, p.name);
+    });
+    parent.appendChild(dot);
+  });
+}
+
+function renderSnapGuides(parent) {
+  snapGuides.forEach(g => {
+    const line = svgEl('line', {
+      x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2,
+      stroke: g.color || '#ff4081', 'stroke-width': 1/zoom,
+      'stroke-dasharray': `${4/zoom},${2/zoom}`, 'pointer-events': 'none'
+    });
+    parent.appendChild(line);
+  });
+}
+
+// ===== MINIMAP =====
+function renderMinimap() {
+  while (minimapSvg.firstChild) minimapSvg.removeChild(minimapSvg.firstChild);
+
+  const mw = 180, mh = 130;
+  const bbox = getContentBBox();
+  const pad = 40;
+  const worldW = bbox.w + pad*2 || 800;
+  const worldH = bbox.h + pad*2 || 600;
+  const scaleX = mw / worldW;
+  const scaleY = mh / worldH;
+  const scale = Math.min(scaleX, scaleY) * 0.9;
+  const offX = (mw - worldW * scale) / 2;
+  const offY = (mh - worldH * scale) / 2;
+
+  function toMini(wx, wy) {
+    return {
+      x: offX + (wx - bbox.x + pad) * scale,
+      y: offY + (wy - bbox.y + pad) * scale
+    };
+  }
+
+  // Background
+  const bg = svgEl('rect', {width:mw, height:mh, fill:'#1a1a2e'});
+  minimapSvg.appendChild(bg);
+
+  // Shapes
+  doc.shapes.forEach(s => {
+    const p = toMini(s.x, s.y);
+    const r = svgEl('rect', {
+      x: p.x, y: p.y,
+      width: s.w * scale, height: s.h * scale,
+      fill: s.fill || '#4a90d9', opacity: 0.7,
+      stroke: 'none'
+    });
+    minimapSvg.appendChild(r);
+  });
+
+  // Connectors
+  doc.connectors.forEach(c => {
+    const fromShape = doc.shapes.find(s => s.id === c.from);
+    const toShape = doc.shapes.find(s => s.id === c.to);
+    if (!fromShape || !toShape) return;
+    const fp = getConnectorPoint(fromShape, c.fromPt);
+    const tp = getConnectorPoint(toShape, c.toPt);
+    if (!fp || !tp) return;
+    const p1 = toMini(fp.x, fp.y);
+    const p2 = toMini(tp.x, tp.y);
+    const line = svgEl('line', {
+      x1:p1.x, y1:p1.y, x2:p2.x, y2:p2.y,
+      stroke:'#666', 'stroke-width':1
+    });
+    minimapSvg.appendChild(line);
+  });
+
+  // Viewport rectangle
+  const rect = stage.getBoundingClientRect();
+  const vpTL = {
+    x: -pan.x / zoom,
+    y: -pan.y / zoom
+  };
+  const vpBR = {
+    x: (-pan.x + rect.width) / zoom,
+    y: (-pan.y + rect.height) / zoom
+  };
+  const v1 = toMini(vpTL.x, vpTL.y);
+  const v2 = toMini(vpBR.x, vpBR.y);
+  const vpRect = svgEl('rect', {
+    x: v1.x, y: v1.y,
+    width: Math.max(4, v2.x - v1.x),
+    height: Math.max(4, v2.y - v1.y),
+    fill: 'rgba(0,120,212,0.15)', stroke: '#0078d4', 'stroke-width': 1
+  });
+  minimapSvg.appendChild(vpRect);
+}
+
+// ===== PROPERTIES PANEL =====
+function renderProps() {
+  propsPanel.innerHTML = '';
+
+  if (selectedConnectorId) {
+    renderConnectorProps();
+    return;
+  }
+
+  if (selectedIds.size === 0) {
+    propsPanel.innerHTML = '<div style="padding:20px;color:#888;text-align:center">Select a shape to edit properties</div>';
+    return;
+  }
+
+  const shapes = doc.shapes.filter(s => selectedIds.has(s.id));
+  if (shapes.length === 0) return;
+  const s = shapes[0]; // Use first selected for property editing
+
+  const groups = [
+    {title:'Position & Size', fields:[
+      {label:'X', type:'number', key:'x', value:s.x},
+      {label:'Y', type:'number', key:'y', value:s.y},
+      {label:'Width', type:'number', key:'w', value:s.w},
+      {label:'Height', type:'number', key:'h', value:s.h},
+      {label:'Rotation', type:'number', key:'rotation', value:s.rotation},
+    ]},
+    {title:'Appearance', fields:[
+      {label:'Fill', type:'color', key:'fill', value:s.fill},
+      {label:'Stroke', type:'color', key:'stroke', value:s.stroke},
+      {label:'Stroke W', type:'number', key:'strokeWidth', value:s.strokeWidth},
+      {label:'Dashed', type:'checkbox', key:'dashed', value:s.dashed},
+      {label:'Radius', type:'number', key:'radius', value:s.radius},
+      {label:'Opacity', type:'range', key:'opacity', value:s.opacity, min:0, max:1, step:0.05},
+    ]},
+    {title:'Text', fields:[
+      {label:'Font Size', type:'number', key:'fontSize', value:s.fontSize},
+      {label:'Bold', type:'checkbox', key:'bold', value:s.bold},
+      {label:'Align', type:'select', key:'align', value:s.align, options:['left','center','right']},
+    ]},
+  ];
+
+  groups.forEach(grp => {
+    const div = document.createElement('div');
+    div.className = 'prop-group';
+    const h3 = document.createElement('h3');
+    h3.textContent = grp.title;
+    div.appendChild(h3);
+
+    grp.fields.forEach(f => {
+      const row = document.createElement('div');
+      row.className = 'prop-row';
+      const label = document.createElement('label');
+      label.textContent = f.label;
+      row.appendChild(label);
+
+      let input;
+      if (f.type === 'number') {
+        input = document.createElement('input');
+        input.type = 'number';
+        input.value = f.value;
+        input.onchange = () => updateShapeProp(s.id, f.key, parseFloat(input.value) || 0);
+      } else if (f.type === 'color') {
+        input = document.createElement('input');
+        input.type = 'color';
+        input.value = f.value || '#000000';
+        input.oninput = () => updateShapeProp(s.id, f.key, input.value);
+      } else if (f.type === 'checkbox') {
+        input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = f.value;
+        input.onchange = () => updateShapeProp(s.id, f.key, input.checked);
+      } else if (f.type === 'range') {
+        input = document.createElement('input');
+        input.type = 'range';
+        input.min = f.min; input.max = f.max; input.step = f.step;
+        input.value = f.value;
+        input.oninput = () => updateShapeProp(s.id, f.key, parseFloat(input.value));
+      } else if (f.type === 'select') {
+        input = document.createElement('select');
+        f.options.forEach(opt => {
+          const o = document.createElement('option');
+          o.value = opt; o.textContent = opt;
+          if (opt === f.value) o.selected = true;
+          input.appendChild(o);
+        });
+        input.onchange = () => updateShapeProp(s.id, f.key, input.value);
+      }
+      row.appendChild(input);
+      div.appendChild(row);
+    });
+    propsPanel.appendChild(div);
+  });
+
+  // Lock indicator
+  if (s.locked) {
+    const div = document.createElement('div');
+    div.className = 'prop-group';
+    div.innerHTML = '<div style="color:#ff9800;text-align:center;padding:4px">🔒 Shape is locked</div>';
+    propsPanel.appendChild(div);
+  }
+}
+
+function renderConnectorProps() {
+  const c = doc.connectors.find(cc => cc.id === selectedConnectorId);
+  if (!c) return;
+
+  const div = document.createElement('div');
+  div.className = 'prop-group';
+  div.innerHTML = '<h3>Connector</h3>';
+
+  const fields = [
+    {label:'Style', type:'select', key:'style', value:c.style, options:['orthogonal','straight','curved']},
+    {label:'Arrow End', type:'select', key:'arrowEnd', value:c.arrowEnd, options:['none','arrow','open-arrow','diamond','circle']},
+    {label:'Arrow Start', type:'select', key:'arrowStart', value:c.arrowStart, options:['none','arrow','open-arrow','diamond','circle']},
+    {label:'Color', type:'color', key:'color', value:c.color},
+    {label:'Width', type:'number', key:'width', value:c.width},
+    {label:'Dashed', type:'checkbox', key:'dashed', value:c.dashed},
+    {label:'Label', type:'text', key:'label', value:c.label},
+  ];
+
+  fields.forEach(f => {
+    const row = document.createElement('div');
+    row.className = 'prop-row';
+    const label = document.createElement('label');
+    label.textContent = f.label;
+    row.appendChild(label);
+
+    let input;
+    if (f.type === 'select') {
+      input = document.createElement('select');
+      f.options.forEach(opt => {
+        const o = document.createElement('option');
+        o.value = opt; o.textContent = opt;
+        if (opt === f.value) o.selected = true;
+        input.appendChild(o);
+      });
+      input.onchange = () => updateConnectorProp(c.id, f.key, input.value);
+    } else if (f.type === 'color') {
+      input = document.createElement('input');
+      input.type = 'color';
+      input.value = f.value;
+      input.oninput = () => updateConnectorProp(c.id, f.key, input.value);
+    } else if (f.type === 'number') {
+      input = document.createElement('input');
+      input.type = 'number';
+      input.value = f.value;
+      input.onchange = () => updateConnectorProp(c.id, f.key, parseFloat(input.value) || 0);
+    } else if (f.type === 'checkbox') {
+      input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = f.value;
+      input.onchange = () => updateConnectorProp(c.id, f.key, input.checked);
+    } else if (f.type === 'text') {
+      input = document.createElement('input');
+      input.type = 'text';
+      input.value = f.value;
+      input.onchange = () => updateConnectorProp(c.id, f.key, input.value);
+    }
+    row.appendChild(input);
+    div.appendChild(row);
+  });
+
+  propsPanel.appendChild(div);
+}
+
+function updateShapeProp(id, key, value) {
+  pushHistory('Edit ' + key);
+  const s = doc.shapes.find(sh => sh.id === id);
+  if (!s) return;
+  s[key] = value;
+  render();
+  scheduleAutosave();
+}
+
+function updateConnectorProp(id, key, value) {
+  pushHistory('Edit connector ' + key);
+  const c = doc.connectors.find(cc => cc.id === id);
+  if (!c) return;
+  c[key] = value;
+  render();
+  scheduleAutosave();
+}
+
+// ===== SELECTION =====
+function getSelectedBBox() {
+  const shapes = doc.shapes.filter(s => selectedIds.has(s.id));
+  if (shapes.length === 0) return null;
+  let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+  shapes.forEach(s => {
+    minX = Math.min(minX, s.x);
+    minY = Math.min(minY, s.y);
+    maxX = Math.max(maxX, s.x + s.w);
+    maxY = Math.max(maxY, s.y + s.h);
+  });
+  return {x:minX, y:minY, w:maxX-minX, h:maxY-minY};
+}
+
+function selectAll() {
+  doc.shapes.forEach(s => selectedIds.add(s.id));
+  render();
+}
+
+function deleteSelected() {
+  if (selectedIds.size === 0 && !selectedConnectorId) return;
+  pushHistory('Delete');
+  doc.shapes = doc.shapes.filter(s => !selectedIds.has(s.id));
+  doc.connectors = doc.connectors.filter(c =>
+    !selectedIds.has(c.from) && !selectedIds.has(c.to) && c.id !== selectedConnectorId
+  );
+  selectedIds.clear();
+  selectedConnectorId = null;
+  render();
+  scheduleAutosave();
+}
+
+function duplicateSelected() {
+  if (selectedIds.size === 0) return;
+  pushHistory('Duplicate');
+  const newIds = new Set();
+  const shapesToDup = doc.shapes.filter(s => selectedIds.has(s.id));
+  shapesToDup.forEach(s => {
+    const ns = JSON.parse(JSON.stringify(s));
+    ns.id = genId();
+    ns.x += 20;
+    ns.y += 20;
+    ns.groupId = null;
+    doc.shapes.push(ns);
+    newIds.add(ns.id);
+  });
+  selectedIds = newIds;
+  render();
+  scheduleAutosave();
+}
+
+function copySelected() {
+  if (selectedIds.size === 0) return;
+  clipBoard = JSON.parse(JSON.stringify(doc.shapes.filter(s => selectedIds.has(s.id))));
+}
+
+function pasteClipboard() {
+  if (!clipBoard || clipBoard.length === 0) return;
+  pushHistory('Paste');
+  const newIds = new Set();
+  clipBoard.forEach(s => {
+    const ns = JSON.parse(JSON.stringify(s));
+    ns.id = genId();
+    ns.x += 30;
+    ns.y += 30;
+    ns.groupId = null;
+    doc.shapes.push(ns);
+    newIds.add(ns.id);
+  });
+  selectedIds = newIds;
+  clipBoard = JSON.parse(JSON.stringify(doc.shapes.filter(s => newIds.has(s.id))));
+  render();
+  scheduleAutosave();
+}
+
+function groupSelected() {
+  if (selectedIds.size < 2) return;
+  pushHistory('Group');
+  const gid = genId();
+  doc.shapes.forEach(s => {
+    if (selectedIds.has(s.id)) s.groupId = gid;
+  });
+  render();
+  scheduleAutosave();
+}
+
+function ungroupSelected() {
+  pushHistory('Ungroup');
+  doc.shapes.forEach(s => {
+    if (selectedIds.has(s.id)) s.groupId = null;
+  });
+  render();
+  scheduleAutosave();
+}
+
+function toggleLock() {
+  if (selectedIds.size === 0) return;
+  pushHistory('Toggle lock');
+  const shapes = doc.shapes.filter(s => selectedIds.has(s.id));
+  const allLocked = shapes.every(s => s.locked);
+  shapes.forEach(s => s.locked = !allLocked);
+  render();
+  scheduleAutosave();
+}
+
+function alignShapes(align) {
+  const shapes = doc.shapes.filter(s => selectedIds.has(s.id));
+  if (shapes.length < 2) return;
+  pushHistory('Align ' + align);
+  const bbox = getSelectedBBox();
+  shapes.forEach(s => {
+    switch(align) {
+      case 'left': s.x = bbox.x; break;
+      case 'right': s.x = bbox.x + bbox.w - s.w; break;
+      case 'center': s.x = bbox.x + (bbox.w - s.w) / 2; break;
+      case 'top': s.y = bbox.y; break;
+      case 'bottom': s.y = bbox.y + bbox.h - s.h; break;
+      case 'middle': s.y = bbox.y + (bbox.h - s.h) / 2; break;
+    }
+  });
+  render();
+  scheduleAutosave();
+}
+
+function distributeShapes(dir) {
+  const shapes = doc.shapes.filter(s => selectedIds.has(s.id));
+  if (shapes.length < 3) return;
+  pushHistory('Distribute');
+  if (dir === 'h') {
+    shapes.sort((a,b) => a.x - b.x);
+    const totalW = shapes.reduce((sum, s) => sum + s.w, 0);
+    const bbox = getSelectedBBox();
+    const gap = (bbox.w - totalW) / (shapes.length - 1);
+    let cx = bbox.x;
+    shapes.forEach(s => { s.x = cx; cx += s.w + gap; });
+  } else {
+    shapes.sort((a,b) => a.y - b.y);
+    const totalH = shapes.reduce((sum, s) => sum + s.h, 0);
+    const bbox = getSelectedBBox();
+    const gap = (bbox.h - totalH) / (shapes.length - 1);
+    let cy = bbox.y;
+    shapes.forEach(s => { s.y = cy; cy += s.h + gap; });
+  }
+  render();
+  scheduleAutosave();
+}
+
+// ===== SNAP CALCULATION =====
+function calcSnap(movingShapes, dx, dy) {
+  snapGuides = [];
+  let snapDX = 0, snapDY = 0;
+  let snappedX = false, snappedY = false;
+
+  const staticShapes = doc.shapes.filter(s => !selectedIds.has(s.id));
+  if (staticShapes.length === 0) return {dx:0, dy:0};
+
+  movingShapes.forEach(ms => {
+    const mx = ms.x + dx;
+    const my = ms.y + dy;
+    const mcx = mx + ms.w/2;
+    const mcy = my + ms.h/2;
+
+    staticShapes.forEach(ss => {
+      const scx = ss.x + ss.w/2;
+      const scy = ss.y + ss.h/2;
+
+      // Edge snapping
+      const edges = [
+        {a: mx, b: ss.x, type:'left'},
+        {a: mx + ms.w, b: ss.x + ss.w, type:'right'},
+        {a: mcx, b: scx, type:'centerX'},
+        {a: my, b: ss.y, type:'top'},
+        {a: my + ms.h, b: ss.y + ss.h, type:'bottom'},
+        {a: mcy, b: scy, type:'centerY'},
+      ];
+
+      edges.forEach(e => {
+        const diff = e.a - e.b;
+        if (Math.abs(diff) < SNAP_THRESH / zoom) {
+          if (e.type === 'left' || e.type === 'right') {
+            if (!snappedX) { snapDX = diff; snappedX = true; }
+          }
+          if (e.type === 'centerX') {
+            if (!snappedX) { snapDX = diff; snappedX = true; }
+          }
+          if (e.type === 'top' || e.type === 'bottom') {
+            if (!snappedY) { snapDY = diff; snappedY = true; }
+          }
+          if (e.type === 'centerY') {
+            if (!snappedY) { snapDY = diff; snappedY = true; }
+          }
+        }
+      });
+    });
+  });
+
+  // Draw guides
+  if (snappedX) {
+    snapGuides.push({x1:0, y1:-100000, x2:0, y2:100000, color:'#ff4081'});
+  }
+  if (snappedY) {
+    snapGuides.push({x1:-100000, y1:0, x2:100000, y2:0, color:'#ff4081'});
+  }
+
+  return {dx: snappedX ? snapDX : 0, dy: snappedY ? snapDY : 0};
+}
+
+// ===== MOUSE EVENTS =====
+let lastMouseWorld = {x:0, y:0};
+
+stage.addEventListener('mousedown', onMouseDown);
+stage.addEventListener('mousemove', onMouseMove);
+stage.addEventListener('mouseup', onMouseUp);
+stage.addEventListener('wheel', onWheel, {passive: false});
+stage.addEventListener('dblclick', onDblClick);
+stage.addEventListener('contextmenu', onContextMenu);
+stage.addEventListener('mouseleave', () => { hoveredShapeId = null; });
+
+function onMouseDown(e) {
+  hideContextMenu();
+  const wp = screenToWorld(e.clientX, e.clientY);
+
+  // Middle button or space+left = pan
+  if (e.button === 1 || (spaceDown && e.button === 0)) {
+    isPanning = true;
+    panStart = {x: e.clientX, y: e.clientY};
+    panStartView = {x: pan.x, y: pan.y};
+    stage.style.cursor = 'grabbing';
+    e.preventDefault();
+    return;
+  }
+
+  if (e.button !== 0) return;
+
+  // Tool-based actions
+  if (activeTool !== 'select' && activeTool !== 'connector') {
+    pushHistory('Add ' + activeTool);
+    const s = shapeDefaults(activeTool);
+    s.x = wp.x - s.w/2;
+    s.y = wp.y - s.h/2;
+    if (activeTool === 'rounded') s.radius = 10;
+    doc.shapes.push(s);
+    selectedIds.clear();
+    selectedIds.add(s.id);
+    setTool('select');
+    render();
+    scheduleAutosave();
+    return;
+  }
+
+  // Check if clicking on a shape
+  const hitShape = findShapeAt(wp.x, wp.y);
+  if (hitShape) {
+    if (e.shiftKey) {
+      if (selectedIds.has(hitShape.id)) selectedIds.delete(hitShape.id);
+      else selectedIds.add(hitShape.id);
+    } else if (!selectedIds.has(hitShape.id)) {
+      selectedIds.clear();
+      selectedIds.add(hitShape.id);
+    }
+    selectedConnectorId = null;
+
+    // Start move
+    if (!hitShape.locked) {
+      isDragging = true;
+      dragStart = {x: wp.x, y: wp.y};
+      dragShapeStarts = {};
+      doc.shapes.forEach(s => {
+        if (selectedIds.has(s.id)) {
+          dragShapeStarts[s.id] = {x: s.x, y: s.y};
+        }
+      });
+    }
+    render();
+    return;
+  }
+
+  // Click on empty space
+  if (!e.shiftKey) {
+    selectedIds.clear();
+    selectedConnectorId = null;
+  }
+
+  // Start rubber band
+  isRubberband = true;
+  rubberStart = {x: wp.x, y: wp.y};
+  render();
+}
+
+function onMouseMove(e) {
+  const wp = screenToWorld(e.clientX, e.clientY);
+  lastMouseWorld = wp;
+  document.getElementById('st-pos').textContent = `${Math.round(wp.x)}, ${Math.round(wp.y)}`;
+
+  if (isPanning) {
+    pan.x = panStartView.x + (e.clientX - panStart.x);
+    pan.y = panStartView.y + (e.clientY - panStart.y);
+    render();
+    return;
+  }
+
+  if (isDragging) {
+    let dx = wp.x - dragStart.x;
+    let dy = wp.y - dragStart.y;
+
+    // Grid snap
+    if (snapEnabled && !shiftKey) {
+      // Apply snap
+    }
+
+    const movingShapes = doc.shapes.filter(s => selectedIds.has(s.id) && !s.locked);
+
+    // Snap calculation
+    const snap = calcSnap(movingShapes, dx, dy);
+    dx += snap.dx;
+    dy += snap.dy;
+
+    movingShapes.forEach(s => {
+      const start = dragShapeStarts[s.id];
+      if (start) {
+        s.x = start.x + dx;
+        s.y = start.y + dy;
+      }
+    });
+
+    // Move children of frames
+    doc.shapes.forEach(child => {
+      if (child.groupId && selectedIds.has(child.groupId) && !selectedIds.has(child.id)) {
+        const start = dragShapeStarts[child.groupId];
+        if (start) {
+          child.x = start.x + dx;
+          child.y = start.y + dy;
+        }
+      }
+    });
+
+    render();
+    return;
+  }
+
+  if (isResizing) {
+    doResize(wp);
+    return;
+  }
+
+  if (isRotating) {
+    doRotate(wp);
+    return;
+  }
+
+  if (isRubberband) {
+    render();
+    // Draw rubber band rect
+    const world = document.getElementById('world');
+    if (world) {
+      const rx = Math.min(rubberStart.x, wp.x);
+      const ry = Math.min(rubberStart.y, wp.y);
+      const rw = Math.abs(wp.x - rubberStart.x);
+      const rh = Math.abs(wp.y - rubberStart.y);
+      const rect = svgEl('rect', {
+        x:rx, y:ry, width:rw, height:rh,
+        fill:'rgba(0,120,212,0.1)', stroke:'#0078d4',
+        'stroke-width':1/zoom, 'stroke-dasharray':`${4/zoom},${2/zoom}`,
+        'pointer-events':'none'
+      });
+      world.appendChild(rect);
+    }
+    return;
+  }
+
+  if (isConnectorDrag) {
+    render();
+    const world = document.getElementById('world');
+    if (world) {
+      const fromShape = doc.shapes.find(s => s.id === connectorDragFrom.shapeId);
+      if (fromShape) {
+        const fp = getConnectorPoint(fromShape, connectorDragFrom.pt);
+        if (fp) {
+          const line = svgEl('line', {
+            x1:fp.x, y1:fp.y, x2:wp.x, y2:wp.y,
+            stroke:'#0078d4', 'stroke-width':2/zoom,
+            'stroke-dasharray':`${4/zoom},${2/zoom}`, 'pointer-events':'none'
+          });
+          world.appendChild(line);
+        }
+      }
+    }
+    return;
+  }
+
+  // Hover detection
+  const hit = findShapeAt(wp.x, wp.y);
+  const newHover = hit ? hit.id : null;
+  if (newHover !== hoveredShapeId) {
+    hoveredShapeId = newHover;
+    render();
+  }
+}
+
+function onMouseUp(e) {
+  if (isPanning) {
+    isPanning = false;
+    stage.style.cursor = activeTool === 'select' ? 'default' : 'crosshair';
+    return;
+  }
+
+  if (isDragging) {
+    isDragging = false;
+    pushHistory('Move shapes');
+    snapGuides = [];
+    render();
+    scheduleAutosave();
+    return;
+  }
+
+  if (isResizing) {
+    isResizing = false;
+    pushHistory('Resize');
+    render();
+    scheduleAutosave();
+    return;
+  }
+
+  if (isRotating) {
+    isRotating = false;
+    pushHistory('Rotate');
+    render();
+    scheduleAutosave();
+    return;
+  }
+
+  if (isRubberband) {
+    isRubberband = false;
+    const wp = screenToWorld(e.clientX, e.clientY);
+    const rx = Math.min(rubberStart.x, wp.x);
+    const ry = Math.min(rubberStart.y, wp.y);
+    const rw = Math.abs(wp.x - rubberStart.x);
+    const rh = Math.abs(wp.y - rubberStart.y);
+
+    if (rw > 2 || rh > 2) {
+      doc.shapes.forEach(s => {
+        if (rectIntersects(s, rx, ry, rw, rh)) {
+          selectedIds.add(s.id);
+        }
+      });
+    }
+    render();
+    return;
+  }
+
+  if (isConnectorDrag) {
+    isConnectorDrag = false;
+    const wp = screenToWorld(e.clientX, e.clientY);
+    const targetShape = findShapeAt(wp.x, wp.y);
+    if (targetShape && targetShape.id !== connectorDragFrom.shapeId) {
+      pushHistory('Add connector');
+      const c = connectorDefaults(connectorDragFrom.shapeId, targetShape.id);
+      // Auto-pick nearest sides
+      const fromShape = doc.shapes.find(s => s.id === connectorDragFrom.shapeId);
+      if (fromShape) {
+        const bestPts = findBestConnectionPoints(fromShape, targetShape);
+        c.fromPt = bestPts.fromPt;
+        c.toPt = bestPts.toPt;
+      }
+      doc.connectors.push(c);
+      render();
+      scheduleAutosave();
+    }
+    connectorDragFrom = null;
+    return;
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  const rect = stage.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.1 : 0.9;
+  zoomBy(factor, cx, cy);
+}
+
+function onDblClick(e) {
+  const wp = screenToWorld(e.clientX, e.clientY);
+  const hit = findShapeAt(wp.x, wp.y);
+  if (hit && !hit.locked) {
+    startTextEdit(hit);
+  }
+}
+
+function onContextMenu(e) {
+  e.preventDefault();
+  const wp = screenToWorld(e.clientX, e.clientY);
+  const hit = findShapeAt(wp.x, wp.y);
+
+  if (hit && !selectedIds.has(hit.id)) {
+    selectedIds.clear();
+    selectedIds.add(hit.id);
+    render();
+  }
+
+  showContextMenu(e.clientX, e.clientY);
+}
+
+function showContextMenu(x, y) {
+  contextMenu.innerHTML = '';
+  contextMenu.style.display = 'block';
+  contextMenu.style.left = x + 'px';
+  contextMenu.style.top = y + 'px';
+
+  const items = [];
+  if (selectedIds.size > 0) {
+    items.push({label:'Delete', action: deleteSelected});
+    items.push({label:'Duplicate', action: duplicateSelected});
+    items.push({sep:true});
+    items.push({label:'Group (Ctrl+G)', action: groupSelected});
+    items.push({label:'Ungroup', action: ungroupSelected});
+    items.push({sep:true});
+    items.push({label:'Bring Forward', action: bringForward});
+    items.push({label:'Send Back', action: sendBack});
+    items.push({sep:true});
+    items.push({label:'Lock/Unlock', action: toggleLock});
+    items.push({sep:true});
+    if (selectedIds.size >= 2) {
+      items.push({label:'Align Left', action:()=>alignShapes('left')});
+      items.push({label:'Align Center', action:()=>alignShapes('center')});
+      items.push({label:'Align Right', action:()=>alignShapes('right')});
+      items.push({label:'Align Top', action:()=>alignShapes('top')});
+      items.push({label:'Align Middle', action:()=>alignShapes('middle')});
+      items.push({label:'Align Bottom', action:()=>alignShapes('bottom')});
+      if (selectedIds.size >= 3) {
+        items.push({sep:true});
+        items.push({label:'Distribute H', action:()=>distributeShapes('h')});
+        items.push({label:'Distribute V', action:()=>distributeShapes('v')});
+      }
+    }
+  }
+
+  items.forEach(item => {
+    if (item.sep) {
+      const sep = document.createElement('div');
+      sep.className = 'ctx-sep';
+      contextMenu.appendChild(sep);
+      return;
+    }
+    const div = document.createElement('div');
+    div.className = 'ctx-item';
+    div.textContent = item.label;
+    div.onclick = () => { hideContextMenu(); item.action(); };
+    contextMenu.appendChild(div);
+  });
+}
+
+function hideContextMenu() {
+  contextMenu.style.display = 'none';
+}
+
+function bringForward() {
+  pushHistory('Bring forward');
+  const shapes = doc.shapes.filter(s => selectedIds.has(s.id));
+  doc.shapes = doc.shapes.filter(s => !selectedIds.has(s.id));
+  doc.shapes.push(...shapes);
+  render();
+  scheduleAutosave();
+}
+
+function sendBack() {
+  pushHistory('Send back');
+  const shapes = doc.shapes.filter(s => selectedIds.has(s.id));
+  doc.shapes = doc.shapes.filter(s => !selectedIds.has(s.id));
+  doc.shapes.unshift(...shapes);
+  render();
+  scheduleAutosave();
+}
+
+// ===== HIT TESTING =====
+function findShapeAt(wx, wy) {
+  // Search in reverse order (top shapes first)
+  for (let i = doc.shapes.length - 1; i >= 0; i--) {
+    const s = doc.shapes[i];
+    if (pointInShape(wx, wy, s)) return s;
+  }
+  return null;
+}
+
+function pointInShape(wx, wy, s) {
+  // Account for rotation
+  if (s.rotation) {
+    const cx = s.x + s.w/2;
+    const cy = s.y + s.h/2;
+    const rad = -s.rotation * Math.PI / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dx = wx - cx;
+    const dy = wy - cy;
+    wx = cx + dx * cos - dy * sin;
+    wy = cy + dx * sin + dy * cos;
+  }
+
+  switch(s.type) {
+    case 'ellipse': {
+      const cx = s.x + s.w/2;
+      const cy = s.y + s.h/2;
+      const rx = s.w/2;
+      const ry = s.h/2;
+      return ((wx-cx)*(wx-cx))/(rx*rx) + ((wy-cy)*(wy-cy))/(ry*ry) <= 1;
+    }
+    case 'diamond': {
+      const cx = s.x + s.w/2;
+      const cy = s.y + s.h/2;
+      const dx = Math.abs(wx - cx) / (s.w/2);
+      const dy = Math.abs(wy - cy) / (s.h/2);
+      return dx + dy <= 1;
+    }
+    default:
+      return wx >= s.x && wx <= s.x + s.w && wy >= s.y && wy <= s.y + s.h;
+  }
+}
+
+function rectIntersects(s, rx, ry, rw, rh) {
+  return !(s.x + s.w < rx || s.x > rx + rw || s.y + s.h < ry || s.y > ry + rh);
+}
+
+function findBestConnectionPoints(fromShape, toShape) {
+  const fcx = fromShape.x + fromShape.w/2;
+  const fcy = fromShape.y + fromShape.h/2;
+  const tcx = toShape.x + toShape.w/2;
+  const tcy = toShape.y + toShape.h/2;
+  const dx = tcx - fcx;
+  const dy = tcy - fcy;
+
+  let fromPt, toPt;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    fromPt = dx > 0 ? 'E' : 'W';
+    toPt = dx > 0 ? 'W' : 'E';
+  } else {
+    fromPt = dy > 0 ? 'S' : 'N';
+    toPt = dy > 0 ? 'N' : 'S';
+  }
+  return {fromPt, toPt};
+}
+
+// ===== RESIZE =====
+function startResize(e, handle) {
+  isResizing = true;
+  resizeHandle = handle;
+  const wp = screenToWorld(e.clientX, e.clientY);
+  const bbox = getSelectedBBox();
+  resizeStart = {
+    mx: wp.x, my: wp.y,
+    bbox: {...bbox},
+    shapes: doc.shapes.filter(s => selectedIds.has(s.id)).map(s => ({id:s.id, x:s.x, y:s.y, w:s.w, h:s.h}))
+  };
+}
+
+function doResize(wp) {
+  const dx = wp.x - resizeStart.mx;
+  const dy = wp.y - resizeStart.my;
+  const b = resizeStart.bbox;
+  const h = resizeHandle;
+
+  let newX = b.x, newY = b.y, newW = b.w, newH = b.h;
+
+  if (h.includes('e')) newW = b.w + dx;
+  if (h.includes('w')) { newW = b.w - dx; newX = b.x + dx; }
+  if (h.includes('s')) newH = b.h + dy;
+  if (h.includes('n')) { newH = b.h - dy; newY = b.y + dy; }
+
+  // Shift = keep aspect ratio
+  if (shiftKey && (h === 'nw' || h === 'ne' || h === 'se' || h === 'sw')) {
+    const aspect = b.w / b.h;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      newH = newW / aspect;
+    } else {
+      newW = newH * aspect;
+    }
+  }
+
+  if (newW < 10) newW = 10;
+  if (newH < 10) newH = 10;
+
+  const scaleX = newW / b.w;
+  const scaleY = newH / b.h;
+
+  resizeStart.shapes.forEach(ss => {
+    const shape = doc.shapes.find(s => s.id === ss.id);
+    if (!shape) return;
+    shape.x = newX + (ss.x - b.x) * scaleX;
+    shape.y = newY + (ss.y - b.y) * scaleY;
+    shape.w = ss.w * scaleX;
+    shape.h = ss.h * scaleY;
+  });
+
+  render();
+}
+
+// ===== ROTATE =====
+function startRotate(e) {
+  isRotating = true;
+  const wp = screenToWorld(e.clientX, e.clientY);
+  const bbox = getSelectedBBox();
+  if (!bbox) return;
+  rotateStart = {
+    cx: bbox.x + bbox.w/2,
+    cy: bbox.y + bbox.h/2,
+    startAngle: Math.atan2(wp.y - (bbox.y + bbox.h/2), wp.x - (bbox.x + bbox.w/2)),
+    shapes: doc.shapes.filter(s => selectedIds.has(s.id)).map(s => ({
+      id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, rotation: s.rotation
+    }))
+  };
+}
+
+function doRotate(wp) {
+  const cx = rotateStart.cx;
+  const cy = rotateStart.cy;
+  const angle = Math.atan2(wp.y - cy, wp.x - cx);
+  let deg = (angle - rotateStart.startAngle) * 180 / Math.PI;
+
+  // Shift snaps to 15 degrees
+  if (shiftKey) {
+    deg = Math.round(deg / 15) * 15;
+  }
+
+  rotateStart.shapes.forEach(ss => {
+    const shape = doc.shapes.find(s => s.id === ss.id);
+    if (!shape) return;
+    shape.rotation = (ss.rotation + deg) % 360;
+    if (shape.rotation < 0) shape.rotation += 360;
+  });
+
+  render();
+}
+
+// ===== CONNECTOR DRAG =====
+function startConnectorDrag(e, shapeId, pt) {
+  isConnectorDrag = true;
+  connectorDragFrom = {shapeId, pt};
+}
+
+// ===== TEXT EDITING =====
+function startTextEdit(shape) {
+  editingTextShapeId = shape.id;
+  const sp = worldToCanvas(shape.x, shape.y);
+  const rect = stage.getBoundingClientRect();
+
+  textEditor.style.display = 'block';
+  textEditor.style.left = (sp.x + rect.left) + 'px';
+  textEditor.style.top = (sp.y + rect.top) + 'px';
+  textEditor.style.width = (shape.w * zoom) + 'px';
+  textEditor.style.height = (shape.h * zoom) + 'px';
+  textEditor.style.fontSize = (shape.fontSize * zoom) + 'px';
+  textEditor.style.fontWeight = shape.bold ? 'bold' : 'normal';
+  textEditor.style.textAlign = shape.align;
+  textEditor.value = shape.text;
+  textEditor.focus();
+  textEditor.select();
+}
+
+textEditor.addEventListener('blur', commitTextEdit);
+textEditor.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    textEditor.blur();
+  }
+  e.stopPropagation();
+});
+
+function commitTextEdit() {
+  if (!editingTextShapeId) return;
+  const shape = doc.shapes.find(s => s.id === editingTextShapeId);
+  if (shape) {
+    pushHistory('Edit text');
+    shape.text = textEditor.value;
+    scheduleAutosave();
+  }
+  editingTextShapeId = null;
+  textEditor.style.display = 'none';
+  render();
+}
+
+// ===== KEYBOARD =====
+document.addEventListener('keydown', (e) => {
+  if (editingTextShapeId) return;
+
+  shiftKey = e.shiftKey;
+  ctrlKey = e.ctrlKey || e.metaKey;
+
+  if (e.key === ' ' || e.code === 'Space') {
+    if (!spaceDown) {
+      spaceDown = true;
+      stage.style.cursor = 'grab';
+    }
+    e.preventDefault();
+    return;
+  }
+
+  if (ctrlKey) {
+    switch(e.key.toLowerCase()) {
+      case 'z': e.preventDefault(); if (e.shiftKey) redo(); else undo(); return;
+      case 'y': e.preventDefault(); redo(); return;
+      case 'a': e.preventDefault(); selectAll(); return;
+      case 'd': e.preventDefault(); duplicateSelected(); return;
+      case 'c': e.preventDefault(); copySelected(); return;
+      case 'v': e.preventDefault(); pasteClipboard(); return;
+      case 'g': e.preventDefault(); if (e.shiftKey) ungroupSelected(); else groupSelected(); return;
+    }
+  }
+
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    deleteSelected();
+    e.preventDefault();
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    selectedIds.clear();
+    selectedConnectorId = null;
+    setTool('select');
+    render();
+    e.preventDefault();
+    return;
+  }
+
+  // Arrow keys
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) {
+    if (selectedIds.size > 0) {
+      const step = e.shiftKey ? 10 : 1;
+      let dx = 0, dy = 0;
+      if (e.key === 'ArrowUp') dy = -step;
+      if (e.key === 'ArrowDown') dy = step;
+      if (e.key === 'ArrowLeft') dx = -step;
+      if (e.key === 'ArrowRight') dx = step;
+
+      pushHistory('Nudge');
+      doc.shapes.forEach(s => {
+        if (selectedIds.has(s.id) && !s.locked) {
+          s.x += dx;
+          s.y += dy;
+        }
+      });
+      render();
+      scheduleAutosave();
+      e.preventDefault();
+    }
+    return;
+  }
+
+  // Tool shortcuts
+  if (!ctrlKey) {
+    switch(e.key.toLowerCase()) {
+      case 'v': setTool('select'); break;
+      case 'r': setTool('rectangle'); break;
+      case 'o': setTool('ellipse'); break;
+      case 'd': if (!ctrlKey) setTool('diamond'); break;
+    }
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  if (e.key === ' ' || e.code === 'Space') {
+    spaceDown = false;
+    if (!isPanning) {
+      stage.style.cursor = activeTool === 'select' ? 'default' : 'crosshair';
+    }
+  }
+  shiftKey = e.shiftKey;
+  ctrlKey = e.ctrlKey || e.metaKey;
+});
+
+// ===== MINIMAP INTERACTION =====
+minimapDiv.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const rect = minimapDiv.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  // Convert minimap coords to world coords and center view
+  const bbox = getContentBBox();
+  const pad = 40;
+  const worldW = bbox.w + pad*2 || 800;
+  const worldH = bbox.h + pad*2 || 600;
+  const scaleX = 180 / worldW;
+  const scaleY = 130 / worldH;
+  const scale = Math.min(scaleX, scaleY) * 0.9;
+  const offX = (180 - worldW * scale) / 2;
+  const offY = (130 - worldH * scale) / 2;
+
+  const worldX = (mx - offX) / scale + bbox.x - pad;
+  const worldY = (my - offY) / scale + bbox.y - pad;
+
+  const stageRect = stage.getBoundingClientRect();
+  pan.x = stageRect.width / 2 - worldX * zoom;
+  pan.y = stageRect.height / 2 - worldY * zoom;
+  render();
+});
+
+// ===== WINDOW RESIZE =====
+window.addEventListener('resize', () => render());
+
+// ===== INIT =====
+function init() {
+  buildToolbar();
+  setTool('select');
+
+  if (!loadAutosave()) {
+    doc = templates.flowchart();
+  }
+
+  pushHistory('Initial state');
+  render();
+
+  // Fit after a short delay to ensure layout is ready
+  requestAnimationFrame(() => {
+    fitToContent();
+  });
+}
+
+init();
+</script>
+</body>
+</html>

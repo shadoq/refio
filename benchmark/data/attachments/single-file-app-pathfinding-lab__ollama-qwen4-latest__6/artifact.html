@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pathfinding & Maze Lab</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a2e;color:#e0e0e0;font-family:'Segoe UI',system-ui,sans-serif;overflow:hidden;height:100vh;display:flex;flex-direction:column;user-select:none}
+#header{background:#16213e;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-bottom:2px solid #0f3460;min-height:48px}
+#header h1{font-size:16px;color:#e94560;margin-right:8px;white-space:nowrap}
+.ctrl-group{display:flex;align-items:center;gap:4px;padding:0 8px;border-right:1px solid #0f3460}
+.ctrl-group:last-child{border-right:none}
+.ctrl-group label{font-size:11px;color:#aaa;white-space:nowrap}
+select,button{background:#0f3460;color:#e0e0e0;border:1px solid #1a1a4e;padding:4px 8px;border-radius:4px;font-size:12px;cursor:pointer;outline:none}
+select:hover,button:hover{background:#1a4080}
+button.active{background:#e94560;border-color:#e94560}
+button:disabled{opacity:.5;cursor:default}
+input[type=range]{width:100px;accent-color:#e94560}
+#main{display:flex;flex:1;overflow:hidden}
+#canvas-wrap{flex:1;display:flex;align-items:center;justify-content:center;background:#111;position:relative;overflow:hidden}
+canvas{display:block}
+#side{width:220px;background:#16213e;padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;border-left:2px solid #0f3460}
+.panel{background:#0d1b3e;border-radius:6px;padding:8px}
+.panel h3{font-size:12px;color:#e94560;margin-bottom:6px;text-transform:uppercase;letter-spacing:1px}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:11px;margin:3px 0}
+.legend-swatch{width:14px;height:14px;border-radius:2px;border:1px solid #333;flex-shrink:0}
+.stat-row{display:flex;justify-content:space-between;font-size:11px;padding:2px 0;border-bottom:1px solid #1a1a4e}
+.stat-val{color:#4fc3f7;font-weight:bold}
+#race-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.92);display:none;z-index:100;flex-direction:column}
+#race-header{display:flex;justify-content:space-between;align-items:center;padding:8px 16px;background:#16213e}
+#race-header h2{color:#e94560;font-size:18px}
+#race-grid{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:4px;padding:4px}
+.race-cell{display:flex;flex-direction:column;background:#0d1b3e;border-radius:6px;overflow:hidden;position:relative}
+.race-cell canvas{flex:1}
+.race-cell .race-info{padding:4px 8px;font-size:10px;background:#16213e;display:flex;flex-wrap:wrap;gap:8px}
+.race-cell .race-title{font-size:12px;font-weight:bold;color:#4fc3f7;padding:4px 8px;background:#0a1530}
+#race-table{padding:8px 16px;background:#16213e;display:none}
+#race-table table{width:100%;border-collapse:collapse;font-size:11px}
+#race-table th{color:#e94560;padding:4px 8px;text-align:left;border-bottom:1px solid #0f3460}
+#race-table td{padding:4px 8px;border-bottom:1px solid #0a0a2e}
+#race-table .best{color:#4caf50;font-weight:bold}
+#no-path-msg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(233,69,96,.9);color:#fff;padding:12px 24px;border-radius:8px;font-size:18px;font-weight:bold;display:none;z-index:10;pointer-events:none}
+@media(max-width:700px){#side{display:none}#race-grid{grid-template-columns:1fr;grid-template-rows:repeat(4,1fr)}}
+</style>
+</head>
+<body>
+<div id="header">
+<h1>Pathfinding Lab</h1>
+<div class="ctrl-group">
+<label>Size</label>
+<select id="sizeSelect">
+<option value="small">Small 30×18</option>
+<option value="medium" selected>Medium 50×30</option>
+<option value="large">Large 80×48</option>
+</select>
+</div>
+<div class="ctrl-group">
+<label>Algorithm</label>
+<select id="algoSelect">
+<option value="bfs">BFS</option>
+<option value="dijkstra">Dijkstra</option>
+<option value="greedy">Greedy Best-First</option>
+<option value="astar" selected>A*</option>
+</select>
+</div>
+<div class="ctrl-group">
+<label>Heuristic</label>
+<select id="heurSelect">
+<option value="manhattan" selected>Manhattan</option>
+<option value="euclidean">Euclidean</option>
+<option value="octile">Octile</option>
+<option value="zero">Zero (Dijkstra)</option>
+</select>
+</div>
+<div class="ctrl-group">
+<label><input type="checkbox" id="diagToggle"> Diagonal</label>
+</div>
+<div class="ctrl-group">
+<label>Maze</label>
+<select id="mazeSelect">
+<option value="backtracker" selected>Recursive Backtracker</option>
+<option value="prim">Randomized Prim</option>
+<option value="division">Recursive Division</option>
+<option value="terrain">Random Terrain</option>
+</select>
+<button id="genMazeBtn">Generate</button>
+</div>
+<div class="ctrl-group">
+<label>Preset</label>
+<select id="presetSelect">
+<option value="empty">Empty</option>
+<option value="maze" selected>Maze</option>
+<option value="mud-valley">Mud Valley</option>
+<option value="spiral">Spiral</option>
+</select>
+</div>
+
+<div class="ctrl-group">
+<label>Preset</label>
+<select id="presetSelect">
+<option value="empty">Empty</option>
+<option value="maze" selected>Maze</option>
+<option value="mud-valley">Mud Valley</option>
+<option value="spiral">Spiral</option>
+</select>
+</div>
+
+<div class="ctrl-group">
+<label>Speed</label>
+<input type="range" id="speedSlider" min="0" max="500" value="100">
+<span id="speedLabel">100</span>
+</div>
+<div class="ctrl-group">
+<button id="runBtn">▶ Run</button>
+<button id="stepBtn">⏭ Step</button>
+<button id="pauseBtn">⏸ Pause</button>
+<button id="clearBtn">🗑 Clear</button>
+<button id="raceBtn">🏁 Race</button>
+</div>
+</div>
+<div id="main">
+<div id="canvas-wrap">
+<canvas id="mainCanvas"></canvas>
+<div id="no-path-msg">No path</div>
+</div>
+<div id="side">
+<div class="panel">
+<h3>Legend</h3>
+<div class="legend-item"><div class="legend-swatch" style="background:#4caf50"></div>Start</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#e94560"></div>Goal</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#222;border-color:#444"></div>Wall</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#8d6e3f"></div>Mud (cost 5)</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#1565c0"></div>Water (cost 10)</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#81d4fa"></div>Frontier</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#1a237e"></div>Visited</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#ff9800"></div>Current</div>
+<div class="legend-item"><div class="legend-swatch" style="background:#ffeb3b"></div>Path</div>
+</div>
+<div class="panel" id="statsPanel">
+<h3>Statistics</h3>
+<div class="stat-row"><span>Nodes Visited</span><span class="stat-val" id="statVisited">-</span></div>
+<div class="stat-row"><span>Path Length</span><span class="stat-val" id="statPathLen">-</span></div>
+<div class="stat-row"><span>Path Cost</span><span class="stat-val" id="statPathCost">-</span></div>
+<div class="stat-row"><span>Max Frontier</span><span class="stat-val" id="statMaxFrontier">-</span></div>
+<div class="stat-row"><span>Wall Time</span><span class="stat-val" id="statTime">-</span></div>
+</div>
+<div class="panel">
+<h3>Controls</h3>
+<div style="font-size:11px;line-height:1.6">
+<b>Left drag</b>: Paint walls<br>
+<b>Shift+drag</b>: Paint mud<br>
+<b>Ctrl+drag</b>: Paint water<br>
+<b>Right drag</b>: Erase<br>
+<b>Drag start/goal</b> to move
+</div>
+</div>
+</div>
+</div>
+<div id="race-overlay">
+<div id="race-header">
+<h2>Algorithm Race</h2>
+<button id="raceCloseBtn" style="font-size:16px">✕ Close</button>
+</div>
+<div id="race-grid"></div>
+<div id="race-table"></div>
+</div>
+<script>
+(function(){
+"use strict";
+
+const CELL = {EMPTY:0, WALL:1, MUD:2, WATER:3};
+const COST = {[CELL.EMPTY]:1, [CELL.MUD]:5, [CELL.WATER]:10};
+const SIZES = {small:[30,18], medium:[50,30], large:[80,48]};
+
+let cols=50, rows=30, cellSize=1;
+let grid, startR=15, startC=5, goalR=15, goalC=45;
+const visited=new Float64Array(rows*cols);
+const frontier=new Uint8Array(rows*cols);
+const visitOrder=new Float64Array(rows*cols);
+let searchState, searchAlgo, searchHeuristic, allowDiag=false;
+let currentCell=null, pathCells=[];
+let animTimer=null, animRunning=false, animPaused=false;
+let lastStepTime=0;
+let stats={visited:0,pathLen:0,pathCost:0,maxFrontier:0,time:0};
+let noPathFlash=0;
+let dragMode=null, dragStart=null;
+let mazeAnimTimer=null;
+
+const canvas=document.getElementById('mainCanvas');
+const ctx=canvas.getContext('2d');
+const wrap=document.getElementById('canvas-wrap');
+
+function initGrid(){
+grid=[];
+for(let r=0;r<rows;r++){grid[r]=[];for(let c=0;c<cols;c++)grid[r][c]=CELL.EMPTY;}
+visited=[];frontier=[];currentCell=null;pathCells=[];visitOrder=[];
+for(let r=0;r<rows;r++){visited[r]=new Float64Array(cols);frontier[r]=new Uint8Array(cols);}
+searchState=null;
+}
+
+function resizeCanvas(){
+const wr=wrap.clientWidth, wh=wrap.clientHeight;
+cellSize=Math.max(1,Math.floor(Math.min(wr/cols, wh/rows)));
+canvas.width=cols*cellSize;
+canvas.height=rows*cellSize;
+draw();
+}
+
+function draw(){
+ctx.clearRect(0,0,canvas.width,canvas.height);
+const now=performance.now();
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+const x=c*cellSize, y=r*cellSize;
+let col;
+if(r===startR&&c===startC) col='#4caf50';
+else if(r===goalR&&c===goalC) col='#e94560';
+else if(pathCells.some(p=>p[0]===r&&p[1]===c)) col='#ffeb3b';
+else if(currentCell&&currentCell[0]===r&&currentCell[1]===c) col='#ff9800';
+else if(frontier[r][c]) col='#81d4fa';
+else if(visited[r][c]>0){
+    const age=now-visitOrder[r][c];
+    const alpha=Math.max(0.1, 1 - (age/2000)); // fade over 2 seconds
+    col=`rgba(26, 35, 126, ${alpha})`; // #1a237e
+}
+else if(grid[r][c]===CELL.WALL) col='#222';
+else if(grid[r][c]===CELL.MUD) col='#8d6e3f';
+else if(grid[r][c]===CELL.WATER) col='#1565c0';
+else col='#1a1a2e';
+ctx.fillStyle=col;
+ctx.fillRect(x,y,cellSize,cellSize);
+if(cellSize>2){ctx.strokeStyle='rgba(255,255,255,0.05)';ctx.strokeRect(x,y,cellSize,cellSize);}
+}
+if(pathCells.length>1){
+ctx.beginPath();
+ctx.strokeStyle='#ffeb3b';
+ctx.lineWidth=Math.max(2,cellSize*0.3);
+ctx.lineCap='round';ctx.lineJoin='round';
+// Smooth path using quadratic curves
+ctx.moveTo(pathCells[0][1]*cellSize+cellSize/2, pathCells[0][0]*cellSize+cellSize/2);
+for(let i=1;i<pathCells.length-1;i++){
+const xc=(pathCells[i][1]+pathCells[i+1][1])/2*cellSize+cellSize/2;
+const yc=(pathCells[i][0]+pathCells[i+1][0])/2*cellSize+cellSize/2;
+ctx.quadraticCurveTo(pathCells[i][1]*cellSize+cellSize/2, pathCells[i][0]*cellSize+cellSize/2, xc, yc);
+}
+// Last segment
+const last=pathCells.length-1;
+ctx.lineTo(pathCells[last][1]*cellSize+cellSize/2, pathCells[last][0]*cellSize+cellSize/2);
+ctx.stroke();
+ctx.lineWidth=1;
+}
+if(noPathFlash>0){
+ctx.fillStyle=`rgba(233,69,96,${noPathFlash*0.3})`;
+ctx.fillRect(0,0,canvas.width,canvas.height);
+noPathFlash--;
+if(noPathFlash>0) requestAnimationFrame(draw);
+}
+}
+
+function getNeighbors(r,c){
+const dirs=allowDiag?[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]]:[[-1,0],[1,0],[0,-1],[0,1]];
+const res=[];
+for(const[dr,dc]of dirs){
+const nr=r+dr,nc=c+dc;
+if(nr<0||nr>=rows||nc<0||nc>=cols)continue;
+if(grid[nr][nc]===CELL.WALL)continue;
+if(allowDiag&&(dr!==0&&dc!==0)){
+if(grid[r+dr][c]===CELL.WALL&&grid[r][c+dc]===CELL.WALL)continue;
+if(grid[r][c+dc]===CELL.WALL&&grid[r+dr][c]===CELL.WALL)continue;
+}
+res.push([nr,nc]);
+}
+return res;
+}
+
+function heuristic(r,c,gr,gc,type){
+const dx=Math.abs(r-gr),dy=Math.abs(c-gc);
+switch(type){
+case'manhattan':return dx+dy;
+case'euclidean':return Math.sqrt(dx*dx+dy*dy);
+case'octile':{const mn=Math.min(dx,dy),mx=Math.max(dx,dy);return mx+(Math.SQRT2-2)*mn;}
+case'zero':return 0;
+default:return dx+dy;
+}
+}
+
+class MinHeap{
+constructor(){this.data=[];}
+push(item){this.data.push(item);this._up(this.data.length-1);}
+pop(){const top=this.data[0];const last=this.data.pop();if(this.data.length>0){this.data[0]=last;this._down(0);}return top;}
+get size(){return this.data.length;}
+_up(i){while(i>0){const p=(i-1)>>1;if(this.data[i][0]<this.data[p][0]||(this.data[i][0]===this.data[p][0]&&this.data[i][1]<this.data[p][1])){[this.data[i],this.data[p]]=[this.data[p],this.data[i]];i=p;}else break;}}
+_down(i){const n=this.data.length;while(true){let s=i,l=2*i+1,r=2*i+2;if(l<n&&(this.data[l][0]<this.data[s][0]||(this.data[l][0]===this.data[s][0]&&this.data[l][1]<this.data[s][1]))s=l;if(r<n&&(this.data[r][0]<this.data[s][0]||(this.data[r][0]===this.data[s][0]&&this.data[r][1]<this.data[s][1]))s=r;if(s!==i){[this.data[i],this.data[s]]=[this.data[s],this.data[i]];i=s;}else break;}}
+}
+
+function createSearch(algo, heurType, diag, startR, startC, goalR, goalC, gridRef){
+const visitedSet=new Set();
+const frontierSet=new Set();
+const cameFrom=new Map();
+const gScore=new Map();
+const key=(r,c)=>r*cols+c;
+const unkey=k=>[Math.floor(k/cols),k%cols];
+
+let pq=new MinHeap();
+const startKey=key(startR,startC);
+gScore.set(startKey,0);
+frontierSet.add(startKey);
+
+if(algo==='bfs'){
+gScore.set(startKey,0);
+}else if(algo==='dijkstra'||algo==='astar'){
+const h=heurType==='zero'?0:heuristic(startR,startC,goalR,goalC,heurType);
+const f=algo==='astar'?h:0;
+pq.push([f,startKey]);
+}else if(algo==='greedy'){
+const h=heuristic(startR,startC,goalR,goalC,heurType);
+pq.push([h,startKey]);
+}
+
+return{
+visitedSet, frontierSet, cameFrom, gScore, pq, key, unkey,
+goalR, goalC, startR, startC, gridRef, algo, heurType, diag,
+steps:0, done:false, found:false,
+currentCell:null,
+maxFrontier:frontierSet.size,
+startTime:performance.now(),
+endTime:null,
+path:null,
+pathCost:0,
+nodesVisited:0,
+
+step(){
+if(this.done)return false;
+let cr,cc;
+if(this.algo==='bfs'){
+cr=this._stepBFS();
+}else{
+cr=this._stepPQ();
+}
+this.steps++;
+return cr!==null;
+},
+
+_stepBFS(){
+if(this.pq.size===0){this.done=true;return null;}
+const k=this.frontierSet.values().next().value;
+if(k===undefined){this.done=true;return null;}
+let nk;
+for(const fk of this.frontierSet){nk=fk;break;}
+this.frontierSet.delete(nk);
+const[r,c]=this.unkey(nk);
+this.currentCell=[r,c];
+this.visitedSet.add(nk);
+this.nodesVisited++;
+if(r===this.goalR&&c===this.goalC){this._reconstruct(nk);this.done=true;this.found=true;return null;}
+for(const[nr,nc]of getNeighbors(r,c)){
+const nk2=this.key(nr,nc);
+if(this.visitedSet.has(nk2))continue;
+if(!this.frontierSet.has(nk2)){
+this.frontierSet.add(nk2);
+this.cameFrom.set(nk2,nk);
+this.gScore.set(nk2,0);
+}
+}
+this.maxFrontier=Math.max(this.maxFrontier,this.frontierSet.size);
+return this.currentCell;
+},
+
+_stepPQ(){
+while(this.pq.size>0){
+const[f,k]=this.pq.pop();
+if(this.visitedSet.has(k))continue;
+const[r,c]=this.unkey(k);
+this.frontierSet.delete(k);
+this.currentCell=[r,c];
+this.visitedSet.add(k);
+this.nodesVisited++;
+if(r===this.goalR&&c===this.goalC){this._reconstruct(k);this.done=true;this.found=true;return null;}
+const baseCost=this.gScore.get(k)||0;
+for(const[nr,nc]of getNeighbors(r,c)){
+const nk2=this.key(nr,nc);
+if(this.visitedSet.has(nk2))continue;
+let moveCost=1;
+if(this.diag){
+const dr=Math.abs(nr-r),dc=Math.abs(nc-c);
+if(dr+dc===2)moveCost=Math.SQRT2;
+}
+const terrainCost=COST[this.gridRef[nr][nc]];
+const newCost=baseCost+moveCost*terrainCost;
+if(!this.gScore.has(nk2)||newCost<this.gScore.get(nk2)){
+this.gScore.set(nk2,newCost);
+this.cameFrom.set(nk2,k);
+this.frontierSet.add(nk2);
+let h=0;
+if(this.algo==='astar')h=heuristic(nr,nc,this.goalR,this.goalC,this.heurType);
+else if(this.algo==='greedy')h=heuristic(nr,nc,this.goalR,this.goalC,this.heurType);
+const f2=this.algo==='dijkstra'?newCost:newCost+h;
+this.pq.push([f2,nk2]);
+}
+}
+this.maxFrontier=Math.max(this.maxFrontier,this.frontierSet.size);
+return this.currentCell;
+}
+this.done=true;
+return null;
+},
+
+_reconstruct(endKey){
+const path=[];
+let k=endKey;
+while(k!==undefined){
+path.push(this.unkey(k));
+k=this.cameFrom.get(k);
+}
+path.reverse();
+this.path=path;
+this.pathCost=this.gScore.get(endKey)||0;
+this.endTime=performance.now();
+}
+};
+}
+
+function runSearch(algo,heurType,diag){
+initGrid();
+searchState=createSearch(algo,heurType,diag,startR,startC,goalR,goalC,grid);
+searchAlgo=algo;
+searchHeuristic=heurType;
+allowDiag=diag;
+stats={visited:0,pathLen:0,pathCost:0,maxFrontier:0,time:0};
+animRunning=true;animPaused=false;
+document.getElementById('no-path-msg').style.display='none';
+if(animTimer)cancelAnimationFrame(animTimer);
+animate();
+}
+
+function animate(){
+if(!animRunning||animPaused)return;
+const speed=parseInt(document.getElementById('speedSlider').value);
+const stepsPerFrame=Math.max(1,Math.floor(speed/10));
+for(let i=0;i<stepsPerFrame;i++){
+if(searchState.done)break;
+searchState.step();
+}
+updateFrontierVisited();
+draw();
+if(searchState.done){
+animRunning=false;
+showStats();
+if(!searchState.found){
+noPathFlash=5;
+document.getElementById('no-path-msg').style.display='block';
+setTimeout(()=>{document.getElementById('no-path-msg').style.display='none';},2000);
+}
+return;
+}
+animTimer=requestAnimationFrame(animate);
+}
+
+function updateFrontierVisited(){
+if(!searchState)return;
+const now=performance.now();
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+const k=r*cols+c;
+if(searchState.frontierSet.has(k)){
+    frontierMap.set(k,1);
+}else{
+    frontierMap.delete(k);
+}
+if(searchState.visitedSet.has(k)){
+    if(!visitedMap.has(k)){
+        visitedMap.set(k,1);
+        visitOrderMap.set(k,now);
+    }
+}else{
+    visitedMap.delete(k);
+    visitOrderMap.delete(k);
+}
+}
+currentCell=searchState.currentCell;
+if(searchState.path)pathCells=searchState.path;
+}
+
+function showStats(){
+if(!searchState)return;
+const s=searchState;
+const time=s.endTime?(s.endTime-s.startTime):0;
+document.getElementById('statVisited').textContent=s.nodesVisited;
+document.getElementById('statPathLen').textContent=s.found?s.path.length:0;
+document.getElementById('statPathCost').textContent=s.found?s.pathCost.toFixed(2):'-';
+document.getElementById('statMaxFrontier').textContent=s.maxFrontier;
+document.getElementById('statTime').textContent=time.toFixed(1)+'ms';
+}
+
+function clearSearch(){
+if(animTimer)cancelAnimationFrame(animTimer);
+animRunning=false;animPaused=false;
+initGrid();
+currentCell=null;pathCells=[];
+visitedMap.clear();frontierMap.clear();visitOrderMap.clear();
+document.getElementById('no-path-msg').style.display='none';
+document.getElementById('statVisited').textContent='-';
+document.getElementById('statPathLen').textContent='-';
+document.getElementById('statPathCost').textContent='-';
+document.getElementById('statMaxFrontier').textContent='-';
+document.getElementById('statTime').textContent='-';
+draw();
+}
+
+// Maze generators
+function generateMaze(){
+clearSearch();
+const type=document.getElementById('mazeSelect').value;
+switch(type){
+case'backtracker':animateBacktracker();break;
+case'prim':animatePrim();break;
+case'division':animateDivision();break;
+case'terrain':generateTerrain();break;
+}
+}
+
+function animateBacktracker(){
+initGrid();
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)grid[r][c]=CELL.WALL;
+const stack=[];
+const visitedM=new Set();
+let cr=1,cc=1;
+if(cr%2===0)cr--;if(cc%2===0)cc--;
+cr=1;cc=1;
+grid[cr][cc]=CELL.EMPTY;
+visitedM.add(cr*cols+cc);
+stack.push([cr,cc]);
+const steps=[];
+
+function record(){steps.push(grid.map(r=>[...r]));}
+record();
+
+while(stack.length>0){
+const[r,c]=stack[stack.length-1];
+const dirs=[];
+for(const[dr,dc]of[[-2,0],[2,0],[0,-2],[0,2]]){
+const nr=r+dr,nc=c+dc;
+if(nr>0&&nr<rows-1&&nc>0&&nc<cols-1&&!visitedM.has(nr*cols+nc))dirs.push([nr,nc,r+dr/2,c+dc/2]);
+}
+if(dirs.length>0){
+const[nr,nc,wr,wc]=dirs[Math.floor(Math.random()*dirs.length)];
+grid[nr][nc]=CELL.EMPTY;
+grid[wr][wc]=CELL.EMPTY;
+visitedM.add(nr*cols+nc);
+stack.push([nr,nc]);
+}else{stack.pop();}
+if(stack.length%3===0){record();}
+}
+record();
+animateSteps(steps);
+}
+
+function animatePrim(){
+initGrid();
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)grid[r][c]=CELL.WALL;
+const frontierCells=[];
+const inMaze=new Set();
+const steps=[];
+function record(){steps.push(grid.map(r=>[...r]));}
+
+let sr=1,sc=1;
+grid[sr][sc]=CELL.EMPTY;
+inMaze.add(sr*cols+sc);
+addFrontier(sr,sc);
+record();
+
+function addFrontier(r,c){
+for(const[dr,dc]of[[-2,0],[2,0],[0,-2],[0,2]]){
+const nr=r+dr,nc=c+dc;
+if(nr>0&&nr<rows-1&&nc>0&&nc<cols-1&&!inMaze.has(nr*cols+nc)){
+frontierCells.push([nr,nc,r+dr/2,c+dc/2]);
+}
+}
+}
+
+while(frontierCells.length>0){
+const idx=Math.floor(Math.random()*frontierCells.length);
+const[nr,nc,wr,wc]=frontierCells.splice(idx,1)[0];
+if(!inMaze.has(nr*cols+nc)){
+grid[nr][nc]=CELL.EMPTY;
+grid[wr][wc]=CELL.EMPTY;
+inMaze.add(nr*cols+nc);
+addFrontier(nr,nc);
+}
+if(frontierCells.length%5===0)record();
+}
+record();
+animateSteps(steps);
+}
+
+function animateDivision(){
+initGrid();
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)grid[r][c]=(r===0||r===rows-1||c===0||c===cols-1)?CELL.WALL:CELL.EMPTY;
+const steps=[];
+function record(){steps.push(grid.map(r=>[...r]));}
+record();
+
+function divide(x,y,w,h){
+if(w<3||h<3)return;
+const horizontal=Math.random()<0.5;
+if(horizontal){
+const dy=y+2+Math.floor(Math.random()*Math.floor((h-2)/2))*2;
+const gap=x+Math.floor(Math.random()*w);
+for(let c=x;c<x+w;c++){if(c!==gap)grid[dy][c]=CELL.WALL;}
+if(steps.length<500)record();
+const d1=dy-y, d2=y+h-dy-1;
+divide(x,y,w,d1);
+divide(x,dy+1,w,d2);
+}else{
+const dx=x+2+Math.floor(Math.random()*Math.floor((w-2)/2))*2;
+const gap=y+Math.floor(Math.random()*h);
+for(let r=y;r<y+h;r++){if(r!==gap)grid[r][dx]=CELL.WALL;}
+if(steps.length<500)record();
+const d1=dx-x, d2=x+w-dx-1;
+divide(x,y,d1,h);
+divide(dx+1,y,d2,h);
+}
+}
+divide(1,1,cols-2,rows-2);
+record();
+animateSteps(steps);
+}
+
+function generateTerrain(){
+initGrid();
+// Simple value noise for patches
+const noiseGrid=[];
+for(let r=0;r<rows;r++){
+noiseGrid[r]=[];
+for(let c=0;c<cols;c++){
+// Use sine waves for smooth noise
+const nx=c/cols*Math.PI*4;
+const ny=r/rows*Math.PI*4;
+const noise=Math.sin(nx)*Math.cos(ny)*0.5+0.5;
+noiseGrid[r][c]=noise;
+}
+}
+// Generate terrain based on noise
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+const noise=noiseGrid[r][c];
+const rand=Math.random();
+if(noise>0.7&&rand<0.25)grid[r][c]=CELL.WALL;
+else if(noise>0.5&&rand<0.15)grid[r][c]=CELL.MUD;
+else if(noise<0.3&&rand<0.1)grid[r][c]=CELL.WATER;
+else grid[r][c]=CELL.EMPTY;
+}
+// Ensure start and goal are clear
+grid[startR][startC]=CELL.EMPTY;
+grid[goalR][goalC]=CELL.EMPTY;
+draw();
+}
+
+function animateSteps(steps){
+let i=0;
+if(mazeAnimTimer)cancelAnimationFrame(mazeAnimTimer);
+const speed=parseInt(document.getElementById('speedSlider').value);
+if(speed===0){
+    // Instant mode
+    for(let j=0;j<steps.length;j++){
+        grid=steps[j].map(r=>[...r]);
+    }
+    draw();
+    return;
+}
+function step(){
+const batch=Math.max(1,Math.floor(speed/20));
+for(let j=0;j<batch&&i<steps.length;j++,i++){
+grid=steps[i].map(r=>[...r]);
+}
+draw();
+if(i<steps.length){mazeAnimTimer=requestAnimationFrame(step);}
+}
+step();
+}
+
+// Mouse handling
+let mouseDown=false, mouseButton=0;
+canvas.addEventListener('mousedown',e=>{
+e.preventDefault();
+const rect=canvas.getBoundingClientRect();
+const c=Math.floor((e.clientX-rect.left)/cellSize);
+const r=Math.floor((e.clientY-rect.top)/cellSize);
+if(r<0||r>=rows||c<0||c>=cols)return;
+
+if(r===startR&&c===startC){dragMode='start';return;}
+if(r===goalR&&c===goalC){dragMode='goal';return;}
+
+mouseDown=true;mouseButton=e.button;
+paintCell(r,c,e);
+});
+
+canvas.addEventListener('mousemove',e=>{
+const rect=canvas.getBoundingClientRect();
+const c=Math.floor((e.clientX-rect.left)/cellSize);
+const r=Math.floor((e.clientY-rect.top)/cellSize);
+if(r<0||r>=rows||c<0||c>=cols)return;
+
+if(dragMode==='start'){startR=r;startC=c;draw();return;}
+if(dragMode==='goal'){goalR=r;goalC=c;draw();return;}
+if(mouseDown)paintCell(r,c,e);
+});
+
+canvas.addEventListener('mouseup',()=>{mouseDown=false;dragMode=null;});
+canvas.addEventListener('mouseleave',()=>{mouseDown=false;dragMode=null;});
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+
+function paintCell(r,c,e){
+if(r===startR&&c===startC)return;
+if(r===goalR&&c===goalC)return;
+if(e.button===2){grid[r][c]=CELL.EMPTY;}
+else if(e.ctrlKey){grid[r][c]=CELL.WATER;}
+else if(e.shiftKey){grid[r][c]=CELL.MUD;}
+else{grid[r][c]=CELL.WALL;}
+draw();
+}
+
+// Touch support
+canvas.addEventListener('touchstart',e=>{
+e.preventDefault();
+const touch=e.touches[0];
+const rect=canvas.getBoundingClientRect();
+const c=Math.floor((touch.clientX-rect.left)/cellSize);
+const r=Math.floor((touch.clientY-rect.top)/cellSize);
+if(r<0||r>=rows||c<0||c>=cols)return;
+if(r===startR&&c===startC){dragMode='start';return;}
+if(r===goalR&&c===goalC){dragMode='goal';return;}
+mouseDown=true;
+paintCell(r,c,{button:0,ctrlKey:false,shiftKey:false});
+},{passive:false});
+
+canvas.addEventListener('touchmove',e=>{
+e.preventDefault();
+const touch=e.touches[0];
+const rect=canvas.getBoundingClientRect();
+const c=Math.floor((touch.clientX-rect.left)/cellSize);
+const r=Math.floor((touch.clientY-rect.top)/cellSize);
+if(r<0||r>=rows||c<0||c>=cols)return;
+if(dragMode==='start'){startR=r;startC=c;draw();return;}
+if(dragMode==='goal'){goalR=r;goalC=c;draw();return;}
+if(mouseDown)paintCell(r,c,{button:0,ctrlKey:false,shiftKey:false});
+},{passive:false});
+
+canvas.addEventListener('touchend',()=>{mouseDown=false;dragMode=null;});
+
+// Race mode
+function startRace(){
+const overlay=document.getElementById('race-overlay');
+const raceGrid=document.getElementById('race-grid');
+const raceTable=document.getElementById('race-table');
+raceGrid.innerHTML='';
+raceTable.innerHTML='';
+raceTable.style.display='none';
+overlay.style.display='flex';
+
+const algos=[
+{name:'BFS',algo:'bfs',heur:'zero'},
+{name:'Dijkstra',algo:'dijkstra',heur:'zero'},
+{name:'Greedy Best-First',algo:'greedy',heur:'manhattan'},
+{name:'A* (Manhattan)',algo:'astar',heur:'manhattan'}
+];
+
+const raceStates=[];
+const raceCanvases=[];
+
+for(let i=0;i<4;i++){
+const cell=document.createElement('div');
+cell.className='race-cell';
+const title=document.createElement('div');
+title.className='race-title';
+title.textContent=algos[i].name;
+const cvs=document.createElement('canvas');
+cvs.id='raceCanvas'+i;
+const info=document.createElement('div');
+info.className='race-info';
+info.id='raceInfo'+i;
+info.innerHTML='<span>Visited: -</span><span>Path: -</span><span>Cost: -</span><span>Time: -</span>';
+cell.appendChild(title);
+cell.appendChild(cvs);
+cell.appendChild(info);
+raceGrid.appendChild(cell);
+raceCanvases.push(cvs);
+raceStates.push(null);
+}
+
+// Create grid copies for each algorithm
+const gridCopies=[];
+for(let i=0;i<4;i++){
+const g=[];
+for(let r=0;r<rows;r++){g[r]=[];for(let c=0;c<cols;c++)g[r][c]=grid[r][c];}
+gridCopies.push(g);
+}
+
+for(let i=0;i<4;i++){
+raceStates[i]=createSearch(algos[i].algo, algos[i].heur, allowDiag, startR, startC, goalR, goalC, gridCopies[i]);
+}
+
+let raceRunning=true;
+function raceAnimate(){
+if(!raceRunning)return;
+let allDone=true;
+for(let i=0;i<4;i++){
+const s=raceStates[i];
+if(!s.done){
+allDone=false;
+const speed=parseInt(document.getElementById('speedSlider').value);
+const batch=Math.max(1,Math.floor(speed/15));
+for(let j=0;j<batch;j++){if(s.done)break;s.step();}
+}
+drawRaceCanvas(raceCanvases[i], s, i);
+const info=document.getElementById('raceInfo'+i);
+const time=s.endTime?(s.endTime-s.startTime):(performance.now()-s.startTime);
+info.innerHTML=`<span>Visited: ${s.nodesVisited}</span><span>Path: ${s.found?s.path.length:'-'}</span><span>Cost: ${s.found?s.pathCost.toFixed(2):'-'}</span><span>Time: ${time.toFixed(1)}ms</span>`;
+}
+
+if(allDone){
+raceRunning=false;
+showRaceResults(algos,raceStates);
+return;
+}
+requestAnimationFrame(raceAnimate);
+}
+raceAnimate();
+}
+
+function drawRaceCanvas(cvs, state, idx){
+const w=cvs.parentElement.clientWidth;
+const h=cvs.parentElement.clientHeight-cvs.parentElement.querySelector('.race-title').clientHeight-cvs.parentElement.querySelector('.race-info').clientHeight;
+cvs.width=w||400;
+cvs.height=h||200;
+const cx=cvs.getContext('2d');
+const cs=Math.max(1,Math.floor(Math.min(w/cols,h/rows)));
+cvs.width=cols*cs;
+cvs.height=rows*cs;
+
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+const x=c*cs,y=r*cs;
+let col;
+if(r===startR&&c===startC)col='#4caf50';
+else if(r===goalR&&c===goalC)col='#e94560';
+else if(state.path&&state.path.some(p=>p[0]===r&&p[1]===c))col='#ffeb3b';
+else if(state.currentCell&&state.currentCell[0]===r&&state.currentCell[1]===c)col='#ff9800';
+else if(state.frontierSet.has(state.key(r,c)))col='#81d4fa';
+else if(state.visitedSet.has(state.key(r,c)))col='#1a237e';
+else if(state.gridRef[r][c]===CELL.WALL)col='#222';
+else if(state.gridRef[r][c]===CELL.MUD)col='#8d6e3f';
+else if(state.gridRef[r][c]===CELL.WATER)col='#1565c0';
+else col='#1a1a2e';
+cx.fillStyle=col;
+cx.fillRect(x,y,cs,cs);
+}
+if(state.path&&state.path.length>1){
+cx.beginPath();
+cx.strokeStyle='#ffeb3b';
+cx.lineWidth=Math.max(2,cs*0.3);
+cx.lineCap='round';cx.lineJoin='round';
+cx.moveTo(state.path[0][1]*cs+cs/2,state.path[0][0]*cs+cs/2);
+for(let i=1;i<state.path.length;i++)cx.lineTo(state.path[i][1]*cs+cs/2,state.path[i][0]*cs+cs/2);
+cx.stroke();
+}
+}
+
+function showRaceResults(algos,states){
+const table=document.getElementById('race-table');
+let html='<table><tr><th>Algorithm</th><th>Nodes Visited</th><th>Path Length</th><th>Path Cost</th><th>Time</th><th>Rank</th></tr>';
+const sorted=states.map((s,i)=>({i,name:algos[i].name,s}));
+sorted.sort((a,b)=>a.s.nodesVisited-b.s.nodesVisited);
+const rankMap={};
+sorted.forEach((item,idx)=>{rankMap[item.i]=idx+1;});
+for(let i=0;i<4;i++){
+const s=states[i];
+const time=s.endTime?(s.endTime-s.startTime):0;
+const isBest=rankMap[i]===1;
+html+=`<tr${isBest?' class="best"':''}><td>${algos[i].name}</td><td>${s.nodesVisited}</td><td>${s.found?s.path.length:'-'}</td><td>${s.found?s.pathCost.toFixed(2):'-'}</td><td>${time.toFixed(1)}ms</td><td>#${rankMap[i]}</td></tr>`;
+}
+html+='</table>';
+table.innerHTML=html;
+table.style.display='block';
+}
+
+document.getElementById('raceCloseBtn').addEventListener('click',()=>{
+document.getElementById('race-overlay').style.display='none';
+});
+
+// Controls
+document.getElementById('runBtn').addEventListener('click',()=>{
+clearSearch();
+const algo=document.getElementById('algoSelect').value;
+const heur=document.getElementById('heurSelect').value;
+const diag=document.getElementById('diagToggle').checked;
+runSearch(algo,heur,diag);
+});
+
+document.getElementById('stepBtn').addEventListener('click',()=>{
+if(!searchState){
+const algo=document.getElementById('algoSelect').value;
+const heur=document.getElementById('heurSelect').value;
+const diag=document.getElementById('diagToggle').checked;
+initGrid();
+searchState=createSearch(algo,heur,diag,startR,startC,goalR,goalC,grid);
+searchAlgo=algo;searchHeuristic=heur;allowDiag=diag;
+}
+if(searchState&&!searchState.done){
+searchState.step();
+updateFrontierVisited();
+draw();
+if(searchState.done){showStats();if(!searchState.found){noPathFlash=5;document.getElementById('no-path-msg').style.display='block';setTimeout(()=>{document.getElementById('no-path-msg').style.display='none';},2000);}}
+}
+});
+
+document.getElementById('pauseBtn').addEventListener('click',()=>{
+animPaused=!animPaused;
+document.getElementById('pauseBtn').textContent=animPaused?'▶ Resume':'⏸ Pause';
+if(!animPaused&&animRunning)animate();
+});
+
+document.getElementById('clearBtn').addEventListener('click',()=>{
+clearSearch();
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)grid[r][c]=CELL.EMPTY;
+draw();
+});
+
+document.getElementById('genMazeBtn').addEventListener('click',generateMaze);
+
+document.getElementById('speedSlider').addEventListener('input',function(){
+document.getElementById('speedLabel').textContent=this.value==='0'?'Instant':this.value;
+});
+
+document.getElementById('presetSelect').addEventListener('change',function(){
+const preset=this.value;
+initGrid();
+if(preset==='maze'){
+    generateMaze();
+}else if(preset==='mud-valley'){
+    for(let r=1;r<rows-1;r++){
+        for(let c=1;c<cols-1;c++){
+            if(r===Math.floor(rows/2)){
+                grid[r][c]=CELL.MUD;
+            }
+        }
+    }
+    draw();
+}else if(preset==='spiral'){
+    const midR=Math.floor(rows/2), midC=Math.floor(cols/2);
+    for(let r=1;r<rows-1;r++){
+        for(let c=1;c<cols-1;c++){
+            const dr=Math.abs(r-midR), dc=Math.abs(c-midC);
+            if((dr+dc)%(Math.min(rows,cols)/4)<2){
+                grid[r][c]=CELL.WALL;
+            }
+        }
+    }
+    grid[startR][startC]=CELL.EMPTY;
+    grid[goalR][goalC]=CELL.EMPTY;
+    draw();
+}
+});
+
+document.getElementById('speedSlider').addEventListener('input',function(){
+const val=parseInt(this.value);
+document.getElementById('speedLabel').textContent=val===0?'Instant':val;
+});
+
+document.getElementById('presetSelect').addEventListener('change',function(){
+const preset=this.value;
+initGrid();
+if(preset==='maze'){
+    generateMaze();
+}else if(preset==='mud-valley'){
+    for(let r=1;r<rows-1;r++){
+        for(let c=1;c<cols-1;c++){
+            if(r===Math.floor(rows/2)){
+                grid[r][c]=CELL.MUD;
+            }
+        }
+    }
+    draw();
+}else if(preset==='spiral'){
+    const midR=Math.floor(rows/2), midC=Math.floor(cols/2);
+    for(let r=1;r<rows-1;r++){
+        for(let c=1;c<cols-1;c++){
+            const dr=Math.abs(r-midR), dc=Math.abs(c-midC);
+            if((dr+dc)%(Math.min(rows,cols)/4)<2){
+                grid[r][c]=CELL.WALL;
+            }
+        }
+    }
+    grid[startR][startC]=CELL.EMPTY;
+    grid[goalR][goalC]=CELL.EMPTY;
+    draw();
+}
+});
+
+document.getElementById('raceBtn').addEventListener('click',startRace);
+
+document.getElementById('sizeSelect').addEventListener('change',function(){
+const[s,c]=[SIZES[this.value]];
+cols=s;rows=c;
+startR=Math.floor(rows/2);startC=Math.floor(cols*0.1);
+goalR=Math.floor(rows/2);goalC=Math.floor(cols*0.9);
+clearSearch();
+resizeCanvas();
+});
+
+window.addEventListener('resize',resizeCanvas);
+
+// Init
+initGrid();
+resizeCanvas();
+generateMaze();
+setTimeout(()=>{
+const algo=document.getElementById('algoSelect').value;
+const heur=document.getElementById('heurSelect').value;
+const diag=document.getElementById('diagToggle').checked;
+runSearch(algo,heur,diag);
+},500);
+
+
+// Keyboard shortcuts
+document.addEventListener('keydown',e=>{
+if(e.key==='Enter'){
+    document.getElementById('runBtn').click();
+}else if(e.key==='ArrowRight'){
+    document.getElementById('stepBtn').click();
+}else if(e.key===' '){
+    e.preventDefault();
+    document.getElementById('pauseBtn').click();
+}else if(e.key==='c'||e.key==='C'){
+    document.getElementById('clearBtn').click();
+}else if(e.key==='x'||e.key==='X'){
+    // Clear all including maze and reset to empty
+    initGrid();
+    for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)grid[r][c]=CELL.EMPTY;
+    draw();
+}
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown',e=>{
+if(e.key==='Enter'){
+    document.getElementById('runBtn').click();
+}else if(e.key==='ArrowRight'){
+    document.getElementById('stepBtn').click();
+}else if(e.key===' '){
+    e.preventDefault();
+    document.getElementById('pauseBtn').click();
+}else if(e.key==='c'||e.key==='C'){
+    document.getElementById('clearBtn').click();
+}else if(e.key==='x'||e.key==='X'){
+    // Clear all including maze and reset to empty
+    initGrid();
+    for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)grid[r][c]=CELL.EMPTY;
+    draw();
+}
+});
+})();
+</script>
+</body>
+</html>

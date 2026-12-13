@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hydraulic Erosion Simulator</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a2e;color:#e0e0e0;font-family:'Segoe UI',Arial,sans-serif;overflow:hidden;display:flex;height:100vh;width:100vw}
+#controls{width:280px;min-width:280px;background:#16213e;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;border-right:1px solid #0f3460;font-size:13px}
+#controls::-webkit-scrollbar{width:6px}
+#controls::-webkit-scrollbar-thumb{background:#0f3460;border-radius:3px}
+#controls h2{color:#e94560;font-size:16px;margin:4px 0;border-bottom:1px solid #0f3460;padding-bottom:4px}
+.ctrl-group{display:flex;flex-direction:column;gap:2px}
+.ctrl-group label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#a0a0c0}
+.ctrl-group label span{color:#e94560;font-weight:bold;min-width:40px;text-align:right}
+input[type=range]{width:100%;height:6px;-webkit-appearance:none;background:#0f3460;border-radius:3px;outline:none;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#e94560;cursor:pointer}
+input[type=number],select{background:#0f3460;color:#e0e0e0;border:1px solid #1a1a4e;padding:4px 6px;border-radius:4px;font-size:12px;width:100%}
+input[type=number]:focus,select:focus{outline:1px solid #e94560}
+.btn-row{display:flex;gap:4px;flex-wrap:wrap}
+button{background:#0f3460;color:#e0e0e0;border:1px solid #1a1a4e;padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px;transition:background .2s}
+button:hover{background:#e94560}
+button.active{background:#e94560;color:#fff}
+.toggle-row{display:flex;align-items:center;gap:8px}
+.toggle-row input[type=checkbox]{accent-color:#e94560;width:16px;height:16px}
+#viewport{flex:1;position:relative;background:#0a0a1a}
+#gl-canvas,#c2d-canvas{position:absolute;top:0;left:0;width:100%;height:100%}
+#c2d-canvas{display:none}
+#hud{position:absolute;top:8px;right:8px;background:rgba(15,52,96,.85);padding:8px 12px;border-radius:6px;font-size:12px;line-height:1.6;pointer-events:none;z-index:10}
+#view-tabs{position:absolute;top:8px;left:8px;display:flex;gap:4px;z-index:10}
+#view-tabs button{font-size:11px;padding:4px 10px}
+.section{margin-top:4px}
+</style>
+</head>
+<body>
+<div id="controls">
+<h2>🌍 Hydraulic Erosion</h2>
+<div class="ctrl-group">
+<label>Seed</label>
+<div class="btn-row"><input type="number" id="seed" value="42" style="flex:1"><button id="btn-rand-seed" onclick="randomSeed()">🎲</button></div>
+</div>
+<div class="ctrl-group">
+<label>Terrain Size</label>
+<select id="terrain-size"><option value="128">128×128</option><option value="256" selected>256×256</option><option value="512">512×512</option></select>
+</div>
+<div class="toggle-row"><input type="checkbox" id="island" checked><label for="island">Island (radial falloff)</label></div>
+<h2>💧 Erosion</h2>
+<div class="ctrl-group"><label>Drops/Frame <span id="v-drops">2000</span></label><input type="range" id="drops" min="100" max="20000" value="2000" oninput="document.getElementById('v-drops').textContent=this.value"></div>
+<div class="ctrl-group"><label>Inertia <span id="v-inertia">0.05</span></label><input type="range" id="inertia" min="0" max="30" value="5" oninput="document.getElementById('v-inertia').textContent=(this.value/100).toFixed(2)"></div>
+<div class="ctrl-group"><label>Capacity Factor <span id="v-cap">0.05</span></label><input type="range" id="cap" min="1" max="20" value="5" oninput="document.getElementById('v-cap').textContent=(this.value/100).toFixed(2)"></div>
+<div class="ctrl-group"><label>Erosion Rate <span id="v-er">0.3</span></label><input type="range" id="erate" min="1" max="100" value="30" oninput="document.getElementById('v-er').textContent=(this.value/100).toFixed(2)"></div>
+<div class="ctrl-group"><label>Deposition Rate <span id="v-dep">0.3</span></label><input type="range" id="drate" min="1" max="100" value="30" oninput="document.getElementById('v-dep').textContent=(this.value/100).toFixed(2)"></div>
+<div class="ctrl-group"><label>Evaporation <span id="v-evap">0.02</span></label><input type="range" id="evap" min="1" max="10" value="2" oninput="document.getElementById('v-evap').textContent=(this.value/100).toFixed(2)"></div>
+<div class="ctrl-group"><label>Erosion Radius <span id="v-rad">3</span></label><input type="range" id="erad" min="1" max="7" value="3" oninput="document.getElementById('v-rad').textContent=this.value"></div>
+<div class="ctrl-group"><label>Min Slope <span id="v-ms">0.01</span></label><input type="range" id="minslope" min="1" max="100" value="1" oninput="document.getElementById('v-ms').textContent=(this.value/100).toFixed(2)"></div>
+<div class="ctrl-group"><label>Gravity <span id="v-grav">4.0</span></label><input type="range" id="grav" min="10" max="100" value="40" oninput="document.getElementById('v-grav').textContent=(this.value/10).toFixed(1)"></div>
+<h2>🌋 Thermal Erosion</h2>
+<div class="toggle-row"><input type="checkbox" id="thermal"><label for="thermal">Enable Thermal Erosion</label></div>
+<div class="ctrl-group"><label>Talus Angle <span id="v-talus">0.5</span></label><input type="range" id="talus" min="1" max="20" value="5" oninput="document.getElementById('v-talus').textContent=(this.value/100).toFixed(2)"></div>
+<h2>🎨 Rendering</h2>
+<div class="ctrl-group"><label>Height Exaggeration <span id="v-exag">1.5</span></label><input type="range" id="exag" min="1" max="50" value="15" oninput="document.getElementById('v-exag').textContent=(this.value/10).toFixed(1)"></div>
+<div class="ctrl-group"><label>Sea Level <span id="v-sea">0.25</span></label><input type="range" id="sealevel" min="0" max="100" value="25" oninput="document.getElementById('v-sea').textContent=(this.value/100).toFixed(2)"></div>
+<h2>⚡ Actions</h2>
+<div class="btn-row">
+<button id="btn-play" onclick="togglePlay()">⏸ Pause</button>
+<button onclick="resetTerrain()">↺ Reset</button>
+<button onclick="regenerate()">🔄 Regenerate</button>
+<button onclick="exportPNG()">📷 Export</button>
+</div>
+</div>
+<div id="viewport">
+<div id="view-tabs">
+<button class="active" onclick="setView('3d')" id="tab-3d">3D</button>
+<button onclick="setView('heightmap')" id="tab-heightmap">Heightmap</button>
+<button onclick="setView('flow')" id="tab-flow">Flow Map</button>
+<button onclick="setView('beforeafter')" id="tab-beforeafter">Before/After</button>
+</div>
+<canvas id="gl-canvas"></canvas>
+<canvas id="c2d-canvas"></canvas>
+<div id="hud">
+<div>Drops: <span id="hud-drops">0</span></div>
+<div>Time: <span id="hud-time">0</span> ms</div>
+<div>FPS: <span id="hud-fps">0</span></div>
+</div>
+</div>
+<script>
+// ===== PRNG =====
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+var rng=mulberry32(42);
+function randomSeed(){var s=Math.floor(Math.random()*999999);document.getElementById('seed').value=s;regenerate()}
+
+// ===== Perlin Noise =====
+var perm=new Uint8Array(512),grad3=[[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],[1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],[0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]];
+function initNoise(seed){
+  var r=mulberry32(seed);
+  var p=new Uint8Array(256);
+  for(var i=0;i<256;i++)p[i]=i;
+  for(var i=255;i>0;i--){var j=Math.floor(r()*( i+1));var t=p[i];p[i]=p[j];p[j]=t}
+  for(var i=0;i<512;i++)perm[i]=p[i&255];
+}
+function fade(t){return t*t*t*(t*(t*6-15)+10)}
+function lerp(a,b,t){return a+t*(b-a)}
+function dot3(g,x,y,z){return g[0]*x+g[1]*y+g[2]*z}
+function perlin3(x,y,z){
+  var X=Math.floor(x)&255,Y=Math.floor(y)&255,Z=Math.floor(z)&255;
+  x-=Math.floor(x);y-=Math.floor(y);z-=Math.floor(z);
+  var u=fade(x),v=fade(y),w=fade(z);
+  var A=perm[X]+Y,AA=perm[A&255]+Z,AB=perm[(A+1)&255]+Z;
+  var B=perm[(X+1)&255]+Y,BA=perm[B&255]+Z,BB=perm[(B+1)&255]+Z;
+  var g=grad3;
+  return lerp(lerp(lerp(dot3(g[perm[AA&255]%12],x,y,z),dot3(g[perm[BA&255]%12],x-1,y,z),u),
+    lerp(dot3(g[perm[AB&255]%12],x,y-1,z),dot3(g[perm[BB&255]%12],x-1,y-1,z),u),v),
+    lerp(lerp(dot3(g[perm[(AA+1)&255]%12],x,y,z-1),dot3(g[perm[(BA+1)&255]%12],x-1,y,z-1),u),
+    lerp(dot3(g[perm[(AB+1)&255]%12],x,y-1,z-1),dot3(g[perm[(BB+1)&255]%12],x-1,y-1,z-1),u),v),w);
+}
+function fbm(x,y,octaves,lacunarity,gain){
+  var sum=0,amp=1,freq=1,max=0;
+  for(var i=0;i<octaves;i++){sum+=amp*perlin3(x*freq,y*freq,0);max+=amp;amp*=gain;freq*=lacunarity}
+  return sum/max;
+}
+function ridged(x,y,octaves,lacunarity,gain){
+  var sum=0,amp=1,freq=1,max=0;
+  for(var i=0;i<octaves;i++){var n=1-Math.abs(perlin3(x*freq,y*freq,0));sum+=amp*n*n;max+=amp;amp*=gain;freq*=lacunarity}
+  return sum/max;
+}
+
+// ===== State =====
+var N=256;
+var heightmap,originalMap,flowMap,depoMap;
+var playing=true,totalDrops=0;
+var currentView='3d';
+var camYaw=0.6,camPitch=0.8,camDist=1.5;
+var mouseDown=false,lastMX=0,lastMY=0;
+
+// ===== Terrain Generation =====
+function generateTerrain(){
+  var seed=parseInt(document.getElementById('seed').value)||42;
+  N=parseInt(document.getElementById('terrain-size').value);
+  initNoise(seed);
+  rng=mulberry32(seed);
+  heightmap=new Float32Array(N*N);
+  originalMap=new Float32Array(N*N);
+  flowMap=new Float32Array(N*N);
+  depoMap=new Float32Array(N*N);
+  var island=document.getElementById('island').checked;
+  var octaves=7;
+  for(var y=0;y<N;y++){
+    for(var x=0;x<N;x++){
+      var nx=x/N*4,ny=y/N*4;
+      var f=fbm(nx,ny,octaves,2.0,0.5);
+      var r=ridged(nx*0.7,ny*0.7,octaves,2.0,0.5);
+      var h=f*0.4+r*0.6;
+      h=(h+1)*0.5;
+      if(island){
+        var cx=(x/N-0.5)*2,cy=(y/N-0.5)*2;
+        var d=Math.sqrt(cx*cx+cy*cy);
+        var falloff=Math.max(0,1-d*1.2);
+        falloff=falloff*falloff;
+        h*=falloff;
+      }
+      h=Math.max(0,Math.min(1,h));
+      heightmap[y*N+x]=h;
+    }
+  }
+  originalMap.set(heightmap);
+  totalDrops=0;
+  updateGL();
+}
+
+function resetTerrain(){
+  heightmap.set(originalMap);
+  flowMap.fill(0);
+  depoMap.fill(0);
+  totalDrops=0;
+  updateGL();
+}
+function regenerate(){
+  generateTerrain();
+}
+
+// ===== Erosion =====
+function getParam(id){return parseFloat(document.getElementById(id).value)}
+function getParamDiv(id,div){return parseFloat(document.getElementById(id).value)/div}
+
+function simulateErosion(){
+  var numDrops=getParam('drops');
+  var inertia=getParamDiv('inertia',100);
+  var capFactor=getParamDiv('cap',100);
+  var erodeRate=getParamDiv('erate',100);
+  var depoRate=getParamDiv('dep',100);
+  var evapRate=getParamDiv('evap',100);
+  var radius=parseInt(document.getElementById('erad').value);
+  var minSlope=getParamDiv('minslope',100);
+  var gravity=getParamDiv('grav',10);
+  var doThermal=document.getElementById('thermal').checked;
+  var talusAngle=getParamDiv('talus',100);
+  var seaLevel=getParamDiv('sealevel',100);
+
+  for(var d=0;d<numDrops;d++){
+    var px=rng()*N,py=rng()*N;
+    var speed=1,water=1,sediment=0;
+    var dirX=0,dirY=0;
+    for(var step=0;step<64;step++){
+      var ix=Math.floor(px),iy=Math.floor(py);
+      if(ix<1||ix>=N-1||iy<1||iy>=N-1)break;
+      // Bilinear interpolation
+      var fx=px-ix,fy=py-iy;
+      var h00=heightmap[iy*N+ix],h10=heightmap[iy*N+ix+1];
+      var h01=heightmap[(iy+1)*N+ix],h11=heightmap[(iy+1)*N+ix+1];
+      var hHere=lerp(lerp(h00,h10,fx),lerp(h01,h11,fx),fy);
+      // Gradient
+      var gradX=((h10+h11)-(h00+h01))*0.5;
+      var gradY=((h01+h11)-(h00+h10))*0.5;
+      var slope=Math.sqrt(gradX*gradX+gradY*gradY);
+      // Update direction
+      if(slope>0.0001){
+        var ndx=-gradX/slope,ndy=-gradY/slope;
+        dirX=dirX*(1-inertia)+ndx*inertia;
+        dirY=dirY*(1-inertia)+ndy*inertia;
+      }
+      var dl=Math.sqrt(dirX*dirX+dirY*dirY);
+      if(dl>0){dirX/=dl;dirY/=dl}
+      // Move
+      var newPx=px+dirX,newPy=py+dirY;
+      var nix=Math.floor(newPx),niy=Math.floor(newPy);
+      if(nix<1||nix>=N-1||niy<1||niy>=N-1)break;
+      var nfx=newPx-nix,nfy=newPy-niy;
+      var nh00=heightmap[niy*N+nix],nh10=heightmap[niy*N+nix+1];
+      var nh01=heightmap[(niy+1)*N+nix],nh11=heightmap[(niy+1)*N+nix+1];
+      var hNew=lerp(lerp(nh00,nh10,nfx),lerp(nh01,nh11,nfx),nfy);
+      var dh=hNew-hHere;
+      // Speed
+      speed=Math.sqrt(Math.max(0,speed*speed+dh*gravity*0.01));
+      // Sediment capacity
+      var capacity=Math.max(slope,minSlope)*speed*water*capFactor;
+      // Deposit or erode
+      if(sediment>capacity||dh>0){
+        var depAmount=dh>0?Math.min(dh,sediment):Math.min((sediment-capacity)*depoRate,sediment);
+        if(depAmount>0){
+          sediment-=depAmount;
+          // Deposit around current position
+          var r=radius;
+          var wSum=0;
+          var weights=[];
+          for(var dy=-r;dy<=r;dy++){
+            for(var dx=-r;dx<=r;dx++){
+              var dist=Math.sqrt(dx*dx+dy*dy);
+              if(dist<=r){
+                var w=1/(1+dist);
+                weights.push({dx:dx,dy:dy,w:w});
+                wSum+=w;
+              }
+            }
+          }
+          for(var i=0;i<weights.length;i++){
+            var wx=Math.round(px)+weights[i].dx,wy=Math.round(py)+weights[i].dy;
+            if(wx>=0&&wx<N&&wy>=0&&wy<N){
+              var add=depAmount*(weights[i].w/wSum);
+              heightmap[wy*N+wx]+=add;
+              depoMap[wy*N+wx]=Math.min(1,depoMap[wy*N+wx]+add*10);
+            }
+          }
+        }
+      }else{
+        var erodeAmount=Math.min((sediment-capacity)*erodeRate,dh>0?dh:Math.max(0,hHere-seaLevel)*erodeRate*0.1);
+        if(erodeAmount>0){
+          var r=radius;
+          var wSum=0;
+          var weights=[];
+          for(var dy=-r;dy<=r;dy++){
+            for(var dx=-r;dx<=r;dx++){
+              var dist=Math.sqrt(dx*dx+dy*dy);
+              if(dist<=r){
+                var w=1/(1+dist*dist);
+                weights.push({dx:dx,dy:dy,w:w});
+                wSum+=w;
+              }
+            }
+          }
+          for(var i=0;i<weights.length;i++){
+            var wx=Math.round(px)+weights[i].dx,wy=Math.round(py)+weights[i].dy;
+            if(wx>=0&&wx<N&&wy>=0&&wy<N){
+              var idx=wy*N+wx;
+              var maxErode=heightmap[idx]-seaLevel;
+              var erode=Math.min(erodeAmount*(weights[i].w/wSum),Math.max(0,maxErode));
+              heightmap[idx]-=erode;
+            }
+          }
+          sediment+=erodeAmount;
+        }
+      }
+      // Evaporate
+      water*=(1-evapRate);
+      px=newPx;py=newPy;
+      totalDrops++;
+    }
+    // Flow accumulation
+    var fx=Math.floor(px),fy=Math.floor(py);
+    if(fx>=0&&fx<N&&fy>=0&&fy<N){
+      flowMap[fy*N+fx]+=1;
+    }
+  }
+
+  // Thermal erosion
+  if(doThermal){
+    var threshold=talusAngle;
+    for(var y=1;y<N-1;y++){
+      for(var x=1;x<N-1;x++){
+        var idx=y*N+x;
+        var h=heightmap[idx];
+        var neighbors=[heightmap[idx-1],heightmap[idx+1],heightmap[idx-N],heightmap[idx+N]];
+        var maxDiff=0,minH=h;
+        for(var i=0;i<4;i++){
+          var diff=h-neighbors[i];
+          if(diff>maxDiff)maxDiff=diff;
+          if(neighbors[i]<minH)minH=neighbors[i];
+        }
+        if(maxDiff>threshold){
+          var move=(maxDiff-threshold)*0.1;
+          heightmap[idx]-=move;
+          // Find lowest neighbor and add
+          for(var i=0;i<4;i++){
+            if(neighbors[i]<h){
+              var ni=idx+[-1,1,-N,N][i];
+              heightmap[ni]+=move*0.25;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ===== WebGL Rendering =====
+var gl,glCanvas,glProgram,glVAO;
+var posBuf,normBuf,uvBuf;
+var uMVP,uRes,uSeaLevel,uExag,uTime;
+var texHeight,texFlow,texDepo;
+var heightTexData,flowTexData,depoTexData;
+
+function initGL(){
+  glCanvas=document.getElementById('gl-canvas');
+  gl=glCanvas.getContext('webgl',{alpha:false,antialias:true,preserveDrawingBuffer:true});
+  if(!gl){alert('WebGL not supported');return}
+
+  var vsrc=`
+  attribute vec3 aPos;
+  attribute vec3 aNorm;
+  attribute vec2 aUV;
+  uniform mat4 uMVP;
+  varying vec3 vNorm;
+  varying vec2 vUV;
+  varying vec3 vPos;
+  void main(){
+    vPos=aPos;
+    vNorm=aNorm;
+    vUV=aUV;
+    gl_Position=uMVP*vec4(aPos,1.0);
+  }`;
+
+  var fsrc=`precision highp float;
+  varying vec3 vNorm;
+  varying vec2 vUV;
+  varying vec3 vPos;
+  uniform sampler2D uHeight;
+  uniform sampler2D uFlow;
+  uniform sampler2D uDepo;
+  uniform float uSeaLevel;
+  uniform float uExag;
+  void main(){
+    float h=texture2D(uHeight,vUV).r;
+    float flow=texture2D(uFlow,vUV).r;
+    float depo=texture2D(uDepo,vUV).r;
+    vec3 n=normalize(vNorm);
+    vec3 lightDir=normalize(vec3(0.5,0.8,0.3));
+    float diff=max(dot(n,lightDir),0.0);
+    float ambient=0.3;
+    float light=ambient+diff*0.7;
+    // Height-based coloring
+    float relH=(h-uSeaLevel)/(1.0-uSeaLevel+0.001);
+    float slope=1.0-abs(n.y);
+    vec3 sand=vec3(0.76,0.7,0.5);
+    vec3 grass=vec3(0.3,0.55,0.2);
+    vec3 rock=vec3(0.45,0.4,0.35);
+    vec3 snow=vec3(0.9,0.9,0.95);
+    vec3 water=vec3(0.1,0.2,0.5);
+    vec3 col;
+    if(h<uSeaLevel){
+      col=mix(water*0.8,water,smoothstep(0.0,uSeaLevel,h));
+    }else{
+      float t=clamp(relH,0.0,1.0);
+      if(t<0.1) col=mix(sand,grass,t/0.1);
+      else if(t<0.4) col=mix(grass,rock,(t-0.1)/0.3);
+      else if(t<0.7) col=mix(rock,rock*0.8,(t-0.4)/0.3);
+      else col=mix(rock,snow,(t-0.7)/0.3);
+      // Steep slopes -> rock
+      col=mix(col,rock,smoothstep(0.3,0.7,slope)*0.5);
+      // Snow on high flat
+      col=mix(col,snow,smoothstep(0.7,0.9,t)*(1.0-slope)*0.5);
+    }
+    // Deposition darkening
+    col=mix(col,col*0.6,clamp(depo*2.0,0.0,1.0));
+    // Flow glow (river networks)
+    float flowGlow=clamp(flow*0.001,0.0,1.0);
+    col+=vec3(0.05,0.1,0.2)*flowGlow;
+    col*=light;
+    // Fog
+    float fog=clamp(1.0-length(vPos)*0.15,0.0,1.0);
+    col=mix(vec3(0.6,0.7,0.85),col,fog);
+    gl_FragColor=vec4(col,1.0);
+  }`;
+
+  function createShader(src,type){
+    var s=gl.createShader(type);
+    gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){console.error(gl.getShaderInfoLog(s));return null}
+    return s;
+  }
+  var vs=createShader(vsrc,gl.VERTEX_SHADER);
+  var fs=createShader(fsrc,gl.FRAGMENT_SHADER);
+  glProgram=gl.createProgram();
+  gl.attachShader(glProgram,vs);gl.attachShader(glProgram,fs);
+  gl.linkProgram(glProgram);
+  if(!gl.getProgramParameter(glProgram,gl.LINK_STATUS)){console.error(gl.getProgramInfoLog(glProgram));return}
+  gl.useProgram(glProgram);
+
+  uMVP=gl.getUniformLocation(glProgram,'uMVP');
+  uSeaLevel=gl.getUniformLocation(glProgram,'uSeaLevel');
+  uExag=gl.getUniformLocation(glProgram,'uExag');
+  uHeight=gl.getUniformLocation(glProgram,'uHeight');
+  uFlow=gl.getUniformLocation(glProgram,'uFlow');
+  uDepo=gl.getUniformLocation(glProgram,'uDepo');
+
+  // Create textures
+  texHeight=gl.createTexture();
+  texFlow=gl.createTexture();
+  texDepo=gl.createTexture();
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+}
+
+function createMesh(){
+  // Delete old buffers
+  if(posBuf)gl.deleteBuffer(posBuf);
+  if(normBuf)gl.deleteBuffer(normBuf);
+  if(uvBuf)gl.deleteBuffer(uvBuf);
+
+  var n=N;
+  var verts=new Float32Array(n*n*3);
+  var norms=new Float32Array(n*n*3);
+  var uvs=new Float32Array(n*n*2);
+  var indices=[];
+
+  for(var y=0;y<n;y++){
+    for(var x=0;x<n;x++){
+      var i=y*n+x;
+      verts[i*3]=x/(n-1)-0.5;
+      verts[i*3+1]=0;
+      verts[i*3+2]=y/(n-1)-0.5;
+      uvs[i*2]=x/(n-1);
+      uvs[i*2+1]=y/(n-1);
+      // Normals will be computed in updateMesh
+      norms[i*3]=0;norms[i*3+1]=1;norms[i*3+2]=0;
+    }
+  }
+  for(var y=0;y<n-1;y++){
+    for(var x=0;x<n-1;x++){
+      var a=y*n+x,b=a+1,c=(y+1)*n+x,d=c+1;
+      indices.push(a,c,b,b,c,d);
+    }
+  }
+
+  posBuf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER,verts,gl.STATIC_DRAW);
+
+  normBuf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,normBuf);
+  gl.bufferData(gl.ARRAY_BUFFER,norms,gl.DYNAMIC_DRAW);
+
+  uvBuf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,uvBuf);
+  gl.bufferData(gl.ARRAY_BUFFER,uvs,gl.STATIC_DRAW);
+
+  var idxBuf=gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idxBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(indices),gl.STATIC_DRAW);
+
+  // Update textures
+  heightTexData=new Uint8Array(n*n*4);
+  flowTexData=new Uint8Array(n*n*4);
+  depoTexData=new Uint8Array(n*n*4);
+
+  gl.bindTexture(gl.TEXTURE_2D,texHeight);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+
+  gl.bindTexture(gl.TEXTURE_2D,texFlow);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+
+  gl.bindTexture(gl.TEXTURE_2D,texDepo);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+}
+
+function updateGL(){
+  if(!gl)return;
+  createMesh();
+}
+
+function updateTextures(){
+  if(!gl||!heightTexData)return;
+  var n=N;
+  for(var i=0;i<n*n;i++){
+    var h=heightmap[i];
+    var v=Math.max(0,Math.min(255,Math.floor(h*255)));
+    heightTexData[i*4]=v;heightTexData[i*4+1]=v;heightTexData[i*4+2]=v;heightTexData[i*4+3]=255;
+    var f=flowMap[i];
+    var fv=Math.max(0,Math.min(255,Math.floor(f*0.5)));
+    flowTexData[i*4]=fv;flowTexData[i*4+1]=fv;flowTexData[i*4+2]=fv;flowTexData[i*4+3]=255;
+    var dp=depoMap[i];
+    var dv=Math.max(0,Math.min(255,Math.floor(dp*255)));
+    depoTexData[i*4]=dv;depoTexData[i*4+1]=dv;depoTexData[i*4+2]=dv;depoTexData[i*4+3]=255;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D,texHeight);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,N,gl.RGBA,gl.UNSIGNED_BYTE,heightTexData);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,texFlow);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,N,gl.RGBA,gl.UNSIGNED_BYTE,flowTexData);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D,texDepo);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,N,gl.RGBA,gl.UNSIGNED_BYTE,depoTexData);
+  gl.uniform1i(gl.getUniformLocation(glProgram,'uHeight'),0);
+  gl.uniform1i(gl.getUniformLocation(glProgram,'uFlow'),1);
+  gl.uniform1i(gl.getUniformLocation(glProgram,'uDepo'),2);
+}
+
+function updateNormals(){
+  if(!gl||!normBuf)return;
+  var n=N;
+  var norms=new Float32Array(n*n*3);
+  for(var y=0;y<n;y++){
+    for(var x=0;x<n;x++){
+      var i=y*n+x;
+      var l=heightmap[y*n+Math.max(0,x-1)];
+      var r=heightmap[y*n+Math.min(n-1,x+1)];
+      var u=heightmap[Math.max(0,y-1)*n+x];
+      var d=heightmap[Math.min(n-1,y+1)*n+x];
+      var nx2=(l-r)*0.5;
+      var nz=(u-d)*0.5;
+      var len=Math.sqrt(nx2*nx2+1+nz*nz);
+      norms[i*3]=nx2/len;
+      norms[i*3+1]=1/len;
+      norms[i*3+2]=nz/len;
+    }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,normBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,norms);
+}
+
+function updateVertexHeights(){
+  if(!gl||!posBuf)return;
+  var n=N;
+  var exag=getParamDiv('exag',10);
+  var seaLevel=getParamDiv('sealevel',100);
+  var verts=new Float32Array(n*n*3);
+  for(var y=0;y<n;y++){
+    for(var x=0;x<n;x++){
+      var i=y*n+x;
+      verts[i*3]=x/(n-1)-0.5;
+      verts[i*3+1]=(heightmap[i]-seaLevel)*exag*0.3;
+      verts[i*3+2]=y/(n-1)-0.5;
+    }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,verts);
+}
+
+function mat4_perspective(fov,aspect,near,far){
+  var f=1/Math.tan(fov/2);
+  var nf=1/(near-far);
+  return new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0]);
+}
+function mat4_lookAt(eye,center,up){
+  var zx=eye[0]-center[0],zy=eye[1]-center[1],zz=eye[2]-center[2];
+  var zl=Math.sqrt(zx*zx+zy*zy+zz*zz);
+  zx/=zl;zy/=zl;zz/=zl;
+  var xx=up[1]*zz-up[2]*zy,xy=up[2]*zx-up[0]*zz,xz=up[0]*zy-up[1]*zx;
+  var xl=Math.sqrt(xx*xx+xy*xy+xz*xz);
+  xx/=xl;xy/=xl;xz/=xl;
+  var yx=zy*xz-zz*xy,yy=zz*xx-zx*xz,yz=zx*xy-zy*xx;
+  return new Float32Array([
+    xx,yx,-zx,0,
+    xy,yy,-zy,0,
+    xz,yz,-zz,0,
+    0,0,0,1
+  ]);
+}
+function mat4_mul(a,b){
+  var o=new Float32Array(16);
+  for(var i=0;i<4;i++)for(var j=0;j<4;j++){
+    o[j*4+i]=a[i]*b[j*4]+a[4+i]*b[j*4+1]+a[8+i]*b[j*4+2]+a[12+i]*b[j*4+3];
+  }
+  return o;
+}
+
+function render3D(){
+  if(!gl||!glProgram)return;
+  var canvas=glCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width;canvas.height=rect.height;
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.clearColor(0.04,0.04,0.1,1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+  updateVertexHeights();
+  updateNormals();
+  updateTextures();
+
+  var aspect=canvas.width/canvas.height;
+  var proj=mat4_perspective(Math.PI/4,aspect,0.01,100);
+  var exag=getParamDiv('exag',10);
+  var seaLevel=getParamDiv('sealevel',100);
+
+  var eyeX=Math.sin(camYaw)*Math.cos(camPitch)*camDist;
+  var eyeY=Math.sin(camPitch)*camDist+0.5;
+  var eyeZ=Math.cos(camYaw)*Math.cos(camPitch)*camDist;
+  var view=mat4_lookAt([eyeX,eyeY,eyeZ],[0,0,0],[0,1,0]);
+  var mvp=mat4_mul(proj,view);
+
+  gl.useProgram(glProgram);
+  gl.uniformMatrix4fv(uMVP,false,mvp);
+  gl.uniform1f(uSeaLevel,seaLevel);
+  gl.uniform1f(uExag,exag);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);
+  var aPos=gl.getAttribLocation(glProgram,'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos,3,gl.FLOAT,false,0,0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER,normBuf);
+  var aNorm=gl.getAttribLocation(glProgram,'aNorm');
+  gl.enableVertexAttribArray(aNorm);
+  gl.vertexAttribPointer(aNorm,3,gl.FLOAT,false,0,0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER,uvBuf);
+  var aUV=gl.getAttribLocation(glProgram,'aUV');
+  gl.enableVertexAttribArray(aUV);
+  gl.vertexAttribPointer(aUV,2,gl.FLOAT,false,0,0);
+
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idxBuf);
+  var ext=gl.getExtension('OES_element_index_uint');
+  gl.drawElements(gl.TRIANGLES,(N-1)*(N-1)*6,gl.UNSIGNED_BYTE,0);
+}
+
+function render2DHeightmap(){
+  var canvas=c2dCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width;canvas.height=rect.height;
+  var ctx=c2dCtx;
+  var imgData=ctx.createImageData(N,N);
+  for(var i=0;i<N*N;i++){
+    var v=Math.floor(heightmap[i]*255);
+    imgData.data[i*4]=v;imgData.data[i*4+1]=v;imgData.data[i*4+2]=v;imgData.data[i*4+3]=255;
+  }
+  var tempCanvas=document.createElement('canvas');
+  tempCanvas.width=N;tempCanvas.height=N;
+  tempCanvas.getContext('2d').putImageData(imgData,0,0);
+  ctx.imageSmoothingEnabled=true;
+  var scale=Math.min(canvas.width/N,canvas.height/N);
+  var ox=(canvas.width-N*scale)/2,oy=(canvas.height-N*scale)/2;
+  ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(tempCanvas,ox,oy,N*scale,N*scale);
+}
+
+function render2DFlow(){
+  var canvas=c2dCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width;canvas.height=rect.height;
+  var ctx=c2dCtx;
+  var imgData=ctx.createImageData(N,N);
+  var maxFlow=1;
+  for(var i=0;i<N*N;i++)if(flowMap[i]>maxFlow)maxFlow=flowMap[i];
+  for(var i=0;i<N*N;i++){
+    var f=flowMap[i]/maxFlow;
+    f=Math.pow(f,0.5);
+    var v=Math.floor(f*255);
+    imgData.data[i*4]=v;
+    imgData.data[i*4+1]=Math.floor(v*0.7);
+    imgData.data[i*4+2]=Math.floor(v*0.3);
+    imgData.data[i*4+3]=255;
+  }
+  var tempCanvas=document.createElement('canvas');
+  tempCanvas.width=N;tempCanvas.height=N;
+  tempCanvas.getContext('2d').putImageData(imgData,0,0);
+  ctx.imageSmoothingEnabled=true;
+  var scale=Math.min(canvas.width/N,canvas.height/N);
+  var ox=(canvas.width-N*scale)/2,oy=(canvas.height-N*scale)/2;
+  ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(tempCanvas,ox,oy,N*scale,N*scale);
+}
+
+function render2DBeforeAfter(){
+  var canvas=c2dCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width;canvas.height=rect.height;
+  var ctx=c2dCtx;
+  var splitX=Math.floor(canvas.width/2);
+  // Left: original
+  var imgData=ctx.createImageData(N,N);
+  for(var i=0;i<N*N;i++){
+    var v=Math.floor(originalMap[i]*255);
+    imgData.data[i*4]=v;imgData.data[i*4+1]=v;imgData.data[i*4+2]=v;imgData.data[i*4+3]=255;
+  }
+  var tempCanvas=document.createElement('canvas');
+  tempCanvas.width=N;tempCanvas.height=N;
+  tempCanvas.getContext('2d').putImageData(imgData,0,0);
+  ctx.imageSmoothingEnabled=true;
+  var scale=Math.min(canvas.width/N,canvas.height/N);
+  ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(tempCanvas,0,0,N*scale,canvas.height);
+  // Right: eroded
+  for(var i=0;i<N*N;i++){
+    var v=Math.floor(heightmap[i]*255);
+    imgData.data[i*4]=v;imgData.data[i*4+1]=v;imgData.data[i*4+2]=v;imgData.data[i*4+3]=255;
+  }
+  tempCanvas.getContext('2d').putImageData(imgData,0,0);
+  ctx.drawImage(tempCanvas,splitX,0,canvas.width-splitX,canvas.height);
+  // Divider line
+  ctx.strokeStyle='#e94560';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(splitX,0);ctx.lineTo(splitX,canvas.height);ctx.stroke();
+}
+
+function setView(view){
+  currentView=view;
+  document.getElementById('tab-3d').classList.toggle('active',view==='3d');
+  document.getElementById('tab-heightmap').classList.toggle('active',view==='heightmap');
+  document.getElementById('tab-flow').classList.toggle('active',view==='flow');
+  document.getElementById('tab-beforeafter').classList.toggle('active',view==='beforeafter');
+  var glC=document.getElementById('gl-canvas');
+  var c2dC=document.getElementById('c2d-canvas');
+  if(view==='3d'){
+    glC.style.display='block';c2dC.style.display='none';
+  }else{
+    glC.style.display='none';c2dC.style.display='block';
+  }
+}
+
+function togglePlay(){
+  playing=!playing;
+  document.getElementById('btn-play').textContent=playing?'⏸ Pause':'▶ Play';
+}
+
+function exportPNG(){
+  var tempCanvas=document.createElement('canvas');
+  tempCanvas.width=N;tempCanvas.height=N;
+  var ctx=tempCanvas.getContext('2d');
+  var imgData=ctx.createImageData(N,N);
+  for(var i=0;i<N*N;i++){
+    var v=Math.floor(heightmap[i]*65535)/257;
+    v=Math.max(0,Math.min(255,v));
+    imgData.data[i*4]=v;imgData.data[i*4+1]=v;imgData.data[i*4+2]=v;imgData.data[i*4+3]=255;
+  }
+  ctx.putImageData(imgData,0,0);
+  var link=document.createElement('a');
+  link.download='heightmap_'+N+'.png';
+  link.href=tempCanvas.toDataURL('image/png');
+  link.click();
+}
+
+// ===== Camera controls =====
+function setupCameraControls(){
+  var canvas=document.getElementById('gl-canvas');
+  canvas.addEventListener('mousedown',function(e){mouseDown=true;lastMX=e.clientX;lastMY=e.clientY});
+  window.addEventListener('mouseup',function(){mouseDown=false});
+  window.addEventListener('mousemove',function(e){
+    if(!mouseDown)return;
+    var dx=e.clientX-lastMX,dy=e.clientY-lastMY;
+    camYaw+=dx*0.005;
+    camPitch=Math.max(0.1,Math.min(Math.PI/2-0.01,camPitch+dy*0.005));
+    lastMX=e.clientX;lastMY=e.clientY;
+  });
+  canvas.addEventListener('wheel',function(e){
+    e.preventDefault();
+    camDist=Math.max(0.3,Math.min(5,camDist+e.deltaY*0.001));
+  },{passive:false});
+  canvas.addEventListener('touchstart',function(e){
+    if(e.touches.length===1){mouseDown=true;lastMX=e.touches[0].clientX;lastMY=e.touches[0].clientY}
+  });
+  canvas.addEventListener('touchmove',function(e){
+    if(!mouseDown||e.touches.length!==1)return;
+    var dx=e.touches[0].clientX-lastMX,dy=e.touches[0].clientY-lastMY;
+    camYaw+=dx*0.005;
+    camPitch=Math.max(0.1,Math.min(Math.PI/2-0.01,camPitch+dy*0.005));
+    lastMX=e.touches[0].clientX;lastMY=e.touches[0].clientY;
+  });
+  canvas.addEventListener('touchend',function(){mouseDown=false});
+}
+
+// ===== Animation Loop =====
+var lastTime=performance.now();
+var frameCount=0,fpsTime=0;
+
+function animate(){
+  requestAnimationFrame(animate);
+  var now=performance.now();
+  var dt=now-lastTime;
+  lastTime=now;
+
+  if(playing){
+    var simStart=performance.now();
+    simulateErosion();
+    var simTime=performance.now()-simStart;
+    document.getElementById('hud-time').textContent=simTime.toFixed(1);
+  }
+
+  document.getElementById('hud-drops').textContent=totalDrops.toLocaleString();
+
+  frameCount++;
+  fpsTime+=dt;
+  if(fpsTime>=1000){
+    document.getElementById('hud-fps').textContent=Math.round(frameCount*1000/fpsTime);
+    frameCount=0;fpsTime=0;
+  }
+
+  if(currentView==='3d'){
+    render3D();
+  }else if(currentView==='heightmap'){
+    render2DHeightmap();
+  }else if(currentView==='flow'){
+    render2DFlow();
+  }else if(currentView==='beforeafter'){
+    render2DBeforeAfter();
+  }
+}
+
+// ===== Init =====
+function initControls(){
+  document.addEventListener('keydown',function(e){
+    if(e.code==='Space'){e.preventDefault();togglePlay()}
+  });
+  setupCameraControls();
+  c2dCanvas=document.getElementById('c2d-canvas');
+  c2dCtx=c2dCanvas.getContext('2d');
+  initGL();
+  generateTerrain();
+  animate();
+}
+
+window.addEventListener('load',initControls);
+window.addEventListener('resize',function(){
+  if(glInitialized){
+    var canvas=document.getElementById('gl-canvas');
+    var rect=canvas.parentElement.getBoundingClientRect();
+    canvas.width=rect.width;canvas.height=rect.height;
+  }
+});
+</script>
+</body>
+</html>ghts(){
+  if(!gl||!posBuf)return;
+  var n=N;
+  var exag=getParamDiv('exag',10);
+  var seaLevel=getParamDiv('sealevel',100);
+  var verts=new Float32Array(n*n*3);
+  for(var y=0;y<n;y++){
+    for(var x=0;x<n;x++){
+      var i=y*n+x;
+      verts[i*3]=x/(n-1)-0.5;
+      verts[i*3+1]=(heightmap[i]-seaLevel)*exag*0.3;
+      verts[i*3+2]=y/(n-1)-0.5;
+    }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,verts);
+}
+
+function mat4_perspective(fov,aspect,near,far){
+  var f=1/Math.tan(fov/2);
+  var nf=1/(near-far);
+  return new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0]);
+}
+function mat4_lookAt(eye,center,up){
+  var zx=eye[0]-center[0],zy=eye[1]-center[1],zz=eye[2]-center[2];
+  var zl=Math.sqrt(zx*zx+zy*zy+zz*zz);
+  zx/=zl;zy/=zl;zz/=zl;
+  var xx=up[1]*zz-up[2]*zy,xy=up[2]*zx-up[0]*zz,xz=up[0]*zy-up[1]*zx;
+  var xl=Math.sqrt(xx*xx+xy*xy+xz*xz);
+  xx/=xl;xy/=xl;xz/=xl;
+  var yx=zy*xz-zz*xy,yy=zz*xx-zx*xz,yz=zx*xy-zy*xx;
+  return new Float32Array([
+    xx,yx,-zx,0,
+    xy,yy,-zy,0,
+    xz,yz,-zz,0,
+    0,0,0,1
+  ]);
+}
+function mat4_mul(a,b){
+  var o=new Float32Array(16);
+  for(var i=0;i<4;i++)for(var j=0;j<4;j++){
+    o[j*4+i]=0;
+    for(var k=0;k<4;k++)o[j*4+i]+=a[k*4+i]*b[j*4+k];
+  }
+  return o;
+}
+
+function renderGL(){
+  if(!gl)return;
+  var canvas=glCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  if(canvas.width!==rect.width||canvas.height!==rect.height){
+    canvas.width=rect.width;canvas.height=rect.height;
+  }
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.clearColor(0.6,0.7,0.85,1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+  var exag=getParamDiv('exag',10);
+  var seaLevel=getParamDiv('sealevel',100);
+
+  updateVertexHeights();
+  updateNormals();
+  updateTextures();
+
+  // Camera
+  var dist=camDist*1.5;
+  var cx=0,cy=0.1,cz=0;
+  var eyeX=cx+dist*Math.sin(camYaw)*Math.cos(camPitch);
+  var eyeY=cy+dist*Math.sin(camPitch);
+  var eyeZ=cz+dist*Math.cos(camYaw)*Math.cos(camPitch);
+
+  var proj=mat4_perspective(1.0,canvas.width/canvas.height,0.01,10);
+  var view=mat4_lookAt([eyeX,eyeY,eyeZ],[cx,cy,cz],[0,1,0]);
+  var mvp=mat4_mul(proj,view);
+
+  gl.useProgram(glProgram);
+  gl.uniformMatrix4fv(uMVP,false,mvp);
+  gl.uniform1f(uSeaLevel,seaLevel);
+  gl.uniform1f(uExag,exag);
+
+  // Bind attributes
+  var aPos=gl.getAttribLocation(glProgram,'aPos');
+  var aNorm=gl.getAttribLocation(glProgram,'aNorm');
+  var aUV=gl.getAttribLocation(glProgram,'aUV');
+
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos,3,gl.FLOAT,false,0,0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER,normBuf);
+  gl.enableVertexAttribArray(aNorm);
+  gl.vertexAttribPointer(aNorm,3,gl.FLOAT,false,0,0);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER,uvBuf);
+  gl.enableVertexAttribArray(aUV);
+  gl.vertexAttribPointer(aUV,2,gl.FLOAT,false,0,0);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D,texHeight);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,texFlow);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D,texDepo);
+
+  gl.drawElements(gl.TRIANGLES,(N-1)*(N-1)*6,gl.UNSIGNED_INT,0);
+}
+
+// ===== 2D Canvas Rendering =====
+var c2dCanvas,c2dCtx;
+function init2D(){
+  c2dCanvas=document.getElementById('c2d-canvas');
+  c2dCtx=c2dCanvas.getContext('2d');
+}
+
+function render2DHeightmap(){
+  var canvas=c2dCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width;canvas.height=rect.height;
+  var ctx=c2dCtx;
+  var imgData=ctx.createImageData(N,N);
+  var seaLevel=getParamDiv('sealevel',100);
+  for(var i=0;i<N*N;i++){
+    var h=heightmap[i];
+    var v=Math.max(0,Math.min(255,Math.floor(h*255)));
+    imgData.data[i*4]=v;imgData.data[i*4+1]=v;imgData.data[i*4+2]=v;imgData.data[i*4+3]=255;
+  }
+  // Draw scaled
+  var tempCanvas=document.createElement('canvas');
+  tempCanvas.width=N;tempCanvas.height=N;
+  tempCanvas.getContext('2d').putImageData(imgData,0,0);
+  ctx.imageSmoothingEnabled=true;
+  var scale=Math.min(canvas.width/N,canvas.height/N);
+  var ox=(canvas.width-N*scale)/2,oy=(canvas.height-N*scale)/2;
+  ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(tempCanvas,ox,oy,N*scale,N*scale);
+}
+
+function render2DFlow(){
+  var canvas=c2dCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width;canvas.height=rect.height;
+  var ctx=c2dCtx;
+  var imgData=ctx.createImageData(N,N);
+  var maxFlow=1;
+  for(var i=0;i<N*N;i++)if(flowMap[i]>maxFlow)maxFlow=flowMap[i];
+  for(var i=0;i<N*N;i++){
+    var f=flowMap[i]/maxFlow;
+    f=Math.pow(f,0.5);
+    var v=Math.floor(f*255);
+    imgData.data[i*4]=v;
+    imgData.data[i*4+1]=Math.floor(v*0.8);
+    imgData.data[i*4+2]=Math.floor(v*0.3);
+    imgData.data[i*4+3]=255;
+  }
+  var tempCanvas=document.createElement('canvas');
+  tempCanvas.width=N;tempCanvas.height=N;
+  tempCanvas.getContext('2d').putImageData(imgData,0,0);
+  ctx.imageSmoothingEnabled=true;
+  var scale=Math.min(canvas.width/N,canvas.height/N);
+  var ox=(canvas.width-N*scale)/2,oy=(canvas.height-N*scale)/2;
+  ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(tempCanvas,ox,oy,N*scale,N*scale);
+}
+
+function render2DBeforeAfter(){
+  var canvas=c2dCanvas;
+  var rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width;canvas.height=rect.height;
+  var ctx=c2dCtx;
+  var halfW=Math.floor(canvas.width/2);
+
+  // Left: original
+  var imgOrig=ctx.createImageData(N,N);
+  for(var i=0;i<N*N;i++){
+    var h=originalMap[i];
+    var v=Math.floor(h*255);
+    imgOrig.data[i*4]=v;imgOrig.data[i*4+1]=v;imgOrig.data[i*4+2]=v;imgOrig.data[i*4+3]=255;
+  }
+  var tc1=document.createElement('canvas');tc1.width=N;tc1.height=N;
+  tc1.getContext('2d').putImageData(imgOrig,0,0);
+
+  // Right: current
+  var imgCur=ctx.createImageData(N,N);
+  for(var i=0;i<N*N;i++){
+    var h=heightmap[i];
+    var v=Math.floor(h*255);
+    imgCur.data[i*4]=v;imgCur.data[i*4+1]=v;imgCur.data[i*4+2]=v;imgCur.data[i*4+3]=255;
+  }
+  var tc2=document.createElement('canvas');tc2.width=N;tc2.height=N;
+  tc2.getContext('2d').putImageData(imgCur,0,0);
+
+  ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+  var scale=Math.min(halfW/N,canvas.height/N);
+  var oy=(canvas.height-N*scale)/2;
+  ctx.drawImage(tc1,0,oy,N*scale,N*scale);
+  ctx.drawImage(tc2,halfW,oy,N*scale,N*scale);
+
+  // Divider line
+  ctx.strokeStyle='#e94560';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(halfW,0);ctx.lineTo(halfW,canvas.height);ctx.stroke();
+
+  // Labels
+  ctx.fillStyle='#fff';ctx.font='14px sans-serif';
+  ctx.fillText('ORIGINAL',10,20);
+  ctx.fillText('ERODED',halfW+10,20);
+}
+
+// ===== View Management =====
+function setView(v){
+  currentView=v;
+  document.getElementById('gl-canvas').style.display=v==='3d'?'block':'none';
+  document.getElementById('c2d-canvas').style.display=v==='3d'?'none':'block';
+  document.querySelectorAll('#view-tabs button').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+v).classList.add('active');
+}
+
+// ===== Camera Controls =====
+function initControls(){
+  var vp=document.getElementById('viewport');
+  vp.addEventListener('mousedown',function(e){mouseDown=true;lastMX=e.clientX;lastMY=e.clientY});
+  window.addEventListener('mouseup',function(){mouseDown=false});
+  window.addEventListener('mousemove',function(e){
+    if(!mouseDown||currentView!=='3d')return;
+    var dx=e.clientX-lastMX,dy=e.clientY-lastMY;
+    camYaw+=dx*0.005;
+    camPitch=Math.max(0.1,Math.min(Math.PI/2-0.01,camPitch+dy*0.005));
+    lastMX=e.clientX;lastMY=e.clientY;
+  });
+  vp.addEventListener('wheel',function(e){
+    if(currentView!=='3d')return;
+    e.preventDefault();
+    camDist=Math.max(0.3,Math.min(5,camDist+e.deltaY*0.001));
+  },{passive:false});
+
+  window.addEventListener('keydown',function(e){
+    if(e.code==='Space'){e.preventDefault();togglePlay()}
+  });
+}
+
+function togglePlay(){
+  playing=!playing;
+  document.getElementById('btn-play').textContent=playing?'⏸ Pause':'▶ Play';
+}
+
+function exportPNG(){
+  var canvas=document.createElement('canvas');
+  canvas.width=N;canvas.height=N;
+  var ctx=canvas.getContext('2d');
+  var imgData=ctx.createImageData(N,N);
+  for(var i=0;i<N*N;i++){
+    var h=heightmap[i];
+    var v=Math.floor(h*255);
+    imgData.data[i*4]=v;imgData.data[i*4+1]=v;imgData.data[i*4+2]=v;imgData.data[i*4+3]=255;
+  }
+  ctx.putImageData(imgData,0,0);
+  var link=document.createElement('a');
+  link.download='heightmap_'+N+'.png';
+  link.href=canvas.toDataURL('image/png');
+  link.click();
+}
+
+// ===== Main Loop =====
+var lastTime=0,frameCount=0,fpsTime=0,fps=0;
+function mainLoop(time){
+  requestAnimationFrame(mainLoop);
+
+  // FPS
+  frameCount++;
+  if(time-fpsTime>1000){fps=frameCount;frameCount=0;fpsTime=time}
+
+  var t0=performance.now();
+
+  if(playing&&heightmap){
+    simulateErosion();
+  }
+
+  var t1=performance.now();
+
+  // Render
+  if(currentView==='3d'){
+    renderGL();
+  }else if(currentView==='heightmap'){
+    render2DHeightmap();
+  }else if(currentView==='flow'){
+    render2DFlow();
+  }else if(currentView==='beforeafter'){
+    render2DBeforeAfter();
+  }
+
+  // HUD
+  document.getElementById('hud-drops').textContent=totalDrops.toLocaleString();
+  document.getElementById('hud-time').textContent=(t1-t0).toFixed(1);
+  document.getElementById('hud-fps').textContent=fps;
+}
+
+// ===== Init =====
+function init(){
+  initGL();
+  init2D();
+  initControls();
+  generateTerrain();
+  requestAnimationFrame(mainLoop);
+}
+
+window.addEventListener('load',init);
+window.addEventListener('resize',function(){
+  if(gl){
+    var canvas=glCanvas;
+    var rect=canvas.parentElement.getBoundingClientRect();
+    canvas.width=rect.width;canvas.height=rect.height;
+  }
+});
+</script>
+</body>
+</html>

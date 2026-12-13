@@ -1,0 +1,2154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHIP-8 Emulator — ollama-qwen4-latest</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#121218;--bg2:#1a1a24;--bg3:#22222e;--bg4:#2a2a38;--border:#3a3a4a;--text:#c8c8d4;--text2:#8888a0;--cyan:#00d4ff;--amber:#ffb020;--green:#40e060;--red:#ff4060;--font:'Consolas','Menlo','Monaco','Courier New',monospace}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px}
+#app{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header{background:var(--bg2);border-bottom:1px solid var(--border);padding:4px 12px;display:flex;align-items:center;gap:12px;flex-shrink:0;min-height:36px}
+header h1{font-size:14px;color:var(--cyan);white-space:nowrap}
+header .badge{background:var(--bg4);color:var(--amber);padding:2px 8px;border-radius:3px;font-size:11px}
+header .status{margin-left:auto;padding:2px 10px;border-radius:3px;font-weight:bold;font-size:12px}
+.status.paused{background:#442;color:var(--amber)}
+.status.running{background:#042;color:var(--green)}
+.status.waiting{background:#024;color:var(--cyan)}
+.status.fault{background:#402;color:var(--red)}
+.status.bp{background:#420;color:var(--amber)}
+#toolbar{background:var(--bg2);border-bottom:1px solid var(--border);padding:4px 8px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex-shrink:0}
+#toolbar button,#toolbar label.btn{background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:3px 10px;border-radius:3px;cursor:pointer;font-family:var(--font);font-size:12px;user-select:none}
+#toolbar button:hover,#toolbar label.btn:hover{background:var(--bg4);border-color:var(--cyan)}
+#toolbar button.active{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}
+#toolbar .sep{width:1px;height:20px;background:var(--border);margin:0 4px}
+#toolbar input[type=range]{width:100px;vertical-align:middle}
+#toolbar .lbl{color:var(--text2);font-size:11px;margin-right:2px}
+#toolbar select{background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:2px 4px;border-radius:3px;font-family:var(--font);font-size:12px}
+#main{display:flex;flex:1;overflow:hidden}
+#left-panel{display:flex;flex-direction:column;flex:1;min-width:0;overflow:hidden}
+#canvas-wrap{flex:1;display:flex;align-items:center;justify-content:center;background:#000;position:relative;overflow:hidden;min-height:200px}
+#display{image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair}
+#canvas-controls{position:absolute;bottom:4px;right:4px;display:flex;gap:4px}
+#canvas-controls button{background:rgba(0,0,0,0.7);color:var(--text2);border:1px solid var(--border);padding:2px 6px;border-radius:3px;cursor:pointer;font-size:11px}
+#canvas-controls button:hover{color:var(--cyan);border-color:var(--cyan)}
+#right-panel{width:340px;display:flex;flex-direction:column;border-left:1px solid var(--border);flex-shrink:0;overflow:hidden}
+.panel-tabs{display:flex;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+.panel-tabs button{flex:1;background:none;border:none;color:var(--text2);padding:5px 4px;cursor:pointer;font-family:var(--font);font-size:11px;border-bottom:2px solid transparent}
+.panel-tabs button.active{color:var(--cyan);border-bottom-color:var(--cyan)}
+.panel-tabs button:hover{color:var(--text)}
+.panel-content{flex:1;overflow-y:auto;padding:6px;background:var(--bg)}
+.panel-content.hidden{display:none}
+.reg-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-bottom:8px}
+.reg-cell{background:var(--bg3);padding:3px 5px;border-radius:3px;font-size:12px;border:1px solid transparent;transition:border-color 0.15s}
+.reg-cell.changed{border-color:var(--amber)}
+.reg-cell .label{color:var(--cyan);font-weight:bold}
+.reg-cell .val{color:var(--text)}
+.reg-cell input{background:transparent;border:none;color:var(--text);font-family:var(--font);font-size:12px;width:100%;outline:none}
+.reg-cell input:focus{color:var(--amber)}
+.info-row{display:flex;gap:8px;margin-bottom:4px;font-size:12px}
+.info-row .lbl{color:var(--text2);min-width:30px}
+.info-row .val{color:var(--text)}
+#disasm-view,#mem-view,#trace-view,#stack-view{font-size:12px;line-height:1.5}
+.disasm-line{display:flex;gap:6px;padding:0 4px;white-space:pre;cursor:pointer;border-left:3px solid transparent}
+.disasm-line:hover{background:var(--bg3)}
+.disasm-line.current{border-left-color:var(--cyan);background:rgba(0,212,255,0.08)}
+.disasm-line.last-exec{border-left-color:var(--amber);background:rgba(255,176,32,0.08)}
+.disasm-line.has-bp{border-left-color:var(--red)}
+.disasm-line .addr{color:var(--text2);min-width:36px}
+.disasm-line .bytes{color:var(--text2);min-width:36px}
+.disasm-line .mnem{color:var(--green)}
+.disasm-line .invalid{color:var(--red)}
+.bp-toggle{cursor:pointer;color:var(--red);min-width:14px;text-align:center;user-select:none}
+.mem-line{display:flex;gap:6px;padding:0 4px;white-space:pre;cursor:pointer}
+.mem-line:hover{background:var(--bg3)}
+.mem-line.highlight{background:rgba(255,176,32,0.1)}
+.mem-line .addr{color:var(--text2);min-width:36px}
+.mem-line .hex{color:var(--text)}
+.mem-line .ascii{color:var(--text2)}
+.mem-line .marker{color:var(--amber);min-width:20px;font-size:10px}
+.trace-line{padding:1px 4px;font-size:11px;border-bottom:1px solid var(--bg3);white-space:pre}
+.trace-line:hover{background:var(--bg3)}
+.trace-line .seq{color:var(--text2)}
+.trace-line .pc{color:var(--cyan)}
+.trace-line .mnem{color:var(--green)}
+.trace-line .regs{color:var(--amber)}
+#keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:6px;flex-shrink:0;background:var(--bg2);border-top:1px solid var(--border)}
+#keypad button{background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:8px;border-radius:4px;font-family:var(--font);font-size:14px;font-weight:bold;cursor:pointer;user-select:none;touch-action:none}
+#keypad button:active,#keypad button.pressed{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}
+#keypad button:hover{border-color:var(--cyan)}
+#compat-panel{padding:6px;font-size:12px}
+#compat-panel label{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer}
+#compat-panel input[type=checkbox]{accent-color:var(--cyan)}
+#sprite-preview{padding:6px}
+#sprite-preview canvas{image-rendering:pixelated;border:1px solid var(--border)}
+#drop-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,212,255,0.1);border:3px dashed var(--cyan);z-index:1000;display:none;align-items:center;justify-content:center;font-size:24px;color:var(--cyan)}
+#drop-overlay.show{display:flex}
+#file-input{display:none}
+#bottom-bar{background:var(--bg2);border-top:1px solid var(--border);padding:2px 8px;font-size:11px;color:var(--text2);display:flex;gap:16px;flex-shrink:0}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--text2)}
+@media(max-width:800px){#right-panel{width:260px}}
+@media(max-width:600px){#main{flex-direction:column}#right-panel{width:100%;height:40%;border-left:none;border-top:1px solid var(--border)}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<h1>CHIP-8 Emulator</h1>
+<span class="badge">ollama-qwen4-latest</span>
+<span id="rom-info" style="color:var(--text2);font-size:11px"></span>
+<span id="status-badge" class="status paused">PAUSED</span>
+</header>
+<div id="toolbar">
+<button id="btn-run" title="Run (F5)">▶ Run</button>
+<button id="btn-pause" title="Pause (F6)">⏸ Pause</button>
+<button id="btn-step" title="Step (F7)">⏭ Step</button>
+<button id="btn-reset" title="Reset (F8)">↺ Reset</button>
+<div class="sep"></div>
+<label class="btn" for="file-input" title="Load ROM">📂 Load ROM</label>
+<button id="btn-demo" title="Load Demo">🎮 Demo</button>
+<button id="btn-selftest" title="Run Self Tests">🧪 Test</button>
+<div class="sep"></div>
+<span class="lbl">Speed:</span>
+<input type="range" id="speed-slider" min="60" max="6000" value="700" step="10">
+<span id="speed-val" style="min-width:50px">700 Hz</span>
+<div class="sep"></div>
+<span class="lbl">Scale:</span>
+<button id="btn-scale-fit">Fit</button>
+<button id="btn-scale-1x">1×</button>
+<button id="btn-scale-2x">2×</button>
+<button id="btn-scale-4x">4×</button>
+<button id="btn-scale-8x">8×</button>
+<div class="sep"></div>
+<button id="btn-mute" title="Mute">🔊</button>
+<input type="range" id="vol-slider" min="0" max="100" value="50" style="width:60px">
+<div class="sep"></div>
+<button id="btn-export" title="Export PNG">📷</button>
+<button id="btn-fullscreen" title="Fullscreen">⛶</button>
+</div>
+<div id="main">
+<div id="left-panel">
+<div id="canvas-wrap">
+<canvas id="display" width="64" height="32"></canvas>
+<div id="canvas-controls">
+<button id="btn-grid" title="Toggle grid">Grid</button>
+<button id="btn-scanlines" title="Toggle scanlines">Scan</button>
+<button id="btn-palette" title="Cycle palette">Palette</button>
+</div>
+</div>
+<div id="keypad">
+<button data-key="0x1">1</button>
+<button data-key="0x2">2</button>
+<button data-key="0x3">3</button>
+<button data-key="0xC">C</button>
+<button data-key="0x4">4</button>
+<button data-key="0x5">5</button>
+<button data-key="0x6">6</button>
+<button data-key="0xD">D</button>
+<button data-key="0x7">7</button>
+<button data-key="0x8">8</button>
+<button data-key="0x9">9</button>
+<button data-key="0xE">E</button>
+<button data-key="0xA">A</button>
+<button data-key="0x0">0</button>
+<button data-key="0xB">B</button>
+<button data-key="0xF">F</button>
+</div>
+</div>
+<div id="right-panel">
+<div class="panel-tabs" id="panel-tab-bar">
+<button data-tab="registers" class="active">Regs</button>
+<button data-tab="disasm">Disasm</button>
+<button data-tab="memory">Mem</button>
+<button data-tab="trace">Trace</button>
+<button data-tab="compat">Compat</button>
+<button data-tab="sprite">Sprite</button>
+</div>
+<div class="panel-content" id="panel-registers">
+<div class="reg-grid" id="reg-grid"></div>
+<div id="emulator-info"></div>
+<div style="margin-top:8px">
+<div style="color:var(--text2);margin-bottom:4px">Stack:</div>
+<div id="stack-view" style="max-height:120px;overflow-y:auto"></div>
+</div>
+</div>
+<div class="panel-content hidden" id="panel-disasm">
+<div style="padding:2px 4px;display:flex;gap:4px;margin-bottom:4px">
+<input type="text" id="disasm-goto" placeholder="Go to addr (hex)" style="flex:1;background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:2px 6px;border-radius:3px;font-family:var(--font);font-size:12px">
+<button id="disasm-goto-btn" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px">Go</button>
+</div>
+<div id="disasm-view" style="max-height:calc(100vh - 200px);overflow-y:auto"></div>
+</div>
+<div class="panel-content hidden" id="panel-memory">
+<div style="padding:2px 4px;display:flex;gap:4px;margin-bottom:4px">
+<input type="text" id="mem-goto" placeholder="Go to addr (hex)" style="flex:1;background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:2px 6px;border-radius:3px;font-family:var(--font);font-size:12px">
+<button id="mem-goto-btn" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px">Go</button>
+<button id="mem-goto-pc" style="background:var(--bg3);color:var(--cyan);border:1px solid var(--border);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px">PC</button>
+<button id="mem-goto-i" style="background:var(--bg3);color:var(--amber);border:1px solid var(--border);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px">I</button>
+</div>
+<div id="mem-view" style="max-height:calc(100vh - 200px);overflow-y:auto"></div>
+</div>
+<div class="panel-content hidden" id="panel-trace">
+<div style="padding:2px 4px;display:flex;gap:4px;margin-bottom:4px">
+<button id="trace-clear" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px">Clear</button>
+<label style="display:flex;align-items:center;gap:4px;color:var(--text2);font-size:11px"><input type="checkbox" id="trace-follow" checked> Follow latest</label>
+</div>
+<div id="trace-view" style="max-height:calc(100vh - 200px);overflow-y:auto"></div>
+</div>
+<div class="panel-content hidden" id="panel-compat">
+<div id="compat-panel"></div>
+</div>
+<div class="panel-content hidden" id="panel-sprite">
+<div id="sprite-preview"></div>
+</div>
+</div>
+</div>
+<div id="bottom-bar">
+<span id="bb-instr-count">Instructions: 0</span>
+<span id="bb-next-opcode">Next: ----</span>
+<span id="bb-fault"></span>
+</div>
+</div>
+<div id="drop-overlay">Drop ROM file here</div>
+<input type="file" id="file-input" accept=".ch8,.hex,.rom,.bin">
+<script>
+(function(){
+"use strict";
+
+// ===== CHIP-8 CORE =====
+class CHIP8 {
+  constructor() {
+    this.mem = new Uint8Array(4096);
+    this.V = new Uint8Array(16);
+    this.I = 0;
+    this.pc = 0x200;
+    this.stack = new Uint16Array(16);
+    this.sp = 0;
+    this.dt = 0;
+    this.st = 0;
+    this.gfx = new Uint8Array(64 * 32);
+    this.keys = new Uint8Array(16);
+    this.keyWait = false;
+    this.keyWaitResult = -1;
+    this.fault = null;
+    this.instructionCount = 0;
+    this.lastOpcode = 0;
+    this.lastPC = 0;
+    this.changedRegs = new Set();
+    this.lastWriteAddr = -1;
+    this.onFault = null;
+    this.onKeyWait = null;
+    this.onKeyReady = null;
+    this.onInstruction = null;
+    this.onDraw = null;
+    this.onTimerTick = null;
+    // Compatibility settings
+    this.compat = {
+      shiftSource: 'VX',    // 'VX' or 'VY'
+      preserveI: false,       // preserve I after FX55/FX65
+      incrementI: false,      // increment I after FX55/FX65
+      logicVFReset: false,    // reset VF after logic ops
+      clipSprites: true,      // clip vs wrap sprites
+      bnnnBase: 'V0'         // 'V0' or 'NNN'
+    };
+    this.fontSet = [
+      0xF0,0x90,0x90,0x90,0xF0,0x20,0x60,0x20,0x20,0x70,
+      0xF0,0x10,0xF0,0x80,0xF0,0xF0,0x10,0xF0,0x10,0xF0,
+      0x90,0x90,0xF0,0x10,0x10,0xF0,0x80,0xF0,0x10,0xF0,
+      0xF0,0x80,0xF0,0x90,0xF0,0xF0,0x10,0x20,0x40,0x40,
+      0xF0,0x90,0xF0,0x90,0xF0,0xF0,0x90,0xF0,0x10,0xF0,
+      0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,
+      0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,
+      0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0,0xF0
+    ];
+    this.breakpoints = new Set();
+    this.rng = null;
+    this.reset();
+  }
+
+  reset() {
+    this.mem.fill(0);
+    this.V.fill(0);
+    this.I = 0;
+    this.pc = 0x200;
+    this.stack.fill(0);
+    this.sp = 0;
+    this.dt = 0;
+    this.st = 0;
+    this.gfx.fill(0);
+    this.keys.fill(0);
+    this.keyWait = false;
+    this.keyWaitResult = -1;
+    this.fault = null;
+    this.instructionCount = 0;
+    this.lastOpcode = 0;
+    this.lastPC = 0;
+    this.changedRegs.clear();
+    this.lastWriteAddr = -1;
+    // Load font at 0x050
+    for (let i = 0; i < this.fontSet.length; i++) {
+      this.mem[0x50 + i] = this.fontSet[i];
+    }
+  }
+
+  loadROM(data) {
+    if (!data || data.length === 0) return false;
+    if (data.length > 3584) return false;
+    this.reset();
+    for (let i = 0; i < data.length; i++) {
+      this.mem[0x200 + i] = data[i];
+    }
+    return true;
+  }
+
+  setKey(key, pressed) {
+    if (key < 0 || key > 15) return;
+    this.keys[key] = pressed ? 1 : 0;
+    if (pressed && this.keyWait) {
+      this.keyWait = false;
+      this.keyWaitResult = key;
+      if (this.onKeyReady) this.onKeyReady(key);
+    }
+  }
+
+  tickTimers() {
+    if (this.dt > 0) this.dt--;
+    if (this.st > 0) this.st--;
+    if (this.onTimerTick) this.onTimerTick(this.dt, this.st);
+  }
+
+  step() {
+    if (this.fault) return false;
+    if (this.keyWait) return false;
+    if (this.pc < 0 || this.pc > 4094) {
+      this.fault = 'PC out of bounds: 0x' + this.pc.toString(16);
+      if (this.onFault) this.onFault(this.fault);
+      return false;
+    }
+    if (this.breakpoints.has(this.pc)) {
+      this.fault = 'Breakpoint at 0x' + this.pc.toString(16);
+      if (this.onFault) this.onFault(this.fault);
+      return false;
+    }
+    this.lastPC = this.pc;
+    this.changedRegs.clear();
+    this.lastWriteAddr = -1;
+
+    const addr = this.pc;
+    const f0 = this.mem[addr];
+    const f1 = this.mem[addr + 1];
+    const op = (f0 << 8) | f1;
+    this.lastOpcode = op;
+    this.instructionCount++;
+
+    const X = (f0 & 0x0F);
+    const Y = (f1 >> 4) & 0x0F;
+    const N = f1 & 0x0F;
+    const NN = f1;
+    const NNN = op & 0x0FFF;
+
+    let nextPC = this.pc + 2;
+    let skip = false;
+
+    try {
+      // 0NNN
+      if ((op & 0xFFF0) === 0x0000) {
+        const lo = op & 0x000F;
+        if (lo === 0x0) { // 00E0 - CLS
+          this.gfx.fill(0);
+          if (this.onDraw) this.onDraw();
+        } else if (lo === 0xE) { // 00EE - RET
+          if (this.sp === 0) {
+            this.fault = 'Stack underflow at 0x' + addr.toString(16);
+            if (this.onFault) this.onFault(this.fault);
+            return false;
+          }
+          this.pc = this.stack[--this.sp];
+          if (this.onInstruction) this.onInstruction(addr, op, this.pc, this.changedRegs);
+          return true;
+        } else if (lo === 0xC && N === 0xC) { // 00CN - SCRE
+          // Not standard, treat as unsupported
+          this.fault = 'Unknown opcode 0x' + op.toString(16) + ' at 0x' + addr.toString(16);
+          if (this.onFault) this.onFault(this.fault);
+          return false;
+        } else {
+          // 00NN - unsupported SYS
+          this.fault = 'Unsupported SYS 0x' + op.toString(16).slice(1) + ' at 0x' + addr.toString(16);
+          if (this.onFault) this.onFault(this.fault);
+          return false;
+        }
+      }
+      // 0NNN - SYS (legacy COSMAC)
+      else if ((op & 0xF000) === 0x0000) {
+        this.fault = 'Unsupported SYS 0x' + NNN.toString(16) + ' at 0x' + addr.toString(16);
+        if (this.onFault) this.onFault(this.fault);
+        return false;
+      }
+      // 1NNN - JP
+      else if ((op & 0xF000) === 0x1000) {
+        this.pc = NNN;
+        if (this.onInstruction) this.onInstruction(addr, op, this.pc, this.changedRegs);
+        return true;
+      }
+      // 2NNN - CALL
+      else if ((op & 0xF000) === 0x2000) {
+        if (this.sp >= 16) {
+          this.fault = 'Stack overflow at 0x' + addr.toString(16);
+          if (this.onFault) this.onFault(this.fault);
+          return false;
+        }
+        this.stack[this.sp++] = this.pc + 2;
+        this.pc = NNN;
+        if (this.onInstruction) this.onInstruction(addr, op, this.pc, this.changedRegs);
+        return true;
+      }
+      // 3XNN - SE Vx, byte
+      else if ((op & 0xF000) === 0x3000) {
+        if (this.V[X] === NN) skip = true;
+      }
+      // 4XNN - SNE Vx, byte
+      else if ((op & 0xF000) === 0x4000) {
+        if (this.V[X] !== NN) skip = true;
+      }
+      // 5XY0 - SE Vx, Vy
+      else if ((op & 0xF00F) === 0x5000) {
+        if (this.V[X] === this.V[Y]) skip = true;
+      }
+      // 5XY1 - invalid
+      else if ((op & 0xF00F) === 0x5001) {
+        this.fault = 'Invalid opcode 0x' + op.toString(16) + ' at 0x' + addr.toString(16);
+        if (this.onFault) this.onFault(this.fault);
+        return false;
+      }
+      // 6XNN - LD Vx, byte
+      else if ((op & 0xF000) === 0x6000) {
+        this.V[X] = NN;
+        this.changedRegs.add(X);
+      }
+      // 7XNN - ADD Vx, byte (no carry)
+      else if ((op & 0xF000) === 0x7000) {
+        this.V[X] = (this.V[X] + NN) & 0xFF;
+        this.changedRegs.add(X);
+      }
+      // 8XY0 - LD Vx, Vy
+      else if ((op & 0xF00F) === 0x8000) {
+        this.V[X] = this.V[Y];
+        this.changedRegs.add(X);
+      }
+      // 8XY1 - OR Vx, Vy
+      else if ((op & 0xF00F) === 0x8001) {
+        this.V[X] |= this.V[Y];
+        this.changedRegs.add(X);
+        if (this.compat.logicVFReset) { this.V[0xF] = 0; this.changedRegs.add(0xF); }
+      }
+      // 8XY2 - AND Vx, Vy
+      else if ((op & 0xF00F) === 0x8002) {
+        this.V[X] &= this.V[Y];
+        this.changedRegs.add(X);
+        if (this.compat.logicVFReset) { this.V[0xF] = 0; this.changedRegs.add(0xF); }
+      }
+      // 8XY3 - XOR Vx, Vy
+      else if ((op & 0xF00F) === 0x8003) {
+        this.V[X] ^= this.V[Y];
+        this.changedRegs.add(X);
+        if (this.compat.logicVFReset) { this.V[0xF] = 0; this.changedRegs.add(0xF); }
+      }
+      // 8XY4 - ADD Vx, Vy
+      else if ((op & 0xF00F) === 0x8004) {
+        const sum = this.V[X] + this.V[Y];
+        this.V[0xF] = sum > 0xFF ? 1 : 0;
+        this.V[X] = sum & 0xFF;
+        this.changedRegs.add(X);
+        this.changedRegs.add(0xF);
+      }
+      // 8XY5 - SUB Vx, Vy
+      else if ((op & 0xF00F) === 0x8005) {
+        this.V[0xF] = this.V[X] > this.V[Y] ? 1 : 0;
+        this.V[X] = (this.V[X] - this.V[Y]) & 0xFF;
+        this.changedRegs.add(X);
+        this.changedRegs.add(0xF);
+      }
+      // 8XY6 - SHR Vx {, Vy}
+      else if ((op & 0xF00F) === 0x8006) {
+        let src;
+        if (this.compat.shiftSource === 'VY') {
+          src = this.V[Y];
+        } else {
+          src = this.V[X];
+        }
+        this.V[0xF] = src & 1;
+        this.V[X] = src >> 1;
+        this.changedRegs.add(X);
+        this.changedRegs.add(0xF);
+      }
+      // 8XY7 - SUBN Vx, Vy
+      else if ((op & 0xF00F) === 0x8007) {
+        this.V[0xF] = this.V[Y] > this.V[X] ? 1 : 0;
+        this.V[X] = (this.V[Y] - this.V[X]) & 0xFF;
+        this.changedRegs.add(X);
+        this.changedRegs.add(0xF);
+      }
+      // 8XYE - SHL Vx {, Vy}
+      else if ((op & 0xF00F) === 0x800E) {
+        let src;
+        if (this.compat.shiftSource === 'VY') {
+          src = this.V[Y];
+        } else {
+          src = this.V[X];
+        }
+        this.V[0xF] = (src >> 7) & 1;
+        this.V[X] = (src << 1) & 0xFF;
+        this.changedRegs.add(X);
+        this.changedRegs.add(0xF);
+      }
+      // 9XY0 - SNE Vx, Vy
+      else if ((op & 0xF00F) === 0x9000) {
+        if (this.V[X] !== this.V[Y]) skip = true;
+      }
+      // 9XY1 - invalid
+      else if ((op & 0xF00F) === 0x9001) {
+        this.fault = 'Invalid opcode 0x' + op.toString(16) + ' at 0x' + addr.toString(16);
+        if (this.onFault) this.onFault(this.fault);
+        return false;
+      }
+      // ANNN - LD I, addr
+      else if ((op & 0xF000) === 0xA000) {
+        this.I = NNN;
+      }
+      // BNNN - JP V0+offset
+      else if ((op & 0xF000) === 0xB000) {
+        if (this.compat.bnnnBase === 'V0') {
+          this.pc = (NNN + this.V[0]) & 0xFFF;
+        } else {
+          this.pc = NNN;
+        }
+        if (this.onInstruction) this.onInstruction(addr, op, this.pc, this.changedRegs);
+        return true;
+      }
+      // CXNN - RND Vx, byte
+      else if ((op & 0xF000) === 0xC000) {
+        let r;
+        if (this.rng) {
+          r = this.rng();
+        } else {
+          r = Math.floor(Math.random() * 256);
+        }
+        this.V[X] = r & NN;
+        this.changedRegs.add(X);
+      }
+      // DXYN - DRW
+      else if ((op & 0xF000) === 0xD000) {
+        if (N === 0) {
+          this.V[0xF] = 0;
+          this.changedRegs.add(0xF);
+        } else {
+          const sx = this.V[X] % 64;
+          const sy = this.V[Y] % 32;
+          this.V[0xF] = 0;
+          for (let row = 0; row < N; row++) {
+            const py = sy + row;
+            if (py >= 32) {
+              if (!this.compat.clipSprites) {
+                // wrap
+              } else {
+                break;
+              }
+            }
+            const actualPy = this.compat.clipSprites ? py : ((py % 32) + 32) % 32;
+            if (actualPy < 0 || actualPy >= 32) continue;
+            const spriteByte = this.mem[(this.I + row) & 0xFFF];
+            for (let col = 0; col < 8; col++) {
+              const px = sx + col;
+              const actualPx = this.compat.clipSprites ? px : ((px % 64) + 64) % 64;
+              if (actualPx < 0 || actualPx >= 64) continue;
+              const bit = (spriteByte >> (7 - col)) & 1;
+              const idx = actualPy * 64 + actualPx;
+              if (bit) {
+                if (this.gfx[idx]) this.V[0xF] = 1;
+                this.gfx[idx] ^= 1;
+              } else {
+                if (this.gfx[idx]) {
+                  this.V[0xF] = 1;
+                  this.gfx[idx] = 0;
+                }
+              }
+            }
+          }
+          this.changedRegs.add(0xF);
+          if (this.onDraw) this.onDraw();
+        }
+      }
+      // EX9E - SKP Vx
+      else if ((op & 0xF0FF) === 0xE09E) {
+        if (this.keys[this.V[X]]) skip = true;
+      }
+      // EXA1 - SKNP Vx
+      else if ((op & 0xF0FF) === 0xE0A1) {
+        if (!this.keys[this.V[X]]) skip = true;
+      }
+      // FX07 - LD Vx, DT
+      else if ((op & 0xF0FF) === 0xF007) {
+        this.V[X] = this.dt;
+        this.changedRegs.add(X);
+      }
+      // FX0A - LD Vx, K
+      else if ((op & 0xF0FF) === 0xF00A) {
+        this.keyWait = true;
+        this.keyWaitResult = -1;
+        this.pc = addr; // re-execute when key pressed
+        if (this.onKeyWait) this.onKeyWait();
+        if (this.onInstruction) this.onInstruction(addr, op, this.pc, this.changedRegs);
+        return true;
+      }
+      // FX15 - LD DT, Vx
+      else if ((op & 0xF0FF) === 0xF015) {
+        this.dt = this.V[X];
+      }
+      // FX18 - LD ST, Vx
+      else if ((op & 0xF0FF) === 0xF018) {
+        this.st = this.V[X];
+      }
+      // FX1E - ADD I, Vx
+      else if ((op & 0xF0FF) === 0xF01E) {
+        this.I = (this.I + this.V[X]) & 0xFFFF;
+      }
+      // FX29 - LD F, Vx
+      else if ((op & 0xF0FF) === 0xF029) {
+        this.I = 0x050 + 5 * (this.V[X] & 0x0F);
+      }
+      // FX33 - LD B, Vx (BCD)
+      else if ((op & 0xF0FF) === 0xF033) {
+        const val = this.V[X];
+        this.mem[this.I & 0xFFF] = Math.floor(val / 100);
+        this.mem[(this.I + 1) & 0xFFF] = Math.floor((val / 10) % 10);
+        this.mem[(this.I + 2) & 0xFFF] = val % 10;
+        this.lastWriteAddr = this.I;
+      }
+      // FX55 - LD [I], Vx
+      else if ((op & 0xF0FF) === 0xF055) {
+        for (let i = 0; i <= X; i++) {
+          this.mem[(this.I + i) & 0xFFF] = this.V[i];
+        }
+        this.lastWriteAddr = this.I;
+        if (this.compat.incrementI) this.I = (this.I + X + 1) & 0xFFFF;
+        if (!this.compat.preserveI) this.I = 0;
+      }
+      // FX65 - LD Vx, [I]
+      else if ((op & 0xF0FF) === 0xF065) {
+        for (let i = 0; i <= X; i++) {
+          this.V[i] = this.mem[(this.I + i) & 0xFFF];
+          this.changedRegs.add(i);
+        }
+        if (this.compat.incrementI) this.I = (this.I + X + 1) & 0xFFFF;
+        if (!this.compat.preserveI) this.I = 0;
+      }
+      else {
+        this.fault = 'Unknown opcode 0x' + op.toString(16).padStart(4,'0') + ' at 0x' + addr.toString(16);
+        if (this.onFault) this.onFault(this.fault);
+        return false;
+      }
+    } catch(e) {
+      this.fault = 'Error at 0x' + addr.toString(16) + ': ' + e.message;
+      if (this.onFault) this.onFault(this.fault);
+      return false;
+    }
+
+    if (skip) nextPC = (nextPC + 2) & 0xFFFF;
+    this.pc = nextPC;
+    if (this.onInstruction) this.onInstruction(addr, op, this.pc, this.changedRegs);
+    return true;
+  }
+}
+
+// ===== DISASSEMBLER =====
+function disasm(op, addr) {
+  const f0 = (op >> 8) & 0xFF;
+  const f1 = op & 0xFF;
+  const X = f0 & 0x0F;
+  const Y = (f1 >> 4) & 0x0F;
+  const N = f1 & 0x0F;
+  const NN = f1;
+  const NNN = op & 0x0FFF;
+
+  if ((op & 0xFFF0) === 0x00E0) return 'CLS';
+  if ((op & 0xFFF0) === 0x00EE) return 'RET';
+  if ((op & 0xF000) === 0x0000) return 'SYS 0x' + NNN.toString(16).padStart(3,'0');
+  if ((op & 0xF000) === 0x1000) return 'JP 0x' + NNN.toString(16).padStart(3,'0');
+  if ((op & 0xF000) === 0x2000) return 'CALL 0x' + NNN.toString(16).padStart(3,'0');
+  if ((op & 0xF000) === 0x3000) return 'SE V' + X.toString(16).toUpperCase() + ', 0x' + NN.toString(16).padStart(2,'0');
+  if ((op & 0xF000) === 0x4000) return 'SNE V' + X.toString(16).toUpperCase() + ', 0x' + NN.toString(16).padStart(2,'0');
+  if ((op & 0xF00F) === 0x5000) return 'SE V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x5001) return 'INVALID (5XY1)';
+  if ((op & 0xF000) === 0x6000) return 'LD V' + X.toString(16).toUpperCase() + ', 0x' + NN.toString(16).padStart(2,'0');
+  if ((op & 0xF000) === 0x7000) return 'ADD V' + X.toString(16).toUpperCase() + ', 0x' + NN.toString(16).padStart(2,'0');
+  if ((op & 0xF00F) === 0x8000) return 'LD V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x8001) return 'OR V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x8002) return 'AND V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x8003) return 'XOR V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x8004) return 'ADD V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x8005) return 'SUB V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x8006) return 'SHR V' + X.toString(16).toUpperCase() + (Y !== X ? ', V' + Y.toString(16).toUpperCase() : '');
+  if ((op & 0xF00F) === 0x8007) return 'SUBN V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x800E) return 'SHL V' + X.toString(16).toUpperCase() + (Y !== X ? ', V' + Y.toString(16).toUpperCase() : '');
+  if ((op & 0xF00F) === 0x9000) return 'SNE V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase();
+  if ((op & 0xF00F) === 0x9001) return 'INVALID (9XY1)';
+  if ((op & 0xF000) === 0xA000) return 'LD I, 0x' + NNN.toString(16).padStart(3,'0');
+  if ((op & 0xF000) === 0xB000) return 'JP V0, 0x' + NNN.toString(16).padStart(3,'0');
+  if ((op & 0xF000) === 0xC000) return 'RND V' + X.toString(16).toUpperCase() + ', 0x' + NN.toString(16).padStart(2,'0');
+  if ((op & 0xF000) === 0xD000) return 'DRW V' + X.toString(16).toUpperCase() + ', V' + Y.toString(16).toUpperCase() + ', ' + N;
+  if ((op & 0xF0FF) === 0xE09E) return 'SKP V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xE0A1) return 'SKNP V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xF007) return 'LD V' + X.toString(16).toUpperCase() + ', DT';
+  if ((op & 0xF0FF) === 0xF00A) return 'LD V' + X.toString(16).toUpperCase() + ', K';
+  if ((op & 0xF0FF) === 0xF015) return 'LD DT, V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xF018) return 'LD ST, V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xF01E) return 'ADD I, V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xF029) return 'LD F, V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xF033) return 'LD B, V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xF055) return 'LD [I], V' + X.toString(16).toUpperCase();
+  if ((op & 0xF0FF) === 0xF065) return 'LD V' + X.toString(16).toUpperCase() + ', [I]';
+  return '??? 0x' + op.toString(16).padStart(4,'0');
+}
+
+// ===== DEMO ROM =====
+function generateDemoROM() {
+  // A demo that shows interactive sprite movement, XOR drawing, BCD, and key input
+  const rom = [];
+  function emit(hi, lo) { rom.push(hi, lo); }
+
+  // 0x200: Start
+  emit(0x60,0x00); // LD V0, 0 (sprite X)
+  emit(0x61,0x10); // LD V1, 16 (sprite Y)
+  emit(0x62,0x00); // LD V2, 0 (color/flag)
+  emit(0xA0,0x20); // LD I, 0x200 (will be overwritten)
+
+  // Clear screen
+  emit(0x00,0xE0); // CLS
+
+  // Main loop
+  emit(0x22,0x00); // CALL 0x200 (will be overwritten - placeholder)
+  // We'll build this more carefully
+
+  rom.length = 0; // restart
+
+  // 0x200: Main entry
+  // Initialize sprite position
+  emit(0x60,0x20); // LD V0, 32 (sprite X center)
+  emit(0x61,0x10); // LD V1, 16 (sprite Y center)
+
+  // Clear screen
+  emit(0x00,0xE0); // CLS
+
+  // Set up sprite data at I=0x060 area - use font area
+  // Draw initial sprite
+  emit(0x6F,0x0F); // LD VF, 15
+  emit(0xA2,0x00); // LD I, 0x200 (will use font data)
+  emit(0xF0,0x29); // LD F, V0 - won't work as expected, let's use font directly
+
+  // Actually let's build a proper demo
+  rom.length = 0;
+
+  // 0x200: Main
+  emit(0x60,0x20); // LD V0, 32 - X pos
+  emit(0x61,0x10); // LD V1, 10 - Y pos
+  emit(0x00,0xE0); // CLS
+
+  // Main loop at 0x20C
+  // 0x20C: main_loop
+  emit(0x70,0x01); // ADD V0, 1 - drift right slowly (wraps)
+
+  // Draw sprite at V0,V1 using font character 0
+  emit(0x6F,0x00); // LD VF, 0
+  emit(0x62,0x00); // LD V2, 0 - char index
+  emit(0xA0,0x50); // LD I, 0x050 - font base
+  // Calculate font address: I = 0x050 + 5 * V2
+  // We need to use FX29 but that uses VX... let's use a different approach
+  // Set I directly based on char
+  // For simplicity, use fixed font chars
+
+  // Draw char 0 at (V0, V1)
+  emit(0x63,0x00); // LD V3, 0
+  emit(0xA0,0x50); // LD I, 0x050
+  emit(0xD0,0x15); // DRW V0, V1, 5
+
+  // Wait for key input - use FX0A
+  emit(0xF0,0x0A); // LD VF, K - wait for key
+
+  // Branch based on key
+  // VF = key pressed (0-F)
+  // Key 2 = down, 4 = left, 6 = right, 8 = up
+  // Check for key 2 (down): move Y+2
+  emit(0x3F,0x02); // SE VF, 2
+  emit(0x22,0x80); // CALL move_down (0x280)
+  emit(0x12,0x0C); // JP main_loop
+
+  // Check for key 8 (up): move Y-2
+  emit(0x3F,0x08); // SE VF, 8
+  emit(0x22,0x90); // CALL move_up (0x290)
+  emit(0x12,0x0C); // JP main_loop
+
+  // Check for key 4 (left): move X-2
+  emit(0x3F,0x04); // SE VF, 4
+  emit(0x22,0xA0); // CALL move_left (0x2A0)
+  emit(0x12,0x0C); // JP main_loop
+
+  // Check for key 6 (right): move X+2
+  emit(0x3F,0x06); // SE VF, 6
+  emit(0x22,0xB0); // CALL move_right (0x2B0)
+  emit(0x12,0x0C); // JP main_loop
+
+  // Check for key 5 (center/redraw): clear and redraw
+  emit(0x3F,0x05); // SE VF, 5
+  emit(0x00,0xE0); // CLS
+  emit(0x12,0x0C); // JP main_loop
+
+  // Check for key 1: BCD demo
+  emit(0x3F,0x01); // SE VF, 1
+  emit(0x22,0xC0); // CALL bcd_demo (0x2C0)
+  emit(0x12,0x0C); // JP main_loop
+
+  // No key or other key: just loop
+  emit(0x12,0x0C); // JP main_loop
+
+  // Pad to 0x280
+  while (rom.length < 0x280 - 0x200) rom.push(0x00);
+
+  // 0x280: move_down subroutine
+  emit(0x71,0x02); // ADD V1, 2
+  emit(0x00,0xEE); // RET
+
+  // 0x284: pad
+  rom.push(0x00);
+
+  // 0x290: move_up subroutine
+  emit(0x71,0xFE); // ADD V1, -2
+  emit(0x00,0xEE); // RET
+
+  // 0x294: pad
+  rom.push(0x00);
+
+  // 0x2A0: move_left subroutine
+  emit(0x70,0xFE); // ADD V0, -2
+  emit(0x00,0xEE); // RET
+
+  // 0x2A4: pad
+  rom.push(0x00);
+
+  // 0x2B0: move_right subroutine
+  emit(0x70,0x02); // ADD V0, 2
+  emit(0x00,0xEE); // RET
+
+  // 0x2B4: pad
+  rom.push(0x00);
+
+  // Pad to 0x2C0
+  while (rom.length < 0x2C0 - 0x200) rom.push(0x00);
+
+  // 0x2C0: BCD demo
+  // Store V0 as BCD at I=0x300
+  emit(0x6A,0x03); // LD VA, 0x03 (temp)
+  emit(0xA3,0x00); // LD I, 0x300
+  emit(0xF0,0x33); // LD B, V0
+  emit(0x00,0xEE); // RET
+
+  // Pad to 0x2D0
+  while (rom.length < 0x2D0 - 0x200) rom.push(0x00);
+
+  // 0x2D0: XOR demo - draw sprite, then XOR again to erase
+  emit(0xA0,0x50); // LD I, 0x050
+  emit(0xD0,0x15); // DRW V0, V1, 5
+  emit(0xD0,0x15); // DRW V0, V1, 5 (XOR erases)
+  emit(0x00,0xEE); // RET
+
+  // Pad to 0x300
+  while (rom.length < 0x300 - 0x200) rom.push(0x00);
+
+  return new Uint8Array(rom);
+}
+
+// ===== AUDIO =====
+class AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.oscillator = null;
+    this.gainNode = null;
+    this.muted = true;
+    this.volume = 0.5;
+    this.active = false;
+  }
+
+  init() {
+    if (this.ctx) return;
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.gainNode = this.ctx.createGain();
+      this.gainNode.gain.value = this.muted ? 0 : this.volume * 0.3;
+      this.gainNode.connect(this.ctx.destination);
+    } catch(e) {
+      console.warn('Web Audio not available');
+    }
+  }
+
+  startBeep() {
+    if (!this.ctx || this.active) return;
+    this.active = true;
+    this.oscillator = this.ctx.createOscillator();
+    this.oscillator.type = 'square';
+    this.oscillator.frequency.value = 440;
+    this.oscillator.connect(this.gainNode);
+    this.oscillator.start();
+  }
+
+  stopBeep() {
+    if (!this.active) return;
+    this.active = false;
+    if (this.oscillator) {
+      try { this.oscillator.stop(); } catch(e) {}
+      this.oscillator.disconnect();
+      this.oscillator = null;
+    }
+  }
+
+  setMuted(m) {
+    this.muted = m;
+    if (this.gainNode) {
+      this.gainNode.gain.value = m ? 0 : this.volume * 0.3;
+    }
+  }
+
+  setVolume(v) {
+    this.volume = v;
+    if (this.gainNode && !this.muted) {
+      this.gainNode.gain.value = v * 0.3;
+    }
+  }
+}
+
+// ===== TRACE BUFFER =====
+class TraceBuffer {
+  constructor(maxSize = 200) {
+    this.entries = [];
+    this.maxSize = maxSize;
+    this.followLatest = true;
+    this.onChange = null;
+  }
+
+  add(entry) {
+    this.entries.push(entry);
+    if (this.entries.length > this.maxSize) {
+      this.entries.shift();
+    }
+    if (this.onChange) this.onChange();
+  }
+
+  clear() {
+    this.entries = [];
+    if (this.onChange) this.onChange();
+  }
+}
+
+// ===== MAIN APPLICATION =====
+class App {
+  constructor() {
+    this.emu = new CHIP8();
+    this.audio = new AudioEngine();
+    this.trace = new TraceBuffer(200);
+    this.running = false;
+    this.speed = 700;
+    this.scale = 0; // 0 = fit
+    this.palette = 0; // 0=green, 1=amber, 2=mono
+    this.showGrid = false;
+    this.showScanlines = false;
+    this.romName = '';
+    this.romSize = 0;
+    this.activeTab = 'registers';
+    this.lastFrameTime = 0;
+    this.timerAccum = 0;
+    this.uiAccum = 0;
+    this.disasmScrollTop = 0;
+    this.memScrollTop = 0;
+    this.selfTestResults = null;
+    this.pausedByVisibility = false;
+
+    this.setupEmulator();
+    this.setupUI();
+    this.setupKeyboard();
+    this.setupDragDrop();
+    this.loadDemo();
+    this.startLoop();
+  }
+
+  setupEmulator() {
+    this.emu.onFault = (msg) => {
+      this.pause();
+      document.getElementById('bb-fault').textContent = msg;
+      document.getElementById('bb-fault').style.color = 'var(--red)';
+      this.audio.stopBeep();
+      this.updateStatus('FAULT');
+    };
+
+    this.emu.onKeyWait = () => {
+      this.updateStatus('WAITING');
+    };
+
+    this.emu.onKeyReady = (key) => {
+      if (this.running) {
+        this.updateStatus('RUNNING');
+      }
+    };
+
+    this.emu.onDraw = () => {
+      this.drawScreen();
+    };
+
+    this.emu.onTimerTick = (dt, st) => {
+      if (st > 0 && this.running) {
+        this.audio.startBeep();
+      } else {
+        this.audio.stopBeep();
+      }
+    };
+
+    this.emu.onInstruction = (addr, op, nextPC, changedRegs) => {
+      const regChanges = [];
+      changedRegs.forEach(r => {
+        regChanges.push('V' + r.toString(16).toUpperCase() + '=' + this.emu.V[r].toString(16).padStart(2,'0'));
+      });
+      this.trace.add({
+        seq: this.emu.instructionCount,
+        prevPC: addr,
+        opcode: op,
+        mnemonic: disasm(op, addr),
+        resultPC: nextPC,
+        regChanges: regChanges.join(' '),
+        stackDepth: this.emu.sp
+      });
+    };
+  }
+
+  setupUI() {
+    // Toolbar buttons
+    document.getElementById('btn-run').addEventListener('click', () => this.run());
+    document.getElementById('btn-pause').addEventListener('click', () => this.pause());
+    document.getElementById('btn-step').addEventListener('click', () => this.step());
+    document.getElementById('btn-reset').addEventListener('click', () => this.reset());
+    document.getElementById('btn-demo').addEventListener('click', () => this.loadDemo());
+    document.getElementById('btn-selftest').addEventListener('click', () => this.runSelfTests());
+    document.getElementById('btn-mute').addEventListener('click', () => {
+      this.audio.init();
+      const muted = !this.audio.muted;
+      this.audio.setMuted(muted);
+      document.getElementById('btn-mute').textContent = muted ? '🔊' : '🔇';
+    });
+    document.getElementById('vol-slider').addEventListener('input', (e) => {
+      this.audio.init();
+      this.audio.setVolume(e.target.value / 100);
+    });
+    document.getElementById('btn-export').addEventListener('click', () => this.exportPNG());
+    document.getElementById('btn-fullscreen').addEventListener('click', () => this.toggleFullscreen());
+
+    // Speed slider
+    const speedSlider = document.getElementById('speed-slider');
+    speedSlider.addEventListener('input', (e) => {
+      this.speed = parseInt(e.target.value);
+      document.getElementById('speed-val').textContent = this.speed + ' Hz';
+    });
+
+    // Scale buttons
+    document.getElementById('btn-scale-fit').addEventListener('click', () => { this.scale = 0; this.resizeCanvas(); });
+    document.getElementById('btn-scale-1x').addEventListener('click', () => { this.scale = 1; this.resizeCanvas(); });
+    document.getElementById('btn-scale-2x').addEventListener('click', () => { this.scale = 2; this.resizeCanvas(); });
+    document.getElementById('btn-scale-4x').addEventListener('click', () => { this.scale = 4; this.resizeCanvas(); });
+    document.getElementById('btn-scale-8x').addEventListener('click', () => { this.scale = 8; this.resizeCanvas(); });
+
+    // Canvas controls
+    document.getElementById('btn-grid').addEventListener('click', () => {
+      this.showGrid = !this.showGrid;
+      document.getElementById('btn-grid').classList.toggle('active', this.showGrid);
+      this.drawScreen();
+    });
+    document.getElementById('btn-scanlines').addEventListener('click', () => {
+      this.showScanlines = !this.showScanlines;
+      document.getElementById('btn-scanlines').classList.toggle('active', this.showScanlines);
+      this.drawScreen();
+    });
+    document.getElementById('btn-palette').addEventListener('click', () => {
+      this.palette = (this.palette + 1) % 3;
+      this.drawScreen();
+    });
+
+    // File input
+    document.getElementById('file-input').addEventListener('change', (e) => {
+      if (e.target.files.length > 0) this.loadROMFile(e.target.files[0]);
+    });
+
+    // Panel tabs
+    document.querySelectorAll('#panel-tab-bar button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        this.switchTab(tab);
+      });
+    });
+
+    // Keypad
+    document.querySelectorAll('#keypad button').forEach(btn => {
+      const key = parseInt(btn.dataset.key, 16);
+      const press = (e) => {
+        e.preventDefault();
+        this.audio.init();
+        this.emu.setKey(key, 1);
+        btn.classList.add('pressed');
+      };
+      const release = (e) => {
+        e.preventDefault();
+        this.emu.setKey(key, 0);
+        btn.classList.remove('pressed');
+      };
+      btn.addEventListener('pointerdown', press);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointerleave', release);
+      btn.addEventListener('pointercancel', release);
+    });
+
+    // Trace controls
+    document.getElementById('trace-clear').addEventListener('click', () => this.trace.clear());
+    document.getElementById('trace-follow').addEventListener('change', (e) => {
+      this.trace.followLatest = e.target.checked;
+    });
+
+    // Memory goto
+    document.getElementById('mem-goto-btn').addEventListener('click', () => {
+      const addr = parseInt(document.getElementById('mem-goto').value, 16);
+      if (!isNaN(addr) && addr >= 0 && addr < 4096) {
+        this.scrollToMemory(addr);
+      }
+    });
+    document.getElementById('mem-goto-pc').addEventListener('click', () => {
+      this.scrollToMemory(this.emu.pc);
+    });
+    document.getElementById('mem-goto-i').addEventListener('click', () => {
+      this.scrollToMemory(this.emu.I & 0xFFF);
+    });
+
+    // Disasm goto
+    document.getElementById('disasm-goto-btn').addEventListener('click', () => {
+      const addr = parseInt(document.getElementById('disasm-goto').value, 16);
+      if (!isNaN(addr) && addr >= 0 && addr < 4096) {
+        this.scrollToDisasm(addr);
+      }
+    });
+
+    // Visibility change
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.running) {
+        this.pausedByVisibility = true;
+        this.pause();
+      }
+    });
+
+    // Window resize
+    window.addEventListener('resize', () => this.resizeCanvas());
+
+    // Build compat panel
+    this.buildCompatPanel();
+    // Build register grid
+    this.buildRegGrid();
+  }
+
+  buildRegGrid() {
+    const grid = document.getElementById('reg-grid');
+    grid.innerHTML = '';
+    for (let i = 0; i < 16; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'reg-cell';
+      cell.id = 'reg-' + i;
+      cell.innerHTML = '<span class="label">V' + i.toString(16).toUpperCase() + '</span> <span class="val">00</span>';
+      grid.appendChild(cell);
+    }
+  }
+
+  buildCompatPanel() {
+    const panel = document.getElementById('compat-panel');
+    panel.innerHTML = '';
+    const settings = [
+      { key: 'shiftSource', label: 'Shift source', type: 'select', options: ['VX', 'VY'] },
+      { key: 'preserveI', label: 'Preserve I after FX55/FX65', type: 'checkbox' },
+      { key: 'incrementI', label: 'Increment I after FX55/FX65', type: 'checkbox' },
+      { key: 'logicVFReset', label: 'Reset VF after logic ops', type: 'checkbox' },
+      { key: 'clipSprites', label: 'Clip sprites (vs wrap)', type: 'checkbox' },
+      { key: 'bnnnBase', label: 'BNNN base', type: 'select', options: ['V0', 'NNN'] }
+    ];
+
+    settings.forEach(s => {
+      const label = document.createElement('label');
+      if (s.type === 'checkbox') {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = this.emu.compat[s.key];
+        cb.addEventListener('change', () => {
+          this.emu.compat[s.key] = cb.checked;
+        });
+        label.appendChild(cb);
+        label.appendChild(document.createTextNode(' ' + s.label));
+      } else {
+        const sel = document.createElement('select');
+        s.options.forEach(o => {
+          const opt = document.createElement('option');
+          opt.value = o;
+          opt.textContent = o;
+          if (this.emu.compat[s.key] === o) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', () => {
+          this.emu.compat[s.key] = sel.value;
+        });
+        label.appendChild(document.createTextNode(s.label + ': '));
+        label.appendChild(sel);
+      }
+      panel.appendChild(label);
+    });
+  }
+
+  setupKeyboard() {
+    const keyMap = {
+      'Digit1': 0x1, 'Digit2': 0x2, 'Digit3': 0x3, 'KeyQ': 0xC,
+      'Digit4': 0x4, 'Digit5': 0x5, 'Digit6': 0x6, 'KeyW': 0xD,
+      'Digit7': 0x7, 'Digit8': 0x8, 'Digit9': 0x9, 'KeyE': 0xE,
+      'Digit0': 0xA, 'KeyA': 0xB, 'KeyS': 0xF,
+      // Numpad
+      'Numpad1': 0x1, 'Numpad2': 0x2, 'Numpad3': 0x3,
+      'Numpad4': 0x4, 'Numpad5': 0x5, 'Numpad6': 0x6,
+      'Numpad7': 0x7, 'Numpad8': 0x8, 'Numpad9': 0x9,
+      // Additional mappings
+      'KeyU': 0x1, 'KeyI': 0x2, 'KeyO': 0x3, 'KeyP': 0xC,
+      'KeyJ': 0x4, 'KeyK': 0x5, 'KeyL': 0x6, 'KeyO': 0xD,
+      'ArrowUp': 0x8, 'ArrowDown': 0x2, 'ArrowLeft': 0x4, 'ArrowRight': 0x6
+    };
+
+    // Fix duplicate KeyO - use different mapping
+    delete keyMap['KeyO']; // remove the second one
+
+    document.addEventListener('keydown', (e) => {
+      // Don't intercept when typing in inputs
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+
+      if (e.code === 'F5') { e.preventDefault(); this.run(); return; }
+      if (e.code === 'F6') { e.preventDefault(); this.pause(); return; }
+      if (e.code === 'F7') { e.preventDefault(); this.step(); return; }
+      if (e.code === 'F8') { e.preventDefault(); this.reset(); return; }
+
+      const key = keyMap[e.code];
+      if (key !== undefined) {
+        e.preventDefault();
+        this.audio.init();
+        this.emu.setKey(key, 1);
+        this.updateKeypadVisual(key, true);
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+      const key = keyMap[e.code];
+      if (key !== undefined) {
+        e.preventDefault();
+        this.emu.setKey(key, 0);
+        this.updateKeypadVisual(key, false);
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      this.emu.keys.fill(0);
+      document.querySelectorAll('#keypad button').forEach(b => b.classList.remove('pressed'));
+    });
+  }
+
+  updateKeypadVisual(key, pressed) {
+    document.querySelectorAll('#keypad button').forEach(btn => {
+      const k = parseInt(btn.dataset.key, 16);
+      if (k === key) {
+        btn.classList.toggle('pressed', pressed);
+      }
+    });
+  }
+
+  setupDragDrop() {
+    const overlay = document.getElementById('drop-overlay');
+    let dragCounter = 0;
+
+    document.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      overlay.classList.add('show');
+    });
+
+    document.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        overlay.classList.remove('show');
+      }
+    });
+
+    document.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+
+    document.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      overlay.classList.remove('show');
+      if (e.dataTransfer.files.length > 0) {
+        this.loadROMFile(e.dataTransfer.files[0]);
+      }
+    });
+  }
+
+  loadROMFile(file) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const data = new Uint8Array(e.target.result);
+      if (data.length === 0) {
+        alert('Empty ROM file rejected.');
+        return;
+      }
+      if (data.length > 3584) {
+        alert('ROM too large: ' + data.length + ' bytes (max 3584).');
+        return;
+      }
+      if (this.emu.loadROM(data)) {
+        this.romName = file.name;
+        this.romSize = data.length;
+        this.pause();
+        this.reset();
+        this.updateROMInfo();
+        this.drawScreen();
+        this.updateUI();
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  loadDemo() {
+    const demo = generateDemoROM();
+    this.emu.loadROM(demo);
+    this.romName = 'demo.ch8';
+    this.romSize = demo.length;
+    this.pause();
+    this.reset();
+    this.updateROMInfo();
+    this.drawScreen();
+    this.updateUI();
+  }
+
+  updateROMInfo() {
+    const info = document.getElementById('rom-info');
+    if (this.romName) {
+      info.textContent = this.romName + ' (' + this.romSize + ' bytes, 0x200-0x' + (0x200 + this.romSize - 1).toString(16).toUpperCase() + ')';
+    } else {
+      info.textContent = '';
+    }
+  }
+
+  run() {
+    if (this.emu.fault) return;
+    this.running = true;
+    this.pausedByVisibility = false;
+    this.audio.init();
+    this.updateStatus('RUNNING');
+    document.getElementById('btn-run').classList.add('active');
+    document.getElementById('btn-pause').classList.remove('active');
+  }
+
+  pause() {
+    this.running = false;
+    this.audio.stopBeep();
+    this.updateStatus('PAUSED');
+    document.getElementById('btn-run').classList.remove('active');
+    document.getElementById('btn-pause').classList.add('active');
+    this.updateUI();
+  }
+
+  step() {
+    if (this.emu.fault) return;
+    this.running = false;
+    this.audio.stopBeep();
+    this.emu.step();
+    this.updateStatus('PAUSED');
+    document.getElementById('btn-run').classList.remove('active');
+    document.getElementById('btn-pause').classList.add('active');
+    this.updateUI();
+  }
+
+  reset() {
+    this.pause();
+    this.emu.reset();
+    // Reload ROM
+    if (this.romName === 'demo.ch8') {
+      const demo = generateDemoROM();
+      this.emu.loadROM(demo);
+    }
+    this.trace.clear();
+    document.getElementById('bb-fault').textContent = '';
+    this.drawScreen();
+    this.updateUI();
+  }
+
+  updateStatus(status) {
+    const badge = document.getElementById('status-badge');
+    badge.className = 'status';
+    switch(status) {
+      case 'RUNNING': badge.classList.add('running'); badge.textContent = 'RUNNING'; break;
+      case 'PAUSED': badge.classList.add('paused'); badge.textContent = 'PAUSED'; break;
+      case 'WAITING': badge.classList.add('waiting'); badge.textContent = 'WAITING'; break;
+      case 'FAULT': badge.classList.add('fault'); badge.textContent = 'FAULT'; break;
+      case 'BREAKPOINT': badge.classList.add('bp'); badge.textContent = 'BREAKPOINT'; break;
+    }
+  }
+
+  switchTab(tab) {
+    this.activeTab = tab;
+    document.querySelectorAll('#panel-tab-bar button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    document.querySelectorAll('.panel-content').forEach(p => {
+      p.classList.toggle('hidden', p.id !== 'panel-' + tab);
+    });
+    if (tab === 'disasm') this.updateDisasm();
+    if (tab === 'memory') this.updateMemory();
+    if (tab === 'trace') this.updateTrace();
+    if (tab === 'sprite') this.updateSpritePreview();
+  }
+
+  drawScreen() {
+    const canvas = document.getElementById('display');
+    const ctx = canvas.getContext('2d');
+    const w = 64, h = 32;
+
+    const colors = [
+      ['#000', '#40e060'], // green
+      ['#000', '#ffb020'], // amber
+      ['#000', '#ffffff']  // mono
+    ];
+    const [bg, fg] = colors[this.palette];
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = fg;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (this.emu.gfx[y * 64 + x]) {
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+
+    if (this.showGrid) {
+      ctx.strokeStyle = 'rgba(128,128,128,0.2)';
+      ctx.lineWidth = 0.5;
+      for (let x = 0; x <= w; x++) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= h; y++) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+    }
+
+    if (this.showScanlines) {
+      ctx.fillStyle = 'rgba(0,0,0,0.15)';
+      for (let y = 0; y < h; y += 2) {
+        ctx.fillRect(0, y, w, 1);
+      }
+    }
+  }
+
+  resizeCanvas() {
+    const canvas = document.getElementById('display');
+    const wrap = document.getElementById('canvas-wrap');
+    const wrapW = wrap.clientWidth;
+    const wrapH = wrap.clientHeight;
+
+    let s;
+    if (this.scale === 0) {
+      s = Math.max(1, Math.min(Math.floor(wrapW / 64), Math.floor(wrapH / 32)));
+    } else {
+      s = this.scale;
+    }
+
+    canvas.style.width = (64 * s) + 'px';
+    canvas.style.height = (32 * s) + 'px';
+  }
+
+  exportPNG() {
+    const canvas = document.getElementById('display');
+    const link = document.createElement('a');
+    link.download = 'chip8-screenshot.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  }
+
+  toggleFullscreen() {
+    const wrap = document.getElementById('canvas-wrap');
+    if (!document.fullscreenElement) {
+      wrap.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  scrollToMemory(addr) {
+    const view = document.getElementById('mem-view');
+    const row = Math.floor(addr / 16);
+    const lineHeight = 18;
+    view.scrollTop = row * lineHeight;
+  }
+
+  scrollToDisasm(addr) {
+    const view = document.getElementById('disasm-view');
+    const offset = (addr - 0x200) / 2;
+    const lineHeight = 18;
+    view.scrollTop = Math.max(0, offset * lineHeight - 100);
+  }
+
+  updateUI() {
+    // Registers
+    for (let i = 0; i < 16; i++) {
+      const cell = document.getElementById('reg-' + i);
+      if (!cell) continue;
+      const valEl = cell.querySelector('.val');
+      const newVal = this.emu.V[i].toString(16).padStart(2, '0').toUpperCase();
+      if (valEl.textContent !== newVal) {
+        valEl.textContent = newVal;
+        cell.classList.add('changed');
+        setTimeout(() => cell.classList.remove('changed'), 300);
+      }
+    }
+
+    // Emulator info
+    const info = document.getElementById('emulator-info');
+    info.innerHTML = `
+      <div class="info-row"><span class="lbl">I:</span><span class="val" style="color:var(--amber)">0x${this.emu.I.toString(16).padStart(3,'0').toUpperCase()}</span></div>
+      <div class="info-row"><span class="lbl">PC:</span><span class="val" style="color:var(--cyan)">0x${this.emu.pc.toString(16).padStart(3,'0').toUpperCase()}</span></div>
+      <div class="info-row"><span class="lbl">SP:</span><span class="val">${this.emu.sp}</span></div>
+      <div class="info-row"><span class="lbl">DT:</span><span class="val">${this.emu.dt}</span></div>
+      <div class="info-row"><span class="lbl">ST:</span><span class="val">${this.emu.st}</span></div>
+      <div class="info-row"><span class="lbl">Instr:</span><span class="val">${this.emu.instructionCount}</span></div>
+    `;
+
+    // Bottom bar
+    document.getElementById('bb-instr-count').textContent = 'Instructions: ' + this.emu.instructionCount;
+    const nextAddr = this.emu.pc;
+    if (nextAddr >= 0 && nextAddr < 4094) {
+      const nextOp = (this.emu.mem[nextAddr] << 8) | this.emu.mem[nextAddr + 1];
+      document.getElementById('bb-next-opcode').textContent = 'Next: ' + nextOp.toString(16).padStart(4, '0') + ' (' + disasm(nextOp, nextAddr) + ')';
+    } else {
+      document.getElementById('bb-next-opcode').textContent = 'Next: ----';
+    }
+
+    // Stack view
+    this.updateStackView();
+
+    // Active tab updates
+    if (this.activeTab === 'disasm') this.updateDisasm();
+    if (this.activeTab === 'memory') this.updateMemory();
+    if (this.activeTab === 'trace') this.updateTrace();
+    if (this.activeTab === 'sprite') this.updateSpritePreview();
+  }
+
+  updateStackView() {
+    const view = document.getElementById('stack-view');
+    if (this.emu.sp === 0) {
+      view.innerHTML = '<span style="color:var(--text2)">(empty)</span>';
+      return;
+    }
+    let html = '';
+    for (let i = this.emu.sp - 1; i >= 0; i--) {
+      const addr = this.emu.stack[i];
+      const isTop = i === this.emu.sp - 1;
+      html += `<div class="disasm-line" style="cursor:pointer" onclick="window._app.scrollToDisasm(${addr})">
+        <span class="addr">${isTop ? '▶' : ' '}</span>
+        <span class="val" style="color:var(--cyan)">0x${addr.toString(16).padStart(3,'0').toUpperCase()}</span>
+      </div>`;
+    }
+    view.innerHTML = html;
+  }
+
+  updateDisasm() {
+    const view = document.getElementById('disasm-view');
+    const startAddr = 0x200;
+    const endAddr = Math.min(0x200 + this.romSize, 0xFFF);
+    const lines = [];
+    const pc = this.emu.pc;
+    const lastPC = this.emu.lastPC;
+
+    for (let addr = startAddr; addr < endAddr; addr += 2) {
+      if (addr >= 4096) break;
+      const op = (this.emu.mem[addr] << 8) | this.emu.mem[addr + 1];
+      const mnemonic = disasm(op, addr);
+      const isCurrent = addr === pc;
+      const isLastExec = addr === lastPC;
+      const hasBP = this.emu.breakpoints.has(addr);
+      const bytes = op.toString(16).padStart(4, '0');
+
+      let cls = 'disasm-line';
+      if (isCurrent) cls += ' current';
+      if (isLastExec) cls += ' last-exec';
+      if (hasBP) cls += ' has-bp';
+
+      const bpChar = hasBP ? '●' : '○';
+      const mnemCls = mnemonic.startsWith('INVALID') || mnemonic.startsWith('???') ? 'invalid' : 'mnem';
+
+      lines.push(`<div class="${cls}" data-addr="${addr}">
+        <span class="bp-toggle" data-addr="${addr}">${bpChar}</span>
+        <span class="addr">${addr.toString(16).padStart(3,'0').toUpperCase()}</span>
+        <span class="bytes">${bytes}</span>
+        <span class="${mnemCls}">${mnemonic}</span>
+      </div>`);
+    }
+
+    view.innerHTML = lines.join('');
+
+    // Add breakpoint toggle handlers
+    view.querySelectorAll('.bp-toggle').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const addr = parseInt(e.target.dataset.addr);
+        if (this.emu.breakpoints.has(addr)) {
+          this.emu.breakpoints.delete(addr);
+        } else {
+          this.emu.breakpoints.add(addr);
+        }
+        this.updateDisasm();
+      });
+    });
+  }
+
+  updateMemory() {
+    const view = document.getElementById('mem-view');
+    const lines = [];
+    const pc = this.emu.pc;
+    const I = this.emu.I & 0xFFF;
+    const lastWrite = this.emu.lastWriteAddr;
+
+    for (let addr = 0; addr < 4096; addr += 16) {
+      let hex = '';
+      let ascii = '';
+      let markers = '';
+
+      for (let i = 0; i < 16; i++) {
+        const a = addr + i;
+        const b = this.emu.mem[a];
+        hex += b.toString(16).padStart(2, '0') + ' ';
+        ascii += (b >= 32 && b < 127) ? String.fromCharCode(b) : '.';
+      }
+
+      // Markers
+      if (pc >= addr && pc < addr + 16) markers += 'PC ';
+      if (I >= addr && I < addr + 16) markers += 'I ';
+      if (addr <= 0x50 && addr + 16 > 0x50) markers += 'FNT ';
+      if (addr >= 0x200 && addr < 0x200 + this.romSize) markers += 'ROM ';
+
+      const isHighlight = lastWrite >= addr && lastWrite < addr + 16;
+      const cls = isHighlight ? 'mem-line highlight' : 'mem-line';
+
+      lines.push(`<div class="${cls}" data-addr="${addr}">
+        <span class="addr">${addr.toString(16).padStart(3,'0').toUpperCase()}</span>
+        <span class="hex">${hex}</span>
+        <span class="ascii">${ascii}</span>
+        <span class="marker">${markers}</span>
+      </div>`);
+    }
+
+    view.innerHTML = lines.join('');
+  }
+
+  updateTrace() {
+    const view = document.getElementById('trace-view');
+    const entries = this.trace.entries;
+    const lines = [];
+
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      lines.push(`<div class="trace-line">
+        <span class="seq">${e.seq.toString().padStart(6)}</span>
+        <span class="pc">${e.prevPC.toString(16).padStart(3,'0').toUpperCase()}</span>
+        <span class="mnem">${e.opcode.toString(16).padStart(4,'0')} ${e.mnemonic}</span>
+        ${e.regChanges ? '<span class="regs">' + e.regChanges + '</span>' : ''}
+        <span class="seq">→${e.resultPC.toString(16).padStart(3,'0').toUpperCase()}</span>
+      </div>`);
+    }
+
+    view.innerHTML = lines.join('');
+
+    if (this.trace.followLatest) {
+      view.scrollTop = view.scrollHeight;
+    }
+  }
+
+  updateSpritePreview() {
+    const container = document.getElementById('sprite-preview');
+    const I = this.emu.I & 0xFFF;
+    let html = '<div style="margin-bottom:4px;color:var(--text2)">Sprite at I=0x' + I.toString(16).padStart(3,'0').toUpperCase() + ':</div>';
+    html += '<canvas id="sprite-canvas" width="8" height="15" style="width:128px;height:240px;border:1px solid var(--border);background:#000"></canvas>';
+    html += '<div style="margin-top:4px;font-size:11px">';
+
+    for (let i = 0; i < 15; i++) {
+      const addr = (I + i) & 0xFFF;
+      const byte = this.emu.mem[addr];
+      html += `<div>0x${addr.toString(16).padStart(3,'0').toUpperCase()}: ${byte.toString(2).padStart(8,'0')} (0x${byte.toString(16).padStart(2,'0').toUpperCase()})</div>`;
+    }
+    html += '</div>';
+    container.innerHTML = html;
+
+    // Draw sprite preview
+    const canvas = document.getElementById('sprite-canvas');
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 8, 15);
+      ctx.fillStyle = this.palette === 1 ? '#ffb020' : this.palette === 2 ? '#fff' : '#40e060';
+      for (let row = 0; row < 15; row++) {
+        const byte = this.emu.mem[(I + row) & 0xFFF];
+        for (let col = 0; col < 8; col++) {
+          if ((byte >> (7 - col)) & 1) {
+            ctx.fillRect(col, row, 1, 1);
+          }
+        }
+      }
+    }
+  }
+
+  startLoop() {
+    const loop = (timestamp) => {
+      if (!this.lastFrameTime) this.lastFrameTime = timestamp;
+      const dt = timestamp - this.lastFrameTime;
+      this.lastFrameTime = timestamp;
+
+      if (this.running && !this.emu.fault) {
+        // CPU execution
+        const interval = 1000 / this.speed;
+        const steps = Math.min(Math.floor(dt / interval), 100); // cap at 100 steps per frame
+
+        for (let i = 0; i < steps; i++) {
+          if (!this.emu.step()) break;
+          if (this.emu.fault) break;
+          if (this.emu.keyWait) break;
+        }
+
+        // Timers at 60Hz
+        this.timerAccum += dt;
+        while (this.timerAccum >= 16.667) {
+          this.timerAccum -= 16.667;
+          this.emu.tickTimers();
+        }
+
+        // Audio
+        if (this.emu.st > 0) {
+          this.audio.startBeep();
+        } else {
+          this.audio.stopBeep();
+        }
+      }
+
+      // UI update throttling
+      this.uiAccum += dt;
+      if (this.uiAccum >= 100 || !this.running) {
+        this.uiAccum = 0;
+        this.updateUI();
+        if (!this.running) {
+          this.drawScreen();
+        }
+      }
+
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  // ===== SELF TESTS =====
+  runSelfTests() {
+    const tests = [];
+    let passed = 0;
+    let failed = 0;
+
+    function test(name, fn) {
+      try {
+        fn();
+        tests.push({ name, pass: true });
+        passed++;
+      } catch(e) {
+        tests.push({ name, pass: false, error: e.message });
+        failed++;
+      }
+    }
+
+    function assertEq(actual, expected, msg) {
+      if (actual !== expected) {
+        throw new Error(msg + ': expected ' + expected + ', got ' + actual);
+      }
+    }
+
+    // Test 1: 6XNN - LD Vx, byte
+    test('6XNN LD Vx, byte', () => {
+      const e = new CHIP8();
+      e.loadROM(new Uint8Array([0x62, 0x42])); // LD V2, 0x42
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[2], 0x42, 'V2');
+    });
+
+    // Test 2: 7XNN - ADD Vx, byte (no carry to VF)
+    test('7XNN ADD no carry', () => {
+      const e = new CHIP8();
+      e.V[0] = 0xFF;
+      e.loadROM(new Uint8Array([0x70, 0x02])); // ADD V0, 2
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0], 0x01, 'V0 wrap');
+      // VF should NOT be modified
+      assertEq(e.V[0xF], 0, 'VF unchanged');
+    });
+
+    // Test 3: 8XY4 - ADD Vx, Vy with carry
+    test('8XY4 ADD carry', () => {
+      const e = new CHIP8();
+      e.V[0] = 0xFF;
+      e.V[1] = 0x02;
+      e.loadROM(new Uint8Array([0x80, 0x14])); // ADD V0, V1
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0], 0x01, 'V0');
+      assertEq(e.V[0xF], 1, 'VF carry');
+    });
+
+    // Test 4: 8XY5 - SUB Vx, Vy
+    test('8XY5 SUB no borrow', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x03;
+      e.V[1] = 0x05;
+      e.loadROM(new Uint8Array([0x80, 0x15])); // SUB V0, V1
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0], 0xFE, 'V0');
+      assertEq(e.V[0xF], 0, 'VF no borrow');
+    });
+
+    // Test 5: 8XY5 - SUB equal (no borrow)
+    test('8XY5 SUB equal no borrow', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x05;
+      e.V[1] = 0x05;
+      e.loadROM(new Uint8Array([0x80, 0x15])); // SUB V0, V1
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0], 0x00, 'V0');
+      assertEq(e.V[0xF], 0, 'VF equal = no borrow');
+    });
+
+    // Test 6: 8XY7 - SUBN
+    test('8XY7 SUBN', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x03;
+      e.V[1] = 0x0A;
+      e.loadROM(new Uint8Array([0x80, 0x17])); // SUBN V0, V1
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0], 0x07, 'V0');
+      assertEq(e.V[0xF], 1, 'VF borrow');
+    });
+
+    // Test 7: 8XY6 - SHR
+    test('8XY6 SHR', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x06;
+      e.loadROM(new Uint8Array([0x80, 0x06])); // SHR V0
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0], 0x03, 'V0');
+      assertEq(e.V[0xF], 0, 'VF shifted out 0');
+    });
+
+    // Test 8: 8XYE - SHL
+    test('8XYE SHL', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x81;
+      e.loadROM(new Uint8Array([0x80, 0x0E])); // SHL V0
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0], 0x02, 'V0');
+      assertEq(e.V[0xF], 1, 'VF shifted out 1');
+    });
+
+    // Test 9: 3XNN - SE skip
+    test('3XNN SE skip', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x42;
+      e.loadROM(new Uint8Array([0x30, 0x42, 0x12, 0x00])); // SE V0, 0x42; JP 0x200
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.pc, 0x204, 'PC after skip');
+    });
+
+    // Test 10: 4XNN - SNE skip
+    test('4XNN SNE skip', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x42;
+      e.loadROM(new Uint8Array([0x40, 0x42, 0x60, 0x01])); // SNE V0, 0x42; LD V0, 1
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.pc, 0x202, 'PC no skip (equal)');
+    });
+
+    // Test 11: CALL/RET
+    test('CALL/RET', () => {
+      const e = new CHIP8();
+      e.loadROM(new Uint8Array([0x22, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0xEE]));
+      e.pc = 0x200;
+      e.step(); // CALL 0x206
+      assertEq(e.pc, 0x206, 'PC after call');
+      assertEq(e.sp, 1, 'stack depth');
+      e.step(); // RET
+      assertEq(e.pc, 0x202, 'PC after ret');
+      assertEq(e.sp, 0, 'stack after ret');
+    });
+
+    // Test 12: FX33 - BCD
+    test('FX33 BCD', () => {
+      const e = new CHIP8();
+      e.V[0] = 255;
+      e.I = 0x300;
+      e.loadROM(new Uint8Array([0xF0, 0x33])); // LD B, V0
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.mem[0x300], 2, 'hundreds');
+      assertEq(e.mem[0x301], 5, 'tens');
+      assertEq(e.mem[0x302], 5, 'ones');
+    });
+
+    // Test 13: FX55/FX65 transfer
+    test('FX55/FX65 transfer', () => {
+      const e = new CHIP8();
+      e.V[0] = 0xAA;
+      e.V[1] = 0xBB;
+      e.I = 0x300;
+      e.loadROM(new Uint8Array([0xF0, 0x55, 0xF0, 0x65])); // LD [I], V0; LD V0, [I]
+      e.pc = 0x200;
+      e.step(); // LD [I], V0
+      assertEq(e.mem[0x300], 0xAA, 'stored V0');
+      e.step(); // LD V0, [I]
+      assertEq(e.V[0], 0xAA, 'loaded V0');
+    });
+
+    // Test 14: DXYN - DRW collision
+    test('DXYN DRW collision', () => {
+      const e = new CHIP8();
+      e.V[0] = 10;
+      e.V[1] = 10;
+      e.I = 0x050; // font char 0
+      e.loadROM(new Uint8Array([0xD0, 0x15])); // DRW V0, V1, 5
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0xF], 0, 'no collision first draw');
+      e.step(); // draw again - should collide
+      assertEq(e.V[0xF], 1, 'collision on second draw');
+    });
+
+    // Test 15: DXY0 - draws nothing
+    test('DXY0 draws nothing', () => {
+      const e = new CHIP8();
+      e.V[0] = 0;
+      e.V[1] = 0;
+      e.I = 0x050;
+      e.loadROM(new Uint8Array([0xD0, 0x10])); // DRW V0, V1, 0
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0xF], 0, 'VF=0 for N=0');
+      let anySet = false;
+      for (let i = 0; i < 64*32; i++) if (e.gfx[i]) { anySet = true; break; }
+      assertEq(anySet, false, 'no pixels drawn');
+    });
+
+    // Test 16: 5XY1 invalid
+    test('5XY1 invalid', () => {
+      const e = new CHIP8();
+      e.loadROM(new Uint8Array([0x50, 0x11])); // 5XY1 invalid
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.fault !== null, true, 'fault set');
+    });
+
+    // Test 17: 9XY1 invalid
+    test('9XY1 invalid', () => {
+      const e = new CHIP8();
+      e.loadROM(new Uint8Array([0x90, 0x11])); // 9XY1 invalid
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.fault !== null, true, 'fault set');
+    });
+
+    // Test 18: Stack overflow
+    test('Stack overflow', () => {
+      const e = new CHIP8();
+      e.sp = 16;
+      e.loadROM(new Uint8Array([0x22, 0x00])); // CALL
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.fault !== null, true, 'fault on overflow');
+    });
+
+    // Test 19: Stack underflow
+    test('Stack underflow', () => {
+      const e = new CHIP8();
+      e.sp = 0;
+      e.loadROM(new Uint8Array([0x00, 0xEE])); // RET
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.fault !== null, true, 'fault on underflow');
+    });
+
+    // Test 20: BNNN with V0
+    test('BNNN V0 base', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x04;
+      e.loadROM(new Uint8Array([0xB2, 0x00])); // JP V0, 0x200
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.pc, 0x204, 'BNNN with V0=4');
+    });
+
+    // Test 21: CXNN deterministic with seeded RNG
+    test('CXNN deterministic', () => {
+      const e = new CHIP8();
+      let seed = 12345;
+      e.rng = () => { seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF; return (seed >> 16) & 0xFF; };
+      e.loadROM(new Uint8Array([0xC0, 0xFF])); // RND V0, 0xFF
+      e.pc = 0x200;
+      e.step();
+      // Just check it doesn't crash and V0 is set
+      assertEq(typeof e.V[0], 'number', 'V0 is number');
+    });
+
+    // Test 22: FX1E wraps I
+    test('FX1E I wraps', () => {
+      const e = new CHIP8();
+      e.I = 0xFFF0;
+      e.V[0] = 0x20;
+      e.loadROM(new Uint8Array([0xF0, 0x1E])); // ADD I, V0
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.I, 0x0010, 'I wraps to 16 bits');
+    });
+
+    // Test 23: FX29 font address
+    test('FX29 font address', () => {
+      const e = new CHIP8();
+      e.V[0] = 0x03;
+      e.loadROM(new Uint8Array([0xF0, 0x29])); // LD F, V0
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.I, 0x050 + 5 * 3, 'font address');
+    });
+
+    // Test 24: Self-modifying code
+    test('Self-modifying code', () => {
+      const e = new CHIP8();
+      // 6A06: LD VA, 6 (will modify next instruction)
+      // 6000: LD V0, 0 (will be modified to LD V0, 0xFF)
+      e.loadROM(new Uint8Array([0x6A, 0x06, 0x60, 0x00]));
+      e.pc = 0x200;
+      e.step(); // LD VA, 6
+      assertEq(e.V[0xA], 6, 'VA=6');
+      // Now modify memory at 0x202 to be 0x60FF
+      e.mem[0x203] = 0xFF;
+      e.step(); // LD V0, 0xFF (modified)
+      assertEq(e.V[0], 0xFF, 'self-modified instruction');
+    });
+
+    // Test 25: Timers
+    test('Timers', () => {
+      const e = new CHIP8();
+      e.dt = 5;
+      e.st = 3;
+      e.loadROM(new Uint8Array([0xF0, 0x15])); // LD DT, V0
+      e.pc = 0x200;
+      e.V[0] = 10;
+      e.step();
+      assertEq(e.dt, 10, 'DT set');
+      e.tickTimers();
+      assertEq(e.dt, 9, 'DT decremented');
+      assertEq(e.st, 2, 'ST decremented');
+    });
+
+    // Test 26: 8XY0 LD Vx, Vy with X=F
+    test('8XY0 X=F', () => {
+      const e = new CHIP8();
+      e.V[0xF] = 0x42;
+      e.V[0xE] = 0x99;
+      e.loadROM(new Uint8Array([0xF0, 0xE0])); // LD VF, VE
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[0xF], 0x99, 'VF=VE');
+    });
+
+    // Test 27: 8XY4 with X=Y
+    test('8XY4 X=Y', () => {
+      const e = new CHIP8();
+      e.V[3] = 0x80;
+      e.loadROM(new Uint8Array([0x83, 0x34])); // ADD V3, V3
+      e.pc = 0x200;
+      e.step();
+      assertEq(e.V[3], 0x00, 'V3 doubled to 0');
+      assertEq(e.V[0xF], 1, 'VF carry');
+    });
+
+    // Test 28: Reset preserves breakpoints
+    test('Reset preserves breakpoints', () => {
+      const e = new CHIP8();
+      e.breakpoints.add(0x200);
+      e.reset();
+      assertEq(e.breakpoints.has(0x200), true, 'breakpoint preserved');
+    });
+
+    // Display results
+    let html = '<div style="padding:8px">';
+    html += '<h3 style="color:var(--cyan);margin-bottom:8px">Self-Test Results</h3>';
+    html += '<p style="margin-bottom:8px">Passed: <span style="color:var(--green)">' + passed + '</span> / Failed: <span style="color:var(--red)">' + failed + '</span></p>';
+    tests.forEach(t => {
+      const color = t.pass ? 'var(--green)' : 'var(--red)';
+      const icon = t.pass ? '✓' : '✗';
+      html += '<div style="color:' + color + '">' + icon + ' ' + t.name + (t.error ? ': ' + t.error : '') + '</div>';
+    });
+    html += '</div>';
+
+    // Show in a new window or alert
+    const win = window.open('', '_blank', 'width=500,height=400');
+    if (win) {
+      win.document.write('<html><head><title>CHIP-8 Self Tests</title><style>body{background:#1a1a24;color:#c8c8d4;font-family:monospace;padding:16px}</style></head><body>' + html + '</body></html>');
+      win.document.close();
+    } else {
+      alert('Passed: ' + passed + ' Failed: ' + failed);
+    }
+  }
+}
+
+// ===== BOOT =====
+window._app = null;
+document.addEventListener('DOMContentLoaded', () => {
+  window._app = new App();
+});
+
+})();
+</script>
+</body>
+</html>

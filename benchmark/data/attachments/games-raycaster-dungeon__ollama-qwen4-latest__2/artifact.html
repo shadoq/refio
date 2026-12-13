@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hollowspire: Echoes Below</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #05060a; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; cursor: crosshair; }
+</style>
+</head>
+<body>
+<canvas id="game" width="480" height="270"></canvas>
+<script>
+"use strict";
+/* ============================================================
+   HOLLOWSPIRE: ECHOES BELOW
+   A first-person raycast dungeon crawler. Single file.
+   All textures and sprites are generated procedurally.
+   ============================================================ */
+
+// ---------------- basic setup ----------------
+const VW = 480, VH = 270;                 // internal resolution
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+// offscreen buffer for wall slices (one 1px column each)
+const wallCv = document.createElement("canvas");
+wallCv.width = VW; wallCv.height = VH;
+const wallCtx = wallCv.getContext("2d");
+
+// offscreen buffer for sprite pixel manipulation
+const sprCv = document.createElement("canvas");
+sprCv.width = 96; sprCv.height = 96;
+const sprCtx = sprCv.getContext("2d");
+
+function resize() {
+  const s = Math.max(1, Math.min(Math.floor(innerWidth / VW), Math.floor(innerHeight / VH)));
+  cv.style.width = (VW * s) + "px";
+  cv.style.height = (VH * s) + "px";
+}
+addEventListener("resize", resize); resize();
+
+// ---------------- tiny PRNG ----------------
+let seed = 1337;
+function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+function rndi(n) { return Math.floor(rnd() * n); }
+
+// ---------------- texture generation ----------------
+const TEX = 64;
+function makeTex(fn) {
+  const c = document.createElement("canvas"); c.width = TEX; c.height = TEX;
+  const g = c.getContext("2d");
+  const img = g.createImageData(TEX, TEX);
+  const d = img.data;
+  for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) {
+    const i = (y * TEX + x) * 4;
+    const col = fn(x, y);
+    d[i] = col[0]; d[i+1] = col[1]; d[i+2] = col[2]; d[i+3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return { cv: c, data: d };
+}
+function clamp255(v){ return v < 0 ? 0 : v > 255 ? 255 : v|0; }
+function mix(a,b,t){ return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]; }
+
+// texture 0: void
+const texVoid = makeTex((x,y)=>[8,9,14]);
+
+// texture 1: stone bricks
+const texStone = makeTex((x,y)=>{
+  const row = Math.floor(y/16);
+  const off = (row%2)*16;
+  const bx = (x+off)%32, by = y%16;
+  const mortar = (bx<2 || by<2);
+  let base = mortar ? [38,36,44] : [92,90,102];
+  const n = ((x*7 + y*13 + row*29) % 17) / 17;
+  let c = mix(base, mortar?[20,20,26]:[120,116,130], n*0.5);
+  // occasional cracks
+  if (!mortar && ((x*3+y*5)%41)===0) c = mix(c,[40,38,50],0.7);
+  return c;
+});
+
+// texture 2: wood planks
+const texWood = makeTex((x,y)=>{
+  const plank = Math.floor(x/16);
+  const seam = (x%16)===0;
+  const grain = Math.sin((y*0.9 + Math.sin(x*0.4+plank*2)*3)) * 0.5 + 0.5;
+  let base = mix([64,42,24],[96,66,36], grain*0.8);
+  if (seam) base = mix(base,[26,16,10],0.85);
+  // nail heads
+  if ((x%16)===8 && (y%32)===16) base=[30,22,14];
+  return base;
+});
+
+// texture 3: metal panels
+const texMetal = makeTex((x,y)=>{
+  const px = x%32, py = y%32;
+  const edge = (px<2||px>29||py<2||py>29);
+  let base = edge ? [46,52,64] : [78,88,104];
+  // rivets
+  const rivet = (px===4||px===27)&&(py===4||py===27);
+  if (rivet) base = [140,150,170];
+  // brushed streaks
+  const streak = ((x*11+y*3)%13)/13;
+  base = mix(base,[110,120,140], edge?0:streak*0.25);
+  // hazard stripe on some rows
+  if (Math.floor(y/32)===1 && !edge && ((x+y)%8)<4) base = mix(base,[150,120,30],0.5);
+  return base;
+});
+
+// texture 4: mossy rock
+const texMoss = makeTex((x,y)=>{
+  const n1 = Math.sin(x*0.35)*Math.cos(y*0.28);
+  const n2 = Math.sin(x*0.9+y*0.7)*0.5;
+  let base = mix([52,50,56],[84,82,92], (n1+n2)*0.5+0.5);
+  const moss = Math.sin(x*0.21+3)*Math.cos(y*0.33-1);
+  if (moss > 0.25) base = mix(base,[52,96,44], Math.min(1,(moss-0.25)*2));
+  if (((x*5+y*7)%37)===0) base = mix(base,[30,40,26],0.8);
+  return base;
+});
+
+// texture 5: door (ornate metal + glow seam)
+const texDoor = makeTex((x,y)=>{
+  const edge = (x<4||x>59);
+  let base = edge ? [40,34,52] : [66,56,86];
+  if ((x===8||x===55) && y>4 && y<60) base=[120,90,180];
+  const plate = ((y%16)<2);
+  if (plate && !edge) base = mix(base,[30,26,44],0.8);
+  // rune circle
+  const dx=x-32, dy=y-32, r=Math.sqrt(dx*dx+dy*dy);
+  if (r>12 && r<15) base=[150,110,220];
+  if (r<4) base=[190,150,255];
+  return base;
+});
+
+// floor: cobble
+const texFloor = makeTex((x,y)=>{
+  const cx = (x%16)-8, cy=(y%16)-8;
+  const d = Math.sqrt(cx*cx+cy*cy);
+  let base = mix([44,42,50],[70,68,80], Math.max(0,1-d/9));
+  if (d>7.2) base=[24,24,30];
+  const n=((x*13+y*7)%11)/11;
+  return mix(base,[90,88,100],n*0.2);
+});
+
+// ceiling: dark vault
+const texCeil = makeTex((x,y)=>{
+  const seam = ((x%32)<2 || (y%32)<2);
+  let base = seam?[16,16,24]:[28,28,40];
+  const n=((x*3+y*17)%19)/19;
+  return mix(base,[44,44,64],n*0.4);
+});
+
+const WALL_TEX = [texVoid, texStone, texWood, texMetal, texMoss, texDoor];
+
+// ---------------- sprite generation ----------------
+function makeSprite(w,h,fn) {
+  const c=document.createElement("canvas"); c.width=w; c.height=h;
+  const g=c.getContext("2d");
+  const img=g.createImageData(w,h); const d=img.data;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4; const col=fn(x,y,w,h);
+    d[i]=col[0];d[i+1]=col[1];d[i+2]=col[2];d[i+3]=col[3]===undefined?255:col[3];
+  }
+  g.putImageData(img,0,0);
+  return {cv:c, data:d, w:w, h:h};
+}
+function sil(out, w, h, fn) { // fn returns [r,g,b,a] or null
+  const c=document.createElement("canvas"); c.width=w;c.height=h;
+  const g=c.getContext("2d");
+  const img=g.createImageData(w,h); const d=img.data;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4; const col=fn(x,y);
+    if(col){d[i]=col[0];d[i+1]=col[1];d[i+2]=col[2];d[i+3]=col.length>3?col[3]:255;}
+  }
+  g.putImageData(img,0,0);
+  return c;
+}
+
+// enemy 0: Gravelth — slow tough brute (big rocky blob with glowing eyes)
+function drawBrute(f, flash) {
+  const W=32,H=40;
+  const body = flash? [255,220,220] : [88,96,84];
+  const dark = flash? [255,200,200] : [52,58,50];
+  const eye = [255,120,40];
+  const bob = Math.sin(f*1.6)*2;
+  return sil(W,H,(x,y)=>{
+    const cx=x-16, cy=y-24+bob;
+    // blob body: ellipse
+    const e=(cx*cx)/(13*13)+(cy*cy)/(15*15);
+    if(e>1) return null;
+    // rocky bumps on top
+    const bump = Math.sin(x*0.9)*2.2;
+    if(y < 10+bump && e>0.75) return null;
+    // legs when frame alternates
+    if(y>34){
+      const lo = (f%2===0)?1:-1;
+      if(Math.abs(Math.abs(cx)-6)<3 && y<38+bump) return dark;
+      return null;
+    }
+    // eyes
+    if(y>18+bob && y<22+bob && (Math.abs(cx)===5||Math.abs(cx)===6)) return eye;
+    // shading
+    const sh = (cx/13)*0.5+0.5;
+    return mix(dark, body, 0.4+sh*0.6);
+  });
+}
+// enemy 1: Wisp — fast weak flyer (glowing orb with tail)
+function drawWisp(f, flash) {
+  const W=24,H=28;
+  const core = flash? [255,255,255] : [120,200,255];
+  const glow = flash? [255,240,200] : [60,120,220];
+  return sil(W,H,(x,y)=>{
+    const cx=x-12, cy=y-12+Math.sin(f*2.2)*2;
+    const d=Math.sqrt(cx*cx+cy*cy);
+    if(d<5) return mix([255,255,255],core,0.4);
+    if(d<8) return core;
+    if(d<11) return mix(core,glow,(d-8)/3);
+    // tail wisps
+    if(y>18 && Math.abs(cx)<2+((y-18)>>2) && ((x+y+f)%3)!==0) return [glow[0],glow[1],glow[2],180];
+    if(d<13 && ((x*7+y*5+f*3)%11)===0) return [glow[0],glow[1],glow[2],120];
+    return null;
+  });
+}
+// pickup: health vial
+const sprHealth = makeSprite(16,16,(x,y)=>{
+  const cx=x-8, cy=y-9;
+  if(Math.abs(cx)<3 && y>4 && y<12) return [220,60,70];          // liquid
+  if(Math.abs(cx)<4 && y>=12) return [180,180,190];               // base
+  if((cx*cx)+(cy-1)*(cy-1)<16 && y>=4) return [200,210,230,120]; // glass
+  if(Math.abs(cx)<1 && y<5) return [150,150,160];                  // neck
+  return null;
+});
+// pickup: ammo crate
+const sprAmmo = makeSprite(16,16,(x,y)=>{
+  if(x<2||x>13||y<6||y>14) return null;
+  const edge=(x<3||x>12||y<7||y>13);
+  if(edge) return [70,54,30];
+  if((x+y)%5===0) return [96,74,40];
+  if(y===9 && x>4 && x<11) return [230,190,60]; // brass band
+  return [84,64,34];
+});
+// pickup: key
+const sprKey = makeSprite(16,16,(x,y)=>{
+  const cx=x-8, cy=y-6;
+  const r=Math.sqrt(cx*cx+cy*cy);
+  if(r>2&&r<5 && y<10) return [250,210,80];       // ring
+  if(Math.abs(cx)<1 && y>8 && y<15) return [250,210,80]; // shaft
+  if(y>11&&y<13&&cx>0&&cx<4) return [250,210,80]; // teeth
+  return null;
+});
+// torch (animated flame)
+function drawTorch(f) {
+  return sil(16,32,(x,y)=>{
+    const cx=x-8;
+    if(y>14 && Math.abs(cx)<2) return [92,60,30]; // handle
+    if(y>12 && Math.abs(cx)<3) return [60,40,22];
+    // flame
+    const fy=y-8+Math.sin(f*3+x)*1.5;
+    const d=Math.sqrt(cx*cx*1.4+(fy*fy)*0.7);
+    if(d<3) return [255,240,170];
+    if(d<5.5) return [255,150,40];
+    if(d<7.5 && ((x*3+y*7+f*5)%7)!==0) return [200,70,20,160];
+    return null;
+  });
+}
+// barrel
+const sprBarrel = makeSprite(16,24,(x,y)=>{
+  const cx=x-8;
+  if(Math.abs(cx)>6||y<2||y>22) return null;
+  const bulge = 1-Math.abs(y-12)/14;
+  if(Math.abs(cx)>4+bulge*2) return null;
+  const edge=(Math.abs(cx)>5+bulge*1.5);
+  const band=((y===5||y===18));
+  if(band) return [60,60,70];
+  const st=((x*5)%4)===0;
+  return st?[70,48,26]:[96,68,36];
+});
+// exit portal (animated)
+function drawPortal(f) {
+  return sil(32,48,(x,y)=>{
+    const cx=x-16, cy=y-24;
+    const d=Math.sqrt(cx*cx*0.8+cy*cy*0.5);
+    if(d>14) return null;
+    const sw=Math.sin(d*0.8 - f*4 + Math.atan2(cy,cx)*2);
+    if(d<4) return [230,255,255];
+    if(sw>0.3) return [80,220,200];
+    if(sw>0) return [40,140,160];
+    return [20,60,90];
+  });
+}
+// weapon: echo-pistol (hand-drawn, 3 frames: idle, fire, fire2)
+function drawWeapon(f) {
+  const W=96,H=64;
+  return sil(W,H,(x,y)=>{
+    const kick = f===1?4:f===2?8:0;
+    const oy=y+kick;
+    const cx=x-48;
+    // barrel
+    if(oy>18&&oy<30&&cx>-6&&cx<40){
+      if((cx+6)%9<2) return [40,44,56];
+      return [70,76,92];
+    }
+    // muzzle glow when firing
+    if(f>0 && oy>16&&oy<32 && cx>36&&cx<52){
+      const d=Math.sqrt((cx-44)*(cx-44)+(oy-24)*(oy-24));
+      if(d<8) return d<4?[255,255,200]:[255,170,60];
+    }
+    // body / grip
+    if(oy>28&&oy<58&&cx>-2&&cx<26){
+      if(cx>10) return [52,40,34]; // grip wood
+      return [64,70,86];
+    }
+    // glow rune on body
+    if(oy>32&&oy<40&&cx>0&&cx<8&&((x+y)%3)===0) return [120,220,255];
+    // hand
+    if(oy>44&&oy<64&&cx>4&&cx<22) return [196,150,110];
+    return null;
+  });
+}
+const WEAPON=[drawWeapon(0),drawWeapon(1),drawWeapon(2)];
+
+// brute animation frames
+const BRUTE=[drawBrute(0,false),drawBrute(1,false),drawBrute(0,true),drawBrute(1,true)];
+const BRUTE_DEAD=[drawBrute(0,false),drawBrute(0,true),null]; // last = gone
+const WISP=[drawWisp(0,false),drawWisp(1,false),drawWisp(0,true),drawWisp(1,true)];
+const WISP_DEAD=[drawWisp(0,false),drawWisp(0,true),null];
+const TORCH=[drawTorch(0),drawTorch(1),drawTorch(2)];
+const PORTAL=[drawPortal(0),drawPortal(1),drawPortal(2)];
+
+// darkened versions for fog (precompute by drawing tint rect with destination-in is heavy;
+// instead we tint at draw time using globalAlpha overlays on a scratch canvas)
+
+// ---------------- levels ----------------
+// tile codes: 0 empty, 1 stone, 2 wood, 3 metal, 4 moss, 5 door(locked->key), 6 door(unlocked),
+// 7 exit, 8 spawn(player), 9 brute, 10 wisp, 11 health, 12 ammo, 13 key, 14 torch, 15 barrel
+const LEVELS=[
+{
+  name:"THE HOLLOW GATE",
+  fog:[10,12,20],
+  floorTex:texFloor, ceilTex:texCeil,
+  map:[
+  "111111111111111111111111",
+  "1........1..............1",
+  "1..8.....1.....14.......1",
+  "1........5......1........1",
+  "1........1......1....11..1",
+  "1........1......1........1",
+  "11.5.11111......1111.1111",
+  "1........1..............1",
+  "1...14...1...9..........1",
+  "1........1..............1",
+  "1111.111111111.111111111",
+  "1........1......1........1",
+  "1...12...1......1...14...1",
+  "1........1......1........1",
+  "1........5......1111.1111",
+  "1........1..............1",
+  "111111.1111111111....1..1",
+  "1..........9........1...1",
+  "1....................7..1",
+  "111111111111111111111111"
+  ],
+  enemies:[], // parsed from map
+},
+{
+  name:"ECHOES OF THE SPIRE",
+  fog:[16,10,26],
+  floorTex:texFloor, ceilTex:texCeil,
+  map:[
+  "333333333333333333333333",
+  "3......3........3........3",
+  "3..8...3...9....3...14...3",
+  "3......3........3........3",
+  "3......5........5........3",
+  "3......3........3........3",
+  "33.333333.33333333.333333",
+  "3.................10......3",
+  "3...14...3...............3",
+  "3........3.....9..........3",
+  "3333.3333333333.3333.3333",
+  "3......3........3........3",
+  "3..12..3...10...3...14...3",
+  "3......3........3........3",
+  "3......5........33333.3333",
+  "3.................10......3",
+  "3333333.333333333333....3",
+  "3...9.................11.3",
+  "3....................7..3",
+  "333333333333333333333333"
+  ]
+}
+];
+
+// ---------------- game state ----------------
+const G = {
+  state:"title",        // title | intro | play | pause | dead | victory
+  level:0,
+  map:[], MW:0, MH:0,
+  px:2.5, py:2.5, ang:0,
+  hp:100, ammo:24, hasKey:false,
+  kills:0, secrets:0, secretsTotal:0,
+  startTime:0, endTime:0,
+  muzzle:0, shake:0, hurtT:0,
+  weaponF:0, weaponT:0,
+  sprites:[],            // dynamic sprites: enemies, pickups, torches, barrels, portal
+  doorAnims:[],          // {x,y,open:0..1,closeAt}
+  keys:{},
+  explored:null,
+  msg:"", msgT:0,
+  frame:0,
+  fps:60, fpsAcc:0, fpsN:0, fpsShow:60,
+  locked:false,
+  mouseDX:0,
+  introT:0,
+  deadT:0,
+};
+
+function tileAt(x,y){
+  if(x<0||y<0||x>=G.MW||y>=G.MH) return 1;
+  return G.map[y*G.MW+x];
+}
+function solid(t){ return t>=1&&t<=6; }
+
+// ---------------- audio ----------------
+let AC=null, masterGain=null;
+function initAudio(){
+  if(AC) return;
+  try{
+    AC=new (window.AudioContext||window.webkitAudioContext)();
+    masterGain=AC.createGain(); masterGain.gain.value=0.5; masterGain.connect(AC.destination);
+  }catch(e){ AC=null; }
+}
+function sfx(type){
+  if(!AC) return;
+  const t=AC.currentTime;
+  const g=AC.createGain(); g.connect(masterGain);
+  if(type==="shot"){
+    const o=AC.createOscillator(); o.type="square";
+    o.frequency.setValueAtTime(880,t); o.frequency.exponentialRampToValueAtTime(120,t+0.09);
+    g.gain.setValueAtTime(0.25,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.1);
+    o.connect(g); o.start(t); o.stop(t+0.11);
+  } else if(type==="hit"){
+    const o=AC.createOscillator(); o.type="sawtooth";
+    o.frequency.setValueAtTime(220,t); o.frequency.exponentialRampToValueAtTime(60,t+0.12);
+    g.gain.setValueAtTime(0.3,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.14);
+    o.connect(g); o.start(t); o.stop(t+0.15);
+  } else if(type==="alert"){
+    const o=AC.createOscillator(); o.type="triangle";
+    o.frequency.setValueAtTime(300,t); o.frequency.exponentialRampToValueAtTime(900,t+0.18);
+    g.gain.setValueAtTime(0.18,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.22);
+    o.connect(g); o.start(t); o.stop(t+0.23);
+  } else if(type==="door"){
+    const o=AC.createOscillator(); o.type="sine";
+    o.frequency.setValueAtTime(90,t); o.frequency.linearRampToValueAtTime(160,t+0.4);
+    g.gain.setValueAtTime(0.22,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.45);
+    o.connect(g); o.start(t); o.stop(t+0.46);
+  } else if(type==="pickup"){
+    const o=AC.createOscillator(); o.type="sine";
+    o.frequency.setValueAtTime(520,t); o.frequency.setValueAtTime(780,t+0.07);
+    g.gain.setValueAtTime(0.2,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.18);
+    o.connect(g); o.start(t); o.stop(t+0.19);
+  } else if(type==="key"){
+    const o=AC.createOscillator(); o.type="triangle";
+    o.frequency.setValueAtTime(660,t); o.frequency.setValueAtTime(990,t+0.1); o.frequency.setValueAtTime(1320,t+0.2);
+    g.gain.setValueAtTime(0.2,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.35);
+    o.connect(g); o.start(t); o.stop(t+0.36);
+  } else if(type==="hurt"){
+    const o=AC.createOscillator(); o.type="sawtooth";
+    o.frequency.setValueAtTime(140,t); o.frequency.exponentialRampToValueAtTime(50,t+0.2);
+    g.gain.setValueAtTime(0.3,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.22);
+    o.connect(g); o.start(t); o.stop(t+0.23);
+  } else if(type==="die"){
+    const o=AC.createOscillator(); o.type="square";
+    o.frequency.setValueAtTime(200,t); o.frequency.exponentialRampToValueAtTime(30,t+0.6);
+    g.gain.setValueAtTime(0.3,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.65);
+    o.connect(g); o.start(t); o.stop(t+0.66);
+  } else if(type==="win"){
+    [440,550,660,880].forEach((f,i)=>{
+      const o=AC.createOscillator(); o.type="triangle"; o.frequency.value=f;
+      const gg=AC.createGain(); gg.gain.setValueAtTime(0.0001,t+i*0.12);
+      gg.gain.exponentialRampToValueAtTime(0.2,t+i*0.12+0.02);
+      gg.gain.exponentialRampToValueAtTime(0.001,t+i*0.12+0.3);
+      o.connect(gg); gg.connect(masterGain); o.start(t+i*0.12); o.stop(t+i*0.12+0.32);
+    });
+  }
+}
+
+// ---------------- level loading ----------------
+function loadLevel(idx){
+  const L=LEVELS[idx];
+  G.level=idx;
+  G.map=[]; G.MW=L.map[0].length; G.MH=L.map.length;
+  G.sprites=[]; G.doorAnims=[];
+  G.explored=new Uint8Array(G.MW*G.MH);
+  G.hasKey=false; G.kills=0; G.secrets=0; G.secretsTotal=0;
+  G.hp=100; G.ammo=Math.max(G.ammo,18);
+  let spawn=[2.5,2.5];
+  for(let y=0;y<G.MH;y++)for(let x=0;x<G.MW;x++){
+    const ch=L.map[y][x];
+    let t=0;
+    const put=(code)=>{ G.map[y*G.MW+x]=0; };
+    switch(ch){
+      case "1": case "2": case "3": case "4": G.map[y*G.MW+x]=parseInt(ch); break;
+      case "5": G.map[y*G.MW+x]=5; G.doorAnims.push({x,y,open:0,closing:false,closeAt:0,locked:true}); break;
+      case "6": G.map[y*G.MW+x]=6; G.doorAnims.push({x,y,open:0,closing:false,closeAt:0,locked:false}); break;
+      case "7": G.map[y*G.MW+x]=0; G.sprites.push({type:"portal",x:x+0.5,y:y+0.5}); break;
+      case "8": spawn=[x+0.5,y+0.5]; G.map[y*G.MW+x]=0; break;
+      case "9": G.map[y*G.MW+x]=0; G.sprites.push(makeEnemy("brute",x+0.5,y+0.5)); break;
+      case "10": G.map[y*G.MW+x]=0; G.sprites.push(makeEnemy("wisp",x+0.5,y+0.5)); break;
+      case "11": G.map[y*G.MW+x]=0; G.sprites.push({type:"health",x:x+0.5,y:y+0.5}); break;
+      case "12": G.map[y*G.MW+x]=0; G.sprites.push({type:"ammo",x:x+0.5,y:y+0.5}); G.secretsTotal++; break;
+      case "13": G.map[y*G.MW+x]=0; G.sprites.push({type:"key",x:x+0.5,y:y+0.5}); G.secretsTotal++; break;
+      case "14": G.map[y*G.MW+x]=0; G.sprites.push({type:"torch",x:x+0.5,y:y+0.5}); break;
+      case "15": G.map[y*G.MW+x]=0; G.sprites.push({type:"barrel",x:x+0.5,y:y+0.5}); break;
+      default: G.map[y*G.MW+x]=0;
+    }
+  }
+  G.px=spawn[0]; G.py=spawn[1]; G.ang=0;
+  G.startTime=performance.now();
+  G.state="intro"; G.introT=performance.now();
+}
+function makeEnemy(kind,x,y){
+  return {
+    type:"enemy", kind, x, y,
+    state:"idle", hp:kind==="brute"?60:24, speed:kind==="brute"?1.1:2.3,
+    flash:0, deadT:0, anim:0, alertT:0,
+    patrolT:0, dx:0, dy:0, attackCd:0,
+  };
+}
+
+// ---------------- input ----------------
+const keys={};
+addEventListener("keydown",e=>{
+  keys[e.code]=true;
+  if(e.code==="Escape"){
+    if(G.state==="play"){ G.state="pause"; if(document.exitPointerLock)document.exitPointerLock(); }
+    else if(G.state==="pause"){ G.state="play"; lockPointer(); }
+  }
+  if(e.code==="Enter"||e.code==="Space"){
+    if(G.state==="title"){ initAudio(); startGame(); }
+    else if(G.state==="dead"){ retry(); }
+    else if(G.state==="victory"){ G.state="title"; }
+  }
+  if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) e.preventDefault();
+});
+addEventListener("keyup",e=>{ keys[e.code]=false; });
+
+cv.addEventListener("mousedown",e=>{
+  initAudio();
+  if(G.state==="title"){ startGame(); return; }
+  if(G.state==="dead"){ retry(); return; }
+  if(G.state==="pause"){ G.state="play"; lockPointer(); return; }
+  if(G.state==="play"){
+    lockPointer();
+    if(e.button===0) shoot();
+  }
+});
+function lockPointer(){ if(cv.requestPointerLock) cv.requestPointerLock(); }
+document.addEventListener("pointerlockchange",()=>{
+  G.locked = document.pointerLockElement===cv;
+});
+addEventListener("mousemove",e=>{
+  if(G.locked && G.state==="play") G.mouseDX += e.movementX;
+});
+
+function startGame(){
+  G.hp=100; G.ammo=24;
+  loadLevel(0);
+}
+function retry(){
+  G.hp=100; G.ammo=24;
+  loadLevel(G.level);
+}
+
+// ---------------- shooting ----------------
+function shoot(){
+  if(G.state!=="play") return;
+  if(G.ammo<=0){ showMsg("OUT OF AMMO"); sfx("hit"); return; }
+  G.ammo--;
+  G.muzzle=1; G.shake=3; G.weaponF=1; G.weaponT=performance.now();
+  sfx("shot");
+  // hitscan along view direction
+  const dx=Math.cos(G.ang), dy=Math.sin(G.ang);
+  // check enemies first (closest along ray)
+  let best=null, bestT=1e9;
+  for(const s of G.sprites){
+    if(s.type!=="enemy"||s.hp<=0) continue;
+    const ex=s.x-G.px, ey=s.y-G.py;
+    const t=ex*dx+ey*dy;
+    if(t<0||t>bestT) continue;
+    const perp=Math.abs(ex*dy-ey*dx);
+    const rad=s.kind==="brute"?0.42:0.34;
+    if(perp<rad){ best=s; bestT=t; }
+  }
+  // wall distance along ray (DDA) to block shots
+  const wallT=rayDist(G.px,G.py,dx,dy);
+  if(best && bestT<wallT){
+    damageEnemy(best, 20);
+  }
+  // shooting a barrel explodes it
+  for(const s of G.sprites){
+    if(s.type==="barrel" && s.hp>0){
+      const ex=s.x-G.px, ey=s.y-G.py;
+      const t=ex*dx+ey*dy;
+      if(t>0&&t<wallT){
+        const perp=Math.abs(ex*dy-ey*dx);
+        if(perp<0.4){ explodeBarrel(s); break; }
+      }
+    }
+  }
+}
+function rayDist(px,py,dx,dy){
+  // DDA to find wall distance
+  let mapX=Math.floor(px), mapY=Math.floor(py);
+  const ddx=Math.abs(1/(dx||1e-9)), ddy=Math.abs(1/(dy||1e-9));
+  let stepX,stepY,sdx,sdy;
+  if(dx<0){stepX=-1;sdx=(px-mapX)*ddx;}else{stepX=1;sdx=(mapX+1-px)*ddx;}
+  if(dy<0){stepY=-1;sdy=(py-mapY)*ddy;}else{stepY=1;sdy=(mapY+1-py)*ddy;}
+  for(let i=0;i<64;i++){
+    let d;
+    if(sdx<sdy){d=sdx+ddx;sdx+=ddx;mapX+=stepX;}else{d=sdy+ddy;sdy+=ddy;mapY+=stepY;}
+    if(solid(tileAt(mapX,mapY))) return d;
+  }
+  return 32;
+}
+function damageEnemy(e,dmg){
+  e.hp-=dmg; e.flash=1; e.state="chase"; e.alertT=6;
+  sfx("hit");
+  if(e.hp<=0){
+    e.state="dead"; e.deadT=performance.now();
+    G.kills++;
+    if(rnd()<0.3){ G.sprites.push({type:"ammo",x:e.x,y:e.y}); }
+  }
+}
+function explodeBarrel(b){
+  b.hp=0;
+  sfx("hit"); sfx("die");
+  G.shake=6;
+  // damage nearby enemies
+  for(const e of G.sprites){
+    if(e.type==="enemy"&&e.hp>0){
+      const d=Math.hypot(e.x-b.x,e.y-b.y);
+      if(d<2.2) damageEnemy(e,40);
+    }
+  }
+  const d0=Math.hypot(G.px-b.x,G.py-b.y);
+  if(d0<1.6){ hurtPlayer(25); }
+  // replace with scorch? just remove
+  const i=G.sprites.indexOf(b);
+  if(i>=0) G.sprites.splice(i,1);
+}
+function hurtPlayer(dmg){
+  G.hp-=dmg; G.hurtT=performance.now(); G.shake=4;
+  sfx("hurt");
+  if(G.hp<=0){
+    G.hp=0; G.state="dead"; G.deadT=performance.now();
+    sfx("die");
+    if(document.exitPointerLock) document.exitPointerLock();
+  }
+}
+function showMsg(m){ G.msg=m; G.msgT=performance.now(); }
+
+// ---------------- movement & collision ----------------
+function tryMove(nx,ny){
+  const r=0.24;
+  // x axis
+  let cx=nx, cy=G.py;
+  if(!circleHit(cx,cy,r)) G.px=cx;
+  cy=ny; cx=G.px;
+  if(!circleHit(cx,cy,r)) G.py=cy;
+}
+function circleHit(x,y,r){
+  const minX=Math.floor(x-r), maxX=Math.floor(x+r);
+  const minY=Math.floor(y-r), maxY=Math.floor(y+r);
+  for(let ty=minY;ty<=maxY;ty++)for(let tx=minX;tx<=maxX;tx++){
+    if(solid(tileAt(tx,ty))){
+      // circle vs AABB
+      const cx=Math.max(tx,Math.min(x,tx+1));
+      const cy=Math.max(ty,Math.min(y,ty+1));
+      const dx=x-cx, dy=y-cy;
+      if(dx*dx+dy*dy < r*r) return true;
+    }
+  }
+  return false;
+}
+
+// line of sight between two points (grid)
+function los(x0,y0,x1,y1){
+  const dx=x1-x0, dy=y1-y0;
+  const dist=Math.hypot(dx,dy);
+  const steps=Math.ceil(dist*8);
+  for(let i=1;i<steps;i++){
+    const t=i/steps;
+    const x=x0+dx*t, y=y0+dy*t;
+    if(solid(tileAt(Math.floor(x),Math.floor(y)))) return false;
+  }
+  return true;
+}
+
+// ---------------- enemy AI ----------------
+function updateEnemies(dt){
+  for(const s of G.sprites){
+    if(s.type!=="enemy") continue;
+    if(s.hp<=0) continue;
+    s.anim+=dt*6;
+    if(s.flash>0) s.flash-=dt*5;
+    const distP=Math.hypot(G.px-s.x,G.py-s.y);
+    const canSee=distP<10 && los(s.x,s.y,G.px,G.py);
+    if(s.state==="idle"){
+      if(canSee && distP<8){ s.state="chase"; s.alertT=5; sfx("alert"); }
+      else {
+        // wander slowly
+        s.patrolT-=dt;
+        if(s.patrolT<=0){
+          s.patrolT=1+rnd()*2;
+          const a=rnd()*Math.PI*2;
+          s.dx=Math.cos(a); s.dy=Math.sin(a);
+        }
+        moveEnemy(s,s.dx*s.speed*0.4*dt,s.dy*s.speed*0.4*dt);
+      }
+    } else if(s.state==="chase"){
+      if(s.flash>0.5) {/* keep chasing */}
+      if(canSee){ s.alertT=5; }
+      s.alertT-=dt;
+      if(s.alertT<=0 && !canSee){ s.state="idle"; }
+      if(distP<(s.kind==="brute"?0.9:0.8)){
+        // attack
+        s.attackCd-=dt;
+        if(s.attackCd<=0){
+          s.attackCd=s.kind==="brute"?1.4:0.9;
+          hurtPlayer(s.kind==="brute"?18:8);
+        }
+      } else {
+        // move toward player
+        const vx=(G.px-s.x)/distP, vy=(G.py-s.y)/distP;
+        moveEnemy(s, vx*s.speed*dt, vy*s.speed*dt);
+      }
+    }
+  }
+  // remove fully dead after animation
+  for(let i=G.sprites.length-1;i>=0;i--){
+    const s=G.sprites[i];
+    if(s.type==="enemy"&&s.hp<=0){
+      if(performance.now()-s.deadT>700) G.sprites.splice(i,1);
+    }
+  }
+}
+function moveEnemy(e,mx,my){
+  const r=0.3;
+  if(!circleHit(e.x+mx,e.y,r)) e.x+=mx;
+  if(!circleHit(e.x,e.y+my,r)) e.y+=my;
+}
+
+// ---------------- doors ----------------
+function updateDoors(dt,now){
+  for(const d of G.doorAnims){
+    const t=tileAt(d.x,d.y);
+    if(d.open>0){
+      // closing after delay
+      if(now>d.closeAt){
+        d.open-=dt*2;
+        if(d.open<=0){ d.open=0; G.map[d.y*G.MW+d.x]=d.locked?5:6; }
+      }
+    }
+  }
+}
+function useDoor(){
+  // find door in front of player within 1.6 tiles
+  const dx=Math.cos(G.ang), dy=Math.sin(G.ang);
+  for(const d of G.doorAnims){
+    const wx=d.x+0.5, wy=d.y+0.5;
+    const ex=wx-G.px, ey=wy-G.py;
+    const dist=Math.hypot(ex,ey);
+    if(dist>1.8) continue;
+    const dot=(ex*dx+ey*dy)/dist;
+    if(dot<0.5) continue;
+    const t=tileAt(d.x,d.y);
+    if(t===5){
+      if(G.hasKey){
+        G.map[d.y*G.MW+d.x]=0;
+        d.open=1; d.closeAt=performance.now()+4000; d.removed=true;
+        sfx("door"); showMsg("THE SEALED GATE OPENS");
+        // remove from array
+        G.doorAnims.splice(G.doorAnims.indexOf(d),1);
+        return;
+      } else {
+        showMsg("SEALED — FIND THE RUNE KEY");
+        sfx("hit");
+        return;
+      }
+    } else if(t===6){
+      d.open=1; d.closeAt=performance.now()+1500;
+      G.map[d.y*G.MW+d.x]=0;
+      sfx("door");
+      return;
+    }
+  }
+  showMsg("");
+}
+
+// ---------------- pickups ----------------
+function checkPickups(){
+  for(let i=G.sprites.length-1;i>=0;i--){
+    const s=G.sprites[i];
+    const d=Math.hypot(s.x-G.px,s.y-G.py);
+    if(s.type==="health"&&d<0.5){
+      G.hp=Math.min(100,G.hp+25); G.sprites.splice(i,1); sfx("pickup"); showMsg("+25 VITALITY");
+    } else if(s.type==="ammo"&&d<0.5){
+      G.ammo+=10; G.sprites.splice(i,1); sfx("pickup"); showMsg("+10 CELLS");
+    } else if(s.type==="key"&&d<0.5){
+      G.hasKey=true; G.secrets++; G.sprites.splice(i,1); sfx("key"); showMsg("RUNE KEY ACQUIRED");
+    } else if(s.type==="portal"&&d<0.6){
+      nextLevel();
+    }
+  }
+}
+function nextLevel(){
+  if(G.level===0){
+    sfx("door");
+    loadLevel(1);
+  } else {
+    G.endTime=performance.now();
+    G.state="victory";
+    sfx("win");
+    if(document.exitPointerLock) document.exitPointerLock();
+  }
+}
+
+// ---------------- player update ----------------
+function updatePlayer(dt){
+  // mouse look
+  if(G.mouseDX!==0){ G.ang+=G.mouseDX*0.0022; G.mouseDX=0; }
+  // arrow keys turn
+  if(keys["ArrowLeft"]) G.ang-=2.2*dt;
+  if(keys["ArrowRight"]) G.ang+=2.2*dt;
+
+  let mx=0,my=0;
+  const ca=Math.cos(G.ang), sa=Math.sin(G.ang);
+  if(keys["KeyW"]||keys["ArrowUp"]){ mx+=ca; my+=sa; }
+  if(keys["KeyS"]||keys["ArrowDown"]){ mx-=ca; my-=sa; }
+  if(keys["KeyA"]){ mx+=sa; my-=ca; }
+  if(keys["KeyD"]){ mx-=sa; my+=ca; }
+  const run=keys["ShiftLeft"]||keys["ShiftRight"];
+  const spd=(run?4.2:2.6)*dt;
+  const len=Math.hypot(mx,my);
+  if(len>0){
+    mx/=len; my/=len;
+    tryMove(G.px+mx*spd, G.py+my*spd);
+  }
+  // mark explored
+  const tx=Math.floor(G.px), ty=Math.floor(G.py);
+  for(let oy=-2;oy<=2;oy++)for(let ox=-2;ox<=2;ox++){
+    const x=tx+ox,y=ty+oy;
+    if(x>=0&&y>=0&&x<G.MW&&y<G.MH) G.explored[y*G.MW+x]=1;
+  }
+  // E key door
+  if(keys["KeyE"]){ keys["KeyE"]=false; useDoor(); }
+  checkPickups();
+  // exit check via portal sprite handled in checkPickups
+}
+
+// ---------------- rendering ----------------
+const zBuffer=new Float32Array(VW);
+
+function render(){
+  const now=performance.now();
+  // camera shake
+  let shakeX=0,shakeY=0;
+  if(G.shake>0){
+    shakeX=(rnd()-0.5)*G.shake*2; shakeY=(rnd()-0.5)*G.shake*2;
+    G.shake*=0.86; if(G.shake<0.3)G.shake=0;
+  }
+  ctx.save();
+  ctx.translate(shakeX|0,shakeY|0);
+
+  // sky/ceiling handled by floorcast; fill bg
+  ctx.fillStyle=`rgb(${LEVELS[G.level].fog[0]},${LEVELS[G.level].fog[1]},${LEVELS[G.level].fog[2]})`;
+  ctx.fillRect(-4,-4,VW+8,VH+8);
+
+  const dirX=Math.cos(G.ang), dirY=Math.sin(G.ang);
+  const planeX=-dirY*0.66, planeY=dirX*0.66;
+
+  // ---- floor & ceiling casting ----
+  castFloorCeiling(dirX,dirY,planeX,planeY);
+
+  // ---- walls (DDA per column) ----
+  const lightBoost=G.muzzle>0?G.muzzle*0.8:0;
+  for(let x=0;x<VW;x++){
+    const cameraX=2*x/VW-1;
+    const rayX=dirX+planeX*cameraX;
+    const rayY=dirY+planeY*cameraX;
+    let mapX=Math.floor(G.px), mapY=Math.floor(G.py);
+    const ddx=Math.abs(1/(rayX||1e-9)), ddy=Math.abs(1/(rayY||1e-9));
+    let stepX,stepY,sdx,sdy,side=0;
+    if(rayX<0){stepX=-1;sdx=(G.px-mapX)*ddx;}else{stepX=1;sdx=(mapX+1-G.px)*ddx;}
+    if(rayY<0){stepY=-1;sdy=(G.py-mapY)*ddy;}else{stepY=1;sdy=(mapY+1-G.py)*ddy;}
+    let hit=0, perp=0, tile=0;
+    for(let i=0;i<64;i++){
+      if(sdx<sdy){sdx+=ddx;mapX+=stepX;side=0;}else{sdy+=ddy;mapY+=stepY;side=1;}
+      tile=tileAt(mapX,mapY);
+      if(solid(tile)){hit=1;break;}
+    }
+    if(!hit){ zBuffer[x]=1e9; continue; }
+    if(side===0) perp=(mapX-G.px+(1-stepX)/2)/rayX;
+    else perp=(mapY-G.py+(1-stepY)/2)/rayY;
+    if(perp<0.01)perp=0.01;
+    zBuffer[x]=perp;
+    const lineH=Math.floor(VH/perp);
+    let y0=Math.floor((VH-lineH)/2), y1=y0+lineH;
+    // texture coord
+    let wallX;
+    if(side===0) wallX=G.py+perp*rayY;
+    else wallX=G.px+perp*rayX;
+    wallX-=Math.floor(wallX);
+    let texX=Math.floor(wallX*TEX);
+    if((side===0&&rayX>0)||(side===1&&rayY<0)) texX=TEX-texX-1;
+    const tex=WALL_TEX[Math.min(tile,WALL_TEX.length-1)];
+    // draw column via image data directly for speed
+    drawWallColumn(tex, texX, x, y0, lineH, side, perp, lightBoost);
+  }
+  // composite wall buffer
+  ctx.drawImage(wallCv,0,0);
+
+  // ---- sprites ----
+  renderSprites(dirX,dirY,planeX,planeY,now);
+
+  ctx.restore();
+
+  // hurt flash overlay
+  const hurtAge=(now-G.hurtT)/1000;
+  if(hurtAge<0.3){
+    ctx.fillStyle=`rgba(200,0,0,${0.4*(1-hurtAge/0.3)})`;
+    ctx.fillRect(0,0,VW,VH);
+  }
+  // muzzle flash overlay
+  if(G.muzzle>0){
+    ctx.fillStyle=`rgba(255,220,140,${G.muzzle*0.18})`;
+    ctx.fillRect(0,0,VW,VH);
+    G.muzzle-=0.12; if(G.muzzle<0)G.muzzle=0;
+  }
+  renderHUD(now);
+}
+
+// fast wall column drawing using ImageData
+let wallImg=null;
+function drawWallColumn(tex, texX, colX, y0, lineH, side, perp, lightBoost){
+  if(!wallImg){ wallImg=wallCtx.createImageData(VW,VH); }
+  const d=wallImg.data;
+  const td=tex.data;
+  const fog=LEVELS[G.level].fog;
+  // light from torches: approximate by distance + muzzle
+  let bright=1.6/(1+perp*0.28);
+  bright=Math.min(1.15,bright)+lightBoost;
+  if(side===1) bright*=0.72;
+  // torch proximity light
+  bright+=torchLight(G.px,G.py);
+  bright=Math.min(1.4,bright);
+  const yStart=Math.max(0,y0), yEnd=Math.min(VH,y0+lineH);
+  for(let y=yStart;y<yEnd;y++){
+    const i=(y*VW+colX)*4;
+    // texture y
+    let texY=((y-y0)*TEX/lineH)|0;
+    if(texY<0)texY=0; if(texY>63)texY=63;
+    const ti=(texY*TEX+texX)*4;
+    let r=td[ti]*bright, g=td[ti+1]*bright, b=td[ti+2]*bright;
+    // fog blend by distance
+    const f=Math.min(1,perp/14);
+    r=r*(1-f)+fog[0]*f; g=g*(1-f)+fog[1]*f; b=b*(1-f)+fog[2]*f;
+    d[i]=r; d[i+1]=g; d[i+2]=b; d[i+3]=255;
+  }
+  wallCtx.putImageData(wallImg,0,0);
+}
+
+function torchLight(px,py){
+  // sum of light from nearby torches (cheap: check sprites)
+  let l=0;
+  for(const s of G.sprites){
+    if(s.type==="torch"){
+      const d=Math.hypot(s.x-px,s.y-py);
+      if(d<4) l+=0.12*(1-d/4);
+    }
+  }
+  return l;
+}
+
+// ---- floor/ceiling casting ----
+function castFloorCeiling(dirX,dirY,planeX,planeY){
+  const fImg=wallCtx.createImageData(VW,VH);
+  const fd=fImg.data;
+  const floorTex=LEVELS[G.level].floorTex.data;
+  const ceilTex=LEVELS[G.level].ceilTex.data;
+  const fog=LEVELS[G.level].fog;
+  const rdx0=dirX+planeX, rdy0=dirY+planeY;
+  const rdx1=dirX-planeX, rdy1=dirY-planeY;
+  const bright=1+ (G.muzzle>0?G.muzzle*0.5:0);
+  for(let y=Math.floor(VH/2);y<VH;y++){
+    const p=y-VH/2;
+    if(p===0) continue;
+    const rowDist=(VH/2)/p; // perpendicular distance to floor row
+    // floor
+    const stepX=rowDist*(rdx1-rdx0)/VW;
+    const stepY=rowDist*(rdy1-rdy0)/VW;
+    let fx=G.px+rowDist*rdx0;
+    let fy=G.py+rowDist*rdy0;
+    const ceilRow=VH-y-1;
+    for(let x=0;x<VW;x++){
+      const tx=((fx*TEX)|0)&63, ty=((fy*TEX)|0)&63;
+      const fi=(ty*TEX+tx)*4;
+      const ci=((63-ty)*TEX+tx)*4;
+      const f=Math.min(1,rowDist/13);
+      const i=(y*VW+x)*4;
+      let r=floorTex[fi]*bright*(1-f)+fog[0]*f;
+      let g=floorTex[fi+1]*bright*(1-f)+fog[1]*f;
+      let b=floorTex[fi+2]*bright*(1-f)+fog[2]*f;
+      fd[i]=r;fd[i+1]=g;fd[i+2]=b;fd[i+3]=255;
+      // ceiling mirrored
+      const j=(ceilRow*VW+x)*4;
+      r=ceilTex[ci]*bright*0.8*(1-f)+fog[0]*f;
+      g=ceilTex[ci+1]*bright*0.8*(1-f)+fog[1]*f;
+      b=ceilTex[ci+2]*bright*0.8*(1-f)+fog[2]*f;
+      fd[j]=r;fd[j+1]=g;fd[j+2]=b;fd[j+3]=255;
+      fx+=stepX; fy+=stepY;
+    }
+  }
+  wallCtx.putImageData(fImg,0,0);
+}
+
+// ---- sprite rendering ----
+function spriteFrame(s,now){
+  const f=Math.floor(now/140)%3;
+  switch(s.type){
+    case "enemy":{
+      const frames=s.kind==="brute"?BRUTE:WISP;
+      const dead=s.kind==="brute"?BRUTE_DEAD:WISP_DEAD;
+      if(s.hp<=0){
+        const age=now-s.deadT;
+        const fi=age<250?0:age<500?1:2;
+        return dead[fi];
+      }
+      if(s.flash>0.4) return frames[2]||frames[0];
+      return frames[Math.floor(s.anim)%2];
+    }
+    case "torch": return TORCH[Math.floor(now/120)%3];
+    case "portal": return PORTAL[Math.floor(now/100)%3];
+    case "health": return sprHealth.cv;
+    case "ammo": return sprAmmo.cv;
+    case "key": return sprKey.cv;
+    case "barrel": return sprBarrel.cv;
+  }
+  return null;
+}
+
+function renderSprites(dirX,dirY,planeX,planeY,now){
+  const invDet=1.0/(planeX*dirY-dirX*planeY);
+  const list=[];
+  for(const s of G.sprites){
+    const sx=s.x-G.px, sy=s.y-G.py;
+    // transform
+    const tx=invDet*(dirY*sx-dirX*sy);
+    const ty=invDet*(-planeY*sx+planeX*sy);
+    if(ty<=0.1) continue;
+    list.push({s,tx,ty});
+  }
+  list.sort((a,b)=>b.ty-a.ty);
+  for(const item of list){
+    const {s,tx,ty}=item;
+    const img=spriteFrame(s,now);
+    if(!img) continue;
+    const iw=img.width, ih=img.height;
+    const spriteH=Math.abs((VH/ty)* (s.type==="enemy"?(s.kind==="brute"?1.1:0.9):s.type==="portal"?1.6:s.type==="barrel"?0.8:0.6));
+    const spriteW=spriteH*(iw/ih);
+    const screenX=Math.floor((VW/2)*(1+tx/ty));
+    const screenY=Math.floor(VH/2);
+    const x0=Math.floor(screenX-spriteW/2);
+    const x1=Math.floor(screenX+spriteW/2);
+    const y0=Math.floor(screenY-spriteH/2 - (s.type==="enemy"||s.type==="barrel"?spriteH*0.25:0));
+    const y1=Math.floor(screenY+spriteH/2 - (s.type==="enemy"||s.type==="barrel"?spriteH*0.25:0));
+    // fog/darken by distance
+    const f=Math.min(1,ty/13);
+    const fogC=LEVELS[G.level].fog;
+    // draw with per-column clipping via zBuffer
+    const startX=Math.max(0,x0), endX=Math.min(VW,x1);
+    if(endX<=startX) continue;
+    // scale factor
+    const sw=iw/(x1-x0||1), sh=ih/(y1-y0||1);
+    // use temp canvas for scaling + tint
+    sprCtx.clearRect(0,0,96,96);
+    sprCtx.imageSmoothingEnabled=false;
+    sprCtx.drawImage(img, x0-startX>0?0:0, 0, iw, ih, 0,0, Math.max(1,x1-x0), Math.max(1,y1-y0));
+    // tint fog: overlay
+    sprCtx.globalCompositeOperation="source-atop";
+    sprCtx.fillStyle=`rgba(${fogC[0]},${fogC[1]},${fogC[2]},${f*0.85})`;
+    sprCtx.fillRect(0,0,96,96);
+    sprCtx.globalCompositeOperation="source-over";
+    // draw column by column respecting zBuffer
+    const dw=Math.max(1,x1-x0), dh=Math.max(1,y1-y0);
+    for(let x=startX;x<endX;x++){
+      if(ty<zBuffer[x]){
+        const u=Math.floor((x-x0)*iw/dw);
+        ctx.drawImage(sprCv, u,0,1,dh, x,Math.max(0,y0),1,dh);
+      }
+    }
+  }
+}
+
+// ---------------- HUD ----------------
+function renderHUD(now){
+  if(G.state==="play"||G.state==="pause"){
+    // health bar
+    ctx.fillStyle="rgba(0,0,0,0.55)";
+    ctx.fillRect(6,VH-20,104,14);
+    ctx.fillStyle=G.hp>30?"#c33":"#f55";
+    ctx.fillRect(8,VH-18,Math.max(0,G.hp),10);
+    ctx.strokeStyle="#888"; ctx.strokeRect(6.5,VH-19.5,103,13);
+    ctx.fillStyle="#fff"; ctx.font="8px monospace";
+    ctx.fillText("HP "+G.hp, 10, VH-10);
+    // ammo
+    ctx.fillStyle="rgba(0,0,0,0.55)";
+    ctx.fillRect(116,VH-20,60,14);
+    ctx.fillStyle="#fd6"; ctx.fillText("CELLS "+G.ammo, 120, VH-10);
+    // key icon
+    if(G.hasKey){
+      ctx.fillStyle="#fd6";
+      ctx.beginPath(); ctx.arc(190,VH-13,4,0,7); ctx.fill();
+      ctx.fillRect(190,VH-13,10,2);
+    }
+    // level name
+    ctx.fillStyle="rgba(0,0,0,0.5)";
+    ctx.fillRect(VW/2-70,4,140,12);
+    ctx.fillStyle="#aef"; ctx.textAlign="center";
+    ctx.fillText(LEVELS[G.level].name, VW/2, 13);
+    ctx.textAlign="left";
+    // fps
+    ctx.fillStyle="#6f6"; ctx.fillText(G.fpsShow+" fps", 6, 12);
+    // message
+    if(G.msg && now-G.msgT<2200){
+      ctx.fillStyle="rgba(0,0,0,0.6)";
+      const w=ctx.measureText(G.msg).width+8;
+      ctx.fillRect(VW/2-w/2,VH-40,w,12);
+      ctx.fillStyle="#ffd"; ctx.textAlign="center";
+      ctx.fillText(G.msg,VW/2,VH-31);
+      ctx.textAlign="left";
+    }
+    // minimap
+    renderMinimap();
+    // weapon
+    renderWeapon(now);
+    // crosshair
+    ctx.fillStyle="rgba(255,255,255,0.7)";
+    ctx.fillRect(VW/2-3,VH/2,2,1); ctx.fillRect(VW/2+2,VH/2,2,1);
+    ctx.fillRect(VW/2,VH/2-3,1,2); ctx.fillRect(VW/2,VH/2+2,1,2);
+  }
+}
+function renderMinimap(){
+  const scale=3, mw=G.MW*scale, mh=G.MH*scale;
+  const ox=VW-mw-6, oy=6;
+  ctx.fillStyle="rgba(0,0,0,0.6)";
+  ctx.fillRect(ox-2,oy-2,mw+4,mh+4);
+  for(let y=0;y<G.MH;y++)for(let x=0;x<G.MW;x++){
+    if(!G.explored[y*G.MW+x]) continue;
+    const t=tileAt(x,y);
+    if(solid(t)){
+      ctx.fillStyle=t===5?"#a6f":t===6?"#6af":"#556";
+      ctx.fillRect(ox+x*scale,oy+y*scale,scale,scale);
+    } else {
+      ctx.fillStyle="#1a1c26";
+      ctx.fillRect(ox+x*scale,oy+y*scale,scale,scale);
+    }
+  }
+  // player + view cone
+  const px=ox+G.px*scale, py=oy+G.py*scale;
+  ctx.fillStyle="#fd3";
+  ctx.fillRect(px-1,py-1,2,2);
+  ctx.strokeStyle="rgba(255,220,80,0.8)";
+  ctx.beginPath();
+  ctx.moveTo(px,py);
+  ctx.lineTo(px+Math.cos(G.ang-0.5)*8,py+Math.sin(G.ang-0.5)*8);
+  ctx.moveTo(px,py);
+  ctx.lineTo(px+Math.cos(G.ang+0.5)*8,py+Math.sin(G.ang+0.5)*8);
+  ctx.stroke();
+}
+function renderWeapon(now){
+  const f=G.weaponF;
+  const img=WEAPON[f];
+  const bob=Math.sin(now/300)*3;
+  const bx=VW/2-48+Math.sin(now/400)*2, by=VH-64+bob+(f>0?6:0);
+  ctx.drawImage(img, Math.floor(bx), Math.floor(by));
+}
+
+// ---------------- screens ----------------
+function drawTitle(){
+  ctx.fillStyle="#07080d"; ctx.fillRect(0,0,VW,VH);
+  // backdrop glow
+  const grd=ctx.createRadialGradient(VW/2,100,10,VW/2,100,200);
+  grd.addColorStop(0,"rgba(60,40,110,0.5)"); grd.addColorStop(1,"rgba(0,0,0,0)");
+  ctx.fillStyle=grd; ctx.fillRect(0,0,VW,VH);
+  ctx.textAlign="center";
+  ctx.fillStyle="#c9f"; ctx.font="bold 26px monospace";
+  ctx.fillText("HOLLOWSPIRE", VW/2, 70);
+  ctx.fillStyle="#8ad"; ctx.font="12px monospace";
+  ctx.fillText("E C H O E S   B E L O W", VW/2, 90);
+  ctx.fillStyle="#ddd"; ctx.font="9px monospace";
+  const lines=[
+    "The Hollowspire has swallowed the echo of your name.",
+    "Descend two levels. Find the Rune Key. Escape the portal.",
+    "",
+    "WASD move  |  Mouse / Arrows look  |  Shift run",
+    "Click to shoot  |  E opens doors  |  Esc pause",
+    "",
+    "CLICK or press ENTER to begin"
+  ];
+  lines.forEach((l,i)=>ctx.fillText(l,VW/2,120+i*14));
+  ctx.textAlign="left";
+}
+function drawIntro(now){
+  ctx.fillStyle="#000"; ctx.fillRect(0,0,VW,VH);
+  ctx.textAlign="center";
+  ctx.fillStyle="#8ad"; ctx.font="bold 18px monospace";
+  ctx.fillText("LEVEL "+(G.level+1), VW/2, VH/2-10);
+  ctx.fillStyle="#c9f"; ctx.font="bold 14px monospace";
+  ctx.fillText(LEVELS[G.level].name, VW/2, VH/2+10);
+  ctx.textAlign="left";
+  if(now-G.introT>1800){ G.state="play"; lockPointer(); }
+}
+function drawPause(){
+  ctx.fillStyle="rgba(0,0,0,0.6)"; ctx.fillRect(0,0,VW,VH);
+  ctx.textAlign="center";
+  ctx.fillStyle="#fff"; ctx.font="bold 18px monospace";
+  ctx.fillText("PAUSED", VW/2, VH/2-10);
+  ctx.font="9px monospace"; ctx.fillStyle="#aaa";
+  ctx.fillText("Press ESC or click to resume", VW/2, VH/2+10);
+  ctx.textAlign="left";
+}
+function drawDead(now){
+  ctx.fillStyle="rgba(20,0,0,0.85)"; ctx.fillRect(0,0,VW,VH);
+  ctx.textAlign="center";
+  ctx.fillStyle="#f66"; ctx.font="bold 22px monospace";
+  ctx.fillText("YOU HAVE FALLEN", VW/2, VH/2-16);
+  ctx.fillStyle="#ddd"; ctx.font="10px monospace";
+  ctx.fillText("The Hollowspire keeps your echo.", VW/2, VH/2+4);
+  ctx.fillText("Press ENTER or click to retry", VW/2, VH/2+22);
+  ctx.textAlign="left";
+}
+function drawVictory(now){
+  ctx.fillStyle="rgba(0,10,14,0.9)"; ctx.fillRect(0,0,VW,VH);
+  ctx.textAlign="center";
+  ctx.fillStyle="#6fd"; ctx.font="bold 20px monospace";
+  ctx.fillText("YOU ESCAPED THE HOLLOWSPIRE", VW/2, 60);
+  const t=((G.endTime-G.startTime)/1000)|0;
+  ctx.fillStyle="#fff"; ctx.font="10px monospace";
+  ctx.fillText("TIME: "+Math.floor(t/60)+"m "+(t%60)+"s", VW/2, 110);
+  ctx.fillText("KILLS: "+G.kills, VW/2, 126);
+  ctx.fillText("SECRETS FOUND: "+G.secrets+" / "+G.secretsTotal, VW/2, 142);
+  ctx.fillStyle="#aaa";
+  ctx.fillText("Press ENTER to return to title", VW/2, 180);
+  ctx.textAlign="left";
+}
+
+// ---------------- main loop ----------------
+let lastT=performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  let dt=(now-lastT)/1000; lastT=now;
+  if(dt>0.1)dt=0.1;
+  G.frame++;
+  // fps
+  G.fpsAcc+=dt; G.fpsN++;
+  if(G.fpsAcc>=0.5){ G.fpsShow=Math.round(G.fpsN/G.fpsAcc); G.fpsAcc=0; G.fpsN=0; }
+
+  if(G.state==="play"){
+    updatePlayer(dt);
+    updateEnemies(dt);
+    updateDoors(dt,now);
+    // auto-close doors: handled via closeAt in updateDoors
+    render();
+  } else if(G.state==="title"){
+    drawTitle();
+  } else if(G.state==="intro"){
+    drawIntro(now);
+  } else if(G.state==="pause"){
+    render(); drawPause();
+  } else if(G.state==="dead"){
+    render(); drawDead(now);
+  } else if(G.state==="victory"){
+    drawVictory(now);
+  }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

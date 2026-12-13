@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Procedural Planet Generator</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#cfd8e3;
+  font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas#gl.drag{cursor:grabbing}
+#panel{position:fixed;top:0;right:0;height:100%;width:304px;display:flex;flex-direction:column;
+  background:rgba(9,12,18,.86);backdrop-filter:blur(8px);border-left:1px solid rgba(255,255,255,.09);
+  transition:transform .28s ease;z-index:5}
+#panel.collapsed{transform:translateX(300px)}
+#panelHead{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.08);flex:0 0 auto}
+#panelHead b{flex:1;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8fb4ff}
+#panelBody{flex:1 1 auto;overflow-y:auto;padding:10px}
+#panelBody::-webkit-scrollbar{width:8px}
+#panelBody::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:4px}
+#toggle{position:fixed;top:8px;right:8px;z-index:6;width:30px;height:30px;border-radius:6px;
+  background:rgba(9,12,18,.86);color:#8fb4ff;border:1px solid rgba(255,255,255,.12);cursor:pointer;font-size:14px}
+#toggle:hover{background:rgba(30,40,60,.9)}
+.row{display:flex;align-items:center;gap:6px;margin:0 0 7px}
+.row label{flex:0 0 96px;color:#93a3b8;font-size:11px}
+.row input[type=range]{flex:1 1 auto;min-width:0;-webkit-appearance:none;appearance:none;height:16px;background:transparent;cursor:pointer}
+.row input[type=range]::-webkit-slider-runnable-track{height:3px;background:rgba(255,255,255,.16);border-radius:2px}
+.row input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;background:#6fa8ff}
+.row input[type=range]::-moz-range-track{height:3px;background:rgba(255,255,255,.16);border-radius:2px}
+.row input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:#6fa8ff}
+.row .val{flex:0 0 42px;text-align:right;color:#e6edf6;font-size:11px}
+input[type=text]{flex:1 1 auto;min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+  color:#e6edf6;padding:4px 6px;border-radius:4px;font:inherit;font-size:11px}
+button{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);color:#cfd8e3;
+  padding:4px 8px;border-radius:4px;font:inherit;font-size:11px;cursor:pointer}
+button:hover{background:rgba(111,168,255,.22);border-color:rgba(111,168,255,.5)}
+button.on{background:rgba(111,168,255,.3);border-color:#6fa8ff;color:#fff}
+h3{margin:14px 0 7px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#6fa8ff;
+  border-bottom:1px solid rgba(111,168,255,.22);padding-bottom:4px}
+h3:first-child{margin-top:0}
+.presets{display:flex;flex-wrap:wrap;gap:5px}
+.presets button{flex:1 1 44%}
+#info{margin-top:14px;padding:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+  border-radius:5px;font-size:11px;white-space:pre-wrap;color:#a9b8cc}
+.hint{margin-top:10px;color:#5f6f85;font-size:10px;line-height:1.5}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<button id="toggle" title="Toggle panel">☰</button>
+<div id="panel">
+  <div id="panelHead"><b>World</b><button id="close">✕</button></div>
+  <div id="panelBody">
+    <h3>Seed</h3>
+    <div class="row"><input id="seed" type="text" spellcheck="false"><button id="dice" title="Random seed">🎲</button></div>
+    <h3>Presets</h3>
+    <div class="presets" id="presets"></div>
+    <h3>Planet</h3>
+    <div id="grpPlanet"></div>
+    <h3>Atmosphere &amp; Light</h3>
+    <div id="grpAtmo"></div>
+    <h3>View</h3>
+    <div id="grpView"></div>
+    <h3>Output</h3>
+    <div class="row"><button id="save">Save PNG</button><button id="copy">Copy link</button></div>
+    <div id="info">generating…</div>
+    <div class="hint">drag = rotate (inertia) · wheel = zoom · same seed always gives the same world</div>
+  </div>
+</div>
+
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 aPos;
+void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+
+uniform vec2  uRes;
+uniform vec2  uCenter;
+uniform float uZoom;
+uniform vec3  uCam;
+uniform vec3  uSun;
+uniform vec3  uMoonPos;
+uniform float uMoonR;
+uniform float uMoonLit;
+uniform float uMoonEcl;
+uniform float uTime;
+uniform float uSea;
+uniform float uMountain;
+uniform float uMoist;
+uniform float uTemp;
+uniform float uCloudCover;
+uniform float uCloudSpeed;
+uniform float uAtmo;
+uniform float uLights;
+uniform float uLava;
+uniform float uSnowLine;
+uniform float uTexel;
+uniform float uStarSeed;
+uniform float uShowStars;
+uniform float uShowMoon;
+uniform float uShowClouds;
+uniform float uShowAtmo;
+uniform float uShowNight;
+uniform float uShowSpec;
+
+const float PI = 3.141592653589793;
+
+float hash12(vec2 p){
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 hash22(vec2 p){
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx * p3.xy + p3.yz * p3.zx) * p3.zy);
+}
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  vec2 w = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+float fbm2(vec2 p){
+  float s = 0.0, a = 0.5;
+  for(int i = 0; i < 4; i++){ s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+  return s;
+}
+float starLayer(vec2 q, float sc, float dens, float sz){
+  vec2 g = q * sc;
+  vec2 id = floor(g);
+  vec2 f = fract(g) - 0.5;
+  float h = hash12(id + vec2(uStarSeed, uStarSeed * 1.7));
+  if(h < dens) return 0.0;
+  vec2 o = (hash22(id + 7.31) - 0.5) * 0.6;
+  float d = length(f - o);
+  return smoothstep(sz, 0.0, d) * (0.35 + 0.65 * hash12(id + 3.7));
+}
+vec3 starColor(float h){
+  vec3 c = mix(vec3(0.72, 0.82, 1.0), vec3(1.0, 0.86, 0.68), hash12(vec2(h * 91.3, h * 17.1)));
+  return mix(c, vec3(1.0, 0.62, 0.5), step(0.93, hash12(vec2(h * 5.1, h * 3.3))));
+}
+vec3 biomeColor(float h, float t, float m){
+  vec3 c;
+  if(h < uSea){
+    float d = clamp((uSea - h) / max(uSea, 0.001), 0.0, 1.0);
+    c = mix(vec3(0.10, 0.42, 0.52), vec3(0.012, 0.055, 0.14), pow(d, 0.55));
+  } else if(h < uSea + 0.018){
+    c = vec3(0.80, 0.74, 0.55);
+  } else {
+    float e = clamp((h - uSea) / max(1.0 - uSea, 0.001), 0.0, 1.0);
+    float ar = clamp(m * 1.15 - 0.06, 0.0, 1.0);
+    vec3 dry = mix(vec3(0.72, 0.60, 0.36), vec3(0.52, 0.50, 0.26), smoothstep(0.35, 0.75, ar));
+    vec3 wet = mix(vec3(0.16, 0.42, 0.14), vec3(0.05, 0.26, 0.08), smoothstep(0.55, 0.95, ar));
+    c = mix(dry, wet, smoothstep(0.18, 0.85, ar));
+    c = mix(c, vec3(0.42, 0.42, 0.40), smoothstep(0.55, 0.85, t));
+    c = mix(c, vec3(0.86, 0.90, 0.95), smoothstep(0.72, 0.92, t));
+    c = mix(c, vec3(0.34, 0.31, 0.29), smoothstep(0.30, 0.72, e));
+    c = mix(c, vec3(0.92, 0.94, 0.98), smoothstep(0.62, 0.88, e));
+  }
+  float ice = smoothstep(uSnowLine, uSnowLine + 0.10, abs(t));
+  c = mix(c, vec3(0.90, 0.93, 0.98), ice);
+  return c;
+}
+
+void main(){
+  vec2 frag = gl_FragCoord.xy;
+  vec2 p = (frag - 0.5 * uRes) / (0.5 * uRes.y);
+  vec2 c = uCenter;
+  vec2 q = (p - c) / uZoom;
+
+  vec3 ro = uCam;
+  vec3 rd = normalize(vec3(q.x, q.y, -2.6));
+  float b = dot(ro, rd);
+  float cc = dot(ro, ro) - 1.0;
+  float disc = b * b - cc;
+  float planetHit = disc > 0.0 ? (-b - sqrt(disc)) : -1.0;
+
+  vec3 col = vec3(0.0);
+  float planetDepth = 1e9;
+
+  if(uShowStars > 0.5){
+    float s = 0.0;
+    vec3 sc = vec3(0.0);
+    s += starLayer(q, 26.0, 0.965, 0.055);
+    s += starLayer(q + 11.3, 52.0, 0.978, 0.040) * 0.7;
+    s += starLayer(q + 27.7, 104.0, 0.988, 0.030) * 0.45;
+    float hh = hash12(floor(q * 26.0) + vec2(uStarSeed, uStarSeed * 1.7));
+    sc = starColor(hh);
+    col += sc * s * 0.9;
+    float neb = fbm2(q * 1.6 + vec2(uStarSeed * 3.0, 0.0));
+    col += vec3(0.030, 0.022, 0.055) * smoothstep(0.45, 0.95, neb) * 0.9;
+  }
+
+  vec3 moonCol = vec3(0.0);
+  float moonDepth = 1e9;
+  if(uShowMoon > 0.5){
+    vec2 mp = uMoonPos.xy;
+    float md = length(uMoonPos.xy - q);
+    moonDepth = uMoonPos.z;
+    if(md < uMoonR){
+      vec3 n = normalize(vec3((frag - mp) / (0.5 * uRes.y) / uMoonR, sqrt(max(0.0, 1.0 - (md / uMoonR) * (md / uMoonR)))));
+      float lit = max(dot(n, uSun), 0.0);
+      float shade = 0.06 + 0.94 * pow(lit, 0.75);
+      vec2 mu = (frag - mp) / uMoonR;
+      float cr = fbm2(mu * 3.2 + 4.0);
+      float craters = smoothstep(0.42, 0.62, cr) * 0.35;
+      moonCol = vec3(0.62, 0.60, 0.57) * (shade - craters * shade) * uMoonLit;
+      moonCol += vec3(0.02, 0.02, 0.03) * (1.0 - shade);
+    }
+  }
+
+  vec3 planetCol = vec3(0.0);
+  if(planetHit > 0.0){
+    planetDepth = planetHit;
+    vec3 pos = ro + rd * planetHit;
+    vec3 n = normalize(pos);
+
+    float lat = asin(clamp(n.y, -1.0, 1.0));
+    float lon = atan(n.z, n.x);
+    vec2 uv = vec2(lon / (2.0 * PI) + 0.5, lat / PI + 0.5);
+
+    vec4 hT = texture2D(uHeight, uv);
+    float hRaw = hT.r;
+    float moist = hT.g;
+    float temp = hT.b;
+    float cloud = texture2D(uCloud, uv).r;
+
+    float h = mix(hRaw, smoothstep(0.5, 0.62, hRaw), uLava * 0.85);
+
+    float land = step(uSea, h);
+    float elev = clamp((h - uSea) / max(1.0 - uSea, 0.001), 0.0, 1.0);
+    float t = clamp(temp + uTemp - elev * 0.55 * uMountain, -1.0, 1.0);
+    float m = clamp(moist + uMoist, 0.0, 1.0);
+
+    vec3 base = biomeColor(h, t, m);
+
+    float grain = vnoise(uv * vec2(900.0, 450.0));
+    base *= 0.92 + 0.16 * grain;
+
+    float isWater = 1.0 - land;
+    float depth = clamp((uSea - h) / max(uSea, 0.001), 0.0, 1.0);
+
+    vec3 lavaCol = vec3(0.0);
+    if(uLava > 0.01){
+      float r = 1.0 - abs(2.0 * fbm2(uv * vec2(220.0, 110.0) + 3.0) - 1.0);
+      float cracks = smoothstep(0.86, 0.995, r);
+      float pulse = 0.75 + 0.25 * sin(uTime * 1.2 + uv.x * 40.0);
+      lavaCol = vec3(1.0, 0.32, 0.06) * cracks * pulse * uLava * 2.2;
+      base = mix(base, vec3(0.06, 0.05, 0.055), uLava * 0.7);
+    }
+
+    float ndl = dot(n, uSun);
+    float day = smoothstep(-0.12, 0.22, ndl);
+    float diff = max(ndl, 0.0);
+    float term = exp(-pow(ndl / 0.16, 2.0));
+
+    vec3 lit = base * (0.05 + 1.15 * diff) * day;
+    lit += base * vec3(0.9, 0.45, 0.22) * term * 0.35;
+    lit += lavaCol;
+
+    if(uShowSpec > 0.5 && isWater > 0.5){
+      vec3 v = -rd;
+      vec3 hv = normalize(uSun + v);
+      float spec = pow(max(dot(n, hv), 0.0), 90.0) * day;
+      lit += vec3(1.0, 0.96, 0.88) * spec * 1.4;
+      float glint = pow(max(dot(reflect(-uSun, n), v), 0.0), 24.0) * 0.12 * day;
+      lit += vec3(0.4, 0.6, 0.8) * glint * (1.0 - depth);
+    }
+
+    if(uShowNight > 0.5){
+      float night = 1.0 - day;
+      float pop = smoothstep(0.55, 0.95, fbm2(uv * vec2(160.0, 80.0) + 17.0));
+      float habit = land * (1.0 - smoothstep(0.55, 0.9, t)) * (1.0 - smoothstep(0.55, 0.9, elev));
+      float cells = step(0.80, hash12(floor(uv * vec2(620.0, 310.0))));
+      float lights = night * habit * pop * cells * uLights;
+      lit += vec3(1.0, 0.78, 0.42) * lights * 1.6;
+    }
+
+    if(uShowClouds > 0.5){
+      float rot = uTime * uCloudSpeed;
+      vec2 cuv = vec2(uv.x + rot / (2.0 * PI), uv.y);
+      float c2 = texture2D(uCloud, cuv).r;
+      float thr = 1.0 - uCloudCover;
+      float cl = smoothstep(thr, thr + 0.22, c2);
+      cl *= 0.55 + 0.45 * smoothstep(0.0, 0.35, abs(cuv.y - 0.5) * 2.0);
+      float shadow = smoothstep(thr + 0.06, thr + 0.30, texture2D(uCloud, cuv + vec2(0.004, 0.0)).r);
+      lit *= 1.0 - 0.30 * shadow * day;
+      vec3 cloudCol = vec3(1.0, 0.99, 0.97) * (0.06 + 1.05 * diff) * day;
+      cloudCol += vec3(0.9, 0.5, 0.3) * term * 0.25;
+      lit = mix(lit, cloudCol, cl * 0.92);
+    }
+
+    float fres = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+    if(uShowAtmo > 0.5){
+      vec3 rim = mix(vec3(0.25, 0.55, 1.0), vec3(1.0, 0.42, 0.22), term);
+      lit += rim * fres * uAtmo * (0.25 + 0.9 * day);
+    }
+
+    planetCol = lit;
+    col += planetCol;
+  }
+
+  if(uShowMoon > 0.5 && moonDepth > 0.0){
+    if(moonDepth < planetDepth) col += moonCol;
+    else col *= 0.0;
+  }
+
+  col = pow(max(col, 0.0), vec3(0.4545));
+  col *= 1.0 - 0.28 * pow(length(p / vec2(1.0, 1.0)) * 0.42, 2.2);
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+"use strict";
+
+/* ---------- seeded PRNG ---------- */
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function hashStr(s){
+  let h = 2166136261 >>> 0;
+  for(let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+function clamp(v, a, b){ return v < a ? a : v > b ? b : v; }
+function smoothstep(e0, e1, x){ const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
+
+/* ---------- seeded 3D gradient noise + fBm ---------- */
+function makeNoise3(seed){
+  const rnd = mulberry32(seed);
+  const p = new Uint8Array(256);
+  for(let i = 0; i < 256; i++) p[i] = i;
+  for(let i = 255; i > 0; i--){ const j = (rnd() * (i + 1)) | 0; const t = p[i]; p[i] = p[j]; p[j] = t; }
+  const perm = new Uint8Array(512);
+  for(let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  const g = new Float32Array(256 * 3);
+  for(let i = 0; i < 256; i++){
+    let x, y, z, l;
+    do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; l = x * x + y * y + z * z; }
+    while(l < 0.05 || l > 1.0);
+    l = Math.sqrt(l);
+    g[i * 3] = x / l; g[i * 3 + 1] = y / l; g[i * 3 + 2] = z / l;
+  }
+  function noise(x, y, z){
+    let fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
+    x -= fx; y -= fy; z -= fz;
+    fx &= 255; fy &= 255; fz &= 255;
+    const u = x * x * x * (x * (x * 6 - 15) + 10);
+    const v = y * y * y * (y * (y * 6 - 15) + 10);
+    const w = z * z * z * (z * (z * 6 - 15) + 10);
+    const A = perm[fx] + fy, AA = perm[A & 255] + fz, AB = perm[(A + 1) & 255] + fz;
+    const B = perm[(fx + 1) & 255] + fy, BA = perm[B & 255] + fz, BB = perm[(B + 1) & 255] + fz;
+    function grad(h, dx, dy, dz){
+      const i = (perm[h & 255] & 255) * 3;
+      return g[i] * dx + g[i + 1] * dy + g[i + 2] * dz;
+    }
+    const x1 = x - 1, y1 = y - 1, z1 = z - 1;
+    const c000 = grad(perm[AA & 255], x, y, z);
+    const c100 = grad(perm[BA & 255], x1, y, z);
+    const c010 = grad(perm[AB & 255], x, y1, z);
+    const c110 = grad(perm[BB & 255], x1, y1, z);
+    const c001 = grad(perm[(AA + 1) & 255], x, y, z1);
+    const c101 = grad(perm[(BA + 1) & 255], x1, y, z1);
+    const c011 = grad(perm[(AB + 1) & 255], x, y1, z1);
+    const c111 = grad(perm[(BB + 1) & 255], x1, y1, z1);
+    const lx0 = c000 + u * (c100 - c000);
+    const lx1 = c010 + u * (c110 - c010);
+    const lx2 = c001 + u * (c101 - c001);
+    const lx3 = c011 + u * (c111 - c011);
+    const ly0 = lx0 + v * (lx1 - lx0);
+    const ly1 = lx2 + v * (lx3 - lx2);
+    return ly0 + w * (ly1 - ly0);
+  }
+  return noise;
+}
+
+/* ---------- texture generation (equirectangular, sampled by direction in shader) ---------- */
+function generatePlanetTextures(P){
+  const W = P.texW, H = P.texH;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+
+  const nH = makeNoise3(P.seed >>> 0);
+  const nM = makeNoise3((P.seed ^ 0x9E3779B9) >>> 0);
+  const nC = makeNoise3((P.seed ^ 0x85EBCA6B) >>> 0);
+  const nW = makeNoise3((P.seed ^ 0xC2B2AE35) >>> 0);
+
+  const oct = P.octaves | 0;
+  const freq = Math.pow(2, oct - 1);
+  const warpAmp = 0.34 * P.warp;
+  const contScale = 1.0 / Math.max(0.25, P.contSize);
+  const ridgeMix = 0.55 * P.mountain;
+
+  for(let y = 0; y < H; y++){
+    const phi = (y + 0.5) / H * Math.PI;
+    const sp = Math.sin(phi), cp = Math.cos(phi);
+    for(let x = 0; x < W; x++){
+      const theta = (x + 0.5) / W * Math.PI * 2;
+      const nx = sp * Math.cos(theta), ny = cp, nz = sp * Math.sin(theta);
+
+      const wx = nW(nx * 1.7 + 11.3, ny * 1.7, nz * 1.7);
+      const wy = nW(nx * 1.7, ny * 1.7 + 5.1, nz * 1.7);
+      const wz = nW(nx * 1.7, ny * 1.7, nz * 1.7 + 19.7);
+
+      const px = nx + wx * warpAmp, py = ny + wy * warpAmp, pz = nz + wz * warpAmp;
+
+      let amp = 1, f = 1, sum = 0, norm = 0;
+      for(let o = 0; o < oct; o++){
+        let v = nH(px * f * contScale, py * f * contScale, pz * f * contScale);
+        if(ridgeMix > 0){
+          const r = 1 - Math.abs(v);
+          v = v * (1 - ridgeMix) + (r * r - 0.5) * ridgeMix;
+        }
+        sum += v * amp; norm += amp;
+        amp *= 0.5; f *= 2.0;
+      }
+      let h = sum / norm;
+      h = clamp(h * 0.5 + 0.5, 0, 1);
+      h = clamp((h - 0.5) * (1 + P.mountain * 0.9) + 0.5, 0, 1);
+
+      let moist = 0; amp = 1; f = 1; norm = 0;
+      for(let o = 0; o < 5; o++){
+        moist += nM(px * f * 1.6 + 40.1, py * f * 1.6, pz * f * 1.6) * amp;
+        norm += amp; amp *= 0.5; f *= 2.0;
+      }
+      moist = clamp(moist / norm * 0.5 + 0.5, 0, 1);
+
+      const latAbs = Math.abs(ny);
+      const temp = clamp(1 - latAbs * 1.15 - Math.max(0, h - P.seaLevel) * 1.4, -1, 1);
+
+      const i = (y * W + x) * 4;
+      d[i]     = Math.round(h * 255);
+      d[i + 1] = Math.round(moist * 255);
+      d[i + 2] = Math.round((temp * 0.5 + 0.5) * 255);
+      d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const cCloud = document.createElement('canvas'); cCloud.width = W; cCloud.height = H;
+  const cctx = cCloud.getContext('2d', { willReadFrequently: true });
+  const cimg = cctx.createImageData(W, H);
+  const cd = cimg.data;
+  const nCl = makeNoise3((P.seed ^ 0x27D4EB2F) >>> 0);
+  const cOct = clamp((P.octaves | 0) - 1, 3, 7);
+  for(let y = 0; y < H; y++){
+    const phi = (y + 0.5) / H * Math.PI;
+    const sp = Math.sin(phi), cp = Math.cos(phi);
+    const band = 0.5 + 0.5 * Math.cos(phi * 6.0);
+    for(let x = 0; x < W; x++){
+      const theta = (x + 0.5) / W * Math.PI * 2;
+      const nx = sp * Math.cos(theta), ny = cp, nz = sp * Math.sin(theta);
+      let amp = 1, f = 1, sum = 0, norm = 0;
+      for(let o = 0; o < cOct; o++){
+        sum += nCl(nx * f * 2.2, ny * f * 2.2, nz * f * 2.2) * amp;
+        norm += amp; amp *= 0.5; f *= 2.0;
+      }
+      let v = sum / norm * 0.5 + 0.5;
+      v = clamp(v * (0.65 + 0.55 * band), 0, 1);
+      const i = (y * W + x) * 4;
+      cd[i] = cd[i + 1] = cd[i + 2] = Math.round(v * 255);
+      cd[i + 3] = 255;
+    }
+  }
+  cctx.putImageData(cimg, 0, 0);
+
+  return { height: cv, cloud: cCloud };
+}
+
+/* ---------- parameters ---------- */
+const DEFAULTS = {
+  seed: 'earth',
+  seaLevel: 0.50, mountain: 0.55, octaves: 6, contSize: 1.0, warp: 1.0,
+  moist: 0.0, temp: 0.0, snowLine: 0.80,
+  cloudCover: 0.42, cloudSpeed: 0.02,
+  rotSpeed: 0.06, sunAngle: 35, atmo: 0.85, lights: 1.0, lava: 0.0,
+  quality: 1.0, zoom: 1.0, showStars: 1, showMoon: 1, showClouds: 1,
+  showAtmo: 1, showNight: 1, showSpec: 1
+};
+
+const PRESETS = {
+  'Earth-like': { seaLevel: 0.50, mountain: 0.55, octaves: 6, contSize: 1.0, warp: 1.0, moist: 0.0, temp: 0.0, snowLine: 0.80, cloudCover: 0.42, cloudSpeed: 0.02, atmo: 0.85, lights: 1.0, lava: 0.0 },
+  'Desert world': { seaLevel: 0.34, mountain: 0.45, octaves: 6, contSize: 1.3, warp: 0.8, moist: -0.42, temp: 0.22, snowLine: 0.95, cloudCover: 0.12, cloudSpeed: 0.015, atmo: 0.7, lights: 0.7, lava: 0.0 },
+  'Ice world': { seaLevel: 0.46, mountain: 0.6, octaves: 6, contSize: 0.9, warp: 1.1, moist: 0.1, temp: -0.42, snowLine: 0.30, cloudCover: 0.5, cloudSpeed: 0.03, atmo: 1.0, lights: 0.5, lava: 0.0 },
+  'Ocean islands': { seaLevel: 0.62, mountain: 0.7, octaves: 7, contSize: 1.6, warp: 1.3, moist: 0.18, temp: 0.05, snowLine: 0.88, cloudCover: 0.55, cloudSpeed: 0.025, atmo: 1.0, lights: 0.8, lava: 0.0 },
+  'Volcanic': { seaLevel: 0.52, mountain: 0.85, octaves: 7, contSize: 0.8, warp: 1.4, moist: -0.3, temp: 0.3, snowLine: 0.99, cloudCover: 0.3, cloudSpeed: 0.04, atmo: 0.6, lights: 0.2, lava: 1.0 }
+};
+
+const P = Object.assign({}, DEFAULTS);
+
+/* ---------- WebGL ---------- */
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true })
+        || canvas.getContext('experimental-webgl');
+if(!gl){
+  document.body.innerHTML = '<p style="padding:20px">WebGL is not available in this browser.</p>';
+  throw new Error('no webgl');
+}
+
+function compile(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) + '\n' + src);
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, document.getElementById('vs').textContent.trim()));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent.trim()));
+gl.linkProgram(prog);
+if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'aPos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const U = {};
+['uRes','uCenter','uZoom','uCam','uSun','uMoonPos','uMoonR','uMoonLit','uMoonEcl','uTime',
+ 'uSea','uMountain','uMoist','uTemp','uCloudCover','uCloudSpeed','uAtmo','uLights','uLava',
+ 'uSnowLine','uTexel','uStarSeed','uShowStars','uShowMoon','uShowClouds','uShowAtmo','uShowNight',
+ 'uShowSpec','uHeight','uCloud'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+
+function makeTex(unit){
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0);
+  return t;
+}
+const texHeight = makeTex(0);
+const texCloud = makeTex(1);
+gl.uniform1i(U.uHeight, 0);
+gl.uniform1i(U.uCloud, 1);
+
+function uploadTex(tex, cvs){
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cvs);
+}
+
+/* ---------- view state ---------- */
+let rotY = 0, rotX = 0.18;
+let velY = 0, velX = 0;
+let zoom = P.zoom;
+let dragging = false, lastX = 0, lastY = 0, lastT = 0;
+let needRegen = true, regenTimer = 0, draggingUI = false;
+let texW = 0, texH = 0;
+let stats = { land: 0, biome: '—' };
+let startTime = performance.now();
+
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+  const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+}
+window.addEventListener('resize', () => { resize(); });
+
+/* ---------- interaction ---------- */
+canvas.addEventListener('pointerdown', e => {
+  dragging = true; canvas.classList.add('drag');
+  lastX = e.clientX; lastY = e.clientY; lastT = performance.now();
+  velY = velX = 0;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if(!dragging) return;
+  const now = performance.now();
+  const dt = Math.max(8, now - lastT);
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  rotY -= dx * 0.005;
+  rotX = clamp(rotX + dy * 0.005, -1.45, 1.45);
+  velY = -dx * 0.005 / dt * 16;
+  velX = dy * 0.005 / dt * 16;
+  lastX = e.clientX; lastY = e.clientY; lastT = now;
+});
+function endDrag(){ if(dragging){ dragging = false; canvas.classList.remove('drag'); } }
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoom = clamp(zoom * Math.exp(-e.deltaY * 0.0016), 0.55, 9.0);
+  P.zoom = zoom;
+  scheduleHash();
+}, { passive: false });
+
+/* ---------- control panel ---------- */
+const SLIDERS = [
+  { g: 'grpPlanet', k: 'seaLevel',    l: 'Sea level',    min: 0.15, max: 0.85, step: 0.01 },
+  { g: 'grpPlanet', k: 'mountain',    l: 'Mountains',    min: 0,    max: 1,    step: 0.01 },
+  { g: 'grpPlanet', k: 'octaves',     l: 'Octaves',      min: 3,    max: 8,    step: 1 },
+  { g: 'grpPlanet', k: 'contSize',    l: 'Continent size', min: 0.3, max: 3,   step: 0.05 },
+  { g: 'grpPlanet', k: 'warp',         l: 'Coastline warp', min: 0, max: 2.5,  step: 0.05 },
+  { g: 'grpPlanet', k: 'moist',        l: 'Moisture',     min: -0.6, max: 0.6, step: 0.01 },
+  { g: 'grpPlanet', k: 'temp',         l: 'Temperature',  min: -0.6, max: 0.6, step: 0.01 },
+  { g: 'grpPlanet', k: 'snowLine',     l: 'Ice caps',     min: 0.05, max: 1,   step: 0.01 },
+  { g: 'grpPlanet', k: 'cloudCover',   l: 'Cloud cover',  min: 0,   max: 0.95, step: 0.01 },
+  { g: 'grpPlanet', k: 'cloudSpeed',   l: 'Cloud speed',  min: 0,   max: 0.3,  step: 0.005 },
+  { g: 'grpAtmo',   k: 'sunAngle',     l: 'Sun angle',    min: -180, max: 180, step: 1 },
+  { g: 'grpAtmo',   k: 'atmo',         l: 'Atmosphere',   min: 0,   max: 2,    step: 0.01 },
+  { g: 'grpAtmo',   k: 'lights',       l: 'City lights',  min: 0,   max: 2,    step: 0.01 },
+  { g: 'grpAtmo',   k: 'lava',         l: 'Lava',         min: 0,   max: 1,    step: 0.01 },
+  { g: 'grpView',    k: 'rotSpeed',    l: 'Spin',         min: -0.5, max: 0.5, step: 0.005 },
+  { g: 'grpView',    k: 'quality',     l: 'Quality',      min: 0.35, max: 1.6, step: 0.05 }
+];
+const TOGGLES = [
+  { g: 'grpView', k: 'showStars',  l: 'Stars' },
+  { g: 'grpView', k: 'showMoon',   l: 'Moon' },
+  { g: 'grpView', k: 'showClouds', l: 'Clouds' },
+  { g: 'grpView', k: 'showAtmo',   l: 'Atmosphere' },
+  { g: 'grpView', k: 'showNight',  l: 'Night lights' },
+  { g: 'grpView', k: 'showSpec',   l: 'Water specular' }
+];
+const sliderEls = {};
+
+function fmt(v, step){ return step >= 1 ? String(Math.round(v)) : (Math.round(v * 1000) / 1000).toString(); }
+
+SLIDERS.forEach(cfg => {
+  const row = document.createElement('div'); row.className = 'row';
+  const lab = document.createElement('label'); lab.textContent = cfg.l;
+  const inp = document.createElement('input');
+  inp.type = 'range'; inp.min = cfg.min; inp.max = cfg.max; inp.step = cfg.step; inp.value = P[cfg.k];
+  const val = document.createElement('span'); val.className = 'val'; val.textContent = fmt(P[cfg.k], cfg.step);
+  inp.addEventListener('input', () => {
+    P[cfg.k] = parseFloat(inp.value);
+    val.textContent = fmt(P[cfg.k], cfg.step);
+    draggingUI = true;
+    needRegen = true;
+    scheduleHash();
+  });
+  inp.addEventListener('change', () => { draggingUI = false; needRegen = true; });
+  row.append(lab, inp, val);
+  document.getElementById(cfg.g).appendChild(row);
+  sliderEls[cfg.k] = { inp, val, cfg };
+});
+
+TOGGLES.forEach(cfg => {
+  const row = document.createElement('div'); row.className = 'row';
+  const lab = document.createElement('label'); lab.textContent = cfg.l;
+  const btn = document.createElement('button');
+  btn.textContent = P[cfg.k] ? 'on' : 'off';
+  btn.className = P[cfg.k] ? 'on' : '';
+  btn.addEventListener('click', () => {
+    P[cfg.k] = P[cfg.k] ? 0 : 1;
+    btn.textContent = P[cfg.k] ? 'on' : 'off';
+    btn.className = P[cfg.k] ? 'on' : '';
+    scheduleHash();
+  });
+  row.append(lab, btn);
+  document.getElementById(cfg.g).appendChild(row);
+});
+
+const seedInput = document.getElementById('seed');
+seedInput.value = P.seed;
+seedInput.addEventListener('input', () => { P.seed = seedInput.value || '0'; needRegen = true; scheduleHash(); });
+document.getElementById('dice').addEventListener('click', () => {
+  P.seed = String(Math.floor(Math.random() * 4294967296));
+  seedInput.value = P.seed;
+  needRegen = true; scheduleHash();
+});
+
+const presetsBox = document.getElementById('presets');
+Object.keys(PRESETS).forEach(name => {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.addEventListener('click', () => {
+    Object.assign(P, PRESETS[name]);
+    syncUI();
+    needRegen = true;
+    scheduleHash();
+  });
+  presetsBox.appendChild(b);
+});
+
+function syncUI(){
+  SLIDERS.forEach(cfg => {
+    const e = sliderEls[cfg.k];
+    e.inp.value = P[cfg.k];
+    e.val.textContent = fmt(P[cfg.k], cfg.step);
+  });
+  seedInput.value = P.seed;
+}
+
+const panel = document.getElementById('panel');
+document.getElementById('toggle').addEventListener('click', () => panel.classList.toggle('collapsed'));
+document.getElementById('close').addEventListener('click', () => panel.classList.add('collapsed'));
+
+document.getElementById('save').addEventListener('click', () => {
+  render();
+  const a = document.createElement('a');
+  a.download = 'planet-' + P.seed + '.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+});
+document.getElementById('copy').addEventListener('click', () => {
+  writeHash();
+  if(navigator.clipboard) navigator.clipboard.writeText(location.href).catch(() => {});
+});
+
+/* ---------- URL hash ---------- */
+let hashTimer = 0;
+function scheduleHash(){ clearTimeout(hashTimer); hashTimer = setTimeout(writeHash, 400); }
+function writeHash(){
+  const parts = [];
+  Object.keys(DEFAULTS).forEach(k => {
+    if(k === 'seed'){ parts.push('s=' + encodeURIComponent(P.seed)); return; }
+    if(P[k] !== DEFAULTS[k]) parts.push(k + '=' + (typeof P[k] === 'number' ? Math.round(P[k] * 1000) / 1000 : P[k]));
+  });
+  history.replaceState(null, '', '#' + parts.join('&'));
+}
+function readHash(){
+  const h = location.hash.replace(/^#/, '');
+  if(!h) return;
+  h.split('&').forEach(kv => {
+    const i = kv.indexOf('=');
+    if(i < 0) return;
+    const k = kv.slice(0, i), v = decodeURIComponent(kv.slice(i + 1));
+    if(k === 's'){ P.seed = v; return; }
+    if(k in DEFAULTS){
+      if(typeof DEFAULTS[k] === 'number') P[k] = parseFloat(v);
+      else P[k] = v;
+    }
+  });
+}
+
+/* ---------- stats ---------- */
+function computeStats(){
+  const seedNum = hashStr(String(P.seed));
+  const n = makeNoise3(seedNum);
+  const oct = P.octaves | 0;
+  const contScale = 1.0 / Math.max(0.25, P.contSize);
+  const ridgeMix = 0.55 * P.mountain;
+  let land = 0, total = 0;
+  const counts = {};
+  const N = 24000;
+  const rnd = mulberry32(seedNum ^ 0x5bf03635);
+  for(let i = 0; i < N; i++){
+    const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2;
+    const r = Math.sqrt(Math.max(0, 1 - u * u));
+    const nx = r * Math.cos(th), ny = u, nz = r * Math.sin(th);
+    let amp = 1, f = 1, sum = 0, norm = 0;
+    for(let o = 0; o < oct; o++){
+      let v = n(nx * f * contScale, ny * f * contScale, nz * f * contScale);
+      if(ridgeMix > 0){ const rr = 1 - Math.abs(v); v = v * (1 - ridgeMix) + (rr * rr - 0.5) * ridgeMix; }
+      sum += v * amp; norm += amp; amp *= 0.5; f *= 2;
+    }
+    let h = clamp(sum / norm * 0.5 + 0.5, 0, 1);
+    h = clamp((h - 0.5) * (1 + P.mountain * 0.9) + 0.5, 0, 1);
+    total++;
+    if(h >= P.seaLevel){
+      land++;
+      const t = clamp(1 - Math.abs(ny) * 1.15 - Math.max(0, h - P.seaLevel) * 1.4, -1, 1);
+      let name;
+      if(Math.abs(t) > P.snowLine) name = 'ice';
+      else if(h - P.seaLevel > 0.35) name = 'rock';
+      else if(t > 0.55) name = 'tundra';
+      else name = 'temperate';
+      counts[name] = (counts[name] || 0) + 1;
+    }
+  }
+  stats.land = total ? land / total : 0;
+  let best = '—', bestN = 0;
+  Object.keys(counts).forEach(k => { if(counts[k] > bestN){ bestN = counts[k]; best = k; } });
+  stats.biome = best;
+}
+
+/* ---------- render loop ---------- */
+let lastFrame = performance.now();
+let fpsAcc = 0, fpsN = 0, fpsShown = 0;
+
+function currentTexSize(){
+  const q = clamp(P.quality * (draggingUI ? 0.55 : 1), 0.3, 1.8);
+  const base = 1024;
+  const w = Math.max(256, Math.round(base * q / 2) * 2);
+  const h = Math.max(128, Math.round(base * 0.5 * q / 2) * 2);
+  return [w, h];
+}
+
+function regenerate(){
+  const [w, h] = currentTexSize();
+  if(w !== texW || h !== texH){ texW = w; texH = h; }
+  const t0 = performance.now();
+  const tex = generatePlanetTextures(P);
+  uploadTex(texHeight, tex.height);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, texCloud);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tex.cloud);
+  computeStats();
+  const ms = performance.now() - t0;
+  infoBox(ms);
+  needRegen = false;
+}
+
+const infoEl = document.getElementById('info');
+function infoBox(ms){
+  infoEl.textContent =
+    'seed        ' + P.seed + '\n' +
+    'land        ' + (stats.land * 100).toFixed(1) + '%\n' +
+    'dominant    ' + stats.biome + '\n' +
+    'texture     ' + texW + '×' + texH + '\n' +
+    'gen time    ' + (ms || 0).toFixed(0) + ' ms\n' +
+    'fps         ' + fpsShown;
+}
+
+function render(){
+  resize();
+  const w = canvas.width, h = canvas.height;
+  gl.viewport(0, 0, w, h);
+
+  const t = (performance.now() - startTime) / 1000;
+  const sunA = P.sunAngle * Math.PI / 180;
+  const sun = [Math.cos(sunA) * 0.9, 0.28, Math.sin(sunA)];
+  const sl = Math.hypot(sun[0], sun[1], sun[2]);
+  sun[0] /= sl; sun[1] /= sl; sun[2] /= sl;
+
+  const cy = Math.cos(rotY), sy = Math.sin(rotY);
+  const cx = Math.cos(rotX), sx = Math.sin(rotX);
+  const cam = [sy * cx, sx, cy * cx];
+
+  const moonPhase = t * 0.12;
+  const incl = 0.42;
+  const mr = 2.35;
+  const mx = Math.cos(moonPhase) * mr;
+  const mz = Math.sin(moonPhase) * mr * Math.cos(incl);
+  const my = Math.sin(moonPhase) * mr * Math.sin(incl) * 0.55;
+  const moonR = 0.27 / Math.max(zoom, 0.6);
+  const moonLit = 0.35 + 0.65 * Math.abs(Math.cos(moonPhase));
+
+  gl.uniform2f(U.uRes, w, h);
+  gl.uniform2f(U.uCenter, 0, 0);
+  gl.uniform1f(U.uZoom, zoom);
+  gl.uniform3f(U.uCam, cam[0], cam[1], cam[2]);
+  gl.uniform3f(U.uSun, sun[0], sun[1], sun[2]);
+  gl.uniform3f(U.uMoonPos, mx / zoom, my / zoom, mz);
+  gl.uniform1f(U.uMoonR, moonR);
+  gl.uniform1f(U.uMoonLit, moonLit);
+  gl.uniform1f(U.uMoonEcl, 0);
+  gl.uniform1f(U.uTime, t);
+  gl.uniform1f(U.uSea, P.seaLevel);
+  gl.uniform1f(U.uMountain, P.mountain);
+  gl.uniform1f(U.uMoist, P.moist);
+  gl.uniform1f(U.uTemp, P.temp);
+  gl.uniform1f(U.uCloudCover, P.cloudCover);
+  gl.uniform1f(U.uCloudSpeed, P.cloudSpeed);
+  gl.uniform1f(U.uAtmo, P.atmo);
+  gl.uniform1f(U.uLights, P.lights);
+  gl.uniform1f(U.uLava, P.lava);
+  gl.uniform1f(U.uSnowLine, P.snowLine);
+  gl.uniform1f(U.uTexel, 1 / Math.max(texW, 1));
+  gl.uniform1f(U.uStarSeed, (hashStr(String(P.seed)) % 1000) / 1000);
+  gl.uniform1f(U.uShowStars, P.showStars);
+  gl.uniform1f(U.uShowMoon, P.showMoon);
+  gl.uniform1f(U.uShowClouds, P.showClouds);
+  gl.uniform1f(U.uShowAtmo, P.showAtmo);
+  gl.uniform1f(U.uShowNight, P.showNight);
+  gl.uniform1f(U.uShowSpec, P.showSpec);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function frame(now){
+  const dt = Math.min(64, now - lastFrame);
+  lastFrame = now;
+
+  if(!dragging){
+    rotY += (P.rotSpeed * 0.01 + velY) * (dt / 16);
+    rotX = clamp(rotX + velX * (dt / 16), -1.45, 1.45);
+    velY *= 0.94; velX *= 0.94;
+    if(Math.abs(velY) < 1e-5) velY = 0;
+    if(Math.abs(velX) < 1e-5) velX = 0;
+  }
+
+  if(needRegen){
+    clearTimeout(regenTimer);
+    regenTimer = setTimeout(() => { regenerate(); }, draggingUI ? 220 : 0);
+  }
+
+  render();
+
+  fpsAcc += dt; fpsN++;
+  if(fpsAcc > 700){ fpsShown = Math.round(1000 / (fpsAcc / fpsN)); fpsAcc = 0; fpsN = 0; }
+
+  requestAnimationFrame(frame);
+}
+
+/* ---------- boot ---------- */
+readHash();
+syncUI();
+resize();
+regenerate();
+writeHash();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Masterpiece Jigsaw Puzzle</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:#1a1a2e;color:#eee;overflow:hidden;height:100vh;width:100vw;user-select:none}
+#app{width:100%;height:100%;position:relative}
+.screen{display:none;width:100%;height:100%;position:absolute;top:0;left:0}
+.screen.active{display:flex}
+#selection-screen{flex-direction:column;align-items:center;justify-content:center;padding:20px;overflow-y:auto;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)}
+#selection-screen h1{font-size:2.2em;margin-bottom:8px;background:linear-gradient(90deg,#e2b056,#f0d78c,#e2b056);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+#selection-screen p.subtitle{color:#aab;margin-bottom:24px;font-size:1.1em}
+.thumb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;max-width:900px;width:100%;padding:10px}
+.thumb-card{background:#16213e;border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .2s,box-shadow .2s;border:2px solid transparent;position:relative}
+.thumb-card:hover,.thumb-card:focus{transform:translateY(-4px);box-shadow:0 8px 25px rgba(226,176,86,.3);border-color:#e2b056;outline:none}
+.thumb-card img{width:100%;height:150px;object-fit:cover;display:block}
+.thumb-card .info{padding:10px 12px}
+.thumb-card .info h3{font-size:.95em;color:#f0d78c;margin-bottom:2px}
+.thumb-card .info p{font-size:.78em;color:#8899aa}
+.placeholder-img{width:100%;height:150px;display:flex;align-items:center;justify-content:center;background:#0a0a1a;color:#556;font-size:.9em}
+#setup-screen{flex-direction:column;align-items:center;justify-content:center;gap:20px;background:linear-gradient(135deg,#1a1a2e,#16213e)}
+#setup-screen h2{color:#f0d78c;font-size:1.6em}
+#setup-preview{max-width:400px;max-height:300px;border-radius:8px;border:2px solid #e2b056}
+.size-options{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.size-btn{padding:14px 28px;font-size:1.1em;background:#16213e;color:#eee;border:2px solid #334;border-radius:10px;cursor:pointer;transition:all .2s}
+.size-btn:hover,.size-btn:focus{background:#e2b056;color:#1a1a2e;border-color:#e2b056;outline:none}
+#back-btn-setup{position:absolute;top:20px;left:20px;padding:8px 18px;background:transparent;color:#aab;border:1px solid #445;border-radius:8px;cursor:pointer;font-size:1em}
+#back-btn-setup:hover{border-color:#e2b056;color:#e2b056}
+#game-screen{flex-direction:column;background:#111}
+#game-hud{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#16213e;border-bottom:1px solid #2a2a4a;flex-shrink:0;height:44px;z-index:10}
+#game-hud .hud-left,#game-hud .hud-right{display:flex;align-items:center;gap:10px}
+.hud-btn{padding:4px 12px;background:#0f3460;color:#ccc;border:1px solid #334;border-radius:6px;cursor:pointer;font-size:.85em;transition:all .15s}
+.hud-btn:hover,.hud-btn.active{background:#e2b056;color:#1a1a2e;border-color:#e2b056}
+#timer-display{font-variant-numeric:tabular-nums;font-size:1.1em;color:#f0d78c;min-width:70px}
+#progress-display{font-size:.9em;color:#8899aa}
+#preview-thumb{width:40px;height:40px;object-fit:cover;border-radius:4px;cursor:pointer;border:1px solid #445;transition:transform .2s}
+#preview-thumb:hover{transform:scale(1.1)}
+#game-canvas{flex:1;display:block;cursor:grab;touch-action:none}
+#game-canvas.dragging{cursor:grabbing}
+#completion-overlay{display:none;position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.85);z-index:100;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+#completion-overlay.active{display:flex}
+#completion-overlay h2{font-size:2.5em;color:#f0d78c}
+#completion-overlay .comp-info{color:#aab;font-size:1.1em;text-align:center;max-width:500px;line-height:1.6}
+#completion-overlay button{padding:12px 30px;font-size:1.1em;background:#e2b056;color:#1a1a2e;border:none;border-radius:8px;cursor:pointer;font-weight:bold}
+#completion-overlay button:hover{background:#f0d78c}
+#credits-panel{display:none;position:absolute;top:0;right:0;width:380px;max-width:90vw;height:100%;background:#16213e;z-index:200;overflow-y:auto;padding:20px;border-left:2px solid #e2b056}
+#credits-panel.active{display:block}
+#credits-panel h3{color:#f0d78c;margin-bottom:12px}
+#credits-panel .credit-item{margin-bottom:14px;padding:10px;background:#0f3460;border-radius:8px}
+#credits-panel .credit-item h4{color:#e2b056;font-size:.95em}
+#credits-panel .credit-item p{font-size:.82em;color:#8899aa;margin-top:2px}
+#credits-panel .credit-item a{color:#66aaff;font-size:.82em}
+#credits-close{position:absolute;top:10px;right:10px;background:none;border:none;color:#eee;font-size:1.5em;cursor:pointer}
+#enlarged-preview{display:none;position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.9);z-index:150;align-items:center;justify-content:center;cursor:pointer}
+#enlarged-preview.active{display:flex}
+#enlarged-preview img{max-width:90vw;max-height:90vh;border-radius:8px;border:2px solid #e2b056}
+#confetti-canvas{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:101}
+@media(max-width:600px){.thumb-grid{grid-template-columns:repeat(2,1fr);gap:10px}.thumb-card img{height:100px}#game-hud{padding:4px 8px;gap:4px}.hud-btn{padding:3px 8px;font-size:.75em}}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="selection-screen" class="screen active">
+<h1>🎨 Masterpiece Jigsaw Puzzle</h1>
+<p class="subtitle">Choose a painting to begin</p>
+<div class="thumb-grid" id="thumb-grid"></div>
+</div>
+<div id="setup-screen" class="screen">
+<button id="back-btn-setup" onclick="showScreen('selection-screen')">← Back</button>
+<h2 id="setup-title">Choose Difficulty</h2>
+<canvas id="setup-preview" width="400" height="300"></canvas>
+<div class="size-options" id="size-options"></div>
+</div>
+<div id="game-screen" class="screen">
+<div id="game-hud">
+<div class="hud-left">
+<button class="hud-btn" onclick="showScreen('selection-screen')" title="Back to selection">← Menu</button>
+<span id="timer-display">0:00</span>
+<span id="progress-display">0 / 0</span>
+</div>
+<div class="hud-right">
+<button class="hud-btn" id="btn-ghost" onclick="toggleGhost()" title="Toggle ghost image">Ghost</button>
+<button class="hud-btn" id="btn-edges" onclick="toggleEdges()" title="Show edges only">Edges</button>
+<button class="hud-btn" onclick="gatherPieces()" title="Gather pieces">Gather</button>
+<button class="hud-btn" onclick="toggleCredits()" title="Credits">Credits</button>
+<img id="preview-thumb" title="Click to enlarge" onclick="enlargePreview()">
+</div>
+</div>
+<canvas id="game-canvas"></canvas>
+</div>
+<div id="completion-overlay">
+<canvas id="confetti-canvas"></canvas>
+<h2>🎉 Puzzle Complete!</h2>
+<div class="comp-info" id="comp-info"></div>
+<button onclick="showScreen('selection-screen')">Play Again</button>
+</div>
+<div id="credits-panel">
+<button id="credits-close" onclick="toggleCredits()">✕</button>
+<h3>Image Credits</h3>
+<div id="credits-list"></div>
+</div>
+<div id="enlarged-preview" onclick="this.classList.remove('active')">
+<img id="enlarged-img" src="" alt="Enlarged preview">
+</div>
+</div>
+<script>
+const PAINTINGS=[
+{id:'hunters',title:'Hunters in the Snow',artist:'Pieter Bruegel the Elder',year:1565,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg/1280px-Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg',source:'https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_(Winter)_-_Google_Art_Project.jpg',desc:'A winter landscape depicting hunters returning with their prey as villagers ice-skate below.'},
+{id:'grande-jatte',title:'A Sunday on La Grande Jatte',artist:'Georges Seurat',year:1884,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg/1280px-Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg',source:'https://commons.wikimedia.org/wiki/File:Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg',desc:'A landmark Pointillist painting depicting Parisians on the banks of the Seine.'},
+{id:'babel',title:'The Tower of Babel',artist:'Pieter Bruegel the Elder',year:1563,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg/1280px-Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg',source:'https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_(Vienna)_-_Google_Art_Project_-_edited.jpg',desc:'The biblical story of the Tower of Babel rendered with extraordinary architectural detail.'},
+{id:'wave',title:'The Great Wave off Kanagawa',artist:'Katsushika Hokusai',year:1831,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Tsunami_by_hokusai_19th_century.jpg/1280px-Tsunami_by_hokusai_19th_century.jpg',source:'https://commons.wikimedia.org/wiki/File:Tsunami_by_hokusai_19th_century.jpg',desc:'An iconic Japanese woodblock print showing a massive wave towering over boats.'},
+{id:'sunrise',title:'Impression, Sunrise',artist:'Claude Monet',year:1872,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/54/Claude_Monet%2C_Impression%2C_soleil_levant.jpg/1280px-Claude_Monet%2C_Impression%2C_soleil_levant.jpg',source:'https://commons.wikimedia.org/wiki/File:Claude_Monet,_Impression,_soleil_levant.jpg',desc:'The painting that gave Impressionism its name, depicting the port of Le Havre.'},
+{id:'starry',title:'The Starry Night',artist:'Vincent van Gogh',year:1889,url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/VanGogh-starry_night_ballance1.jpg/1280px-VanGogh-starry_night_ballance1.jpg',source:'https://commons.wikimedia.org/wiki/File:VanGogh-starry_night_ballance1.jpg',desc:'A swirling night sky painted from the asylum window at Saint-Rémy-de-Provence.'}
+];
+const SIZES=[24,48,96,150,300];
+let selectedPainting=null,sourceImg=null,puzzleCols=0,puzzleRows=0,pieceW=0,pieceH=0;
+let pieces=[],groups=[],boardX=0,boardY=0,boardW=0,boardH=0;
+let dragging=null,dragOffX=0,dragOffY=0,dragStartX=0,dragStartY=0;
+let panX=0,panY=0,zoom=1,isPanning=false,panStartX=0,panStartY=0,panStartPX=0,panStartPY=0;
+let showGhost=false,showEdgesOnly=false,timerStart=0,timerInterval=null,elapsed=0;
+let placedCount=0,totalPieces=0;
+let audioCtx=null;
+let canvas,ctx;
+let edgeMap={};
+let pieceCanvases={};
+let animFrame=0;
+let completionAnim=false,confettiParticles=[];
+let bestTimes={};
+
+function init(){
+  buildThumbGrid();
+  buildCredits();
+  loadBestTimes();
+  canvas=document.getElementById('game-canvas');
+  ctx=canvas.getContext('2d');
+  resizeCanvas();
+  window.addEventListener('resize',resizeCanvas);
+  canvas.addEventListener('mousedown',onPointerDown);
+  canvas.addEventListener('mousemove',onPointerMove);
+  canvas.addEventListener('mouseup',onPointerUp);
+  canvas.addEventListener('wheel',onWheel,{passive:false});
+  canvas.addEventListener('touchstart',onTouchStart,{passive:false});
+  canvas.addEventListener('touchmove',onTouchMove,{passive:false});
+  canvas.addEventListener('touchend',onTouchEnd);
+  canvas.addEventListener('contextmenu',e=>e.preventDefault());
+  document.addEventListener('keydown',onKeyDown);
+}
+
+function buildThumbGrid(){
+  const grid=document.getElementById('thumb-grid');
+  PAINTINGS.forEach(p=>{
+    const card=document.createElement('div');
+    card.className='thumb-card';
+    card.tabIndex=0;
+    card.setAttribute('role','button');
+    card.setAttribute('aria-label',`Select ${p.title} by ${p.artist}`);
+    const img=document.createElement('img');
+    img.crossOrigin='anonymous';
+    img.alt=`${p.title} by ${p.artist}, ${p.year}`;
+    img.width=200;img.height=150;
+    img.loading='lazy';
+    img.src=p.url;
+    img.onerror=function(){
+      const ph=document.createElement('div');
+      ph.className='placeholder-img';
+      ph.textContent=p.title;
+      card.replaceChild(ph,img);
+    };
+    const info=document.createElement('div');
+    info.className='info';
+    info.innerHTML=`<h3>${p.title}</h3><p>${p.artist}, ${p.year}</p>`;
+    card.appendChild(img);
+    card.appendChild(info);
+    card.addEventListener('click',()=>selectPainting(p));
+    card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectPainting(p);}});
+    grid.appendChild(card);
+  });
+}
+
+function buildCredits(){
+  const list=document.getElementById('credits-list');
+  PAINTINGS.forEach(p=>{
+    const item=document.createElement('div');
+    item.className='credit-item';
+    item.innerHTML=`<h4>${p.title}</h4><p>${p.artist}, ${p.year}</p><p>Public Domain</p><a href="${p.source}" target="_blank" rel="noopener">View on Wikimedia Commons</a>`;
+    list.appendChild(item);
+  });
+}
+
+function loadBestTimes(){
+  try{bestTimes=JSON.parse(localStorage.getItem('jigsaw_best_times')||'{}');}catch(e){bestTimes={};}
+}
+function saveBestTime(pid,size,time){
+  const key=pid+'_'+size;
+  if(!bestTimes[key]||time<bestTimes[key]){
+    bestTimes[key]=time;
+    try{localStorage.setItem('jigsaw_best_times',JSON.stringify(bestTimes));}catch(e){}
+  }
+}
+function getBestTime(pid,size){
+  return bestTimes[pid+'_'+size]||null;
+}
+
+function selectPainting(p){
+  selectedPainting=p;
+  showScreen('setup-screen');
+  document.getElementById('setup-title').textContent=`${p.title} — ${p.artist}`;
+  const preview=document.getElementById('setup-preview');
+  const pctx=preview.getContext('2d');
+  pctx.fillStyle='#0a0a1a';
+  pctx.fillRect(0,0,preview.width,preview.height);
+  pctx.fillStyle='#556';
+  pctx.font='16px sans-serif';
+  pctx.textAlign='center';
+  pctx.fillText('Loading preview...',preview.width/2,preview.height/2);
+  const img=new Image();
+  img.crossOrigin='anonymous';
+  img.onload=function(){
+    sourceImg=img;
+    const ar=img.naturalWidth/img.naturalHeight;
+    preview.width=Math.min(400,window.innerWidth-40);
+    preview.height=preview.width/ar;
+    pctx.drawImage(img,0,0,preview.width,preview.height);
+  };
+  img.onerror=function(){
+    pctx.fillStyle='#334';
+    pctx.fillRect(0,0,preview.width,preview.height);
+    pctx.fillStyle='#889';
+    pctx.font='18px sans-serif';
+    pctx.textAlign='center';
+    pctx.fillText(p.title,preview.width/2,preview.height/2);
+    sourceImg=null;
+  };
+  img.src=p.url;
+  const opts=document.getElementById('size-options');
+  opts.innerHTML='';
+  SIZES.forEach(s=>{
+    const btn=document.createElement('button');
+    btn.className='size-btn';
+    const bt=getBestTime(p.id,s);
+    btn.textContent=`${s} pieces${bt?' (best: '+formatTime(bt)+')':''}`;
+    btn.addEventListener('click',()=>startGame(s));
+    opts.appendChild(btn);
+  });
+}
+
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  if(id==='game-screen'){
+    resizeCanvas();
+    requestAnimationFrame(gameLoop);
+  }
+  if(id!=='game-screen'){
+    stopTimer();
+  }
+}
+
+function resizeCanvas(){
+  if(!canvas)return;
+  const hud=document.getElementById('game-hud');
+  canvas.width=canvas.parentElement.clientWidth;
+  canvas.height=canvas.parentElement.clientHeight-hud.offsetHeight;
+}
+
+function startGame(numPieces){
+  stopTimer();
+  placedCount=0;
+  pieces=[];groups=[];edgeMap={};pieceCanvases={};
+  completionAnim=false;confettiParticles=[];
+  panX=0;panY=0;zoom=1;
+  showGhost=false;showEdgesOnly=false;
+  document.getElementById('btn-ghost').classList.remove('active');
+  document.getElementById('btn-edges').classList.remove('active');
+  document.getElementById('completion-overlay').classList.remove('active');
+
+  const imgW=sourceImg?sourceImg.naturalWidth:800;
+  const imgH=sourceImg?sourceImg.naturalHeight:600;
+  const ar=imgW/imgH;
+
+  if(numPieces<=24){puzzleCols=Math.ceil(Math.sqrt(numPieces*ar));puzzleRows=Math.ceil(numPieces/puzzleCols);}
+  else if(numPieces<=48){puzzleCols=Math.ceil(Math.sqrt(numPieces*ar));puzzleRows=Math.ceil(numPieces/puzzleCols);}
+  else if(numPieces<=96){puzzleCols=Math.ceil(Math.sqrt(numPieces*ar));puzzleRows=Math.ceil(numPieces/puzzleCols);}
+  else if(numPieces<=150){puzzleCols=Math.ceil(Math.sqrt(numPieces*ar)*1.2);puzzleRows=Math.ceil(numPieces/puzzleCols);}
+  else{puzzleCols=Math.ceil(Math.sqrt(numPieces*ar)*1.3);puzzleRows=Math.ceil(numPieces/puzzleCols);}
+
+  const actual=numPieces;
+  totalPieces=puzzleCols*puzzleRows;
+  pieceW=Math.floor(canvas.width*0.6/puzzleCols);
+  pieceH=Math.floor(pieceW/ar);
+  if(pieceH<10)pieceH=10;
+  boardW=pieceW*puzzleCols;
+  boardH=pieceH*puzzleRows;
+  boardX=Math.floor((canvas.width-boardW)/2);
+  boardY=Math.floor((canvas.height-boardH)/2);
+
+  generateEdgeMap();
+  createPieces();
+  loadState();
+  showScreen('game-screen');
+  startTimer();
+  updateHUD();
+}
+
+function generateEdgeMap(){
+  edgeMap={};
+  for(let r=0;r<puzzleRows;r++){
+    for(let c=0;c<puzzleCols;c++){
+      const key=r+','+c;
+      edgeMap[key]={
+        top:r===0?0:(edgeMap[(r-1)+','+c]?-edgeMap[(r-1)+','+c].bottom:randEdge()),
+        right:c===puzzleCols-1?0:randEdge(),
+        bottom:r===puzzleRows-1?0:randEdge(),
+        left:c===0?0:(edgeMap[r+','+(c-1)]?-edgeMap[r+','+(c-1)].right:randEdge())
+      };
+      if(c<puzzleCols-1)edgeMap[key].right=randEdge();
+    }
+  }
+  for(let r=0;r<puzzleRows;r++){
+    for(let c=0;c<puzzleCols;c++){
+      const key=r+','+c;
+      if(c<puzzleCols-1){
+        edgeMap[key].right=randEdge();
+        edgeMap[r+','+(c+1)].left=-edgeMap[key].right;
+      }
+      if(r<puzzleRows-1){
+        edgeMap[key].bottom=randEdge();
+        edgeMap[(r+1)+','+c].top=-edgeMap[key].bottom;
+      }
+    }
+  }
+}
+
+function randEdge(){return Math.random()>0.5?1:-1;}
+
+function createPieces(){
+  if(!sourceImg){
+    createFallbackPieces();
+    return;
+  }
+  const offscreen=document.createElement('canvas');
+  offscreen.width=sourceImg.naturalWidth;
+  offscreen.height=sourceImg.naturalHeight;
+  const octx=offscreen.getContext('2d');
+  octx.drawImage(sourceImg,0,0);
+
+  for(let r=0;r<puzzleRows;r++){
+    for(let c=0;c<puzzleCols;c++){
+      const edges=edgeMap[r+','+c];
+      const pc=document.createElement('canvas');
+      const tabSize=Math.max(Math.floor(pieceW*0.25),Math.floor(pieceH*0.25));
+      pc.width=pieceW+tabSize*2;
+      pc.height=pieceH+tabSize*2;
+      const pctx=pc.getContext('2d');
+      pctx.save();
+      drawJigsawPath(pctx,0,0,pieceW,pieceH,tabSize,edges);
+      pctx.clip();
+      const sx=Math.floor(c*sourceImg.naturalWidth/puzzleCols);
+      const sy=Math.floor(r*sourceImg.naturalHeight/puzzleRows);
+      const sw=Math.ceil(sourceImg.naturalWidth/puzzleCols);
+      const sh=Math.ceil(sourceImg.naturalHeight/puzzleRows);
+      pctx.drawImage(offscreen,sx,sy,sw,sh,tabSize,tabSize,pieceW,pieceH);
+      pctx.restore();
+      addBevel(pctx,0,0,pieceW,pieceH,tabSize,edges);
+      pieceCanvases[r+','+c]=pc;
+
+      const group={id:pieces.length,pieces:[],x:0,y:0,merged:false};
+      const px=boardX+c*pieceW+(Math.random()-0.5)*canvas.width*0.8;
+      const py=boardY+r*pieceH+(Math.random()-0.5)*canvas.height*0.8;
+      const piece={row:r,col:c,groupIdx:0,x:px,y:py,placed:false,rotation:0};
+      pieces.push(piece);
+      group.pieces.push(piece);
+      groups.push(group);
+    }
+  }
+}
+
+function createFallbackPieces(){
+  const colors=['#c0392b','#e67e22','#f1c40f','#2ecc71','#3498db','#9b59b6','#1abc9c','#e74c3c','#2c3e50','#d35400','#27ae60','#8e44ad'];
+  for(let r=0;r<puzzleRows;r++){
+    for(let c=0;c<puzzleCols;c++){
+      const edges=edgeMap[r+','+c];
+      const tabSize=Math.max(Math.floor(pieceW*0.25),Math.floor(pieceH*0.25));
+      const pc=document.createElement('canvas');
+      pc.width=pieceW+tabSize*2;
+      pc.height=pieceH+tabSize*2;
+      const pctx=pc.getContext('2d');
+      pctx.save();
+      drawJigsawPath(pctx,0,0,pieceW,pieceH,tabSize,edges);
+      pctx.clip();
+      const ci=(r*puzzleCols+c)%colors.length;
+      pctx.fillStyle=colors[ci];
+      pctx.fillRect(tabSize,tabSize,pieceW,pieceH);
+      pctx.fillStyle='rgba(255,255,255,0.15)';
+      pctx.font=`${Math.min(pieceW,pieceH)*0.4}px sans-serif`;
+      pctx.textAlign='center';
+      pctx.textBaseline='middle';
+      pctx.fillText(`${r},${c}`,tabSize+pieceW/2,tabSize+pieceH/2);
+      pctx.restore();
+      addBevel(pctx,0,0,pieceW,pieceH,tabSize,edges);
+      pieceCanvases[r+','+c]=pc;
+
+      const group={id:pieces.length,pieces:[],x:0,y:0,merged:false};
+      const px=boardX+c*pieceW+(Math.random()-0.5)*canvas.width*0.8;
+      const py=boardY+r*pieceH+(Math.random()-0.5)*canvas.height*0.8;
+      const piece={row:r,col:c,groupIdx:0,x:px,y:py,placed:false,rotation:0};
+      pieces.push(piece);
+      group.pieces.push(piece);
+      groups.push(group);
+    }
+  }
+}
+
+function drawJigsawPath(ctx,x,y,w,h,tab,edges){
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  drawEdge(ctx,x,y,w,0,edges.top,tab,false);
+  drawEdge(ctx,x+w,y,0,h,edges.right,tab,true);
+  drawEdge(ctx,x+w,y+h,w,0,-edges.bottom,tab,false);
+  drawEdge(ctx,x,y+h,0,-h,-edges.left,tab,true);
+  ctx.closePath();
+}
+
+function drawEdge(ctx,sx,sy,dx,dy,edge,tab,vertical){
+  if(edge===0){
+    ctx.lineTo(sx+dx,sy+dy);
+    return;
+  }
+  const len=Math.sqrt(dx*dx+dy*dy);
+  if(len===0)return;
+  const ux=dx/len,uy=dy/len;
+  const nx=-uy,ny=ux;
+  const t=tab*edge;
+  const d=t*0.2;
+  const bulge=t*0.4;
+
+  ctx.lineTo(sx+dx*0.33,sy+dy*0.33);
+  ctx.bezierCurveTo(
+    sx+dx*0.38+nx*d*0.5,sy+dy*0.38+ny*d*0.5,
+    sx+dx*0.30+nx*bulge,sy+dy*0.30+ny*bulge,
+    sx+dx*0.5+nx*bulge*1.1,sy+dy*0.5+ny*bulge*1.1
+  );
+  ctx.bezierCurveTo(
+    sx+dx*0.70+nx*bulge,sy+dy*0.70+ny*bulge,
+    sx+dx*0.62+nx*d*0.5,sy+dy*0.62+ny*d*0.5,
+    sx+dx*0.67,sy+dy*0.67
+  );
+  ctx.lineTo(sx+dx,sy+dy);
+}
+
+function addBevel(ctx,x,y,w,h,tab,edges){
+  ctx.save();
+  ctx.globalCompositeOperation='source-atop';
+  ctx.strokeStyle='rgba(0,0,0,0.3)';
+  ctx.lineWidth=1.5;
+  drawJigsawPath(ctx,x,y,w,h,tab,edges);
+  ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,0.15)';
+  ctx.lineWidth=1;
+  drawJigsawPath(ctx,x+0.5,y+0.5,w,h,tab,edges);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function gameLoop(){
+  if(!document.getElementById('game-screen').classList.contains('active'))return;
+  draw();
+  animFrame=requestAnimationFrame(gameLoop);
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.save();
+  ctx.translate(panX,panY);
+  ctx.scale(zoom,zoom);
+
+  if(showGhost&&sourceImg){
+    ctx.globalAlpha=0.15;
+    ctx.drawImage(sourceImg,boardX,boardY,boardW,boardH);
+    ctx.globalAlpha=1;
+  }
+
+  ctx.strokeStyle='rgba(226,176,86,0.3)';
+  ctx.lineWidth=1;
+  ctx.strokeRect(boardX,boardY,boardW,boardH);
+
+  const sorted=[...pieces].sort((a,b)=>{
+    if(a===dragging)return 1;
+    if(b===dragging)return-1;
+    return 0;
+  });
+
+  for(const p of sorted){
+    if(showEdgesOnly&&!p.placed)continue;
+    drawPiece(p);
+  }
+
+  ctx.restore();
+
+  if(completionAnim){
+    drawConfetti();
+  }
+}
+
+function drawPiece(p){
+  const pc=pieceCanvases[p.row+','+p.col];
+  if(!pc)return;
+  const tabSize=Math.max(Math.floor(pieceW*0.25),Math.floor(pieceH*0.25));
+  ctx.save();
+  ctx.translate(p.x+tabSize,p.y+tabSize);
+  if(p.rotation){
+    ctx.rotate(p.rotation*Math.PI/2);
+  }
+  if(p.placed){
+    ctx.globalAlpha=1;
+  }else{
+    ctx.shadowColor='rgba(0,0,0,0.4)';
+    ctx.shadowBlur=6;
+    ctx.shadowOffsetX=2;
+    ctx.shadowOffsetY=2;
+  }
+  ctx.drawImage(pc,-tabSize,-tabSize);
+  ctx.restore();
+}
+
+function screenToWorld(sx,sy){
+  return{x:(sx-panX)/zoom,y:(sy-panY)/zoom};
+}
+
+function onPointerDown(e){
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left;
+  const my=e.clientY-rect.top;
+  const w=screenToWorld(mx,my);
+
+  if(e.button===1||e.button===2){
+    isPanning=true;
+    panStartX=e.clientX;panStartY=e.clientY;
+    panStartPX=panX;panStartPY=panY;
+    canvas.classList.add('dragging');
+    return;
+  }
+
+  const hit=findPieceAt(w.x,w.y);
+  if(hit){
+    dragging=hit;
+    dragOffX=w.x-hit.x;
+    dragOffY=w.y-hit.y;
+    dragStartX=hit.x;
+    dragStartY=hit.y;
+    canvas.classList.add('dragging');
+    moveGroupToTop(hit);
+  }else{
+    isPanning=true;
+    panStartX=e.clientX;panStartY=e.clientY;
+    panStartPX=panX;panStartPY=panY;
+    canvas.classList.add('dragging');
+  }
+}
+
+function onPointerMove(e){
+  if(isPanning){
+    panX=panStartPX+(e.clientX-panStartX);
+    panY=panStartPY+(e.clientY-panStartY);
+    return;
+  }
+  if(!dragging)return;
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left;
+  const my=e.clientY-rect.top;
+  const w=screenToWorld(mx,my);
+  const dx=w.x-dragOffX-dragging.x;
+  const dy=w.y-dragOffY-dragging.y;
+  moveGroup(dragging,dx,dy);
+}
+
+function onPointerUp(e){
+  if(isPanning){
+    isPanning=false;
+    canvas.classList.remove('dragging');
+    return;
+  }
+  if(dragging){
+    trySnap(dragging);
+    dragging=null;
+    canvas.classList.remove('dragging');
+    saveState();
+    checkCompletion();
+  }
+}
+
+function onTouchStart(e){
+  e.preventDefault();
+  if(e.touches.length===1){
+    const t=e.touches[0];
+    onPointerDown({clientX:t.clientX,clientY:t.clientY,button:0});
+  }else if(e.touches.length===2){
+    dragging=null;
+    isPanning=true;
+    const t0=e.touches[0];
+    panStartX=t0.clientX;panStartY=t0.clientY;
+    panStartPX=panX;panStartPY=panY;
+  }
+}
+function onTouchMove(e){
+  e.preventDefault();
+  if(e.touches.length===1&&dragging){
+    const t=e.touches[0];
+    onPointerMove({clientX:t.clientX,clientY:t.clientY});
+  }else if(e.touches.length===2&&isPanning){
+    const t0=e.touches[0];
+    panX=panStartPX+(t0.clientX-panStartX);
+    panY=panStartPY+(t0.clientY-panStartY);
+  }
+}
+function onTouchEnd(e){
+  if(dragging){
+    onPointerUp({});
+  }
+  isPanning=false;
+  canvas.classList.remove('dragging');
+}
+
+function onWheel(e){
+  e.preventDefault();
+  const oldZoom=zoom;
+  const factor=e.deltaY>0?0.9:1.1;
+  zoom=Math.max(0.3,Math.min(3,zoom*factor));
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left;
+  const my=e.clientY-rect.top;
+  panX=mx-(mx-panX)*(zoom/oldZoom);
+  panY=my-(my-panY)*(zoom/oldZoom);
+}
+
+function onKeyDown(e){
+  if(e.key==='r'||e.key==='R'){
+    if(dragging){
+      dragging.rotation=(dragging.rotation+1)%4;
+    }
+  }
+  if(e.key==='g'||e.key==='G'){
+    toggleGhost();
+  }
+  if(e.key==='Escape'){
+    showScreen('selection-screen');
+  }
+}
+
+function findPieceAt(wx,wy){
+  for(let i=pieces.length-1;i>=0;i--){
+    const p=pieces[i];
+    if(p.placed)continue;
+    const tabSize=Math.max(Math.floor(pieceW*0.25),Math.floor(pieceH*0.25));
+    if(wx>=p.x-tabSize&&wx<=p.x+pieceW+tabSize&&wy>=p.y-tabSize&&wy<=p.y+pieceH+tabSize){
+      return p;
+    }
+  }
+  return null;
+}
+
+function moveGroupToTop(piece){
+  const gi=piece.groupIdx;
+  for(const p of pieces){
+    if(p.groupIdx===gi&&!p.placed){
+      const idx=pieces.indexOf(p);
+      if(idx>=0){
+        pieces.splice(idx,1);
+        pieces.push(p);
+      }
+    }
+  }
+}
+
+function moveGroup(piece,dx,dy){
+  const gi=piece.groupIdx;
+  for(const p of pieces){
+    if(p.groupIdx===gi&&!p.placed){
+      p.x+=dx;
+      p.y+=dy;
+    }
+  }
+}
+
+function trySnap(piece){
+  const gi=piece.groupIdx;
+  const snapDist=Math.max(pieceW*0.4,20);
+  const groupPieces=pieces.filter(p=>p.groupIdx===gi&&!p.placed);
+
+  for(const gp of groupPieces){
+    const targetX=boardX+gp.col*pieceW;
+    const targetY=boardY+gp.row*pieceH;
+    const dx=Math.abs(gp.x-targetX);
+    const dy=Math.abs(gp.y-targetY);
+    if(dx<snapDist&&dy<snapDist){
+      snapGroup(gi);
+      return;
+    }
+  }
+
+  for(const gp of groupPieces){
+    const neighbors=getNeighborPieces(gp.row,gp.col);
+    for(const nb of neighbors){
+      if(nb.placed){
+        const tx=boardX+gp.col*pieceW;
+        const ty=boardY+gp.row*pieceH;
+        const dx=Math.abs(gp.x-tx);
+        const dy=Math.abs(gp.y-ty);
+        if(dx<snapDist&&dy<snapDist){
+          snapGroup(gi);
+          return;
+        }
+      }
+    }
+  }
+}
+
+function getNeighborPieces(row,col){
+  const result=[];
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1]];
+  for(const[dr,dc]of dirs){
+    const nr=row+dr,nc=col+dc;
+    if(nr>=0&&nr<puzzleRows&&nc>=0&&nc<puzzleCols){
+      const p=pieces.find(pp=>pp.row===nr&&pp.col===nc);
+      if(p)result.push(p);
+    }
+  }
+  return result;
+}
+
+function snapGroup(gi){
+  const groupPieces=pieces.filter(p=>p.groupIdx===gi&&!p.placed);
+  let allSnapped=true;
+  for(const p of groupPieces){
+    const tx=boardX+p.col*pieceW;
+    const ty=boardY+p.row*pieceH;
+    if(Math.abs(p.x-tx)<Math.max(pieceW*0.5,25)&&Math.abs(p.y-ty)<Math.max(pieceH*0.5,25)){
+      p.x=tx;p.y=ty;p.placed=true;p.rotation=0;
+      placedCount++;
+    }else{
+      allSnapped=false;
+    }
+  }
+  if(allSnapped){
+    playSnapSound();
+    highlightMerge(groupPieces);
+  }
+  updateHUD();
+}
+
+function highlightMerge(groupPieces){
+  for(const p of groupPieces){
+    p._highlight=1;
+  }
+  setTimeout(()=>{
+    for(const p of groupPieces){
+      delete p._highlight;
+    }
+  },300);
+}
+
+function playSnapSound(){
+  try{
+    if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    const osc=audioCtx.createOscillator();
+    const gain=audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.frequency.setValueAtTime(880,audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(440,audioCtx.currentTime+0.1);
+    gain.gain.setValueAtTime(0.15,audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+0.15);
+    osc.start(audioCtx.currentTime);
+    osc.stop(audioCtx.currentTime+0.15);
+  }catch(e){}
+}
+
+function checkCompletion(){
+  if(placedCount>=totalPieces){
+    stopTimer();
+    saveBestTime(selectedPainting.id,totalPieces,elapsed);
+    completionAnim=true;
+    startConfetti();
+    setTimeout(()=>{
+      const overlay=document.getElementById('completion-overlay');
+      overlay.classList.add('active');
+      const bt=getBestTime(selectedPainting.id,totalPieces);
+      document.getElementById('comp-info').innerHTML=`
+        <strong>${selectedPainting.title}</strong><br>
+        ${selectedPainting.artist}, ${selectedPainting.year}<br>
+        ${selectedPainting.desc}<br><br>
+        Time: ${formatTime(elapsed)}<br>
+        ${bt?`Best time: ${formatTime(bt)}`:''}
+      `;
+    },1500);
+    clearState();
+  }
+}
+
+function startConfetti(){
+  const cc=document.getElementById('confetti-canvas');
+  cc.width=window.innerWidth;
+  cc.height=window.innerHeight;
+  const cctx=cc.getContext('2d');
+  confettiParticles=[];
+  for(let i=0;i<150;i++){
+    confettiParticles.push({
+      x:Math.random()*cc.width,y:Math.random()*cc.height-cc.height,
+      vx:(Math.random()-0.5)*4,vy:Math.random()*3+2,
+      size:Math.random()*8+4,
+      color:`hsl(${Math.random()*360},80%,60%)`,
+      rot:Math.random()*Math.PI*2,
+      rv:(Math.random()-0.5)*0.2
+    });
+  }
+  animateConfetti(cctx,cc);
+}
+
+function animateConfetti(cctx,cc){
+  if(!completionAnim)return;
+  cctx.clearRect(0,0,cc.width,cc.height);
+  let alive=false;
+  for(const p of confettiParticles){
+    p.x+=p.vx;p.y+=p.vy;p.rot+=p.rv;p.vy+=0.05;
+    if(p.y<cc.height+20)alive=true;
+    cctx.save();
+    cctx.translate(p.x,p.y);
+    cctx.rotate(p.rot);
+    cctx.fillStyle=p.color;
+    cctx.fillRect(-p.size/2,-p.size/2,p.size,p.size*0.6);
+    cctx.restore();
+  }
+  if(alive)requestAnimationFrame(()=>animateConfetti(cctx,cc));
+}
+
+function drawConfetti(){}
+
+function startTimer(){
+  timerStart=Date.now();
+  elapsed=0;
+  timerInterval=setInterval(()=>{
+    elapsed=Math.floor((Date.now()-timerStart)/1000);
+    document.getElementById('timer-display').textContent=formatTime(elapsed);
+  },1000);
+}
+function stopTimer(){
+  if(timerInterval){clearInterval(timerInterval);timerInterval=null;}
+}
+function formatTime(s){
+  const m=Math.floor(s/60);
+  const sec=s%60;
+  return m+':'+(sec<10?'0':'')+sec;
+}
+
+function updateHUD(){
+  document.getElementById('progress-display').textContent=`${placedCount} / ${totalPieces}`;
+  const pt=document.getElementById('preview-thumb');
+  if(selectedPainting){
+    pt.src=selectedPainting.url;
+    pt.alt=selectedPainting.title;
+  }
+}
+
+function toggleGhost(){
+  showGhost=!showGhost;
+  document.getElementById('btn-ghost').classList.toggle('active',showGhost);
+}
+function toggleEdges(){
+  showEdgesOnly=!showEdgesOnly;
+  document.getElementById('btn-edges').classList.toggle('active',showEdgesOnly);
+}
+function toggleCredits(){
+  document.getElementById('credits-panel').classList.toggle('active');
+}
+function enlargePreview(){
+  if(!selectedPainting)return;
+  document.getElementById('enlarged-img').src=selectedPainting.url;
+  document.getElementById('enlarged-preview').classList.add('active');
+}
+
+function gatherPieces(){
+  const margin=20;
+  const startX=margin;
+  const startY=canvas.height+60;
+  let px=startX;
+  let py=startY;
+  const maxPerRow=Math.floor((canvas.width-margin*2)/Math.max(pieceW+4,30));
+  let count=0;
+  for(const p of pieces){
+    if(p.placed)continue;
+    p.x=px;
+    p.y=py;
+    count++;
+    if(count%maxPerRow===0){px=startX;py+=Math.max(pieceH+4,30);}
+    else{px+=Math.max(pieceW+4,30);}
+  }
+  saveState();
+}
+
+function saveState(){
+  if(!selectedPainting)return;
+  try{
+    const state={
+      paintingId:selectedPainting.id,
+      totalPieces:totalPieces,
+      puzzleCols:puzzleCols,
+      puzzleRows:puzzleRows,
+      pieceW:pieceW,
+      pieceH:pieceH,
+      placed:placedCount,
+      pieces:pieces.map(p=>({r:p.row,c:p.col,x:p.x,y:p.y,placed:p.placed,rot:p.rotation}))
+    };
+    localStorage.setItem('jigsaw_state',JSON.stringify(state));
+  }catch(e){}
+}
+
+function loadState(){
+  try{
+    const raw=localStorage.getItem('jigsaw_state');
+    if(!raw)return;
+    const state=JSON.parse(raw);
+    if(state.paintingId!==selectedPainting.id)return;
+    if(state.totalPieces!==totalPieces)return;
+    if(state.pieces&&state.pieces.length===pieces.length){
+      for(let i=0;i<pieces.length;i++){
+        const sp=state.pieces[i];
+        pieces[i].x=sp.x;
+        pieces[i].y=sp.y;
+        pieces[i].placed=sp.placed;
+        pieces[i].rotation=sp.rot||0;
+        if(sp.placed)placedCount++;
+      }
+      updateHUD();
+    }
+  }catch(e){}
+}
+
+function clearState(){
+  try{localStorage.removeItem('jigsaw_state');}catch(e){}
+}
+
+window.addEventListener('DOMContentLoaded',init);
+</script>
+</body>
+</html>

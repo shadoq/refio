@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PROJECT BOARD MINI</title>
+<style>
+:root {
+  --bg: #f4f6f9;
+  --sidebar-bg: #1e293b;
+  --sidebar-text: #cbd5e1;
+  --sidebar-active: #3b82f6;
+  --card-bg: #ffffff;
+  --text: #1e293b;
+  --text-muted: #64748b;
+  --border: #e2e8f0;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --danger: #ef4444;
+  --danger-hover: #dc2626;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --orange: #f97316;
+  --radius: 8px;
+  --shadow: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06);
+  --shadow-lg: 0 4px 12px rgba(0,0,0,0.12);
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Sidebar */
+.sidebar { width: 220px; background: var(--sidebar-bg); position: fixed; top: 0; left: 0; bottom: 0; display: flex; flex-direction: column; z-index: 100; transition: transform 0.3s; }
+.sidebar-header { padding: 20px 16px; color: #fff; font-size: 16px; font-weight: 700; letter-spacing: 0.5px; border-bottom: 1px solid #334155; }
+.sidebar-nav { flex: 1; padding: 12px 0; }
+.sidebar-nav a { display: block; padding: 10px 20px; color: var(--sidebar-text); font-size: 14px; transition: all 0.15s; border-left: 3px solid transparent; }
+.sidebar-nav a:hover { background: #334155; text-decoration: none; }
+.sidebar-nav a.active { background: #0f172a; color: #fff; border-left-color: var(--sidebar-active); }
+.sidebar-toggle { display: none; position: fixed; top: 12px; left: 12px; z-index: 200; background: var(--sidebar-bg); color: #fff; border: none; border-radius: var(--radius); padding: 8px 12px; font-size: 18px; cursor: pointer; }
+
+/* Main */
+.main { margin-left: 220px; flex: 1; padding: 24px; min-height: 100vh; }
+.page-title { font-size: 24px; font-weight: 700; margin-bottom: 20px; }
+
+/* Cards */
+.card { background: var(--card-bg); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.summary-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.summary-card { background: var(--card-bg); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; text-align: center; }
+.summary-card .number { font-size: 32px; font-weight: 700; color: var(--primary); }
+.summary-card .label { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+
+/* Badges */
+.badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+.badge-todo { background: #e2e8f0; color: #475569; }
+.badge-in-progress { background: #dbeafe; color: #1d4ed8; }
+.badge-review { background: #ffedd5; color: #c2410c; }
+.badge-done { background: #dcfce7; color: #166534; }
+.badge-low { background: #f1f5f9; color: #64748b; }
+.badge-medium { background: #fef9c3; color: #854d0e; }
+.badge-high { background: #ffedd5; color: #c2410c; }
+.badge-critical { background: #fee2e2; color: #991b1b; }
+.badge-active { background: #dcfce7; color: #166534; }
+.badge-on-hold { background: #fef9c3; color: #854d0e; }
+.badge-completed { background: #dbeafe; color: #1d4ed8; }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: none; border-radius: var(--radius); font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.15s; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { background: var(--danger-hover); }
+.btn-secondary { background: #e2e8f0; color: var(--text); }
+.btn-secondary:hover { background: #cbd5e1; }
+.btn-sm { padding: 4px 10px; font-size: 12px; }
+.btn-icon { padding: 4px 8px; background: transparent; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-size: 14px; }
+.btn-icon:hover { background: var(--bg); }
+
+/* Forms */
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--text); }
+.form-group input, .form-group select, .form-group textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 14px; font-family: var(--font); transition: border-color 0.15s; }
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59,130,246,0.1); }
+.form-group textarea { resize: vertical; min-height: 80px; }
+.form-error { color: var(--danger); font-size: 12px; margin-top: 4px; }
+.form-group.error input, .form-group.error select { border-color: var(--danger); }
+
+/* Modal */
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal { background: var(--card-bg); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 24px; width: 90%; max-width: 500px; max-height: 90vh; overflow-y: auto; }
+.modal-title { font-size: 18px; font-weight: 700; margin-bottom: 16px; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+/* Toast */
+.toast-container { position: fixed; top: 16px; right: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; }
+.toast { padding: 12px 20px; border-radius: var(--radius); color: #fff; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-lg); animation: slideIn 0.3s ease; min-width: 250px; }
+.toast-success { background: var(--success); }
+.toast-error { background: var(--danger); }
+@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+/* Kanban */
+.kanban { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 16px; min-height: 400px; }
+.kanban-column { flex: 1; min-width: 220px; background: #f8fafc; border-radius: var(--radius); padding: 12px; border: 1px solid var(--border); }
+.kanban-column-header { font-size: 13px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--border); }
+.kanban-card { background: var(--card-bg); border-radius: 6px; padding: 12px; margin-bottom: 8px; box-shadow: var(--shadow); border: 1px solid var(--border); }
+.kanban-card-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.kanban-card-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--text-muted); }
+.kanban-card-actions { display: flex; gap: 4px; margin-top: 8px; }
+
+/* Task list */
+.task-list { display: flex; flex-direction: column; gap: 8px; }
+.task-item { background: var(--card-bg); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; transition: box-shadow 0.15s; }
+.task-item:hover { box-shadow: var(--shadow-lg); }
+.task-item-title { flex: 1; font-weight: 500; font-size: 14px; }
+.task-item-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Filters */
+.filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; align-items: center; }
+.filters input, .filters select { padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.filters input { min-width: 200px; }
+
+/* Empty state */
+.empty-state { text-align: center; padding: 48px 20px; color: var(--text-muted); }
+.empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+.empty-state p { font-size: 14px; }
+
+/* Project detail header */
+.project-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.project-header h2 { font-size: 20px; }
+.project-meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--text-muted); }
+
+/* Responsive */
+@media (max-width: 768px) {
+  .sidebar { transform: translateX(-100%); }
+  .sidebar.open { transform: translateX(0); }
+  .sidebar-toggle { display: block; }
+  .main { margin-left: 0; padding: 60px 16px 16px; }
+  .kanban { flex-direction: column; }
+  .kanban-column { min-width: unset; }
+  .summary-cards { grid-template-columns: repeat(2, 1fr); }
+  .filters { flex-direction: column; align-items: stretch; }
+  .filters input { min-width: unset; }
+}
+</style>
+</head>
+<body>
+
+<button class="sidebar-toggle" id="sidebarToggle">☰</button>
+<nav class="sidebar" id="sidebar">
+  <div class="sidebar-header">📋 PROJECT BOARD MINI</div>
+  <div class="sidebar-nav" id="sidebarNav"></div>
+</nav>
+<main class="main" id="app"></main>
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ===== STATE =====
+  const STORAGE_KEY = 'pbm_data';
+  let state = { projects: [], tasks: [], seeded: false };
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.projects) && Array.isArray(parsed.tasks)) {
+          state = parsed;
+          return;
+        }
+      }
+    } catch(e) {}
+    seedDemoData();
+  }
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function genId() {
+    return Date.now().toString(36) + Math.random().toString(36).substr(2, 6);
+  }
+
+  // ===== DEMO DATA =====
+  function seedDemoData() {
+    const now = new Date();
+    function daysFromNow(d) { const dt = new Date(now); dt.setDate(dt.getDate() + d); return dt.toISOString().split('T')[0]; }
+
+    const p1 = genId(), p2 = genId(), p3 = genId();
+    state.projects = [
+      { id: p1, name: 'Website Redesign', description: 'Complete overhaul of the corporate website with modern design', status: 'active', client: 'Acme Corp', startDate: daysFromNow(-30), dueDate: daysFromNow(14), createdAt: daysFromNow(-35) },
+      { id: p2, name: 'Mobile App v2', description: 'Second version of the mobile application with new features', status: 'active', client: 'TechStart Inc', startDate: daysFromNow(-15), dueDate: daysFromNow(45), createdAt: daysFromNow(-20) },
+      { id: p3, name: 'API Integration', description: 'Third-party API integrations for payment and analytics', status: 'on-hold', client: 'DataFlow Ltd', startDate: daysFromNow(-60), dueDate: daysFromNow(-5), createdAt: daysFromNow(-65) }
+    ];
+
+    const tasks = [
+      { title: 'Design homepage mockup', projectId: p1, assignee: 'Alice', priority: 'high', status: 'done', dueDate: daysFromNow(-10), desc: 'Create high-fidelity mockup for the new homepage' },
+      { title: 'Implement responsive navigation', projectId: p1, assignee: 'Bob', priority: 'medium', status: 'in-progress', dueDate: daysFromNow(5), desc: 'Mobile-first responsive nav component' },
+      { title: 'Set up CI/CD pipeline', projectId: p1, assignee: 'Charlie', priority: 'critical', status: 'todo', dueDate: daysFromNow(-3), desc: 'Automated deployment pipeline' },
+      { title: 'Write API documentation', projectId: p1, assignee: 'Alice', priority: 'low', status: 'review', dueDate: daysFromNow(7), desc: 'Document all REST endpoints' },
+      { title: 'User authentication flow', projectId: p2, assignee: 'Bob', priority: 'critical', status: 'in-progress', dueDate: daysFromNow(3), desc: 'OAuth2 + JWT implementation' },
+      { title: 'Push notification service', projectId: p2, assignee: 'Charlie', priority: 'high', status: 'todo', dueDate: daysFromNow(10), desc: 'Firebase push notifications' },
+      { title: 'Offline mode support', projectId: p2, assignee: 'Alice', priority: 'medium', status: 'todo', dueDate: daysFromNow(20), desc: 'Local storage sync when offline' },
+      { title: 'App store submission', projectId: p2, assignee: 'Bob', priority: 'high', status: 'todo', dueDate: daysFromNow(30), desc: 'Prepare assets and submit to stores' },
+      { title: 'Payment gateway integration', projectId: p3, assignee: 'Charlie', priority: 'critical', status: 'todo', dueDate: daysFromNow(-7), desc: 'Stripe payment processing' },
+      { title: 'Analytics dashboard widget', projectId: p3, assignee: 'Alice', priority: 'medium', status: 'in-progress', dueDate: daysFromNow(-2), desc: 'Embed analytics in dashboard' },
+      { title: 'Data migration script', projectId: p3, assignee: 'Bob', priority: 'high', status: 'done', dueDate: daysFromNow(-15), desc: 'Migrate legacy data to new schema' },
+      { title: 'Performance audit', projectId: p1, assignee: 'Charlie', priority: 'medium', status: 'todo', dueDate: daysFromNow(12), desc: 'Lighthouse audit and optimization' }
+    ];
+
+    state.tasks = tasks.map(t => ({
+      id: genId(),
+      title: t.title,
+      description: t.desc,
+      projectId: t.projectId,
+      assignee: t.assignee,
+      priority: t.priority,
+      status: t.status,
+      dueDate: t.dueDate,
+      createdAt: daysFromNow(-10),
+      updatedAt: daysFromNow(-1)
+    }));
+
+    state.seeded = true;
+    saveState();
+  }
+
+  // ===== TOAST =====
+  function showToast(message, type = 'success') {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    toast.className = 'toast toast-' + type;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => { toast.remove(); }, 3000);
+  }
+
+  // ===== CONFIRM DIALOG =====
+  function showConfirm(message) {
+    return new Promise(resolve => {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.innerHTML = `<div class="modal"><div class="modal-title">Confirm</div><p style="margin-bottom:16px;font-size:14px;">${message}</p><div class="modal-actions"><button class="btn btn-secondary" id="confirmCancel">Cancel</button><button class="btn btn-danger" id="confirmOk">OK</button></div></div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector('#confirmCancel').onclick = () => { overlay.remove(); resolve(false); };
+      overlay.querySelector('#confirmOk').onclick = () => { overlay.remove(); resolve(true); };
+    });
+  }
+
+  // ===== ROUTER =====
+  const routes = [];
+  function registerRoute(pattern, handler) {
+    const names = [];
+    const regex = pattern.replace(/:(\w+)/g, (_, name) => { names.push(name); return '([^/]+)'; });
+    routes.push({ regex: new RegExp('^' + regex + '$'), names, handler });
+  }
+
+  function navigate(hash) {
+    window.location.hash = hash;
+  }
+
+  function resolveRoute() {
+    const hash = window.location.hash || '#/dashboard';
+    const path = hash.slice(1);
+    for (const route of routes) {
+      const match = path.match(route.regex);
+      if (match) {
+        const params = {};
+        route.names.forEach((name, i) => { params[name] = match[i + 1]; });
+        route.handler(params);
+        updateActiveNav(path);
+        return;
+      }
+    }
+    navigate('#/dashboard');
+  }
+
+  function updateActiveNav(path) {
+    const links = document.querySelectorAll('#sidebarNav a');
+    links.forEach(a => {
+      const href = a.getAttribute('href').slice(1);
+      a.classList.toggle('active', path === href || (href !== '/dashboard' && path.startsWith(href)));
+    });
+  }
+
+  // ===== HELPERS =====
+  function getProject(id) { return state.projects.find(p => p.id === id); }
+  function getTask(id) { return state.tasks.find(t => t.id === id); }
+  function getProjectTasks(projectId) { return state.tasks.filter(t => t.projectId === projectId); }
+  function isOverdue(task) { return task.status !== 'done' && task.dueDate && task.dueDate < new Date().toISOString().split('T')[0]; }
+  function formatDate(d) { if (!d) return '—'; const dt = new Date(d + 'T00:00:00'); return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+  function statusBadge(s) { return `<span class="badge badge-${s}">${s.replace('-', ' ')}</span>`; }
+  function priorityBadge(p) { return `<span class="badge badge-${p}">${p}</span>`; }
+  function projectStatusBadge(s) { return `<span class="badge badge-${s}">${s}</span>`; }
+
+  function el(html) {
+    const div = document.createElement('div');
+    div.innerHTML = html.trim();
+    return div.firstElementChild;
+  }
+
+  // ===== SIDEBAR NAV =====
+  function renderSidebarNav() {
+    const nav = document.getElementById('sidebarNav');
+    nav.innerHTML = `
+      <a href="#/dashboard">📊 Dashboard</a>
+      <a href="#/projects">📁 Projects</a>
+      <a href="#/tasks">✅ Tasks</a>
+      <a href="#/settings">⚙️ Settings</a>
+    `;
+  }
+
+  // ===== SIDEBAR TOGGLE =====
+  document.getElementById('sidebarToggle').addEventListener('click', () => {
+    document.getElementById('sidebar').classList.toggle('open');
+  });
+
+  // ===== ROUTE HANDLERS =====
+
+  // Dashboard
+  registerRoute('/dashboard', () => {
+    const app = document.getElementById('app');
+    const totalProjects = state.projects.length;
+    const openTasks = state.tasks.filter(t => t.status !== 'done').length;
+    const overdueTasks = state.tasks.filter(t => isOverdue(t)).length;
+    const completedTasks = state.tasks.filter(t => t.status === 'done').length;
+    const recentTasks = [...state.tasks].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).slice(0, 8);
+
+    app.innerHTML = `
+      <h1 class="page-title">Dashboard</h1>
+      <div class="summary-cards">
+        <div class="summary-card"><div class="number">${totalProjects}</div><div class="label">Total Projects</div></div>
+        <div class="summary-card"><div class="number">${openTasks}</div><div class="label">Open Tasks</div></div>
+        <div class="summary-card"><div class="number" style="color:var(--danger)">${overdueTasks}</div><div class="label">Overdue Tasks</div></div>
+        <div class="summary-card"><div class="number" style="color:var(--success)">${completedTasks}</div><div class="label">Completed Tasks</div></div>
+      </div>
+      <h2 style="font-size:16px;margin-bottom:12px;">Recent Tasks</h2>
+      ${recentTasks.length === 0 ? '<div class="empty-state"><div class="icon">📝</div><p>No tasks yet</p></div>' : '<div class="task-list">' + recentTasks.map(t => {
+        const proj = getProject(t.projectId);
+        return `<div class="task-item" onclick="window.location.hash='#/task/${t.id}'">
+          <span class="task-item-title">${t.title}</span>
+          <span class="task-item-meta">${proj ? '<span style="font-size:12px;color:var(--text-muted)">' + proj.name + '</span>' : ''} ${statusBadge(t.status)} ${priorityBadge(t.priority)} <span style="font-size:11px;color:${isOverdue(t) ? 'var(--danger)' : 'var(--text-muted)'}">${formatDate(t.dueDate)}</span></span>
+        </div>`;
+      }).join('') + '</div>'}
+    `;
+  });
+
+  // Projects
+  registerRoute('/projects', () => {
+    const app = document.getElementById('app');
+    app.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+        <h1 class="page-title" style="margin-bottom:0;">Projects</h1>
+        <button class="btn btn-primary" id="addProjectBtn">+ New Project</button>
+      </div>
+      ${state.projects.length === 0 ? '<div class="empty-state"><div class="icon">📁</div><p>No projects yet. Create one to get started.</p></div>' : '<div class="card-grid">' + state.projects.map(p => {
+        const taskCount = getProjectTasks(p.id).length;
+        return `<div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:start;">
+            <h3 style="font-size:16px;cursor:pointer;" onclick="window.location.hash='#/project/${p.id}'">${p.name}</h3>
+            ${projectStatusBadge(p.status)}
+          </div>
+          <p style="font-size:13px;color:var(--text-muted);margin:8px 0;">${p.description || ''}</p>
+          <div style="font-size:12px;color:var(--text-muted);display:flex;gap:12px;flex-wrap:wrap;">
+            <span>Client: ${p.client || '—'}</span>
+            <span>Tasks: ${taskCount}</span>
+            <span>Due: ${formatDate(p.dueDate)}</span>
+          </div>
+          <div style="margin-top:12px;display:flex;gap:6px;">
+            <button class="btn btn-sm btn-secondary" onclick="window.location.hash='#/project/${p.id}'">View</button>
+            <button class="btn btn-sm btn-secondary edit-proj-btn" data-id="${p.id}">Edit</button>
+            <button class="btn btn-sm btn-danger del-proj-btn" data-id="${p.id}">Delete</button>
+          </div>
+        </div>`;
+      }).join('') + '</div>'}
+    `;
+
+    document.getElementById('addProjectBtn').onclick = () => showProjectModal();
+    app.querySelectorAll('.edit-proj-btn').forEach(btn => {
+      btn.onclick = () => showProjectModal(btn.dataset.id);
+    });
+    app.querySelectorAll('.del-proj-btn').forEach(btn => {
+      btn.onclick = async () => {
+        if (await showConfirm('Delete this project and all its tasks?')) {
+          state.projects = state.projects.filter(p => p.id !== btn.dataset.id);
+          state.tasks = state.tasks.filter(t => t.projectId !== btn.dataset.id);
+          saveState();
+          showToast('Project deleted');
+          resolveRoute();
+        }
+      };
+    });
+  });
+
+  // Project Detail
+  registerRoute('/project/:id', (params) => {
+    const project = getProject(params.id);
+    if (!project) { navigate('#/projects'); return; }
+    const app = document.getElementById('app');
+    const tasks = getProjectTasks(project.id);
+    const columns = ['todo', 'in-progress', 'review', 'done'];
+    const colLabels = { 'todo': 'Todo', 'in-progress': 'In Progress', 'review': 'Review', 'done': 'Done' };
+
+    app.innerHTML = `
+      <div class="project-header">
+        <h2>${project.name}</h2>
+        ${projectStatusBadge(project.status)}
+        <div class="project-meta">
+          <span>Client: ${project.client || '—'}</span>
+          <span>Start: ${formatDate(project.startDate)}</span>
+          <span>Due: ${formatDate(project.dueDate)}</span>
+        </div>
+        <div style="margin-left:auto;display:flex;gap:6px;">
+          <button class="btn btn-sm btn-secondary" id="editProjBtn">Edit</button>
+          <button class="btn btn-sm btn-danger" id="delProjBtn">Delete</button>
+          <button class="btn btn-sm btn-primary" id="addTaskBtn">+ Add Task</button>
+        </div>
+      </div>
+      <p style="font-size:14px;color:var(--text-muted);margin-bottom:20px;">${project.description || ''}</p>
+      <div class="kanban">
+        ${columns.map(col => {
+          const colTasks = tasks.filter(t => t.status === col);
+          const colIdx = columns.indexOf(col);
+          return `<div class="kanban-column">
+            <div class="kanban-column-header">${colLabels[col]} (${colTasks.length})</div>
+            ${colTasks.length === 0 ? '<p style="font-size:12px;color:var(--text-muted);text-align:center;padding:20px 0;">No tasks</p>' : colTasks.map(t => {
+              return `<div class="kanban-card">
+                <div class="kanban-card-title" style="cursor:pointer;" onclick="window.location.hash='#/task/${t.id}'">${t.title}</div>
+                <div class="kanban-card-meta">${priorityBadge(t.priority)} <span>${t.assignee || '—'}</span> <span style="color:${isOverdue(t)?'var(--danger)':'var(--text-muted)'}">${formatDate(t.dueDate)}</span></div>
+                <div class="kanban-card-actions">
+                  ${colIdx > 0 ? `<button class="btn-icon move-task" data-id="${t.id}" data-dir="-1" title="Move left">◀</button>` : ''}
+                  ${colIdx < 3 ? `<button class="btn-icon move-task" data-id="${t.id}" data-dir="1" title="Move right">▶</button>` : ''}
+                </div>
+              </div>`;
+            }).join('')}
+          </div>`;
+        }).join('')}
+      </div>
+    `;
+
+    document.getElementById('editProjBtn').onclick = () => showProjectModal(project.id);
+    document.getElementById('delProjBtn').onclick = async () => {
+      if (await showConfirm('Delete this project and all its tasks?')) {
+        state.projects = state.projects.filter(p => p.id !== project.id);
+        state.tasks = state.tasks.filter(t => t.projectId !== project.id);
+        saveState();
+        showToast('Project deleted');
+        navigate('#/projects');
+      }
+    };
+    document.getElementById('addTaskBtn').onclick = () => navigate('#/task/new?project=' + project.id);
+
+    app.querySelectorAll('.move-task').forEach(btn => {
+      btn.onclick = () => {
+        const task = getTask(btn.dataset.id);
+        if (!task) return;
+        const dir = parseInt(btn.dataset.dir);
+        const idx = columns.indexOf(task.status);
+        const newIdx = idx + dir;
+        if (newIdx >= 0 && newIdx < columns.length) {
+          task.status = columns[newIdx];
+          task.updatedAt = new Date().toISOString().split('T')[0];
+          saveState();
+          resolveRoute();
+        }
+      };
+    });
+  });
+
+  // Tasks
+  registerRoute('/tasks', () => {
+    const app = document.getElementById('app');
+    app.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+        <h1 class="page-title" style="margin-bottom:0;">Tasks</h1>
+        <button class="btn btn-primary" id="addTaskBtn">+ New Task</button>
+      </div>
+      <div class="filters">
+        <input type="text" id="searchInput" placeholder="Search tasks...">
+        <select id="filterProject"><option value="">All Projects</option>${state.projects.map(p => `<option value="${p.id}">${p.name}</option>`).join('')}</select>
+        <select id="filterStatus"><option value="">All Statuses</option><option value="todo">Todo</option><option value="in-progress">In Progress</option><option value="review">Review</option><option value="done">Done</option></select>
+        <select id="filterPriority"><option value="">All Priorities</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select>
+        <select id="sortBy"><option value="dueDate">Sort by Due Date</option><option value="priority">Sort by Priority</option><option value="createdAt">Sort by Created</option></select>
+      </div>
+      <div id="taskListContainer"></div>
+    `;
+
+    document.getElementById('addTaskBtn').onclick = () => navigate('#/task/new');
+
+    function renderTaskList() {
+      const search = document.getElementById('searchInput').value.toLowerCase();
+      const fp = document.getElementById('filterProject').value;
+      const fs = document.getElementById('filterStatus').value;
+      const fpr = document.getElementById('filterPriority').value;
+      const sort = document.getElementById('sortBy').value;
+
+      let filtered = state.tasks.filter(t => {
+        if (search && !t.title.toLowerCase().includes(search)) return false;
+        if (fp && t.projectId !== fp) return false;
+        if (fs && t.status !== fs) return false;
+        if (fpr && t.priority !== fpr) return false;
+        return true;
+      });
+
+      const priorityOrder = { critical: 0, high: 1, medium: 2, low: 3 };
+      filtered.sort((a, b) => {
+        if (sort === 'dueDate') return (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+        if (sort === 'priority') return (priorityOrder[a.priority] || 0) - (priorityOrder[b.priority] || 0);
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      });
+
+      const container = document.getElementById('taskListContainer');
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="empty-state"><div class="icon">🔍</div><p>No tasks match your filters</p></div>';
+        return;
+      }
+      container.innerHTML = '<div class="task-list">' + filtered.map(t => {
+        const proj = getProject(t.projectId);
+        return `<div class="task-item" onclick="window.location.hash='#/task/${t.id}'">
+          <span class="task-item-title">${t.title}</span>
+          <span class="task-item-meta">
+            ${proj ? '<span style="font-size:12px;color:var(--text-muted)">' + proj.name + '</span>' : ''}
+            ${statusBadge(t.status)} ${priorityBadge(t.priority)}
+            <span style="font-size:11px;color:${isOverdue(t)?'var(--danger)':'var(--text-muted)'}">${formatDate(t.dueDate)}</span>
+            <span style="font-size:11px;color:var(--text-muted)">${t.assignee || ''}</span>
+          </span>
+        </div>`;
+      }).join('') + '</div>';
+    }
+
+    document.getElementById('searchInput').oninput = renderTaskList;
+    document.getElementById('filterProject').onchange = renderTaskList;
+    document.getElementById('filterStatus').onchange = renderTaskList;
+    document.getElementById('filterPriority').onchange = renderTaskList;
+    document.getElementById('sortBy').onchange = renderTaskList;
+    renderTaskList();
+  });
+
+  // Task Form (new/edit)
+  registerRoute('/task/new', () => { showTaskForm(null); });
+  registerRoute('/task/:id', (params) => {
+    const task = getTask(params.id);
+    if (!task) { navigate('#/tasks'); return; }
+    showTaskForm(task);
+  });
+
+  function showTaskForm(task) {
+    const app = document.getElementById('app');
+    const isEdit = !!task;
+    const urlParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
+    const preProject = urlParams.get('project') || (task ? task.projectId : '');
+
+    app.innerHTML = `
+      <h1 class="page-title">${isEdit ? 'Edit Task' : 'New Task'}</h1>
+      <div class="card" style="max-width:600px;">
+        <form id="taskForm" novalidate>
+          <div class="form-group" id="fg-title">
+            <label>Title *</label>
+            <input type="text" id="f-title" value="${isEdit ? task.title : ''}">
+            <div class="form-error" id="err-title"></div>
+          </div>
+          <div class="form-group">
+            <label>Description</label>
+            <textarea id="f-desc">${isEdit ? task.description : ''}</textarea>
+          </div>
+          <div class="form-group" id="fg-project">
+            <label>Project *</label>
+            <select id="f-project">
+              <option value="">— Select Project —</option>
+              ${state.projects.map(p => `<option value="${p.id}" ${p.id === preProject ? 'selected' : ''}>${p.name}</option>`).join('')}
+            </select>
+            <div class="form-error" id="err-project"></div>
+          </div>
+          <div class="form-group">
+            <label>Assignee</label>
+            <input type="text" id="f-assignee" value="${isEdit ? task.assignee : ''}">
+          </div>
+          <div class="form-group">
+            <label>Priority</label>
+            <select id="f-priority">
+              <option value="low" ${isEdit && task.priority === 'low' ? 'selected' : ''}>Low</option>
+              <option value="medium" ${(!isEdit || task.priority === 'medium') ? 'selected' : ''}>Medium</option>
+              <option value="high" ${isEdit && task.priority === 'high' ? 'selected' : ''}>High</option>
+              <option value="critical" ${isEdit && task.priority === 'critical' ? 'selected' : ''}>Critical</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Status</label>
+            <select id="f-status">
+              <option value="todo" ${(!isEdit || task.status === 'todo') ? 'selected' : ''}>Todo</option>
+              <option value="in-progress" ${isEdit && task.status === 'in-progress' ? 'selected' : ''}>In Progress</option>
+              <option value="review" ${isEdit && task.status === 'review' ? 'selected' : ''}>Review</option>
+              <option value="done" ${isEdit && task.status === 'done' ? 'selected' : ''}>Done</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Due Date</label>
+            <input type="date" id="f-duedate" value="${isEdit ? task.dueDate : ''}">
+          </div>
+          <div style="display:flex;gap:8px;margin-top:16px;">
+            <button type="submit" class="btn btn-primary">Save</button>
+            <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+            ${isEdit ? '<button type="button" class="btn btn-danger" id="deleteTaskBtn">Delete</button>' : ''}
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.getElementById('cancelBtn').onclick = () => { window.history.back(); };
+
+    if (isEdit) {
+      document.getElementById('deleteTaskBtn').onclick = async () => {
+        if (await showConfirm('Delete this task?')) {
+          state.tasks = state.tasks.filter(t => t.id !== task.id);
+          saveState();
+          showToast('Task deleted');
+          navigate('#/tasks');
+        }
+      };
+    }
+
+    document.getElementById('taskForm').onsubmit = (e) => {
+      e.preventDefault();
+      let valid = true;
+      const title = document.getElementById('f-title').value.trim();
+      const projectId = document.getElementById('f-project').value;
+
+      document.getElementById('err-title').textContent = '';
+      document.getElementById('err-project').textContent = '';
+      document.getElementById('fg-title').classList.remove('error');
+      document.getElementById('fg-project').classList.remove('error');
+
+      if (!title) {
+        document.getElementById('err-title').textContent = 'Title is required';
+        document.getElementById('fg-title').classList.add('error');
+        valid = false;
+      }
+      if (!projectId) {
+        document.getElementById('err-project').textContent = 'Project is required';
+        document.getElementById('fg-project').classList.add('error');
+        valid = false;
+      }
+      if (!valid) return;
+
+      const today = new Date().toISOString().split('T')[0];
+      if (isEdit) {
+        task.title = title;
+        task.description = document.getElementById('f-desc').value.trim();
+        task.projectId = projectId;
+        task.assignee = document.getElementById('f-assignee').value.trim();
+        task.priority = document.getElementById('f-priority').value;
+        task.status = document.getElementById('f-status').value;
+        task.dueDate = document.getElementById('f-duedate').value;
+        task.updatedAt = today;
+      } else {
+        state.tasks.push({
+          id: genId(),
+          title,
+          description: document.getElementById('f-desc').value.trim(),
+          projectId,
+          assignee: document.getElementById('f-assignee').value.trim(),
+          priority: document.getElementById('f-priority').value,
+          status: document.getElementById('f-status').value,
+          dueDate: document.getElementById('f-duedate').value,
+          createdAt: today,
+          updatedAt: today
+        });
+      }
+      saveState();
+      showToast(isEdit ? 'Task updated' : 'Task created');
+      navigate('#/tasks');
+    };
+  }
+
+  // Settings
+  registerRoute('/settings', () => {
+    const app = document.getElementById('app');
+    const dataStr = JSON.stringify(state);
+    const size = new Blob([dataStr]).size;
+
+    app.innerHTML = `
+      <h1 class="page-title">Settings</h1>
+      <div class="card" style="max-width:600px;">
+        <h3 style="margin-bottom:16px;">Data Management</h3>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <button class="btn btn-danger" id="resetBtn">Reset Demo Data</button>
+            <p style="font-size:12px;color:var(--text-muted);margin-top:4px;">Clears all data and reseeds with demo content.</p>
+          </div>
+          <div>
+            <button class="btn btn-primary" id="exportBtn">Export JSON</button>
+            <p style="font-size:12px;color:var(--text-muted);margin-top:4px;">Download all data as a JSON file.</p>
+          </div>
+          <div>
+            <input type="file" id="importFile" accept=".json" style="display:none;">
+            <button class="btn btn-secondary" id="importBtn">Import JSON</button>
+            <p style="font-size:12px;color:var(--text-muted);margin-top:4px;">Replace all data with a previously exported file.</p>
+          </div>
+          <div style="margin-top:8px;padding:12px;background:var(--bg);border-radius:var(--radius);font-size:13px;">
+            <strong>Storage Usage:</strong> ${(size / 1024).toFixed(2)} KB
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('resetBtn').onclick = async () => {
+      if (await showConfirm('Reset all data to demo defaults?')) {
+        localStorage.removeItem(STORAGE_KEY);
+        loadState();
+        showToast('Data reset to defaults');
+        resolveRoute();
+      }
+    };
+
+    document.getElementById('exportBtn').onclick = () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'project-board-export.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Data exported');
+    };
+
+    document.getElementById('importBtn').onclick = () => {
+      document.getElementById('importFile').click();
+    };
+
+    document.getElementById('importFile').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (data && Array.isArray(data.projects) && Array.isArray(data.tasks)) {
+            state = data;
+            saveState();
+            showToast('Data imported successfully');
+            resolveRoute();
+          } else {
+            showToast('Invalid data format', 'error');
+          }
+        } catch (err) {
+          showToast('Failed to parse JSON', 'error');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    };
+  });
+
+  // ===== PROJECT MODAL =====
+  function showProjectModal(projectId) {
+    const project = projectId ? getProject(projectId) : null;
+    const isEdit = !!project;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+      <div class="modal">
+        <div class="modal-title">${isEdit ? 'Edit Project' : 'New Project'}</div>
+        <form id="projectForm" novalidate>
+          <div class="form-group" id="pfg-name">
+            <label>Name *</label>
+            <input type="text" id="pf-name" value="${isEdit ? project.name : ''}">
+            <div class="form-error" id="perr-name"></div>
+          </div>
+          <div class="form-group">
+            <label>Description</label>
+            <textarea id="pf-desc">${isEdit ? project.description : ''}</textarea>
+          </div>
+          <div class="form-group">
+            <label>Status</label>
+            <select id="pf-status">
+              <option value="active" ${isEdit && project.status === 'active' ? 'selected' : ''}>Active</option>
+              <option value="on-hold" ${isEdit && project.status === 'on-hold' ? 'selected' : ''}>On Hold</option>
+              <option value="completed" ${isEdit && project.status === 'completed' ? 'selected' : ''}>Completed</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Client</label>
+            <input type="text" id="pf-client" value="${isEdit ? project.client : ''}">
+          </div>
+          <div class="form-group">
+            <label>Start Date</label>
+            <input type="date" id="pf-start" value="${isEdit ? project.startDate : ''}">
+          </div>
+          <div class="form-group">
+            <label>Due Date</label>
+            <input type="date" id="pf-due" value="${isEdit ? project.dueDate : ''}">
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" id="pmodalCancel">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    overlay.querySelector('#pmodalCancel').onclick = () => overlay.remove();
+    overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+    overlay.querySelector('#projectForm').onsubmit = (e) => {
+      e.preventDefault();
+      const name = overlay.querySelector('#pf-name').value.trim();
+      overlay.querySelector('#perr-name').textContent = '';
+      overlay.querySelector('#pfg-name').classList.remove('error');
+
+      if (!name) {
+        overlay.querySelector('#perr-name').textContent = 'Name is required';
+        overlay.querySelector('#pfg-name').classList.add('error');
+        return;
+      }
+
+      const today = new Date().toISOString().split('T')[0];
+      if (isEdit) {
+        project.name = name;
+        project.description = overlay.querySelector('#pf-desc').value.trim();
+        project.status = overlay.querySelector('#pf-status').value;
+        project.client = overlay.querySelector('#pf-client').value.trim();
+        project.startDate = overlay.querySelector('#pf-start').value;
+        project.dueDate = overlay.querySelector('#pf-due').value;
+      } else {
+        state.projects.push({
+          id: genId(),
+          name,
+          description: overlay.querySelector('#pf-desc').value.trim(),
+          status: overlay.querySelector('#pf-status').value,
+          client: overlay.querySelector('#pf-client').value.trim(),
+          startDate: overlay.querySelector('#pf-start').value,
+          dueDate: overlay.querySelector('#pf-due').value,
+          createdAt: today
+        });
+      }
+      saveState();
+      overlay.remove();
+      showToast(isEdit ? 'Project updated' : 'Project created');
+      resolveRoute();
+    };
+  }
+
+  // ===== INIT =====
+  loadState();
+  renderSidebarNav();
+  window.addEventListener('hashchange', resolveRoute);
+  resolveRoute();
+})();
+</script>
+</body>
+</html>

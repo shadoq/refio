@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>3D Cloth Simulation</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#1a1a2e;font-family:'Segoe UI',Arial,sans-serif;color:#ddd;display:flex;height:100vh}
+canvas{display:block;cursor:crosshair}
+#panel{width:270px;min-width:270px;background:rgba(15,15,30,0.95);padding:10px;overflow-y:auto;font-size:12px;border-left:1px solid #333;display:flex;flex-direction:column;gap:2px}
+#panel h2{font-size:15px;color:#7cb9e8;margin:8px 0 4px;border-bottom:1px solid #333;padding-bottom:3px}
+.cg{display:flex;align-items:center;justify-content:space-between;margin:1px 0}
+.cg label{flex:0 0 90px;color:#aaa;font-size:11px}
+.cg input[type=range]{flex:1;margin:0 4px;accent-color:#5b9bd5;height:16px}
+.cg .v{flex:0 0 42px;text-align:right;color:#7cb9e8;font-size:11px;font-family:monospace}
+.cg select{flex:1;background:#252540;color:#ddd;border:1px solid #444;padding:2px 4px;font-size:11px}
+.btn{display:block;width:100%;padding:5px 8px;margin:2px 0;background:#2a2a4a;color:#ddd;border:1px solid #444;cursor:pointer;font-size:11px;border-radius:3px;text-align:left}
+.btn:hover{background:#3a3a6a;border-color:#5b9bd5}
+.btn.active{background:#3a5a8a;border-color:#7cb9e8}
+#hud{position:fixed;top:8px;left:8px;background:rgba(0,0,0,0.75);padding:8px 12px;border-radius:6px;font:11px monospace;color:#7cb9e8;pointer-events:none;line-height:1.6;z-index:10}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="panel">
+<h2>⚙ Presets</h2>
+<button class="btn" onclick="preset(0)">🪟 Curtain (top pinned)</button>
+<button class="btn" onclick="preset(1)">🚩 Flag (side pinned)</button>
+<button class="btn" onclick="preset(2)">🎱 Tablecloth (sphere)</button>
+<button class="btn" onclick="preset(3)">🛏 Hammock (4 corners)</button>
+<h2>🌬 Wind</h2>
+<div class="cg"><label>Strength</label><input type="range" id="wS" min="0" max="50" step="0.5" value="10"><span class="v" id="wSv">10</span></div>
+<div class="cg"><label>Direction °</label><input type="range" id="wD" min="0" max="360" step="1" value="45"><span class="v" id="wDv">45</span></div>
+<div class="cg"><label>Gustiness</label><input type="range" id="wG" min="0" max="10" step="0.1" value="3"><span class="v" id="wGv">3</span></div>
+<h2>🌍 Physics</h2>
+<div class="cg"><label>Gravity</label><input type="range" id="grav" min="0" max="30" step="0.1" value="9.81"><span class="v" id="gravv">9.81</span></div>
+<div class="cg"><label>Damping</label><input type="range" id="damp" min="0.9" max="1" step="0.001" value="0.997"><span class="v" id="dampv">0.997</span></div>
+<div class="cg"><label>Sub-steps</label><input type="range" id="sub" min="1" max="10" step="1" value="4"><span class="v" id="subv">4</span></div>
+<div class="cg"><label>Iterations</label><input type="range" id="iter" min="1" max="20" step="1" value="8"><span class="v" id="iterv">8</span></div>
+<h2>🔗 Stiffness</h2>
+<div class="cg"><label>Structural</label><input type="range" id="sS" min="0" max="1" step="0.01" value="0.8"><span class="v" id="sSv">0.8</span></div>
+<div class="cg"><label>Shear</label><input type="range" id="sSh" min="0" max="1" step="0.01" value="0.5"><span class="v" id="sShv">0.5</span></div>
+<div class="cg"><label>Bending</label><input type="range" id="sB" min="0" max="1" step="0.01" value="0.2"><span class="v" id="sBv">0.2</span></div>
+<div class="cg"><label>Tear factor</label><input type="range" id="tf" min="1.5" max="10" step="0.1" value="3"><span class="v" id="tfv">3</span></div>
+<h2>📐 Grid</h2>
+<div class="cg"><label>Resolution</label><select id="res"><option value="30,24">30×24</option><option value="40,32">40×32</option><option value="50,40" selected>50×40</option><option value="60,48">60×48</option><option value="70,56">70×56</option><option value="80,64">80×64</option></select></div>
+<h2>👁 Display</h2>
+<button class="btn" id="btnW" onclick="toggleWire()">Wireframe: OFF</button>
+<button class="btn" id="btnP" onclick="toggleParticles()">Show Particles: OFF</button>
+<button class="btn" id="btnSelf" onclick="toggleSelfColl()">Self-collision: OFF</button>
+<button class="btn" id="btnPause" onclick="togglePause()">⏸ Pause</button>
+<button class="btn" onclick="resetCloth()">🔄 Reset Cloth</button>
+<h2>🎮 Controls</h2>
+<div style="font-size:10px;color:#888;line-height:1.5">
+Left drag: grab particle<br>
+Right drag: orbit camera<br>
+Shift+Right: pan camera<br>
+Scroll: zoom<br>
+Alt+drag: move sphere<br>
+Hold C: cut constraints<br>
+Double-click: release pins
+</div>
+</div>
+<script>
+// ==================== SIMPLEX NOISE ====================
+const SimplexNoise=(function(){
+const F3=1/3,G3=1/6;
+const grad3=[[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],[1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],[0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]];
+const p=[];for(let i=0;i<256;i++)p[i]=Math.floor(Math.random()*256);
+const perm=[];const permMod12=[];
+for(let i=0;i<512;i++){perm[i]=p[i&255];permMod12[i]=perm[i]%12;}
+function dot3(g,x,y,z){return g[0]*x+g[1]*y+g[2]*z;}
+return{noise3d:function(xin,yin,zin){
+let n0,n1,n2,n3;
+const s=(xin+yin+zin)*F3;
+const i=Math.floor(xin+s),j=Math.floor(yin+s),k=Math.floor(zin+s);
+const t=(i+j+k)*G3;
+const X0=i-t,Y0=j-t,Z0=k-t;
+const x0=xin-X0,y0=yin-Y0,z0=zin-Z0;
+let i1,j1,k1;
+if(x0>=y0){if(y0>=z0){i1=1;j1=0;k1=0;}else if(x0>=z0){i1=1;j1=0;k1=1;}else{i1=0;j1=0;k1=1;}}
+else{if(y0<z0){i1=0;j1=0;k1=1;}else if(x0<z0){i1=0;j1=1;k1=0;}else{i1=0;j1=1;k1=1;}}
+const ii=i+i1,jj=j+j1,kk=k+k1;
+const x1=x0-1+G3*1,y1=y0-1+G3*1,z1=z0-1+G3*1;
+const x2=x0-2+2*G3,y2=y0-2+2*G3,z2=z0-2+2*G3;
+const x3=x0-1+2*G3*1,y3=y0-1+2*G3*1,z3=z0-1+2*G3*1;
+const ii6=ii%6,jj6=jj%6,kk6=kk%6;
+const i0=ii6<3?ii6:ii6-3,i16=ii6<3?ii6+1:ii6-2;
+const j0=jj6<3?jj6:jj6-3,j16=jj6<3?jj6+1:jj6-2;
+const k0=kk6<3?kk6:kk6-3,k16=kk6<3?kk6+1:kk6-2;
+const gi0=permMod12[ii+i0+perm[j0+perm[k0]]];
+const gi1=permMod12[ii+i16+perm[j16+perm[k0]]];
+const gi2=permMod12[ii+i16+perm[j16+perm[k16]]];
+const gi3=permMod12[ii+1+perm[j0+perm[k16]]];
+let t0=0.6-x0*x0-y0*y0-z0*z0;
+if(t0<0)n0=0;else{t0*=t0;n0=t0*t0*dot3(grad3[gi0],x0,y0,z0);}
+let t1=0.6-x1*x1-y1*y1-z1*z1;
+if(t1<0)n1=0;else{t1*=t1;n1=t1*t1*dot3(grad3[gi1],x1,y1,z1);}
+let t2=0.6-x2*x2-y2*y2-z2*z2;
+if(t2<0)n2=0;else{t2*=t2;n2=t2*t2*dot3(grad3[gi2],x2,y2,z2);}
+let t3=0.6-x3*x3-y3*y3-z3*z3;
+if(t3<0)n3=0;else{t3*=t3;n3=t3*t3*dot3(grad3[gi3],x3,y3,z3);}
+return 32*(n0+n1+n2+n3);
+}};
+})();
+
+// ==================== 3D MATH ====================
+function v3(x,y,z){return{x:x,y:y,z:z};}
+function v3add(a,b){return{x:a.x+b.x,y:a.y+b.y,z:a.z+b.z};}
+function v3sub(a,b){return{x:a.x-b.x,y:a.y-b.y,z:a.z-b.z};}
+function v3scale(a,s){return{x:a.x*s,y:a.y*s,z:a.z*s};}
+function v3dot(a,b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+function v3cross(a,b){return{x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x};}
+function v3len(a){return Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z);}
+function v3norm(a){const l=v3len(a);return l>1e-10?{x:a.x/l,y:a.y/l,z:a.z/l}:{x:0,y:1,z:0};}
+function v3lerp(a,b,t){return{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t};}
+function v3dist(a,b){const dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;return Math.sqrt(dx*dx+dy*dy+dz*dz);}
+
+function mat4Perspective(fov,aspect,near,far){
+const f=1/Math.tan(fov/2);
+return new Float64Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]);
+}
+function mat4LookAt(eye,target,up){
+const z=v3norm(v3sub(eye,target));
+const x=v3norm(v3cross(up,z));
+const y=v3cross(z,x);
+return new Float64Array([x.x,y.x,z.x,0,x.y,y.y,z.y,0,x.z,y.z,z.z,0,-v3dot(x,eye),-v3dot(y,eye),-v3dot(z,eye),1]);
+}
+function mat4Mul(a,b){
+const r=new Float64Array(16);
+for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[i*4+k]*b[k*4+j];r[i*4+j]=s;}
+return r;
+}
+function transformPoint(m,p){
+const w=m[3]*p.x+m[7]*p.y+m[11]*p.z+m[15];
+return{x:(m[0]*p.x+m[4]*p.y+m[8]*p.z+m[12])/w,y:(m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13])/w,z:(m[2]*p.x+m[6]*p.y+m[10]*p.z+m[14])/w,w:w};
+}
+
+// ==================== CANVAS SETUP ====================
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+const hud=document.getElementById('hud');
+let W,H;
+function resize(){W=window.innerWidth-270;H=window.innerHeight;canvas.width=W;canvas.height=H;}
+window.addEventListener('resize',resize);
+resize();
+
+// ==================== CAMERA ====================
+let camTheta=0.3,camPhi=0.8,camDist=5,camTarget=v3(0,0,0);
+let camPanX=0,camPanY=0;
+
+function getCameraEye(){
+const x=camDist*Math.sin(camPhi)*Math.sin(camTheta)+camTarget.x+camPanX;
+const y=camDist*Math.cos(camPhi)+camTarget.y+camPanY;
+const z=camDist*Math.sin(camPhi)*Math.cos(camTheta)+camTarget.z;
+return v3(x,y,z);
+}
+function getViewProj(){
+const eye=getCameraEye();
+const view=mat4LookAt(eye,v3(camTarget.x+camPanX,camTarget.y+camPanY,camTarget.z),v3(0,1,0));
+const proj=mat4Perspective(Math.PI/3,W/H,0.1,100);
+return mat4Mul(proj,view);
+}
+function project(p,vp){
+const clip={x:vp[0]*p.x+vp[4]*p.y+vp[8]*p.z+vp[12],y:vp[1]*p.x+vp[5]*p.y+vp[9]*p.z+vp[13],z:vp[2]*p.x+vp[6]*p.y+vp[10]*p.z+vp[14],w:vp[3]*p.x+vp[7]*p.y+vp[11]*p.z+vp[15]};
+if(Math.abs(clip.w)<1e-6)return null;
+const iw=1/clip.w;
+return{x:(clip.x*iw*0.5+0.5)*W,y:(1-(clip.y*iw*0.5+0.5))*H,z:clip.z*iw,w:clip.w};
+}
+
+// ==================== SIMULATION STATE ====================
+let cols=50,rows=40;
+let particles=[],constraints=[],triangles=[];
+let spherePos=v3(0,-0.5,0),sphereRadius=0.4;
+let paused=false,wireframe=false,showParticles=false,selfCollision=false;
+let time=0;
+let brokenCount=0;
+
+// Parameters
+function getParam(id){return parseFloat(document.getElementById(id).value);}
+function updateParams(){
+document.getElementById('wSv').textContent=document.getElementById('wS').value;
+document.getElementById('wDv').textContent=document.getElementById('wD').value;
+document.getElementById('wGv').textContent=document.getElementById('wG').value;
+document.getElementById('gravv').textContent=document.getElementById('grav').value;
+document.getElementById('dampv').textContent=document.getElementById('damp').value;
+document.getElementById('subv').textContent=document.getElementById('sub').value;
+document.getElementById('iterv').textContent=document.getElementById('iter').value;
+document.getElementById('sSv').textContent=document.getElementById('sS').value;
+document.getElementById('sShv').textContent=document.getElementById('sSh').value;
+document.getElementById('sBv').textContent=document.getElementById('sB').value;
+document.getElementById('tfv').textContent=document.getElementById('tf').value;
+}
+document.querySelectorAll('input[type=range]').forEach(el=>el.addEventListener('input',updateParams));
+updateParams();
+
+// ==================== CLOTH CREATION ====================
+function createCloth(c,r,presetType){
+cols=c;rows=r;
+particles=[];constraints=[];triangles=[];brokenCount=0;
+const clothWidth=2.0;
+const spacing=clothWidth/(cols-1);
+const startX=-clothWidth/2;
+const startY=1.0;
+
+for(let j=0;j<rows;j++){
+for(let i=0;i<cols;i++){
+const x=startX+i*spacing;
+const y=startY-j*spacing;
+const z=0;
+const p={x:x,y:y,z:z,px:x,py:y,pz:z,pinned:false,origX:x,origY:y,origZ:z,gi:i,gj:j};
+particles.push(p);
+}}
+
+// Create constraints
+function addConstraint(a,b,type,stiffness){
+const p1=particles[a],p2=particles[b];
+const restLen=v3dist(v3(p1.x,p1.y,p1.z),v3(p2.x,p2.y,p2.z));
+constraints.push({a:a,b:b,type:type,stiffness:stiffness,restLen:restLen,active:true});
+}
+
+const sS=getParam('sS'),sSh=getParam('sSh'),sB=getParam('sB');
+
+for(let j=0;j<rows;j++){
+for(let i=0;i<cols;i++){
+const idx=j*cols+i;
+// Structural
+if(i<cols-1)addConstraint(idx,idx+1,'structural',sS);
+if(j<rows-1)addConstraint(idx,idx+cols,'structural',sS);
+// Shear
+if(i<cols-1&&j<rows-1)addConstraint(idx,idx+cols+1,'shear',sSh);
+if(i>0&&j<rows-1)addConstraint(idx,idx+cols-1,'shear',sSh);
+// Bending constraints
+if(i<cols-2)addConstraint(idx,idx+2,'bending',sB);
+if(j<rows-2)addConstraint(idx,idx+2*cols,'bending',sB);
+}}
+
+// Create triangles
+for(let j=0;j<rows-1;j++){
+for(let i=0;i<cols-1;i++){
+const a=j*cols+i,b=a+1,c=a+cols,d=c+1;
+triangles.push({a:a,b:b,c:c,active:true});
+triangles.push({a:b,b:d,c:c,active:true});
+}}
+
+// Pin particles based on preset
+if(presetType===0){
+// Curtain: pin top edge
+for(let i=0;i<cols;i++){particles[i].pinned=true;}
+spherePos=v3(0,-0.5,0);sphereRadius=0.4;
+}else if(presetType===1){
+// Flag: pin left edge
+for(let j=0;j<rows;j++){particles[j*cols].pinned=true;}
+spherePos=v3(0,-2,0);sphereRadius=0.01;
+}else if(presetType===2){
+// Tablecloth: no pins, sphere collision
+spherePos=v3(0,0,0);sphereRadius=0.4;
+for(let i=0;i<particles.length;i++){particles[i].py=particles[i].y+0.5;}
+}else if(presetType===3){
+// Hammock: pin 4 corners
+particles[0].pinned=true;
+particles[cols-1].pinned=true;
+particles[(rows-1)*cols].pinned=true;
+particles[rows*cols-1].pinned=true;
+spherePos=v3(0,-1,0);sphereRadius=0.15;
+}
+}
+
+// ==================== PHYSICS ====================
+function simulate(dt){
+const gravity=getParam('grav');
+const damping=getParam('damp');
+const subSteps=getParam('sub');
+const iterations=getParam('iter');
+const tearFactor=getParam('tf');
+const windStrength=getParam('wS');
+const windDir=getParam('wD')*Math.PI/180;
+const gustiness=getParam('wG');
+
+const subDt=dt/subSteps;
+const structStiff=getParam('sS');
+const shearStiff=getParam('sSh');
+const bendStiff=getParam('sB');
+
+for(let step=0;step<subSteps;step++){
+time+=subDt;
+
+// Verlet integration
+for(let i=0;i<particles.length;i++){
+const p=particles[i];
+if(p.pinned)continue;
+const vx=(p.x-p.px)*damping;
+const vy=(p.y-p.py)*damping;
+const vz=(p.z-p.pz)*damping;
+p.px=p.x;p.py=p.y;p.pz=p.z;
+p.x+=vx;
+p.y+=vy+gravity*subDt*subDt;
+p.z+=vz;
+}
+
+// Wind force on triangles
+if(windStrength>0){
+const windX=Math.cos(windDir)*windStrength;
+const windZ=Math.sin(windDir)*windStrength;
+for(let t=0;t<triangles.length;t++){
+const tri=triangles[t];
+if(!tri.active)continue;
+const p0=particles[tri.a],p1=particles[tri.b],p2=particles[tri.c];
+const ax=p1.x-p0.x,ay=p1.y-p0.y,az=p1.z-p0.z;
+const bx=p2.x-p0.x,by=p2.y-p0.y,bz=p2.z-p0.z;
+const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+const nl=Math.sqrt(nx*nx+ny*ny+nz*nz);
+if(nl<1e-10)continue;
+const area=nl*0.5;
+// Noise-based gust
+const cx=(p0.x+p1.x+p2.x)/3;
+const cy=(p0.y+p1.y+p2.y)/3;
+const cz=(p0.z+p1.z+p2.z)/3;
+const noiseVal=SimplexNoise.noise3d(cx*2+time*0.5,cy*2,cz*2+time*0.3);
+const gustMult=1+noiseVal*gustiness;
+const force=area*gustMult*subDt*subDt*0.5;
+const fx=windX*force;
+const fz=windZ*force;
+// Apply to triangle vertices
+if(!p0.pinned){p0.x+=fx*0.33;p0.z+=fz*0.33;}
+if(!p1.pinned){p1.x+=fx*0.33;p1.z+=fz*0.33;}
+if(!p2.pinned){p2.x+=fx*0.33;p2.z+=fz*0.33;}
+}}
+
+// Solve constraints
+for(let iter=0;iter<iterations;iter++){
+for(let i=0;i<constraints.length;i++){
+const c=constraints[i];
+if(!c.active)continue;
+const p1=particles[c.a],p2=particles[c.b];
+let dx=p2.x-p1.x,dy=p2.y-p1.y,dz=p2.z-p1.z;
+const dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+if(dist<1e-8)continue;
+
+// Tear check for structural constraints
+if(c.type==='structural'&&dist>c.restLen*tearFactor){
+c.active=false;brokenCount++;
+// Deactivate triangles using this constraint
+for(let t=0;t<triangles.length;t++){
+const tri=triangles[t];
+if(!tri.active)continue;
+const verts=[tri.a,tri.b,tri.c];
+if((verts.indexOf(c.a)!==-1&&verts.indexOf(c.b)!==-1)){
+tri.active=false;
+}}
+continue;
+}
+
+const stiff=c.type==='structural'?structStiff:c.type==='shear'?shearStiff:bendStiff;
+const diff=(dist-c.restLen)/dist*stiff;
+dx*=diff;dy*=diff;dz*=diff;
+if(!p1.pinned&&!p2.pinned){
+p1.x+=dx*0.5;p1.y+=dy*0.5;p1.z+=dz*0.5;
+p2.x-=dx*0.5;p2.y-=dy*0.5;p2.z-=dz*0.5;
+}else if(p1.pinned&&!p2.pinned){
+p2.x-=dx;p2.y-=dy;p2.z-=dz;
+}else if(!p1.pinned&&p2.pinned){
+p1.x+=dx;p1.y+=dy;p1.z+=dz;
+}}
+
+// Sphere collision
+for(let i=0;i<particles.length;i++){
+const p=particles[i];
+if(p.pinned)continue;
+const dx=p.x-spherePos.x,dy=p.y-spherePos.y,dz=p.z-spherePos.z;
+const dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+if(dist<sphereRadius&&dist>1e-6){
+const scale=sphereRadius/dist;
+p.x=spherePos.x+dx*scale;
+p.y=spherePos.y+dy*scale;
+p.z=spherePos.z+dz*scale;
+}}
+
+// Ground collision
+for(let i=0;i<particles.length;i++){
+const p=particles[i];
+if(p.pinned)continue;
+if(p.y<-1.5){p.y=-1.5;p.py=p.y+(p.py-p.y)*0.3;}
+}
+
+// Self-collision approximation: spatial-hash repulsion between nearby particles
+if(selfCollision){
+const cell=spacing*1.2;
+const grid=new Map();
+for(let i=0;i<particles.length;i++){
+const p=particles[i];
+const key=((p.x/cell)|0)*73856093^((p.y/cell)|0)*19349663^((p.z/cell)|0)*83492791;
+let bucket=grid.get(key);
+if(!bucket){bucket=[];grid.set(key,bucket);}
+bucket.push(i);
+}
+const minD=spacing*0.9;
+for(const bucket of grid.values()){
+for(let bi=0;bi<bucket.length;bi++){
+const pa=particles[bucket[bi]];
+for(let b2=bi+1;b2<bucket.length;b2++){
+const pb=particles[bucket[b2]];
+let dx=pb.x-pa.x,dy=pb.y-pa.y,dz=pb.z-pa.z;
+const d2=dx*dx+dy*dy+dz*dz;
+if(d2<minD*minD&&d2>1e-12){
+const d=Math.sqrt(d2);
+const push=(minD-d)/d*0.5;
+dx*=push;dy*=push;dz*=push;
+if(!pa.pinned){pa.x-=dx;pa.y-=dy;pa.z-=dz;}
+if(!pb.pinned){pb.x+=dx;pb.y+=dy;pb.z+=dz;}
+}
+}
+}
+}
+}
+}
+}
+}
+
+// ==================== RENDERING ====================
+function computeNormals(){
+const normals=new Float64Array(particles.length*3);
+for(let t=0;t<triangles.length;t++){
+const tri=triangles[t];
+if(!tri.active)continue;
+const p0=particles[tri.a],p1=particles[tri.b],p2=particles[tri.c];
+const ax=p1.x-p0.x,ay=p1.y-p0.y,az=p1.z-p0.z;
+const bx=p2.x-p0.x,by=p2.y-p0.y,bz=p2.z-p0.z;
+const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+const nl=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+const idxs=[tri.a,tri.b,tri.c];
+for(const idx of idxs){
+normals[idx*3]+=nx/nl;normals[idx*3+1]+=ny/nl;normals[idx*3+2]+=nz/nl;
+}}
+for(let i=0;i<particles.length;i++){
+const nx=normals[i*3],ny=normals[i*3+1],nz=normals[i*3+2];
+const l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+normals[i*3]/=l;normals[i*3+1]/=l;normals[i*3+2]/=l;
+}
+return normals;
+}
+
+function render(){
+const vp=getViewProj();
+const lightDir=v3norm(v3(0.3,1,0.5));
+
+// Sky gradient
+const skyGrad=ctx.createLinearGradient(0,0,0,H);
+skyGrad.addColorStop(0,'#87CEEB');
+skyGrad.addColorStop(0.7,'#E0E8F0');
+skyGrad.addColorStop(1,'#F5F0E0');
+ctx.fillStyle=skyGrad;
+ctx.fillRect(0,0,W,H);
+
+// Ground plane
+const groundY=-1.5;
+const groundCorners=[v3(-5,groundY,-5),v3(5,groundY,-5),v3(5,groundY,5),v3(-5,groundY,5)];
+const gProj=groundCorners.map(p=>project(p,vp));
+if(gProj[0]&&gProj[1]&&gProj[2]&&gProj[3]){
+ctx.beginPath();
+ctx.moveTo(gProj[0].x,gProj[0].y);
+ctx.lineTo(gProj[1].x,gProj[1].y);
+ctx.lineTo(gProj[2].x,gProj[2].y);
+ctx.lineTo(gProj[3].x,gProj[3].y);
+ctx.closePath();
+ctx.fillStyle='rgba(180,170,150,0.6)';
+ctx.fill();
+}
+
+// Shadow on ground
+const shadowAlpha=0.15;
+ctx.fillStyle=`rgba(0,0,0,${shadowAlpha})`;
+ctx.beginPath();
+let shadowStarted=false;
+for(let t=0;t<triangles.length;t++){
+const tri=triangles[t];
+if(!tri.active)continue;
+const p0=particles[tri.a],p1=particles[tri.b],p2=particles[tri.c];
+const s0=project(v3(p0.x,groundY+0.01,p0.z),vp);
+const s1=project(v3(p1.x,groundY+0.01,p1.z),vp);
+const s2=project(v3(p2.x,groundY+0.01,p2.z),vp);
+if(s0&&s1&&s2){
+ctx.moveTo(s0.x,s0.y);ctx.lineTo(s1.x,s1.y);ctx.lineTo(s2.x,s2.y);ctx.closePath();
+}}
+ctx.fill();
+
+// Sphere shadow
+const ss=project(v3(spherePos.x,groundY+0.02,spherePos.z),vp);
+if(ss&&sphereRadius>0.05){
+ctx.beginPath();
+ctx.ellipse(ss.x,ss.y,sphereRadius*50/sqrt(ss.w||1),sphereRadius*20/sqrt(ss.w||1),0,0,Math.PI*2);
+ctx.fillStyle='rgba(0,0,0,0.1)';
+ctx.fill();
+}
+
+// Compute vertex normals
+const normals=computeNormals();
+
+// Sort triangles back to front (painter's algorithm)
+const triSort=[];
+for(let t=0;t<triangles.length;t++){
+const tri=triangles[t];
+if(!tri.active)continue;
+const p0=particles[tri.a],p1=particles[tri.b],p2=particles[tri.c];
+const cx=(p0.x+p1.x+p2.x)/3,cy=(p0.y+p1.y+p2.y)/3,cz=(p0.z+p1.z+p2.z)/3;
+const cp=project(v3(cx,cy,cz),vp);
+if(!cp)continue;
+triSort.push({t:t,depth:cp.z||0});
+}
+triSort.sort((a,b)=>b.depth-a.depth);
+
+// Draw triangles
+for(const item of triSort){
+const tri=triangles[item.t];
+const p0=particles[tri.a],p1=particles[tri.b],p2=particles[tri.c];
+const s0=project(v3(p0.x,p0.y,p0.z),vp);
+const s1=project(v3(p1.x,p1.y,p1.z),vp);
+const s2=project(v3(p2.x,p2.y,p2.z),vp);
+if(!s0||!s1||!s2)continue;
+
+// Face normal for lighting
+const ax=p1.x-p0.x,ay=p1.y-p0.y,az=p1.z-p0.z;
+const bx=p2.x-p0.x,by=p2.y-p0.y,bz=p2.z-p0.z;
+let fnx=ay*bz-az*by,fny=az*bx-ax*bz,fnz=ax*by-ay*bx;
+const fnl=Math.sqrt(fnx*fnx+fny*fny+fnz*fnz)||1;
+fnx/=fnl;fny/=fnl;fnz/=fnl;
+
+// Lighting
+const diffuse=Math.max(0,fnx*lightDir.x+fny*lightDir.y+fnz*lightDir.z);
+const ambient=0.3;
+let brightness=ambient+diffuse*0.7;
+
+// Specular
+const viewDir=v3norm(v3(getCameraEye().x-(p0.x+p1.x+p2.x)/3,getCameraEye().y-(p0.y+p1.y+p2.y)/3,getCameraEye().z-(p0.z+p1.z+p2.z)/3));
+const halfDir=v3norm(v3(lightDir.x+viewDir.x,lightDir.y+viewDir.y,lightDir.z+viewDir.z));
+const spec=Math.pow(Math.max(0,fnx*halfDir.x+fny*halfDir.y+fnz*halfDir.z),32)*0.3;
+brightness=Math.min(1,brightness+spec);
+
+// Pattern based on grid coords
+const gi=(p0.gi+p1.gi+p2.gi)/3;
+const gj=(p0.gj+p1.gj+p2.gj)/3;
+const checker=((Math.floor(gi/3)+Math.floor(gj/3))%2);
+
+// Front/back color
+const isFront=fnz>0||true; // simplified
+let r,g,b;
+if(checker===0){
+r=Math.floor(200*brightness);g=Math.floor(60*brightness);b=Math.floor(60*brightness);
+}else{
+r=Math.floor(60*brightness);g=Math.floor(80*brightness);b=Math.floor(200*brightness);
+}
+
+ctx.beginPath();
+ctx.moveTo(s0.x,s0.y);
+ctx.lineTo(s1.x,s1.y);
+ctx.lineTo(s2.x,s2.y);
+ctx.closePath();
+ctx.fillStyle=`rgb(${r},${g},${b})`;
+ctx.fill();
+
+if(wireframe){
+ctx.strokeStyle='rgba(0,0,0,0.3)';
+ctx.lineWidth=0.5;
+ctx.stroke();
+}
+}
+
+// Draw collision sphere
+if(sphereRadius>0.05){
+drawSphere(vp,lightDir);
+}
+
+// Show particles
+if(showParticles){
+ctx.fillStyle='rgba(255,255,0,0.6)';
+for(let i=0;i<particles.length;i++){
+const p=particles[i];
+const sp=project(v3(p.x,p.y,p.z),vp);
+if(sp){
+ctx.fillRect(sp.x-1,sp.y-1,2,2);
+}}}
+
+// HUD
+let activeConstraints=0;
+for(let i=0;i<constraints.length;i++)if(constraints[i].active)activeConstraints++;
+let activeTris=0;
+for(let i=0;i<triangles.length;i++)if(triangles[i].active)activeTris++;
+hud.textContent=`Particles: ${particles.length} | Constraints: ${activeConstraints} | Broken: ${brokenCount} | Triangles: ${activeTris} | FPS: ${fps}`;
+}
+
+function drawSphere(vp,lightDir){
+const center=project(spherePos,vp);
+if(!center)return;
+// Approximate sphere with projected radius
+const edge=project(v3(spherePos.x+sphereRadius,spherePos.y,spherePos.z),vp);
+if(!edge)return;
+const rpx=Math.abs(edge.x-center.x);
+if(rpx<1)return;
+
+// Draw sphere as shaded circle with gradient
+const grad=ctx.createRadialGradient(center.x-rpx*0.3,center.y-rpx*0.3,rpx*0.05,center.x,center.y,rpx);
+grad.addColorStop(0,'#e8a0a0');
+grad.addColorStop(0.5,'#c04040');
+grad.addColorStop(1,'#601010');
+ctx.beginPath();
+ctx.arc(center.x,center.y,rpx,0,Math.PI*2);
+ctx.fillStyle=grad;
+ctx.fill();
+ctx.strokeStyle='rgba(0,0,0,0.3)';
+ctx.lineWidth=1;
+ctx.stroke();
+}
+
+function sqrt(x){return Math.sqrt(Math.abs(x));}
+
+// ==================== INTERACTION ====================
+let mouseX=0,mouseY=0,pmouseX=0,pmouseY=0;
+let mouseDown=false,rightDown=false,altDown=false,shiftDown=false,cutMode=false;
+let grabbedParticle=-1;
+let lastClickTime=0;
+
+canvas.addEventListener('mousedown',e=>{
+e.preventDefault();
+const now=Date.now();
+if(e.button===0){
+mouseDown=true;
+pmouseX=mouseX=e.offsetX;
+pmouseY=mouseY=e.offsetY;
+if(now-lastClickTime<300){
+// Double click - release all pins
+for(const p of particles)p.pinned=false;
+lastClickTime=0;
+return;
+}
+lastClickTime=now;
+if(cutMode||e.shiftKey&&e.button===0){
+cutAt(mouseX,mouseY);
+return;
+}
+// Grab nearest particle
+grabbedParticle=findNearestParticle(mouseX,mouseY);
+}else if(e.button===2){
+rightDown=true;
+pmouseX=mouseX=e.offsetX;
+pmouseY=mouseY=e.offsetY;
+}
+});
+
+canvas.addEventListener('mousemove',e=>{
+const nx=e.offsetX,ny=e.offsetY;
+if(mouseDown){
+if(altDown&&grabbedParticle>=0){
+// Move sphere
+spherePos.x+=(nx-mouseX)*0.01;
+spherePos.z+=(ny-mouseY)*0.01;
+}else if(grabbedParticle>=0){
+// Pull particle in camera plane
+const p=particles[grabbedParticle];
+const vp=getViewProj();
+const pp=project(v3(p.x,p.y,p.z),vp);
+if(pp){
+const dx=(nx-mouseX)*0.005;
+const dy=(ny-mouseY)*0.005;
+p.x+=dx*Math.cos(camTheta);
+p.z+=dx*Math.sin(camTheta);
+p.y-=dy;
+}
+}
+if(cutMode){
+cutAt(nx,ny);
+}
+}
+if(rightDown){
+if(shiftKey){
+camPanX-=(nx-mouseX)*0.01*Math.cos(camTheta);
+camPanY+=(ny-mouseY)*0.01;
+}else{
+camTheta+=(nx-mouseX)*0.005;
+camPhi=Math.max(0.1,Math.min(Math.PI-0.1,camPhi+(ny-mouseY)*0.005));
+}
+}
+mouseX=nx;mouseY=ny;
+});
+
+canvas.addEventListener('mouseup',e=>{
+if(e.button===0){mouseDown=false;grabbedParticle=-1;}
+if(e.button===2){rightDown=false;}
+});
+
+canvas.addEventListener('wheel',e=>{
+e.preventDefault();
+camDist*=e.deltaY>0?1.1:0.9;
+camDist=Math.max(1,Math.min(20,camDist));
+},{passive:false});
+
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+
+let shiftKey=false;
+document.addEventListener('keydown',e=>{
+if(e.key==='Shift')shiftKey=true;
+if(e.key==='c'||e.key==='C')cutMode=true;
+if(e.key==='Alt'){altDown=true;e.preventDefault();}
+if(e.key===' '){togglePause();e.preventDefault();}
+});
+document.addEventListener('keyup',e=>{
+if(e.key==='Shift')shiftKey=false;
+if(e.key==='c'||e.key==='C')cutMode=false;
+if(e.key==='Alt')altDown=false;
+});
+
+function findNearestParticle(sx,sy){
+const vp=getViewProj();
+let best=-1,bestDist=Infinity;
+for(let i=0;i<particles.length;i++){
+const p=particles[i];
+const sp=project(v3(p.x,p.y,p.z),vp);
+if(!sp)continue;
+const dx=sp.x-sx,dy=sp.y-sy;
+const d=dx*dx+dy*dy;
+if(d<bestDist){bestDist=d;best=i;}
+}
+return bestDist<2500?best:-1;
+}
+
+function cutAt(sx,sy){
+const vp=getViewProj();
+const cutRadius=20;
+for(let i=0;i<constraints.length;i++){
+const c=constraints[i];
+if(!c.active)continue;
+const p1=particles[c.a],p2=particles[c.b];
+const s1=project(v3(p1.x,p1.y,p1.z),vp);
+const s2=project(v3(p2.x,p2.y,p2.z),vp);
+if(!s1||!s2)continue;
+const mx=(s1.x+s2.x)/2,my=(s1.y+s2.y)/2;
+const dx=mx-sx,dy=my-sy;
+if(dx*dx+dy*dy<cutRadius*cutRadius){
+c.active=false;brokenCount++;
+// Deactivate triangles
+for(let t=0;t<triangles.length;t++){
+const tri=triangles[t];
+if(!tri.active)continue;
+const verts=[tri.a,tri.b,tri.c];
+if(verts.indexOf(c.a)!==-1&&verts.indexOf(c.b)!==-1){
+tri.active=false;
+}}
+}
+}
+}
+
+// ==================== CONTROLS ====================
+function toggleWire(){wireframe=!wireframe;document.getElementById('btnW').textContent='Wireframe: '+(wireframe?'ON':'OFF');document.getElementById('btnW').classList.toggle('active',wireframe);}
+function toggleParticles(){showParticles=!showParticles;document.getElementById('btnP').textContent='Show Particles: '+(showParticles?'ON':'OFF');document.getElementById('btnP').classList.toggle('active',showParticles);}
+function toggleSelfColl(){selfCollision=!selfCollision;const b=document.getElementById('btnSelf');b.textContent='Self-collision: '+(selfCollision?'ON':'OFF');b.classList.toggle('active',selfCollision);}
+function togglePause(){paused=!paused;document.getElementById('btnPause').textContent=paused?'▶ Resume':'⏸ Pause';document.getElementById('btnPause').classList.toggle('active',paused);}
+function resetCloth(){
+const res=document.getElementById('res').value.split(',');
+createCloth(parseInt(res[0]),parseInt(res[1]),currentPreset);
+time=0;
+}
+function preset(n){
+currentPreset=n;
+const res=document.getElementById('res').value.split(',');
+createCloth(parseInt(res[0]),parseInt(res[1]),n);
+time=0;
+if(n===1){document.getElementById('wS').value=20;document.getElementById('wD').value=0;}
+else if(n===0){document.getElementById('wS').value=10;document.getElementById('wD').value=45;}
+else if(n===2){document.getElementById('wS').value=0;}
+else if(n===3){document.getElementById('wS').value=2;}
+updateParams();
+}
+
+let currentPreset=0;
+
+// ==================== MAIN LOOP ====================
+let lastTime=performance.now();
+let fps=0,frameCount=0,fpsTime=0;
+
+function loop(now){
+requestAnimationFrame(loop);
+const dt=Math.min((now-lastTime)/1000,0.05);
+lastTime=now;
+
+frameCount++;
+fpsTime+=dt;
+if(fpsTime>=1){fps=frameCount;frameCount=0;fpsTime=0;}
+
+if(!paused){
+simulate(1/60);
+}
+
+render();
+}
+
+// ==================== INIT ====================
+createCloth(50,40,0);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

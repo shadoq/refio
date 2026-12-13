@@ -1,0 +1,1476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AetherOS</title>
+<style>
+:root {
+  --accent: #6c5ce7;
+  --accent-light: #a29bfe;
+  --bg-primary: #1e1e2e;
+  --bg-secondary: #2a2a3e;
+  --bg-tertiary: #363650;
+  --text-primary: #e0e0f0;
+  --text-secondary: #a0a0c0;
+  --glass-bg: rgba(30,30,46,0.75);
+  --glass-border: rgba(255,255,255,0.08);
+  --window-bg: rgba(36,36,56,0.92);
+  --window-titlebar: rgba(50,50,75,0.95);
+  --taskbar-bg: rgba(20,20,35,0.88);
+  --shadow: 0 8px 32px rgba(0,0,0,0.4);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --icon-size: 48px;
+}
+[data-theme="light"] {
+  --bg-primary: #f0f0f8;
+  --bg-secondary: #e0e0ee;
+  --bg-tertiary: #d0d0e0;
+  --text-primary: #1a1a2e;
+  --text-secondary: #5a5a7a;
+  --glass-bg: rgba(240,240,248,0.8);
+  --glass-border: rgba(0,0,0,0.08);
+  --window-bg: rgba(250,250,255,0.95);
+  --window-titlebar: rgba(220,220,235,0.95);
+  --taskbar-bg: rgba(230,230,245,0.9);
+  --shadow: 0 8px 32px rgba(0,0,0,0.1);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; overflow:hidden; width:100vw; height:100vh; background:var(--bg-primary); color:var(--text-primary); user-select:none; }
+input,textarea,button { font-family:inherit; font-size:inherit; }
+::-webkit-scrollbar { width:8px; height:8px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--accent); border-radius:4px; opacity:0.5; }
+
+/* Boot Screen */
+#boot-screen { position:fixed; inset:0; background:#0a0a14; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:100000; transition:opacity 0.8s; }
+#boot-screen.hidden { opacity:0; pointer-events:none; }
+#boot-logo { font-size:48px; font-weight:700; color:var(--accent); margin-bottom:40px; letter-spacing:4px; }
+#boot-progress-container { width:300px; height:4px; background:rgba(255,255,255,0.1); border-radius:2px; overflow:hidden; margin-bottom:20px; }
+#boot-progress-bar { height:100%; width:0%; background:linear-gradient(90deg,var(--accent),var(--accent-light)); border-radius:2px; transition:width 0.3s; }
+#boot-text { color:var(--text-secondary); font-size:13px; height:20px; text-align:center; }
+
+/* Login Screen */
+#login-screen { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:99999; background:var(--bg-primary); }
+#login-screen.active { display:flex; }
+.login-box { background:var(--glass-bg); backdrop-filter:blur(20px); border:1px solid var(--glass-border); border-radius:var(--radius); padding:40px; width:360px; text-align:center; box-shadow:var(--shadow); }
+.login-box h1 { color:var(--accent); margin-bottom:8px; font-size:28px; }
+.login-box p { color:var(--text-secondary); margin-bottom:24px; font-size:14px; }
+.login-box input { width:100%; padding:12px 16px; margin-bottom:12px; border:1px solid var(--glass-border); border-radius:var(--radius-sm); background:var(--bg-tertiary); color:var(--text-primary); outline:none; transition:border-color 0.2s; }
+.login-box input:focus { border-color:var(--accent); }
+.login-box button { width:100%; padding:12px; background:var(--accent); color:white; border:none; border-radius:var(--radius-sm); cursor:pointer; font-size:15px; font-weight:600; transition:opacity 0.2s; }
+.login-box button:hover { opacity:0.85; }
+.login-error { color:#ff6b6b; font-size:13px; margin-top:8px; min-height:20px; }
+
+/* Desktop */
+#desktop { position:fixed; inset:0; display:none; flex-direction:column; }
+#desktop.active { display:flex; }
+#desktop-bg { position:absolute; inset:0; z-index:0; }
+#desktop-icons { position:absolute; top:10px; left:10px; right:80px; bottom:50px; z-index:1; display:flex; flex-direction:column; flex-wrap:wrap; align-content:flex-start; gap:8px; padding:8px; }
+.desktop-icon { width:80px; display:flex; flex-direction:column; align-items:center; padding:8px 4px; border-radius:var(--radius-sm); cursor:pointer; text-align:center; transition:background 0.15s; }
+.desktop-icon:hover { background:rgba(255,255,255,0.08); }
+.desktop-icon.selected { background:rgba(108,92,231,0.3); }
+.desktop-icon-img { width:var(--icon-size); height:var(--icon-size); display:flex; align-items:center; justify-content:center; font-size:28px; margin-bottom:4px; }
+.desktop-icon-label { font-size:11px; color:var(--text-primary); word-break:break-word; max-height:28px; overflow:hidden; line-height:1.3; }
+
+/* Taskbar */
+#taskbar { position:fixed; bottom:0; left:0; right:0; height:48px; background:var(--taskbar-bg); backdrop-filter:blur(20px); border-top:1px solid var(--glass-border); display:flex; align-items:center; padding:0 8px; z-index:9999; gap:4px; }
+#start-btn { width:40px; height:40px; display:flex; align-items:center; justify-content:center; border-radius:var(--radius-sm); cursor:pointer; font-size:20px; transition:background 0.15s; }
+#start-btn:hover { background:rgba(255,255,255,0.1); }
+.taskbar-btn { height:36px; padding:0 12px; display:flex; align-items:center; gap:6px; border-radius:var(--radius-sm); cursor:pointer; font-size:12px; background:rgba(255,255,255,0.05); border:1px solid transparent; transition:all 0.15s; max-width:160px; overflow:hidden; white-space:nowrap; }
+.taskbar-btn:hover { background:rgba(255,255,255,0.1); }
+.taskbar-btn.active { border-color:var(--accent); background:rgba(108,92,231,0.15); }
+#taskbar-spacer { flex:1; }
+#taskbar-clock { padding:0 12px; font-size:12px; color:var(--text-secondary); text-align:right; line-height:1.2; cursor:default; }
+#notification-area { display:flex; align-items:center; padding:0 8px; }
+
+/* Start Menu */
+#start-menu { position:fixed; bottom:52px; left:8px; width:320px; max-height:450px; background:var(--glass-bg); backdrop-filter:blur(24px); border:1px solid var(--glass-border); border-radius:var(--radius); box-shadow:var(--shadow); display:none; flex-direction:column; z-index:10000; overflow:hidden; }
+#start-menu.active { display:flex; }
+#start-menu-search { padding:12px; border-bottom:1px solid var(--glass-border); }
+#start-menu-search input { width:100%; padding:8px 12px; border:1px solid var(--glass-border); border-radius:var(--radius-sm); background:var(--bg-tertiary); color:var(--text-primary); outline:none; }
+#start-menu-apps { flex:1; overflow-y:auto; padding:8px; display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+.start-menu-item { display:flex; align-items:center; gap:8px; padding:10px 8px; border-radius:var(--radius-sm); cursor:pointer; transition:background 0.15s; }
+.start-menu-item:hover { background:rgba(255,255,255,0.08); }
+.start-menu-item-icon { font-size:20px; width:28px; text-align:center; }
+.start-menu-item-label { font-size:13px; }
+#start-menu-footer { padding:8px; border-top:1px solid var(--glass-border); display:flex; gap:4px; }
+.start-menu-footer-btn { flex:1; padding:8px; border:none; background:rgba(255,255,255,0.05); color:var(--text-primary); border-radius:var(--radius-sm); cursor:pointer; font-size:12px; transition:background 0.15s; }
+.start-menu-footer-btn:hover { background:rgba(255,255,255,0.1); }
+
+/* Windows */
+.aether-window { position:absolute; background:var(--window-bg); backdrop-filter:blur(16px); border:1px solid var(--glass-border); border-radius:var(--radius); box-shadow:var(--shadow); display:flex; flex-direction:column; overflow:hidden; min-width:280px; min-height:180px; transition:box-shadow 0.2s; }
+.aether-window.focused { box-shadow:0 12px 48px rgba(0,0,0,0.5), 0 0 0 1px var(--accent); }
+.window-titlebar { height:36px; background:var(--window-titlebar); display:flex; align-items:center; padding:0 8px; cursor:default; flex-shrink:0; }
+.window-title { flex:1; font-size:12px; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:0 8px; }
+.window-controls { display:flex; gap:2px; }
+.window-ctrl-btn { width:28px; height:28px; display:flex; align-items:center; justify-content:center; border:none; background:transparent; color:var(--text-secondary); cursor:pointer; border-radius:6px; font-size:14px; transition:all 0.15s; }
+.window-ctrl-btn:hover { background:rgba(255,255,255,0.1); color:var(--text-primary); }
+.window-ctrl-btn.close:hover { background:#e74c3c; color:white; }
+.window-body { flex:1; overflow:auto; position:relative; }
+.resize-handle { position:absolute; z-index:10; }
+.resize-handle.n { top:0; left:8px; right:8px; height:4px; cursor:n-resize; }
+.resize-handle.s { bottom:0; left:8px; right:8px; height:4px; cursor:s-resize; }
+.resize-handle.e { top:8px; right:0; bottom:8px; width:4px; cursor:e-resize; }
+.resize-handle.w { top:8px; left:0; bottom:8px; width:4px; cursor:w-resize; }
+.resize-handle.nw { top:0; left:0; width:8px; height:8px; cursor:nw-resize; }
+.resize-handle.ne { top:0; right:0; width:8px; height:8px; cursor:ne-resize; }
+.resize-handle.sw { bottom:0; left:0; width:8px; height:8px; cursor:sw-resize; }
+.resize-handle.se { bottom:0; right:0; width:8px; height:8px; cursor:se-resize; }
+
+/* Context Menu */
+#context-menu { position:fixed; background:var(--glass-bg); backdrop-filter:blur(20px); border:1px solid var(--glass-border); border-radius:var(--radius-sm); box-shadow:var(--shadow); display:none; z-index:10001; min-width:180px; padding:4px; }
+#context-menu.active { display:block; }
+.ctx-item { padding:8px 16px; border-radius:6px; cursor:pointer; font-size:13px; transition:background 0.1s; }
+.ctx-item:hover { background:rgba(255,255,255,0.1); }
+.ctx-separator { height:1px; background:var(--glass-border); margin:4px 8px; }
+
+/* Toast */
+#toast-container { position:fixed; top:12px; right:12px; z-index:99999; display:flex; flex-direction:column; gap:8px; }
+.toast { background:var(--glass-bg); backdrop-filter:blur(16px); border:1px solid var(--glass-border); border-radius:var(--radius-sm); padding:12px 16px; box-shadow:var(--shadow); font-size:13px; animation:toastIn 0.3s ease; max-width:300px; }
+@keyframes toastIn { from { transform:translateX(100%); opacity:0; } to { transform:translateX(0); opacity:1; } }
+
+/* Snap preview */
+#snap-preview { position:fixed; background:rgba(108,92,231,0.2); border:2px solid var(--accent); border-radius:var(--radius); z-index:9998; display:none; pointer-events:none; transition:all 0.15s; }
+
+/* App-specific styles */
+.fm-sidebar { width:160px; border-right:1px solid var(--glass-border); overflow-y:auto; padding:8px; flex-shrink:0; }
+.fm-content { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+.fm-toolbar { padding:8px; border-bottom:1px solid var(--glass-border); display:flex; gap:4px; flex-wrap:wrap; }
+.fm-toolbar button { padding:4px 10px; border:1px solid var(--glass-border); background:var(--bg-tertiary); color:var(--text-primary); border-radius:6px; cursor:pointer; font-size:11px; }
+.fm-toolbar button:hover { background:var(--accent); color:white; }
+.fm-grid { flex:1; overflow-y:auto; padding:8px; display:flex; flex-wrap:wrap; align-content:flex-start; gap:4px; }
+.fm-item { width:72px; display:flex; flex-direction:column; align-items:center; padding:8px 4px; border-radius:var(--radius-sm); cursor:pointer; text-align:center; }
+.fm-item:hover { background:rgba(255,255,255,0.08); }
+.fm-item.selected { background:rgba(108,92,231,0.3); }
+.fm-item-icon { font-size:28px; margin-bottom:4px; }
+.fm-item-name { font-size:10px; word-break:break-word; max-height:26px; overflow:hidden; }
+.fm-list-view .fm-grid { flex-direction:column; }
+.fm-list-view .fm-item { width:100%; flex-direction:row; gap:8px; padding:6px 8px; }
+.fm-list-view .fm-item-icon { font-size:18px; margin-bottom:0; }
+
+.term-output { flex:1; overflow-y:auto; padding:8px; font-family:'Courier New',monospace; font-size:13px; white-space:pre-wrap; word-break:break-all; background:rgba(0,0,0,0.3); }
+.term-input-line { display:flex; align-items:center; padding:4px 8px; border-top:1px solid var(--glass-border); background:rgba(0,0,0,0.2); }
+.term-input-line span { color:var(--accent); margin-right:8px; font-family:monospace; font-size:13px; }
+.term-input-line input { flex:1; background:transparent; border:none; color:var(--text-primary); outline:none; font-family:monospace; font-size:13px; }
+
+.calc-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; padding:8px; height:100%; }
+.calc-btn { border:1px solid var(--glass-border); background:var(--bg-tertiary); color:var(--text-primary); border-radius:8px; cursor:pointer; font-size:14px; transition:all 0.1s; display:flex; align-items:center; justify-content:center; }
+.calc-btn:hover { background:var(--accent); color:white; }
+.calc-btn.op { background:rgba(108,92,231,0.2); }
+.calc-display { grid-column:1/-1; padding:12px; text-align:right; font-size:24px; background:var(--bg-tertiary); border-radius:8px; border:1px solid var(--glass-border); min-height:50px; display:flex; align-items:center; justify-content:flex-end; overflow:hidden; }
+
+.paint-toolbar { padding:8px; display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--glass-border); align-items:center; }
+.paint-toolbar button, .paint-toolbar select, .paint-toolbar input { padding:4px 8px; border:1px solid var(--glass-border); background:var(--bg-tertiary); color:var(--text-primary); border-radius:6px; cursor:pointer; font-size:11px; }
+.paint-toolbar button.active { background:var(--accent); color:white; }
+.paint-canvas-wrap { flex:1; overflow:auto; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.2); }
+.paint-canvas-wrap canvas { cursor:crosshair; }
+
+.settings-panel { padding:16px; display:flex; flex-direction:column; gap:16px; }
+.settings-group { display:flex; flex-direction:column; gap:8px; }
+.settings-group label { font-size:13px; color:var(--text-secondary); }
+.settings-group select, .settings-group input[type="range"] { padding:6px; border:1px solid var(--glass-border); background:var(--bg-tertiary); color:var(--text-primary); border-radius:6px; }
+
+.music-visualizer { width:100%; height:100px; background:rgba(0,0,0,0.3); }
+.music-controls { padding:12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.music-controls button { padding:8px 16px; border:1px solid var(--glass-border); background:var(--bg-tertiary); color:var(--text-primary); border-radius:8px; cursor:pointer; }
+.music-controls button:hover { background:var(--accent); color:white; }
+.music-playlist { flex:1; overflow-y:auto; padding:8px; }
+.music-track { padding:8px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
+.music-track:hover, .music-track.playing { background:rgba(108,92,231,0.2); }
+
+.tm-stats { padding:12px; }
+.tm-stats table { width:100%; border-collapse:collapse; font-size:12px; }
+.tm-stats th, .tm-stats td { padding:6px 8px; text-align:left; border-bottom:1px solid var(--glass-border); }
+.tm-stats th { color:var(--text-secondary); }
+.tm-chart { width:100%; height:120px; margin-top:8px; }
+
+.game-grid { display:grid; gap:4px; padding:16px; justify-content:center; align-content:center; height:100%; }
+.game-tile { display:flex; align-items:center; justify-content:center; background:var(--bg-tertiary); border:1px solid var(--glass-border); border-radius:8px; cursor:pointer; font-size:18px; font-weight:700; transition:all 0.15s; }
+.game-tile:hover { background:var(--accent); color:white; }
+.game-tile.empty { background:transparent; border-color:transparent; cursor:default; }
+.game-tile.matched { background:rgba(108,92,231,0.3); border-color:var(--accent); }
+
+.img-viewer-container { display:flex; flex-direction:column; height:100%; }
+.img-viewer-toolbar { padding:8px; display:flex; gap:4px; border-bottom:1px solid var(--glass-border); }
+.img-viewer-toolbar button { padding:4px 12px; border:1px solid var(--glass-border); background:var(--bg-tertiary); color:var(--text-primary); border-radius:6px; cursor:pointer; }
+.img-viewer-display { flex:1; display:flex; align-items:center; justify-content:center; overflow:auto; background:rgba(0,0,0,0.3); }
+.img-viewer-display img { max-width:100%; max-height:100%; object-fit:contain; }
+
+.notepad-menu { padding:4px 8px; display:flex; gap:4px; border-bottom:1px solid var(--glass-border); flex-wrap:wrap; }
+.notepad-menu button { padding:4px 10px; border:1px solid var(--glass-border); background:var(--bg-tertiary); color:var(--text-primary); border-radius:6px; cursor:pointer; font-size:11px; }
+.notepad-menu button:hover { background:var(--accent); color:white; }
+.notepad-textarea { flex:1; width:100%; resize:none; border:none; background:transparent; color:var(--text-primary); padding:8px; font-size:14px; outline:none; font-family:inherit; }
+.notepad-status { padding:4px 8px; font-size:11px; color:var(--text-secondary); border-top:1px solid var(--glass-border); display:flex; justify-content:space-between; }
+</style>
+</head>
+<body>
+
+<div id="boot-screen">
+  <div id="boot-logo">AetherOS</div>
+  <div id="boot-progress-container"><div id="boot-progress-bar"></div></div>
+  <div id="boot-text">Initializing...</div>
+</div>
+
+<div id="login-screen">
+  <div class="login-box">
+    <h1>AetherOS</h1>
+    <p id="login-subtitle">Sign in to continue</p>
+    <div id="login-form">
+      <input type="text" id="login-username" placeholder="Username" autocomplete="off">
+      <input type="password" id="login-password" placeholder="Password">
+      <button id="login-btn">Sign In</button>
+      <div class="login-error" id="login-error"></div>
+    </div>
+  </div>
+</div>
+
+<div id="desktop">
+  <canvas id="desktop-bg"></canvas>
+  <div id="desktop-icons"></div>
+</div>
+
+<div id="taskbar">
+  <div id="start-btn">◈</div>
+  <div id="taskbar-windows"></div>
+  <div id="taskbar-spacer"></div>
+  <div id="taskbar-clock"></div>
+  <div id="notification-area"></div>
+</div>
+
+<div id="start-menu">
+  <div id="start-menu-search"><input type="text" placeholder="Search apps..." id="start-search-input"></div>
+  <div id="start-menu-apps"></div>
+  <div id="start-menu-footer">
+    <button class="start-menu-footer-btn" id="btn-logout">Log Out</button>
+    <button class="start-menu-footer-btn" id="btn-shutdown">Shut Down</button>
+  </div>
+</div>
+
+<div id="context-menu"></div>
+<div id="toast-container"></div>
+<div id="snap-preview"></div>
+
+<script>
+(function(){
+'use strict';
+
+// ===== UTILITIES =====
+function hashStr(s){let h=0;for(let i=0;i<s.length;i++){h=((h<<5)-h)+s.charCodeAt(i);h|=0;}return Math.abs(h).toString(36);}
+function genId(){return Date.now().toString(36)+Math.random().toString(36).substr(2,6);}
+function clamp(v,min,max){return Math.max(min,Math.min(max,v));}
+
+// ===== FILE SYSTEM =====
+const FS_KEY='aetheros_fs';
+const SETTINGS_KEY='aetheros_settings';
+const USERS_KEY='aetheros_users';
+const SESSION_KEY='aetheros_session';
+
+function loadFS(){try{return JSON.parse(localStorage.getItem(FS_KEY))||defaultFS();}catch(e){return defaultFS();}}
+function saveFS(){localStorage.setItem(FS_KEY,JSON.stringify(AetherFS));}
+function defaultFS(){
+  return {
+    '/':{type:'folder',children:{'Documents':{type:'folder',children:{}},'Pictures':{type:'folder',children:{}},'Trash':{type:'folder',children:{}}}},
+  };
+}
+let AetherFS=loadFS();
+
+function fsGetNode(path){
+  if(path==='/')return AetherFS['/'];
+  const parts=path.split('/').filter(Boolean);
+  let node=AetherFS['/'];
+  for(const p of parts){
+    if(!node||node.type!=='folder'||!node.children[p])return null;
+    node=node.children[p];
+  }
+  return node;
+}
+function fsGetParent(path){
+  if(path==='/')return null;
+  const parts=path.split('/').filter(Boolean);
+  parts.pop();
+  const parentPath='/'+parts.join('/');
+  return fsGetNode(parentPath);
+}
+function fsCreateFolder(path){
+  const parent=fsGetParent(path);
+  const name=path.split('/').filter(Boolean).pop();
+  if(parent&&parent.type==='folder'&&!parent.children[name]){
+    parent.children[name]={type:'folder',children:{}};
+    saveFS();return true;
+  }
+  return false;
+}
+function fsCreateFile(path,content='',fileType='text'){
+  const parent=fsGetParent(path);
+  const name=path.split('/').filter(Boolean).pop();
+  if(parent&&parent.type==='folder'&&!parent.children[name]){
+    parent.children[name]={type:'file',fileType,content};
+    saveFS();return true;
+  }
+  return false;
+}
+function fsDelete(path){
+  const parent=fsGetParent(path);
+  const name=path.split('/').filter(Boolean).pop();
+  if(parent&&parent.children[name]){delete parent.children[name];saveFS();return true;}
+  return false;
+}
+function fsMove(srcPath,destPath){
+  const node=fsGetNode(srcPath);
+  if(!node)return false;
+  const parent=fsGetParent(destPath);
+  const name=destPath.split('/').filter(Boolean).pop();
+  if(parent&&parent.type==='folder'){
+    fsDelete(srcPath);
+    parent.children[name]=node;
+    saveFS();return true;
+  }
+  return false;
+}
+function fsCopy(srcPath,destPath){
+  const node=fsGetNode(srcPath);
+  if(!node)return false;
+  const clone=JSON.parse(JSON.stringify(node));
+  const parent=fsGetParent(destPath);
+  const name=destPath.split('/').filter(Boolean).pop();
+  if(parent&&parent.type==='folder'){parent.children[name]=clone;saveFS();return true;}
+  return false;
+}
+function fsList(path){
+  const node=fsGetNode(path);
+  if(!node||node.type!=='folder')return null;
+  return node.children;
+}
+function fsResolvePath(basePath,relPath){
+  if(relPath.startsWith('/'))return relPath;
+  if(basePath==='/')return '/'+relPath;
+  return basePath+'/'+relPath;
+}
+
+// ===== SETTINGS =====
+function loadSettings(){try{return JSON.parse(localStorage.getItem(SETTINGS_KEY))||defaultSettings();}catch(e){return defaultSettings();}}
+function saveSettings(){localStorage.setItem(SETTINGS_KEY,JSON.stringify(AetherSettings));}
+function defaultSettings(){return{theme:'dark',accent:'#6c5ce7',wallpaper:0,iconSize:48,password:null,username:null};}
+let AetherSettings=loadSettings();
+
+function applySettings(){
+  const r=document.documentElement;
+  r.setAttribute('data-theme',AetherSettings.theme);
+  r.style.setProperty('--accent',AetherSettings.accent);
+  r.style.setProperty('--icon-size',AetherSettings.iconSize+'px');
+  drawWallpaper();
+}
+
+// ===== WALLPAPER =====
+function drawWallpaper(){
+  const canvas=document.getElementById('desktop-bg');
+  canvas.width=window.innerWidth;
+  canvas.height=window.innerHeight;
+  const ctx=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
+  const wp=AetherSettings.wallpaper;
+  if(wp===0){
+    const g=ctx.createLinearGradient(0,0,w,h);
+    g.addColorStop(0,'#0a0a1a');g.addColorStop(0.5,'#1a1a3a');g.addColorStop(1,'#0a0a2a');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    for(let i=0;i<50;i++){ctx.beginPath();ctx.arc(Math.random()*w,Math.random()*h,Math.random()*2,0,Math.PI*2);ctx.fillStyle=`rgba(255,255,255,${Math.random()*0.5})`;ctx.fill();}
+  }else if(wp===1){
+    const g=ctx.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.max(w,h)/1.5);
+    g.addColorStop(0,'#2d1b69');g.addColorStop(1,'#0a0a14');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    for(let i=0;i<20;i++){ctx.beginPath();ctx.arc(Math.random()*w,Math.random()*h,Math.random()*100+20,0,Math.PI*2);ctx.fillStyle=`rgba(108,92,231,${Math.random()*0.05})`;ctx.fill();}
+  }else if(wp===2){
+    ctx.fillStyle='#0f1923';ctx.fillRect(0,0,w,h);
+    const g=ctx.createLinearGradient(0,h,0,0);
+    g.addColorStop(0,'#1a0533');g.addColorStop(1,'#0f1923');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    for(let i=0;i<30;i++){const x=Math.random()*w,y=Math.random()*h;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.random()*200-100,y+Math.random()*200-100);ctx.strokeStyle=`rgba(108,92,231,${Math.random()*0.1})`;ctx.stroke();}
+  }else{
+    const g=ctx.createLinearGradient(0,0,0,h);
+    g.addColorStop(0,'#141e30');g.addColorStop(1,'#243b55');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    for(let i=0;i<10;i++){ctx.beginPath();ctx.arc(w*Math.random(),h*Math.random(),Math.random()*300+50,0,Math.PI*2);ctx.fillStyle=`rgba(108,92,231,${Math.random()*0.03})`;ctx.fill();}
+  }
+}
+
+// ===== BOOT SEQUENCE =====
+const bootMessages=['Initializing kernel...','Loading file system...','Starting window manager...','Loading applications...','Preparing desktop...','Welcome to AetherOS'];
+let bootStep=0;
+function runBoot(){
+  const bar=document.getElementById('boot-progress-bar');
+  const txt=document.getElementById('boot-text');
+  const screen=document.getElementById('boot-screen');
+  bootStep=0;
+  screen.classList.remove('hidden');
+  screen.style.display='flex';
+  function next(){
+    if(bootStep>=bootMessages.length){
+      setTimeout(()=>{screen.classList.add('hidden');setTimeout(()=>{screen.style.display='none';showLogin();},800);},500);
+      return;
+    }
+    txt.textContent=bootMessages[bootStep];
+    bar.style.width=((bootStep+1)/bootMessages.length*100)+'%';
+    bootStep++;
+    setTimeout(next,300+Math.random()*400);
+  }
+  next();
+}
+
+// ===== LOGIN =====
+function getUsers(){try{return JSON.parse(localStorage.getItem(USERS_KEY))||{};}catch(e){return{};}}
+function saveUsers(u){localStorage.setItem(USERS_KEY,JSON.stringify(u));}
+
+function showLogin(){
+  const ls=document.getElementById('login-screen');
+  ls.classList.add('active');
+  const users=getUsers();
+  const userKeys=Object.keys(users);
+  const sub=document.getElementById('login-subtitle');
+  const errEl=document.getElementById('login-error');
+  errEl.textContent='';
+  document.getElementById('login-username').value='';
+  document.getElementById('login-password').value='';
+  if(userKeys.length===0){
+    sub.textContent='Create your account';
+    document.getElementById('login-btn').textContent='Create Account';
+  }else{
+    sub.textContent='Sign in to continue';
+    document.getElementById('login-btn').textContent='Sign In';
+  }
+}
+
+document.getElementById('login-btn').addEventListener('click',doLogin);
+document.getElementById('login-password').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
+
+function doLogin(){
+  const username=document.getElementById('login-username').value.trim();
+  const password=document.getElementById('login-password').value;
+  const errEl=document.getElementById('login-error');
+  if(!username){errEl.textContent='Please enter a username';return;}
+  const users=getUsers();
+  if(!users[username]){
+    // Create account
+    if(!password){errEl.textContent='Please enter a password';return;}
+    users[username]=hashStr(password);
+    saveUsers(users);
+    AetherSettings.username=username;
+    AetherSettings.password=users[username];
+    saveSettings();
+    enterDesktop();
+    return;
+  }
+  if(hashStr(password)===users[username]){
+    AetherSettings.username=username;
+    saveSettings();
+    enterDesktop();
+  }else{
+    errEl.textContent='Incorrect password';
+  }
+}
+
+function enterDesktop(){
+  document.getElementById('login-screen').classList.remove('active');
+  document.getElementById('desktop').classList.add('active');
+  drawWallpaper();
+  renderDesktopIcons();
+  buildStartMenu();
+  updateClock();
+  setInterval(updateClock,1000);
+  showToast('Welcome, '+AetherSettings.username+'!');
+}
+
+// ===== CLOCK =====
+function updateClock(){
+  const now=new Date();
+  const el=document.getElementById('taskbar-clock');
+  el.innerHTML=now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'<br><span style="font-size:10px">'+now.toLocaleDateString()+'</span>';
+}
+
+// ===== TOAST =====
+function showToast(msg,duration=3000){
+  const c=document.getElementById('toast-container');
+  const t=document.createElement('div');
+  t.className='toast';t.textContent=msg;
+  c.appendChild(t);
+  setTimeout(()=>{t.style.opacity='0';t.style.transform='translateX(100%)';setTimeout(()=>t.remove(),300);},duration);
+}
+
+// ===== CONTEXT MENU =====
+const ctxMenu=document.getElementById('context-menu');
+function showContextMenu(x,y,items){
+  ctxMenu.innerHTML='';
+  items.forEach(item=>{
+    if(item==='---'){ctxMenu.innerHTML+='<div class="ctx-separator"></div>';return;}
+    const d=document.createElement('div');d.className='ctx-item';d.textContent=item;
+    d.addEventListener('click',()=>{hideContextMenu();item._action&&item._action();});
+    ctxMenu.appendChild(d);
+  });
+  ctxMenu.style.left=Math.min(x,window.innerWidth-200)+'px';
+  ctxMenu.style.top=Math.min(y,window.innerHeight-items.length*36)+'px';
+  ctxMenu.classList.add('active');
+}
+function hideContextMenu(){ctxMenu.classList.remove('active');}
+document.addEventListener('click',()=>hideContextMenu());
+document.addEventListener('contextmenu',e=>e.preventDefault());
+
+// ===== DESKTOP =====
+const APPS=[
+  {id:'filemanager',name:'File Manager',icon:'📁'},
+  {id:'notepad',name:'Notepad',icon:'📝'},
+  {id:'terminal',name:'Terminal',icon:'💻'},
+  {id:'paint',name:'Paint',icon:'🎨'},
+  {id:'calculator',name:'Calculator',icon:'🔢'},
+  {id:'imageviewer',name:'Image Viewer',icon:'🖼️'},
+  {id:'musicplayer',name:'Music Player',icon:'🎵'},
+  {id:'settings',name:'Settings',icon:'⚙️'},
+  {id:'taskmanager',name:'Task Manager',icon:'📊'},
+  {id:'game',name:'Puzzle Game',icon:'🎮'},
+];
+
+function renderDesktopIcons(){
+  const container=document.getElementById('desktop-icons');
+  container.innerHTML='';
+  APPS.forEach(app=>{
+    const d=document.createElement('div');d.className='desktop-icon';
+    d.innerHTML=`<div class="desktop-icon-img">${app.icon}</div><div class="desktop-icon-label">${app.name}</div>`;
+    d.addEventListener('dblclick',()=>openApp(app.id));
+    container.appendChild(d);
+  });
+  // Show root files
+  const root=fsList('/');
+  if(root){
+    Object.keys(root).forEach(name=>{
+      if(name==='Trash')return;
+      const node=root[name];
+      const d=document.createElement('div');d.className='desktop-icon';
+      const icon=node.type==='folder'?'📁':(node.fileType==='image'?'🖼️':'📄');
+      d.innerHTML=`<div class="desktop-icon-img">${icon}</div><div class="desktop-icon-label">${name}</div>`;
+      d.addEventListener('dblclick',()=>openFile('/'+name));
+      container.appendChild(d);
+    });
+  }
+}
+
+document.getElementById('desktop-icons').addEventListener('contextmenu',e=>{
+  e.preventDefault();e.stopPropagation();
+  showContextMenu(e.clientX,e.clientY,[
+    {textContent:'New Folder',_action:()=>{const n=prompt('Folder name:');if(n){fsCreateFolder('/'+n);renderDesktopIcons();}}},
+    {textContent:'New Text File',_action:()=>{const n=prompt('File name:');if(n){fsCreateFile('/'+n,'','text');renderDesktopIcons();}}},
+    '---',
+    {textContent:'Refresh',_action:()=>{renderDesktopIcons();drawWallpaper();}},
+    {textContent:'Settings',_action:()=>openApp('settings')},
+  ]);
+});
+
+// ===== START MENU =====
+function buildStartMenu(){
+  const container=document.getElementById('start-menu-apps');
+  container.innerHTML='';
+  APPS.forEach(app=>{
+    const d=document.createElement('div');d.className='start-menu-item';d.dataset.name=app.name.toLowerCase();
+    d.innerHTML=`<div class="start-menu-item-icon">${app.icon}</div><div class="start-menu-item-label">${app.name}</div>`;
+    d.addEventListener('click',()=>{openApp(app.id);toggleStartMenu(false);});
+    container.appendChild(d);
+  });
+}
+function toggleStartMenu(show){
+  const menu=document.getElementById('start-menu');
+  if(show===undefined)show=!menu.classList.contains('active');
+  menu.classList.toggle('active',show);
+  if(show)document.getElementById('start-search-input').focus();
+}
+document.getElementById('start-btn').addEventListener('click',e=>{e.stopPropagation();toggleStartMenu();});
+document.getElementById('start-search-input').addEventListener('input',e=>{
+  const q=e.target.value.toLowerCase();
+  document.querySelectorAll('.start-menu-item').forEach(el=>{el.style.display=el.dataset.name.includes(q)?'':'none';});
+});
+document.getElementById('btn-logout').addEventListener('click',()=>{toggleStartMenu(false);document.getElementById('desktop').classList.remove('active');showLogin();});
+document.getElementById('btn-shutdown').addEventListener('click',()=>{toggleStartMenu(false);document.getElementById('desktop').classList.remove('active');document.getElementById('taskbar').style.display='none';runBoot();setTimeout(()=>{document.getElementById('taskbar').style.display='';showLogin();},3000);});
+
+// ===== WINDOW MANAGER =====
+let windows=[];
+let zCounter=100;
+let activeWindow=null;
+let snapTarget=null;
+
+function createWindow(appId,title,width=600,height=400){
+  const win={id:genId(),appId,title,x:80+windows.length*30,y:60+windows.length*30,width,height,minimized:false,maximized:false,prevGeom:null};
+  windows.push(win);
+  renderWindow(win);
+  focusWindow(win);
+  updateTaskbarButtons();
+  return win;
+}
+
+function renderWindow(win){
+  const el=document.createElement('div');
+  el.className='aether-window';
+  el.id='win-'+win.id;
+  el.style.cssText=`left:${win.x}px;top:${win.y}px;width:${win.width}px;height:${win.height}px;z-index:${++zCounter};`;
+  el.innerHTML=`
+    <div class="window-titlebar">
+      <div class="window-title">${win.title}</div>
+      <div class="window-controls">
+        <button class="window-ctrl-btn minimize" title="Minimize">−</button>
+        <button class="window-ctrl-btn maximize" title="Maximize">□</button>
+        <button class="window-ctrl-btn close" title="Close">×</button>
+      </div>
+    </div>
+    <div class="window-body" id="wb-${win.id}"></div>
+    <div class="resize-handle n" data-dir="n"></div>
+    <div class="resize-handle s" data-dir="s"></div>
+    <div class="resize-handle e" data-dir="e"></div>
+    <div class="resize-handle w" data-dir="w"></div>
+    <div class="resize-handle nw" data-dir="nw"></div>
+    <div class="resize-handle ne" data-dir="ne"></div>
+    <div class="resize-handle sw" data-dir="sw"></div>
+    <div class="resize-handle se" data-dir="se"></div>
+  `;
+  document.body.appendChild(el);
+  win.el=el;
+
+  // Focus on click
+  el.addEventListener('mousedown',()=>focusWindow(win));
+
+  // Controls
+  el.querySelector('.minimize').addEventListener('click',()=>minimizeWindow(win));
+  el.querySelector('.maximize').addEventListener('click',()=>maximizeWindow(win));
+  el.querySelector('.close').addEventListener('click',()=>closeWindow(win));
+
+  // Drag
+  const titlebar=el.querySelector('.window-titlebar');
+  let dragging=false,dragX,dragY;
+  titlebar.addEventListener('mousedown',e=>{
+    if(e.target.tagName==='BUTTON')return;
+    dragging=true;dragX=e.clientX-win.x;dragY=e.clientY-win.y;
+    focusWindow(win);
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove',e=>{
+    if(!dragging)return;
+    win.x=e.clientX-dragX;win.y=e.clientY-dragY;
+    el.style.left=win.x+'px';el.style.top=win.y+'px';
+    // Snap detection
+    const snapPrev=document.getElementById('snap-preview');
+    if(e.clientX<10){snapTarget='left';snapPrev.style.cssText='display:block;left:0;top:0;width:50vw;height:calc(100vh - 48px);';}
+    else if(e.clientX>window.innerWidth-10){snapTarget='right';snapPrev.style.cssText='display:block;right:0;top:0;left:auto;width:50vw;height:calc(100vh - 48px);';}
+    else{snapTarget=null;snapPrev.style.display='none';}
+  });
+  document.addEventListener('mouseup',()=>{
+    if(dragging){
+      dragging=false;
+      document.getElementById('snap-preview').style.display='none';
+      if(snapTarget==='left'){win.prevGeom={x:win.x,y:win.y,width:win.width,height:win.height};win.x=0;win.y=0;win.width=window.innerWidth/2;win.height=window.innerHeight-48;el.style.cssText=`left:0;top:0;width:${win.width}px;height:${win.height}px;z-index:${parseInt(el.style.zIndex)};`;}
+      else if(snapTarget==='right'){win.prevGeom={x:win.x,y:win.y,width:win.width,height:win.height};win.x=window.innerWidth/2;win.y=0;win.width=window.innerWidth/2;win.height=window.innerHeight-48;el.style.cssText=`left:${win.x}px;top:0;width:${win.width}px;height:${win.height}px;z-index:${parseInt(el.style.zIndex)};`;}
+      snapTarget=null;
+    }
+  });
+
+  // Resize
+  el.querySelectorAll('.resize-handle').forEach(handle=>{
+    let resizing=false,startX,startY,startW,startH,startX2,startY2,dir=handle.dataset.dir;
+    handle.addEventListener('mousedown',e=>{
+      resizing=true;startX=e.clientX;startY=e.clientY;startW=win.width;startH=win.height;
+      startX2=parseInt(el.style.left);startY2=parseInt(el.style.top);
+      e.preventDefault();e.stopPropagation();
+    });
+    const onMove=e=>{
+      if(!resizing)return;
+      const dx=e.clientX-startX,dy=e.clientY-startY;
+      if(dir.includes('e')){win.width=Math.max(280,startW+dx);el.style.width=win.width+'px';}
+      if(dir.includes('w')){const nw=Math.max(280,startW-dx);el.style.width=nw+'px';el.style.left=(startX2+startW-nw)+'px';win.width=nw;win.x=startX2+startW-nw;}
+      if(dir.includes('s')){win.height=Math.max(180,startH+dy);el.style.height=win.height+'px';}
+      if(dir.includes('n')){const nh=Math.max(180,startH-dy);el.style.height=nh+'px';el.style.top=(startY2+startH-nh)+'px';win.height=nh;win.y=startY2+startH-nh;}
+    };
+    const onUp=()=>{resizing=false;document.removeEventListener('mousemove',onMove);document.removeEventListener('mouseup',onUp);};
+    document.addEventListener('mousemove',onMove);
+    document.addEventListener('mouseup',onUp);
+  });
+
+  // Double-click titlebar to maximize
+  titlebar.addEventListener('dblclick',e=>{if(e.target.tagName!=='BUTTON')maximizeWindow(win);});
+}
+
+function focusWindow(win){
+  if(activeWindow===win)return;
+  windows.forEach(w=>{if(w.el)w.el.classList.remove('focused');});
+  win.el.classList.add('focused');
+  win.el.style.zIndex=++zCounter;
+  activeWindow=win;
+  updateTaskbarButtons();
+}
+
+function minimizeWindow(win){
+  win.minimized=true;
+  win.el.style.display='none';
+  updateTaskbarButtons();
+}
+
+function maximizeWindow(win){
+  if(win.maximized){
+    win.maximized=false;
+    const g=win.prevGeom||{x:80,y:60,width:600,height:400};
+    win.x=g.x;win.y=g.y;win.width=g.width;win.height=g.height;
+    win.el.style.left=win.x+'px';win.el.style.top=win.y+'px';win.el.style.width=win.width+'px';win.el.style.height=win.height+'px';
+  }else{
+    win.prevGeom={x:win.x,y:win.y,width:win.width,height:win.height};
+    win.maximized=true;win.x=0;win.y=0;win.width=window.innerWidth;win.height=window.innerHeight-48;
+    win.el.style.left='0px';win.el.style.top='0px';win.el.style.width=win.width+'px';win.el.style.height=win.height+'px';
+  }
+}
+
+function closeWindow(win){
+  // Call cleanup if app has one
+  if(win._cleanup)win._cleanup();
+  win.el.remove();
+  windows=windows.filter(w=>w!==win);
+  if(activeWindow===win)activeWindow=windows[windows.length-1]||null;
+  updateTaskbarButtons();
+}
+
+function updateTaskbarButtons(){
+  const container=document.getElementById('taskbar-windows');
+  container.innerHTML='';
+  windows.forEach(win=>{
+    const btn=document.createElement('div');
+    btn.className='taskbar-btn'+(win===activeWindow&&!win.minimized?' active':'');
+    btn.innerHTML=`<span>${win.title}</span>`;
+    btn.addEventListener('click',()=>{
+      if(win.minimized){win.minimized=false;win.el.style.display='';focusWindow(win);}
+      else if(win===activeWindow){minimizeWindow(win);}
+      else{focusWindow(win);}
+    });
+    container.appendChild(btn);
+  });
+}
+
+// ===== KEYBOARD SHORTCUTS =====
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){toggleStartMenu(false);hideContextMenu();}
+  if(e.ctrlKey&&e.key==='Tab'){e.preventDefault();if(windows.length>1){const idx=windows.indexOf(activeWindow);const next=windows[(idx+1)%windows.length];if(next.minimized){next.minimized=false;next.el.style.display='';}focusWindow(next);}}
+  if(e.ctrlKey&&e.key==='w'){e.preventDefault();if(activeWindow)closeWindow(activeWindow);}
+  if(e.key==='Meta'||( e.ctrlKey&&e.key===' ')){e.preventDefault();toggleStartMenu();}
+});
+
+// ===== OPEN APP =====
+function openApp(appId){
+  const app=APPS.find(a=>a.id===appId);
+  if(!app)return;
+  const win=createWindow(appId,app.name);
+  const body=document.getElementById('wb-'+win.id);
+  switch(appId){
+    case 'filemanager':initFileManager(win,body);break;
+    case 'notepad':initNotepad(win,body);break;
+    case 'terminal':initTerminal(win,body);break;
+    case 'paint':initPaint(win,body);break;
+    case 'calculator':initCalculator(win,body);break;
+    case 'imageviewer':initImageViewer(win,body);break;
+    case 'musicplayer':initMusicPlayer(win,body);break;
+    case 'settings':initSettings(win,body);break;
+    case 'taskmanager':initTaskManager(win,body);break;
+    case 'game':initGame(win,body);break;
+  }
+}
+
+function openFile(path){
+  const node=fsGetNode(path);
+  if(!node)return;
+  if(node.type==='folder'){openApp('filemanager');return;}
+  if(node.fileType==='image'){openApp('imageviewer');return;}
+  openApp('notepad');
+  setTimeout(()=>{if(activeWindow&&activeWindow.appId==='notepad'&&activeWindow._openFile)activeWindow._openFile(path);},100);
+}
+
+// ===== FILE MANAGER =====
+function initFileManager(win,body){
+  let currentPath='/';
+  let viewMode='grid';
+  let selected=null;
+  body.innerHTML=`
+    <div style="display:flex;height:100%">
+      <div class="fm-sidebar" id="fms-${win.id}"></div>
+      <div class="fm-content" id="fmc-${win.id}">
+        <div class="fm-toolbar">
+          <button onclick="window._fmNewFolder('${win.id}')">+ Folder</button>
+          <button onclick="window._fmNewFile('${win.id}')">+ File</button>
+          <button onclick="window._fmDelete('${win.id}')">Delete</button>
+          <button onclick="window._fmRename('${win.id}')">Rename</button>
+          <button onclick="window._fmToggleView('${win.id}')">Toggle View</button>
+          <button onclick="window._fmRestore('${win.id}')">Restore</button>
+        </div>
+        <div class="fm-grid" id="fmg-${win.id}"></div>
+      </div>
+    </div>
+  `;
+  win._currentPath=currentPath;
+  window['_fmNewFolder_'+win.id]=()=>{const n=prompt('Folder name:');if(n){fsCreateFolder(fsResolvePath(currentPath,n));refreshFM(win);}};
+  window['_fmNewFile_'+win.id]=()=>{const n=prompt('File name:');if(n){fsCreateFile(fsResolvePath(currentPath,n),'','text');refreshFM(win);}};
+  window['_fmDelete_'+win.id]=()=>{if(selected){fsDelete(fsResolvePath(currentPath,selected));selected=null;refreshFM(win);}};
+  window['_fmRename_'+win.id]=()=>{if(selected){const n=prompt('New name:',selected);if(n){fsMove(fsResolvePath(currentPath,selected),fsResolvePath(currentPath,n));refreshFM(win);}}};
+  window['_fmToggleView_'+win.id]=()=>{const c=document.getElementById('fmc-'+win.id);c.classList.toggle('fm-list-view');};
+  window['_fmRestore_'+win.id]=()=>{if(selected){const trash=fsList('/Trash');if(trash&&trash[selected]){fsMove('/Trash/'+selected,'/'+selected);refreshFM(win);}}};
+  window['_fmNewFolder']=window['_fmNewFolder_'+win.id];
+  window['_fmNewFile']=window['_fmNewFile_'+win.id];
+  window['_fmDelete']=window['_fmDelete_'+win.id];
+  window['_fmRename']=window['_fmRename_'+win.id];
+  window['_fmToggleView']=window['_fmToggleView_'+win.id];
+  window['_fmRestore']=window['_fmRestore_'+win.id];
+
+  function refreshFM(w){
+    const path=w._currentPath;
+    // Sidebar
+    const sidebar=document.getElementById('fms-'+w.id);
+    sidebar.innerHTML='';
+    function addTreeItem(name,node,pathSoFar){
+      if(node.type!=='folder')return;
+      const d=document.createElement('div');d.style.cssText='padding:4px 8px;cursor:pointer;border-radius:4px;font-size:12px;';
+      d.textContent=(pathSoFar==='/')?'/':name;
+      d.addEventListener('click',()=>{w._currentPath=pathSoFar;selected=null;refreshFM(w);});
+      sidebar.appendChild(d);
+      if(node.children){Object.keys(node.children).forEach(k=>{if(node.children[k].type==='folder')addTreeItem(k,node.children[k],pathSoFar==='/'?'/'+k:pathSoFar+'/'+k);});}
+    }
+    addTreeItem('/',AetherFS['/'],'/');
+    // Content
+    const grid=document.getElementById('fmg-'+w.id);
+    grid.innerHTML='';
+    const items=fsList(path);
+    if(items){
+      Object.keys(items).forEach(name=>{
+        const node=items[name];
+        const d=document.createElement('div');d.className='fm-item';d.dataset.name=name;
+        const icon=node.type==='folder'?'📁':(node.fileType==='image'?'🖼️':'📄');
+        d.innerHTML=`<div class="fm-item-icon">${icon}</div><div class="fm-item-name">${name}</div>`;
+        d.addEventListener('click',()=>{grid.querySelectorAll('.fm-item').forEach(x=>x.classList.remove('selected'));d.classList.add('selected');selected=name;});
+        d.addEventListener('dblclick',()=>{
+          if(node.type==='folder'){w._currentPath=path==='/'?'/'+name:path+'/'+name;selected=null;refreshFM(w);}
+          else{openFile(path==='/'?'/'+name:path+'/'+name);}
+        });
+        grid.appendChild(d);
+      });
+    }
+    win.title='File Manager - '+(path==='/')?'/':path;
+    win.el.querySelector('.window-title').textContent='File Manager - '+path;
+  }
+  refreshFM(win);
+}
+
+// ===== NOTEPAD =====
+function initNotepad(win,body){
+  let currentFile=null;
+  let modified=false;
+  body.innerHTML=`
+    <div style="display:flex;flex-direction:column;height:100%">
+      <div class="notepad-menu">
+        <button onclick="window._npOpen('${win.id}')">Open</button>
+        <button onclick="window._npSave('${win.id}')">Save</button>
+        <button onclick="window._npSaveAs('${win.id}')">Save As</button>
+        <button onclick="window._npFind('${win.id}')">Find</button>
+      </div>
+      <textarea class="notepad-textarea" id="np-text-${win.id}" placeholder="Start typing..."></textarea>
+      <div class="notepad-status"><span id="np-words-${win.id}">0 words</span><span id="np-file-${win.id}">No file</span></div>
+    </div>
+  `;
+  const ta=document.getElementById('np-text-'+win.id);
+  ta.addEventListener('input',()=>{modified=true;updateWordCount();});
+  function updateWordCount(){
+    const words=ta.value.trim()?ta.value.trim().split(/\s+/).length:0;
+    document.getElementById('np-words-'+win.id).textContent=words+' words';
+  }
+  win._openFile=function(path){
+    const node=fsGetNode(path);
+    if(node&&node.type==='file'){ta.value=node.content||'';currentFile=path;modified=false;document.getElementById('np-file-'+win.id).textContent=path;updateWordCount();}
+  };
+  window['_npOpen_'+win.id]=()=>{
+    const path=prompt('File path (e.g. /Documents/file.txt):');
+    if(path)win._openFile(path);
+  };
+  window['_npSave_'+win.id]=()=>{
+    if(currentFile){const node=fsGetNode(currentFile);if(node){node.content=ta.value;saveFS();modified=false;showToast('Saved '+currentFile);}}
+    else window['_npSaveAs_'+win.id]();
+  };
+  window['_npSaveAs_'+win.id]=()=>{
+    const path=prompt('Save as (e.g. /Documents/newfile.txt):');
+    if(path){fsCreateFile(path,ta.value,'text');currentFile=path;modified=false;document.getElementById('np-file-'+win.id).textContent=path;showToast('Saved '+path);}
+  };
+  window['_npFind_'+win.id]=()=>{
+    const q=prompt('Find:');
+    if(q){const idx=ta.value.indexOf(q);if(idx>=0){ta.focus();ta.setSelectionRange(idx,idx+q.length);}else{showToast('Not found');}}
+  };
+  window['_npOpen']=window['_npOpen_'+win.id];
+  window['_npSave']=window['_npSave_'+win.id];
+  window['_npSaveAs']=window['_npSaveAs_'+win.id];
+  window['_npFind']=window['_npFind_'+win.id];
+  win._cleanup=()=>{if(modified&&!confirm('You have unsaved changes. Close anyway?'))return true;};
+}
+
+// ===== TERMINAL =====
+function initTerminal(win,body){
+  let cwd='/';
+  let history=[];
+  let histIdx=-1;
+  body.innerHTML=`
+    <div style="display:flex;flex-direction:column;height:100%">
+      <div class="term-output" id="term-out-${win.id}"></div>
+      <div class="term-input-line">
+        <span id="term-prompt-${win.id}">${cwd}$</span>
+        <input type="text" id="term-in-${win.id}" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+  `;
+  const out=document.getElementById('term-out-'+win.id);
+  const inp=document.getElementById('term-in-'+win.id);
+  const promptEl=document.getElementById('term-prompt-'+win.id);
+
+  function print(text){out.textContent+=text+'\n';out.scrollTop=out.scrollHeight;}
+  print('AetherOS Terminal v1.0\nType "help" for available commands.\n');
+
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){
+      const cmd=inp.value.trim();
+      if(cmd){history.unshift(cmd);histIdx=-1;executeCommand(cmd);}
+      inp.value='';
+    }else if(e.key==='ArrowUp'){
+      e.preventDefault();
+      if(histIdx<history.length-1){histIdx++;inp.value=history[histIdx];}
+    }else if(e.key==='ArrowDown'){
+      e.preventDefault();
+      if(histIdx>0){histIdx--;inp.value=history[histIdx];}else{histIdx=-1;inp.value='';}
+    }else if(e.key==='Tab'){
+      e.preventDefault();
+      const val=inp.value;
+      const parts=val.split(/\s+/);
+      const last=parts[parts.length-1];
+      if(last!==undefined){
+        const items=fsList(cwd);
+        if(items){
+          const matches=Object.keys(items).filter(n=>n.startsWith(last));
+          if(matches.length===1){parts[parts.length-1]=matches[0];inp.value=parts.join(' ');}
+          else if(matches.length>1){print(matches.join('  '));}
+        }
+      }
+    }
+  });
+
+  function executeCommand(line){
+    print(cwd+'$ '+line);
+    const parts=line.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)||[];
+    const cmd=parts[0];
+    const args=parts.slice(1).map(a=>a.replace(/^['"]|['"]$/g,''));
+
+    // Handle redirection
+    let redirectOp=null,redirectFile=null;
+    const redirIdx=parts.findIndex(p=>p==='>'||p==='>>');
+    if(redirIdx>0){
+      redirectOp=parts[redirIdx];
+      redirectFile=parts[redirIdx+1]?parts[redirIdx+1].replace(/^['"]|['"]$/g,''):null;
+      parts.splice(redirIdx,2);
+    }
+
+    let output='';
+    switch(cmd){
+      case 'help':output='Commands: help, ls, cd, pwd, cat, mkdir, touch, rm, mv, cp, echo, clear, date, whoami, open';break;
+      case 'ls':{const items=fsList(cwd);if(items)output=Object.keys(items).map(n=>items[n].type==='folder'?n+'/':n).join('  ');else output='Error: not a directory';break;}
+      case 'cd':{const target=args[0]||'/';const resolved=fsResolvePath(cwd,target);const node=fsGetNode(resolved);if(node&&node.type==='folder')cwd=resolved;else output='No such directory';break;}
+      case 'pwd':output=cwd;break;
+      case 'cat':{if(!args[0]){output='Usage: cat <file>';break;}const p=fsResolvePath(cwd,args[0]);const node=fsGetNode(p);if(node&&node.type==='file')output=node.content||'';else output='File not found';break;}
+      case 'mkdir':{if(!args[0]){output='Usage: mkdir <name>';break;}fsCreateFolder(fsResolvePath(cwd,args[0]));break;}
+      case 'touch':{if(!args[0]){output='Usage: touch <name>';break;}fsCreateFile(fsResolvePath(cwd,args[0]),'','text');break;}
+      case 'rm':{if(!args[0]){output='Usage: rm <name>';break;}fsDelete(fsResolvePath(cwd,args[0]));break;}
+      case 'mv':{if(args.length<2){output='Usage: mv <src> <dest>';break;}fsMove(fsResolvePath(cwd,args[0]),fsResolvePath(cwd,args[1]));break;}
+      case 'cp':{if(args.length<2){output='Usage: cp <src> <dest>';break;}fsCopy(fsResolvePath(cwd,args[0]),fsResolvePath(cwd,args[1]));break;}
+      case 'echo':{output=args.join(' ');break;}
+      case 'clear':out.textContent='';return;
+      case 'date':output=new Date().toString();break;
+      case 'whoami':output=AetherSettings.username||'user';break;
+      case 'open':{if(args[0]){openFile(fsResolvePath(cwd,args[0]));}else output='Usage: open <file>';break;}
+      default:output='Command not found: '+cmd;
+    }
+
+    if(redirectOp&&redirectFile){
+      const rp=fsResolvePath(cwd,redirectFile);
+      const existing=fsGetNode(rp);
+      if(redirectOp==='>>'&&existing&&existing.type==='file'){existing.content+=(existing.content?'\n':'')+output;saveFS();}
+      else{fsCreateFile(rp,output,'text');}
+    }else if(output){print(output);}
+    promptEl.textContent=cwd+'$';
+    renderDesktopIcons();
+  }
+  setTimeout(()=>inp.focus(),100);
+}
+
+// ===== PAINT =====
+function initPaint(win,body){
+  let tool='brush',color='#ffffff',size=4;
+  let undoStack=[];
+  body.innerHTML=`
+    <div style="display:flex;flex-direction:column;height:100%">
+      <div class="paint-toolbar">
+        <button data-tool="brush" class="active">Brush</button>
+        <button data-tool="line">Line</button>
+        <button data-tool="rect">Rect</button>
+        <button data-tool="ellipse">Ellipse</button>
+        <button data-tool="fill">Fill</button>
+        <button data-tool="eraser">Eraser</button>
+        <input type="color" value="#ffffff" id="paint-color-${win.id}" title="Color">
+        <input type="range" min="1" max="50" value="4" id="paint-size-${win.id}" title="Size">
+        <button onclick="window._paintUndo('${win.id}')">Undo</button>
+        <button onclick="window._paintSave('${win.id}')">Save</button>
+      </div>
+      <div class="paint-canvas-wrap"><canvas id="paint-canvas-${win.id}" width="600" height="400"></canvas></div>
+    </div>
+  `;
+  const canvas=document.getElementById('paint-canvas-'+win.id);
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#1a1a2e';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.lineCap='round';ctx.lineJoin='round';
+
+  let drawing=false,startX,startY;
+  const toolbar=body.querySelector('.paint-toolbar');
+  toolbar.querySelectorAll('button[data-tool]').forEach(btn=>{
+    btn.addEventListener('click',()=>{toolbar.querySelectorAll('button[data-tool]').forEach(b=>b.classList.remove('active'));btn.classList.add('active');tool=btn.dataset.tool;});
+  });
+  document.getElementById('paint-color-'+win.id).addEventListener('input',e=>{color=e.target.value;});
+  document.getElementById('paint-size-'+win.id).addEventListener('input',e=>{size=parseInt(e.target.value);});
+
+  function pushUndo(){if(undoStack.length>20)undoStack.shift();undoStack.push(ctx.getImageData(0,0,canvas.width,canvas.height));}
+  window['_paintUndo_'+win.id]=()=>{if(undoStack.length>0){ctx.putImageData(undoStack.pop(),0,0);}};
+  window['_paintUndo']=window['_paintUndo_'+win.id];
+  window['_paintSave_'+win.id]=()=>{
+    const name=prompt('Save as (filename):','image_'+Date.now());
+    if(name){const dataUrl=canvas.toDataURL('image/png');fsCreateFile('/Pictures/'+name,dataUrl,'image');showToast('Image saved to /Pictures/'+name);renderDesktopIcons();}
+  };
+  window['_paintSave']=window['_paintSave_'+win.id];
+
+  function floodFill(x,y){
+    const imageData=ctx.getImageData(0,0,canvas.width,canvas.height);
+    const data=imageData.data;
+    const w=canvas.width;
+    const targetIdx=(y*w+x)*4;
+    const targetR=data[targetIdx],targetG=data[targetIdx+1],targetB=data[targetIdx+2],targetA=data[targetIdx+3];
+    const fillR=parseInt(color.slice(1,3),16),fillG=parseInt(color.slice(3,5),16),fillB=parseInt(color.slice(5,7),16);
+    if(targetR===fillR&&targetG===fillG&&targetB===fillB)return;
+    const stack=[[x,y]];
+    const visited=new Uint8Array(w*canvas.height);
+    while(stack.length){
+      const[px,py]=stack.pop();
+      if(px<0||px>=w||py<0||py>=canvas.height)continue;
+      const idx=py*w+px;
+      if(visited[idx])continue;
+      visited[idx]=1;
+      const i4=idx*4;
+      if(Math.abs(data[i4]-targetR)>32||Math.abs(data[i4+1]-targetG)>32||Math.abs(data[i4+2]-targetB)>32)continue;
+      data[i4]=fillR;data[i4+1]=fillG;data[i4+2]=fillB;data[i4+3]=255;
+      stack.push([px+1,py],[px-1,py],[px,py+1],[px,py-1]);
+    }
+    ctx.putImageData(imageData,0,0);
+  }
+
+  canvas.addEventListener('mousedown',e=>{
+    const rect=canvas.getBoundingClientRect();
+    const x=e.clientX-rect.left,y=e.clientY-rect.top;
+    if(tool==='fill'){pushUndo();floodFill(Math.floor(x),Math.floor(y));return;}
+    drawing=true;startX=x;startY=y;
+    pushUndo();
+    ctx.beginPath();ctx.moveTo(x,y);
+    ctx.strokeStyle=tool==='eraser'?'#1a1a2e':color;
+    ctx.lineWidth=size;
+  });
+  canvas.addEventListener('mousemove',e=>{
+    if(!drawing)return;
+    const rect=canvas.getBoundingClientRect();
+    const x=e.clientX-rect.left,y=e.clientY-rect.top;
+    if(tool==='brush'||tool==='eraser'){ctx.lineTo(x,y);ctx.stroke();}
+  });
+  canvas.addEventListener('mouseup',e=>{
+    if(!drawing)return;
+    drawing=false;
+    const rect=canvas.getBoundingClientRect();
+    const x=e.clientX-rect.left,y=e.clientY-rect.top;
+    if(tool==='line'){ctx.beginPath();ctx.moveTo(startX,startY);ctx.lineTo(x,y);ctx.strokeStyle=color;ctx.lineWidth=size;ctx.stroke();}
+    else if(tool==='rect'){ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=size;ctx.strokeRect(startX,startY,x-startX,y-startY);}
+    else if(tool==='ellipse'){ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=size;ctx.ellipse((startX+x)/2,(startY+y)/2,Math.abs(x-startX)/2,Math.abs(y-startY)/2,0,0,Math.PI*2);ctx.stroke();}
+  });
+  canvas.addEventListener('mouseleave',()=>{drawing=false;});
+}
+
+// ===== CALCULATOR =====
+function initCalculator(win,body){
+  let display='0',prev='',op='',waitingForOperand=false,mode='standard';
+  body.innerHTML=`
+    <div style="display:flex;flex-direction:column;height:100%">
+      <div style="padding:4px 8px;display:flex;gap:4px;border-bottom:1px solid var(--glass-border)">
+        <button onclick="window._calcMode('${win.id}','standard')" style="padding:4px 8px;border:1px solid var(--glass-border);background:var(--bg-tertiary);color:var(--text-primary);border-radius:4px;cursor:pointer;font-size:11px">Standard</button>
+        <button onclick="window._calcMode('${win.id}','scientific')" style="padding:4px 8px;border:1px solid var(--glass-border);background:var(--bg-tertiary);color:var(--text-primary);border-radius:4px;cursor:pointer;font-size:11px">Scientific</button>
+      </div>
+      <div class="calc-grid" id="calc-grid-${win.id}"></div>
+    </div>
+  `;
+  function renderCalc(){
+    const grid=document.getElementById('calc-grid-'+win.id);
+    const buttons=mode==='standard'?
+      ['C','±','%','÷','7','8','9','×','4','5','6','−','1','2','3','+','0','.','⌫','=']:
+      ['C','±','%','÷','7','8','9','×','4','5','6','−','1','2','3','+','0','.','⌫','=','sin','cos','tan','log','ln','√','x²','xʸ','π','e'];
+    grid.innerHTML=`<div class="calc-display" id="calc-disp-${win.id}">${display}</div>`;
+    buttons.forEach(b=>{
+      const btn=document.createElement('button');
+      btn.className='calc-btn'+(isNaN(b)&&b!=='.'?' op':'');
+      btn.textContent=b;
+      btn.addEventListener('click',()=>calcInput(b));
+      grid.appendChild(btn);
+    });
+  }
+  window['_calcMode_'+win.id]=(m)=>{mode=m;renderCalc();};
+  window['_calcMode']=window['_calcMode_'+win.id];
+
+  function calcInput(val){
+    const disp=document.getElementById('calc-disp-'+win.id);
+    if(val==='C'){display='0';prev='';op='';waitingForOperand=false;}
+    else if(val==='⌫'){display=display.length>1?display.slice(0,-1):'0';}
+    else if(val==='±'){display=display.startsWith('-')?display.slice(1):'-'+display;}
+    else if(val==='%'){display=String(parseFloat(display)/100);}
+    else if(val==='√'){display=String(Math.sqrt(parseFloat(display)));}
+    else if(val==='x²'){display=String(Math.pow(parseFloat(display),2));}
+    else if(val==='sin'){display=String(Math.sin(parseFloat(display)*Math.PI/180));}
+    else if(val==='cos'){display=String(Math.cos(parseFloat(display)*Math.PI/180));}
+    else if(val==='tan'){display=String(Math.tan(parseFloat(display)*Math.PI/180));}
+    else if(val==='log'){display=String(Math.log10(parseFloat(display)));}
+    else if(val==='ln'){display=String(Math.log(parseFloat(display)));}
+    else if(val==='π'){display=String(Math.PI);}
+    else if(val==='e'){display=String(Math.E);}
+    else if(['÷','×','−','+'].includes(val)){prev=display;op=val;waitingForOperand=true;}
+    else if(val==='='){
+      if(prev&&op){
+        const a=parseFloat(prev),b=parseFloat(display);
+        let result=0;
+        if(op==='÷')result=b!==0?a/b:0;
+        else if(op==='×')result=a*b;
+        else if(op==='−')result=a-b;
+        else if(op==='+')result=a+b;
+        display=String(result);prev='';op='';
+      }
+    }
+    else if(val==='xʸ'){waitingForOperand=true;prev=display;op='^';}
+    else{
+      if(waitingForOperand){display=val==='.'?'0.':val;waitingForOperand=false;}
+      else{display=display==='0'&&val!=='.'?val:display+val;}
+    }
+    disp.textContent=display;
+  }
+  renderCalc();
+  // Keyboard support
+  const keyHandler=e=>{
+    if(!document.getElementById('calc-disp-'+win.id))return;
+    if(e.key>='0'&&e.key<='9')calcInput(e.key);
+    else if(e.key==='.')calcInput('.');
+    else if(e.key==='+'){calcInput('+');}
+    else if(e.key==='-'){calcInput('−');}
+    else if(e.key==='*'){calcInput('×');}
+    else if(e.key==='/'){calcInput('÷');}
+    else if(e.key==='Enter'||e.key==='='){calcInput('=');}
+    else if(e.key==='Backspace'){calcInput('⌫');}
+    else if(e.key==='Escape'){calcInput('C');}
+  };
+  win._cleanup=()=>{document.removeEventListener('keydown',keyHandler);};
+  document.addEventListener('keydown',keyHandler);
+}
+
+// ===== IMAGE VIEWER =====
+function initImageViewer(win,body){
+  let currentIdx=0,images=[],zoom=1,slideshowInterval=null;
+  body.innerHTML=`
+    <div class="img-viewer-container">
+      <div class="img-viewer-toolbar">
+        <button onclick="window._ivPrev('${win.id}')">◀ Prev</button>
+        <button onclick="window._ivNext('${win.id}')">Next ▶</button>
+        <button onclick="window._ivZoomIn('${win.id}')">Zoom +</button>
+        <button onclick="window._ivZoomOut('${win.id}')">Zoom -</button>
+        <button onclick="window._ivSlideshow('${win.id}')">Slideshow</button>
+      </div>
+      <div class="img-viewer-display" id="iv-disp-${win.id}"><span style="color:var(--text-secondary)">No images found. Save images from Paint first.</span></div>
+    </div>
+  `;
+  function collectImages(){
+    images=[];
+    function scan(path){
+      const items=fsList(path);
+      if(!items)return;
+      Object.keys(items).forEach(name=>{
+        const node=items[name];
+        if(node.type==='file'&&node.fileType==='image')images.push({path:path+'/'+name,data:node.content});
+        else if(node.type==='folder')scan(path+'/'+name);
+      });
+    }
+    scan('/');
+  }
+  function showImage(){
+    const disp=document.getElementById('iv-disp-'+win.id);
+    if(images.length===0){disp.innerHTML='<span style="color:var(--text-secondary)">No images found.</span>';return;}
+    currentIdx=currentIdx%images.length;
+    disp.innerHTML=`<img src="${images[currentIdx].data}" style="transform:scale(${zoom})">`;
+  }
+  window['_ivPrev_'+win.id]=()=>{currentIdx=(currentIdx-1+images.length)%images.length;showImage();};
+  window['_ivNext_'+win.id]=()=>{currentIdx=(currentIdx+1)%images.length;showImage();};
+  window['_ivZoomIn_'+win.id]=()=>{zoom=Math.min(5,zoom*1.2);showImage();};
+  window['_ivZoomOut_'+win.id]=()=>{zoom=Math.max(0.2,zoom/1.2);showImage();};
+  window['_ivSlideshow_'+win.id]=()=>{
+    if(slideshowInterval){clearInterval(slideshowInterval);slideshowInterval=null;showToast('Slideshow stopped');}
+    else{slideshowInterval=setInterval(()=>{currentIdx=(currentIdx+1)%images.length;showImage();},2000);showToast('Slideshow started');}
+  };
+  window['_ivPrev']=window['_ivPrev_'+win.id];
+  window['_ivNext']=window['_ivNext_'+win.id];
+  window['_ivZoomIn']=window['_ivZoomIn_'+win.id];
+  window['_ivZoomOut']=window['_ivZoomOut_'+win.id];
+  window['_ivSlideshow']=window['_ivSlideshow_'+win.id];
+  win._cleanup=()=>{if(slideshowInterval)clearInterval(slideshowInterval);};
+  collectImages();showImage();
+}
+
+// ===== MUSIC PLAYER =====
+function initMusicPlayer(win,body){
+  let audioCtx=null,analyser=null,gainNode=null;
+  let isPlaying=false,currentTrack=0;
+  const tracks=[
+    {name:'Ethereal Drift',notes:[262,294,330,349,392,440,494,523],tempo:300},
+    {name:'Crystal Waves',notes:[330,392,440,494,523,587,659,523],tempo:250},
+    {name:'Neon Pulse',notes:[196,220,247,262,294,330,349,392],tempo:200},
+    {name:'Starlight',notes:[523,494,440,392,349,330,294,262],tempo:350},
+  ];
+  body.innerHTML=`
+    <div style="display:flex;flex-direction:column;height:100%">
+      <canvas class="music-visualizer" id="mviz-${win.id}" width="400" height="100"></canvas>
+      <div class="music-controls">
+        <button onclick="window._mpPlay('${win.id}')">▶ Play</button>
+        <button onclick="window._mpPause('${win.id}')">⏸ Pause</button>
+        <button onclick="window._mpNext('${win.id}')">⏭ Next</button>
+        <label style="font-size:12px">Vol: <input type="range" min="0" max="100" value="50" id="mp-vol-${win.id}" style="width:80px"></label>
+      </div>
+      <div class="music-playlist" id="mp-list-${win.id}"></div>
+    </div>
+  `;
+  const listEl=document.getElementById('mp-list-'+win.id);
+  tracks.forEach((t,i)=>{
+    const d=document.createElement('div');d.className='music-track'+(i===0?' playing':'');d.textContent=(i+1)+'. '+t.name;
+    d.addEventListener('click',()=>{currentTrack=i;updatePlaylistUI();if(isPlaying){stopPlayback();startPlayback();}});
+    listEl.appendChild(d);
+  });
+  function updatePlaylistUI(){listEl.querySelectorAll('.music-track').forEach((el,i)=>{el.classList.toggle('playing',i===currentTrack);});}
+
+  function initAudio(){
+    if(audioCtx)return;
+    audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    analyser=audioCtx.createAnalyser();analyser.fftSize=256;
+    gainNode=audioCtx.createGain();gainNode.connect(analyser);analyser.connect(audioCtx.destination);
+    document.getElementById('mp-vol-'+win.id).addEventListener('input',e=>{if(gainNode)gainNode.gain.value=e.target.value/100;});
+  }
+  let oscNodes=[];let playTimeout=null;
+  function startPlayback(){
+    initAudio();isPlaying=true;
+    const track=tracks[currentTrack];
+    let noteIdx=0;
+    function playNote(){
+      if(!isPlaying)return;
+      const osc=audioCtx.createOscillator();
+      const g=audioCtx.createGain();
+      osc.type='sine';osc.frequency.value=track.notes[noteIdx%track.notes.length];
+      g.gain.setValueAtTime(0.3,audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.01,audioCtx.currentTime+0.3);
+      osc.connect(g);g.connect(gainNode);
+      osc.start();osc.stop(audioCtx.currentTime+0.3);
+      noteIdx++;
+      playTimeout=setTimeout(playNote,track.tempo);
+    }
+    playNote();
+    drawVisualizer();
+  }
+  function stopPlayback(){isPlaying=false;if(playTimeout){clearTimeout(playTimeout);playTimeout=null;}}
+  function drawVisualizer(){
+    if(!analyser)return;
+    const canvas=document.getElementById('mviz-'+win.id);
+    if(!canvas)return;
+    const ctx=canvas.getContext('2d');
+    const bufLen=analyser.frequencyBinCount;
+    const data=new Uint8Array(bufLen);
+    function draw(){
+      if(!isPlaying){ctx.fillStyle='rgba(0,0,0,0.3)';ctx.fillRect(0,0,canvas.width,canvas.height);return;}
+      analyser.getByteFrequencyData(data);
+      ctx.fillStyle='rgba(0,0,0,0.3)';ctx.fillRect(0,0,canvas.width,canvas.height);
+      const barW=canvas.width/bufLen*2;
+      for(let i=0;i<bufLen;i++){
+        const h=data[i]/255*canvas.height;
+        ctx.fillStyle=`hsl(${260+i*2},70%,60%)`;
+        ctx.fillRect(i*barW,canvas.height-h,barW-1,h);
+      }
+      requestAnimationFrame(draw);
+    }
+    draw();
+  }
+  window['_mpPlay_'+win.id]=()=>{if(!isPlaying)startPlayback();};
+  window['_mpPause_'+win.id]=()=>{stopPlayback();};
+  window['_mpNext_'+win.id]=()=>{currentTrack=(currentTrack+1)%tracks.length;updatePlaylistUI();if(isPlaying){stopPlayback();startPlayback();}};
+  window['_mpPlay']=window['_mpPlay_'+win.id];
+  window['_mpPause']=window['_mpPause_'+win.id];
+  window['_mpNext']=window['_mpNext_'+win.id];
+  win._cleanup=()=>{stopPlayback();if(audioCtx){audioCtx.close();audioCtx=null;}};
+}
+
+// ===== SETTINGS =====
+function initSettings(win,body){
+  body.innerHTML=`
+    <div class="settings-panel">
+      <div class="settings-group">
+        <label>Theme</label>
+        <select id="set-theme-${win.id}"><option value="dark">Dark</option><option value="light">Light</option></select>
+      </div>
+      <div class="settings-group">
+        <label>Accent Color</label>
+        <input type="color" id="set-accent-${win.id}" value="${AetherSettings.accent}">
+      </div>
+      <div class="settings-group">
+        <label>Wallpaper</label>
+        <select id="set-wp-${win.id}">
+          <option value="0">Starry Night</option><option value="1">Purple Nebula</option><option value="2">Cyber Lines</option><option value="3">Ocean Gradient</option>
+        </select>
+      </div>
+      <div class="settings-group">
+        <label>Icon Size: <span id="set-isz-val-${win.id}">${AetherSettings.iconSize}px</span></label>
+        <input type="range" min="32" max="80" value="${AetherSettings.iconSize}" id="set-isz-${win.id}">
+      </div>
+      <div class="settings-group">
+        <label>Change Password</label>
+        <input type="password" id="set-newpass-${win.id}" placeholder="New password" style="padding:6px;border:1px solid var(--glass-border);background:var(--bg-tertiary);color:var(--text-primary);border-radius:6px">
+        <button onclick="window._setChangePass('${win.id}')" style="padding:6px 12px;border:1px solid var(--glass-border);background:var(--accent);color:white;border-radius:6px;cursor:pointer">Change Password</button>
+      </div>
+    </div>
+  `;
+  document.getElementById('set-theme-'+win.id).value=AetherSettings.theme;
+  document.getElementById('set-wp-'+win.id).value=AetherSettings.wallpaper;
+  document.getElementById('set-theme-'+win.id).addEventListener('change',e=>{AetherSettings.theme=e.target.value;saveSettings();applySettings();});
+  document.getElementById('set-accent-'+win.id).addEventListener('input',e=>{AetherSettings.accent=e.target.value;saveSettings();applySettings();});
+  document.getElementById('set-wp-'+win.id).addEventListener('change',e=>{AetherSettings.wallpaper=parseInt(e.target.value);saveSettings();drawWallpaper();});
+  document.getElementById('set-isz-'+win.id).addEventListener('input',e=>{AetherSettings.iconSize=parseInt(e.target.value);saveSettings();document.documentElement.style.setProperty('--icon-size',AetherSettings.iconSize+'px');document.getElementById('set-isz-val-'+win.id).textContent=AetherSettings.iconSize+'px';});
+  window['_setChangePass_'+win.id]=()=>{
+    const np=document.getElementById('set-newpass-'+win.id).value;
+    if(np&&AetherSettings.username){const users=getUsers();users[AetherSettings.username]=hashStr(np);saveUsers(users);showToast('Password changed');}
+  };
+  window['_setChangePass']=window['_setChangePass_'+win.id];
+}
+
+// ===== TASK MANAGER =====
+function initTaskManager(win,body){
+  let cpuHistory=[],memHistory=[];
+  body.innerHTML=`
+    <div class="tm-stats">
+      <table><thead><tr><th>App</th><th>CPU</th><th>Memory</th><th></th></tr></thead><tbody id="tm-body-${win.id}"></tbody></table>
+      <canvas class="tm-chart" id="tm-chart-${win.id}" width="400" height="120"></canvas>
+    </div>
+  `;
+  function update(){
+    if(!document.getElementById('tm-body-'+win.id))return;
+    const tbody=document.getElementById('tm-body-'+win.id);
+    tbody.innerHTML='';
+    windows.forEach(w=>{
+      const cpu=(Math.random()*30+5).toFixed(1);
+      const mem=(Math.random()*200+50).toFixed(0);
+      const tr=document.createElement('tr');
+      tr.innerHTML=`<td>${w.title}</td><td>${cpu}%</td><td>${mem} MB</td><td><button onclick="window._tmEnd('${win.id}','${w.id}')" style="padding:2px 8px;border:1px solid var(--glass-border);background:#e74c3c;color:white;border-radius:4px;cursor:pointer;font-size:10px">End</button></td>`;
+      tbody.appendChild(tr);
+    });
+    cpuHistory.push(Math.random()*50+20);if(cpuHistory.length>40)cpuHistory.shift();
+    memHistory.push(Math.random()*30+40);if(memHistory.length>40)memHistory.shift();
+    drawChart();
+  }
+  window['_tmEnd_'+win.id]=(wid)=>{const w=windows.find(x=>x.id===wid);if(w)closeWindow(w);};
+  window['_tmEnd']=window['_tmEnd_'+win.id];
+  function drawChart(){
+    const canvas=document.getElementById('tm-chart-'+win.id);
+    if(!canvas)return;
+    const ctx=canvas.getContext('2d');
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='rgba(0,0,0,0.2)';ctx.fillRect(0,0,canvas.width,canvas.height);
+    function drawLine(data,color){
+      if(data.length<2)return;
+      ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;
+      data.forEach((v,i)=>{const x=i/(data.length-1)*canvas.width;const y=canvas.height-v/100*canvas.height;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});
+      ctx.stroke();
+    }
+    drawLine(cpuHistory,'#6c5ce7');drawLine(memHistory,'#00b894');
+  }
+  const interval=setInterval(update,2000);
+  update();
+  win._cleanup=()=>{clearInterval(interval);};
+}
+
+// ===== GAME (Sliding Puzzle) =====
+function initGame(win,body){
+  let size=4,tiles=[],moves=0,won=false;
+  body.innerHTML=`
+    <div style="display:flex;flex-direction:column;align-items:center;height:100%;padding:8px">
+      <div style="margin-bottom:8px;font-size:13px">Moves: <span id="game-moves-${win.id}">0</span> | <button onclick="window._gameReset('${win.id}')" style="padding:2px 8px;border:1px solid var(--glass-border);background:var(--bg-tertiary);color:var(--text-primary);border-radius:4px;cursor:pointer">Reset</button></div>
+      <div class="game-grid" id="game-grid-${win.id}" style="grid-template-columns:repeat(${size},1fr);flex:1;width:100%;max-width:400px;"></div>
+    </div>
+  `;
+  function initTiles(){
+    tiles=[];moves=0;won=false;
+    for(let i=1;i<size*size;i++)tiles.push(i);
+    tiles.push(0);
+    // Shuffle
+    for(let i=0;i<200;i++){
+      const emptyIdx=tiles.indexOf(0);
+      const row=Math.floor(emptyIdx/size),col=emptyIdx%size;
+      const neighbors=[];
+      if(row>0)neighbors.push(emptyIdx-size);
+      if(row<size-1)neighbors.push(emptyIdx+size);
+      if(col>0)neighbors.push(emptyIdx-1);
+      if(col<size-1)neighbors.push(emptyIdx+1);
+      const pick=neighbors[Math.floor(Math.random()*neighbors.length)];
+      [tiles[emptyIdx],tiles[pick]]=[tiles[pick],tiles[emptyIdx]];
+    }
+    renderTiles();
+  }
+  function renderTiles(){
+    const grid=document.getElementById('game-grid-'+win.id);
+    if(!grid)return;
+    grid.innerHTML='';
+    tiles.forEach((val,idx)=>{
+      const d=document.createElement('div');
+      d.className='game-tile'+(val===0?' empty':'');
+      d.textContent=val||'';
+      d.style.cssText=`font-size:${Math.min(24,200/size)}px;`;
+      d.addEventListener('click',()=>slideTile(idx));
+      grid.appendChild(d);
+    });
+    document.getElementById('game-moves-'+win.id).textContent=moves;
+    if(won){showToast('🎉 You win! '+moves+' moves!');}
+  }
+  function slideTile(idx){
+    if(won)return;
+    const emptyIdx=tiles.indexOf(0);
+    const row=Math.floor(idx/size),col=idx%size;
+    const eRow=Math.floor(emptyIdx/size),eCol=emptyIdx%size;
+    if(Math.abs(row-eRow)+Math.abs(col-eCol)===1){
+      [tiles[emptyIdx],tiles[idx]]=[tiles[idx],tiles[emptyIdx]];
+      moves++;
+      checkWin();
+      renderTiles();
+    }
+  }
+  function checkWin(){
+    for(let i=0;i<tiles.length-1;i++){if(tiles[i]!==i+1)return;}
+    won=true;
+  }
+  window['_gameReset_'+win.id]=()=>initTiles();
+  window['_gameReset']=window['_gameReset_'+win.id];
+  initTiles();
+}
+
+// ===== INIT =====
+applySettings();
+runBoot();
+window.addEventListener('resize',()=>{drawWallpaper();});
+
+})();
+</script>
+</body>
+</html>

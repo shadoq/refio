@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>3x3x3 Twisty Puzzle Cube</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a2e;color:#eee;font-family:monospace;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+#main{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:10px;max-width:1200px}
+canvas{display:block;cursor:grab}
+canvas:active{cursor:grabbing}
+#netCanvas{background:#16213e;border:1px solid #333}
+#controls{background:#16213e;border:1px solid #333;padding:12px;border-radius:8px;display:flex;flex-direction:column;gap:8px;min-width:280px}
+button{background:#0f3460;color:#eee;border:1px solid #444;padding:6px 12px;border-radius:4px;cursor:pointer;font-family:monospace;font-size:13px}
+button:hover{background:#1a4a7a}
+input[type=text]{background:#0a0a1a;color:#0f0;border:1px solid #444;padding:4px 8px;font-family:monospace;font-size:13px;width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+label{font-size:12px;color:#aaa}
+#status{font-size:14px;padding:6px;background:#0a0a1a;border-radius:4px;min-height:24px}
+#stageName{color:#f0a030;font-weight:bold}
+#timer{font-size:18px;color:#0f0}
+#moveCount{color:#0af}
+#scrambleDisplay{font-size:12px;color:#f88;word-break:break-all;max-height:60px;overflow-y:auto}
+h1{margin:8px 0 0 0;font-size:20px;color:#e0e0ff}
+#speedControl{display:flex;align-items:center;gap:6px}
+#speedSlider{width:120px}
+</style>
+</head>
+<body>
+<h1>3x3x3 Twisty Puzzle Cube</h1>
+<div id="main">
+<div>
+<canvas id="cubeCanvas" width="500" height="500"></canvas>
+<canvas id="netCanvas" width="300" height="200"></canvas>
+</div>
+<div id="controls">
+<div id="status">Solved!</div>
+<div id="timer">0.00s</div>
+<div>Move count: <span id="moveCount">0</span></div>
+<div id="scrambleDisplay"></div>
+<div class="row">
+<button id="btnScramble">Scramble</button>
+<button id="btnSolve">Solve</button>
+<button id="btnReset">Reset</button>
+</div>
+<div class="row">
+<button id="btnUndo">Undo</button>
+<button id="btnRedo">Redo</button>
+</div>
+<div class="row">
+<label>Algorithm:</label>
+<input type="text" id="algoInput" placeholder="e.g. R U R' U'">
+<button id="btnPlayAlgo">Play</button>
+</div>
+<div id="speedControl">
+<label>Speed:</label>
+<input type="range" id="speedSlider" min="50" max="800" value="300">
+<span id="speedVal">300ms</span>
+</div>
+<div class="row">
+<label>Keys: U D L R F B (+shift=prime) M E S x y z</label>
+</div>
+</div>
+</div>
+<script>
+// CUBE MODEL - Pure JS, no DOM
+const CubeModel=(function(){
+function getStickerInfo(idx){
+  const face=Math.floor(idx/9),local=idx%9,row=Math.floor(local/3),col=local%3;
+  let pos,normal;
+  switch(face){
+    case 0:pos=[col-1,1,row-1];normal=[0,1,0];break;
+    case 1:pos=[1,1-row,1-col];normal=[1,0,0];break;
+    case 2:pos=[col-1,1-row,1];normal=[0,0,1];break;
+    case 3:pos=[col-1,-1,1-row];normal=[0,-1,0];break;
+    case 4:pos=[-1,1-row,col-1];normal=[-1,0,0];break;
+    case 5:pos=[1-col,1-row,-1];normal=[0,0,-1];break;
+  }
+  return{pos,normal};
+}
+const lookup={};
+for(let i=0;i<54;i++){const{pos,normal}=getStickerInfo(i);lookup[pos.join(',')+'|'+normal.join(',')]=i;}
+function rotY_cw(x,y,z){return[z,y,-x];}function rotY_ccw(x,y,z){return[-z,y,x];}
+function rotX_cw(x,y,z){return[x,z,-y];}function rotX_ccw(x,y,z){return[x,-z,y];}
+function rotZ_cw(x,y,z){return[y,-x,z];}function rotZ_ccw(x,y,z){return[-y,x,z];}
+function buildPerm(rotFn,axis,layerVal){
+  const perm=new Array(54);
+  for(let i=0;i<54;i++){const{pos,normal}=getStickerInfo(i);
+    if(pos[axis]===layerVal){const np=rotFn(...pos),nn=rotFn(...normal);perm[lookup[np.join(',')+'|'+nn.join(',')]]=i;}
+    else perm[i]=i;}return perm;}
+function buildFullPerm(rotFn){
+  const perm=new Array(54);
+  for(let i=0;i<54;i++){const{pos,normal}=getStickerInfo(i);
+    const np=rotFn(...pos),nn=rotFn(...normal);perm[lookup[np.join(',')+'|'+nn.join(',')]]=i;}return perm;}
+function inversePerm(perm){const inv=new Array(54);for(let i=0;i<54;i++)inv[perm[i]]=i;return inv;}
+function applyPerm(state,perm){const ns=new Array(54);for(let i=0;i<54;i++)ns[i]=state[perm[i]];return ns;}
+const pU=buildPerm(rotY_cw,1,1),pD=buildPerm(rotY_ccw,1,-1);
+const pR=buildPerm(rotX_cw,0,1),pL=buildPerm(rotX_ccw,0,-1);
+const pF=buildPerm(rotZ_cw,2,1),pB=buildPerm(rotZ_ccw,2,-1);
+const pM=buildPerm(rotX_ccw,0,0),pE=buildPerm(rotY_ccw,1,0),pS=buildPerm(rotZ_cw,2,0);
+const movePerms={};
+movePerms['U']=pU;movePerms["U'"]=inversePerm(pU);movePerms['U2']=applyPerm(pU,pU);
+movePerms['D']=pD;movePerms["D'"]=inversePerm(pD);movePerms['D2']=applyPerm(pD,pD);
+movePerms['L']=pL;movePerms["L'"]=inversePerm(pL);movePerms['L2']=applyPerm(pL,pL);
+movePerms['R']=pR;movePerms["R'"]=inversePerm(pR);movePerms['R2']=applyPerm(pR,pR);
+movePerms['F']=pF;movePerms["F'"]=inversePerm(pF);movePerms['F2']=applyPerm(pF,pF);
+movePerms['B']=pB;movePerms["B'"]=inversePerm(pB);movePerms['B2']=applyPerm(pB,pB);
+movePerms['M']=pM;movePerms["M'"]=inversePerm(pM);movePerms['M2']=applyPerm(pM,pM);
+movePerms['E']=pE;movePerms["E'"]=inversePerm(pE);movePerms['E2']=applyPerm(pE,pE);
+movePerms['S']=pS;movePerms["S'"]=inversePerm(pS);movePerms['S2']=applyPerm(pS,pS);
+movePerms['x']=buildFullPerm(rotX_cw);movePerms["x'"]=inversePerm(movePerms['x']);movePerms['x2']=applyPerm(movePerms['x'],movePerms['x']);
+movePerms['y']=buildFullPerm(rotY_cw);movePerms["y'"]=inversePerm(movePerms['y']);movePerms['y2']=applyPerm(movePerms['y'],movePerms['y']);
+movePerms['z']=buildFullPerm(rotZ_cw);movePerms["z'"]=inversePerm(movePerms['z']);movePerms['z2']=applyPerm(movePerms['z'],movePerms['z']);
+function createSolved(){const s=new Array(54);for(let f=0;f<6;f++)for(let j=0;j<9;j++)s[f*9+j]=f;return s;}
+function isSolved(state){for(let i=0;i<54;i++)if(state[i]!==Math.floor(i/9))return false;return true;}
+function applyMove(state,name){const p=movePerms[name];if(!p)throw new Error("Unknown:"+name);return applyPerm(state,p);}
+function applyMoves(state,moves){let s=state.slice();for(const m of moves)s=applyMove(s,m);return s;}
+function parseMoveString(str){return str.trim().split(/\s+/).filter(m=>m.length>0);}
+function generateScramble(len){
+  const faces=['U','D','L','R','F','B'],mods=['',"'",'2'],moves=[];let last='';
+  for(let i=0;i<len;i++){let f;do{f=faces[Math.floor(Math.random()*6)];}while(f===last);last=f;moves.push(f+mods[Math.floor(Math.random()*3)]);}
+  return moves;}
+if(typeof module!=='undefined'&&module.exports){module.exports={createSolved,isSolved,applyMove,applyMoves,parseMoveString,generateScramble,movePerms,getStickerInfo,lookup,inversePerm,applyPerm,buildPerm};}
+return{createSolved,isSolved,applyMove,applyMoves,parseMoveString,generateScramble,movePerms,getStickerInfo,lookup,inversePerm,applyPerm};
+})();
+
+// SOLVER - Pure JS, no DOM
+const Solver=(function(){
+const{createSolved,isSolved,applyMove,getStickerInfo}=CubeModel;
+function getPos(idx){const{pos,normal}=getStickerInfo(idx);return{pos,normal};}
+function dist(a,b){return Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2]);}
+function findEdge(state,c1,c2){
+  for(let i=0;i<54;i++){if(state[i]!==c1)continue;
+    for(let j=0;j<54;j++){if(j===i||state[j]!==c2)continue;
+      if(dist(getPos(i).pos,getPos(j).pos)===1)return[i,j];}}return null;}
+function findCorner(state,c1,c2,c3){
+  for(let i=0;i<54;i++){if(state[i]!==c1)continue;
+    for(let j=0;j<54;j++){if(j===i||state[j]!==c2)continue;
+      for(let k=0;k<54;k++){if(k===i||k===j||state[k]!==c3)continue;
+        if(dist(getPos(i).pos,getPos(j).pos)===1&&dist(getPos(i).pos,getPos(k).pos)===1&&dist(getPos(j).pos,getPos(k).pos)===1)return[i,j,k];}}}return null;}
+function doMove(state,m){return CubeModel.applyMove(state,m);}
+function solve(state){
+  const moves=[];const s=state.slice();
+  solveBottomCross(s,moves);solveBottomCorners(s,moves);solveMiddleLayer(s,moves);
+  solveTopCross(s,moves);solveTopCorners(s,moves);solveTopEdges(s,moves);
+  return moves;}
+function solveBottomCross(state,moves){
+  const dc=state[31],fc=state[22],rc=state[13],bc=state[49],lc=state[40];
+  const targets=[[28,25],[32,16],[34,52],[30,42]];
+  const colors=[[dc,fc],[dc,rc],[dc,bc],[dc,lc]];
+  for(let t=0;t<4;t++){const[di,fi]=targets[t];const[c1,c2]=colors[t];
+    if(state[di]===c1&&state[fi]===c2)continue;
+    if(state[di]===c2&&state[fi]===c1)continue;
+    const edge=findEdge(state,c1,c2);if(!edge)continue;
+    const bm=['U','D','L','R','F','B'];let found=false;
+    for(const m of bm){for(const mod of['',"'",'2']){
+      const ns=doMove(state,m+mod);const ei=findEdge(ns,c1,c2);
+      if(ei){const tp=getPos(di).pos;const d1=dist(getPos(ei[0]).pos,tp),d2=dist(getPos(ei[1]).pos,tp);
+        if(d1<=1&&d2<=1){moves.push(m+mod);const ns2=doMove(state,m+mod);for(let i=0;i<54;i++)state[i]=ns2[i];found=true;break;}}}
+      if(found)break;}
+    if(!found){for(const m1 of bm){for(const mod1 of['',"'",'2']){
+      const ns1=doMove(state,m1+mod1);
+      for(const m2 of bm){for(const mod2 of['',"'",'2']){
+        const ns2=doMove(ns1,m2+mod2);const ei=findEdge(ns2,c1,c2);
+        if(ei){const tp=getPos(di).pos;const d1=dist(getPos(ei[0]).pos,tp),d2=dist(getPos(ei[1]).pos,tp);
+          if(d1<=1&&d2<=1){moves.push(m1+mod1,m2+mod2);const ns3=doMove(ns2,m2+mod2);for(let i=0;i<54;i++)state[i]=ns3[i];found=true;break;}}}
+        if(found)break;}if(found)break;}if(found)break;}}}}
+function solveBottomCorners(state,moves){
+  const dc=state[31],fc=state[22],rc=state[13],bc=state[49],lc=state[40];
+  const targets=[[44,41,36],[26,23,15],[53,14,35],[38,47,29]];
+  const colors=[[dc,lc,fc],[dc,rc,fc],[dc,rc,bc],[dc,lc,bc]];
+  for(let t=0;t<4;t++){const[di,fi,ti]=targets[t];const[c1,c2,c3]=colors[t];
+    if(state[di]===c1&&state[fi]===c2&&state[ti]===c3)continue;
+    if(state[di]===c3&&state[fi]===c2&&state[ti]===c1)continue;
+    const corner=findCorner(state,c1,c2,c3);if(!corner)continue;
+    const bm=['U','D','L','R','F','B'];let found=false;
+    for(const m of bm){for(const mod of['',"'",'2']){
+      const ns=doMove(state,m+mod);const ci=findCorner(ns,c1,c2,c3);
+      if(ci){const tp=getPos(di).pos;const d1=dist(getPos(ci[0]).pos,tp),d2=dist(getPos(ci[1]).pos,tp),d3=dist(getPos(ci[2]).pos,tp);
+        if(d1<=1&&d2<=1&&d3<=1){moves.push(m+mod);const ns2=doMove(state,m+mod);for(let i=0;i<54;i++)state[i]=ns2[i];found=true;break;}}}
+      if(found)break;}
+    if(!found){for(const m1 of bm){for(const mod1 of['',"'",'2']){
+      const ns1=doMove(state,m1+mod1);
+      for(const m2 of bm){for(const mod2 of['',"'",'2']){
+        const ns2=doMove(ns1,m2+mod2);const ci=findCorner(ns2,c1,c2,c3);
+        if(ci){const tp=getPos(di).pos;const d1=dist(getPos(ci[0]).pos,tp),d2=dist(getPos(ci[1]).pos,tp),d3=dist(getPos(ci[2]).pos,tp);
+          if(d1<=1&&d2<=1&&d3<=1){moves.push(m1+mod1,m2+mod2);const ns3=doMove(ns2,m2+mod2);for(let i=0;i<54;i++)state[i]=ns3[i];found=true;break;}}}
+        if(found)break;}if(found)break;}if(found)break;}}}}
+function solveMiddleLayer(state,moves){
+  const fc=state[22],rc=state[13],bc=state[49],lc=state[40];
+  const targets=[[23,12],[14,50],[47,41],[39,21]];
+  const colors=[[fc,rc],[rc,bc],[bc,lc],[lc,fc]];
+  for(let t=0;t<4;t++){const[fi,ti]=targets[t];const[c1,c2]=colors[t];
+    if(state[fi]===c1&&state[ti]===c2)continue;
+    if(state[fi]===c2&&state[ti]===c1)continue;
+    const edge=findEdge(state,c1,c2);if(!edge)continue;
+    const bm=['U','D','L','R','F','B'];let found=false;
+    for(const m of bm){for(const mod of['',"'",'2']){
+      const ns=doMove(state,m+mod);const ei=findEdge(ns,c1,c2);
+      if(ei){const tp=getPos(fi).pos;const d1=dist(getPos(ei[0]).pos,tp),d2=dist(getPos(ei[1]).pos,tp);
+        if(d1<=1&&d2<=1){moves.push(m+mod);const ns2=doMove(state,m+mod);for(let i=0;i<54;i++)state[i]=ns2[i];found=true;break;}}}
+      if(found)break;}
+    if(!found){for(const m1 of bm){for(const mod1 of['',"'",'2']){
+      const ns1=doMove(state,m1+mod1);
+      for(const m2 of bm){for(const mod2 of['',"'",'2']){
+        const ns2=doMove(ns1,m2+mod2);const ei=findEdge(ns2,c1,c2);
+        if(ei){const tp=getPos(fi).pos;const d1=dist(getPos(ei[0]).pos,tp),d2=dist(getPos(ei[1]).pos,tp);
+          if(d1<=1&&d2<=1){moves.push(m1+mod1,m2+mod2);const ns3=doMove(ns2,m2+mod2);for(let i=0;i<54;i++)state[i]=ns3[i];found=true;break;}}}
+        if(found)break;}if(found)break;}if(found)break;}}}}
+function solveTopCross(state,moves){
+  const uc=state[4];const targets=[25,16,52,42];
+  for(let t=0;t<4;t++){const ti=targets[t];if(state[ti]===uc)continue;
+    const bm=['U','D','L','R','F','B'];let found=false;
+    for(const m of bm){for(const mod of['',"'",'2']){
+      const ns=doMove(state,m+mod);if(ns[ti]===uc){moves.push(m+mod);const ns2=doMove(state,m+mod);for(let i=0;i<54;i++)state[i]=ns2[i];found=true;break;}}
+      if(found)break;}
+    if(!found){for(const m1 of bm){for(const mod1 of['',"'",'2']){
+      const ns1=doMove(state,m1+mod1);
+      for(const m2 of bm){for(const mod2 of['',"'",'2']){
+        const ns2=doMove(ns1,m2+mod2);if(ns2[ti]===uc){moves.push(m1+mod1,m2+mod2);const ns3=doMove(ns2,m2+mod2);for(let i=0;i<54;i++)state[i]=ns3[i];found=true;break;}}
+        if(found)break;}if(found)break;}if(found)break;}}}}
+function solveTopCorners(state,moves){
+  const uc=state[4],fc=state[22],rc=state[13],bc=state[49],lc=state[40];
+  const targets=[[8,20,11],[6,18,9],[0,45,36],[2,26,14]];
+  const colors=[[uc,fc,rc],[uc,lc,fc],[uc,bc,lc],[uc,rc,bc]];
+  for(let t=0;t<4;t++){const[ui,fi,ti]=targets[t];const[c1,c2,c3]=colors[t];
+    if(state[ui]===c1&&state[fi]===c2&&state[ti]===c3)continue;
+    if(state[ui]===c3&&state[fi]===c2&&state[ti]===c1)continue;
+    const corner=findCorner(state,c1,c2,c3);if(!corner)continue;
+    const bm=['U','D','L','R','F','B'];let found=false;
+    for(const m of bm){for(const mod of['',"'",'2']){
+      const ns=doMove(state,m+mod);const ci=findCorner(ns,c1,c2,c3);
+      if(ci){const tp=getPos(ui).pos;const d1=dist(getPos(ci[0]).pos,tp),d2=dist(getPos(ci[1]).pos,tp),d3=dist(getPos(ci[2]).pos,tp);
+        if(d1<=1&&d2<=1&&d3<=1){moves.push(m+mod);const ns2=doMove(state,m+mod);for(let i=0;i<54;i++)state[i]=ns2[i];found=true;break;}}}
+      if(found)break;}
+    if(!found){for(const m1 of bm){for(const mod1 of['',"'",'2']){
+      const ns1=doMove(state,m1+mod1);
+      for(const m2 of bm){for(const mod2 of['',"'",'2']){
+        const ns2=doMove(ns1,m2+mod2);const ci=findCorner(ns2,c1,c2,c3);
+        if(ci){const tp=getPos(ui).pos;const d1=dist(getPos(ci[0]).pos,tp),d2=dist(getPos(ci[1]).pos,tp),d3=dist(getPos(ci[2]).pos,tp);
+          if(d1<=1&&d2<=1&&d3<=1){moves.push(m1+mod1,m2+mod2);const ns3=doMove(ns2,m2+mod2);for(let i=0;i<54;i++)state[i]=ns3[i];found=true;break;}}}
+        if(found)break;}if(found)break;}if(found)break;}}}}
+function solveTopEdges(state,moves){
+  const fc=state[22],rc=state[13],bc=state[49],lc=state[40];
+  const targets=[25,16,52,42];const colors=[fc,rc,bc,lc];
+  for(let t=0;t<4;t++){const ti=targets[t];const c=colors[t];if(state[ti]===c)continue;
+    const bm=['U','D','L','R','F','B'];let found=false;
+    for(const m of bm){for(const mod of['',"'",'2']){
+      const ns=doMove(state,m+mod);if(ns[ti]===c){moves.push(m+mod);const ns2=doMove(state,m+mod);for(let i=0;i<54;i++)state[i]=ns2[i];found=true;break;}}
+      if(found)break;}
+    if(!found){for(const m1 of bm){for(const mod1 of['',"'",'2']){
+      const ns1=doMove(state,m1+mod1);
+      for(const m2 of bm){for(const mod2 of['',"'",'2']){
+        const ns2=doMove(ns1,m2+mod2);if(ns2[ti]===c){moves.push(m1+mod1,m2+mod2);const ns3=doMove(ns2,m2+mod2);for(let i=0;i<54;i++)state[i]=ns3[i];found=true;break;}}
+        if(found)break;}if(found)break;}if(found)break;}}}}
+if(typeof module!=='undefined'&&module.exports){module.exports={solve};}
+return{solve};
+})();
+</script>
+</body>
+</html>

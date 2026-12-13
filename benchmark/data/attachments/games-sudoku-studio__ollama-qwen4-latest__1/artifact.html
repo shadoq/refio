@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sudoku Studio</title>
+<style>
+:root {
+  --bg: #f5f5f5;
+  --surface: #ffffff;
+  --text: #1a1a2e;
+  --text-secondary: #555;
+  --accent: #2563eb;
+  --accent-light: #dbeafe;
+  --given: #1a1a2e;
+  --user: #2563eb;
+  --conflict: #dc2626;
+  --conflict-bg: #fee2e2;
+  --highlight: #e8f0fe;
+  --highlight-strong: #c2d7f7;
+  --border: #b0b0b0;
+  --border-thick: #333;
+  --pencil: #666;
+  --success: #16a34a;
+  --success-bg: #dcfce7;
+  --btn-bg: #e2e8f0;
+  --btn-hover: #cbd5e1;
+  --btn-active: #94a3b8;
+  --overlay-bg: rgba(0,0,0,0.5);
+  --shadow: 0 2px 8px rgba(0,0,0,0.1);
+  --radius: 8px;
+}
+[data-theme="dark"] {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --text: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --accent: #60a5fa;
+  --accent-light: #1e3a5f;
+  --given: #e2e8f0;
+  --user: #60a5fa;
+  --conflict: #f87171;
+  --conflict-bg: #451a1a;
+  --highlight: #1e3a5f;
+  --highlight-strong: #1e40af33;
+  --border: #475569;
+  --border-thick: #94a3b8;
+  --pencil: #94a3b8;
+  --success: #4ade80;
+  --success-bg: #14532d;
+  --btn-bg: #334155;
+  --btn-hover: #475569;
+  --btn-active: #64748b;
+  --overlay-bg: rgba(0,0,0,0.7);
+  --shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  padding: 10px;
+  transition: background 0.3s, color 0.3s;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-bottom: 8px;
+  width: 100%;
+  max-width: 520px;
+}
+header h1 {
+  font-size: 1.4em;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--accent), #7c3aed);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.btn {
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--btn-bg);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.85em;
+  font-weight: 500;
+  transition: all 0.15s;
+  user-select: none;
+}
+.btn:hover { background: var(--btn-hover); }
+.btn:active { background: var(--btn-active); transform: scale(0.97); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:hover { opacity: 0.9; }
+.btn.danger { background: var(--conflict); color: #fff; }
+.btn.success { background: var(--success); color: #fff; }
+select {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+#status-bar {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  margin-bottom: 8px;
+  font-size: 0.9em;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+#status-bar span { display: flex; align-items: center; gap: 4px; }
+#grid-container {
+  position: relative;
+  margin-bottom: 10px;
+}
+#grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+  width: min(450px, 95vw);
+  height: min(450px, 95vw);
+  border: 3px solid var(--border-thick);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: min(1.6em, 5vw);
+  cursor: pointer;
+  position: relative;
+  transition: background 0.1s;
+  user-select: none;
+  border: 0.5px solid var(--border);
+}
+.cell.box-right { border-right: 2.5px solid var(--border-thick); }
+.cell.box-bottom { border-bottom: 2.5px solid var(--border-thick); }
+.cell.col-right { border-right: 2.5px solid var(--border-thick); }
+.cell.row-bottom { border-bottom: 2.5px solid var(--border-thick); }
+.cell.highlighted { background: var(--highlight); }
+.cell.highlighted-strong { background: var(--highlight-strong); }
+.cell.same-digit { background: var(--accent-light); }
+.cell.conflict { color: var(--conflict) !important; background: var(--conflict-bg) !important; }
+.cell.selected { background: var(--highlight-strong) !important; outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
+.cell.given { font-weight: 700; color: var(--given); }
+.cell.user-digit { color: var(--user); font-weight: 400; }
+.cell .pencil-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0; left: 0;
+  padding: 1px;
+}
+.cell .pencil-grid span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: min(0.55em, 1.8vw);
+  color: var(--pencil);
+  font-weight: 400;
+}
+.cell .main-digit {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  max-width: 520px;
+  margin-bottom: 10px;
+}
+#numpad {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 4px;
+  max-width: 450px;
+  width: 95vw;
+  margin-bottom: 10px;
+}
+.num-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 4px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--btn-bg);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 1.2em;
+  font-weight: 600;
+  transition: all 0.15s;
+  user-select: none;
+}
+.num-btn:hover { background: var(--btn-hover); }
+.num-btn:active { transform: scale(0.95); }
+.num-btn .count {
+  font-size: 0.45em;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.num-btn.complete { opacity: 0.4; }
+#action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  max-width: 450px;
+  margin-bottom: 10px;
+}
+#hint-display {
+  max-width: 450px;
+  width: 95vw;
+  min-height: 36px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.85em;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+  text-align: center;
+  line-height: 1.4;
+}
+#hint-display.active { border-color: var(--accent); color: var(--text); }
+#completion-overlay {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: var(--overlay-bg);
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+}
+#completion-overlay.show { display: flex; }
+#completion-box {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 32px;
+  text-align: center;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+  max-width: 360px;
+  width: 90vw;
+}
+#completion-box h2 { font-size: 1.8em; margin-bottom: 16px; color: var(--success); }
+#completion-box p { margin: 6px 0; color: var(--text-secondary); }
+#completion-box .btn { margin-top: 16px; }
+#import-area {
+  max-width: 450px;
+  width: 95vw;
+  margin-bottom: 10px;
+}
+#import-area textarea {
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px;
+  font-family: monospace;
+  font-size: 0.9em;
+  resize: vertical;
+}
+#import-area .import-btns { display: flex; gap: 6px; margin-top: 4px; }
+#import-status { font-size: 0.8em; color: var(--text-secondary); margin-top: 4px; }
+#stats-panel {
+  max-width: 450px;
+  width: 95vw;
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+#stats-panel h3 { margin-bottom: 8px; font-size: 1em; }
+#stats-panel table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+#stats-panel th, #stats-panel td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+#stats-panel th { color: var(--text-secondary); font-weight: 500; }
+#progress-msg {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--surface);
+  padding: 24px 32px;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+  z-index: 200;
+  display: none;
+  text-align: center;
+  font-size: 1.1em;
+}
+#progress-msg.show { display: block; }
+#progress-msg .spinner {
+  width: 32px; height: 32px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin: 12px auto 0;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 480px) {
+  header h1 { font-size: 1.1em; }
+  .btn { padding: 5px 10px; font-size: 0.8em; }
+  .num-btn { padding: 6px 2px; font-size: 1em; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Sudoku Studio</h1>
+  <select id="difficulty">
+    <option value="easy">Easy</option>
+    <option value="medium" selected>Medium</option>
+    <option value="hard">Hard</option>
+    <option value="expert">Expert</option>
+  </select>
+  <button class="btn primary" id="new-game-btn">New Game</button>
+  <button class="btn" id="theme-toggle">🌙</button>
+</header>
+
+<div id="status-bar">
+  <span>⏱ <span id="timer">0:00</span></span>
+  <span>❌ Mistakes: <span id="mistakes">0</span></span>
+  <span>💡 Hints: <span id="hints-used">0</span></span>
+</div>
+
+<div id="grid-container">
+  <div id="grid"></div>
+</div>
+
+<div id="numpad"></div>
+
+<div id="action-bar">
+  <button class="btn" id="undo-btn" title="Ctrl+Z">↩ Undo</button>
+  <button class="btn" id="redo-btn" title="Ctrl+Y">↪ Redo</button>
+  <button class="btn" id="erase-btn">⌫ Erase</button>
+  <button class="btn" id="pencil-btn">✏ Pencil: OFF</button>
+  <button class="btn" id="auto-cand-btn">📝 Auto Candidates</button>
+  <button class="btn" id="hint-btn">💡 Hint</button>
+  <button class="btn danger" id="solve-btn">🔓 Solve</button>
+</div>
+
+<div id="hint-display">Select a cell and press a number, or use the hint button for guidance.</div>
+
+<div id="import-area">
+  <textarea id="import-text" placeholder="Paste 81-char puzzle (digits, dots or zeros for blanks)..." maxlength="81"></textarea>
+  <div class="import-btns">
+    <button class="btn" id="import-btn">Import</button>
+    <button class="btn" id="clear-import-btn">Clear</button>
+  </div>
+  <div id="import-status"></div>
+</div>
+
+<div id="stats-panel">
+  <h3>📊 Statistics</h3>
+  <table>
+    <thead><tr><th>Difficulty</th><th>Played</th><th>Best Time</th></tr></thead>
+    <tbody id="stats-body"></tbody>
+  </table>
+</div>
+
+<div id="completion-overlay">
+  <div id="completion-box">
+    <h2>🎉 Puzzle Complete!</h2>
+    <p id="comp-time"></p>
+    <p id="comp-mistakes"></p>
+    <p id="comp-hints"></p>
+    <button class="btn primary" id="comp-new-game">New Game</button>
+  </div>
+</div>
+
+<div id="progress-msg">
+  <div id="progress-text">Generating puzzle...</div>
+  <div class="spinner"></div>
+</div>
+
+<script>
+// ============================================================
+// PURE CORE - No DOM dependencies
+// ============================================================
+const Core = (() => {
+  function rowOf(i) { return Math.floor(i / 9); }
+  function colOf(i) { return i % 9; }
+  function boxOf(i) { return Math.floor(rowOf(i) / 3) * 3 + Math.floor(colOf(i) / 3); }
+  function boxRowOf(b) { return Math.floor(b / 3) * 3; }
+  function boxColOf(b) { return b % 3 * 3; }
+
+  function rowCells(r) { const c = []; for (let i = 0; i < 9; i++) c.push(r * 9 + i); return c; }
+  function colCells(c) { const cells = []; for (let i = 0; i < 9; i++) cells.push(i * 9 + c); return cells; }
+  function boxCells(b) {
+    const br = boxRowOf(b), bc = boxColOf(b), cells = [];
+    for (let r = br; r < br + 3; r++) for (let c = bc; c < bc + 3; c++) cells.push(r * 9 + c);
+    return cells;
+  }
+
+  function peers(i) {
+    const r = rowOf(i), c = colOf(i), b = boxOf(i), p = new Set();
+    for (let j = 0; j < 9; j++) {
+      p.add(r * 9 + j);
+      p.add(j * 9 + c);
+    }
+    const br = boxRowOf(b), bc = boxColOf(b);
+    for (let dr = 0; dr < 3; dr++) for (let dc = 0; dc < 3; dc++) p.add((br + dr) * 9 + bc + dc);
+    p.delete(i);
+    return [...p];
+  }
+
+  function computeCandidates(grid, i) {
+    if (grid[i] !== 0) return new Set();
+    const used = new Set();
+    for (const p of peers(i)) if (grid[p] !== 0) used.add(grid[p]);
+    const c = new Set();
+    for (let d = 1; d <= 9; d++) if (!used.has(d)) c.add(d);
+    return c;
+  }
+
+  function computeAllCandidates(grid) {
+    const cands = new Array(81);
+    for (let i = 0; i < 81; i++) cands[i] = computeCandidates(grid, i);
+    return cands;
+  }
+
+  function isValidPlacement(grid, i, d) {
+    const r = rowOf(i), c = colOf(i), b = boxOf(i);
+    for (let j = 0; j < 9; j++) {
+      if (j !== c && grid[r * 9 + j] === d) return false;
+      if (j !== r && grid[j * 9 + c] === d) return false;
+    }
+    const br = boxRowOf(b), bc = boxColOf(b);
+    for (let dr = 0; dr < 3; dr++) for (let dc = 0; dc < 3; dc++) {
+      const idx = (br + dr) * 9 + bc + dc;
+      if (idx !== i && grid[idx] === d) return false;
+    }
+    return true;
+  }
+
+  function shuffled(arr) {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function generateFullGrid() {
+    const grid = new Array(81).fill(0);
+    function solve(pos) {
+      if (pos === 81) return true;
+      const candidates = shuffled([1,2,3,4,5,6,7,8,9]);
+      for (const d of candidates) {
+        if (isValidPlacement(grid, pos, d)) {
+          grid[pos] = d;
+          if (solve(pos + 1)) return true;
+          grid[pos] = 0;
+        }
+      }
+      return false;
+    }
+    solve(0);
+    return grid;
+  }
+
+  function countSolutions(grid, limit = 2) {
+    const g = [...grid];
+    let count = 0;
+    function solve() {
+      if (count >= limit) return;
+      let bestIdx = -1, bestCands = null, bestCount = 10;
+      for (let i = 0; i < 81; i++) {
+        if (g[i] === 0) {
+          const cands = computeCandidates(g, i);
+          if (cands.size === 0) return;
+          if (cands.size < bestCount) { bestCount = cands.size; bestIdx = i; bestCands = cands; }
+          if (bestCount === 1) break;
+        }
+      }
+      if (bestIdx === -1) {
+        let valid = true;
+        for (let i = 0; i < 81; i++) {
+          if (g[i] !== 0 && !isValidPlacement(g, i, g[i])) { valid = false; break; }
+        }
+        if (valid) count++;
+        return;
+      }
+      for (const d of bestCands) {
+        g[bestIdx] = d;
+        solve();
+        g[bestIdx] = 0;
+        if (count >= limit) return;
+      }
+    }
+    solve();
+    return count;
+  }
+
+  function generatePuzzle(targetClues) {
+    const full = generateFullGrid();
+    const puzzle = [...full];
+    const indices = shuffled([...Array(81).keys()]);
+    let clues = 81;
+    const removed = new Set();
+
+    for (const i of indices) {
+      if (clues <= targetClues) break;
+      if (removed.has(i)) continue;
+      const sym = 80 - i;
+      if (i !== sym && removed.has(sym)) continue;
+
+      const savedI = puzzle[i];
+      puzzle[i] = 0;
+      if (i !== sym) {
+        const savedSym = puzzle[sym];
+        puzzle[sym] = 0;
+        if (countSolutions(puzzle, 2) === 1) {
+          removed.add(i); removed.add(sym);
+          clues -= 2;
+        } else {
+          puzzle[i] = savedI;
+          puzzle[sym] = savedSym;
+        }
+      } else {
+        if (countSolutions(puzzle, 2) === 1) {
+          removed.add(i);
+          clues -= 1;
+        } else {
+          puzzle[i] = savedI;
+        }
+      }
+    }
+    return puzzle;
+  }
+
+  // Logical solver techniques
+  function findNakedSingle(grid) {
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] === 0) {
+        const cands = computeCandidates(grid, i);
+        if (cands.size === 1) {
+          const d = [...cands][0];
+          return { found: true, description: `Naked single at R${rowOf(i)+1}C${colOf(i)+1}: only candidate is ${d}`, cells: [i], eliminations: [], placement: { cell: i, digit: d } };
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function findHiddenSingle(grid) {
+    const units = [];
+    for (let r = 0; r < 9; r++) units.push({ cells: rowCells(r), type: 'row', idx: r });
+    for (let c = 0; c < 9; c++) units.push({ cells: colCells(c), type: 'col', idx: c });
+    for (let b = 0; b < 9; b++) units.push({ cells: boxCells(b), type: 'box', idx: b });
+
+    for (const unit of units) {
+      for (let d = 1; d <= 9; d++) {
+        let alreadyPlaced = false;
+        const possible = [];
+        for (const cell of unit.cells) {
+          if (grid[cell] === d) { alreadyPlaced = true; break; }
+          if (grid[cell] === 0) {
+            const cands = computeCandidates(grid, cell);
+            if (cands.has(d)) possible.push(cell);
+          }
+        }
+        if (!alreadyPlaced && possible.length === 1) {
+          const cell = possible[0];
+          const typeName = unit.type === 'row' ? `row ${unit.idx+1}` : unit.type === 'col' ? `column ${unit.idx+1}` : `box ${unit.idx+1}`;
+          return { found: true, description: `Hidden single in ${typeName}: ${d} can only go at R${rowOf(cell)+1}C${colOf(cell)+1}`, cells: [cell], eliminations: [], placement: { cell, digit: d } };
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function findNakedPair(grid) {
+    const units = [];
+    for (let r = 0; r < 9; r++) units.push({ cells: rowCells(r), type: 'row', idx: r });
+    for (let c = 0; c < 9; c++) units.push({ cells: colCells(c), type: 'col', idx: c });
+    for (let b = 0; b < 9; b++) units.push({ cells: boxCells(b), type: 'box', idx: b });
+
+    for (const unit of units) {
+      const empty = unit.cells.filter(c => grid[c] === 0);
+      const candSets = empty.map(c => computeCandidates(grid, c));
+      for (let a = 0; a < empty.length; a++) {
+        for (let b = a + 1; b < empty.length; b++) {
+          if (candSets[a].size === 2 && candSets[b].size === 2) {
+            const sa = [...candSets[a]], sb = [...candSets[b]];
+            if (sa[0] === sb[0] && sa[1] === sb[1]) {
+              const elimCells = empty.filter((_, idx) => idx !== a && idx !== b);
+              const elims = [];
+              for (const ec of elimCells) {
+                const ecCands = computeCandidates(grid, ec);
+                for (const d of [sa[0], sa[1]]) {
+                  if (ecCands.has(d)) elims.push({ cell: ec, digit: d });
+                }
+              }
+              if (elims.length > 0) {
+                const typeName = unit.type === 'row' ? `row ${unit.idx+1}` : unit.type === 'col' ? `column ${unit.idx+1}` : `box ${unit.idx+1}`;
+                return { found: true, description: `Naked pair {${sa[0]},${sa[1]}} in ${typeName} eliminates candidates from other cells`, cells: [empty[a], empty[b]], eliminations: elims };
+              }
+            }
+          }
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function findHiddenPair(grid) {
+    const units = [];
+    for (let r = 0; r < 9; r++) units.push({ cells: rowCells(r), type: 'row', idx: r });
+    for (let c = 0; c < 9; c++) units.push({ cells: colCells(c), type: 'col', idx: c });
+    for (let b = 0; b < 9; b++) units.push({ cells: boxCells(b), type: 'box', idx: b });
+
+    for (const unit of units) {
+      const empty = unit.cells.filter(c => grid[c] === 0);
+      const digitCells = {};
+      for (let d = 1; d <= 9; d++) digitCells[d] = [];
+      for (const cell of empty) {
+        const cands = computeCandidates(grid, cell);
+        for (const d of cands) digitCells[d].push(cell);
+      }
+      for (let d1 = 1; d1 <= 9; d1++) {
+        for (let d2 = d1 + 1; d2 <= 9; d2++) {
+          if (digitCells[d1].length === 2 && digitCells[d2].length === 2) {
+            const cells = [...new Set([...digitCells[d1], ...digitCells[d2]])];
+            if (cells.length === 2) {
+              const elims = [];
+              for (const cell of cells) {
+                const cands = computeCandidates(grid, cell);
+                for (const d of [d1, d2]) {
+                  if (cands.has(d)) {
+                    // These are the only two cells for d1 and d2, so other candidates can be eliminated
+                  }
+                }
+                // Eliminate other candidates from these cells
+                for (const d of cands) {
+                  if (d !== d1 && d !== d2) elims.push({ cell, digit: d });
+                }
+              }
+              if (elims.length > 0) {
+                const typeName = unit.type === 'row' ? `row ${unit.idx+1}` : unit.type === 'col' ? `column ${unit.idx+1}` : `box ${unit.idx+1}`;
+                return { found: true, description: `Hidden pair {${d1},${d2}} in ${typeName}: eliminates other candidates`, cells, eliminations: elims };
+              }
+            }
+          }
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function findPointingPair(grid) {
+    for (let b = 0; b < 9; b++) {
+      const cells = boxCells(b);
+      for (let d = 1; d <= 9; d++) {
+        const possible = cells.filter(c => grid[c] === 0 && computeCandidates(grid, c).has(d));
+        if (possible.length >= 2 && possible.length <= 3) {
+          const rows = new Set(possible.map(c => rowOf(c)));
+          const cols = new Set(possible.map(c => colOf(c)));
+          if (rows.size === 1) {
+            const r = [...rows][0];
+            const elims = [];
+            for (let c = 0; c < 9; c++) {
+              const cell = r * 9 + c;
+              if (!cells.includes(cell) && grid[cell] === 0 && computeCandidates(grid, cell).has(d)) {
+                elims.push({ cell, digit: d });
+              }
+            }
+            if (elims.length > 0) {
+              return { found: true, description: `Pointing pair: ${d} in box ${b+1} is confined to row ${r+1}, eliminating from rest of row`, cells: possible, eliminations: elims };
+            }
+          }
+          if (cols.size === 1) {
+            const c = [...cols][0];
+            const elims = [];
+            for (let r = 0; r < 9; r++) {
+              const cell = r * 9 + c;
+              if (!cells.includes(cell) && grid[cell] === 0 && computeCandidates(grid, cell).has(d)) {
+                elims.push({ cell, digit: d });
+              }
+            }
+            if (elims.length > 0) {
+              return { found: true, description: `Pointing pair: ${d} in box ${b+1} is confined to column ${c+1}, eliminating from rest of column`, cells: possible, eliminations: elims };
+            }
+          }
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function findBoxLineReduction(grid) {
+    for (let r = 0; r < 9; r++) {
+      const cells = rowCells(r);
+      for (let d = 1; d <= 9; d++) {
+        const possible = cells.filter(c => grid[c] === 0 && computeCandidates(grid, c).has(d));
+        if (possible.length >= 2) {
+          const boxes = new Set(possible.map(c => boxOf(c)));
+          if (boxes.size === 1) {
+            const b = [...boxes][0];
+            const elims = [];
+            for (const cell of boxCells(b)) {
+              if (rowOf(cell) !== r && grid[cell] === 0 && computeCandidates(grid, cell).has(d)) {
+                elims.push({ cell, digit: d });
+              }
+            }
+            if (elims.length > 0) {
+              return { found: true, description: `Box-line reduction: ${d} in row ${r+1} is confined to box ${b+1}, eliminating from rest of box`, cells: possible, eliminations: elims };
+            }
+          }
+        }
+      }
+    }
+    for (let c = 0; c < 9; c++) {
+      const cells = colCells(c);
+      for (let d = 1; d <= 9; d++) {
+        const possible = cells.filter(cell => grid[cell] === 0 && computeCandidates(grid, cell).has(d));
+        if (possible.length >= 2) {
+          const boxes = new Set(possible.map(cell => boxOf(cell)));
+          if (boxes.size === 1) {
+            const b = [...boxes][0];
+            const elims = [];
+            for (const cell of boxCells(b)) {
+              if (colOf(cell) !== c && grid[cell] === 0 && computeCandidates(grid, cell).has(d)) {
+                elims.push({ cell, digit: d });
+              }
+            }
+            if (elims.length > 0) {
+              return { found: true, description: `Box-line reduction: ${d} in column ${c+1} is confined to box ${b+1}, eliminating from rest of box`, cells: possible, eliminations: elims };
+            }
+          }
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function findNakedTriple(grid) {
+    const units = [];
+    for (let r = 0; r < 9; r++) units.push({ cells: rowCells(r), type: 'row', idx: r });
+    for (let c = 0; c < 9; c++) units.push({ cells: colCells(c), type: 'col', idx: c });
+    for (let b = 0; b < 9; b++) units.push({ cells: boxCells(b), type: 'box', idx: b });
+
+    for (const unit of units) {
+      const empty = unit.cells.filter(c => grid[c] === 0);
+      const candSets = empty.map(c => computeCandidates(grid, c));
+      for (let a = 0; a < empty.length; a++) {
+        for (let b = a + 1; b < empty.length; b++) {
+          for (let cc = b + 1; cc < empty.length; cc++) {
+            const union = new Set();
+            for (const idx of [a, b, cc]) for (const d of candSets[idx]) union.add(d);
+            if (union.size === 3) {
+              const elims = [];
+              for (let k = 0; k < empty.length; k++) {
+                if (k === a || k === b || k === cc) continue;
+                for (const d of union) {
+                  if (candSets[k].has(d)) elims.push({ cell: empty[k], digit: d });
+                }
+              }
+              if (elims.length > 0) {
+                const typeName = unit.type === 'row' ? `row ${unit.idx+1}` : unit.type === 'col' ? `column ${unit.idx+1}` : `box ${unit.idx+1}`;
+                return { found: true, description: `Naked triple in ${typeName} eliminates candidates`, cells: [empty[a], empty[b], empty[cc]], eliminations: elims };
+              }
+            }
+          }
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function findXWing(grid) {
+    for (let d = 1; d <= 9; d++) {
+      const rowPositions = [];
+      for (let r = 0; r < 9; r++) {
+        const cells = [];
+        for (let c = 0; c < 9; c++) {
+          const idx = r * 9 + c;
+          if (grid[idx] === 0 && computeCandidates(grid, idx).has(d)) cells.push(c);
+        }
+        if (cells.length === 2) rowPositions.push({ row: r, cols: cells });
+      }
+      if (rowPositions.length >= 2) {
+        for (let a = 0; a < rowPositions.length; a++) {
+          for (let b = a + 1; b < rowPositions.length; b++) {
+            if (rowPositions[a].cols[0] === rowPositions[b].cols[0] && rowPositions[a].cols[1] === rowPositions[b].cols[1]) {
+              const elims = [];
+              const involvedCells = [];
+              for (const rp of [rowPositions[a], rowPositions[b]]) {
+                for (const c of rp.cols) {
+                  involvedCells.push(rp.row * 9 + c);
+                  for (let r = 0; r < 9; r++) {
+                    if (r !== rp.row) {
+                      const cell = r * 9 + c;
+                      if (grid[cell] === 0 && computeCandidates(grid, cell).has(d)) {
+                        elims.push({ cell, digit: d });
+                      }
+                    }
+                  }
+                }
+              }
+              if (elims.length > 0) {
+                return { found: true, description: `X-Wing for ${d}: rows ${rowPositions[a].row+1} and ${rowPositions[b].row+1} form a rectangle`, cells: involvedCells, eliminations: elims };
+              }
+            }
+          }
+        }
+      }
+      // Column-based X-wing
+      const colPositions = [];
+      for (let c = 0; c < 9; c++) {
+        const cells = [];
+        for (let r = 0; r < 9; r++) {
+          const idx = r * 9 + c;
+          if (grid[idx] === 0 && computeCandidates(grid, idx).has(d)) cells.push(r);
+        }
+        if (cells.length === 2) colPositions.push({ col: c, rows: cells });
+      }
+      if (colPositions.length >= 2) {
+        for (let a = 0; a < colPositions.length; a++) {
+          for (let b = a + 1; b < colPositions.length; b++) {
+            if (colPositions[a].rows[0] === colPositions[b].rows[0] && colPositions[a].rows[1] === colPositions[b].rows[1]) {
+              const elims = [];
+              const involvedCells = [];
+              for (const cp of [colPositions[a], colPositions[b]]) {
+                for (const r of cp.rows) {
+                  involvedCells.push(r * 9 + cp.col);
+                  for (let c = 0; c < 9; c++) {
+                    if (c !== cp.col) {
+                      const cell = r * 9 + c;
+                      if (grid[cell] === 0 && computeCandidates(grid, cell).has(d)) {
+                        elims.push({ cell, digit: d });
+                      }
+                    }
+                  }
+                }
+              }
+              if (elims.length > 0) {
+                return { found: true, description: `X-Wing for ${d}: columns ${colPositions[a].col+1} and ${colPositions[b].col+1} form a rectangle`, cells: involvedCells, eliminations: elims };
+              }
+            }
+          }
+        }
+      }
+    }
+    return { found: false };
+  }
+
+  function solveOneStep(grid) {
+    return findNakedSingle(grid) || findHiddenSingle(grid) || findNakedPair(grid) || findHiddenPair(grid) || findPointingPair(grid) || findBoxLineReduction(grid) || findNakedTriple(grid) || findXWing(grid);
+  }
+
+  function applyEliminations(grid, eliminations) {
+    // We can't directly eliminate from a grid (grid holds placed values),
+    // but we can place digits if we have placements
+    const g = [...grid];
+    return g;
+  }
+
+  function rateDifficulty(puzzle) {
+    const g = [...puzzle];
+    const cands = new Array(81);
+    for (let i = 0; i < 81; i++) {
+      cands[i] = g[i] !== 0 ? new Set() : computeCandidates(g, i);
+    }
+
+    function propagate(cellIdx, digit) {
+      for (const p of peers(cellIdx)) {
+        cands[p].delete(digit);
+        if (cands[p].size === 1 && g[p] === 0) {
+          const d = [...cands[p]][0];
+          g[p] = d;
+          cands[p] = new Set();
+          propagate(p, d);
+        }
+      }
+    }
+
+    function applyElims(elims) {
+      for (const e of elims) {
+        if (g[e.cell] === 0) {
+          cands[e.cell].delete(e.digit);
+          if (cands[e.cell].size === 1) {
+            const d = [...cands[e.cell]][0];
+            g[e.cell] = d;
+            cands[e.cell] = new Set();
+            propagate(e.cell, d);
+          }
+        }
+      }
+    }
+
+    const techniqueLevels = [
+      findNakedSingle, findHiddenSingle,
+      findNakedPair, findHiddenPair,
+      findPointingPair, findBoxLineReduction,
+      findNakedTriple, findXWing
+    ];
+    const levelMap = [0, 0, 1, 1, 2, 2, 3, 3];
+
+    let maxLevel = 0;
+    let stuck = false;
+    let iterations = 0;
+
+    while (iterations < 1000) {
+      iterations++;
+      let found = false;
+      for (let t = 0; t < techniqueLevels.length; t++) {
+        const result = techniqueLevels[t](g);
+        if (result.found) {
+          const level = levelMap[t];
+          if (level > maxLevel) maxLevel = level;
+          if (result.placement) {
+            g[result.placement.cell] = result.placement.digit;
+            cands[result.placement.cell] = new Set();
+            propagate(result.placement.cell, result.placement.digit);
+          }
+          if (result.eliminations && result.eliminations.length > 0) {
+            applyElims(result.eliminations);
+          }
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        let solved = true;
+        for (let i = 0; i < 81; i++) {
+          if (g[i] === 0) { solved = false; break; }
+        }
+        if (solved) break;
+        stuck = true;
+        break;
+      }
+    }
+
+    if (stuck) maxLevel = 3;
+    return ['easy', 'medium', 'hard', 'expert'][maxLevel];
+  }
+
+  function generateRatedPuzzle(difficulty, onProgress) {
+    const clueTargets = { easy: 40, medium: 32, hard: 26, expert: 22 };
+    const target = clueTargets[difficulty] || 32;
+    let attempts = 0;
+    const maxAttempts = 50;
+
+    while (attempts < maxAttempts) {
+      attempts++;
+      if (onProgress && attempts % 3 === 0) onProgress(`Generating ${difficulty} puzzle... (attempt ${attempts})`);
+      const puzzle = generatePuzzle(target);
+      const rated = rateDifficulty(puzzle);
+      const levels = ['easy', 'medium', 'hard', 'expert'];
+      if (levels.indexOf(rated) >= levels.indexOf(difficulty)) {
+        return puzzle;
+      }
+    }
+    // Fallback: return whatever we got
+    return generatePuzzle(target);
+  }
+
+  function isComplete(grid) {
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] === 0) return false;
+      if (!isValidPlacement(grid, i, grid[i])) return false;
+    }
+    return true;
+  }
+
+  function findConflicts(grid) {
+    const conflicts = new Set();
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] !== 0 && !isValidPlacement(grid, i, grid[i])) {
+        conflicts.add(i);
+      }
+    }
+    return conflicts;
+  }
+
+  function getDigitCounts(grid) {
+    const counts = new Array(10).fill(0);
+    for (let i = 0; i < 81; i++) if (grid[i] > 0) counts[grid[i]]++;
+    return counts;
+  }
+
+  return {
+    rowOf, colOf, boxOf, rowCells, colCells, boxCells, peers,
+    computeCandidates, computeAllCandidates, isValidPlacement,
+    generateFullGrid, countSolutions, generatePuzzle,
+    solveOneStep, rateDifficulty, generateRatedPuzzle,
+    isComplete, findConflicts, getDigitCounts,
+    findNakedSingle, findHiddenSingle, findNakedPair, findHiddenPair,
+    findPointingPair, findBoxLineReduction, findNakedTriple, findXWing
+  };
+})();
+
+
+// ============================================================
+// UI LAYER
+// ============================================================
+const App = (() => {
+  let solution = [];
+  let grid = new Array(81).fill(0);
+  let given = new Array(81).fill(false);
+  let pencilMarks = Array.from({ length: 81 }, () => new Set());
+  let selectedCell = -1;
+  let pencilMode = false;
+  let mistakeCheck = true;
+  let mistakes = 0;
+  let hintsUsed = 0;
+  let timerInterval = null;
+  let timerSeconds = 0;
+  let timerRunning = false;
+  let historyStack = [];
+  let historyIndex = -1;
+  let hintState = null; // { result, applied }
+  let currentDifficulty = 'medium';
+  let solving = false;
+  let solveTimeout = null;
+
+  function init() {
+    buildGrid();
+    buildNumpad();
+    bindEvents();
+    loadTheme();
+    loadStats();
+    newGame();
+  }
+
+  function buildGrid() {
+    const gridEl = document.getElementById('grid');
+    gridEl.innerHTML = '';
+    for (let i = 0; i < 81; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.idx = i;
+      const r = Core.rowOf(i), c = Core.colOf(i);
+      if (c === 2 || c === 5) cell.classList.add('box-right');
+      if (r === 2 || r === 5) cell.classList.add('row-bottom');
+      gridEl.appendChild(cell);
+    }
+  }
+
+  function buildNumpad() {
+    const pad = document.getElementById('numpad');
+    pad.innerHTML = '';
+    for (let d = 1; d <= 9; d++) {
+      const btn = document.createElement('button');
+      btn.className = 'num-btn';
+      btn.dataset.digit = d;
+      btn.innerHTML = `${d}<span class="count" id="count-${d}">9</span>`;
+      btn.addEventListener('click', () => inputDigit(d));
+      pad.appendChild(btn);
+    }
+  }
+
+  function bindEvents() {
+    document.getElementById('grid').addEventListener('click', e => {
+      const cell = e.target.closest('.cell');
+      if (cell) selectCell(parseInt(cell.dataset.idx));
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+      if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); return; }
+      if (e.ctrlKey && e.key === 'y') { e.preventDefault(); redo(); return; }
+      if (e.key >= '1' && e.key <= '9') { inputDigit(parseInt(e.key)); return; }
+      if (e.key === 'Backspace' || e.key === '0' || e.key === 'Delete') { e.preventDefault(); clearCell(); return; }
+      if (e.key === 'n' || e.key === 'N') { togglePencil(); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-9); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(9); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); moveSelection(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); moveSelection(1); return; }
+    });
+
+    document.getElementById('new-game-btn').addEventListener('click', newGame);
+    document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
+    document.getElementById('undo-btn').addEventListener('click', undo);
+    document.getElementById('redo-btn').addEventListener('click', redo);
+    document.getElementById('erase-btn').addEventListener('click', clearCell);
+    document.getElementById('pencil-btn').addEventListener('click', togglePencil);
+    document.getElementById('auto-cand-btn').addEventListener('click', autoCandidates);
+    document.getElementById('hint-btn').addEventListener('click', showHint);
+    document.getElementById('solve-btn').addEventListener('click', autoSolve);
+    document.getElementById('import-btn').addEventListener('click', importPuzzle);
+    document.getElementById('clear-import-btn').addEventListener('click', () => {
+      document.getElementById('import-text').value = '';
+      document.getElementById('import-status').textContent = '';
+    });
+    document.getElementById('comp-new-game').addEventListener('click', () => {
+      document.getElementById('completion-overlay').classList.remove('show');
+      newGame();
+    });
+    document.getElementById('difficulty').addEventListener('change', e => {
+      currentDifficulty = e.target.value;
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        pauseTimer();
+      } else {
+        if (timerRunning) startTimer();
+      }
+    });
+  }
+
+  function newGame() {
+    solving = false;
+    if (solveTimeout) clearTimeout(solveTimeout);
+    currentDifficulty = document.getElementById('difficulty').value;
+    showProgress(true);
+    setTimeout(() => {
+      const puzzle = Core.generateRatedPuzzle(currentDifficulty, msg => {
+        document.getElementById('progress-text').textContent = msg;
+      });
+      solution = [...puzzle];
+      grid = new Array(81).fill(0);
+      given = new Array(81).fill(false);
+      pencilMarks = Array.from({ length: 81 }, () => new Set());
+      mistakes = 0;
+      hintsUsed = 0;
+      timerSeconds = 0;
+      historyStack = [];
+      historyIndex = -1;
+      hintState = null;
+      selectedCell = -1;
+
+      for (let i = 0; i < 81; i++) {
+        if (puzzle[i] !== 0) {
+          grid[i] = puzzle[i];
+          given[i] = true;
+        }
+      }
+
+      saveState();
+      render();
+      startTimer();
+      updateHintDisplay('New ' + currentDifficulty + ' puzzle generated. Select a cell and start solving!');
+      showProgress(false);
+    }, 50);
+  }
+
+  function showProgress(show) {
+    document.getElementById('progress-msg').classList.toggle('show', show);
+  }
+
+  function selectCell(idx) {
+    selectedCell = idx;
+    render();
+  }
+
+  function moveSelection(delta) {
+    if (selectedCell === -1) { selectCell(0); return; }
+    let newIdx = selectedCell + delta;
+    if (delta === -1 && selectedCell % 9 === 0) newIdx = selectedCell; // don't wrap left
+    if (delta === 1 && selectedCell % 9 === 8) newIdx = selectedCell; // don't wrap right
+    if (delta === -9 && selectedCell < 9) newIdx = selectedCell;
+    if (delta === 9 && selectedCell >= 72) newIdx = selectedCell;
+    if (newIdx >= 0 && newIdx < 81) selectCell(newIdx);
+  }
+
+  function inputDigit(d) {
+    if (selectedCell === -1 || given[selectedCell] || solving) return;
+    const idx = selectedCell;
+
+    if (pencilMode) {
+      saveState();
+      if (grid[idx] !== 0) return;
+      if (pencilMarks[idx].has(d)) pencilMarks[idx].delete(d);
+      else pencilMarks[idx].add(d);
+      render();
+      return;
+    }
+
+    saveState();
+    if (grid[idx] === d) {
+      grid[idx] = 0;
+    } else {
+      grid[idx] = d;
+      // Check if correct
+      if (mistakeCheck && solution[idx] !== 0 && d !== solution[idx]) {
+        mistakes++;
+        document.getElementById('mistakes').textContent = mistakes;
+      }
+      // Auto-remove from peers' pencil marks
+      for (const p of Core.peers(idx)) {
+        pencilMarks[p].delete(d);
+      }
+      // Clear own pencil marks
+      pencilMarks[idx].clear();
+    }
+    render();
+    checkCompletion();
+  }
+
+  function clearCell() {
+    if (selectedCell === -1 || given[selectedCell] || solving) return;
+    saveState();
+    grid[selectedCell] = 0;
+    pencilMarks[selectedCell].clear();
+    render();
+  }
+
+  function togglePencil() {
+    pencilMode = !pencilMode;
+    document.getElementById('pencil-btn').textContent = pencilMode ? '✏ Pencil: ON' : '✏ Pencil: OFF';
+    document.getElementById('pencil-btn').classList.toggle('primary', pencilMode);
+  }
+
+  function autoCandidates() {
+    if (solving) return;
+    saveState();
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] === 0) {
+        const cands = Core.computeCandidates(grid, i);
+        pencilMarks[i] = cands;
+      }
+    }
+    render();
+  }
+
+  function saveState() {
+    historyIndex++;
+    historyStack = historyStack.slice(0, historyIndex);
+    historyStack.push({
+      grid: [...grid],
+      pencil: pencilMarks.map(s => new Set(s))
+    });
+    if (historyStack.length > 200) {
+      historyStack.shift();
+      historyIndex--;
+    }
+  }
+
+  function undo() {
+    if (historyIndex < 0 || solving) return;
+    const state = historyStack[historyIndex];
+    grid = [...state.grid];
+    pencilMarks = state.pencil.map(s => new Set(s));
+    historyIndex--;
+    render();
+  }
+
+  function redo() {
+    if (historyIndex >= historyStack.length - 2 || solving) return;
+    historyIndex++;
+    const state = historyStack[historyIndex];
+    grid = [...state.grid];
+    pencilMarks = state.pencil.map(s => new Set(s));
+    render();
+  }
+
+  function render() {
+    const cells = document.querySelectorAll('.cell');
+    const conflicts = Core.findConflicts(grid);
+    const counts = Core.getDigitCounts(grid);
+    const selRow = selectedCell >= 0 ? Core.rowOf(selectedCell) : -1;
+    const selCol = selectedCell >= 0 ? Core.colOf(selectedCell) : -1;
+    const selBox = selectedCell >= 0 ? Core.boxOf(selectedCell) : -1;
+    const selDigit = selectedCell >= 0 ? grid[selectedCell] : 0;
+
+    let hintCells = new Set();
+    if (hintState && hintState.result) {
+      for (const c of hintState.result.cells) hintCells.add(c);
+      if (hintState.result.eliminations) {
+        for (const e of hintState.result.eliminations) hintCells.add(e.cell);
+      }
+    }
+
+    for (let i = 0; i < 81; i++) {
+      const cell = cells[i];
+      const r = Core.rowOf(i), c = Core.colOf(i), b = Core.boxOf(i);
+
+      cell.className = 'cell';
+      if (c === 2 || c === 5) cell.classList.add('box-right');
+      if (r === 2 || r === 5) cell.classList.add('row-bottom');
+
+      if (i === selectedCell) {
+        cell.classList.add('selected');
+      } else if (selRow >= 0) {
+        if (r === selRow || c === selCol || b === selBox) {
+          cell.classList.add('highlighted');
+        }
+      }
+
+      if (selDigit > 0 && grid[i] === selDigit && i !== selectedCell) {
+        cell.classList.add('same-digit');
+      }
+
+      if (conflicts.has(i)) {
+        cell.classList.add('conflict');
+      }
+
+      if (given[i]) {
+        cell.classList.add('given');
+      } else if (grid[i] > 0) {
+        cell.classList.add('user-digit');
+      }
+
+      if (hintCells.has(i)) {
+        cell.style.outline = '2px solid #f59e0b';
+        cell.style.outlineOffset = '-2px';
+      } else {
+        cell.style.outline = '';
+        cell.style.outlineOffset = '';
+      }
+
+      if (grid[i] > 0) {
+        cell.innerHTML = `<span class="main-digit">${grid[i]}</span>`;
+      } else if (pencilMarks[i].size > 0) {
+        let html = '<div class="pencil-grid">';
+        for (let d = 1; d <= 9; d++) {
+          html += `<span>${pencilMarks[i].has(d) ? d : ''}</span>`;
+        }
+        html += '</div>';
+        cell.innerHTML = html;
+      } else {
+        cell.innerHTML = '';
+      }
+    }
+
+    // Update numpad counts
+    for (let d = 1; d <= 9; d++) {
+      const el = document.getElementById('count-' + d);
+      const remaining = 9 - counts[d];
+      el.textContent = remaining;
+      const btn = el.parentElement;
+      btn.classList.toggle('complete', remaining <= 0);
+    }
+
+    document.getElementById('mistakes').textContent = mistakes;
+    document.getElementById('hints-used').textContent = hintsUsed;
+  }
+
+  function startTimer() {
+    timerRunning = true;
+    if (timerInterval) clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+      timerSeconds++;
+      updateTimerDisplay();
+    }, 1000);
+  }
+
+  function pauseTimer() {
+    timerRunning = false;
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  }
+
+  function updateTimerDisplay() {
+    const m = Math.floor(timerSeconds / 60);
+    const s = timerSeconds % 60;
+    document.getElementById('timer').textContent = m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function checkCompletion() {
+    if (Core.isComplete(grid)) {
+      pauseTimer();
+      const m = Math.floor(timerSeconds / 60);
+      const s = timerSeconds % 60;
+      document.getElementById('comp-time').textContent = `Time: ${m}:${(s < 10 ? '0' : '') + s}`;
+      document.getElementById('comp-mistakes').textContent = `Mistakes: ${mistakes}`;
+      document.getElementById('comp-hints').textContent = `Hints used: ${hintsUsed}`;
+      document.getElementById('completion-overlay').classList.add('show');
+      saveStats();
+    }
+  }
+
+  function updateHintDisplay(msg, active) {
+    const el = document.getElementById('hint-display');
+    el.textContent = msg;
+    el.classList.toggle('active', !!active);
+  }
+
+  function showHint() {
+    if (solving) return;
+    if (hintState && !hintState.applied) {
+      // Apply the hint
+      applyHint();
+      return;
+    }
+
+    const g = [...grid];
+    const result = Core.solveOneStep(g);
+    if (result.found) {
+      hintState = { result, applied: false };
+      hintsUsed++;
+      updateHintDisplay('💡 ' + result.description + ' — Click Hint again to apply.', true);
+      render();
+    } else {
+      // Try to find any empty cell and suggest
+      let empty = -1;
+      for (let i = 0; i < 81; i++) {
+        if (grid[i] === 0) { empty = i; break; }
+      }
+      if (empty >= 0) {
+        updateHintDisplay('No logical technique found. The solution has ' + solution[empty] + ' at R' + (Core.rowOf(empty)+1) + 'C' + (Core.colOf(empty)+1) + '.', true);
+      } else {
+        updateHintDisplay('Puzzle appears to be complete!');
+      }
+    }
+  }
+
+  function applyHint() {
+    if (!hintState || hintState.applied) return;
+    const result = hintState.result;
+    saveState();
+
+    if (result.placement) {
+      grid[result.placement.cell] = result.placement.digit;
+      given[result.placement.cell] = true;
+      for (const p of Core.peers(result.placement.cell)) {
+        pencilMarks[p].delete(result.placement.digit);
+      }
+      pencilMarks[result.placement.cell].clear();
+    }
+
+    hintState.applied = true;
+    hintState = null;
+    updateHintDisplay('Hint applied.', false);
+    render();
+    checkCompletion();
+  }
+
+  function autoSolve() {
+    if (solving) return;
+    solving = true;
+    updateHintDisplay('Auto-solving...', true);
+    const g = [...grid];
+
+    function step() {
+      if (!solving) return;
+      const result = Core.solveOneStep(g);
+      if (result.found) {
+        if (result.placement) {
+          g[result.placement.cell] = result.placement.digit;
+          grid[result.placement.cell] = result.placement.digit;
+          given[result.placement.cell] = true;
+          for (const p of Core.peers(result.placement.cell)) {
+            pencilMarks[p].delete(result.placement.digit);
+          }
+          pencilMarks[result.placement.cell].clear();
+        }
+        render();
+        solveTimeout = setTimeout(step, 80);
+      } else {
+        // Check if complete
+        if (Core.isComplete(g)) {
+          solving = false;
+          pauseTimer();
+          updateHintDisplay('Solved!', false);
+          checkCompletion();
+        } else {
+          solving = false;
+          updateHintDisplay('Cannot solve further with logical techniques.', false);
+        }
+      }
+    }
+    step();
+  }
+
+  function importPuzzle() {
+    const text = document.getElementById('import-text').value.trim();
+    const statusEl = document.getElementById('import-status');
+    if (text.length !== 81) {
+      statusEl.textContent = 'Error: expected 81 characters, got ' + text.length;
+      statusEl.style.color = 'var(--conflict)';
+      return;
+    }
+
+    const parsed = new Array(81);
+    for (let i = 0; i < 81; i++) {
+      const ch = text[i];
+      if (ch >= '1' && ch <= '9') parsed[i] = parseInt(ch);
+      else parsed[i] = 0;
+    }
+
+    const solutions = Core.countSolutions(parsed, 2);
+    if (solutions === 0) {
+      statusEl.textContent = 'Error: puzzle has no solution (invalid)';
+      statusEl.style.color = 'var(--conflict)';
+      return;
+    }
+
+    solving = false;
+    if (solveTimeout) clearTimeout(solveTimeout);
+    solution = [...parsed];
+    grid = new Array(81).fill(0);
+    given = new Array(81).fill(false);
+    pencilMarks = Array.from({ length: 81 }, () => new Set());
+    mistakes = 0;
+    hintsUsed = 0;
+    timerSeconds = 0;
+    historyStack = [];
+    historyIndex = -1;
+    hintState = null;
+    selectedCell = -1;
+
+    for (let i = 0; i < 81; i++) {
+      if (parsed[i] !== 0) {
+        grid[i] = parsed[i];
+        given[i] = true;
+      }
+    }
+
+    saveState();
+    render();
+    startTimer();
+    const rated = Core.rateDifficulty(parsed);
+    statusEl.textContent = 'Imported! Rated: ' + rated + (solutions > 1 ? ' (WARNING: multiple solutions)' : '');
+    statusEl.style.color = solutions > 1 ? 'var(--conflict)' : 'var(--success)';
+    updateHintDisplay('Imported puzzle loaded. Rated: ' + rated);
+  }
+
+  function toggleTheme() {
+    const html = document.documentElement;
+    const isDark = html.getAttribute('data-theme') === 'dark';
+    html.setAttribute('data-theme', isDark ? '' : 'dark');
+    document.getElementById('theme-toggle').textContent = isDark ? '🌙' : '☀️';
+    try { localStorage.setItem('sudoku-theme', isDark ? 'light' : 'dark'); } catch(e) {}
+  }
+
+  function loadTheme() {
+    try {
+      const theme = localStorage.getItem('sudoku-theme');
+      if (theme === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+        document.getElementById('theme-toggle').textContent = '☀️';
+      }
+    } catch(e) {}
+  }
+
+  function saveStats() {
+    try {
+      const stats = JSON.parse(localStorage.getItem('sudoku-stats') || '{}');
+      if (!stats[currentDifficulty]) stats[currentDifficulty] = { played: 0, bestTime: Infinity };
+      stats[currentDifficulty].played++;
+      if (timerSeconds < stats[currentDifficulty].bestTime) stats[currentDifficulty].bestTime = timerSeconds;
+      localStorage.setItem('sudoku-stats', JSON.stringify(stats));
+      loadStats();
+    } catch(e) {}
+  }
+
+  function loadStats() {
+    try {
+      const stats = JSON.parse(localStorage.getItem('sudoku-stats') || '{}');
+      const tbody = document.getElementById('stats-body');
+      tbody.innerHTML = '';
+      for (const diff of ['easy', 'medium', 'hard', 'expert']) {
+        const s = stats[diff] || { played: 0, bestTime: Infinity };
+        const tr = document.createElement('tr');
+        const best = s.bestTime === Infinity ? '-' :
+          Math.floor(s.bestTime / 60) + ':' + (s.bestTime % 60 < 10 ? '0' : '') + s.bestTime % 60;
+        tr.innerHTML = `<td>${diff.charAt(0).toUpperCase() + diff.slice(1)}</td><td>${s.played}</td><td>${best}</td>`;
+        tbody.appendChild(tr);
+      }
+    } catch(e) {}
+  }
+
+  return { init };
+})();
+
+document.addEventListener('DOMContentLoaded', App.init);
+</script>
+</body>
+</html>

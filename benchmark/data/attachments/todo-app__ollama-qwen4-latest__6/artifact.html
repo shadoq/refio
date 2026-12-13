@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Todo App</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 40px 16px;
+  }
+  .app {
+    background: #fff;
+    width: 100%;
+    max-width: 480px;
+    border-radius: 12px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+    padding: 24px;
+    height: fit-content;
+  }
+  h1 {
+    font-size: 1.6rem;
+    color: #333;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+  .input-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  #new-todo {
+    flex: 1;
+    padding: 12px 14px;
+    border: 2px solid #e0e0e0;
+    border-radius: 8px;
+    font-size: 1rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  #new-todo:focus { border-color: #667eea; }
+  #add-btn {
+    padding: 12px 18px;
+    background: #667eea;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  #add-btn:hover { background: #5568d3; }
+  .filters {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    justify-content: center;
+  }
+  .filter-btn {
+    padding: 6px 16px;
+    border: 2px solid #e0e0e0;
+    background: #fff;
+    border-radius: 20px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    color: #555;
+  }
+  .filter-btn.active {
+    background: #667eea;
+    color: #fff;
+    border-color: #667eea;
+  }
+  .filter-btn:hover:not(.active) { border-color: #667eea; color: #667eea; }
+  #todo-list { list-style: none; }
+  .todo-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 8px;
+    border-bottom: 1px solid #f0f0f0;
+    animation: fadeIn 0.2s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+  .todo-item:last-child { border-bottom: none; }
+  .todo-checkbox {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    accent-color: #667eea;
+    flex-shrink: 0;
+  }
+  .todo-text {
+    flex: 1;
+    font-size: 1rem;
+    color: #333;
+    word-break: break-word;
+  }
+  .todo-text.completed {
+    text-decoration: line-through;
+    color: #aaa;
+  }
+  .delete-btn {
+    padding: 6px 10px;
+    background: transparent;
+    border: none;
+    color: #e74c3c;
+    font-size: 1.1rem;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background 0.2s;
+    flex-shrink: 0;
+  }
+  .delete-btn:hover { background: #fdecea; }
+  .empty-state {
+    text-align: center;
+    color: #aaa;
+    padding: 32px 0;
+    font-size: 0.95rem;
+  }
+  .stats {
+    margin-top: 16px;
+    text-align: center;
+    font-size: 0.8rem;
+    color: #999;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>📝 Todo App</h1>
+  <div class="input-row">
+    <input type="text" id="new-todo" placeholder="What needs to be done?" maxlength="200">
+    <button id="add-btn">Add</button>
+  </div>
+  <div class="filters">
+    <button class="filter-btn active" data-filter="all">All</button>
+    <button class="filter-btn" data-filter="active">Active</button>
+    <button class="filter-btn" data-filter="completed">Completed</button>
+  </div>
+  <ul id="todo-list"></ul>
+  <div class="stats" id="stats"></div>
+</div>
+
+<script>
+(function() {
+  const STORAGE_KEY = 'todos_ollama-qwen4-latest_01';
+  let todos = [];
+  let currentFilter = 'all';
+
+  const input = document.getElementById('new-todo');
+  const addBtn = document.getElementById('add-btn');
+  const list = document.getElementById('todo-list');
+  const stats = document.getElementById('stats');
+  const filterBtns = document.querySelectorAll('.filter-btn');
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      todos = raw ? JSON.parse(raw) : [];
+    } catch(e) { todos = []; }
+  }
+
+  function save() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+  }
+
+  function render() {
+    list.innerHTML = '';
+    const filtered = todos.filter(t => {
+      if (currentFilter === 'active') return !t.completed;
+      if (currentFilter === 'completed') return t.completed;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'empty-state';
+      li.textContent = currentFilter === 'all' ? 'No todos yet. Add one above!' :
+                         currentFilter === 'active' ? 'No active todos.' : 'No completed todos.';
+      list.appendChild(li);
+    } else {
+      filtered.forEach(todo => {
+        const li = document.createElement('li');
+        li.className = 'todo-item';
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'todo-checkbox';
+        cb.checked = todo.completed;
+        cb.addEventListener('change', () => toggle(todo.id));
+
+        const span = document.createElement('span');
+        span.className = 'todo-text' + (todo.completed ? ' completed' : '');
+        span.textContent = todo.text;
+
+        const del = document.createElement('button');
+        del.className = 'delete-btn';
+        del.textContent = '✕';
+        del.title = 'Delete';
+        del.addEventListener('click', () => remove(todo.id));
+
+        li.appendChild(cb);
+        li.appendChild(span);
+        li.appendChild(del);
+        list.appendChild(li);
+      });
+    }
+
+    const active = todos.filter(t => !t.completed).length;
+    stats.textContent = `${active} active / ${todos.length} total`;
+  }
+
+  function addTodo() {
+    const text = input.value.trim();
+    if (!text) return;
+    todos.push({ id: Date.now(), text, completed: false });
+    input.value = '';
+    save();
+    render();
+    input.focus();
+  }
+
+  function toggle(id) {
+    const todo = todos.find(t => t.id === id);
+    if (todo) { todo.completed = !todo.completed; save(); render(); }
+  }
+
+  function remove(id) {
+    todos = todos.filter(t => t.id !== id);
+    save();
+    render();
+  }
+
+  addBtn.addEventListener('click', addTodo);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') addTodo(); });
+
+  filterBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      filterBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      render();
+    });
+  });
+
+  load();
+  render();
+})();
+</script>
+</body>
+</html>

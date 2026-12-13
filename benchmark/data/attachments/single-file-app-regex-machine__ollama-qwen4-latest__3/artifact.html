@@ -1,0 +1,2662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Regex Machine</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#c9d1d9;min-height:100vh}
+h1{padding:12px 20px;background:#161b22;border-bottom:1px solid #30363d;font-size:1.3em;color:#58a6ff}
+.tabs{display:flex;background:#161b22;border-bottom:1px solid #30363d}
+.tab{padding:10px 20px;cursor:pointer;border:none;background:none;color:#8b949e;font-size:14px;border-bottom:2px solid transparent}
+.tab.active{color:#58a6ff;border-bottom-color:#58a6ff}
+.tab:hover{color:#c9d1d9}
+.panel{display:none;padding:16px}
+.panel.active{display:block}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.controls input,.controls textarea,select{background:#0d1117;border:1px solid #30363d;color:#c9d1d9;padding:8px 12px;border-radius:6px;font-size:14px;font-family:inherit}
+.controls input:focus,.controls textarea:focus{outline:none;border-color:#58a6ff}
+#pattern-input{flex:1;min-width:200px;font-family:'Courier New',monospace;font-size:16px}
+button{background:#238636;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;font-size:13px}
+button:hover{background:#2ea043}
+button.secondary{background:#30363d}
+button.secondary:hover{background:#484f58}
+button.danger{background:#da3633}
+button.danger:hover{background:#f85149}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+@media(max-width:900px){.grid-2,.grid-3{grid-template-columns:1fr}}
+.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;overflow:auto}
+.card h3{color:#58a6ff;margin-bottom:10px;font-size:14px}
+.card h3 .badge{background:#30363d;color:#8b949e;padding:2px 8px;border-radius:10px;font-size:11px;margin-left:8px}
+#test-text{width:100%;min-height:120px;resize:vertical;font-family:'Courier New',monospace;font-size:14px}
+.match-hl{background:#2ea04344;border:1px solid #2ea043;border-radius:2px}
+.test-list{list-style:none;max-height:300px;overflow-y:auto}
+.test-list li{padding:6px 10px;border-bottom:1px solid #21262d;font-family:'Courier New',monospace;font-size:13px;display:flex;align-items:center;gap:8px}
+.test-list li .mark{font-weight:bold;min-width:20px;text-align:center}
+.test-list li .pass{color:#2ea043}
+.test-list li .fail{color:#f85149}
+.svg-container{width:100%;overflow:auto;background:#0d1117;border:1px solid #30363d;border-radius:6px;min-height:200px}
+.svg-container svg{display:block}
+.error-msg{color:#f85149;padding:8px;background:#f851491a;border:1px solid #f85149;border-radius:6px;margin-bottom:10px;display:none}
+.error-msg.visible{display:block}
+.ast-tree{font-family:'Courier New',monospace;font-size:13px;line-height:1.6}
+.ast-node{padding-left:20px;border-left:1px solid #30363d;margin-left:8px}
+.ast-node-label{color:#58a6ff;cursor:default}
+.ast-node-value{color:#c9d1d9}
+.anim-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.anim-controls input[type=range]{width:100px}
+.state-circle{cursor:default}
+.state-circle circle{transition:fill 0.2s}
+.edge-label{font-size:11px;fill:#8b949e}
+.examples-grid{display:flex;flex-wrap:wrap;gap:6px}
+.examples-grid button{font-size:12px;padding:5px 10px}
+.info-bar{display:flex;gap:16px;padding:8px 20px;background:#161b22;border-bottom:1px solid #30363d;font-size:12px;color:#8b949e}
+.info-bar span{color:#58a6ff}
+</style>
+</head>
+<body>
+<h1>Regex Machine — Engine &amp; Visualizer</h1>
+<div class="info-bar" id="info-bar">
+  <div>NFA states: <span id="info-nfa">0</span></div>
+  <div>DFA states: <span id="info-dfa">0</span></div>
+  <div>Min DFA states: <span id="info-min">0</span></div>
+</div>
+<div class="tabs" id="tabs">
+  <button class="tab active" data-panel="workbench">Workbench</button>
+  <button class="tab" data-panel="ast">AST</button>
+  <button class="tab" data-panel="nfa">NFA</button>
+  <button class="tab" data-panel="dfa">DFA</button>
+  <button class="tab" data-panel="mindfa">Minimized DFA</button>
+  <button class="tab" data-panel="animation">Animation</button>
+</div>
+
+<div class="panel active" id="panel-workbench">
+  <div class="error-msg" id="error-display"></div>
+  <div class="controls">
+    <input type="text" id="pattern-input" placeholder="Enter regex pattern..." value="[a-z]+@[a-z]+\.com">
+    <button id="btn-example-email">Email</button>
+    <button id="btn-example-date">Date</button>
+    <button id="btn-example-hex">Hex Color</button>
+    <button id="btn-example-id">Identifier</button>
+    <button id="btn-example-bin3">Bin div3</button>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Test Text (matches highlighted)</h3>
+      <textarea id="test-text">hello@example.com
+world@test.org
+foo@bar.com
+invalid
+a@b.co</textarea>
+    </div>
+    <div class="card">
+      <h3>Test Strings <span class="badge" id="test-count"></span></h3>
+      <ul class="test-list" id="test-list"></ul>
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="panel-ast">
+  <div class="card">
+    <h3>Abstract Syntax Tree</h3>
+    <div class="ast-tree" id="ast-display"></div>
+  </div>
+</div>
+
+<div class="panel" id="panel-nfa">
+  <div class="card">
+    <h3>NFA (Thompson's Construction) <span class="badge" id="nfa-badge">0 states</span></h3>
+    <div class="svg-container" id="nfa-svg-container"></div>
+    <button class="secondary" id="btn-export-nfa" style="margin-top:8px">Export SVG</button>
+  </div>
+</div>
+
+<div class="panel" id="panel-dfa">
+  <div class="card">
+    <h3>DFA (Subset Construction) <span class="badge" id="dfa-badge">0 states</span></h3>
+    <div class="svg-container" id="dfa-svg-container"></div>
+    <button class="secondary" id="btn-export-dfa" style="margin-top:8px">Export SVG</button>
+  </div>
+</div>
+
+<div class="panel" id="panel-mindfa">
+  <div class="card">
+    <h3>Minimized DFA (Hopcroft) <span class="badge" id="min-badge">0 states</span></h3>
+    <div class="svg-container" id="min-svg-container"></div>
+    <button class="secondary" id="btn-export-min" style="margin-top:8px">Export SVG</button>
+  </div>
+</div>
+
+<div class="panel" id="panel-animation">
+  <div class="card">
+    <h3>Step-by-Step Matching</h3>
+    <div class="controls anim-controls">
+      <input type="text" id="anim-input" placeholder="Input string to match..." value="hello">
+      <button id="btn-anim-play">▶ Play</button>
+      <button id="btn-anim-pause">⏸ Pause</button>
+      <button id="btn-anim-step-f">⏭ Step</button>
+      <button id="btn-anim-step-b">⏮ Back</button>
+      <label>Speed: <input type="range" id="anim-speed" min="50" max="2000" value="500"></label>
+    </div>
+    <div class="grid-2" style="margin-top:12px">
+      <div>
+        <h3 style="color:#58a6ff;margin-bottom:8px">NFA Active States</h3>
+        <div class="svg-container" id="anim-nfa-container"></div>
+      </div>
+      <div>
+        <h3 style="color:#58a6ff;margin-bottom:8px">DFA Current State</h3>
+        <div class="svg-container" id="anim-dfa-container"></div>
+      </div>
+    </div>
+    <div style="margin-top:8px;font-family:monospace;font-size:14px">
+      Input: <span id="anim-display-input"></span>
+    </div>
+  </div>
+</div>
+
+<script id="engine">
+// ============================================================
+// REGEX ENGINE — pure JavaScript, no DOM, runs in Node
+// ============================================================
+
+// --- Parser: builds an AST, reports syntax errors with position ---
+function parsePattern(pattern) {
+  let pos = 0;
+  const len = pattern.length;
+
+  function error(msg) {
+    const e = new Error(msg + ' at position ' + pos);
+    e.position = pos;
+    throw e;
+  }
+  function peek() { return pos < len ? pattern[pos] : null; }
+  function advance() { return pattern[pos++]; }
+
+  function parseAlternation() {
+    const branches = [parseConcat()];
+    while (peek() === '|') { advance(); branches.push(parseConcat()); }
+    if (branches.length === 1) return branches[0];
+    return { type: 'Alternation', branches: branches };
+  }
+
+  function parseConcat() {
+    const nodes = [];
+    while (pos < len && peek() !== ')' && peek() !== '|') nodes.push(parseQuantified());
+    if (nodes.length === 0) return { type: 'Empty' };
+    if (nodes.length === 1) return nodes[0];
+    return { type: 'Concat', nodes: nodes };
+  }
+
+  function parseQuantified() {
+    let node = parseAtom();
+    while (pos < len) {
+      const c = peek();
+      if (c === '*') { advance(); node = { type: 'Rep', node: node, min: 0, max: Infinity }; }
+      else if (c === '+') { advance(); node = { type: 'Rep', node: node, min: 1, max: Infinity }; }
+      else if (c === '?') { advance(); node = { type: 'Rep', node: node, min: 0, max: 1 }; }
+      else if (c === '{') {
+        const saved = pos; advance();
+        let minStr = ''; while (pos < len && peek() >= '0' && peek() <= '9') minStr += advance();
+        const min = minStr ? parseInt(minStr) : 0;
+        if (peek() === '}') { advance(); node = { type: 'Rep', node: node, min: min, max: min }; }
+        else if (peek() === ',') {
+          advance();
+          let maxStr = ''; while (pos < len && peek() >= '0' && peek() <= '9') maxStr += advance();
+          if (peek() === '}') { advance(); node = { type: 'Rep', node: node, min: min, max: maxStr ? parseInt(maxStr) : Infinity }; }
+          else { pos = saved; break; } // not a valid counted rep: treat '{' as literal
+        } else { pos = saved; break; }
+      } else break;
+    }
+    return node;
+  }
+
+  function parseAtom() {
+    const c = peek();
+    if (c === null) error('Unexpected end of pattern');
+    if (c === '(') { advance(); const node = parseAlternation(); if (peek() !== ')') error('Expected )'); advance(); return { type: 'Group', node: node }; }
+    if (c === '[') return parseCharClass();
+    if (c === '.') { advance(); return { type: 'Dot' }; }
+    if (c === '\\') { advance(); return parseEscape(); }
+    if (c === ')') error('Unexpected )');
+    advance();
+    return { type: 'Char', char: c };
+  }
+
+  function parseEscape() {
+    const c = advance();
+    if (c === null) error('Unexpected end after \\');
+    if ('dDwWsS'.includes(c)) return { type: 'ShorthandClass', kind: c };
+    return { type: 'Char', char: c };
+  }
+
+  function parseCharClass() {
+    advance(); // [
+    let negate = false;
+    if (peek() === '^') { negate = true; advance(); }
+    const chars = [];
+    let first = true;
+    while (peek() !== ']' || first) {
+      first = false;
+      if (peek() === null) error('Unterminated character class');
+      let lo;
+      if (peek() === '\\') {
+        advance();
+        const esc = advance();
+        if (esc === null) error('Unterminated escape in class');
+        if ('dDwWsS'.includes(esc)) { for (const ch of expandShorthandLocal(esc)) chars.push(ch); continue; }
+        lo = esc;
+      } else lo = advance();
+      if (peek() === '-' && pos + 1 < len && pattern[pos + 1] !== ']') {
+        advance(); // -
+        let hi;
+        if (peek() === '\\') { advance(); hi = advance(); }
+        else hi = advance();
+        for (let i = lo.charCodeAt(0); i <= hi.charCodeAt(0); i++) chars.push(String.fromCharCode(i));
+      } else chars.push(lo);
+    }
+    advance(); // ]
+    return { type: 'CharClass', chars: chars, negate: negate };
+  }
+
+  const result = parseAlternation();
+  if (pos < len) error('Unexpected character');
+  return result;
+}
+
+// --- Character set expansion for shorthand escapes ---
+function expandShorthandLocal(kind) {
+  const out = [];
+  const push = (a, b) => { for (let i = a; i <= b; i++) out.push(String.fromCharCode(i)); };
+  if (kind === 'd') push(48, 57);
+  else if (kind === 'D') { for (let i = 32; i <= 126; i++) if (i < 48 || i > 57) out.push(String.fromCharCode(i)); }
+  else if (kind === 'w') { push(65, 90); push(97, 122); push(48, 57); out.push('_'); }
+  else if (kind === 'W') { for (let i = 32; i <= 126; i++) { const isWord = (i >= 65 && i <= 90) || (i >= 97 && i <= 122) || (i >= 48 && i <= 57) || i === 95; if (!isWord) out.push(String.fromCharCode(i)); } }
+  else if (kind === 's') { for (const c of [' ', '\t', '\n', '\r', '\f']) out.push(c); }
+  else if (kind === 'S') { for (let i = 32; i <= 126; i++) { const c = String.fromCharCode(i); if (![' ', '\t', '\n', '\r', '\f'].includes(c)) out.push(c); } }
+  return out;
+}
+
+// Resolve an atom node to a Set of characters it matches
+function charSetOfNode(node) {
+  if (node.type === 'Char') return new Set([node.char]);
+  if (node.type === 'CharClass') {
+    if (!node.negate) return new Set(node.chars);
+    const universe = new Set();
+    for (let i = 32; i <= 126; i++) universe.add(String.fromCharCode(i));
+    for (const c of node.chars) universe.delete(c);
+    return universe;
+  }
+  if (node.type === 'Dot') { const s = new Set(); for (let i = 32; i <= 126; i++) s.add(String.fromCharCode(i)); return s; }
+  if (node.type === 'ShorthandClass') return new Set(expandShorthandLocal(node.kind));
+  return new Set();
+}
+
+// --- AST to NFA (Thompson's construction) ---
+function buildNFA(ast) {
+  const states = [];
+  function newState() { states.push({ id: states.length, epsilon: [], transitions: [] }); return states.length - 1; }
+  function addEps(a, b) { if (!states[a].epsilon.includes(b)) states[a].epsilon.push(b); }
+
+  // Returns { start, accept }
+  function build(node) {
+    switch (node.type) {
+      case 'Empty': { const s = newState(), e = newState(); addEps(s, e); return { start: s, accept: e }; }
+      case 'Char': case 'CharClass': case 'Dot': case 'ShorthandClass': {
+        const s = newState(), e = newState();
+        states[s].transitions.push({ charSet: charSetOfNode(node), target: e });
+        return { start: s, accept: e };
+      }
+      case 'Group': return build(node.node);
+      case 'Concat': {
+        const parts = node.nodes.map(build);
+        for (let i = 0; i < parts.length - 1; i++) addEps(parts[i].accept, parts[i + 1].start);
+        return { start: parts[0].start, accept: parts[parts.length - 1].accept };
+      }
+      case 'Alternation': {
+        const parts = node.branches.map(build);
+        const s = newState(), e = newState();
+        for (const p of parts) { addEps(s, p.start); addEps(p.accept, e); }
+        return { start: s, accept: e };
+      }
+      case 'Rep': {
+        const inner = build(node.node);
+        const min = node.min, max = node.max;
+        if (max === Infinity) {
+          // min copies mandatory, then star of inner
+          let prev = inner;
+          for (let i = 1; i < min; i++) { const cp = build(node.node); addEps(prev.accept, cp.start); prev = cp; }
+          const s = newState();
+          addEps(s, inner.start);
+          addEps(inner.accept, inner.start); // loop back
+          addEps(inner.accept, prev.accept); // exit after >= min copies
+          return { start: s, accept: prev.accept };
+        }
+        // finite max: build (max - min) optional copies chained after min mandatory copies
+        let chainStart = null, chainAccept = null;
+        // mandatory part: min copies concatenated
+        let mandatory = null;
+        for (let i = 0; i < min; i++) {
+          const cp = build(node.node);
+          if (!mandatory) mandatory = cp;
+          else { addEps(mandatory.accept, cp.start); mandatory = cp; }
+        }
+        if (max > min) {
+          // optional copies: for each extra copy, a bypass epsilon around it
+          let cur = mandatory || { start: newState(), accept: newState() };
+          if (!mandatory) { /* min=0, max>0: need at least one optional */ }
+          let tail = mandatory ? mandatory.accept : cur.accept;
+          for (let i = min; i < max; i++) {
+            const cp = build(node.node);
+            const byp = newState();
+            addEps(tail, cp.start); // enter copy
+            addEps(tail, byp);      // or bypass
+            addEps(cp.accept, byp); // after copy, reach bypass
+            tail = byp;
+          }
+          return { start: mandatory ? mandatory.start : cur.start, accept: tail };
+        }
+        // max === min (exact count)
+        return { start: mandatory.start, accept: mandatory.accept };
+      }
+      default: throw new Error('Unknown node type: ' + node.type);
+    }
+  }
+
+  const result = build(ast);
+  return { states: states, start: result.start, accepting: new Set([result.accept]) };
+}
+
+// --- Epsilon closure ---
+function epsilonClosure(nfa, stateSet) {
+  const stack = [...stateSet];
+  const visited = new Set(stateSet);
+  while (stack.length) {
+    const s = stack.pop();
+    for (const t of nfa.states[s].epsilon) if (!visited.has(t)) { visited.add(t); stack.push(t); }
+  }
+  return visited;
+}
+
+// --- NFA to DFA (subset construction) ---
+function nfaToDfa(nfa) {
+  const dfaStates = [];
+  const stateMap = new Map();
+  function getOrCreate(nfaSet) {
+    const key = [...nfaSet].sort((a, b) => a - b).join(',');
+    if (stateMap.has(key)) return stateMap.get(key);
+    const id = dfaStates.length;
+    let isAcc = false;
+    for (const s of nfaSet) if (nfa.accepting.has(s)) { isAcc = true; break; }
+    stateMap.set(key, id);
+    dfaStates.push({ id: id, nfaStates: nfaSet, transitions: {}, accepting: isAcc });
+    return id;
+  }
+
+  // Collect alphabet: every character that appears in any NFA transition
+  const allChars = new Set();
+  for (const s of nfa.states) for (const t of s.transitions) for (const c of t.charSet) allChars.add(c);
+  const charArray = [...allChars].sort();
+
+  const startSet = epsilonClosure(nfa, new Set([nfa.start]));
+  const startId = getOrCreate(startSet);
+
+  const queue = [startId];
+  const seen = new Set([startId]);
+  while (queue.length) {
+    const id = queue.shift();
+    const nfaSet = dfaStates[id].nfaStates;
+    for (const c of charArray) {
+      const nextSet = new Set();
+      for (const s of nfaSet) {
+        for (const t of nfa.states[s].transitions) {
+          if (t.charSet.has(c)) {
+            const closure = epsilonClosure(nfa, new Set([t.target]));
+            for (const x of closure) nextSet.add(x);
+          }
+        }
+      }
+      if (nextSet.size > 0) {
+        const nid = getOrCreate(nextSet);
+        dfaStates[id].transitions[c] = nid;
+        if (!seen.has(nid)) { seen.add(nid); queue.push(nid); }
+      }
+    }
+  }
+  return { states: dfaStates, start: startId, accepting: new Set(dfaStates.filter(s => s.accepting).map(s => s.id)) };
+}
+
+// --- DFA minimization (Hopcroft's algorithm) ---
+function minimizeDFA(dfa) {
+  const n = dfa.states.length;
+  if (n === 0) return { states: [], start: -1, accepting: new Set() };
+
+  // Alphabet
+  const allChars = new Set();
+  for (const s of dfa.states) for (const c in s.transitions) allChars.add(c);
+  const charArray = [...allChars].sort();
+
+  // Initial partition: accepting vs non-accepting
+  const groups = [];
+  const groupOf = new Array(n);
+  const acc = [], non = [];
+  for (const s of dfa.states) (s.accepting ? acc : non).push(s.id);
+  if (acc.length) groups.push(new Set(acc));
+  if (non.length) groups.push(new Set(non));
+  groups.forEach((g, gi) => g.forEach(id => { groupOf[id] = gi; }));
+
+  // Hopcroft: refine using a worklist of "splitter" groups
+  const W = groups.map((_, i) => i);
+  // delta(group, char) -> group id or -1
+  function deltaGroup(gi, c) {
+    // pick any state in the group
+    for (const id of groups[gi]) {
+      const t = dfa.states[id].transitions[c];
+      if (t !== undefined) return groupOf[t];
+    }
+    return -1;
+  }
+
+  let changed = true;
+  while (W.length) {
+    const gi = W.shift();
+    const A = groups[gi];
+    const newGroups = [];
+    for (const c of charArray) {
+      // partition A by delta(A, c)
+      const buckets = new Map();
+      for (const id of A) {
+        const t = dfa.states[id].transitions[c];
+        const key = t !== undefined ? groupOf[t] : -1;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(id);
+      }
+      if (buckets.size <= 1) continue;
+      // split A into the buckets; each bucket becomes its own group
+      for (const [key, members] of buckets) {
+        const gset = new Set(members);
+        const newGi = groups.length;
+        groups.push(gset);
+        members.forEach(id => { groupOf[id] = newGi; });
+        // Hopcroft worklist rule: add the smaller of (A\members, members) intersected with W
+        const smaller = (A.size > members.length) ? gset : new Set([...A].filter(x => !gset.has(x)));
+        // push smaller if it was in W, else push complement
+        if (W.includes(gi)) {
+          const idx = W.indexOf(gi);
+          W[idx] = smaller;
+          if (A.size - members.length > 0) W.push(new Set([...A].filter(x => !gset.has(x))));
+        } else {
+          W.push(smaller);
+        }
+        newGroups.push(gset);
+      }
+      changed = true;
+    }
+    // rebuild groups array from groupOf to keep consistent
+    if (changed) {
+      const rebuilt = new Array(groups.length);
+      for (let i = 0; i < groups.length; i++) rebuilt[i] = new Set();
+      for (let id = 0; id < n; id++) rebuilt[groupOf[id]].add(id);
+      // compact: drop empty groups
+      const compact = rebuilt.filter(g => g.size > 0);
+      groups.length = 0;
+      compact.forEach(g => groups.push(g));
+      // recompute groupOf
+      groups.forEach((g, gi) => g.forEach(id => { groupOf[id] = gi; }));
+      // rebuild W to reference current groups
+      W.length = 0;
+      for (let i = 0; i < groups.length; i++) W.push(i);
+      changed = false;
+      break; // restart the while with fresh W
+    }
+  }
+
+  // Build minimized DFA: one state per group
+  const minStates = groups.map((g, gi) => {
+    let repId = -1;
+    for (const id of g) { repId = id; break; }
+    const repState = dfa.states[repId];
+    const transitions = {};
+    for (const c in repState.transitions) {
+      const t = repState.transitions[c];
+      transitions[c] = groupOf[t];
+    }
+    return { id: gi, transitions: transitions, accepting: repState.accepting, rep: repId };
+  });
+  const startState = groupOf[dfa.start];
+  const minAccepting = new Set(minStates.filter(s => s.accepting).map(s => s.id));
+  return { states: minStates, start: startState, accepting: minAccepting };
+}
+
+// --- Matchers ---
+function matchWhole(pattern, text) {
+  try {
+    const ast = parsePattern(pattern);
+    const nfa = buildNFA(ast);
+    const dfa = nfaToDfa(nfa);
+    const minDfa = minimizeDFA(dfa);
+    let cur = minDfa.start;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      const st = minDfa.states[cur];
+      if (st && st.transitions[c] !== undefined) cur = st.transitions[c];
+      else return false;
+    }
+    return minDfa.accepting.has(cur);
+  } catch (e) {
+    return false;
+  }
+}
+
+// searchAll: leftmost, longest match at each start, non-overlapping (like JS regex scanning)
+function searchAll(pattern, text) {
+  try {
+    const ast = parsePattern(pattern);
+    const nfa = buildNFA(ast);
+    const dfa = nfaToDfa(nfa);
+    const minDfa = minimizeDFA(dfa);
+    const matches = [];
+    let i = 0;
+    while (i <= text.length) {
+      let cur = minDfa.start;
+      let bestEnd = -1;
+      // run forward from i, tracking the longest prefix that ends in an accepting state
+      for (let j = i; j <= text.length; j++) {
+        if (j > i) {
+          const c = text[j - 1];
+          const st = minDfa.states[cur];
+          if (st && st.transitions[c] !== undefined) cur = st.transitions[c];
+          else break;
+        }
+        if (minDfa.accepting.has(cur)) bestEnd = j;
+      }
+      if (bestEnd > i) {
+        matches.push({ start: i, end: bestEnd });
+        i = bestEnd;
+      } else {
+        i++;
+      }
+    }
+    return matches;
+  } catch (e) {
+    return [];
+  }
+}
+
+// --- Export for Node ---
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { parsePattern, buildNFA, nfaToDfa, minimizeDFA, matchWhole, searchAll };
+}
+
+<script>
+// ============================================================
+// VISUALIZER & WORKBENCH — browser only
+// ============================================================
+
+// --- Tab switching ---
+document.getElementById('tabs').addEventListener('click', function(e) {
+  if (e.target.classList.contains('tab')) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    e.target.classList.add('active');
+    document.getElementById('panel-' + e.target.dataset.panel).classList.add('active');
+  }
+});
+
+// --- Example patterns ---
+const examples = {
+  'btn-example-email': '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}',
+  'btn-example-date': '[0-9]{4}-[0-9]{2}-[0-9]{2}',
+  'btn-example-hex': '#[0-9a-fA-F]{6}',
+  'btn-example-id': '[a-zA-Z_][a-zA-Z0-9_]*',
+  'btn-example-bin3': '(0|1(01*0)*1)*'
+};
+
+for (let [id, pat] of Object.entries(examples)) {
+  document.getElementById(id).addEventListener('click', function() {
+    document.getElementById('pattern-input').value = pat;
+    update();
+  });
+}
+
+// --- SVG Graph Rendering ---
+function renderGraph(containerId, automaton, title) {
+  let container = document.getElementById(containerId);
+  if (!automaton || automaton.states.length === 0) {
+    container.innerHTML = '<p style="color:#8b949e;padding:20px">No automaton to display</p>';
+    return;
+  }
+
+  let states = automaton.states;
+  let n = states.length;
+
+  // BFS layering from start
+  let layers = [];
+  let visited = new Set();
+  let queue = [automaton.start];
+  visited.add(automaton.start);
+  let layer = 0;
+
+  while (queue.length > 0) {
+    let size = queue.length;
+    layers.push([]);
+    let nextQueue = [];
+    for (let sid of queue) {
+      layers[layer].push(sid);
+      let st = states[sid];
+      if (st) {
+        let targets = [];
+        for (let c in st.transitions) targets.push(st.transitions[c]);
+        for (let t of targets) {
+          if (!visited.has(t)) {
+            visited.add(t);
+            nextQueue.push(t);
+          }
+        }
+      }
+    }
+    queue = nextQueue;
+    layer++;
+  }
+
+  // Add unvisited states
+  for (let i = 0; i < n; i++) {
+    if (!visited.has(i)) {
+      if (layers.length === 0) layers.push([]);
+      layers[layers.length - 1].push(i);
+      visited.add(i);
+    }
+  }
+
+  let numLayers = layers.length;
+  let maxPerLayer = Math.max(...layers.map(l => l.length));
+  let layerHeight = 120;
+  let stateSpacing = 80;
+  let svgWidth = Math.max(600, maxPerLayer * stateSpacing + 100);
+  let svgHeight = Math.max(300, numLayers * layerHeight + 100);
+
+  // Position states
+  let positions = new Map();
+  for (let l = 0; l < layers.length; l++) {
+    let row = layers[l];
+    let rowWidth = row.length * stateSpacing;
+    let offsetX = (svgWidth - rowWidth) / 2 + stateSpacing / 2;
+    for (let i = 0; i < row.length; i++) {
+      positions.set(row[i], { x: offsetX + i * stateSpacing, y: 60 + l * layerHeight });
+    }
+  }
+
+  // Build SVG
+  let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', svgWidth);
+  svg.setAttribute('height', svgHeight);
+  svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+  svg.style.background = '#0d1117';
+
+  // Defs for arrowheads
+  let defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  let marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'arrow-' + containerId);
+  marker.setAttribute('viewBox', '0 0 10 10');
+  marker.setAttribute('refX', '10');
+  marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '8');
+  marker.setAttribute('markerHeight', '8');
+  marker.setAttribute('orient', 'auto');
+  let path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M 0 0 L 10 5 L 0 10 Z');
+  path.setAttribute('fill', '#484f58');
+  marker.appendChild(path);
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  // Draw edges
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let edgeGroups = {};
+    for (let c in st.transitions) {
+      let tid = st.transitions[c];
+      let key = tid;
+      if (!edgeGroups[key]) edgeGroups[key] = [];
+      edgeGroups[key].push(c);
+    }
+
+    for (let tid in edgeGroups) {
+      let tpos = positions.get(parseInt(tid));
+      if (!tpos) continue;
+      let chars = edgeGroups[tid];
+      let label = chars.length <= 3 ? chars.join('') : chars.length + ' chars';
+
+      let dx = tpos.x - pos.x;
+      let dy = tpos.y - pos.y;
+      let dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist === 0) continue;
+
+      let r = 20;
+      let sx = pos.x + (dx / dist) * r;
+      let sy = pos.y + (dy / dist) * r;
+      let ex = tpos.x - (dx / dist) * r;
+      let ey = tpos.y - (dy / dist) * r;
+
+      let line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', sx);
+      line.setAttribute('y1', sy);
+      line.setAttribute('x2', ex);
+      line.setAttribute('y2', ey);
+      line.setAttribute('stroke', '#30363d');
+      line.setAttribute('stroke-width', '1.5');
+      line.setAttribute('marker-end', `url(#arrow-${containerId})`);
+      svg.appendChild(line);
+
+      let mx = (sx + ex) / 2;
+      let my = (sy + ey) / 2;
+      let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', mx);
+      text.setAttribute('y', my - 8);
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('fill', '#8b949e');
+      text.setAttribute('font-size', '11');
+      text.textContent = label;
+      svg.appendChild(text);
+    }
+  }
+
+  // Draw states
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+    let circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', pos.x);
+    circle.setAttribute('cy', pos.y);
+    circle.setAttribute('r', '20');
+    circle.setAttribute('fill', st.accepting ? '#1a3a1a' : '#161b22');
+    circle.setAttribute('stroke', sid === automaton.start ? '#58a6ff' : (st.accepting ? '#2ea043' : '#484f58'));
+    circle.setAttribute('stroke-width', sid === automaton.start ? '3' : '2');
+    g.appendChild(circle);
+
+    if (st.accepting) {
+      let inner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      inner.setAttribute('cx', pos.x);
+      inner.setAttribute('cy', pos.y);
+      inner.setAttribute('r', '16');
+      inner.setAttribute('fill', 'none');
+      inner.setAttribute('stroke', '#2ea043');
+      inner.setAttribute('stroke-width', '1');
+      g.appendChild(inner);
+    }
+
+    let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', pos.x);
+    text.setAttribute('y', pos.y + 5);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('fill', '#c9d1d9');
+    text.setAttribute('font-size', '12');
+    text.textContent = sid;
+    g.appendChild(text);
+
+    svg.appendChild(g);
+  }
+
+  // Start arrow
+  let startPos = positions.get(automaton.start);
+  if (startPos) {
+    let arrow = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    arrow.setAttribute('x1', startPos.x - 50);
+    arrow.setAttribute('y1', startPos.y);
+    arrow.setAttribute('x2', startPos.x - 22);
+    arrow.setAttribute('y2', startPos.y);
+    arrow.setAttribute('stroke', '#58a6ff');
+    arrow.setAttribute('stroke-width', '2');
+    arrow.setAttribute('marker-end', `url(#arrow-${containerId})`);
+    svg.appendChild(arrow);
+  }
+
+  container.innerHTML = '';
+  container.appendChild(svg);
+}
+
+// --- AST Tree Display ---
+function renderAST(ast) {
+  let container = document.getElementById('ast-display');
+  container.innerHTML = '';
+
+  function nodeLabel(node) {
+    if (!node) return '';
+    switch (node.type) {
+      case 'Empty': return 'Empty';
+      case 'Char': return 'Char: ' + JSON.stringify(node.char);
+      case 'Dot': return 'Dot (.)';
+      case 'CharClass': return 'CharClass: [' + (node.negate ? '^' : '') + node.chars.join('') + ']';
+      case 'ShorthandClass': return 'Shorthand: \\' + node.kind;
+      case 'Group': return 'Group (...)';
+      case 'Concat': return 'Concat (' + node.nodes.length + ')';
+      case 'Alternation': return 'Alternation (' + node.branches.length + ')';
+      case 'Rep': return 'Rep {' + node.min + ',' + (node.max === Infinity ? '∞' : node.max) + '}';
+      default: return node.type;
+    }
+  }
+
+  function renderNode(node, parent) {
+    if (!node) return;
+    let div = document.createElement('div');
+    div.className = 'ast-node';
+    let label = document.createElement('span');
+    label.className = 'ast-node-label';
+    label.textContent = nodeLabel(node);
+    div.appendChild(label);
+
+    if (node.type === 'Concat') {
+      for (let child of node.nodes) renderNode(child, div);
+    } else if (node.type === 'Alternation') {
+      for (let child of node.branches) renderNode(child, div);
+    } else if (node.type === 'Group' || node.type === 'Rep') {
+      renderNode(node.node, div);
+    }
+
+    parent.appendChild(div);
+  }
+
+  renderNode(ast, container);
+}
+
+// --- Animation ---
+let animState = { playing: false, step: 0, timer: null, input: '', nfaActive: new Set(), dfaCurrent: -1 };
+
+function computeAnimSteps(pattern, input) {
+  try {
+    let ast = parsePattern(pattern);
+    let nfa = buildNFA(ast);
+    let dfa = nfaToDfa(nfa);
+    let minDfa = minimizeDFA(dfa);
+
+    let steps = [{ nfaActive: new Set([nfa.start]), dfaCurrent: minDfa.start }];
+
+    // NFA simulation
+    let nfaCurrent = epsilonClosure(nfa, new Set([nfa.start]));
+    let dfaCurrent = minDfa.start;
+
+    for (let i = 0; i < input.length; i++) {
+      let c = input[i];
+      // NFA step
+      let nextNfa = new Set();
+      for (let s of nfaCurrent) {
+        for (let t of nfa.states[s].transitions) {
+          if (t.charSet.has(c)) {
+            let closure = epsilonClosure(nfa, new Set([t.target]));
+            for (let x of closure) nextNfa.add(x);
+          }
+        }
+      }
+      nfaCurrent = nextNfa;
+
+      // DFA step
+      if (minDfa.states[dfaCurrent] && minDfa.states[dfaCurrent].transitions[c] !== undefined) {
+        dfaCurrent = minDfa.states[dfaCurrent].transitions[c];
+      } else {
+        dfaCurrent = -1;
+      }
+
+      steps.push({ nfaActive: new Set(nfaCurrent), dfaCurrent: dfaCurrent });
+    }
+
+    return steps;
+  } catch (e) {
+    return [];
+  }
+}
+
+function renderAnimStep(steps, stepIdx) {
+  if (steps.length === 0) return;
+  let step = steps[Math.min(stepIdx, steps.length - 1)];
+  let input = document.getElementById('anim-input').value;
+
+  // Display input with current position highlighted
+  let display = '';
+  for (let i = 0; i < input.length; i++) {
+    if (i === stepIdx - 1) {
+      display += '<span style="background:#58a6ff;color:#0d1117;padding:1px 3px;border-radius:2px">' + escapeHtml(input[i]) + '</span>';
+    } else {
+      display += escapeHtml(input[i]);
+    }
+  }
+  document.getElementById('anim-display-input').innerHTML = display || '<em style="color:#8b949e">(empty)</em>';
+
+  // Render NFA with active states highlighted
+  try {
+    let ast = parsePattern(document.getElementById('pattern-input').value);
+    let nfa = buildNFA(ast);
+    renderGraphWithHighlight('anim-nfa-container', nfa, step.nfaActive);
+    let dfa = nfaToDfa(nfa);
+    let minDfa = minimizeDFA(dfa);
+    renderGraphWithHighlight('anim-dfa-container', minDfa, new Set([step.dfaCurrent]));
+  } catch (e) {}
+}
+
+function renderGraphWithHighlight(containerId, automaton, highlightSet) {
+  let container = document.getElementById(containerId);
+  if (!automaton || automaton.states.length === 0) {
+    container.innerHTML = '<p style="color:#8b949e">No automaton</p>';
+    return;
+  }
+
+  let states = automaton.states;
+  let n = states.length;
+
+  // BFS layering
+  let layers = [];
+  let visited = new Set();
+  let queue = [automaton.start];
+  visited.add(automaton.start);
+  let layer = 0;
+
+  while (queue.length > 0) {
+    let size = queue.length;
+    layers.push([]);
+    let nextQueue = [];
+    for (let sid of queue) {
+      layers[layer].push(sid);
+      let st = states[sid];
+      if (st) {
+        for (let c in st.transitions) {
+          let t = st.transitions[c];
+          if (!visited.has(t)) { visited.add(t); nextQueue.push(t); }
+        }
+      }
+    }
+    queue = nextQueue;
+    layer++;
+  }
+
+  for (let i = 0; i < n; i++) {
+    if (!visited.has(i)) {
+      if (layers.length === 0) layers.push([]);
+      layers[layers.length - 1].push(i);
+      visited.add(i);
+    }
+  }
+
+  let numLayers = layers.length;
+  let maxPerLayer = Math.max(1, ...layers.map(l => l.length));
+  let layerHeight = 100;
+  let stateSpacing = 70;
+  let svgWidth = Math.max(400, maxPerLayer * stateSpacing + 80);
+  let svgHeight = Math.max(200, numLayers * layerHeight + 60);
+
+  let positions = new Map();
+  for (let l = 0; l < layers.length; l++) {
+    let row = layers[l];
+    let rowWidth = row.length * stateSpacing;
+    let offsetX = (svgWidth - rowWidth) / 2 + stateSpacing / 2;
+    for (let i = 0; i < row.length; i++) {
+      positions.set(row[i], { x: offsetX + i * stateSpacing, y: 40 + l * layerHeight });
+    }
+  }
+
+  let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', svgWidth);
+  svg.setAttribute('height', svgHeight);
+  svg.style.background = '#0d1117';
+
+  let defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  let marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'ah-' + containerId);
+  marker.setAttribute('viewBox', '0 0 10 10');
+  marker.setAttribute('refX', '10');
+  marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '6');
+  marker.setAttribute('markerHeight', '6');
+  marker.setAttribute('orient', 'auto');
+  let mp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  mp.setAttribute('d', 'M 0 0 L 10 5 L 0 10 Z');
+  mp.setAttribute('fill', '#484f58');
+  marker.appendChild(mp);
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  // Edges
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let edgeMap = {};
+    for (let c in st.transitions) {
+      let tid = st.transitions[c];
+      if (!edgeMap[tid]) edgeMap[tid] = [];
+      edgeMap[tid].push(c);
+    }
+
+    for (let tid in edgeMap) {
+      let tpos = positions.get(parseInt(tid));
+      if (!tpos) continue;
+      let chars = edgeMap[tid];
+      let label = chars.length <= 2 ? chars.join('') : chars.length + 'c';
+
+      let dx = tpos.x - pos.x;
+      let dy = tpos.y - pos.y;
+      let dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 1) continue;
+
+      let r = 16;
+      let sx = pos.x + (dx / dist) * r;
+      let sy = pos.y + (dy / dist) * r;
+      let ex = tpos.x - (dx / dist) * r;
+      let ey = tpos.y - (dy / dist) * r;
+
+      let line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', sx); line.setAttribute('y1', sy);
+      line.setAttribute('x2', ex); line.setAttribute('y2', ey);
+      line.setAttribute('stroke', '#30363d'); line.setAttribute('stroke-width', '1');
+      line.setAttribute('marker-end', 'url(#ah-' + containerId + ')');
+      svg.appendChild(line);
+
+      let mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', mx); text.setAttribute('y', my - 6);
+      text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', '#6e7681');
+      text.setAttribute('font-size', '10'); text.textContent = label;
+      svg.appendChild(text);
+    }
+  }
+
+  // States
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let isHighlighted = highlightSet && highlightSet.has(sid);
+    let circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', pos.x); circle.setAttribute('cy', pos.y);
+    circle.setAttribute('r', '16');
+    circle.setAttribute('fill', isHighlighted ? '#1f6feb33' : (st.accepting ? '#1a3a1a' : '#161b22'));
+    circle.setAttribute('stroke', isHighlighted ? '#58a6ff' : (sid === automaton.start ? '#58a6ff' : (st.accepting ? '#2ea043' : '#484f58')));
+    circle.setAttribute('stroke-width', isHighlighted ? '3' : '2');
+    svg.appendChild(circle);
+
+    let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', pos.x); text.setAttribute('y', pos.y + 4);
+    text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', '#c9d1d9');
+    text.setAttribute('font-size', '11'); text.textContent = sid;
+    svg.appendChild(text);
+  }
+
+  container.innerHTML = '';
+  container.appendChild(svg);
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Animation controls
+document.getElementById('btn-anim-play').addEventListener('click', function() {
+  if (animState.playing) return;
+  animState.playing = true;
+  let speed = 2100 - parseInt(document.getElementById('anim-speed').value);
+  animState.timer = setInterval(function() {
+    let pattern = document.getElementById('pattern-input').value;
+    let input = document.getElementById('anim-input').value;
+    let steps = computeAnimSteps(pattern, input);
+    if (steps.length === 0) return;
+    animState.step++;
+    if (animState.step >= steps.length) animState.step = steps.length - 1;
+    renderAnimStep(steps, animState.step);
+  }, speed);
+});
+
+document.getElementById('btn-anim-pause').addEventListener('click', function() {
+  animState.playing = false;
+  clearInterval(animState.timer);
+});
+
+document.getElementById('btn-anim-step-f').addEventListener('click', function() {
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  if (steps.length === 0) return;
+  animState.step = Math.min(animState.step + 1, steps.length - 1);
+  renderAnimStep(steps, animState.step);
+});
+
+document.getElementById('btn-anim-step-b').addEventListener('click', function() {
+  animState.step = Math.max(animState.step - 1, 0);
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  renderAnimStep(steps, animState.step);
+});
+
+// --- Main update ---
+let currentNFA = null, currentDFA = null, currentMinDFA = null;
+
+function update() {
+  let pattern = document.getElementById('pattern-input').value;
+  let errorDisplay = document.getElementById('error-display');
+
+  try {
+    let ast = parsePattern(pattern);
+    errorDisplay.classList.remove('visible');
+    errorDisplay.textContent = '';
+
+    currentNFA = buildNFA(ast);
+    currentDFA = nfaToDfa(currentNFA);
+    currentMinDFA = minimizeDFA(currentDFA);
+
+    document.getElementById('info-nfa').textContent = currentNFA.states.length;
+    document.getElementById('info-dfa').textContent = currentDFA.states.length;
+    document.getElementById('info-min').textContent = currentMinDFA.states.length;
+    document.getElementById('nfa-badge').textContent = currentNFA.states.length + ' states';
+    document.getElementById('dfa-badge').textContent = currentDFA.states.length + ' states';
+    document.getElementById('min-badge').textContent = currentMinDFA.states.length + ' states';
+
+    renderAST(ast);
+    renderGraph('nfa-svg-container', currentNFA, 'NFA');
+    renderGraph('dfa-svg-container', currentDFA, 'DFA');
+    renderGraph('min-svg-container', currentMinDFA, 'Minimized DFA');
+
+    // Highlight matches in test text
+    let testText = document.getElementById('test-text').value;
+    let matches = searchAll(pattern, testText);
+    highlightMatches(testText, matches);
+
+    // Test strings
+    updateTestList(pattern);
+
+    // Reset animation
+    animState.step = 0;
+    let input = document.getElementById('anim-input').value;
+    let steps = computeAnimSteps(pattern, input);
+    if (steps.length > 0) renderAnimStep(steps, 0);
+
+  } catch (e) {
+    errorDisplay.textContent = e.message;
+    errorDisplay.classList.add('visible');
+    document.getElementById('info-nfa').textContent = '0';
+    document.getElementById('info-dfa').textContent = '0';
+    document.getElementById('info-min').textContent = '0';
+  }
+}
+
+function highlightMatches(text, matches) {
+  let container = document.getElementById('test-text');
+  // We use a overlay div approach
+  let parent = container.parentElement;
+  let existing = parent.querySelector('.highlight-overlay');
+  if (existing) existing.remove();
+
+  if (matches.length === 0) return;
+
+  let overlay = document.createElement('div');
+  overlay.className = 'highlight-overlay';
+  overlay.style.cssText = 'position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;white-space:pre-wrap;font-family:Courier New,monospace;font-size:14px;padding:16px;overflow:hidden';
+
+  let html = '';
+  let lastEnd = 0;
+  for (let m of matches) {
+    html += escapeHtml(text.substring(lastEnd, m.start));
+    html += '<span class="match-hl">' + escapeHtml(text.substring(m.start, m.end)) + '</span>';
+    lastEnd = m.end;
+  }
+  html += escapeHtml(text.substring(lastEnd));
+  overlay.innerHTML = html;
+
+  parent.style.position = 'relative';
+  parent.appendChild(overlay);
+}
+
+function updateTestList(pattern) {
+  let list = document.getElementById('test-list');
+  let testText = document.getElementById('test-text').value;
+  let lines = testText.split('\n').filter(l => l.length > 0);
+
+  list.innerHTML = '';
+  let passCount = 0, failCount = 0;
+
+  for (let line of lines) {
+    let li = document.createElement('li');
+    let match = matchWhole(pattern, line);
+    if (match) passCount++; else failCount++;
+
+    let mark = document.createElement('span');
+    mark.className = 'mark ' + (match ? 'pass' : 'fail');
+    mark.textContent = match ? '✓' : '✗';
+
+    let text = document.createElement('span');
+    text.textContent = line;
+
+    li.appendChild(mark);
+    li.appendChild(text);
+    list.appendChild(li);
+  }
+
+  document.getElementById('test-count').textContent = passCount + ' pass / ' + failCount + ' fail';
+}
+
+// --- SVG Export ---
+function exportSVG(containerId, filename) {
+  let container = document.getElementById(containerId);
+  let svg = container.querySelector('svg');
+  if (!svg) return;
+  let serializer = new XMLSerializer();
+  let svgStr = serializer.serializeToString(svg);
+  let blob = new Blob([svgStr], { type: 'image/svg+xml' });
+  let url = URL.createObjectURL(blob);
+  let a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById('btn-export-nfa').addEventListener('click', () => exportSVG('nfa-svg-container', 'nfa.svg'));
+document.getElementById('btn-export-dfa').addEventListener('click', () => exportSVG('dfa-svg-container', 'dfa.svg'));
+document.getElementById('btn-export-min').addEventListener('click', () => exportSVG('min-svg-container', 'min-dfa.svg'));
+
+// --- Event listeners ---
+document.getElementById('pattern-input').addEventListener('input', update);
+document.getElementById('test-text').addEventListener('input', update);
+document.getElementById('anim-input').addEventListener('input', function() {
+  animState.step = 0;
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  if (steps.length > 0) renderAnimStep(steps, 0);
+});
+
+// Initial update
+update();
+</script>
+// ============================================================
+// VISUALIZER & WORKBENCH — browser only
+// ============================================================
+
+// --- Tab switching ---
+document.getElementById('tabs').addEventListener('click', function(e) {
+  if (e.target.classList.contains('tab')) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    e.target.classList.add('active');
+    document.getElementById('panel-' + e.target.dataset.panel).classList.add('active');
+  }
+});
+
+// --- Example patterns ---
+const examples = {
+  'btn-example-email': '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}',
+  'btn-example-date': '[0-9]{4}-[0-9]{2}-[0-9]{2}',
+  'btn-example-hex': '#[0-9a-fA-F]{6}',
+  'btn-example-id': '[a-zA-Z_][a-zA-Z0-9_]*',
+  'btn-example-bin3': '(0|1(01*0)*1)*'
+};
+
+for (let [id, pat] of Object.entries(examples)) {
+  document.getElementById(id).addEventListener('click', function() {
+    document.getElementById('pattern-input').value = pat;
+    update();
+  });
+}
+
+// --- SVG Graph Rendering ---
+function renderGraph(containerId, automaton, title) {
+  let container = document.getElementById(containerId);
+  if (!automaton || automaton.states.length === 0) {
+    container.innerHTML = '<p style="color:#8b949e;padding:20px">No automaton to display</p>';
+    return;
+  }
+
+  let states = automaton.states;
+  let n = states.length;
+
+  // BFS layering from start
+  let layers = [];
+  let visited = new Set();
+  let queue = [automaton.start];
+  visited.add(automaton.start);
+  let layer = 0;
+
+  while (queue.length > 0) {
+    let size = queue.length;
+    layers.push([]);
+    let nextQueue = [];
+    for (let sid of queue) {
+      layers[layer].push(sid);
+      let st = states[sid];
+      if (st) {
+        let targets = [];
+        for (let c in st.transitions) targets.push(st.transitions[c]);
+        for (let t of targets) {
+          if (!visited.has(t)) {
+            visited.add(t);
+            nextQueue.push(t);
+          }
+        }
+      }
+    }
+    queue = nextQueue;
+    layer++;
+  }
+
+  // Add unvisited states
+  for (let i = 0; i < n; i++) {
+    if (!visited.has(i)) {
+      if (layers.length === 0) layers.push([]);
+      layers[layers.length - 1].push(i);
+      visited.add(i);
+    }
+  }
+
+  let numLayers = layers.length;
+  let maxPerLayer = Math.max(...layers.map(l => l.length));
+  let layerHeight = 120;
+  let stateSpacing = 80;
+  let svgWidth = Math.max(600, maxPerLayer * stateSpacing + 100);
+  let svgHeight = Math.max(300, numLayers * layerHeight + 100);
+
+  // Position states
+  let positions = new Map();
+  for (let l = 0; l < layers.length; l++) {
+    let row = layers[l];
+    let rowWidth = row.length * stateSpacing;
+    let offsetX = (svgWidth - rowWidth) / 2 + stateSpacing / 2;
+    for (let i = 0; i < row.length; i++) {
+      positions.set(row[i], { x: offsetX + i * stateSpacing, y: 60 + l * layerHeight });
+    }
+  }
+
+  // Build SVG
+  let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', svgWidth);
+  svg.setAttribute('height', svgHeight);
+  svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+  svg.style.background = '#0d1117';
+
+  // Defs for arrowheads
+  let defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  let marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'arrow-' + containerId);
+  marker.setAttribute('viewBox', '0 0 10 10');
+  marker.setAttribute('refX', '10');
+  marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '8');
+  marker.setAttribute('markerHeight', '8');
+  marker.setAttribute('orient', 'auto');
+  let path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M 0 0 L 10 5 L 0 10 Z');
+  path.setAttribute('fill', '#484f58');
+  marker.appendChild(path);
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  // Draw edges
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let edgeGroups = {};
+    for (let c in st.transitions) {
+      let tid = st.transitions[c];
+      let key = tid;
+      if (!edgeGroups[key]) edgeGroups[key] = [];
+      edgeGroups[key].push(c);
+    }
+
+    for (let tid in edgeGroups) {
+      let tpos = positions.get(parseInt(tid));
+      if (!tpos) continue;
+      let chars = edgeGroups[tid];
+      let label = chars.length <= 3 ? chars.join('') : chars.length + ' chars';
+
+      let dx = tpos.x - pos.x;
+      let dy = tpos.y - pos.y;
+      let dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist === 0) continue;
+
+      let r = 20;
+      let sx = pos.x + (dx / dist) * r;
+      let sy = pos.y + (dy / dist) * r;
+      let ex = tpos.x - (dx / dist) * r;
+      let ey = tpos.y - (dy / dist) * r;
+
+      let line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', sx);
+      line.setAttribute('y1', sy);
+      line.setAttribute('x2', ex);
+      line.setAttribute('y2', ey);
+      line.setAttribute('stroke', '#30363d');
+      line.setAttribute('stroke-width', '1.5');
+      line.setAttribute('marker-end', `url(#arrow-${containerId})`);
+      svg.appendChild(line);
+
+      let mx = (sx + ex) / 2;
+      let my = (sy + ey) / 2;
+      let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', mx);
+      text.setAttribute('y', my - 8);
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('fill', '#8b949e');
+      text.setAttribute('font-size', '11');
+      text.textContent = label;
+      svg.appendChild(text);
+    }
+  }
+
+  // Draw states
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+    let circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', pos.x);
+    circle.setAttribute('cy', pos.y);
+    circle.setAttribute('r', '20');
+    circle.setAttribute('fill', st.accepting ? '#1a3a1a' : '#161b22');
+    circle.setAttribute('stroke', sid === automaton.start ? '#58a6ff' : (st.accepting ? '#2ea043' : '#484f58'));
+    circle.setAttribute('stroke-width', sid === automaton.start ? '3' : '2');
+    g.appendChild(circle);
+
+    if (st.accepting) {
+      let inner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      inner.setAttribute('cx', pos.x);
+      inner.setAttribute('cy', pos.y);
+      inner.setAttribute('r', '16');
+      inner.setAttribute('fill', 'none');
+      inner.setAttribute('stroke', '#2ea043');
+      inner.setAttribute('stroke-width', '1');
+      g.appendChild(inner);
+    }
+
+    let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', pos.x);
+    text.setAttribute('y', pos.y + 5);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('fill', '#c9d1d9');
+    text.setAttribute('font-size', '12');
+    text.textContent = sid;
+    g.appendChild(text);
+
+    svg.appendChild(g);
+  }
+
+  // Start arrow
+  let startPos = positions.get(automaton.start);
+  if (startPos) {
+    let arrow = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    arrow.setAttribute('x1', startPos.x - 50);
+    arrow.setAttribute('y1', startPos.y);
+    arrow.setAttribute('x2', startPos.x - 22);
+    arrow.setAttribute('y2', startPos.y);
+    arrow.setAttribute('stroke', '#58a6ff');
+    arrow.setAttribute('stroke-width', '2');
+    arrow.setAttribute('marker-end', `url(#arrow-${containerId})`);
+    svg.appendChild(arrow);
+  }
+
+  container.innerHTML = '';
+  container.appendChild(svg);
+}
+
+// --- AST Tree Display ---
+function renderAST(ast) {
+  let container = document.getElementById('ast-display');
+  container.innerHTML = '';
+
+  function nodeLabel(node) {
+    if (!node) return '';
+    switch (node.type) {
+      case 'Empty': return 'Empty';
+      case 'Char': return 'Char: ' + JSON.stringify(node.char);
+      case 'Dot': return 'Dot (.)';
+      case 'CharClass': return 'CharClass: [' + (node.negate ? '^' : '') + node.chars.join('') + ']';
+      case 'ShorthandClass': return 'Shorthand: \\' + node.kind;
+      case 'Group': return 'Group (...)';
+      case 'Concat': return 'Concat (' + node.nodes.length + ')';
+      case 'Alternation': return 'Alternation (' + node.branches.length + ')';
+      case 'Rep': return 'Rep {' + node.min + ',' + (node.max === Infinity ? '∞' : node.max) + '}';
+      default: return node.type;
+    }
+  }
+
+  function renderNode(node, parent) {
+    if (!node) return;
+    let div = document.createElement('div');
+    div.className = 'ast-node';
+    let label = document.createElement('span');
+    label.className = 'ast-node-label';
+    label.textContent = nodeLabel(node);
+    div.appendChild(label);
+
+    if (node.type === 'Concat') {
+      for (let child of node.nodes) renderNode(child, div);
+    } else if (node.type === 'Alternation') {
+      for (let child of node.branches) renderNode(child, div);
+    } else if (node.type === 'Group' || node.type === 'Rep') {
+      renderNode(node.node, div);
+    }
+
+    parent.appendChild(div);
+  }
+
+  renderNode(ast, container);
+}
+
+// --- Animation ---
+let animState = { playing: false, step: 0, timer: null, input: '', nfaActive: new Set(), dfaCurrent: -1 };
+
+function computeAnimSteps(pattern, input) {
+  try {
+    let ast = parsePattern(pattern);
+    let nfa = buildNFA(ast);
+    let dfa = nfaToDfa(nfa);
+    let minDfa = minimizeDFA(dfa);
+
+    let steps = [{ nfaActive: new Set([nfa.start]), dfaCurrent: minDfa.start }];
+
+    // NFA simulation
+    let nfaCurrent = epsilonClosure(nfa, new Set([nfa.start]));
+    let dfaCurrent = minDfa.start;
+
+    for (let i = 0; i < input.length; i++) {
+      let c = input[i];
+      // NFA step
+      let nextNfa = new Set();
+      for (let s of nfaCurrent) {
+        for (let t of nfa.states[s].transitions) {
+          if (t.charSet.has(c)) {
+            let closure = epsilonClosure(nfa, new Set([t.target]));
+            for (let x of closure) nextNfa.add(x);
+          }
+        }
+      }
+      nfaCurrent = nextNfa;
+
+      // DFA step
+      if (minDfa.states[dfaCurrent] && minDfa.states[dfaCurrent].transitions[c] !== undefined) {
+        dfaCurrent = minDfa.states[dfaCurrent].transitions[c];
+      } else {
+        dfaCurrent = -1;
+      }
+
+      steps.push({ nfaActive: new Set(nfaCurrent), dfaCurrent: dfaCurrent });
+    }
+
+    return steps;
+  } catch (e) {
+    return [];
+  }
+}
+
+function renderAnimStep(steps, stepIdx) {
+  if (steps.length === 0) return;
+  let step = steps[Math.min(stepIdx, steps.length - 1)];
+  let input = document.getElementById('anim-input').value;
+
+  // Display input with current position highlighted
+  let display = '';
+  for (let i = 0; i < input.length; i++) {
+    if (i === stepIdx - 1) {
+      display += '<span style="background:#58a6ff;color:#0d1117;padding:1px 3px;border-radius:2px">' + escapeHtml(input[i]) + '</span>';
+    } else {
+      display += escapeHtml(input[i]);
+    }
+  }
+  document.getElementById('anim-display-input').innerHTML = display || '<em style="color:#8b949e">(empty)</em>';
+
+  // Render NFA with active states highlighted
+  try {
+    let ast = parsePattern(document.getElementById('pattern-input').value);
+    let nfa = buildNFA(ast);
+    renderGraphWithHighlight('anim-nfa-container', nfa, step.nfaActive);
+    let dfa = nfaToDfa(nfa);
+    let minDfa = minimizeDFA(dfa);
+    renderGraphWithHighlight('anim-dfa-container', minDfa, new Set([step.dfaCurrent]));
+  } catch (e) {}
+}
+
+function renderGraphWithHighlight(containerId, automaton, highlightSet) {
+  let container = document.getElementById(containerId);
+  if (!automaton || automaton.states.length === 0) {
+    container.innerHTML = '<p style="color:#8b949e">No automaton</p>';
+    return;
+  }
+
+  let states = automaton.states;
+  let n = states.length;
+
+  // BFS layering
+  let layers = [];
+  let visited = new Set();
+  let queue = [automaton.start];
+  visited.add(automaton.start);
+  let layer = 0;
+
+  while (queue.length > 0) {
+    let size = queue.length;
+    layers.push([]);
+    let nextQueue = [];
+    for (let sid of queue) {
+      layers[layer].push(sid);
+      let st = states[sid];
+      if (st) {
+        for (let c in st.transitions) {
+          let t = st.transitions[c];
+          if (!visited.has(t)) { visited.add(t); nextQueue.push(t); }
+        }
+      }
+    }
+    queue = nextQueue;
+    layer++;
+  }
+
+  for (let i = 0; i < n; i++) {
+    if (!visited.has(i)) {
+      if (layers.length === 0) layers.push([]);
+      layers[layers.length - 1].push(i);
+      visited.add(i);
+    }
+  }
+
+  let numLayers = layers.length;
+  let maxPerLayer = Math.max(1, ...layers.map(l => l.length));
+  let layerHeight = 100;
+  let stateSpacing = 70;
+  let svgWidth = Math.max(400, maxPerLayer * stateSpacing + 80);
+  let svgHeight = Math.max(200, numLayers * layerHeight + 60);
+
+  let positions = new Map();
+  for (let l = 0; l < layers.length; l++) {
+    let row = layers[l];
+    let rowWidth = row.length * stateSpacing;
+    let offsetX = (svgWidth - rowWidth) / 2 + stateSpacing / 2;
+    for (let i = 0; i < row.length; i++) {
+      positions.set(row[i], { x: offsetX + i * stateSpacing, y: 40 + l * layerHeight });
+    }
+  }
+
+  let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', svgWidth);
+  svg.setAttribute('height', svgHeight);
+  svg.style.background = '#0d1117';
+
+  let defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  let marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'ah-' + containerId);
+  marker.setAttribute('viewBox', '0 0 10 10');
+  marker.setAttribute('refX', '10');
+  marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '6');
+  marker.setAttribute('markerHeight', '6');
+  marker.setAttribute('orient', 'auto');
+  let mp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  mp.setAttribute('d', 'M 0 0 L 10 5 L 0 10 Z');
+  mp.setAttribute('fill', '#484f58');
+  marker.appendChild(mp);
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  // Edges
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let edgeMap = {};
+    for (let c in st.transitions) {
+      let tid = st.transitions[c];
+      if (!edgeMap[tid]) edgeMap[tid] = [];
+      edgeMap[tid].push(c);
+    }
+
+    for (let tid in edgeMap) {
+      let tpos = positions.get(parseInt(tid));
+      if (!tpos) continue;
+      let chars = edgeMap[tid];
+      let label = chars.length <= 2 ? chars.join('') : chars.length + 'c';
+
+      let dx = tpos.x - pos.x;
+      let dy = tpos.y - pos.y;
+      let dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 1) continue;
+
+      let r = 16;
+      let sx = pos.x + (dx / dist) * r;
+      let sy = pos.y + (dy / dist) * r;
+      let ex = tpos.x - (dx / dist) * r;
+      let ey = tpos.y - (dy / dist) * r;
+
+      let line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', sx); line.setAttribute('y1', sy);
+      line.setAttribute('x2', ex); line.setAttribute('y2', ey);
+      line.setAttribute('stroke', '#30363d'); line.setAttribute('stroke-width', '1');
+      line.setAttribute('marker-end', 'url(#ah-' + containerId + ')');
+      svg.appendChild(line);
+
+      let mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', mx); text.setAttribute('y', my - 6);
+      text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', '#6e7681');
+      text.setAttribute('font-size', '10'); text.textContent = label;
+      svg.appendChild(text);
+    }
+  }
+
+  // States
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let isHighlighted = highlightSet && highlightSet.has(sid);
+    let circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', pos.x); circle.setAttribute('cy', pos.y);
+    circle.setAttribute('r', '16');
+    circle.setAttribute('fill', isHighlighted ? '#1f6feb33' : (st.accepting ? '#1a3a1a' : '#161b22'));
+    circle.setAttribute('stroke', isHighlighted ? '#58a6ff' : (sid === automaton.start ? '#58a6ff' : (st.accepting ? '#2ea043' : '#484f58')));
+    circle.setAttribute('stroke-width', isHighlighted ? '3' : '2');
+    svg.appendChild(circle);
+
+    let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', pos.x); text.setAttribute('y', pos.y + 4);
+    text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', '#c9d1d9');
+    text.setAttribute('font-size', '11'); text.textContent = sid;
+    svg.appendChild(text);
+  }
+
+  container.innerHTML = '';
+  container.appendChild(svg);
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Animation controls
+document.getElementById('btn-anim-play').addEventListener('click', function() {
+  if (animState.playing) return;
+  animState.playing = true;
+  let speed = 2100 - parseInt(document.getElementById('anim-speed').value);
+  animState.timer = setInterval(function() {
+    let pattern = document.getElementById('pattern-input').value;
+    let input = document.getElementById('anim-input').value;
+    let steps = computeAnimSteps(pattern, input);
+    if (steps.length === 0) return;
+    animState.step++;
+    if (animState.step >= steps.length) animState.step = steps.length - 1;
+    renderAnimStep(steps, animState.step);
+  }, speed);
+});
+
+document.getElementById('btn-anim-pause').addEventListener('click', function() {
+  animState.playing = false;
+  clearInterval(animState.timer);
+});
+
+document.getElementById('btn-anim-step-f').addEventListener('click', function() {
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  if (steps.length === 0) return;
+  animState.step = Math.min(animState.step + 1, steps.length - 1);
+  renderAnimStep(steps, animState.step);
+});
+
+document.getElementById('btn-anim-step-b').addEventListener('click', function() {
+  animState.step = Math.max(animState.step - 1, 0);
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  renderAnimStep(steps, animState.step);
+});
+
+// --- Main update ---
+let currentNFA = null, currentDFA = null, currentMinDFA = null;
+
+function update() {
+  let pattern = document.getElementById('pattern-input').value;
+  let errorDisplay = document.getElementById('error-display');
+
+  try {
+    let ast = parsePattern(pattern);
+    errorDisplay.classList.remove('visible');
+    errorDisplay.textContent = '';
+
+    currentNFA = buildNFA(ast);
+    currentDFA = nfaToDfa(currentNFA);
+    currentMinDFA = minimizeDFA(currentDFA);
+
+    document.getElementById('info-nfa').textContent = currentNFA.states.length;
+    document.getElementById('info-dfa').textContent = currentDFA.states.length;
+    document.getElementById('info-min').textContent = currentMinDFA.states.length;
+    document.getElementById('nfa-badge').textContent = currentNFA.states.length + ' states';
+    document.getElementById('dfa-badge').textContent = currentDFA.states.length + ' states';
+    document.getElementById('min-badge').textContent = currentMinDFA.states.length + ' states';
+
+    renderAST(ast);
+    renderGraph('nfa-svg-container', currentNFA, 'NFA');
+    renderGraph('dfa-svg-container', currentDFA, 'DFA');
+    renderGraph('min-svg-container', currentMinDFA, 'Minimized DFA');
+
+    // Highlight matches in test text
+    let testText = document.getElementById('test-text').value;
+    let matches = searchAll(pattern, testText);
+    highlightMatches(testText, matches);
+
+    // Test strings
+    updateTestList(pattern);
+
+    // Reset animation
+    animState.step = 0;
+    let input = document.getElementById('anim-input').value;
+    let steps = computeAnimSteps(pattern, input);
+    if (steps.length > 0) renderAnimStep(steps, 0);
+
+  } catch (e) {
+    errorDisplay.textContent = e.message;
+    errorDisplay.classList.add('visible');
+    document.getElementById('info-nfa').textContent = '0';
+    document.getElementById('info-dfa').textContent = '0';
+    document.getElementById('info-min').textContent = '0';
+  }
+}
+
+function highlightMatches(text, matches) {
+  let container = document.getElementById('test-text');
+  // We use a overlay div approach
+  let parent = container.parentElement;
+  let existing = parent.querySelector('.highlight-overlay');
+  if (existing) existing.remove();
+
+  if (matches.length === 0) return;
+
+  let overlay = document.createElement('div');
+  overlay.className = 'highlight-overlay';
+  overlay.style.cssText = 'position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;white-space:pre-wrap;font-family:Courier New,monospace;font-size:14px;padding:16px;overflow:hidden';
+
+  let html = '';
+  let lastEnd = 0;
+  for (let m of matches) {
+    html += escapeHtml(text.substring(lastEnd, m.start));
+    html += '<span class="match-hl">' + escapeHtml(text.substring(m.start, m.end)) + '</span>';
+    lastEnd = m.end;
+  }
+  html += escapeHtml(text.substring(lastEnd));
+  overlay.innerHTML = html;
+
+  parent.style.position = 'relative';
+  parent.appendChild(overlay);
+}
+
+function updateTestList(pattern) {
+  let list = document.getElementById('test-list');
+  let testText = document.getElementById('test-text').value;
+  let lines = testText.split('\n').filter(l => l.length > 0);
+
+  list.innerHTML = '';
+  let passCount = 0, failCount = 0;
+
+  for (let line of lines) {
+    let li = document.createElement('li');
+    let match = matchWhole(pattern, line);
+    if (match) passCount++; else failCount++;
+
+    let mark = document.createElement('span');
+    mark.className = 'mark ' + (match ? 'pass' : 'fail');
+    mark.textContent = match ? '✓' : '✗';
+
+    let text = document.createElement('span');
+    text.textContent = line;
+
+    li.appendChild(mark);
+    li.appendChild(text);
+    list.appendChild(li);
+  }
+
+  document.getElementById('test-count').textContent = passCount + ' pass / ' + failCount + ' fail';
+}
+
+// --- SVG Export ---
+function exportSVG(containerId, filename) {
+  let container = document.getElementById(containerId);
+  let svg = container.querySelector('svg');
+  if (!svg) return;
+  let serializer = new XMLSerializer();
+  let svgStr = serializer.serializeToString(svg);
+  let blob = new Blob([svgStr], { type: 'image/svg+xml' });
+  let url = URL.createObjectURL(blob);
+  let a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById('btn-export-nfa').addEventListener('click', () => exportSVG('nfa-svg-container', 'nfa.svg'));
+document.getElementById('btn-export-dfa').addEventListener('click', () => exportSVG('dfa-svg-container', 'dfa.svg'));
+document.getElementById('btn-export-min').addEventListener('click', () => exportSVG('min-svg-container', 'min-dfa.svg'));
+
+// --- Event listeners ---
+document.getElementById('pattern-input').addEventListener('input', update);
+document.getElementById('test-text').addEventListener('input', update);
+document.getElementById('anim-input').addEventListener('input', function() {
+  animState.step = 0;
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  if (steps.length > 0) renderAnimStep(steps, 0);
+});
+
+// Initial update
+update();
+</script>
+<script>
+// ============================================================
+// VISUALIZER & WORKBENCH — browser only
+// ============================================================
+
+// --- Tab switching ---
+document.getElementById('tabs').addEventListener('click', function(e) {
+  if (e.target.classList.contains('tab')) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    e.target.classList.add('active');
+    document.getElementById('panel-' + e.target.dataset.panel).classList.add('active');
+  }
+});
+
+// --- Example patterns ---
+const examples = {
+  'btn-example-email': '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}',
+  'btn-example-date': '[0-9]{4}-[0-9]{2}-[0-9]{2}',
+  'btn-example-hex': '#[0-9a-fA-F]{6}',
+  'btn-example-id': '[a-zA-Z_][a-zA-Z0-9_]*',
+  'btn-example-bin3': '(0|1(01*0)*1)*'
+};
+
+for (let [id, pat] of Object.entries(examples)) {
+  document.getElementById(id).addEventListener('click', function() {
+    document.getElementById('pattern-input').value = pat;
+    update();
+  });
+}
+
+// --- SVG Graph Rendering ---
+function renderGraph(containerId, automaton, title) {
+  let container = document.getElementById(containerId);
+  if (!automaton || automaton.states.length === 0) {
+    container.innerHTML = '<p style="color:#8b949e;padding:20px">No automaton to display</p>';
+    return;
+  }
+
+  let states = automaton.states;
+  let n = states.length;
+
+  // BFS layering from start
+  let layers = [];
+  let visited = new Set();
+  let queue = [automaton.start];
+  visited.add(automaton.start);
+  let layer = 0;
+
+  while (queue.length > 0) {
+    let size = queue.length;
+    layers.push([]);
+    let nextQueue = [];
+    for (let sid of queue) {
+      layers[layer].push(sid);
+      let st = states[sid];
+      if (st) {
+        let targets = [];
+        for (let c in st.transitions) targets.push(st.transitions[c]);
+        for (let t of targets) {
+          if (!visited.has(t)) {
+            visited.add(t);
+            nextQueue.push(t);
+          }
+        }
+      }
+    }
+    queue = nextQueue;
+    layer++;
+  }
+
+  // Add unvisited states
+  for (let i = 0; i < n; i++) {
+    if (!visited.has(i)) {
+      if (layers.length === 0) layers.push([]);
+      layers[layers.length - 1].push(i);
+      visited.add(i);
+    }
+  }
+
+  let numLayers = layers.length;
+  let maxPerLayer = Math.max(...layers.map(l => l.length));
+  let layerHeight = 120;
+  let stateSpacing = 80;
+  let svgWidth = Math.max(600, maxPerLayer * stateSpacing + 100);
+  let svgHeight = Math.max(300, numLayers * layerHeight + 100);
+
+  // Position states
+  let positions = new Map();
+  for (let l = 0; l < layers.length; l++) {
+    let row = layers[l];
+    let rowWidth = row.length * stateSpacing;
+    let offsetX = (svgWidth - rowWidth) / 2 + stateSpacing / 2;
+    for (let i = 0; i < row.length; i++) {
+      positions.set(row[i], { x: offsetX + i * stateSpacing, y: 60 + l * layerHeight });
+    }
+  }
+
+  // Build SVG
+  let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', svgWidth);
+  svg.setAttribute('height', svgHeight);
+  svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+  svg.style.background = '#0d1117';
+
+  // Defs for arrowheads
+  let defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  let marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'arrow-' + containerId);
+  marker.setAttribute('viewBox', '0 0 10 10');
+  marker.setAttribute('refX', '10');
+  marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '8');
+  marker.setAttribute('markerHeight', '8');
+  marker.setAttribute('orient', 'auto');
+  let path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M 0 0 L 10 5 L 0 10 Z');
+  path.setAttribute('fill', '#484f58');
+  marker.appendChild(path);
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  // Draw edges
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let edgeGroups = {};
+    for (let c in st.transitions) {
+      let tid = st.transitions[c];
+      let key = tid;
+      if (!edgeGroups[key]) edgeGroups[key] = [];
+      edgeGroups[key].push(c);
+    }
+
+    for (let tid in edgeGroups) {
+      let tpos = positions.get(parseInt(tid));
+      if (!tpos) continue;
+      let chars = edgeGroups[tid];
+      let label = chars.length <= 3 ? chars.join('') : chars.length + ' chars';
+
+      let dx = tpos.x - pos.x;
+      let dy = tpos.y - pos.y;
+      let dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist === 0) continue;
+
+      let r = 20;
+      let sx = pos.x + (dx / dist) * r;
+      let sy = pos.y + (dy / dist) * r;
+      let ex = tpos.x - (dx / dist) * r;
+      let ey = tpos.y - (dy / dist) * r;
+
+      let line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', sx);
+      line.setAttribute('y1', sy);
+      line.setAttribute('x2', ex);
+      line.setAttribute('y2', ey);
+      line.setAttribute('stroke', '#30363d');
+      line.setAttribute('stroke-width', '1.5');
+      line.setAttribute('marker-end', `url(#arrow-${containerId})`);
+      svg.appendChild(line);
+
+      let mx = (sx + ex) / 2;
+      let my = (sy + ey) / 2;
+      let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', mx);
+      text.setAttribute('y', my - 8);
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('fill', '#8b949e');
+      text.setAttribute('font-size', '11');
+      text.textContent = label;
+      svg.appendChild(text);
+    }
+  }
+
+  // Draw states
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+    let circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', pos.x);
+    circle.setAttribute('cy', pos.y);
+    circle.setAttribute('r', '20');
+    circle.setAttribute('fill', st.accepting ? '#1a3a1a' : '#161b22');
+    circle.setAttribute('stroke', sid === automaton.start ? '#58a6ff' : (st.accepting ? '#2ea043' : '#484f58'));
+    circle.setAttribute('stroke-width', sid === automaton.start ? '3' : '2');
+    g.appendChild(circle);
+
+    if (st.accepting) {
+      let inner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      inner.setAttribute('cx', pos.x);
+      inner.setAttribute('cy', pos.y);
+      inner.setAttribute('r', '16');
+      inner.setAttribute('fill', 'none');
+      inner.setAttribute('stroke', '#2ea043');
+      inner.setAttribute('stroke-width', '1');
+      g.appendChild(inner);
+    }
+
+    let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', pos.x);
+    text.setAttribute('y', pos.y + 5);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('fill', '#c9d1d9');
+    text.setAttribute('font-size', '12');
+    text.textContent = sid;
+    g.appendChild(text);
+
+    svg.appendChild(g);
+  }
+
+  // Start arrow
+  let startPos = positions.get(automaton.start);
+  if (startPos) {
+    let arrow = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    arrow.setAttribute('x1', startPos.x - 50);
+    arrow.setAttribute('y1', startPos.y);
+    arrow.setAttribute('x2', startPos.x - 22);
+    arrow.setAttribute('y2', startPos.y);
+    arrow.setAttribute('stroke', '#58a6ff');
+    arrow.setAttribute('stroke-width', '2');
+    arrow.setAttribute('marker-end', `url(#arrow-${containerId})`);
+    svg.appendChild(arrow);
+  }
+
+  container.innerHTML = '';
+  container.appendChild(svg);
+}
+
+// --- AST Tree Display ---
+function renderAST(ast) {
+  let container = document.getElementById('ast-display');
+  container.innerHTML = '';
+
+  function nodeLabel(node) {
+    if (!node) return '';
+    switch (node.type) {
+      case 'Empty': return 'Empty';
+      case 'Char': return 'Char: ' + JSON.stringify(node.char);
+      case 'Dot': return 'Dot (.)';
+      case 'CharClass': return 'CharClass: [' + (node.negate ? '^' : '') + node.chars.join('') + ']';
+      case 'ShorthandClass': return 'Shorthand: \\' + node.kind;
+      case 'Group': return 'Group (...)';
+      case 'Concat': return 'Concat (' + node.nodes.length + ')';
+      case 'Alternation': return 'Alternation (' + node.branches.length + ')';
+      case 'Rep': return 'Rep {' + node.min + ',' + (node.max === Infinity ? '∞' : node.max) + '}';
+      default: return node.type;
+    }
+  }
+
+  function renderNode(node, parent) {
+    if (!node) return;
+    let div = document.createElement('div');
+    div.className = 'ast-node';
+    let label = document.createElement('span');
+    label.className = 'ast-node-label';
+    label.textContent = nodeLabel(node);
+    div.appendChild(label);
+
+    if (node.type === 'Concat') {
+      for (let child of node.nodes) renderNode(child, div);
+    } else if (node.type === 'Alternation') {
+      for (let child of node.branches) renderNode(child, div);
+    } else if (node.type === 'Group' || node.type === 'Rep') {
+      renderNode(node.node, div);
+    }
+
+    parent.appendChild(div);
+  }
+
+  renderNode(ast, container);
+}
+
+// --- Animation ---
+let animState = { playing: false, step: 0, timer: null, input: '', nfaActive: new Set(), dfaCurrent: -1 };
+
+function computeAnimSteps(pattern, input) {
+  try {
+    let ast = parsePattern(pattern);
+    let nfa = buildNFA(ast);
+    let dfa = nfaToDfa(nfa);
+    let minDfa = minimizeDFA(dfa);
+
+    let steps = [{ nfaActive: new Set([nfa.start]), dfaCurrent: minDfa.start }];
+
+    // NFA simulation
+    let nfaCurrent = epsilonClosure(nfa, new Set([nfa.start]));
+    let dfaCurrent = minDfa.start;
+
+    for (let i = 0; i < input.length; i++) {
+      let c = input[i];
+      // NFA step
+      let nextNfa = new Set();
+      for (let s of nfaCurrent) {
+        for (let t of nfa.states[s].transitions) {
+          if (t.charSet.has(c)) {
+            let closure = epsilonClosure(nfa, new Set([t.target]));
+            for (let x of closure) nextNfa.add(x);
+          }
+        }
+      }
+      nfaCurrent = nextNfa;
+
+      // DFA step
+      if (minDfa.states[dfaCurrent] && minDfa.states[dfaCurrent].transitions[c] !== undefined) {
+        dfaCurrent = minDfa.states[dfaCurrent].transitions[c];
+      } else {
+        dfaCurrent = -1;
+      }
+
+      steps.push({ nfaActive: new Set(nfaCurrent), dfaCurrent: dfaCurrent });
+    }
+
+    return steps;
+  } catch (e) {
+    return [];
+  }
+}
+
+function renderAnimStep(steps, stepIdx) {
+  if (steps.length === 0) return;
+  let step = steps[Math.min(stepIdx, steps.length - 1)];
+  let input = document.getElementById('anim-input').value;
+
+  // Display input with current position highlighted
+  let display = '';
+  for (let i = 0; i < input.length; i++) {
+    if (i === stepIdx - 1) {
+      display += '<span style="background:#58a6ff;color:#0d1117;padding:1px 3px;border-radius:2px">' + escapeHtml(input[i]) + '</span>';
+    } else {
+      display += escapeHtml(input[i]);
+    }
+  }
+  document.getElementById('anim-display-input').innerHTML = display || '<em style="color:#8b949e">(empty)</em>';
+
+  // Render NFA with active states highlighted
+  try {
+    let ast = parsePattern(document.getElementById('pattern-input').value);
+    let nfa = buildNFA(ast);
+    renderGraphWithHighlight('anim-nfa-container', nfa, step.nfaActive);
+    let dfa = nfaToDfa(nfa);
+    let minDfa = minimizeDFA(dfa);
+    renderGraphWithHighlight('anim-dfa-container', minDfa, new Set([step.dfaCurrent]));
+  } catch (e) {}
+}
+
+function renderGraphWithHighlight(containerId, automaton, highlightSet) {
+  let container = document.getElementById(containerId);
+  if (!automaton || automaton.states.length === 0) {
+    container.innerHTML = '<p style="color:#8b949e">No automaton</p>';
+    return;
+  }
+
+  let states = automaton.states;
+  let n = states.length;
+
+  // BFS layering
+  let layers = [];
+  let visited = new Set();
+  let queue = [automaton.start];
+  visited.add(automaton.start);
+  let layer = 0;
+
+  while (queue.length > 0) {
+    let size = queue.length;
+    layers.push([]);
+    let nextQueue = [];
+    for (let sid of queue) {
+      layers[layer].push(sid);
+      let st = states[sid];
+      if (st) {
+        for (let c in st.transitions) {
+          let t = st.transitions[c];
+          if (!visited.has(t)) { visited.add(t); nextQueue.push(t); }
+        }
+      }
+    }
+    queue = nextQueue;
+    layer++;
+  }
+
+  for (let i = 0; i < n; i++) {
+    if (!visited.has(i)) {
+      if (layers.length === 0) layers.push([]);
+      layers[layers.length - 1].push(i);
+      visited.add(i);
+    }
+  }
+
+  let numLayers = layers.length;
+  let maxPerLayer = Math.max(1, ...layers.map(l => l.length));
+  let layerHeight = 100;
+  let stateSpacing = 70;
+  let svgWidth = Math.max(400, maxPerLayer * stateSpacing + 80);
+  let svgHeight = Math.max(200, numLayers * layerHeight + 60);
+
+  let positions = new Map();
+  for (let l = 0; l < layers.length; l++) {
+    let row = layers[l];
+    let rowWidth = row.length * stateSpacing;
+    let offsetX = (svgWidth - rowWidth) / 2 + stateSpacing / 2;
+    for (let i = 0; i < row.length; i++) {
+      positions.set(row[i], { x: offsetX + i * stateSpacing, y: 40 + l * layerHeight });
+    }
+  }
+
+  let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', svgWidth);
+  svg.setAttribute('height', svgHeight);
+  svg.style.background = '#0d1117';
+
+  let defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  let marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'ah-' + containerId);
+  marker.setAttribute('viewBox', '0 0 10 10');
+  marker.setAttribute('refX', '10');
+  marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '6');
+  marker.setAttribute('markerHeight', '6');
+  marker.setAttribute('orient', 'auto');
+  let mp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  mp.setAttribute('d', 'M 0 0 L 10 5 L 0 10 Z');
+  mp.setAttribute('fill', '#484f58');
+  marker.appendChild(mp);
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  // Edges
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let edgeMap = {};
+    for (let c in st.transitions) {
+      let tid = st.transitions[c];
+      if (!edgeMap[tid]) edgeMap[tid] = [];
+      edgeMap[tid].push(c);
+    }
+
+    for (let tid in edgeMap) {
+      let tpos = positions.get(parseInt(tid));
+      if (!tpos) continue;
+      let chars = edgeMap[tid];
+      let label = chars.length <= 2 ? chars.join('') : chars.length + 'c';
+
+      let dx = tpos.x - pos.x;
+      let dy = tpos.y - pos.y;
+      let dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 1) continue;
+
+      let r = 16;
+      let sx = pos.x + (dx / dist) * r;
+      let sy = pos.y + (dy / dist) * r;
+      let ex = tpos.x - (dx / dist) * r;
+      let ey = tpos.y - (dy / dist) * r;
+
+      let line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', sx); line.setAttribute('y1', sy);
+      line.setAttribute('x2', ex); line.setAttribute('y2', ey);
+      line.setAttribute('stroke', '#30363d'); line.setAttribute('stroke-width', '1');
+      line.setAttribute('marker-end', 'url(#ah-' + containerId + ')');
+      svg.appendChild(line);
+
+      let mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', mx); text.setAttribute('y', my - 6);
+      text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', '#6e7681');
+      text.setAttribute('font-size', '10'); text.textContent = label;
+      svg.appendChild(text);
+    }
+  }
+
+  // States
+  for (let sid of visited) {
+    let st = states[sid];
+    if (!st) continue;
+    let pos = positions.get(sid);
+    if (!pos) continue;
+
+    let isHighlighted = highlightSet && highlightSet.has(sid);
+    let circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', pos.x); circle.setAttribute('cy', pos.y);
+    circle.setAttribute('r', '16');
+    circle.setAttribute('fill', isHighlighted ? '#1f6feb33' : (st.accepting ? '#1a3a1a' : '#161b22'));
+    circle.setAttribute('stroke', isHighlighted ? '#58a6ff' : (sid === automaton.start ? '#58a6ff' : (st.accepting ? '#2ea043' : '#484f58')));
+    circle.setAttribute('stroke-width', isHighlighted ? '3' : '2');
+    svg.appendChild(circle);
+
+    let text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', pos.x); text.setAttribute('y', pos.y + 4);
+    text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', '#c9d1d9');
+    text.setAttribute('font-size', '11'); text.textContent = sid;
+    svg.appendChild(text);
+  }
+
+  container.innerHTML = '';
+  container.appendChild(svg);
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Animation controls
+document.getElementById('btn-anim-play').addEventListener('click', function() {
+  if (animState.playing) return;
+  animState.playing = true;
+  let speed = 2100 - parseInt(document.getElementById('anim-speed').value);
+  animState.timer = setInterval(function() {
+    let pattern = document.getElementById('pattern-input').value;
+    let input = document.getElementById('anim-input').value;
+    let steps = computeAnimSteps(pattern, input);
+    if (steps.length === 0) return;
+    animState.step++;
+    if (animState.step >= steps.length) animState.step = steps.length - 1;
+    renderAnimStep(steps, animState.step);
+  }, speed);
+});
+
+document.getElementById('btn-anim-pause').addEventListener('click', function() {
+  animState.playing = false;
+  clearInterval(animState.timer);
+});
+
+document.getElementById('btn-anim-step-f').addEventListener('click', function() {
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  if (steps.length === 0) return;
+  animState.step = Math.min(animState.step + 1, steps.length - 1);
+  renderAnimStep(steps, animState.step);
+});
+
+document.getElementById('btn-anim-step-b').addEventListener('click', function() {
+  animState.step = Math.max(animState.step - 1, 0);
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  renderAnimStep(steps, animState.step);
+});
+
+// --- Main update ---
+let currentNFA = null, currentDFA = null, currentMinDFA = null;
+
+function update() {
+  let pattern = document.getElementById('pattern-input').value;
+  let errorDisplay = document.getElementById('error-display');
+
+  try {
+    let ast = parsePattern(pattern);
+    errorDisplay.classList.remove('visible');
+    errorDisplay.textContent = '';
+
+    currentNFA = buildNFA(ast);
+    currentDFA = nfaToDfa(currentNFA);
+    currentMinDFA = minimizeDFA(currentDFA);
+
+    document.getElementById('info-nfa').textContent = currentNFA.states.length;
+    document.getElementById('info-dfa').textContent = currentDFA.states.length;
+    document.getElementById('info-min').textContent = currentMinDFA.states.length;
+    document.getElementById('nfa-badge').textContent = currentNFA.states.length + ' states';
+    document.getElementById('dfa-badge').textContent = currentDFA.states.length + ' states';
+    document.getElementById('min-badge').textContent = currentMinDFA.states.length + ' states';
+
+    renderAST(ast);
+    renderGraph('nfa-svg-container', currentNFA, 'NFA');
+    renderGraph('dfa-svg-container', currentDFA, 'DFA');
+    renderGraph('min-svg-container', currentMinDFA, 'Minimized DFA');
+
+    // Highlight matches in test text
+    let testText = document.getElementById('test-text').value;
+    let matches = searchAll(pattern, testText);
+    highlightMatches(testText, matches);
+
+    // Test strings
+    updateTestList(pattern);
+
+    // Reset animation
+    animState.step = 0;
+    let input = document.getElementById('anim-input').value;
+    let steps = computeAnimSteps(pattern, input);
+    if (steps.length > 0) renderAnimStep(steps, 0);
+
+  } catch (e) {
+    errorDisplay.textContent = e.message;
+    errorDisplay.classList.add('visible');
+    document.getElementById('info-nfa').textContent = '0';
+    document.getElementById('info-dfa').textContent = '0';
+    document.getElementById('info-min').textContent = '0';
+  }
+}
+
+function highlightMatches(text, matches) {
+  let container = document.getElementById('test-text');
+  // We use a overlay div approach
+  let parent = container.parentElement;
+  let existing = parent.querySelector('.highlight-overlay');
+  if (existing) existing.remove();
+
+  if (matches.length === 0) return;
+
+  let overlay = document.createElement('div');
+  overlay.className = 'highlight-overlay';
+  overlay.style.cssText = 'position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;white-space:pre-wrap;font-family:Courier New,monospace;font-size:14px;padding:16px;overflow:hidden';
+
+  let html = '';
+  let lastEnd = 0;
+  for (let m of matches) {
+    html += escapeHtml(text.substring(lastEnd, m.start));
+    html += '<span class="match-hl">' + escapeHtml(text.substring(m.start, m.end)) + '</span>';
+    lastEnd = m.end;
+  }
+  html += escapeHtml(text.substring(lastEnd));
+  overlay.innerHTML = html;
+
+  parent.style.position = 'relative';
+  parent.appendChild(overlay);
+}
+
+function updateTestList(pattern) {
+  let list = document.getElementById('test-list');
+  let testText = document.getElementById('test-text').value;
+  let lines = testText.split('\n').filter(l => l.length > 0);
+
+  list.innerHTML = '';
+  let passCount = 0, failCount = 0;
+
+  for (let line of lines) {
+    let li = document.createElement('li');
+    let match = matchWhole(pattern, line);
+    if (match) passCount++; else failCount++;
+
+    let mark = document.createElement('span');
+    mark.className = 'mark ' + (match ? 'pass' : 'fail');
+    mark.textContent = match ? '✓' : '✗';
+
+    let text = document.createElement('span');
+    text.textContent = line;
+
+    li.appendChild(mark);
+    li.appendChild(text);
+    list.appendChild(li);
+  }
+
+  document.getElementById('test-count').textContent = passCount + ' pass / ' + failCount + ' fail';
+}
+
+// --- SVG Export ---
+function exportSVG(containerId, filename) {
+  let container = document.getElementById(containerId);
+  let svg = container.querySelector('svg');
+  if (!svg) return;
+  let serializer = new XMLSerializer();
+  let svgStr = serializer.serializeToString(svg);
+  let blob = new Blob([svgStr], { type: 'image/svg+xml' });
+  let url = URL.createObjectURL(blob);
+  let a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById('btn-export-nfa').addEventListener('click', () => exportSVG('nfa-svg-container', 'nfa.svg'));
+document.getElementById('btn-export-dfa').addEventListener('click', () => exportSVG('dfa-svg-container', 'dfa.svg'));
+document.getElementById('btn-export-min').addEventListener('click', () => exportSVG('min-svg-container', 'min-dfa.svg'));
+
+// --- Event listeners ---
+document.getElementById('pattern-input').addEventListener('input', update);
+document.getElementById('test-text').addEventListener('input', update);
+document.getElementById('anim-input').addEventListener('input', function() {
+  animState.step = 0;
+  let pattern = document.getElementById('pattern-input').value;
+  let input = document.getElementById('anim-input').value;
+  let steps = computeAnimSteps(pattern, input);
+  if (steps.length > 0) renderAnimStep(steps, 0);
+});
+
+// Initial update
+update();
+</script>
+</body>
+</html>

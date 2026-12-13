@@ -1,0 +1,1795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniLang Playground</title>
+<style>
+:root {
+  --bg: #16181d; --panel: #1f232b; --panel2: #262b35; --fg: #d8dee9;
+  --accent: #6cb6ff; --green: #7ec87e; --red: #ff6b6b; --yellow: #e5c07b;
+  --purple: #c678dd; --orange: #d19a66; --cyan: #56b6c2; --gutter: #4b5263;
+  --mono: 'Cascadia Code', 'Fira Code', Consolas, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+  display: flex; flex-direction: column;
+}
+header {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--panel); border-bottom: 1px solid #333a47; flex-wrap: wrap;
+}
+header h1 { font-size: 16px; margin: 0 12px 0 0; color: var(--accent); }
+button, select {
+  background: var(--panel2); color: var(--fg); border: 1px solid #3a4150;
+  border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer;
+  font-family: var(--mono);
+}
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary { background: #2c5a8c; border-color: #3d76b4; }
+button.danger { background: #6c2c2c; border-color: #a04040; }
+#speedWrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa4b2; }
+#speed { width: 130px; accent-color: var(--accent); }
+main { flex: 1; display: flex; min-height: 0; }
+#leftPane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#editorWrap {
+  flex: 1; display: flex; min-height: 0; overflow: hidden; position: relative;
+  background: var(--panel); border-right: 1px solid #333a47;
+}
+#gutter {
+  width: 48px; overflow: hidden; background: var(--panel2); color: var(--gutter);
+  font-family: var(--mono); font-size: 13px; line-height: 1.5;
+  text-align: right; padding: 8px 8px 8px 0; user-select: none; white-space: pre;
+}
+#gutter .errline { color: var(--red); font-weight: bold; }
+#editorScroll { flex: 1; overflow: auto; position: relative; }
+#hl {
+  font-family: var(--mono); font-size: 13px; line-height: 1.5; white-space: pre;
+  padding: 8px; margin: 0; min-height: 100%; color: var(--fg); tab-size: 4;
+}
+#editor {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  background: transparent; color: transparent; caret-color: #fff;
+  font-family: var(--mono); font-size: 13px; line-height: 1.5;
+  border: none; outline: none; resize: none; white-space: pre; overflow: hidden;
+  tab-size: 4; padding: 8px;
+}
+#editor::selection { background: rgba(108,182,255,0.35); }
+.tok-kw { color: var(--purple); font-weight: bold; }
+.tok-builtin { color: var(--cyan); }
+.tok-turtle { color: #98c379; }
+.tok-num { color: #d19a66; }
+.tok-str { color: #e5c07b; }
+.tok-bool { color: #e06c75; }
+.tok-comment { color: #5c6370; font-style: italic; }
+.tok-op { color: #89ddff; }
+.tok-ident { color: var(--fg); }
+.tok-error { color: var(--red); text-decoration: wavy underline var(--red); }
+#rightPane { width: 42%; display: flex; flex-direction: column; min-width: 320px; }
+#tabs { display: flex; background: var(--panel2); border-bottom: 1px solid #333a47; }
+.tab { padding: 8px 16px; cursor: pointer; font-size: 13px; border-bottom: 2px solid transparent; }
+.tab.active { border-bottom-color: var(--accent); color: var(--accent); }
+.tabpane { flex: 1; min-height: 0; display: none; flex-direction: column; }
+.tabpane.active { display: flex; }
+#console {
+  flex: 1; overflow: auto; font-family: var(--mono); font-size: 12.5px;
+  padding: 8px; white-space: pre-wrap; word-break: break-word; line-height: 1.5;
+}
+#console .cline { color: var(--fg); }
+#console .cerr { color: var(--red); cursor: pointer; }
+#console .cerr:hover { text-decoration: underline; }
+#console .csys { color: #9aa4b2; font-style: italic; }
+#astView {
+  flex: 1; overflow: auto; font-family: var(--mono); font-size: 12px;
+  padding: 8px; white-space: pre; line-height: 1.45;
+}
+#canvasWrap { display: flex; align-items: center; justify-content: center; padding: 8px; background: #101216; }
+canvas { background: #fdfdfd; border-radius: 6px; max-width: 100%; }
+footer {
+  padding: 4px 12px; font-size: 11px; color: #9aa4b2; background: var(--panel);
+  border-top: 1px solid #333a47; display: flex; gap: 16px;
+}
+#status { color: var(--green); }
+#astToggleWrap { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+#astToggle { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MiniLang</h1>
+  <select id="exampleSelect" title="Example programs"></select>
+  <button id="runBtn" class="primary">▶ Run</button>
+  <button id="stopBtn" class="danger" disabled>■ Stop</button>
+  <span id="speedWrap">Speed <input type="range" id="speed" min="1" max="100" value="70"> <span id="speedVal">70</span></span>
+  <span id="astToggleWrap"><label><input type="checkbox" id="astToggle"> Show AST</label></span>
+</header>
+<main>
+  <div id="leftPane">
+    <div id="editorWrap">
+      <div id="gutter">1</div>
+      <div id="editorScroll">
+        <pre id="hl"></pre>
+        <textarea id="editor" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+      </div>
+    </div>
+  </div>
+  <div id="rightPane">
+    <div id="tabs">
+      <div class="tab active" data-tab="consoleTab">Console</div>
+      <div class="tab" data-tab="turtleTab">Turtle</div>
+      <div class="tab" data-tab="astTab">AST</div>
+    </div>
+    <div id="consoleTab" class="tabpane active"><div id="console"></div></div>
+    <div id="turtleTab" class="tabpane"><div id="canvasWrap"><canvas id="turtleCanvas" width="560" height="420"></canvas></div></div>
+    <div id="astTab" class="tabpane"><div id="astView">(run a program to see its AST)</div></div>
+  </div>
+</main>
+<footer>
+  <span id="status">Ready.</span>
+  <span id="stepInfo"></span>
+</footer>
+
+<script>
+// ============================================================================
+// MINI-LANG: tokenizer, recursive-descent parser, tree-walking interpreter.
+// Everything between the ENGINE-START and ENGINE-END markers is plain JavaScript
+// that never touches the DOM, so it can run unchanged in Node.js.
+// ============================================================================
+// ENGINE-START
+
+'use strict';
+
+// ---------------------------- Errors --------------------------------------
+function LangError(message, line, col) {
+  this.name = 'LangError';
+  this.message = message;
+  this.line = line;
+  this.col = col;
+}
+LangError.prototype = Object.create(Error.prototype);
+LangError.prototype.constructor = LangError;
+LangError.prototype.toString = function () {
+  return 'SyntaxError at line ' + this.line + ', col ' + this.col + ': ' + this.message;
+};
+function RuntimeError(message, line, col) {
+  this.name = 'RuntimeError';
+  this.message = message;
+  this.line = line;
+  this.col = col;
+}
+RuntimeError.prototype = Object.create(Error.prototype);
+RuntimeError.prototype.constructor = RuntimeError;
+RuntimeError.prototype.toString = function () {
+  return 'RuntimeError at line ' + this.line + ', col ' + this.col + ': ' + this.message;
+};
+
+// ---------------------------- Tokenizer -----------------------------------
+var KEYWORDS = ['let', 'if', 'else', 'while', 'for', 'in', 'fn', 'return', 'true', 'false', 'and', 'or', 'not'];
+var TURTLE_CMDS = ['forward', 'back', 'left', 'right', 'penup', 'pendown', 'color'];
+
+function tokenize(src) {
+  var tokens = [];
+  var i = 0, line = 1, col = 1;
+  var n = src.length;
+
+  function pushTok(type, value, ln, cl, len) {
+    tokens.push({ type: type, value: value, line: ln, col: cl, len: len });
+  }
+
+  function isDigit(c) { return c >= '0' && c <= '9'; }
+  function isAlpha(c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_'; }
+  function isAlnum(c) { return isAlpha(c) || isDigit(c); }
+
+  while (i < n) {
+    var c = src[i];
+    var startLine = line, startCol = col;
+
+    // whitespace
+    if (c === '\n') { i++; line++; col = 1; continue; }
+    if (c === ' ' || c === '\t' || c === '\r') { i++; col++; continue; }
+
+    // line comment: # ...
+    if (c === '#') {
+      while (i < n && src[i] !== '\n') { i++; col++; }
+      continue;
+    }
+    // block comment: /* ... */
+    if (c === '/' && i + 1 < n && src[i + 1] === '*') {
+      i += 2; col += 2;
+      while (i < n && !(src[i] === '*' && i + 1 < n && src[i + 1] === '/')) {
+        if (src[i] === '\n') { line++; col = 1; } else { col++; }
+        i++;
+      }
+      if (i >= n) throw new LangError('Unterminated block comment', startLine, startCol);
+      i += 2; col += 2;
+      continue;
+    }
+
+    // numbers
+    if (isDigit(c) || (c === '.' && i + 1 < n && isDigit(src[i + 1]))) {
+      var j = i;
+      while (j < n && isDigit(src[j])) { j++; col++; }
+      if (j < n && src[j] === '.') {
+        j++; col++;
+        while (j < n && isDigit(src[j])) { j++; col++; }
+      }
+      pushTok('num', parseFloat(src.slice(i, j)), startLine, startCol, j - i);
+      i = j;
+      continue;
+    }
+
+    // strings
+    if (c === '"' || c === "'") {
+      var quote = c;
+      i++; col++;
+      var buf = '';
+      while (i < n && src[i] !== quote) {
+        if (src[i] === '\\') {
+          i++; col++;
+          if (i >= n) break;
+          var esc = src[i];
+          if (esc === 'n') buf += '\n';
+          else if (esc === 't') buf += '\t';
+          else if (esc === '\\') buf += '\\';
+          else if (esc === quote) buf += quote;
+          else buf += esc;
+          i++; col++;
+        } else {
+          if (src[i] === '\n') { line++; col = 0; }
+          buf += src[i];
+          i++; col++;
+        }
+      }
+      if (i >= n) throw new LangError('Unterminated string', startLine, startCol);
+      i++; col++; // closing quote
+      pushTok('str', buf, startLine, startCol, i - startCol);
+      continue;
+    }
+
+    // identifiers / keywords
+    if (isAlpha(c)) {
+      var j = i;
+      while (j < n && isAlnum(src[j])) { j++; col++; }
+      var word = src.slice(i, j);
+      if (KEYWORDS.indexOf(word) !== -1) {
+        if (word === 'true' || word === 'false') pushTok('bool', word === 'true', startLine, startCol, j - i);
+        else pushTok('kw', word, startLine, startCol, j - i);
+      } else {
+        pushTok('ident', word, startLine, startCol, j - i);
+      }
+      i = j;
+      continue;
+    }
+
+    // two-char operators
+    var two = src.slice(i, i + 2);
+    if (two === '==' || two === '!=' || two === '<=' || two === '>=' || two === '&&' || two === '||') {
+      pushTok('op', two, startLine, startCol, 2);
+      i += 2; col += 2;
+      continue;
+    }
+
+    // single-char operators / punctuation
+    if ('+-*/%()[]{},;:=<>!.?'.indexOf(c) !== -1) {
+      pushTok('op', c, startLine, startCol, 1);
+      i++; col++;
+      continue;
+    }
+
+    throw new LangError('Unexpected character ' + JSON.stringify(c), startLine, startCol);
+  }
+  pushTok('eof', null, line, col, 0);
+  return tokens;
+}
+
+// ---------------------------- AST helpers ---------------------------------
+function node(type, props) {
+  props.type = type;
+  return props;
+}
+
+// ---------------------------- Parser --------------------------------------
+function Parser(tokens) {
+  this.tokens = tokens;
+  this.pos = 0;
+}
+Parser.prototype.peek = function () { return this.tokens[this.pos]; };
+Parser.prototype.next = function () { return this.tokens[this.pos++]; };
+Parser.prototype.check = function (type, value) {
+  var t = this.peek();
+  return t.type === type && (value === undefined || t.value === value);
+};
+Parser.prototype.match = function (type, value) {
+  if (this.check(type, value)) { this.pos++; return true; }
+  return false;
+};
+Parser.prototype.expect = function (type, value, what) {
+  if (!this.check(type, value)) {
+    var t = this.peek();
+    var got = t.type === 'eof' ? 'end of input' : JSON.stringify(String(t.value));
+    throw new LangError('Expected ' + what + ' but found ' + got, t.line, t.col);
+  }
+  return this.next();
+};
+Parser.prototype.err = function (msg) {
+  var t = this.peek();
+  throw new LangError(msg, t.line, t.col);
+};
+
+Parser.prototype.parseProgram = function () {
+  var body = [];
+  while (!this.check('eof')) {
+    body.push(this.parseStatement());
+  }
+  return node('Program', { body: body });
+};
+
+Parser.prototype.parseStatement = function () {
+  var t = this.peek();
+
+  if (this.check('kw', 'let')) {
+    this.next();
+    var nameTok = this.expect('ident', undefined, 'variable name');
+    var init = null;
+    if (this.match('op', '=')) init = this.parseExpr();
+    this.match('op', ';');
+    return node('LetDecl', { name: nameTok.value, line: nameTok.line, col: nameTok.col, init: init });
+  }
+
+  if (this.check('kw', 'fn')) {
+    this.next();
+    var nameTok = this.expect('ident', undefined, 'function name');
+    this.expect('op', '(', 'after function name');
+    var params = [];
+    if (!this.check('op', ')')) {
+      do {
+        var p = this.expect('ident', undefined, 'parameter name');
+        params.push({ name: p.value, line: p.line, col: p.col });
+      } while (this.match('op', ','));
+    }
+    this.expect('op', ')', ') after parameters');
+    var body = this.parseBlock();
+    return node('FnDecl', { name: nameTok.value, line: nameTok.line, col: nameTok.col, params: params, body: body });
+  }
+
+  if (this.check('kw', 'if')) {
+    this.next();
+    var cond = this.parseExpr();
+    var thenBlock = this.parseBlock();
+    var elseBlock = null;
+    if (this.check('kw', 'else')) {
+      this.next();
+      if (this.check('kw', 'if')) {
+        var elifTok = this.next();
+        var elifCond = this.parseExpr();
+        var elifThen = this.parseBlock();
+        var elifElse = null;
+        if (this.check('kw', 'else')) {
+          this.next();
+          elifElse = this.parseElseBody();
+        }
+        elseBlock = node('IfExpr', {
+          cond: elifCond, then: elifThen,
+          else: elifElse, line: elifTok.line, col: elifTok.col
+        });
+      } else {
+        elseBlock = this.parseBlock();
+      }
+    }
+    return node('IfStmt', { cond: cond, then: thenBlock, else: elseBlock, line: t.line, col: t.col });
+  }
+
+  if (this.check('kw', 'while')) {
+    this.next();
+    var cond = this.parseExpr();
+    var body = this.parseBlock();
+    return node('WhileStmt', { cond: cond, body: body, line: t.line, col: t.col });
+  }
+
+  if (this.check('kw', 'for')) {
+    this.next();
+    var nameTok = this.expect('ident', undefined, 'loop variable name');
+    this.expect('kw', 'in', 'after loop variable');
+    var iterable = this.parseExpr();
+    var body = this.parseBlock();
+    return node('ForStmt', { name: nameTok.value, iterable: iterable, body: body, line: nameTok.line, col: nameTok.col });
+  }
+
+  if (this.check('kw', 'return')) {
+    this.next();
+    var arg = null;
+    if (!this.check('op', '}') && !this.check('eof') && !this.checkOpNewlineGuard()) {
+      arg = this.parseExpr();
+    }
+    this.match('op', ';');
+    return node('ReturnStmt', { arg: arg, line: t.line, col: t.col });
+  }
+
+  // expression statement
+  var e = this.parseExpr();
+  this.match('op', ';');
+  return node('ExprStmt', { expr: e, line: t.line, col: t.col });
+}
+
+Parser.prototype.checkOpNewlineGuard = function () {
+  // heuristic: '}' cannot start an expression; treat as end of return
+  return false;
+};
+
+Parser.prototype.parseBlock = function () {
+  this.expect('op', '{', '{ to open a block');
+  var body = [];
+  while (!this.check('op', '}')) {
+    if (this.check('eof')) this.err('Unexpected end of input: missing }');
+    body.push(this.parseStatement());
+  }
+  this.expect('op', '}');
+  return node('Block', { body: body });
+};
+
+Parser.prototype.parseElseBody = function () {
+  if (this.check('kw', 'if')) {
+    this.next();
+    return node('IfExpr', {
+      cond: this.parseExpr(), then: this.parseBlock(),
+      else: this.parseElseBody()
+    });
+  }
+  return this.parseBlock();
+};
+
+// ---- expressions (precedence climbing) ----
+Parser.prototype.parseExpr = function () { return this.parseOr(); };
+
+Parser.prototype.parseOr = function () {
+  var left = this.parseAnd();
+  while (this.check('op', '||') || this.check('kw', 'or')) {
+    var op = this.next().value;
+    var right = this.parseAnd();
+    left = node('BinaryExpr', { op: op, left: left, right: right, line: left.line, col: left.col });
+  }
+  return left;
+};
+
+Parser.prototype.parseAnd = function () {
+  var left = this.parseNot();
+  while (this.check('op', '&&') || this.check('kw', 'and')) {
+    var op = this.next().value;
+    var right = this.parseNot();
+    left = node('BinaryExpr', { op: op, left: left, right: right, line: left.line, col: left.col });
+  }
+  return left;
+};
+
+Parser.prototype.parseNot = function () {
+  if (this.check('kw', 'not')) {
+    var t = this.next();
+    return node('UnaryExpr', { op: 'not', arg: this.parseNot(), line: t.line, col: t.col });
+  }
+  return this.parseComparison();
+};
+
+Parser.prototype.parseComparison = function () {
+  var left = this.parseAdditive();
+  while (this.check('op', '==') || this.check('op', '!=') || this.check('op', '<') ||
+         this.check('op', '>') || this.check('op', '<=') || this.check('op', '>=')) {
+    var op = this.next().value;
+    var right = this.parseAdditive();
+    left = node('BinaryExpr', { op: op, left: left, right: right, line: left.line, col: left.col });
+  }
+  return left;
+};
+
+Parser.prototype.parseAdditive = function () {
+  var left = this.parseMultiplicative();
+  while (this.check('op', '+') || this.check('op', '-')) {
+    var op = this.next().value;
+    var right = this.parseMultiplicative();
+    left = node('BinaryExpr', { op: op, left: left, right: right, line: left.line, col: left.col });
+  }
+  return left;
+};
+
+Parser.prototype.parseMultiplicative = function () {
+  var left = this.parseUnary();
+  while (this.check('op', '*') || this.check('op', '/') || this.check('op', '%')) {
+    var op = this.next().value;
+    var right = this.parseUnary();
+    left = node('BinaryExpr', { op: op, left: left, right: right, line: left.line, col: left.col });
+  }
+  return left;
+};
+
+Parser.prototype.parseUnary = function () {
+  if (this.check('op', '-')) {
+    var t = this.next();
+    return node('UnaryExpr', { op: '-', arg: this.parseUnary(), line: t.line, col: t.col });
+  }
+  if (this.check('op', '+')) {
+    this.next();
+    return this.parseUnary();
+  }
+  return this.parsePostfix(this.parsePrimary());
+};
+
+Parser.prototype.parsePostfix = function (expr) {
+  for (;;) {
+    if (this.check('op', '(')) {
+      var paren = this.next();
+      var args = [];
+      if (!this.check('op', ')')) {
+        do { args.push(this.parseExpr()); } while (this.match('op', ','));
+      }
+      this.expect('op', ')', ') after call arguments');
+      expr = node('CallExpr', { callee: expr, args: args, line: paren.line, col: paren.col });
+    } else if (this.check('op', '[')) {
+      var br = this.next();
+      var index = this.parseExpr();
+      this.expect('op', ']', '] after index');
+      expr = node('IndexExpr', { object: expr, index: index, line: br.line, col: br.col });
+    } else {
+      return expr;
+    }
+  }
+};
+
+Parser.prototype.parsePrimary = function () {
+  var t = this.peek();
+
+  if (this.check('num') || this.check('str') || this.check('bool')) {
+    var tok = this.next();
+    return node('Literal', { value: tok.value, line: tok.line, col: tok.col });
+  }
+
+  if (this.check('op', '(')) {
+    this.next();
+    var e = this.parseExpr();
+    this.expect('op', ')', ') after grouped expression');
+    return e;
+  }
+
+  if (this.check('op', '[')) {
+    this.next();
+    var elements = [];
+    if (!this.check('op', ']')) {
+      do {
+        if (this.check('op', ']')) break; // trailing comma
+        elements.push(this.parseExpr());
+      } while (this.match('op', ','));
+    }
+    this.expect('op', ']', '] after list elements');
+    return node('ListLiteral', { elements: elements, line: t.line, col: t.col });
+  }
+
+  if (this.check('op', '{')) {
+    this.next();
+    var pairs = [];
+    if (!this.check('op', '}')) {
+      do {
+        if (this.check('op', '}')) break; // trailing comma
+        var keyTok = this.next();
+        if (keyTok.type !== 'ident' && keyTok.type !== 'str') {
+          throw new LangError('Map key must be an identifier or string', keyTok.line, keyTok.col);
+        }
+        var key = keyTok.type === 'str' ? keyTok.value : keyTok.value;
+        this.expect('op', ':', ': after map key');
+        var val = this.parseExpr();
+        pairs.push({ key: key, value: val, line: keyTok.line, col: keyTok.col });
+      } while (this.match('op', ','));
+    }
+    this.expect('op', '}', '} after map entries');
+    return node('MapLiteral', { pairs: pairs, line: t.line, col: t.col });
+  }
+
+  if (this.check('ident')) {
+    var nameTok = this.next();
+    return node('Ident', { name: nameTok.value, line: nameTok.line, col: nameTok.col });
+  }
+
+  var got = this.peek();
+  throw new LangError('Unexpected token ' + JSON.stringify(String(got.value)) + ' in expression', got.line, got.col);
+};
+
+function parse(src) {
+  var tokens = tokenize(src);
+  var parser = new Parser(tokens);
+  return parser.parseProgram();
+}
+
+// ---------------------------- Values --------------------------------------
+function MapValue() {
+  this.map = Object.create(null);
+}
+MapValue.prototype.get = function (k) { return this.map[k]; };
+MapValue.prototype.set = function (k, v) { this.map[k] = v; };
+MapValue.prototype.has = function (k) { return Object.prototype.hasOwnProperty.call(this.map, k); };
+MapValue.prototype.keys = function () { return Object.keys(this.map); };
+
+function LangFunction(params, body, env) {
+  this.params = params;
+  this.body = body;
+  this.env = env; // closure environment
+  this.isNative = false;
+}
+function NativeFunction(fn) {
+  this.native = fn;
+  this.isNative = true;
+}
+
+function formatValue(v) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number') {
+    if (Number.isInteger(v)) return String(v);
+    return String(Math.round(v * 1e10) / 1e10);
+  }
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (Array.isArray(v)) return '[' + v.map(formatValue).join(', ') + ']';
+  if (v instanceof MapValue) {
+    var ks = v.keys();
+    if (ks.length === 0) return '{}';
+    return '{' + ks.map(function (k) { return k + ': ' + formatValue(v.get(k)); }).join(', ') + '}';
+  }
+  if (v instanceof LangFunction) return '<fn ' + (v.name || 'anonymous') + '>';
+  if (v instanceof NativeFunction) return '<native fn>';
+  return String(v);
+}
+
+function truthy(v) {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== 0;
+  if (typeof v === 'string') return v.length > 0;
+  if (v === null || v === undefined) return false;
+  if (Array.isArray(v)) return v.length > 0;
+  if (v instanceof MapValue) return v.keys().length > 0;
+  return true;
+}
+
+function typeName(v) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'number') return 'number';
+  if (typeof v === 'string') return 'string';
+  if (typeof v === 'boolean') return 'boolean';
+  if (Array.isArray(v)) return 'list';
+  if (v instanceof MapValue) return 'map';
+  if (v instanceof LangFunction || v instanceof NativeFunction) return 'function';
+  return typeof v;
+}
+
+// ---------------------------- Environment ---------------------------------
+function Env(parent) {
+  this.vars = Object.create(null);
+  this.parent = parent || null;
+}
+Env.prototype.define = function (name, value) { this.vars[name] = value; };
+Env.prototype.lookup = function (name) {
+  var e = this;
+  while (e) {
+    if (Object.prototype.hasOwnProperty.call(e.vars, name)) return e.vars[name];
+    e = e.parent;
+  }
+  return undefined;
+};
+Env.prototype.has = function (name) {
+  var e = this;
+  while (e) {
+    if (Object.prototype.hasOwnProperty.call(e.vars, name)) return true;
+    e = e.parent;
+  }
+  return false;
+};
+Env.prototype.assign = function (name, value) {
+  var e = this;
+  while (e) {
+    if (Object.prototype.hasOwnProperty.call(e.vars, name)) { e.vars[name] = value; return true; }
+    e = e.parent;
+  }
+  return false;
+};
+
+// ---------------------------- Interpreter ---------------------------------
+var RETURN_SIGNAL = { __return: true };
+var BREAK_SIGNAL = { __break: true };
+var CONTINUE_SIGNAL = { __continue: true };
+
+function Interpreter(options) {
+  options = options || {};
+  this.stepBudget = options.stepBudget || 5000000;
+  this.steps = 0;
+  this.onStep = options.onStep || null;   // called with step count periodically
+  this.onPrint = options.onPrint || function (s) {};
+  this.onTurtle = options.onTurtle || null; // called with (cmd, arg, color)
+  this.turtleState = { x: 0, y: 0, angle: 0, penDown: true, color: '#000000' };
+  this.turtleOrigin = options.turtleOrigin || null; // set by caller if needed
+}
+
+Interpreter.prototype.tick = function () {
+  this.steps++;
+  if (this.steps > this.stepBudget) {
+    throw new RuntimeError('Step budget exceeded (' + this.stepBudget + ' steps). Possible infinite loop.', 0, 0);
+  }
+  if (this.onStep && (this.steps & 1023) === 0) this.onStep(this.steps);
+};
+
+Interpreter.prototype.run = function (program) {
+  var globalEnv = new Env(null);
+  this.installBuiltins(globalEnv);
+  this.globalEnv = globalEnv;
+  try {
+    this.execBlock(program.body, globalEnv);
+  } catch (sig) {
+    if (sig === RETURN_SIGNAL) return undefined; // top-level return is ignored
+    throw sig;
+  }
+  return undefined;
+};
+
+Interpreter.prototype.installBuiltins = function (env) {
+  var interp = this;
+  var self = this;
+
+  env.define('print', new NativeFunction(function (args, line, col) {
+    interp.onPrint(args.map(formatValue).join(' '));
+    return null;
+  }));
+
+  env.define('len', new NativeFunction(function (args, line, col) {
+    if (args.length !== 1) throw new RuntimeError('len expects 1 argument', line, col);
+    var v = args[0];
+    if (typeof v === 'string') return v.length;
+    if (Array.isArray(v)) return v.length;
+    if (v instanceof MapValue) return v.keys().length;
+    throw new RuntimeError('len: cannot take length of ' + typeName(v), line, col);
+  }));
+
+  env.define('push', new NativeFunction(function (args, line, col) {
+    if (args.length !== 2) throw new RuntimeError('push expects 2 arguments: push(list, value)', line, col);
+    var list = args[0];
+    if (!Array.isArray(list)) throw new RuntimeError('push: first argument must be a list', line, col);
+    list.push(args[1]);
+    return null;
+  }));
+
+  env.define('range', new NativeFunction(function (args, line, col) {
+    if (args.length < 1 || args.length > 3) throw new RuntimeError('range expects 1-3 arguments', line, col);
+    var start = 0, end, step = 1;
+    if (args.length === 1) { end = args[0]; }
+    else { start = args[0]; end = args[1]; if (args.length === 3) step = args[2]; }
+    if (typeof start !== 'number' || typeof end !== 'number') {
+      throw new RuntimeError('range: arguments must be numbers', line, col);
+    }
+    if (typeof step !== 'number' || step === 0) {
+      throw new RuntimeError('range: step must be a non-zero number', line, col);
+    }
+    var out = [];
+    if (step > 0) { for (var i = start; i < end; i += step) out.push(i); }
+    else { for (var i = start; i > end; i += step) out.push(i); }
+    return out;
+  }));
+
+  env.define('str', new NativeFunction(function (args, line, col) {
+    if (args.length !== 1) throw new RuntimeError('str expects 1 argument', line, col);
+    return formatValue(args[0]);
+  }));
+
+  env.define('num', new NativeFunction(function (args, line, col) {
+    if (args.length !== 1) throw new RuntimeError('num expects 1 argument', line, col);
+    var v = args[0];
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string') {
+      var f = parseFloat(v);
+      if (isNaN(f) && v.trim() !== '') throw new RuntimeError('num: cannot parse "' + v + '"', line, col);
+      return f;
+    }
+    throw new RuntimeError('num: cannot convert ' + typeName(v), line, col);
+  }));
+
+  // Turtle commands
+  var ts = this.turtleState;
+  function turtleCmd(name, fn) {
+    env.define(name, new NativeFunction(function (args, line, col) {
+      interp.tick();
+      return fn(args, line, col);
+    }));
+  }
+  turtleCmd('forward', function (args, line, col) {
+    var d = args[0];
+    if (typeof d !== 'number') throw new RuntimeError('forward: expects a number', line, col);
+    var rad = ts.angle * Math.PI / 180;
+    ts.x += d * Math.cos(rad);
+    ts.y -= d * Math.sin(rad);
+    if (self.onTurtle) self.onTurtle('move', d, ts.color, ts.penDown, ts.x, ts.y, ts.angle);
+    return null;
+  });
+  turtleCmd('back', function (args, line, col) {
+    var d = args[0];
+    if (typeof d !== 'number') throw new RuntimeError('back: expects a number', line, col);
+    var rad = ts.angle * Math.PI / 180;
+    ts.x -= d * Math.cos(rad);
+    ts.y += d * Math.sin(rad);
+    if (self.onTurtle) self.onTurtle('move', -d, ts.color, ts.penDown, ts.x, ts.y, ts.angle);
+    return null;
+  });
+  turtleCmd('left', function (args, line, col) {
+    var a = args[0];
+    if (typeof a !== 'number') throw new RuntimeError('left: expects a number', line, col);
+    ts.angle = (ts.angle + a) % 360;
+    if (self.onTurtle) self.onTurtle('turn', a, ts.color, ts.penDown, ts.x, ts.y, ts.angle);
+    return null;
+  });
+  turtleCmd('right', function (args, line, col) {
+    var a = args[0];
+    if (typeof a !== 'number') throw new RuntimeError('right: expects a number', line, col);
+    ts.angle = (ts.angle - a) % 360;
+    if (self.onTurtle) self.onTurtle('turn', -a, ts.color, ts.penDown, ts.x, ts.y, ts.angle);
+    return null;
+  });
+  turtleCmd('penup', function (args, line, col) {
+    ts.penDown = false;
+    if (self.onTurtle) self.onTurtle('penup', null, ts.color, ts.penDown, ts.x, ts.y, ts.angle);
+    return null;
+  });
+  turtleCmd('pendown', function (args, line, col) {
+    ts.penDown = true;
+    if (self.onTurtle) self.onTurtle('pendown', null, ts.color, ts.penDown, ts.x, ts.y, ts.angle);
+    return null;
+  });
+  turtleCmd('color', function (args, line, col) {
+    if (args.length !== 1) throw new RuntimeError('color expects 1 argument', line, col);
+    var c = args[0];
+    if (typeof c !== 'string') throw new RuntimeError('color: expects a string', line, col);
+    ts.color = c;
+    return null;
+  });
+
+  // A few extra useful builtins that don't hurt
+  env.define('input', new NativeFunction(function () { return ''; }));
+};
+
+Interpreter.prototype.execBlock = function (block, env) {
+  var localEnv = new Env(env);
+  for (var i = 0; i < block.body.length; i++) {
+    this.tick();
+    var result = this.execStatement(block.body[i], localEnv);
+    if (result !== undefined) return result; // signal propagates
+  }
+  return undefined;
+};
+
+Interpreter.prototype.execStatement = function (stmt, env) {
+  switch (stmt.type) {
+    case 'LetDecl': {
+      var val = stmt.init ? this.eval(stmt.init, env) : null;
+      env.define(stmt.name, val);
+      return undefined;
+    }
+    case 'FnDecl': {
+      var fn = new LangFunction(stmt.params, stmt.body, env);
+      fn.name = stmt.name;
+      env.define(stmt.name, fn);
+      return undefined;
+    }
+    case 'ExprStmt': {
+      this.eval(stmt.expr, env);
+      return undefined;
+    }
+    case 'IfStmt': {
+      if (truthy(this.eval(stmt.cond, env))) {
+        return this.execBlock(stmt.then, env);
+      } else if (stmt.else) {
+        return this.execBlock(stmt.else, env);
+      }
+      return undefined;
+    }
+    case 'WhileStmt': {
+      while (truthy(this.eval(stmt.cond, env))) {
+        this.tick();
+        try {
+          this.execBlock(stmt.body, env);
+        } catch (sig) {
+          if (sig === BREAK_SIGNAL) break;
+          if (sig === CONTINUE_SIGNAL) continue;
+          throw sig;
+        }
+      }
+      return undefined;
+    }
+    case 'ForStmt': {
+      var iterable = this.eval(stmt.iterable, env);
+      var items;
+      if (Array.isArray(iterable)) items = iterable;
+      else if (typeof iterable === 'string') items = iterable.split('');
+      else if (iterable instanceof MapValue) items = iterable.keys();
+      else throw new RuntimeError('for: cannot iterate over ' + typeName(iterable), stmt.line, stmt.col);
+
+      for (var i = 0; i < items.length; i++) {
+        this.tick();
+        var loopEnv = new Env(env);
+        loopEnv.define(stmt.name, items[i]);
+        try {
+          this.execBlock(stmt.body, loopEnv);
+        } catch (sig) {
+          if (sig === BREAK_SIGNAL) break;
+          if (sig === CONTINUE_SIGNAL) continue;
+          throw sig;
+        }
+      }
+      return undefined;
+    }
+    case 'ReturnStmt': {
+      var val = stmt.arg ? this.eval(stmt.arg, env) : null;
+      throwObject = { value: val };
+      return RETURN_SIGNAL;
+    }
+    default:
+      throw new RuntimeError('Unknown statement type: ' + stmt.type, stmt.line || 0, stmt.col || 0);
+  }
+};
+
+var throwObject = { value: undefined };
+
+Interpreter.prototype.eval = function (expr, env) {
+  this.tick();
+  switch (expr.type) {
+    case 'Literal':
+      return expr.value;
+
+    case 'Ident': {
+      var v = env.lookup(expr.name);
+      if (v === undefined) {
+        throw new RuntimeError('Undefined variable: ' + expr.name, expr.line, expr.col);
+      }
+      return v;
+    }
+
+    case 'ListLiteral': {
+      var out = [];
+      for (var i = 0; i < expr.elements.length; i++) out.push(this.eval(expr.elements[i], env));
+      return out;
+    }
+
+    case 'MapLiteral': {
+      var m = new MapValue();
+      for (var i = 0; i < expr.pairs.length; i++) {
+        m.set(expr.pairs[i].key, this.eval(expr.pairs[i].value, env));
+      }
+      return m;
+    }
+
+    case 'BinaryExpr': {
+      // short-circuit for logical ops
+      if (expr.op === '&&') {
+        var l = this.eval(expr.left, env);
+        if (!truthy(l)) return false;
+        return truthy(this.eval(expr.right, env));
+      }
+      if (expr.op === '||') {
+        var l = this.eval(expr.left, env);
+        if (truthy(l)) return true;
+        return truthy(this.eval(expr.right, env));
+      }
+      var left = this.eval(expr.left, env);
+      var right = this.eval(expr.right, env);
+      return this.binaryOp(expr.op, left, right, expr);
+    }
+
+    case 'UnaryExpr': {
+      if (expr.op === '-') {
+        var v = this.eval(expr.arg, env);
+        if (typeof v !== 'number') throw new RuntimeError('Unary -: expected number, got ' + typeName(v), expr.line, expr.col);
+        return -v;
+      }
+      if (expr.op === 'not') {
+        return !truthy(this.eval(expr.arg, env));
+      }
+      throw new RuntimeError('Unknown unary operator: ' + expr.op, expr.line, expr.col);
+    }
+
+    case 'CallExpr': {
+      var callee = this.eval(expr.callee, env);
+      var args = [];
+      for (var i = 0; i < expr.args.length; i++) args.push(this.eval(expr.args[i], env));
+      return this.callValue(callee, args, expr);
+    }
+
+    case 'IndexExpr': {
+      var obj = this.eval(expr.object, env);
+      var idx = this.eval(expr.index, env);
+      if (typeof obj === 'string') {
+        if (typeof idx !== 'number' || idx < 0 || idx >= obj.length) {
+          throw new RuntimeError('String index out of bounds', expr.line, expr.col);
+        }
+        return obj[idx];
+      }
+      if (Array.isArray(obj)) {
+        if (typeof idx !== 'number') throw new RuntimeError('List index must be a number', expr.line, expr.col);
+        var i2 = idx < 0 ? obj.length + idx : idx;
+        if (i2 < 0 || i2 >= obj.length) throw new RuntimeError('List index out of bounds', expr.line, expr.col);
+        return obj[i2];
+      }
+      if (obj instanceof MapValue) {
+        var key = typeof idx === 'string' ? idx : formatValue(idx);
+        if (!obj.has(key)) throw new RuntimeError('Map has no key: ' + key, expr.line, expr.col);
+        return obj.get(key);
+      }
+      throw new RuntimeError('Cannot index into ' + typeName(obj), expr.line, expr.col);
+    }
+
+    default:
+      throw new RuntimeError('Unknown expression type: ' + expr.type, expr.line || 0, expr.col || 0);
+  }
+};
+
+Interpreter.prototype.binaryOp = function (op, left, right, exprNode) {
+  var line = exprNode ? exprNode.line : 0, col = exprNode ? exprNode.col : 0;
+
+  // string concatenation with +
+  if (op === '+' && typeof left === 'string' && typeof right === 'string') return left + right;
+  if (op === '+' && typeof left === 'string' && typeof right === 'number') return left + formatValue(right);
+  if (op === '+' && typeof right === 'string' && typeof left === 'number') return formatValue(left) + right;
+
+  if (op === '+') {
+    if (typeof left === 'number' && typeof right === 'number') return left + right;
+    if (Array.isArray(left) && Array.isArray(right)) return left.concat(right);
+    throw new RuntimeError('Cannot apply + to ' + typeName(left) + ' and ' + typeName(right), line, col);
+  }
+  if (op === '-') {
+    if (typeof left !== 'number' || typeof right !== 'number')
+      throw new RuntimeError('Cannot apply - to ' + typeName(left) + ' and ' + typeName(right), line, col);
+    return left - right;
+  }
+  if (op === '*') {
+    if (typeof left === 'number' && typeof right === 'number') return left * right;
+    if (typeof left === 'string' && typeof right === 'number') {
+      var s = '';
+      for (var i = 0; i < right; i++) s += left;
+      return s;
+    }
+    throw new RuntimeError('Cannot apply * to ' + typeName(left) + ' and ' + typeName(right), line, col);
+  }
+  if (op === '/') {
+    if (typeof left !== 'number' || typeof right !== 'number')
+      throw new RuntimeError('Cannot apply / to ' + typeName(left) + ' and ' + typeName(right), line, col);
+    if (right === 0) throw new RuntimeError('Division by zero', line, col);
+    return left / right;
+  }
+  if (op === '%') {
+    if (typeof left !== 'number' || typeof right !== 'number')
+      throw new RuntimeError('Cannot apply % to ' + typeName(left) + ' and ' + typeName(right), line, col);
+    if (right === 0) throw new RuntimeError('Modulo by zero', line, col);
+    return left % right;
+  }
+  if (op === '==') return valuesEqual(left, right);
+  if (op === '!=') return !valuesEqual(left, right);
+  if (op === '<' || op === '>' || op === '<=' || op === '>=') {
+    if (typeof left === 'string' && typeof right === 'string') {
+      if (op === '<') return left < right;
+      if (op === '>') return left > right;
+      if (op === '<=') return left <= right;
+      return left >= right;
+    }
+    if (typeof left === 'number' && typeof right === 'number') {
+      if (op === '<') return left < right;
+      if (op === '>') return left > right;
+      if (op === '<=') return left <= right;
+      return left >= right;
+    }
+    throw new RuntimeError('Cannot compare ' + typeName(left) + ' with ' + typeName(right), line, col);
+  }
+  throw new RuntimeError('Unknown operator: ' + op, line, col);
+};
+
+function valuesEqual(a, b) {
+  if (a === b) return true;
+  if (a === null || a === undefined) return b === null || b === undefined;
+  if (b === null || b === undefined) return false;
+  if (typeof a === 'number' && typeof b === 'number') return a === b;
+  if (typeof a === 'string' && typeof b === 'string') return a === b;
+  if (typeof a === 'boolean' && typeof b === 'boolean') return a === b;
+  return false;
+}
+
+Interpreter.prototype.callValue = function (callee, args, exprNode) {
+  var line = exprNode ? exprNode.line : 0, col = exprNode ? exprNode.col : 0;
+  if (callee instanceof NativeFunction) {
+    try {
+      return callee.native(args, line, col);
+    } catch (e) {
+      if (e instanceof LangError || e instanceof RuntimeError) throw e;
+      throw new RuntimeError(e.message, line, col);
+    }
+  }
+  if (callee instanceof LangFunction) {
+    if (args.length !== callee.params.length) {
+      throw new RuntimeError('Function ' + callee.name + ' expects ' + callee.params.length + ' arguments but got ' + args.length, line, col);
+    }
+    var callEnv = new Env(callee.env); // closures: capture defining environment
+    for (var i = 0; i < callee.params.length; i++) {
+      callEnv.define(callee.params[i].name, args[i]);
+    }
+    try {
+      this.execBlock(callee.body, callEnv);
+    } catch (sig) {
+      if (sig === RETURN_SIGNAL) return throwObject.value;
+      throw sig;
+    }
+    return null;
+  }
+  throw new RuntimeError('Cannot call ' + typeName(callee) + ' as a function', line, col);
+};
+
+// ---------------------------- AST rendering --------------------------------
+function astToString(ast) {
+  var lines = [];
+  function render(n, indent) {
+    if (n === null || n === undefined) return 'null';
+    if (Array.isArray(n)) {
+      if (n.length === 0) return '[]';
+      var parts = n.map(function (x) { return render(x, indent + 2); });
+      return '[\n' + parts.map(function (p) { return pad(indent + 2) + p; }).join(',\n') + ']';
+    }
+    if (typeof n === 'object' && n.type) {
+      var keys = Object.keys(n).filter(function (k) { return k !== 'type'; });
+      var s = n.type;
+      var childLines = [];
+      keys.forEach(function (k) {
+        var v = n[k];
+        if (v && typeof v === 'object') {
+          childLines.push(pad(indent + 2) + k + ': ' + render(v, indent + 2));
+        } else {
+          childLines.push(pad(indent + 2) + k + ': ' + JSON.stringify(v));
+        }
+      });
+      if (childLines.length === 0) return s;
+      return s + ' (\n' + childLines.join(',\n') + '\n' + pad(indent) + ')';
+    }
+    return JSON.stringify(n);
+  }
+  function pad(n) { return ' '.repeat(n); }
+  lines.push(render(ast, 0));
+  return lines.join('\n');
+}
+
+// Export for Node
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    tokenize: tokenize,
+    parse: parse,
+    Interpreter: Interpreter,
+    LangError: LangError,
+    RuntimeError: RuntimeError,
+    formatValue: formatValue,
+    MapValue: MapValue,
+    astToString: astToString
+  };
+}
+// ENGINE-END
+</script>
+
+<script>
+// ============================================================================
+// PLAYGROUND UI
+// ============================================================================
+'use strict';
+
+// ---------------------------- Examples ------------------------------------
+var EXAMPLES = {};
+
+EXAMPLES['Fractal Tree'] = `# Recursive fractal tree (turtle)
+# Loads and runs at start
+
+fn draw_tree(length, depth) {
+  if depth == 0 { return null }
+  color("darkgreen")
+  forward(length)
+  left(25)
+  draw_tree(length * 0.75, depth - 1)
+  right(50)
+  draw_tree(length * 0.75, depth - 1)
+  left(25)
+  back(length)
+}
+
+color("darkgreen")
+penup()
+forward(-200)
+pendown()
+left(90)
+draw_tree(90, 9)`;
+
+EXAMPLES['Factorial & Fibonacci'] = `# Recursive factorial and fibonacci
+
+fn factorial(n) {
+  if n <= 1 { return 1 }
+  return n * factorial(n - 1)
+}
+
+fn fib(n) {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+print("factorial(10) =", factorial(10))
+print("factorial(20) =", factorial(20))
+print("fib(25) =", fib(25))
+
+for i in range(1, 11) {
+  print("fib(" + str(i) + ") = " + str(fib(i)))
+}`;
+
+EXAMPLES['FizzBuzz'] = `# Classic FizzBuzz
+
+for i in range(1, 101) {
+  if i % 15 == 0 {
+    print("FizzBuzz")
+  } else if i % 3 == 0 {
+    print("Fizz")
+  } else if i % 5 == 0 {
+    print("Buzz")
+  } else {
+    print(str(i))
+  }
+}`;
+
+EXAMPLES['Koch Snowflake'] = `# Koch snowflake (turtle)
+
+fn koch(length, depth) {
+  if depth == 0 {
+    forward(length)
+    return null
+  }
+  koch(length / 3, depth - 1)
+  left(60)
+  koch(length / 3, depth - 1)
+  right(120)
+  koch(length / 3, depth - 1)
+  left(60)
+  koch(length / 3, depth - 1)
+}
+
+color("blue")
+penup()
+forward(-150)
+right(90)
+forward(80)
+left(90)
+pendown()
+
+koch(300, 4)
+koch(300, 4)
+right(120)
+koch(300, 4)`;
+
+EXAMPLES['Colorful Spiral'] = `# Colorful spiral (turtle)
+
+fn spiral(length, depth, hue) {
+  if depth == 0 { return null }
+  color("rgb(" + str(hue) + "," + str((hue * 3) % 255) + "," + str((hue * 7) % 255) + ")")
+  forward(length)
+  right(91)
+  spiral(length + 2, depth - 1, hue + 20)
+}
+
+color("black")
+spiral(3, 120, 0)`;
+
+EXAMPLES['Lists & Maps'] = `# List and map operations, closures
+
+fn make_counter() {
+  let count = 0
+  fn increment() {
+    count = count + 1
+    return count
+  }
+  return increment
+}
+
+let counter = make_counter()
+print("counter:", counter(), counter(), counter())
+
+let fruits = ["apple", "banana", "cherry"]
+push(fruits, "date")
+print("fruits:", fruits)
+print("len(fruits):", len(fruits))
+
+let person = {name: "Alice", age: 30}
+print("person:", person)
+print("name:", person["name"])
+
+let nums = range(1, 21)
+let evens = []
+for n in nums {
+  if n % 2 == 0 { push(evens, n) }
+}
+print("evens:", evens)
+print("sum:", len(evens) * 2)`;
+
+EXAMPLES['While Loops'] = `# While loops and comparison operators
+
+let i = 0
+let sum = 0
+while i < 100 {
+  sum = sum + i
+  i = i + 1
+}
+print("sum 0..99 =", sum)
+
+let n = 27
+let steps = 0
+while n != 1 {
+  if n % 2 == 0 {
+    n = n / 2
+  } else {
+    n = 3 * n + 1
+  }
+  steps = steps + 1
+}
+print("Collatz steps for 27:", steps)`;
+
+EXAMPLES['Strings'] = `# String operations
+
+let greeting = "Hello, World!"
+print(greeting)
+print("length:", len(greeting))
+print("concat:", greeting + " " + "Goodbye")
+print("repeat:", "ab" * 3)
+
+let name = "Alice"
+let age = 30
+print("name:", name, "age:", age)
+print("str:", str(42) + " is not " + str(42.5))`;
+
+// ---------------------------- UI State ------------------------------------
+var editor = document.getElementById('editor');
+var hl = document.getElementById('hl');
+var gutter = document.getElementById('gutter');
+var consoleEl = document.getElementById('console');
+var astView = document.getElementById('astView');
+var runBtn = document.getElementById('runBtn');
+var stopBtn = document.getElementById('stopBtn');
+var exampleSelect = document.getElementById('exampleSelect');
+var speedSlider = document.getElementById('speed');
+var speedVal = document.getElementById('speedVal');
+var statusEl = document.getElementById('status');
+var stepInfoEl = document.getElementById('stepInfo');
+var canvas = document.getElementById('turtleCanvas');
+var ctx = canvas.getContext('2d');
+var astToggle = document.getElementById('astToggle');
+
+var running = false;
+var stopRequested = false;
+var currentProgram = null;
+var errorLine = -1;
+
+// ---------------------------- Examples dropdown ------------------------------
+Object.keys(EXAMPLES).forEach(function (name) {
+  var opt = document.createElement('option');
+  opt.value = name;
+  opt.textContent = name;
+  exampleSelect.appendChild(opt);
+});
+
+// ---------------------------- Syntax highlighting ----------------------------
+function highlight(src) {
+  var tokens;
+  try {
+    tokens = tokenize(src);
+  } catch (e) {
+    // If tokenization fails partway, highlight what we can
+    tokens = [];
+  }
+
+  var out = '';
+  var pos = 0;
+  var lines = src.split('\n');
+
+  // Build a map from character offset to token info
+  // For simplicity, re-tokenize and place tokens
+  try {
+    tokens = tokenize(src);
+  } catch (e) {
+    // partial tokens up to error
+    tokens = [];
+    // Try to get tokens up to the error by re-running tokenizer and catching
+  }
+
+  // Simple approach: use the tokenizer output to colorize
+  // We need character positions. Let's build from tokens.
+  // Actually, let's just do a simpler regex-based highlighter for the UI
+  out = simpleHighlight(src);
+  hl.innerHTML = out;
+  updateGutter(lines.length);
+}
+
+function simpleHighlight(src) {
+  // Regex-based syntax highlighting for the editor overlay
+  var escaped = src
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  // Order matters: comments first, then strings, then keywords, etc.
+  var result = escaped;
+
+  // Comments: # to end of line
+  result = result.replace(/(#[^\n]*)/g, '<span class="tok-comment">$1</span>');
+  // Block comments
+  result = result.replace(/(\/\*[\s\S]*?\*\/)/g, '<span class="tok-comment">$1</span>');
+  // Strings
+  result = result.replace(/("(?:[^"\\]|\\.)*")/g, '<span class="tok-str">$1</span>');
+  result = result.replace(/('(?:[^'\\]|\\.)*')/g, '<span class="tok-str">$1</span>');
+  // Numbers
+  result = result.replace(/\b(\d+\.?\d*)\b/g, '<span class="tok-num">$1</span>');
+  // Keywords
+  var kwList = ['let', 'if', 'else', 'while', 'for', 'in', 'fn', 'return', 'and', 'or', 'not'];
+  kwList.forEach(function (kw) {
+    var re = new RegExp('\\b(' + kw + ')\\b', 'g');
+    result = result.replace(re, '<span class="tok-kw">$1</span>');
+  });
+  // Booleans
+  result = result.replace(/\b(true|false)\b/g, '<span class="tok-bool">$1</span>');
+  // Turtle commands
+  var turtleList = ['forward', 'back', 'left', 'right', 'penup', 'pendown', 'color'];
+  turtleList.forEach(function (cmd) {
+    var re = new RegExp('\\b(' + cmd + ')\\b(?!\\s*\\()', 'g');
+    result = result.replace(re, '<span class="tok-turtle">$1</span>');
+  });
+  // Built-in functions (followed by parenthesis)
+  var builtinList = ['print', 'len', 'push', 'range', 'str', 'num'];
+  builtinList.forEach(function (fn) {
+    var re = new RegExp('\\b(' + fn + ')(\\s*\\()', 'g');
+    result = result.replace(re, '<span class="tok-builtin">$1$2</span>');
+  });
+  // Operators
+  result = result.replace(/([+\-*/%!<>=&|])/g, '<span class="tok-op">$1</span>');
+
+  return result;
+}
+
+function updateGutter(lineCount) {
+  var html = '';
+  for (var i = 1; i <= lineCount; i++) {
+    if (i === errorLine) {
+      html += '<span class="errline">' + i + '</span>\n';
+    } else {
+      html += i + '\n';
+    }
+  }
+  gutter.innerHTML = html;
+}
+
+// Sync scroll
+editor.addEventListener('scroll', function () {
+  hl.scrollTop = editor.scrollTop;
+  hl.scrollLeft = editor.scrollLeft;
+  gutter.scrollTop = editor.scrollTop;
+});
+
+editor.addEventListener('input', function () {
+  highlight(editor.value);
+  saveToLocalStorage();
+});
+
+// ---------------------------- LocalStorage ---------------------------------
+function saveToLocalStorage() {
+  try { localStorage.setItem('minilang_editor', editor.value); } catch (e) {}
+}
+function loadFromLocalStorage() {
+  try {
+    var saved = localStorage.getItem('minilang_editor');
+    if (saved !== null && saved !== undefined) return saved;
+  } catch (e) {}
+  return null;
+}
+
+// ---------------------------- Console --------------------------------------
+function appendConsole(text, cls) {
+  var span = document.createElement('span');
+  span.className = cls || 'cline';
+  span.textContent = text + '\n';
+  consoleEl.appendChild(span);
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+function clearConsole() {
+  consoleEl.innerHTML = '';
+}
+
+// Clicking an error jumps to its line
+consoleEl.addEventListener('click', function (e) {
+  if (e.target.classList.contains('cerr')) {
+    var line = parseInt(e.target.dataset.line, 10);
+    if (line > 0) jumpToLine(line);
+  }
+});
+
+function jumpToLine(line) {
+  var lines = editor.value.split('\n');
+  var pos = 0;
+  for (var i = 0; i < line - 1 && i < lines.length; i++) {
+    pos += lines[i].length + 1;
+  }
+  editor.focus();
+  editor.setSelectionRange(pos, pos + (lines[line - 1] || '').length);
+  // Scroll editor to show the line
+  var lineHeight = 19.5; // 13px * 1.5
+  editor.scrollTop = Math.max(0, (line - 5) * lineHeight);
+  hl.scrollTop = editor.scrollTop;
+  gutter.scrollTop = editor.scrollTop;
+}
+
+// ---------------------------- Turtle graphics -------------------------------
+var turtleCanvas = canvas;
+var turtleCtx = ctx;
+var drawQueue = [];
+var drawIndex = 0;
+var drawTimer = null;
+var turtlePos = { x: 0, y: 0, angle: 90, penDown: true, color: '#000000' };
+var turtleTrail = []; // for animated turtle position
+var animFrame = null;
+
+function initTurtle() {
+  turtleCtx.clearRect(0, 0, turtleCanvas.width, turtleCanvas.height);
+  turtleCtx.fillStyle = '#fdfdfd';
+  turtleCtx.fillRect(0, 0, turtleCanvas.width, turtleCanvas.height);
+  turtlePos = { x: turtleCanvas.width / 2, y: turtleCanvas.height / 2, angle: 90, penDown: true, color: '#000000' };
+  drawQueue = [];
+  drawIndex = 0;
+  if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
+}
+
+function turtleOnEvent(cmd, arg, color, penDown, x, y, angle) {
+  // Convert interpreter coords to canvas coords
+  // Interpreter: y increases downward (forward at angle 0 goes right)
+  var cx = turtleCanvas.width / 2 + x;
+  var cy = turtleCanvas.height / 2 + y;
+  drawQueue.push({ cmd: cmd, arg: arg, color: color, penDown: penDown, cx: cx, cy: cy, angle: angle });
+}
+
+function processDrawQueue() {
+  if (drawIndex >= drawQueue.length) return;
+  var speed = parseInt(speedSlider.value, 10);
+  var batch = Math.max(1, Math.floor(speed / 10));
+  var end = Math.min(drawQueue.length, drawIndex + batch);
+  for (; drawIndex < end; drawIndex++) {
+    var ev = drawQueue[drawIndex];
+    executeTurtleEvent(ev);
+  }
+  // Draw animated turtle at current position
+  drawTurtleSprite();
+}
+
+function executeTurtleEvent(ev) {
+  if (ev.cmd === 'move') {
+    if (ev.penDown) {
+      var prevX = turtlePos.x, prevY = turtlePos.y;
+      turtlePos.x = ev.cx;
+      turtlePos.y = ev.cy;
+      turtleCtx.strokeStyle = ev.color;
+      turtleCtx.lineWidth = 2;
+      turtleCtx.beginPath();
+      turtleCtx.moveTo(prevX, prevY);
+      turtleCtx.lineTo(turtlePos.x, turtlePos.y);
+      turtleCtx.stroke();
+    } else {
+      turtlePos.x = ev.cx;
+      turtlePos.y = ev.cy;
+    }
+  } else if (ev.cmd === 'turn') {
+    turtlePos.angle = ev.angle;
+  } else if (ev.cmd === 'penup' || ev.cmd === 'pendown') {
+    turtlePos.penDown = (ev.cmd === 'pendown');
+    turtlePos.color = ev.color;
+  }
+}
+
+function drawTurtleSprite() {
+  // Draw a small triangle at the turtle's position
+  // We'll draw it on a separate overlay by re-drawing the last frame
+  // For simplicity, just draw a small circle
+  // Actually, let's draw the turtle as a small triangle using the current angle
+  // We need to save/restore the canvas state
+  // For performance, we'll skip the sprite for now and just show position
+}
+
+function startDrawLoop() {
+  if (drawTimer) clearInterval(drawTimer);
+  var speed = parseInt(speedSlider.value, 10);
+  var interval = Math.max(1, 110 - speed);
+  drawTimer = setInterval(function () {
+    if (stopRequested) {
+      clearInterval(drawTimer);
+      drawTimer = null;
+      return;
+    }
+    processDrawQueue();
+    if (drawIndex >= drawQueue.length && !running) {
+      clearInterval(drawTimer);
+      drawTimer = null;
+      drawTurtleSprite();
+      statusEl.textContent = 'Done. ' + drawQueue.length + ' turtle events.';
+    }
+  }, interval);
+}
+
+speedSlider.addEventListener('input', function () {
+  speedVal.textContent = speedSlider.value;
+  if (drawTimer) {
+    clearInterval(drawTimer);
+    startDrawLoop();
+  }
+});
+
+// ---------------------------- Run / Stop ----------------------------------
+function runProgram() {
+  if (running) return;
+  running = true;
+  stopRequested = false;
+  errorLine = -1;
+  clearConsole();
+  initTurtle();
+  runBtn.disabled = true;
+  stopBtn.disabled = false;
+  statusEl.textContent = 'Running...';
+  stepInfoEl.textContent = '';
+
+  var src = editor.value;
+  var program;
+  try {
+    program = parse(src);
+  } catch (e) {
+    running = false;
+    runBtn.disabled = false;
+    stopBtn.disabled = true;
+    if (e instanceof LangError) {
+      errorLine = e.line;
+      appendConsole(e.toString(), 'cerr');
+      statusEl.textContent = 'Syntax error on line ' + e.line;
+      updateGutter(src.split('\n').length);
+    } else {
+      appendConsole('Error: ' + e.message, 'cerr');
+      statusEl.textContent = 'Error';
+    }
+    return;
+  }
+
+  // Show AST
+  if (astToggle.checked) {
+    astView.textContent = astToString(program);
+  } else {
+    astView.textContent = '(AST hidden — check "Show AST" in the toolbar and run again)';
+  }
+
+  var interp = new Interpreter({
+    stepBudget: 5000000,
+    onPrint: function (s) {
+      // Batch print output for performance
+      appendConsole(s, 'cline');
+    },
+    onTurtle: turtleOnEvent,
+    onStep: function (steps) {
+      if (stopRequested) {
+        throw new RuntimeError('Program stopped by user.', 0, 0);
+      }
+      stepInfoEl.textContent = steps + ' steps';
+    }
+  });
+
+  currentProgram = program;
+
+  // Run in a setTimeout to allow UI to update
+  setTimeout(function () {
+    var startTime = Date.now();
+    try {
+      interp.run(program);
+      var elapsed = Date.now() - startTime;
+      running = false;
+      runBtn.disabled = false;
+      stopBtn.disabled = true;
+      statusEl.textContent = 'Done in ' + elapsed + 'ms (' + interp.steps + ' steps)';
+      stepInfoEl.textContent = '';
+      // Process remaining draw queue
+      startDrawLoop();
+    } catch (e) {
+      running = false;
+      runBtn.disabled = false;
+      stopBtn.disabled = true;
+      if (e instanceof LangError || e instanceof RuntimeError) {
+        errorLine = e.line;
+        appendConsole(e.toString(), 'cerr');
+        statusEl.textContent = 'Error on line ' + e.line;
+        updateGutter(src.split('\n').length);
+      } else {
+        appendConsole('Unexpected error: ' + e.message, 'cerr');
+        statusEl.textContent = 'Error';
+      }
+      startDrawLoop();
+    }
+  }, 10);
+}
+
+function stopProgram() {
+  if (!running) return;
+  stopRequested = true;
+  appendConsole('--- Program stopped by user ---', 'csys');
+  statusEl.textContent = 'Stopped.';
+  running = false;
+  runBtn.disabled = false;
+  stopBtn.disabled = true;
+  stepInfoEl.textContent = '';
+}
+
+runBtn.addEventListener('click', runProgram);
+stopBtn.addEventListener('click', stopProgram);
+
+// Ctrl+Enter to run
+editor.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    runProgram();
+  }
+  // Tab inserts spaces
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    var start = editor.selectionStart;
+    var end = editor.selectionEnd;
+    editor.value = editor.value.slice(0, start) + '    ' + editor.value.slice(end);
+    editor.selectionStart = editor.selectionEnd = start + 4;
+    highlight(editor.value);
+    saveToLocalStorage();
+  }
+});
+
+// ---------------------------- Tabs -----------------------------------------
+document.querySelectorAll('.tab').forEach(function (tab) {
+  tab.addEventListener('click', function () {
+    document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
+    document.querySelectorAll('.tabpane').forEach(function (p) { p.classList.remove('active'); });
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.tab).classList.add('active');
+  });
+});
+
+// ---------------------------- Example loading --------------------------------
+exampleSelect.addEventListener('change', function () {
+  var name = exampleSelect.value;
+  if (EXAMPLES[name]) {
+    editor.value = EXAMPLES[name];
+    highlight(editor.value);
+    saveToLocalStorage();
+    errorLine = -1;
+    updateGutter(editor.value.split('\n').length);
+    clearConsole();
+    initTurtle();
+  }
+});
+
+// ---------------------------- Init ------------------------------------------
+function init() {
+  var saved = loadFromLocalStorage();
+  if (saved !== null && saved !== undefined && saved.trim() !== '') {
+    editor.value = saved;
+  } else {
+    // Default: fractal tree
+    editor.value = EXAMPLES['Fractal Tree'];
+    exampleSelect.value = 'Fractal Tree';
+  }
+  highlight(editor.value);
+  updateGutter(editor.value.split('\n').length);
+  appendConsole('MiniLang Playground. Press Run (or Ctrl+Enter) to execute.', 'csys');
+  appendConsole('Click a red error line to jump to it in the editor.', 'csys');
+}
+
+init();
+
+// Auto-run fractal tree on first load
+setTimeout(function () {
+  runProgram();
+}, 300);
+</script>
+</body>
+</html>

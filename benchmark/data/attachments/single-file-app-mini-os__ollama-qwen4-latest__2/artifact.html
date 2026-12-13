@@ -1,0 +1,2823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AetherOS</title>
+<style>
+:root {
+  --accent: #00d4aa;
+  --accent-glow: rgba(0,212,170,0.3);
+  --bg-primary: #0a0e1a;
+  --bg-secondary: #111827;
+  --bg-tertiary: #1a2235;
+  --bg-glass: rgba(17,24,39,0.85);
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --border-color: rgba(255,255,255,0.08);
+  --window-bg: rgba(17,24,39,0.95);
+  --window-border: rgba(255,255,255,0.1);
+  --shadow: 0 25px 50px rgba(0,0,0,0.5);
+  --taskbar-bg: rgba(10,14,26,0.92);
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --success: #22c55e;
+  --icon-size: 48px;
+  --radius: 12px;
+  --radius-sm: 8px;
+}
+[data-theme="light"] {
+  --bg-primary: #f1f5f9;
+  --bg-secondary: #e2e8f0;
+  --bg-tertiary: #cbd5e1;
+  --bg-glass: rgba(241,245,249,0.9);
+  --text-primary: #1e293b;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border-color: rgba(0,0,0,0.1);
+  --window-bg: rgba(255,255,255,0.97);
+  --window-border: rgba(0,0,0,0.1);
+  --shadow: 0 25px 50px rgba(0,0,0,0.15);
+  --taskbar-bg: rgba(226,232,240,0.95);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg-primary); color: var(--text-primary); overflow: hidden; width: 100vw; height: 100vh; user-select: none; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--text-muted); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
+input, textarea, button, select { font-family: inherit; font-size: inherit; }
+button { cursor: pointer; border: none; background: none; color: var(--text-primary); }
+input, textarea { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 8px 12px; outline: none; }
+input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+/* Boot Screen */
+#boot-screen {
+  position: fixed; inset: 0; z-index: 100000;
+  background: #000; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  transition: opacity 0.8s ease;
+}
+#boot-screen.fade-out { opacity: 0; pointer-events: none; }
+.boot-logo {
+  font-family: monospace; font-size: 14px; color: var(--accent);
+  white-space: pre; text-align: center; margin-bottom: 40px;
+  text-shadow: 0 0 20px var(--accent-glow);
+}
+.boot-progress-container {
+  width: 300px; height: 4px; background: #1a1a2e; border-radius: 2px;
+  overflow: hidden; margin-bottom: 20px;
+}
+.boot-progress-bar {
+  height: 100%; width: 0%; background: var(--accent);
+  transition: width 0.3s ease; border-radius: 2px;
+  box-shadow: 0 0 10px var(--accent);
+}
+.boot-log {
+  font-family: monospace; font-size: 11px; color: #4a5568;
+  width: 400px; height: 120px; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: flex-end;
+}
+.boot-log div { padding: 1px 0; }
+.boot-log .ok { color: #22c55e; }
+.boot-log .info { color: #3b82f6; }
+
+/* Login Screen */
+#login-screen {
+  position: fixed; inset: 0; z-index: 99999;
+  background: var(--bg-primary);
+  display: none; align-items: center; justify-content: center;
+  flex-direction: column;
+}
+#login-screen.active { display: flex; }
+.login-box {
+  background: var(--window-bg); border: 1px solid var(--window-border);
+  border-radius: var(--radius); padding: 40px; width: 360px;
+  box-shadow: var(--shadow); text-align: center;
+  backdrop-filter: blur(20px);
+}
+.login-box h1 { font-size: 28px; margin-bottom: 8px; color: var(--accent); }
+.login-box p { color: var(--text-secondary); margin-bottom: 24px; font-size: 14px; }
+.login-box input { width: 100%; margin-bottom: 12px; padding: 12px 16px; font-size: 15px; }
+.login-box button {
+  width: 100%; padding: 12px; background: var(--accent); color: #000;
+  border-radius: var(--radius-sm); font-size: 15px; font-weight: 600;
+  transition: all 0.2s;
+}
+.login-box button:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.login-error { color: var(--danger); font-size: 13px; margin-top: 8px; min-height: 20px; }
+
+/* Desktop */
+#desktop {
+  position: fixed; inset: 0; display: none;
+  flex-direction: column;
+}
+#desktop.active { display: flex; }
+#desktop-wallpaper {
+  position: absolute; inset: 0; z-index: 0;
+}
+#desktop-icons {
+  position: absolute; top: 10px; left: 10px; right: 220px; bottom: 60px;
+  z-index: 1; display: flex; flex-direction: column; flex-wrap: wrap;
+  align-content: flex-start; gap: 8px; padding: 10px;
+}
+.desktop-icon {
+  width: 80px; display: flex; flex-direction: column; align-items: center;
+  padding: 8px 4px; border-radius: var(--radius-sm); cursor: pointer;
+  text-align: center; transition: background 0.15s;
+}
+.desktop-icon:hover { background: rgba(255,255,255,0.08); }
+.desktop-icon.selected { background: var(--accent-glow); }
+.desktop-icon .icon { font-size: var(--icon-size); line-height: 1.2; margin-bottom: 4px; }
+.desktop-icon .label {
+  font-size: 11px; color: var(--text-primary); word-break: break-word;
+  max-width: 76px; line-height: 1.3;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+}
+
+/* Context Menu */
+#context-menu {
+  position: fixed; z-index: 50000; display: none;
+  background: var(--window-bg); border: 1px solid var(--window-border);
+  border-radius: var(--radius-sm); padding: 6px 0; min-width: 180px;
+  box-shadow: var(--shadow); backdrop-filter: blur(20px);
+}
+#context-menu.active { display: block; }
+.ctx-item {
+  padding: 8px 20px; font-size: 13px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
+}
+.ctx-item:hover { background: var(--accent-glow); }
+.ctx-separator { height: 1px; background: var(--border-color); margin: 4px 0; }
+
+/* Taskbar */
+#taskbar {
+  position: fixed; bottom: 0; left: 0; right: 0; height: 48px;
+  background: var(--taskbar-bg); border-top: 1px solid var(--border-color);
+  z-index: 10000; display: flex; align-items: center;
+  padding: 0 8px; backdrop-filter: blur(20px);
+}
+#start-btn {
+  width: 40px; height: 40px; display: flex; align-items: center;
+  justify-content: center; border-radius: var(--radius-sm);
+  font-size: 20px; transition: all 0.15s;
+}
+#start-btn:hover { background: var(--accent-glow); }
+#taskbar-windows {
+  flex: 1; display: flex; align-items: center; gap: 4px;
+  margin-left: 8px; overflow-x: auto;
+}
+.taskbar-btn {
+  height: 36px; padding: 0 12px; border-radius: var(--radius-sm);
+  font-size: 12px; display: flex; align-items: center; gap: 6px;
+  background: rgba(255,255,255,0.05); border: 1px solid transparent;
+  transition: all 0.15s; white-space: nowrap; max-width: 160px;
+}
+.taskbar-btn:hover { background: rgba(255,255,255,0.1); }
+.taskbar-btn.active { background: var(--accent-glow); border-color: var(--accent); }
+.taskbar-btn .btn-icon { font-size: 16px; }
+.taskbar-btn .btn-label { overflow: hidden; text-overflow: ellipsis; }
+#system-tray {
+  display: flex; align-items: center; gap: 12px; padding: 0 12px;
+  font-size: 13px; color: var(--text-secondary);
+}
+#clock { font-variant-numeric: tabular-nums; }
+#notif-btn { position: relative; font-size: 18px; cursor: pointer; }
+.notif-badge {
+  position: absolute; top: -2px; right: -4px; width: 8px; height: 8px;
+  background: var(--accent); border-radius: 50%; display: none;
+}
+
+/* Start Menu */
+#start-menu {
+  position: fixed; bottom: 56px; left: 8px; width: 320px;
+  background: var(--window-bg); border: 1px solid var(--window-border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  z-index: 10001; display: none; backdrop-filter: blur(20px);
+  overflow: hidden;
+}
+#start-menu.active { display: block; }
+.start-search {
+  padding: 12px; border-bottom: 1px solid var(--border-color);
+}
+.start-search input {
+  width: 100%; padding: 10px 14px; font-size: 14px;
+  background: var(--bg-tertiary);
+}
+.start-apps {
+  max-height: 360px; overflow-y: auto; padding: 8px;
+}
+.start-app-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  cursor: pointer; transition: background 0.15s;
+}
+.start-app-item:hover { background: var(--accent-glow); }
+.start-app-item .app-icon { font-size: 24px; width: 32px; text-align: center; }
+.start-app-item .app-name { font-size: 14px; }
+
+/* Windows */
+.os-window {
+  position: absolute; background: var(--window-bg);
+  border: 1px solid var(--window-border); border-radius: var(--radius);
+  box-shadow: var(--shadow); display: flex; flex-direction: column;
+  overflow: hidden; min-width: 300px; min-height: 200px;
+  backdrop-filter: blur(20px);
+}
+.os-window.minimized { display: none !important; }
+.os-window.maximized { border-radius: 0; }
+.window-titlebar {
+  height: 36px; display: flex; align-items: center; padding: 0 8px;
+  background: rgba(255,255,255,0.03); border-bottom: 1px solid var(--border-color);
+  cursor: move; flex-shrink: 0;
+}
+.window-title {
+  flex: 1; font-size: 13px; font-weight: 500; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; padding: 0 8px;
+}
+.window-controls { display: flex; gap: 2px; }
+.win-ctrl-btn {
+  width: 28px; height: 28px; display: flex; align-items: center;
+  justify-content: center; border-radius: 6px; font-size: 14px;
+  transition: background 0.15s;
+}
+.win-ctrl-btn:hover { background: rgba(255,255,255,0.1); }
+.win-ctrl-btn.close:hover { background: var(--danger); color: #fff; }
+.window-body {
+  flex: 1; overflow: auto; position: relative;
+}
+.resize-handle {
+  position: absolute; z-index: 10;
+}
+.resize-handle.right { top: 0; right: -3px; width: 6px; height: 100%; cursor: e-resize; }
+.resize-handle.left { top: 0; left: -3px; width: 6px; height: 100%; cursor: w-resize; }
+.resize-handle.bottom { bottom: -3px; left: 0; width: 100%; height: 6px; cursor: s-resize; }
+.resize-handle.top { top: -3px; left: 0; width: 100%; height: 6px; cursor: n-resize; }
+.resize-handle.br { bottom: -3px; right: -3px; width: 12px; height: 12px; cursor: se-resize; }
+.resize-handle.bl { bottom: -3px; left: -3px; width: 12px; height: 12px; cursor: sw-resize; }
+.resize-handle.tr { top: -3px; right: -3px; width: 12px; height: 12px; cursor: ne-resize; }
+.resize-handle.tl { top: -3px; left: -3px; width: 12px; height: 12px; cursor: nw-resize; }
+
+/* Snap indicator */
+#snap-indicator {
+  position: fixed; z-index: 9999; pointer-events: none;
+  background: var(--accent-glow); border: 2px solid var(--accent);
+  border-radius: var(--radius); display: none;
+  transition: all 0.15s ease;
+}
+#snap-indicator.active { display: block; }
+
+/* Toast Notifications */
+#toast-container {
+  position: fixed; top: 16px; right: 16px; z-index: 99999;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.toast {
+  background: var(--window-bg); border: 1px solid var(--window-border);
+  border-radius: var(--radius-sm); padding: 12px 20px;
+  box-shadow: var(--shadow); font-size: 13px; min-width: 250px;
+  backdrop-filter: blur(20px); animation: toastIn 0.3s ease;
+  border-left: 3px solid var(--accent);
+}
+@keyframes toastIn { from { opacity:0; transform: translateX(100px); } to { opacity:1; transform: translateX(0); } }
+.toast.removing { animation: toastOut 0.3s ease forwards; }
+@keyframes toastOut { to { opacity:0; transform: translateX(100px); } }
+
+/* App-specific styles */
+.fm-container { display: flex; height: 100%; }
+.fm-sidebar {
+  width: 180px; border-right: 1px solid var(--border-color);
+  overflow-y: auto; padding: 8px; flex-shrink: 0;
+}
+.fm-tree-item {
+  padding: 6px 10px; border-radius: 6px; cursor: pointer;
+  font-size: 13px; display: flex; align-items: center; gap: 6px;
+  transition: background 0.15s;
+}
+.fm-tree-item:hover { background: rgba(255,255,255,0.05); }
+.fm-tree-item.active { background: var(--accent-glow); }
+.fm-tree-item .indent { display: inline-block; }
+.fm-main { flex: 1; display: flex; flex-direction: column; }
+.fm-toolbar {
+  padding: 8px; border-bottom: 1px solid var(--border-color);
+  display: flex; gap: 4px; flex-wrap: wrap; align-items: center;
+}
+.fm-toolbar button {
+  padding: 6px 10px; border-radius: 6px; font-size: 12px;
+  background: rgba(255,255,255,0.05); transition: background 0.15s;
+}
+.fm-toolbar button:hover { background: rgba(255,255,255,0.1); }
+.fm-content {
+  flex: 1; overflow-y: auto; padding: 12px;
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px;
+}
+.fm-content.list-view { flex-direction: column; flex-wrap: nowrap; gap: 2px; }
+.fm-item {
+  display: flex; flex-direction: column; align-items: center;
+  padding: 10px; border-radius: var(--radius-sm); cursor: pointer;
+  width: 80px; text-align: center; transition: background 0.15s;
+}
+.fm-item:hover { background: rgba(255,255,255,0.05); }
+.fm-item.selected { background: var(--accent-glow); }
+.fm-item .item-icon { font-size: 32px; margin-bottom: 4px; }
+.fm-item .item-name { font-size: 11px; word-break: break-all; max-width: 76px; line-height: 1.3; }
+.fm-content.list-view .fm-item {
+  flex-direction: row; width: 100%; padding: 6px 10px;
+}
+.fm-content.list-view .fm-item .item-icon { font-size: 20px; margin-bottom: 0; margin-right: 8px; }
+.fm-content.list-view .fm-item .item-name { max-width: none; text-align: left; flex: 1; }
+.fm-breadcrumb {
+  padding: 6px 12px; font-size: 12px; color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+.fm-breadcrumb span { cursor: pointer; }
+.fm-breadcrumb span:hover { color: var(--accent); text-decoration: underline; }
+
+/* Notepad */
+.notepad-container { display: flex; flex-direction: column; height: 100%; }
+.notepad-menu {
+  display: flex; gap: 0; border-bottom: 1px solid var(--border-color);
+  background: rgba(255,255,255,0.02);
+}
+.notepad-menu-item {
+  padding: 6px 12px; font-size: 13px; cursor: pointer; position: relative;
+}
+.notepad-menu-item:hover { background: var(--accent-glow); }
+.notepad-dropdown {
+  position: absolute; top: 100%; left: 0; background: var(--window-bg);
+  border: 1px solid var(--window-border); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow); min-width: 160px; display: none; z-index: 100;
+}
+.notepad-dropdown.active { display: block; }
+.notepad-dropdown-item {
+  padding: 8px 16px; font-size: 13px; cursor: pointer;
+  display: flex; justify-content: space-between;
+}
+.notepad-dropdown-item:hover { background: var(--accent-glow); }
+.notepad-textarea {
+  flex: 1; width: 100%; resize: none; border: none; border-radius: 0;
+  padding: 12px; font-family: 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 14px; line-height: 1.6; background: transparent;
+}
+.notepad-status {
+  padding: 4px 12px; font-size: 11px; color: var(--text-muted);
+  border-top: 1px solid var(--border-color); display: flex; gap: 16px;
+}
+
+/* Terminal */
+.terminal-container {
+  height: 100%; display: flex; flex-direction: column;
+  background: rgba(0,0,0,0.3); font-family: 'Cascadia Code', 'Fira Code', monospace;
+}
+.terminal-output {
+  flex: 1; overflow-y: auto; padding: 12px; font-size: 13px;
+  line-height: 1.5; white-space: pre-wrap; word-break: break-all;
+}
+.terminal-output .cmd-line { color: var(--accent); }
+.terminal-output .cmd-output { color: var(--text-primary); }
+.terminal-output .cmd-error { color: var(--danger); }
+.terminal-input-line {
+  display: flex; align-items: center; padding: 8px 12px;
+  border-top: 1px solid var(--border-color);
+}
+.terminal-prompt { color: var(--accent); margin-right: 8px; font-size: 13px; white-space: nowrap; }
+.terminal-input {
+  flex: 1; background: transparent; border: none; outline: none;
+  color: var(--text-primary); font-family: inherit; font-size: 13px;
+  padding: 0;
+}
+
+/* Paint */
+.paint-container { display: flex; flex-direction: column; height: 100%; }
+.paint-toolbar {
+  padding: 6px 8px; border-bottom: 1px solid var(--border-color);
+  display: flex; gap: 4px; flex-wrap: wrap; align-items: center;
+}
+.paint-toolbar button, .paint-toolbar select {
+  padding: 4px 8px; border-radius: 6px; font-size: 12px;
+  background: rgba(255,255,255,0.05);
+}
+.paint-toolbar button:hover { background: rgba(255,255,255,0.1); }
+.paint-toolbar button.active-tool { background: var(--accent-glow); border: 1px solid var(--accent); }
+.paint-colors { display: flex; gap: 2px; margin-left: 8px; }
+.color-swatch {
+  width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
+  border: 2px solid transparent;
+}
+.color-swatch.active { border-color: var(--accent); }
+.paint-canvas-wrap { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: flex-start; padding: 8px; }
+.paint-canvas { cursor: crosshair; background: #fff; border-radius: 4px; }
+
+/* Calculator */
+.calc-container { padding: 12px; height: 100%; display: flex; flex-direction: column; }
+.calc-display {
+  background: var(--bg-primary); border-radius: var(--radius-sm);
+  padding: 16px; text-align: right; margin-bottom: 12px;
+  font-size: 28px; font-variant-numeric: tabular-nums;
+  min-height: 60px; display: flex; align-items: center;
+  justify-content: flex-end; overflow: hidden;
+  border: 1px solid var(--border-color);
+}
+.calc-display .expr { font-size: 14px; color: var(--text-muted); margin-right: 8px; }
+.calc-buttons {
+  flex: 1; display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.calc-buttons.sci { grid-template-columns: repeat(5, 1fr); }
+.calc-btn {
+  padding: 12px; border-radius: var(--radius-sm); font-size: 16px;
+  background: rgba(255,255,255,0.05); transition: all 0.1s;
+  display: flex; align-items: center; justify-content: center;
+}
+.calc-btn:hover { background: rgba(255,255,255,0.1); }
+.calc-btn:active { transform: scale(0.95); }
+.calc-btn.op { background: rgba(0,212,170,0.15); color: var(--accent); }
+.calc-btn.eq { background: var(--accent); color: #000; font-weight: 700; }
+.calc-btn.danger { color: var(--danger); }
+
+/* Image Viewer */
+.viewer-container { height: 100%; display: flex; flex-direction: column; background: #000; }
+.viewer-toolbar {
+  padding: 6px 8px; display: flex; gap: 4px; align-items: center;
+  background: rgba(0,0,0,0.5);
+}
+.viewer-toolbar button {
+  padding: 4px 10px; border-radius: 6px; font-size: 12px;
+  background: rgba(255,255,255,0.1); color: #fff;
+}
+.viewer-toolbar button:hover { background: rgba(255,255,255,0.2); }
+.viewer-canvas-wrap {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.viewer-canvas-wrap canvas { max-width: 100%; max-height: 100%; }
+.viewer-info { padding: 4px 12px; font-size: 11px; color: #999; text-align: center; }
+
+/* Music Player */
+.music-container { height: 100%; display: flex; flex-direction: column; }
+.music-visualizer { height: 120px; background: #000; flex-shrink: 0; }
+.music-visualizer canvas { width: 100%; height: 100%; }
+.music-controls {
+  padding: 16px; display: flex; align-items: center; gap: 12px;
+  justify-content: center; border-bottom: 1px solid var(--border-color);
+}
+.music-controls button {
+  width: 40px; height: 40px; border-radius: 50%; font-size: 18px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.05);
+}
+.music-controls button:hover { background: var(--accent-glow); }
+.music-controls button.play-btn { width: 48px; height: 48px; background: var(--accent); color: #000; }
+.music-volume { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.music-volume input[type="range"] { width: 80px; accent-color: var(--accent); }
+.music-playlist { flex: 1; overflow-y: auto; padding: 8px; }
+.music-track {
+  padding: 10px 12px; border-radius: var(--radius-sm); cursor: pointer;
+  font-size: 13px; display: flex; align-items: center; gap: 10px;
+  transition: background 0.15s;
+}
+.music-track:hover { background: rgba(255,255,255,0.05); }
+.music-track.playing { background: var(--accent-glow); color: var(--accent); }
+.music-track .track-num { color: var(--text-muted); width: 24px; text-align: center; }
+.music-now-playing { padding: 8px 16px; font-size: 12px; color: var(--text-secondary); text-align: center; }
+
+/* Settings */
+.settings-container { padding: 20px; overflow-y: auto; height: 100%; }
+.settings-section { margin-bottom: 24px; }
+.settings-section h3 { font-size: 16px; margin-bottom: 12px; color: var(--accent); }
+.settings-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.settings-row label { font-size: 13px; min-width: 100px; }
+.wallpaper-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.wallpaper-option {
+  height: 60px; border-radius: var(--radius-sm); cursor: pointer;
+  border: 2px solid transparent; transition: all 0.15s;
+}
+.wallpaper-option:hover { border-color: var(--text-muted); }
+.wallpaper-option.active { border-color: var(--accent); }
+.settings-toggle {
+  width: 44px; height: 24px; background: var(--bg-tertiary);
+  border-radius: 12px; cursor: pointer; position: relative;
+  transition: background 0.2s;
+}
+.settings-toggle.on { background: var(--accent); }
+.settings-toggle::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 20px; height: 20px; background: #fff; border-radius: 50%;
+  transition: transform 0.2s;
+}
+.settings-toggle.on::after { transform: translateX(20px); }
+
+/* Task Manager */
+.tm-container { height: 100%; display: flex; flex-direction: column; }
+.tm-chart { height: 150px; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.tm-chart canvas { width: 100%; height: 100%; }
+.tm-table { flex: 1; overflow-y: auto; }
+.tm-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tm-table th {
+  padding: 8px 12px; text-align: left; font-weight: 600;
+  border-bottom: 1px solid var(--border-color); position: sticky; top: 0;
+  background: var(--window-bg);
+}
+.tm-table td { padding: 8px 12px; border-bottom: 1px solid var(--border-color); }
+.tm-table tr:hover td { background: rgba(255,255,255,0.03); }
+.tm-end-btn {
+  padding: 4px 10px; border-radius: 4px; font-size: 11px;
+  background: rgba(239,68,68,0.15); color: var(--danger);
+}
+.tm-end-btn:hover { background: rgba(239,68,68,0.3); }
+
+/* Game */
+.game-container { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0a0a1a; }
+.game-canvas { border: 1px solid var(--border-color); }
+.game-hud { padding: 8px; font-size: 14px; display: flex; gap: 20px; }
+.game-overlay {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; background: rgba(0,0,0,0.7); z-index: 10;
+}
+.game-overlay-content { text-align: center; }
+.game-overlay-content h2 { font-size: 24px; margin-bottom: 12px; }
+.game-overlay-content button {
+  padding: 10px 24px; background: var(--accent); color: #000;
+  border-radius: var(--radius-sm); font-size: 16px; font-weight: 600;
+}
+</style>
+</head>
+<body>
+
+<!-- Boot Screen -->
+<div id="boot-screen">
+  <div class="boot-logo" id="boot-logo"></div>
+  <div class="boot-progress-container"><div class="boot-progress-bar" id="boot-progress"></div></div>
+  <div class="boot-log" id="boot-log"></div>
+</div>
+
+<!-- Login Screen -->
+<div id="login-screen">
+  <div class="login-box">
+    <h1>⬡ AetherOS</h1>
+    <p id="login-subtitle">Sign in to continue</p>
+    <div id="login-form">
+      <input type="text" id="login-username" placeholder="Username" autocomplete="off">
+      <input type="password" id="login-password" placeholder="Password">
+      <div class="login-error" id="login-error"></div>
+      <button id="login-btn">Sign In</button>
+      <button id="register-toggle" style="background:transparent;color:var(--text-secondary);margin-top:8px;font-size:13px;">Create Account</button>
+    </div>
+  </div>
+</div>
+
+<!-- Desktop -->
+<div id="desktop">
+  <div id="desktop-wallpaper"></div>
+  <div id="desktop-icons"></div>
+</div>
+
+<!-- Taskbar -->
+<div id="taskbar" style="display:none;">
+  <button id="start-btn" title="Start">⬡</button>
+  <div id="taskbar-windows"></div>
+  <div id="system-tray">
+    <span id="notif-btn" title="Notifications">🔔<span class="notif-badge" id="notif-badge"></span></span>
+    <span id="clock"></span>
+  </div>
+</div>
+
+<!-- Start Menu -->
+<div id="start-menu">
+  <div class="start-search"><input type="text" id="start-search-input" placeholder="Search apps..." autocomplete="off"></div>
+  <div class="start-apps" id="start-apps-list"></div>
+  <div class="start-footer">
+    <button class="start-footer-btn" id="btn-logout">🚪 Log Out</button>
+    <button class="start-footer-btn danger" id="btn-shutdown">⏻ Shut Down</button>
+  </div>
+</div>
+
+<!-- Context Menu -->
+<div id="context-menu"></div>
+
+<!-- Snap Indicator -->
+<div id="snap-indicator"></div>
+
+<!-- Toast Container -->
+<div id="toast-container"></div>
+
+<!-- Window Container -->
+<div id="window-container" style="position:fixed;inset:0;z-index:5000;pointer-events:none;"></div>
+
+<script>
+// ==================== CORE SYSTEM ====================
+
+// Simple hash function
+function simpleHash(str) {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash = hash & hash;
+  }
+  return hash.toString(36);
+}
+
+// File System
+class FileSystem {
+  constructor() {
+    this.nodes = {};
+    this.nextId = 1;
+    this.load();
+    if (Object.keys(this.nodes).length === 0) this.init();
+  }
+
+  init() {
+    const root = this.create('root', 'folder', null);
+    root.name = 'Home';
+    const docs = this.create('Documents', 'folder', root.id);
+    const pics = this.create('Pictures', 'folder', root.id);
+    const music = this.create('Music', 'folder', root.id);
+    const trash = this.create('Trash', 'folder', root.id);
+    trash.isTrash = true;
+    this.create('welcome.txt', 'textfile', docs.id, 'Welcome to AetherOS!\nThis is your personal file system.');
+    this.save();
+  }
+
+  create(name, type, parentId, content = '') {
+    const id = this.nextId++;
+    const node = { id, name, type, parent: parentId, content, children: type === 'folder' ? [] : undefined, created: Date.now() };
+    this.nodes[id] = node;
+    if (parentId && this.nodes[parentId]) {
+      if (!this.nodes[parentId].children) this.nodes[parentId].children = [];
+      this.nodes[parentId].children.push(id);
+    }
+    this.save();
+    return node;
+  }
+
+  get(id) { return this.nodes[id]; }
+
+  getChildren(parentId) {
+    const node = this.nodes[parentId];
+    if (!node || !node.children) return [];
+    return node.children.map(id => this.nodes[id]).filter(Boolean);
+  }
+
+  getPath(id) {
+    const parts = [];
+    let node = this.nodes[id];
+    while (node) {
+      parts.unshift(node.name);
+      node = node.parent ? this.nodes[node.parent] : null;
+    }
+    return '/' + parts.join('/');
+  }
+
+  findByName(parentId, name) {
+    const children = this.getChildren(parentId);
+    return children.find(c => c.name.toLowerCase() === name.toLowerCase());
+  }
+
+  delete(id) {
+    const node = this.nodes[id];
+    if (!node) return;
+    // Remove from parent's children
+    if (node.parent && this.nodes[node.parent]) {
+      const parent = this.nodes[node.parent];
+      if (parent.children) {
+        parent.children = parent.children.filter(cid => cid !== id);
+      }
+    }
+    // Recursively delete children
+    if (node.children) {
+      node.children.forEach(cid => this.delete(cid));
+    }
+    delete this.nodes[id];
+    this.save();
+  }
+
+  moveToTrash(id) {
+    const trash = Object.values(this.nodes).find(n => n.isTrash);
+    if (!trash) return;
+    const node = this.nodes[id];
+    if (!node) return;
+    // Remove from current parent
+    if (node.parent && this.nodes[node.parent]) {
+      const parent = this.nodes[node.parent];
+      if (parent.children) parent.children = parent.children.filter(cid => cid !== id);
+    }
+    node.parent = trash.id;
+    if (!trash.children) trash.children = [];
+    trash.children.push(id);
+    this.save();
+  }
+
+  restore(id) {
+    const node = this.nodes[id];
+    if (!node) return;
+    const trash = Object.values(this.nodes).find(n => n.isTrash);
+    if (!trash) return;
+    // Remove from trash
+    trash.children = trash.children.filter(cid => cid !== id);
+    // Put back in root
+    const root = Object.values(this.nodes).find(n => n.parent === null || n.name === 'Home');
+    if (root) {
+      node.parent = root.id;
+      if (!root.children) root.children = [];
+      root.children.push(id);
+    }
+    this.save();
+  }
+
+  rename(id, newName) {
+    const node = this.nodes[id];
+    if (node) { node.name = newName; this.save(); }
+  }
+
+  updateContent(id, content) {
+    const node = this.nodes[id];
+    if (node) { node.content = content; this.save(); }
+  }
+
+  copy(id, targetParentId) {
+    const node = this.nodes[id];
+    if (!node) return null;
+    const newNode = this.create(node.name + ' (copy)', node.type, targetParentId, node.content);
+    return newNode;
+  }
+
+  move(id, targetParentId) {
+    const node = this.nodes[id];
+    if (!node) return;
+    if (node.parent && this.nodes[node.parent]) {
+      const parent = this.nodes[node.parent];
+      if (parent.children) parent.children = parent.children.filter(cid => cid !== id);
+    }
+    node.parent = targetParentId;
+    if (!this.nodes[targetParentId].children) this.nodes[targetParentId].children = [];
+    this.nodes[targetParentId].children.push(id);
+    this.save();
+  }
+
+  getRoot() {
+    return Object.values(this.nodes).find(n => n.parent === null || n.name === 'Home');
+  }
+
+  save() {
+    try { localStorage.setItem('aetheros_fs', JSON.stringify(this.nodes)); } catch(e) {}
+  }
+
+  load() {
+    try {
+      const data = localStorage.getItem('aetheros_fs');
+      if (data) {
+        this.nodes = JSON.parse(data);
+        this.nextId = Math.max(0, ...Object.keys(this.nodes).map(Number)) + 1;
+      }
+    } catch(e) { this.nodes = {}; }
+  }
+}
+
+// Settings
+class Settings {
+  constructor() {
+    this.data = {
+      theme: 'dark',
+      accent: '#00d4aa',
+      wallpaper: 0,
+      iconSize: 48,
+      username: '',
+      passwordHash: ''
+    };
+    this.load();
+  }
+
+  load() {
+    try {
+      const saved = localStorage.getItem('aetheros_settings');
+      if (saved) Object.assign(this.data, JSON.parse(saved));
+    } catch(e) {}
+  }
+
+  save() {
+    try { localStorage.setItem('aetheros_settings', JSON.stringify(this.data)); } catch(e) {}
+  }
+
+  set(key, value) {
+    this.data[key] = value;
+    this.save();
+    this.apply();
+  }
+
+  apply() {
+    document.documentElement.setAttribute('data-theme', this.data.theme);
+    document.documentElement.style.setProperty('--accent', this.data.accent);
+    document.documentElement.style.setProperty('--accent-glow', this.data.accent + '4D');
+    document.documentElement.style.setProperty('--icon-size', this.data.iconSize + 'px');
+    applyWallpaper(this.data.wallpaper);
+  }
+}
+
+// Wallpapers
+const wallpapers = [
+  'linear-gradient(135deg, #0a0e1a 0%, #1a1a3e 50%, #0d1b2a 100%)',
+  'linear-gradient(180deg, #0f0c29 0%, #302b63 50%, #24243e 100%)',
+  'radial-gradient(ellipse at 20% 50%, #1a2a4a 0%, #0a0e1a 70%)',
+  'linear-gradient(45deg, #0d1117 0%, #161b22 30%, #1a2332 70%, #0d1117 100%)',
+  'radial-gradient(circle at 80% 20%, #1a3a2a 0%, #0a1a0e 50%, #0a0e1a 100%)',
+  'linear-gradient(160deg, #1a0a2e 0%, #2d1b4e 40%, #1a0a2e 100%)',
+  'radial-gradient(ellipse at 50% 100%, #1a2a3a 0%, #0a0e1a 60%)',
+  'linear-gradient(to bottom right, #0a1628 0%, #1a2848 50%, #0a1628 100%)'
+];
+
+function applyWallpaper(index) {
+  const wp = document.getElementById('desktop-wallpaper');
+  if (wp) wp.style.background = wallpapers[index % wallpapers.length];
+}
+
+// Global state
+const fs = new FileSystem();
+const settings = new Settings();
+let currentUser = null;
+let windows = {};
+let windowZCounter = 1000;
+let activeWindowId = null;
+let appWindows = {};
+
+// ==================== BOOT SEQUENCE ====================
+const bootLines = [
+  { text: 'Initializing AetherOS kernel...', cls: 'info' },
+  { text: 'Loading system modules...', cls: 'ok' },
+  { text: 'Mounting file system...', cls: 'ok' },
+  { text: 'Starting window manager...', cls: 'ok' },
+  { text: 'Initializing display server...', cls: 'ok' },
+  { text: 'Loading applications...', cls: 'info' },
+  { text: 'Setting up network stack...', cls: 'ok' },
+  { text: 'Starting audio subsystem...', cls: 'ok' },
+  { text: 'System ready.', cls: 'ok' },
+];
+
+const asciiLogo = `
+    ╔═══════════════════════╗
+    ║   █████╗ ████████╗    ║
+    ║  ██╔══██╗╚══██╔══╝    ║
+    ║  ███████║   ██║        ║
+    ║  ██╔══██║   ██║        ║
+    ║  ██║  ██║   ██║        ║
+    ║  ╚═╝  ╚═╝   ╚═╝        ║
+    ║      O S  v1.0          ║
+    ╚═══════════════════════╝`;
+
+async function bootSequence() {
+  const logoEl = document.getElementById('boot-logo');
+  const progressEl = document.getElementById('boot-progress');
+  const logEl = document.getElementById('boot-log');
+  const bootScreen = document.getElementById('boot-screen');
+
+  logoEl.textContent = asciiLogo;
+
+  for (let i = 0; i < bootLines.length; i++) {
+    await delay(200 + Math.random() * 300);
+    const line = document.createElement('div');
+    line.className = bootLines[i].cls;
+    line.textContent = `[${String(i).padStart(2,'0')}] ${bootLines[i].text}`;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+    progressEl.style.width = ((i + 1) / bootLines.length * 100) + '%';
+  }
+
+  await delay(600);
+  bootScreen.classList.add('fade-out');
+  await delay(800);
+  bootScreen.style.display = 'none';
+  showLogin();
+}
+
+function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ==================== LOGIN ====================
+let isRegisterMode = false;
+
+function showLogin() {
+  const loginScreen = document.getElementById('login-screen');
+  loginScreen.classList.add('active');
+  const users = JSON.parse(localStorage.getItem('aetheros_users') || '{}');
+  const hasAccounts = Object.keys(users).length > 0;
+
+  if (!hasAccounts) {
+    isRegisterMode = true;
+    document.getElementById('login-subtitle').textContent = 'Create your account';
+    document.getElementById('login-btn').textContent = 'Create Account';
+    document.getElementById('register-toggle').style.display = 'none';
+  } else {
+    isRegisterMode = false;
+    document.getElementById('login-subtitle').textContent = 'Sign in to continue';
+    document.getElementById('login-btn').textContent = 'Sign In';
+    document.getElementById('register-toggle').style.display = 'block';
+  }
+
+  document.getElementById('login-username').value = '';
+  document.getElementById('login-password').value = '';
+  document.getElementById('login-error').textContent = '';
+  document.getElementById('login-username').focus();
+}
+
+document.getElementById('login-btn').addEventListener('click', handleLogin);
+document.getElementById('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
+document.getElementById('register-toggle').addEventListener('click', () => {
+  isRegisterMode = !isRegisterMode;
+  document.getElementById('login-subtitle').textContent = isRegisterMode ? 'Create your account' : 'Sign in to continue';
+  document.getElementById('login-btn').textContent = isRegisterMode ? 'Create Account' : 'Sign In';
+  document.getElementById('login-error').textContent = '';
+});
+
+function handleLogin() {
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errorEl = document.getElementById('login-error');
+
+  if (!username) { errorEl.textContent = 'Please enter a username'; return; }
+  if (!password) { errorEl.textContent = 'Please enter a password'; return; }
+
+  const users = JSON.parse(localStorage.getItem('aetheros_users') || '{}');
+  const hash = simpleHash(password);
+
+  if (isRegisterMode) {
+    if (users[username]) { errorEl.textContent = 'Username already exists'; return; }
+    users[username] = hash;
+    localStorage.setItem('aetheros_users', JSON.stringify(users));
+    loginUser(username);
+  } else {
+    if (!users[username]) { errorEl.textContent = 'User not found'; return; }
+    if (users[username] !== hash) { errorEl.textContent = 'Incorrect password'; return; }
+    loginUser(username);
+  }
+}
+
+function loginUser(username) {
+  currentUser = username;
+  settings.set('username', username);
+  document.getElementById('login-screen').classList.remove('active');
+  document.getElementById('desktop').classList.add('active');
+  document.getElementById('taskbar').style.display = 'flex';
+  initDesktop();
+  restoreWindows();
+  showToast(`Welcome, ${username}!`);
+}
+
+// ==================== DESKTOP ====================
+const appList = [
+  { id: 'filemanager', name: 'File Manager', icon: '📁' },
+  { id: 'notepad', name: 'Notepad', icon: '📝' },
+  { id: 'terminal', name: 'Terminal', icon: '💻' },
+  { id: 'paint', name: 'Paint', icon: '🎨' },
+  { id: 'calculator', name: 'Calculator', icon: '🔢' },
+  { id: 'viewer', name: 'Image Viewer', icon: '🖼️' },
+  { id: 'music', name: 'Music Player', icon: '🎵' },
+  { id: 'settings', name: 'Settings', icon: '⚙️' },
+  { id: 'taskmanager', name: 'Task Manager', icon: '📊' },
+  { id: 'game', name: 'Aether Miner', icon: '🎮' },
+];
+
+function initDesktop() {
+  settings.apply();
+  renderDesktopIcons();
+  renderStartMenu();
+  updateClock();
+  setInterval(updateClock, 1000);
+  setupDesktopEvents();
+}
+
+function renderDesktopIcons() {
+  const container = document.getElementById('desktop-icons');
+  container.innerHTML = '';
+
+  // App icons
+  appList.forEach(app => {
+    const icon = document.createElement('div');
+    icon.className = 'desktop-icon';
+    icon.innerHTML = `<div class="icon">${app.icon}</div><div class="label">${app.name}</div>`;
+    icon.addEventListener('dblclick', () => openApp(app.id));
+    container.appendChild(icon);
+  });
+
+  // File system icons on desktop
+  const root = fs.getRoot();
+  if (root) {
+    fs.getChildren(root.id).forEach(node => {
+      if (node.isTrash) return;
+      const icon = document.createElement('div');
+      icon.className = 'desktop-icon';
+      const iconChar = node.type === 'folder' ? '📁' : node.type === 'image' ? '🖼️' : '📄';
+      icon.innerHTML = `<div class="icon">${iconChar}</div><div class="label">${node.name}</div>`;
+      icon.addEventListener('dblclick', () => {
+        if (node.type === 'folder') openApp('filemanager');
+        else if (node.type === 'textfile') openApp('notepad', { fileId: node.id });
+        else if (node.type === 'image') openApp('viewer', { fileId: node.id });
+      });
+      container.appendChild(icon);
+    });
+  }
+}
+
+function setupDesktopEvents() {
+  const desktop = document.getElementById('desktop');
+  desktop.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    showContextMenu(e.clientX, e.clientY, [
+      { label: '📁 New Folder', action: () => { const root = fs.getRoot(); fs.create('New Folder', 'folder', root.id); renderDesktopIcons(); showToast('Folder created'); }},
+      { label: '📄 New Text File', action: () => { const root = fs.getRoot(); fs.create('New File.txt', 'textfile', root.id, ''); renderDesktopIcons(); showToast('File created'); }},
+      { label: '🔄 Refresh', action: () => { renderDesktopIcons(); showToast('Desktop refreshed'); }},
+      { label: '⚙️ Settings', action: () => openApp('settings') },
+    ]);
+  });
+}
+
+// ==================== CONTEXT MENU ====================
+function showContextMenu(x, y, items) {
+  const menu = document.getElementById('context-menu');
+  menu.innerHTML = '';
+  items.forEach((item, i) => {
+    if (item.separator) {
+      menu.innerHTML += '<div class="ctx-separator"></div>';
+    } else {
+      const el = document.createElement('div');
+      el.className = 'ctx-item';
+      el.textContent = item.label;
+      el.addEventListener('click', () => { hideContextMenu(); item.action(); });
+      menu.appendChild(el);
+    }
+  });
+  menu.style.left = Math.min(x, window.innerWidth - 200) + 'px';
+  menu.style.top = Math.min(y, window.innerHeight - items.length * 36) + 'px';
+  menu.classList.add('active');
+}
+
+function hideContextMenu() {
+  document.getElementById('context-menu').classList.remove('active');
+}
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#context-menu')) hideContextMenu();
+  if (!e.target.closest('#start-menu') && !e.target.closest('#start-btn')) {
+    document.getElementById('start-menu').classList.remove('active');
+  }
+});
+
+// ==================== START MENU ====================
+document.getElementById('start-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  const menu = document.getElementById('start-menu');
+  menu.classList.toggle('active');
+  if (menu.classList.contains('active')) {
+    document.getElementById('start-search-input').value = '';
+    filterStartApps('');
+    document.getElementById('start-search-input').focus();
+  }
+});
+
+document.getElementById('start-search-input').addEventListener('input', e => {
+  filterStartApps(e.target.value);
+});
+
+function filterStartApps(query) {
+  const list = document.getElementById('start-apps-list');
+  list.innerHTML = '';
+  const filtered = appList.filter(app => app.name.toLowerCase().includes(query.toLowerCase()));
+  filtered.forEach(app => {
+    const el = document.createElement('div');
+    el.className = 'start-app-item';
+    el.innerHTML = `<span class="app-icon">${app.icon}</span><span class="app-name">${app.name}</span>`;
+    el.addEventListener('click', () => {
+      document.getElementById('start-menu').classList.remove('active');
+      openApp(app.id);
+    });
+    list.appendChild(el);
+  });
+}
+
+function renderStartMenu() {
+  filterStartApps('');
+}
+
+// ==================== LOG OUT / SHUT DOWN ====================
+function doLogout() {
+  saveWindowState();
+  // Close all windows
+  Object.keys(windows).forEach(id => {
+    const w = windows[id].element;
+    if (w) w.remove();
+  });
+  windows = {};
+  openWindows = [];
+  updateTaskbarButtons();
+  document.getElementById('start-menu').classList.remove('active');
+  document.getElementById('desktop').style.display = 'none';
+  document.getElementById('taskbar').style.display = 'none';
+  showLogin();
+}
+
+function doShutdown() {
+  saveWindowState();
+  // Close all windows
+  Object.keys(windows).forEach(id => {
+    const w = windows[id].element;
+    if (w) w.remove();
+  });
+  windows = {};
+  openWindows = [];
+  updateTaskbarButtons();
+  document.getElementById('desktop').style.display = 'none';
+  document.getElementById('taskbar').style.display = 'none';
+  // Show shutdown screen
+  const shutdownScreen = document.createElement('div');
+  shutdownScreen.id = 'shutdown-screen';
+  shutdownScreen.style.cssText = `
+    position: fixed; inset: 0; background: #000; z-index: 99999;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 20px;
+  `;
+  shutdownScreen.innerHTML = `
+    <div style="font-size: 48px; color: #00d4aa; font-family: monospace;">AetherOS</div>
+    <div style="color: #64748b; font-family: monospace;">Shutting down...</div>
+    <div style="color: #94a3b8; font-family: monospace; font-size: 14px;">
+      Goodbye, ${settings.get('username') || 'user'}
+    </div>
+  `;
+  document.body.appendChild(shutdownScreen);
+  setTimeout(() => {
+    shutdownScreen.innerHTML = `
+      <div style="color: #64748b; font-family: monospace; font-size: 16px;">
+        System halted.<br><br>
+        <span style="cursor:pointer; color:#00d4aa;" onclick="location.reload()">Press any key to restart</span>
+      </div>
+    `;
+    document.addEventListener('keydown', () => location.reload(), { once: true });
+    document.addEventListener('click', () => location.reload(), { once: true });
+  }, 2000);
+}
+
+// ==================== CLOCK ====================
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// ==================== TOAST NOTIFICATIONS ====================
+function showToast(message, duration = 3000) {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add('removing');
+    setTimeout(() => toast.remove(), 300);
+  }, duration);
+}
+
+// ==================== WINDOW MANAGER ====================
+function createWindow(appId, title, width, height, content, options = {}) {
+  const winId = 'win_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+  const container = document.getElementById('window-container');
+
+  const win = document.createElement('div');
+  win.className = 'os-window';
+  win.id = winId;
+  win.style.cssText = `left:${50 + Math.random()*200}px;top:${50 + Math.random()*100}px;width:${width}px;height:${height}px;z-index:${++windowZCounter};pointer-events:auto;`;
+
+  win.innerHTML = `
+    <div class="window-titlebar">
+      <span class="window-title">${title}</span>
+      <div class="window-controls">
+        <button class="win-ctrl-btn minimize" title="Minimize">─</button>
+        <button class="win-ctrl-btn maximize" title="Maximize">☐</button>
+        <button class="win-ctrl-btn close" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="window-body">${content}</div>
+    <div class="resize-handle right"></div>
+    <div class="resize-handle left"></div>
+    <div class="resize-handle bottom"></div>
+    <div class="resize-handle top"></div>
+    <div class="resize-handle br"></div>
+    <div class="resize-handle bl"></div>
+    <div class="resize-handle tr"></div>
+    <div class="resize-handle tl"></div>
+  `;
+
+  container.appendChild(win);
+
+  windows[winId] = { id: winId, appId, title, element: win, minimized: false, maximized: false, prevBounds: null };
+  appWindows[appId] = appWindows[appId] || [];
+  appWindows[appId].push(winId);
+
+  // Window controls
+  win.querySelector('.minimize').addEventListener('click', () => minimizeWindow(winId));
+  win.querySelector('.maximize').addEventListener('click', () => maximizeWindow(winId));
+  win.querySelector('.close').addEventListener('click', () => closeWindow(winId));
+
+  // Focus on click
+  win.addEventListener('mousedown', () => focusWindow(winId));
+
+  // Dragging
+  setupWindowDrag(win, winId);
+  // Resizing
+  setupWindowResize(win, winId);
+
+  focusWindow(winId);
+  updateTaskbarButtons();
+  saveWindowState();
+
+  return winId;
+}
+
+function focusWindow(winId) {
+  if (!windows[winId]) return;
+  activeWindowId = winId;
+  windows[winId].element.style.zIndex = ++windowZCounter;
+  updateTaskbarButtons();
+}
+
+function minimizeWindow(winId) {
+  const w = windows[winId];
+  if (!w) return;
+  w.minimized = true;
+  w.element.classList.add('minimized');
+  updateTaskbarButtons();
+  saveWindowState();
+}
+
+function maximizeWindow(winId) {
+  const w = windows[winId];
+  if (!w) return;
+  if (w.maximized) {
+    w.maximized = false;
+    w.element.classList.remove('maximized');
+    if (w.prevBounds) {
+      Object.assign(w.element.style, w.prevBounds);
+    }
+  } else {
+    w.prevBounds = { left: w.element.style.left, top: w.element.style.top, width: w.element.style.width, height: w.element.style.height };
+    w.maximized = true;
+    w.element.classList.add('maximized');
+    w.element.style.left = '0';
+    w.element.style.top = '0';
+    w.element.style.width = '100vw';
+    w.element.style.height = 'calc(100vh - 48px)';
+  }
+  saveWindowState();
+}
+
+function closeWindow(winId) {
+  const w = windows[winId];
+  if (!w) return;
+  w.element.remove();
+  delete windows[winId];
+  if (appWindows[w.appId]) {
+    appWindows[w.appId] = appWindows[w.appId].filter(id => id !== winId);
+    if (appWindows[w.appId].length === 0) delete appWindows[w.appId];
+  }
+  if (activeWindowId === winId) activeWindowId = null;
+  updateTaskbarButtons();
+  saveWindowState();
+}
+
+function updateTaskbarButtons() {
+  const container = document.getElementById('taskbar-windows');
+  container.innerHTML = '';
+  Object.values(windows).forEach(w => {
+    const app = appList.find(a => a.id === w.appId);
+    const btn = document.createElement('button');
+    btn.className = 'taskbar-btn' + (activeWindowId === w.id && !w.minimized ? ' active' : '');
+    btn.innerHTML = `<span class="btn-icon">${app ? app.icon : '📄'}</span><span class="btn-label">${w.title}</span>`;
+    btn.addEventListener('click', () => {
+      if (w.minimized) {
+        w.minimized = false;
+        w.element.classList.remove('minimized');
+        focusWindow(w.id);
+      } else if (activeWindowId === w.id) {
+        minimizeWindow(w.id);
+      } else {
+        focusWindow(w.id);
+      }
+      updateTaskbarButtons();
+      saveWindowState();
+    });
+    container.appendChild(btn);
+  });
+}
+
+function setupWindowDrag(win, winId) {
+  const titlebar = win.querySelector('.window-titlebar');
+  let isDragging = false, startX, startY, startLeft, startTop;
+  const snapIndicator = document.getElementById('snap-indicator');
+
+  titlebar.addEventListener('mousedown', e => {
+    if (e.target.closest('.window-controls')) return;
+    isDragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    startLeft = parseInt(win.style.left) || 0;
+    startTop = parseInt(win.style.top) || 0;
+    win.style.transition = 'none';
+
+    const onMouseMove = e2 => {
+      if (!isDragging) return;
+      const dx = e2.clientX - startX;
+      const dy = e2.clientY - startY;
+      win.style.left = (startLeft + dx) + 'px';
+      win.style.top = (startTop + dy) + 'px';
+
+      // Snap detection
+      if (e2.clientX < 10) {
+        snapIndicator.style.cssText = 'display:block;left:0;top:0;width:50vw;height:calc(100vh - 48px);position:fixed;z-index:9999;pointer-events:none;background:var(--accent-glow);border:2px solid var(--accent);border-radius:var(--radius);';
+      } else if (e2.clientX > window.innerWidth - 10) {
+        snapIndicator.style.cssText = 'display:block;right:0;top:0;width:50vw;height:calc(100vh - 48px);position:fixed;z-index:9999;pointer-events:none;background:var(--accent-glow);border:2px solid var(--accent);border-radius:var(--radius);';
+      } else {
+        snapIndicator.style.display = 'none';
+      }
+    };
+
+    const onMouseUp = e2 => {
+      isDragging = false;
+      snapIndicator.style.display = 'none';
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+
+      // Apply snap
+      if (e2.clientX < 10) {
+        const w = windows[winId];
+        if (w) { w.prevBounds = { left: win.style.left, top: win.style.top, width: win.style.width, height: win.style.height }; }
+        win.style.left = '0'; win.style.top = '0';
+        win.style.width = '50vw'; win.style.height = 'calc(100vh - 48px)';
+      } else if (e2.clientX > window.innerWidth - 10) {
+        const w = windows[winId];
+        if (w) { w.prevBounds = { left: win.style.left, top: win.style.top, width: win.style.width, height: win.style.height }; }
+        win.style.left = '50vw'; win.style.top = '0';
+        win.style.width = '50vw'; win.style.height = 'calc(100vh - 48px)';
+      }
+      saveWindowState();
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  });
+
+  titlebar.addEventListener('dblclick', e => {
+    if (e.target.closest('.window-controls')) return;
+    maximizeWindow(winId);
+  });
+}
+
+function setupWindowResize(win, winId) {
+  const handles = win.querySelectorAll('.resize-handle');
+  handles.forEach(handle => {
+    handle.addEventListener('mousedown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX, startY = e.clientY;
+      const startRect = { left: parseInt(win.style.left), top: parseInt(win.style.top), width: win.offsetWidth, height: win.offsetHeight };
+      const isRight = handle.classList.contains('right') || handle.classList.contains('br') || handle.classList.contains('tr');
+      const isLeft = handle.classList.contains('left') || handle.classList.contains('bl') || handle.classList.contains('tl');
+      const isBottom = handle.classList.contains('bottom') || handle.classList.contains('br') || handle.classList.contains('bl');
+      const isTop = handle.classList.contains('top') || handle.classList.contains('tr') || handle.classList.contains('tl');
+
+      const onMouseMove = e2 => {
+        const dx = e2.clientX - startX, dy = e2.clientY - startY;
+        if (isRight) win.style.width = Math.max(300, startRect.width + dx) + 'px';
+        if (isLeft) { win.style.width = Math.max(300, startRect.width - dx) + 'px'; win.style.left = (startRect.left + dx) + 'px'; }
+        if (isBottom) win.style.height = Math.max(200, startRect.height + dy) + 'px';
+        if (isTop) { win.style.height = Math.max(200, startRect.height - dy) + 'px'; win.style.top = (startRect.top + dy) + 'px'; }
+      };
+
+      const onMouseUp = () => {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        saveWindowState();
+      };
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  });
+}
+
+function saveWindowState() {
+  try {
+    const state = Object.values(windows).map(w => ({
+      appId: w.appId, title: w.title,
+      left: w.element.style.left, top: w.element.style.top,
+      width: w.element.style.width, height: w.element.style.height,
+      minimized: w.minimized, maximized: w.maximized
+    }));
+    localStorage.setItem('aetheros_winstate', JSON.stringify(state));
+  } catch(e) {}
+}
+
+function restoreWindows() {
+  try {
+    const state = JSON.parse(localStorage.getItem('aetheros_winstate') || '[]');
+    // Don't auto-restore on every load to avoid clutter - just clear
+    localStorage.removeItem('aetheros_winstate');
+  } catch(e) {}
+}
+
+// ==================== KEYBOARD SHORTCUTS ====================
+document.addEventListener('keydown', e => {
+  // Alt+Tab
+  if (e.altKey && e.key === 'Tab') {
+    e.preventDefault();
+    const winIds = Object.keys(windows);
+    if (winIds.length > 1) {
+      const currentIdx = winIds.indexOf(activeWindowId);
+      const nextIdx = (currentIdx + 1) % winIds.length;
+      const nextWin = windows[winIds[nextIdx]];
+      if (nextWin.minimized) { nextWin.minimized = false; nextWin.element.classList.remove('minimized'); }
+      focusWindow(winIds[nextIdx]);
+      updateTaskbarButtons();
+    }
+  }
+  // Alt+F4
+  if (e.altKey && e.key === 'F4') {
+    e.preventDefault();
+    if (activeWindowId) closeWindow(activeWindowId);
+  }
+  // Ctrl+Escape or Meta
+  if ((e.ctrlKey && e.key === 'Escape') || e.key === 'Meta') {
+    e.preventDefault();
+    document.getElementById('start-menu').classList.toggle('active');
+    if (document.getElementById('start-menu').classList.contains('active')) {
+      document.getElementById('start-search-input').focus();
+    }
+  }
+});
+
+// ==================== OPEN APP ====================
+function openApp(appId, params = {}) {
+  switch(appId) {
+    case 'filemanager': openFileManager(); break;
+    case 'notepad': openNotepad(params); break;
+    case 'terminal': openTerminal(); break;
+    case 'paint': openPaint(); break;
+    case 'calculator': openCalculator(); break;
+    case 'viewer': openViewer(params); break;
+    case 'music': openMusicPlayer(); break;
+    case 'settings': openSettings(); break;
+    case 'taskmanager': openTaskManager(); break;
+    case 'game': openGame(); break;
+  }
+}
+
+// ==================== FILE MANAGER ====================
+function openFileManager() {
+  const root = fs.getRoot();
+  let currentFolder = root.id;
+  let selectedItems = [];
+  let viewMode = 'icon';
+
+  const content = `
+    <div class="fm-container">
+      <div class="fm-sidebar" id="fm-sidebar-${Date.now()}"></div>
+      <div class="fm-main">
+        <div class="fm-toolbar">
+          <button onclick="fmNewFolder(this)">📁+ New Folder</button>
+          <button onclick="fmNewFile(this)">📄+ New File</button>
+          <button onclick="fmCopy(this)">📋 Copy</button>
+          <button onclick="fmMove(this)">✂️ Move</button>
+          <button onclick="fmDelete(this)">🗑️ Delete</button>
+          <button onclick="fmRestore(this)">♻️ Restore</button>
+          <button onclick="fmRename(this)">✏️ Rename</button>
+          <button onclick="fmToggleView(this)">☰ List</button>
+        </div>
+        <div class="fm-breadcrumb" id="fm-breadcrumb"></div>
+        <div class="fm-content" id="fm-content"></div>
+      </div>
+    </div>
+  `;
+
+  const winId = createWindow('filemanager', 'File Manager', 700, 500, content);
+  const win = windows[winId].element;
+  const sidebar = win.querySelector('.fm-sidebar');
+  const fmContent = win.querySelector('.fm-content');
+  const breadcrumb = win.querySelector('.fm-breadcrumb');
+
+  function renderTree() {
+    sidebar.innerHTML = '';
+    function addNode(node, depth) {
+      const el = document.createElement('div');
+      el.className = 'fm-tree-item' + (currentFolder === node.id ? ' active' : '');
+      el.innerHTML = `<span class="indent" style="width:${depth*16}px"></span>${node.type === 'folder' ? '📁' : '📄'} ${node.name}`;
+      el.addEventListener('click', () => { currentFolder = node.id; selectedItems = []; renderTree(); renderContent(); });
+      sidebar.appendChild(el);
+      if (node.type === 'folder') {
+        fs.getChildren(node.id).forEach(child => addNode(child, depth + 1));
+      }
+    }
+    addNode(root, 0);
+  }
+
+  function renderContent() {
+    fmContent.innerHTML = '';
+    fmContent.className = 'fm-content' + (viewMode === 'list' ? ' list-view' : '');
+    const path = fs.getPath(currentFolder);
+    breadcrumb.innerHTML = path.split('/').map((p, i, arr) => {
+      if (!p) return '';
+      return `<span>${p}</span>${i < arr.length - 1 ? ' / ' : ''}`;
+    }).join('');
+
+    const children = fs.getChildren(currentFolder);
+    children.forEach(node => {
+      const el = document.createElement('div');
+      el.className = 'fm-item' + (selectedItems.includes(node.id) ? ' selected' : '');
+      el.dataset.id = node.id;
+      const iconChar = node.type === 'folder' ? '📁' : node.type === 'image' ? '🖼️' : '📄';
+      el.innerHTML = `<div class="item-icon">${iconChar}</div><div class="item-name">${node.name}</div>`;
+      el.addEventListener('click', e => {
+        if (e.ctrlKey || e.metaKey) {
+          const idx = selectedItems.indexOf(node.id);
+          if (idx >= 0) selectedItems.splice(idx, 1);
+          else selectedItems.push(node.id);
+        } else {
+          selectedItems = [node.id];
+        }
+        renderContent();
+      });
+      el.addEventListener('dblclick', () => {
+        if (node.type === 'folder') { currentFolder = node.id; selectedItems = []; renderTree(); renderContent(); }
+        else if (node.type === 'textfile') openNotepad({ fileId: node.id });
+        else if (node.type === 'image') openViewer({ fileId: node.id });
+      });
+      // Drag and drop: drag files/folders onto folders (in content or tree) to move them
+      el.draggable = true;
+      el.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('text/plain', node.id);
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      el.addEventListener('dragover', e => {
+        if (node.type === 'folder') { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drag-over'); }
+      });
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+      el.addEventListener('drop', e => {
+        if (node.type !== 'folder') return;
+        e.preventDefault();
+        el.classList.remove('drag-over');
+        const draggedId = e.dataTransfer.getData('text/plain');
+        if (draggedId && draggedId !== node.id) {
+          fs.move(draggedId, node.id);
+          renderTree(); renderContent(); renderDesktopIcons();
+          showToast('Moved');
+        }
+      });
+      fmContent.appendChild(el);
+    });
+  }
+
+  // Attach methods to window functions
+  window.fmNewFolder = () => {
+    const name = prompt('Folder name:', 'New Folder');
+    if (name) { fs.create(name, 'folder', currentFolder); renderTree(); renderContent(); renderDesktopIcons(); }
+  };
+  window.fmNewFile = () => {
+    const name = prompt('File name:', 'New File.txt');
+    if (name) { fs.create(name, 'textfile', currentFolder, ''); renderTree(); renderContent(); renderDesktopIcons(); }
+  };
+  window.fmCopy = () => {
+    if (selectedItems.length === 0) return;
+    selectedItems.forEach(id => {
+      const node = fs.get(id);
+      if (node) fs.copy(id, currentFolder);
+    });
+    selectedItems = [];
+    renderTree(); renderContent(); renderDesktopIcons();
+    showToast('Copied to current folder');
+  };
+  window.fmMove = () => {
+    if (selectedItems.length === 0) return;
+    selectedItems.forEach(id => {
+      const node = fs.get(id);
+      if (node) fs.move(id, currentFolder);
+    });
+    selectedItems = [];
+    renderTree(); renderContent(); renderDesktopIcons();
+    showToast('Moved to current folder');
+  };
+  window.fmDelete = () => {
+    if (selectedItems.length === 0) return;
+    selectedItems.forEach(id => fs.moveToTrash(id));
+    selectedItems = [];
+    renderTree(); renderContent(); renderDesktopIcons();
+    showToast('Moved to trash');
+  };
+  window.fmRestore = () => {
+    if (selectedItems.length === 0) return;
+    const trash = Object.values(fs.nodes).find(n => n.isTrash);
+    selectedItems.forEach(id => {
+      const node = fs.get(id);
+      if (node && trash && node.parent === trash.id) fs.restore(id);
+    });
+    selectedItems = [];
+    renderTree(); renderContent(); renderDesktopIcons();
+    showToast('Restored from trash');
+  };
+  window.fmRename = () => {
+    if (selectedItems.length !== 1) return;
+    const node = fs.get(selectedItems[0]);
+    if (!node) return;
+    const name = prompt('New name:', node.name);
+    if (name) { fs.rename(selectedItems[0], name); renderTree(); renderContent(); renderDesktopIcons(); }
+  };
+  window.fmToggleView = () => {
+    viewMode = viewMode === 'icon' ? 'list' : 'icon';
+    renderContent();
+  };
+
+  renderTree();
+  renderContent();
+}
+
+// ==================== NOTEPAD ====================
+function openNotepad(params = {}) {
+  let currentFileId = params.fileId || null;
+  let unsaved = false;
+
+  const content = `
+    <div class="notepad-container">
+      <div class="notepad-menu">
+        <div class="notepad-menu-item" data-menu="file">File
+          <div class="notepad-dropdown" id="nd-file-menu">
+            <div class="notepad-dropdown-item" onclick="ndNew(this)">New</div>
+            <div class="notepad-dropdown-item" onclick="ndOpen(this)">Open</div>
+            <div class="notepad-dropdown-item" onclick="ndSave(this)">Save</div>
+            <div class="notepad-dropdown-item" onclick="ndSaveAs(this)">Save As</div>
+          </div>
+        </div>
+        <div class="notepad-menu-item" data-menu="edit">Edit
+          <div class="notepad-dropdown" id="nd-edit-menu">
+            <div class="notepad-dropdown-item" onclick="ndFind(this)">Find</div>
+          </div>
+        </div>
+      </div>
+      <textarea class="notepad-textarea" placeholder="Start typing..."></textarea>
+      <div class="notepad-status">
+        <span class="nd-words">Words: 0</span>
+        <span class="nd-chars">Chars: 0</span>
+        <span class="nd-file"></span>
+      </div>
+    </div>
+  `;
+
+  const winId = createWindow('notepad', 'Notepad', 600, 450, content);
+  const win = windows[winId].element;
+  const textarea = win.querySelector('.notepad-textarea');
+  const wordsEl = win.querySelector('.nd-words');
+  const charsEl = win.querySelector('.nd-chars');
+  const fileEl = win.querySelector('.nd-file');
+
+  // Menu handling
+  win.querySelectorAll('.notepad-menu-item').forEach(item => {
+    item.addEventListener('click', e => {
+      e.stopPropagation();
+      const dropdown = item.querySelector('.notepad-dropdown');
+      document.querySelectorAll('.notepad-dropdown').forEach(d => { if (d !== dropdown) d.classList.remove('active'); });
+      dropdown.classList.toggle('active');
+    });
+  });
+
+  document.addEventListener('click', () => {
+    win.querySelectorAll('.notepad-dropdown').forEach(d => d.classList.remove('active'));
+  });
+
+  textarea.addEventListener('input', () => {
+    unsaved = true;
+    const text = textarea.value;
+    wordsEl.textContent = 'Words: ' + (text.trim() ? text.trim().split(/\s+/).length : 0);
+    charsEl.textContent = 'Chars: ' + text.length;
+  });
+
+  if (currentFileId) {
+    const node = fs.get(currentFileId);
+    if (node) {
+      textarea.value = node.content || '';
+      fileEl.textContent = node.name;
+      unsaved = false;
+      textarea.dispatchEvent(new Event('input'));
+    }
+  }
+
+  window.ndNew = () => { textarea.value = ''; unsaved = false; currentFileId = null; fileEl.textContent = ''; textarea.dispatchEvent(new Event('input')); };
+  window.ndOpen = () => {
+    const root = fs.getRoot();
+    const files = fs.getChildren(root.id).filter(n => n.type === 'textfile');
+    const allFiles = getAllTextFiles();
+    if (allFiles.length === 0) { showToast('No text files found'); return; }
+    const name = prompt('File name to open:\n' + allFiles.map(f => f.name).join(', '));
+    if (name) {
+      const file = allFiles.find(f => f.name.toLowerCase() === name.toLowerCase());
+      if (file) { currentFileId = file.id; textarea.value = file.content || ''; fileEl.textContent = file.name; unsaved = false; textarea.dispatchEvent(new Event('input')); }
+    }
+  };
+  window.ndSave = () => {
+    if (currentFileId) { fs.updateContent(currentFileId, textarea.value); unsaved = false; showToast('Saved'); }
+    else { window.ndSaveAs(); }
+  };
+  window.ndSaveAs = () => {
+    const name = prompt('File name:', 'untitled.txt');
+    if (name) {
+      const root = fs.getRoot();
+      const node = fs.create(name, 'textfile', root.id, textarea.value);
+      currentFileId = node.id; fileEl.textContent = name; unsaved = false;
+      renderDesktopIcons(); showToast('Saved as ' + name);
+    }
+  };
+  window.ndFind = () => {
+    const query = prompt('Find:');
+    if (query) {
+      const text = textarea.value;
+      const idx = text.indexOf(query);
+      if (idx >= 0) { textarea.focus(); textarea.setSelectionRange(idx, idx + query.length); }
+      else { showToast('Not found'); }
+    }
+  };
+
+  // Warn on close
+  const origClose = windows[winId].element.querySelector('.close');
+  origClose.addEventListener('click', e => {
+    if (unsaved) {
+      if (!confirm('You have unsaved changes. Close anyway?')) { e.stopImmediatePropagation(); }
+    }
+  }, true);
+}
+
+function getAllTextFiles() {
+  return Object.values(fs.nodes).filter(n => n.type === 'textfile');
+}
+
+// ==================== TERMINAL ====================
+function openTerminal() {
+  const content = `
+    <div class="terminal-container">
+      <div class="terminal-output" id="term-output"></div>
+      <div class="terminal-input-line">
+        <span class="terminal-prompt">aether:~$</span>
+        <input type="text" class="terminal-input" id="term-input" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+  `;
+
+  const winId = createWindow('terminal', 'Terminal', 650, 400, content);
+  const win = windows[winId].element;
+  const output = win.querySelector('.terminal-output');
+  const input = win.querySelector('.terminal-input');
+
+  let cwd = fs.getRoot().id;
+  let history = [];
+  let historyIdx = -1;
+
+  function print(text, cls = 'cmd-output') {
+    const line = document.createElement('div');
+    line.className = cls;
+    line.textContent = text;
+    output.appendChild(line);
+    output.scrollTop = output.scrollHeight;
+  }
+
+  function printHTML(html) {
+    const line = document.createElement('div');
+    line.innerHTML = html;
+    output.appendChild(line);
+    output.scrollTop = output.scrollHeight;
+  }
+
+  print('AetherOS Terminal v1.0');
+  print('Type "help" for available commands.');
+  print('');
+
+  const commands = {
+    help: () => {
+      print('Available commands:');
+      print('  help          - Show this help');
+      print('  ls            - List directory contents');
+      print('  cd <path>     - Change directory');
+      print('  pwd           - Print working directory');
+      print('  cat <file>    - Show file contents');
+      print('  mkdir <name>  - Create directory');
+      print('  touch <name>  - Create empty file');
+      print('  rm <name>     - Remove file/folder');
+      print('  mv <src> <dst> - Move/rename');
+      print('  cp <src> <dst> - Copy');
+      print('  echo <text>   - Print text (supports > and >>)');
+      print('  clear         - Clear terminal');
+      print('  date          - Show current date');
+      print('  whoami        - Show current user');
+      print('  open <file>   - Open file in appropriate app');
+    },
+    ls: () => {
+      const children = fs.getChildren(cwd);
+      if (children.length === 0) { print('(empty)'); return; }
+      children.forEach(c => {
+        const type = c.type === 'folder' ? '📁' : '📄';
+        print(`  ${type} ${c.name}`);
+      });
+    },
+    cd: (args) => {
+      if (!args[0] || args[0] === '~') { cwd = fs.getRoot().id; return; }
+      if (args[0] === '..') { const node = fs.get(cwd); if (node && node.parent) cwd = node.parent; return; }
+      const target = fs.findByName(cwd, args[0]);
+      if (target && target.type === 'folder') { cwd = target.id; }
+      else { print(`cd: ${args[0]}: No such directory`, 'cmd-error'); }
+    },
+    pwd: () => { print(fs.getPath(cwd)); },
+    cat: (args) => {
+      if (!args[0]) { print('cat: missing file operand', 'cmd-error'); return; }
+      const file = fs.findByName(cwd, args[0]);
+      if (file && file.type === 'textfile') { print(file.content || '(empty)'); }
+      else { print(`cat: ${args[0]}: No such file`, 'cmd-error'); }
+    },
+    mkdir: (args) => {
+      if (!args[0]) { print('mkdir: missing operand', 'cmd-error'); return; }
+      fs.create(args[0], 'folder', cwd);
+      renderDesktopIcons();
+    },
+    touch: (args) => {
+      if (!args[0]) { print('touch: missing operand', 'cmd-error'); return; }
+      fs.create(args[0], 'textfile', cwd, '');
+      renderDesktopIcons();
+    },
+    rm: (args) => {
+      if (!args[0]) { print('rm: missing operand', 'cmd-error'); return; }
+      const node = fs.findByName(cwd, args[0]);
+      if (node) { fs.moveToTrash(node.id); renderDesktopIcons(); }
+      else { print(`rm: ${args[0]}: No such file or directory`, 'cmd-error'); }
+    },
+    mv: (args) => {
+      if (args.length < 2) { print('mv: missing operand', 'cmd-error'); return; }
+      const node = fs.findByName(cwd, args[0]);
+      if (node) { fs.rename(node.id, args[1]); renderDesktopIcons(); }
+      else { print(`mv: ${args[0]}: No such file`, 'cmd-error'); }
+    },
+    cp: (args) => {
+      if (args.length < 2) { print('cp: missing operand', 'cmd-error'); return; }
+      const node = fs.findByName(cwd, args[0]);
+      if (node) { fs.copy(node.id, cwd); renderDesktopIcons(); }
+      else { print(`cp: ${args[0]}: No such file`, 'cmd-error'); }
+    },
+    echo: (args, raw) => {
+      const redirect = raw.match(/(.*)\s*>>?\s*(\S+)/);
+      if (redirect) {
+        const text = redirect[1].trim().replace(/^["']|["']$/g, '');
+        const fileName = redirect[2];
+        const existing = fs.findByName(cwd, fileName);
+        if (raw.includes('>>') && existing) {
+          fs.updateContent(existing.id, (existing.content || '') + '\n' + text);
+        } else {
+          if (existing) fs.delete(existing.id);
+          fs.create(fileName, 'textfile', cwd, text);
+          renderDesktopIcons();
+        }
+      } else {
+        print(args.join(' '));
+      }
+    },
+    clear: () => { output.innerHTML = ''; },
+    date: () => { print(new Date().toString()); },
+    whoami: () => { print(currentUser || 'guest'); },
+    open: (args) => {
+      if (!args[0]) { print('open: missing operand', 'cmd-error'); return; }
+      const node = fs.findByName(cwd, args[0]);
+      if (node) {
+        if (node.type === 'folder') { cwd = node.id; }
+        else if (node.type === 'textfile') { openNotepad({ fileId: node.id }); }
+        else if (node.type === 'image') { openViewer({ fileId: node.id }); }
+      } else { print(`open: ${args[0]}: No such file`, 'cmd-error'); }
+    }
+  };
+
+  function executeCommand(cmdLine) {
+    printHTML(`<span class="cmd-line">aether:~$ ${escapeHtml(cmdLine)}</span>`);
+    const trimmed = cmdLine.trim();
+    if (!trimmed) return;
+
+    history.unshift(trimmed);
+    historyIdx = -1;
+
+    const parts = trimmed.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const args = parts.slice(1);
+
+    if (commands[cmd]) {
+      commands[cmd](args, trimmed);
+    } else {
+      print(`${cmd}: command not found`, 'cmd-error');
+    }
+  }
+
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      executeCommand(input.value);
+      input.value = '';
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (historyIdx < history.length - 1) { historyIdx++; input.value = history[historyIdx]; }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (historyIdx > 0) { historyIdx--; input.value = history[historyIdx]; }
+      else { historyIdx = -1; input.value = ''; }
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const val = input.value;
+      const lastSpace = val.lastIndexOf(' ');
+      const partial = val.substring(lastSpace + 1);
+      const children = fs.getChildren(cwd);
+      const matches = children.filter(c => c.name.toLowerCase().startsWith(partial.toLowerCase()));
+      if (matches.length === 1) {
+        input.value = val.substring(0, lastSpace + 1) + matches[0].name;
+      } else if (matches.length > 1) {
+        printHTML(`<span class="cmd-line">${escapeHtml(val)}</span>`);
+        print(matches.map(m => m.name).join('  '));
+      }
+    }
+  });
+
+  win.addEventListener('click', e => {
+    if (!e.target.closest('input')) input.focus();
+  });
+  setTimeout(() => input.focus(), 100);
+}
+
+function escapeHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ==================== PAINT ====================
+function openPaint() {
+  const content = `
+    <div class="paint-container">
+      <div class="paint-toolbar">
+        <button class="active-tool" data-tool="brush" title="Brush">🖌️</button>
+        <button data-tool="line" title="Line">📏</button>
+        <button data-tool="rect" title="Rectangle">▭</button>
+        <button data-tool="ellipse" title="Ellipse">◯</button>
+        <button data-tool="fill" title="Fill">🪣</button>
+        <button data-tool="eraser" title="Eraser">🧹</button>
+        <span style="margin-left:8px;color:var(--text-muted)">|</span>
+        <input type="range" min="1" max="50" value="3" class="paint-size" title="Size" style="width:80px;">
+        <span class="paint-colors">
+          ${['#000000','#ffffff','#ff0000','#00ff00','#0000ff','#ffff00','#ff00ff','#00ffff','#ff8800','#8800ff','#00d4aa','#888888'].map((c,i) => `<div class="color-swatch${i===0?' active':''}" style="background:${c}" data-color="${c}"></div>`).join('')}
+        </span>
+        <input type="color" class="paint-custom-color" value="#000000" style="width:30px;height:24px;padding:0;border:none;cursor:pointer;">
+        <span style="margin-left:8px;color:var(--text-muted)">|</span>
+        <button class="paint-undo" title="Undo">↩️ Undo</button>
+        <button class="paint-clear" title="Clear">🗑️ Clear</button>
+        <button class="paint-save" title="Save">💾 Save</button>
+      </div>
+      <div class="paint-canvas-wrap">
+        <canvas class="paint-canvas" width="800" height="500"></canvas>
+      </div>
+    </div>
+  `;
+
+  const winId = createWindow('paint', 'Paint', 850, 600, content);
+  const win = windows[winId].element;
+  const canvas = win.querySelector('.paint-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  let currentTool = 'brush';
+  let currentColor = '#000000';
+  let brushSize = 3;
+  let isDrawing = false;
+  let startX, startY;
+  let undoStack = [];
+  const maxUndo = 30;
+
+  function pushUndo() {
+    if (undoStack.length >= maxUndo) undoStack.shift();
+    undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+  }
+
+  function undo() {
+    if (undoStack.length > 0) {
+      const data = undoStack.pop();
+      ctx.putImageData(data, 0, 0);
+    }
+  }
+
+  // Tool buttons
+  win.querySelectorAll('[data-tool]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      win.querySelectorAll('[data-tool]').forEach(b => b.classList.remove('active-tool'));
+      btn.classList.add('active-tool');
+      currentTool = btn.dataset.tool;
+    });
+  });
+
+  win.querySelectorAll('.color-swatch').forEach(swatch => {
+    swatch.addEventListener('click', () => {
+      win.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+      swatch.classList.add('active');
+      currentColor = swatch.dataset.color;
+    });
+  });
+
+  win.querySelector('.paint-custom-color').addEventListener('input', e => { currentColor = e.target.value; });
+  win.querySelector('.paint-size').addEventListener('input', e => { brushSize = parseInt(e.target.value); });
+  win.querySelector('.paint-undo').addEventListener('click', undo);
+  win.querySelector('.paint-clear').addEventListener('click', () => { pushUndo(); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height); });
+  win.querySelector('.paint-save').addEventListener('click', () => {
+    const name = prompt('Save image as:', 'drawing');
+    if (name) {
+      const dataUrl = canvas.toDataURL('image/png');
+      const root = fs.getRoot();
+      const node = fs.create(name + '.png', 'image', root.id, dataUrl);
+      renderDesktopIcons();
+      showToast('Image saved to file system');
+    }
+  });
+
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  canvas.addEventListener('mousedown', e => {
+    isDrawing = true;
+    pushUndo();
+    const pos = getPos(e);
+    startX = pos.x; startY = pos.y;
+
+    if (currentTool === 'fill') {
+      floodFill(Math.round(pos.x), Math.round(pos.y), currentColor);
+      isDrawing = false;
+      return;
+    }
+
+    if (currentTool === 'brush' || currentTool === 'eraser') {
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+    } else {
+      // For shapes, we'll draw preview on mousemove
+    }
+  });
+
+  canvas.addEventListener('mousemove', e => {
+    if (!isDrawing) return;
+    const pos = getPos(e);
+
+    if (currentTool === 'brush') {
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = brushSize;
+      ctx.lineCap = 'round';
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    } else if (currentTool === 'eraser') {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = brushSize * 3;
+      ctx.lineCap = 'round';
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    } else if (currentTool === 'line') {
+      ctx.putImageData(undoStack[undoStack.length - 1], 0, 0);
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = brushSize;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    } else if (currentTool === 'rect') {
+      ctx.putImageData(undoStack[undoStack.length - 1], 0, 0);
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = brushSize;
+      ctx.strokeRect(startX, startY, pos.x - startX, pos.y - startY);
+    } else if (currentTool === 'ellipse') {
+      ctx.putImageData(undoStack[undoStack.length - 1], 0, 0);
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = brushSize;
+      ctx.beginPath();
+      const cx = (startX + pos.x) / 2, cy = (startY + pos.y) / 2;
+      const rx = Math.abs(pos.x - startX) / 2, ry = Math.abs(pos.y - startY) / 2;
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  });
+
+  canvas.addEventListener('mouseup', () => { isDrawing = false; });
+  canvas.addEventListener('mouseleave', () => { isDrawing = false; });
+
+  function floodFill(x, y, color) {
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imageData.data;
+    const w = canvas.width, h = canvas.height;
+    const target = getPixel(data, w, x, y);
+    const fill = hexToRgb(color);
+    if (target[0] === fill[0] && target[1] === fill[1] && target[2] === fill[2]) return;
+
+    const stack = [[x, y]];
+    const visited = new Set();
+    while (stack.length > 0) {
+      const [cx, cy] = stack.pop();
+      const key = cy * w + cx;
+      if (cx < 0 || cx >= w || cy < 0 || cy >= h || visited.has(key)) continue;
+      const pixel = getPixel(data, w, cx, cy);
+      if (Math.abs(pixel[0] - target[0]) > 30 || Math.abs(pixel[1] - target[1]) > 30 || Math.abs(pixel[2] - target[2]) > 30) continue;
+      visited.add(key);
+      setPixel(data, w, cx, cy, fill);
+      stack.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);
+    }
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  function getPixel(data, w, x, y) {
+    const i = (y * w + x) * 4;
+    return [data[i], data[i+1], data[i+2], data[i+3]];
+  }
+
+  function setPixel(data, w, x, y, rgb) {
+    const i = (y * w + x) * 4;
+    data[i] = rgb[0]; data[i+1] = rgb[1]; data[i+2] = rgb[2]; data[i+3] = 255;
+  }
+
+  function hexToRgb(hex) {
+    const r = parseInt(hex.slice(1,3), 16);
+    const g = parseInt(hex.slice(3,5), 16);
+    const b = parseInt(hex.slice(5,7), 16);
+    return [r, g, b];
+  }
+}
+
+// ==================== CALCULATOR ====================
+function openCalculator() {
+  let display = '0';
+  let expression = '';
+  let sciMode = false;
+  let lastResult = null;
+
+  const content = `
+    <div class="calc-container">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <button class="calc-mode-toggle" style="font-size:12px;padding:4px 8px;background:rgba(255,255,255,0.05);border-radius:6px;">Scientific</button>
+      </div>
+      <div class="calc-display"><span class="expr"></span><span class="result">0</span></div>
+      <div class="calc-buttons" id="calc-btns"></div>
+    </div>
+  `;
+
+  const winId = createWindow('calculator', 'Calculator', 320, 480, content);
+  const win = windows[winId].element;
+  const displayEl = win.querySelector('.result');
+  const exprEl = win.querySelector('.expr');
+  const btnsContainer = win.querySelector('#calc-btns');
+  const modeBtn = win.querySelector('.calc-mode-toggle');
+
+  const stdButtons = [
+    ['C','danger'],['±','op'],['⌫','op'],['÷','op'],
+    ['7',''],['8',''],['9',''],['×','op'],
+    ['4',''],['5',''],['6',''],['−','op'],
+    ['1',''],['2',''],['3',''],['+','op'],
+    ['0',''],['00',''],['.',"" ],['=','eq']
+  ];
+
+  const sciButtons = [
+    ['C','danger'],['(',''],[')',''],['⌫','op'],['÷','op'],
+    ['7',''],['8',''],['9',''],['sin','op'],['×','op'],
+    ['4',''],['5',''],['6',''],['cos','op'],['−','op'],
+    ['1',''],['2',''],['3',''],['tan','op'],['+','op'],
+    ['0',''],['00',''],['.',''],['π','op'],['=','eq'],
+    ['log','op'],['ln','op'],['√','op'],['x²','op'],['^','op'],
+  ];
+
+  function renderButtons() {
+    const buttons = sciMode ? sciButtons : stdButtons;
+    btnsContainer.innerHTML = '';
+    btnsContainer.className = 'calc-buttons' + (sciMode ? ' sci' : '');
+    buttons.forEach(([label, cls]) => {
+      const btn = document.createElement('button');
+      btn.className = 'calc-btn ' + cls;
+      btn.textContent = label;
+      btn.addEventListener('click', () => handleCalcInput(label));
+      btnsContainer.appendChild(btn);
+    });
+  }
+
+  function handleCalcInput(val) {
+    if (val === 'C') { display = '0'; expression = ''; }
+    else if (val === '=') {
+      try {
+        let expr = display.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/π/g, 'Math.PI').replace(/sin/g, 'Math.sin').replace(/cos/g, 'Math.cos').replace(/tan/g, 'Math.tan').replace(/log/g, 'Math.log10').replace(/ln/g, 'Math.log').replace(/√/g, 'Math.sqrt').replace(/\^/g, '**');
+        const result = Function('"use strict"; return (' + expr + ')')();
+        exprEl.textContent = display + ' =';
+        display = String(result);
+      } catch(e) { display = 'Error'; }
+    }
+    else if (val === '±') { display = display.startsWith('-') ? display.slice(1) : '-' + display; }
+    else if (val === '⌫') { display = display.length > 1 ? display.slice(0, -1) : '0'; }
+    else if (val === 'x²') { display += '^^2'; }
+    else { display += val; }
+    displayEl.textContent = display;
+  }
+
+  modeBtn.addEventListener('click', () => {
+    sciMode = !sciMode;
+    modeBtn.textContent = sciMode ? 'Standard' : 'Scientific';
+    renderButtons();
+  });
+
+  renderButtons();
+
+  // Keyboard support
+  win.addEventListener('keydown', e => {
+    const key = e.key;
+    if (/^[0-9.]$/.test(key)) handleCalcInput(key);
+    else if (key === '+') handleCalcInput('+');
+    else if (key === '-') handleCalcInput('−');
+    else if (key === '*') handleCalcInput('×');
+    else if (key === '/') handleCalcInput('÷');
+    else if (key === 'Enter') handleCalcInput('=');
+    else if (key === 'Backspace') handleCalcInput('⌫');
+    else if (key === 'Escape') handleCalcInput('C');
+  });
+  win.setAttribute('tabindex', '0');
+  setTimeout(() => win.focus(), 100);
+}
+
+// ==================== IMAGE VIEWER ====================
+function openViewer(params = {}) {
+  const images = Object.values(fs.nodes).filter(n => n.type === 'image');
+  let currentIdx = 0;
+  let zoom = 1;
+  let slideshowTimer = null;
+
+  if (params.fileId) {
+    const idx = images.findIndex(n => n.id === params.fileId);
+    if (idx >= 0) currentIdx = idx;
+  }
+
+  const content = `
+    <div class="viewer-container">
+      <div class="viewer-toolbar">
+        <button class="vw-prev">◀ Prev</button>
+        <button class="vw-next">Next ▶</button>
+        <button class="vw-zoom-in">🔍+</button>
+        <button class="vw-zoom-out">🔍-</button>
+        <button class="vw-slideshow">▶ Slideshow</button>
+        <span class="vw-info-text" style="margin-left:auto;font-size:12px;color:#999;"></span>
+      </div>
+      <div class="viewer-canvas-wrap"><canvas class="vw-canvas"></canvas></div>
+      <div class="viewer-info"></div>
+    </div>
+  `;
+
+  const winId = createWindow('viewer', 'Image Viewer', 600, 450, content);
+  const win = windows[winId].element;
+  const canvas = win.querySelector('.vw-canvas');
+  const ctx = canvas.getContext('2d');
+  const infoEl = win.querySelector('.viewer-info');
+  const infoText = win.querySelector('.vw-info-text');
+
+  function showImage(idx) {
+    if (images.length === 0) {
+      ctx.fillStyle = '#111';
+      ctx.fillRect(0, 0, 400, 300);
+      ctx.fillStyle = '#666';
+      ctx.font = '16px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('No images in file system', 200, 150);
+      infoEl.textContent = '';
+      infoText.textContent = '';
+      return;
+    }
+    currentIdx = ((idx % images.length) + images.length) % images.length;
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = img.width * zoom;
+      canvas.height = img.height * zoom;
+      ctx.imageSmoothingEnabled = zoom < 1;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      infoEl.textContent = `${images[currentIdx].name} (${img.width}×${img.height}) - ${currentIdx + 1}/${images.length}`;
+      infoText.textContent = `${currentIdx + 1}/${images.length}`;
+    };
+    img.src = images[currentIdx].content;
+  }
+
+  win.querySelector('.vw-prev').addEventListener('click', () => showImage(currentIdx - 1));
+  win.querySelector('.vw-next').addEventListener('click', () => showImage(currentIdx + 1));
+  win.querySelector('.vw-zoom-in').addEventListener('click', () => { zoom = Math.min(5, zoom * 1.25); showImage(currentIdx); });
+  win.querySelector('.vw-zoom-out').addEventListener('click', () => { zoom = Math.max(0.1, zoom / 1.25); showImage(currentIdx); });
+  win.querySelector('.vw-slideshow').addEventListener('click', function() {
+    if (slideshowTimer) { clearInterval(slideshowTimer); slideshowTimer = null; this.textContent = '▶ Slideshow'; }
+    else { slideshowTimer = setInterval(() => showImage(currentIdx + 1), 2000); this.textContent = '⏸ Stop'; }
+  });
+
+  showImage(currentIdx);
+}
+
+// ==================== MUSIC PLAYER ====================
+function openMusicPlayer() {
+  const songs = [
+    { name: 'Aether Theme', notes: [262,294,330,349,392,349,330,294], tempo: 300 },
+    { name: 'Starlight', notes: [523,587,659,698,784,698,659,587,523], tempo: 250 },
+    { name: 'Deep Space', notes: [131,147,165,175,196,175,165,147], tempo: 400 },
+    { name: 'Nebula Waltz', notes: [330,392,494,523,494,392,330,294,262], tempo: 350 },
+    { name: 'Cosmic Drift', notes: [440,494,523,587,659,587,523,494,440,392], tempo: 280 },
+  ];
+
+  let audioCtx = null;
+  let currentSong = 0;
+  let isPlaying = false;
+  let noteTimer = null;
+  let noteIdx = 0;
+  let gainNode = null;
+  let analyser = null;
+  let volume = 0.5;
+
+  const content = `
+    <div class="music-container">
+      <div class="music-visualizer"><canvas class="mv-canvas"></canvas></div>
+      <div class="music-controls">
+        <button class="mv-prev">⏮</button>
+        <button class="mv-play play-btn">▶</button>
+        <button class="mv-next">⏭</button>
+        <div class="music-volume">
+          <span>🔊</span>
+          <input type="range" min="0" max="100" value="50" class="mv-volume">
+        </div>
+      </div>
+      <div class="music-now-playing">Not playing</div>
+      <div class="music-playlist"></div>
+    </div>
+  `;
+
+  const winId = createWindow('music', 'Music Player', 400, 500, content);
+  const win = windows[winId].element;
+  const playlist = win.querySelector('.music-playlist');
+  const nowPlaying = win.querySelector('.music-now-playing');
+  const playBtn = win.querySelector('.mv-play');
+  const vizCanvas = win.querySelector('.mv-canvas');
+  const vizCtx = vizCanvas.getContext('2d');
+
+  function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    gainNode = audioCtx.createGain();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    gainNode.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    gainNode.gain.value = volume;
+  }
+
+  function playNote(freq, duration) {
+    if (!audioCtx) initAudio();
+    const osc = audioCtx.createOscillator();
+    const env = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    env.gain.setValueAtTime(volume * 0.3, audioCtx.currentTime);
+    env.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration / 1000);
+    osc.connect(env);
+    env.connect(gainNode);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration / 1000);
+  }
+
+  function playSong(idx) {
+    stopSong();
+    currentSong = idx;
+    isPlaying = true;
+    noteIdx = 0;
+    playBtn.textContent = '⏸';
+    nowPlaying.textContent = '♪ ' + songs[idx].name;
+    updatePlaylistHighlight();
+    playNextNote();
+    drawVisualizer();
+  }
+
+  function playNextNote() {
+    if (!isPlaying) return;
+    const song = songs[currentSong];
+    if (noteIdx >= song.notes.length) { noteIdx = 0; }
+    playNote(song.notes[noteIdx], song.tempo);
+    noteIdx++;
+    noteTimer = setTimeout(playNextNote, song.tempo);
+  }
+
+  function stopSong() {
+    isPlaying = false;
+    if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+    playBtn.textContent = '▶';
+    nowPlaying.textContent = 'Not playing';
+    updatePlaylistHighlight();
+  }
+
+  function updatePlaylistHighlight() {
+    playlist.querySelectorAll('.music-track').forEach((el, i) => {
+      el.classList.toggle('playing', i === currentSong && isPlaying);
+    });
+  }
+
+  function drawVisualizer() {
+    if (!analyser) return;
+    const bufferLength = analyser.frequencyBinCount;
+    const dataArray = new Uint8Array(bufferLength);
+
+    function draw() {
+      if (!isPlaying) { vizCtx.fillStyle = '#000'; vizCtx.fillRect(0, 0, vizCanvas.width, vizCanvas.height); return; }
+      requestAnimationFrame(draw);
+      analyser.getByteFrequencyData(dataArray);
+      vizCanvas.width = vizCanvas.offsetWidth;
+      vizCanvas.height = vizCanvas.offsetHeight;
+      vizCtx.fillStyle = '#000';
+      vizCtx.fillRect(0, 0, vizCanvas.width, vizCanvas.height);
+      const barWidth = vizCanvas.width / bufferLength * 2.5;
+      let x = 0;
+      for (let i = 0; i < bufferLength; i++) {
+        const barHeight = (dataArray[i] / 255) * vizCanvas.height;
+        const hue = (i / bufferLength) * 120 + 160;
+        vizCtx.fillStyle = `hsl(${hue}, 80%, 60%)`;
+        vizCtx.fillRect(x, vizCanvas.height - barHeight, barWidth - 1, barHeight);
+        x += barWidth;
+        if (x > vizCanvas.width) break;
+      }
+    }
+    draw();
+  }
+
+  // Render playlist
+  songs.forEach((song, i) => {
+    const el = document.createElement('div');
+    el.className = 'music-track';
+    el.innerHTML = `<span class="track-num">${i + 1}</span><span>${song.name}</span>`;
+    el.addEventListener('click', () => playSong(i));
+    playlist.appendChild(el);
+  });
+
+  playBtn.addEventListener('click', () => {
+    if (isPlaying) stopSong();
+    else playSong(currentSong);
+  });
+
+  win.querySelector('.mv-prev').addEventListener('click', () => playSong((currentSong - 1 + songs.length) % songs.length));
+  win.querySelector('.mv-next').addEventListener('click', () => playSong((currentSong + 1) % songs.length));
+  win.querySelector('.mv-volume').addEventListener('input', e => {
+    volume = e.target.value / 100;
+    if (gainNode) gainNode.gain.value = volume;
+  });
+}
+
+// ==================== SETTINGS ====================
+function openSettings() {
+  const content = `
+    <div class="settings-container">
+      <div class="settings-section">
+        <h3>🎨 Appearance</h3>
+        <div class="settings-row">
+          <label>Theme</label>
+          <div class="settings-toggle ${settings.data.theme === 'light' ? 'on' : ''}" id="theme-toggle"></div>
+          <span style="font-size:12px;color:var(--text-muted)">${settings.data.theme === 'light' ? 'Light' : 'Dark'}</span>
+        </div>
+        <div class="settings-row">
+          <label>Accent Color</label>
+          <input type="color" id="accent-picker" value="${settings.data.accent}" style="width:40px;height:30px;padding:0;border:none;cursor:pointer;">
+        </div>
+        <div class="settings-row">
+          <label>Icon Size</label>
+          <input type="range" min="32" max="80" value="${settings.data.iconSize}" id="icon-size-slider" style="width:120px;">
+        </div>
+        <h3 style="margin-top:16px;">🖼️ Wallpaper</h3>
+        <div class="wallpaper-grid" id="wallpaper-grid"></div>
+      </div>
+      <div class="settings-section">
+        <h3>🔒 Account</h3>
+        <div class="settings-row">
+          <label>Username</label>
+          <span style="font-size:14px;">${currentUser}</span>
+        </div>
+        <div class="settings-row">
+          <label>New Password</label>
+          <input type="password" id="new-password" placeholder="New password" style="width:200px;">
+          <button id="change-pw-btn" style="padding:6px 12px;background:var(--accent);color:#000;border-radius:6px;font-size:13px;">Change</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const winId = createWindow('settings', 'Settings', 450, 500, content);
+  const win = windows[winId].element;
+
+  // Theme toggle
+  win.querySelector('#theme-toggle').addEventListener('click', function() {
+    const isLight = settings.data.theme === 'light';
+    settings.set('theme', isLight ? 'dark' : 'light');
+    this.classList.toggle('on');
+    this.nextElementSibling.textContent = settings.data.theme === 'light' ? 'Light' : 'Dark';
+  });
+
+  // Accent color
+  win.querySelector('#accent-picker').addEventListener('input', e => {
+    settings.set('accent', e.target.value);
+  });
+
+  // Icon size
+  win.querySelector('#icon-size-slider').addEventListener('input', e => {
+    settings.set('iconSize', parseInt(e.target.value));
+  });
+
+  // Wallpaper grid
+  const wpGrid = win.querySelector('#wallpaper-grid');
+  wallpapers.forEach((wp, i) => {
+    const el = document.createElement('div');
+    el.className = 'wallpaper-option' + (settings.data.wallpaper === i ? ' active' : '');
+    el.style.background = wp;
+    el.addEventListener('click', () => {
+      settings.set('wallpaper', i);
+      wpGrid.querySelectorAll('.wallpaper-option').forEach(o => o.classList.remove('active'));
+      el.classList.add('active');
+    });
+    wpGrid.appendChild(el);
+  });
+
+  // Change password
+  win.querySelector('#change-pw-btn').addEventListener('click', () => {
+    const newPw = win.querySelector('#new-password').value;
+    if (!newPw) { showToast('Please enter a new password'); return; }
+    const users = JSON.parse(localStorage.getItem('aetheros_users') || '{}');
+    users[currentUser] = simpleHash(newPw);
+    localStorage.setItem('aetheros_users', JSON.stringify(users));
+    win.querySelector('#new-password').value = '';
+    showToast('Password changed successfully');
+  });
+}
+
+// ==================== TASK MANAGER ====================
+function openTaskManager() {
+  const content = `
+    <div class="tm-container">
+      <div class="tm-chart"><canvas class="tm-chart-canvas"></canvas></div>
+      <div class="tm-table">
+        <table>
+          <thead><tr><th>App</th><th>CPU %</th><th>Memory MB</th><th></th></tr></thead>
+          <tbody class="tm-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const winId = createWindow('taskmanager', 'Task Manager', 500, 450, content);
+  const win = windows[winId].element;
+  const tbody = win.querySelector('.tm-tbody');
+  const chartCanvas = win.querySelector('.tm-chart-canvas');
+  const chartCtx = chartCanvas.getContext('2d');
+
+  let cpuHistory = new Array(60).fill(0);
+  let memHistory = new Array(60).fill(0);
+  let tmInterval = null;
+
+  function updateTable() {
+    tbody.innerHTML = '';
+    const runningApps = Object.values(windows).filter(w => !w.minimized);
+    runningApps.forEach(w => {
+      const app = appList.find(a => a.id === w.appId);
+      const cpu = (Math.random() * 30 + 1).toFixed(1);
+      const mem = (Math.random() * 200 + 50).toFixed(0);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${app ? app.icon + ' ' + app.name : w.title}</td><td>${cpu}%</td><td>${mem}</td><td><button class="tm-end-btn">End Task</button></td>`;
+      tr.querySelector('.tm-end-btn').addEventListener('click', () => closeWindow(w.id));
+      tbody.appendChild(tr);
+    });
+  }
+
+  function drawChart() {
+    chartCanvas.width = chartCanvas.offsetWidth;
+    chartCanvas.height = chartCanvas.offsetHeight;
+    const w = chartCanvas.width, h = chartCanvas.height;
+    chartCtx.fillStyle = 'rgba(0,0,0,0.3)';
+    chartCtx.fillRect(0, 0, w, h);
+
+    // CPU line
+    chartCtx.strokeStyle = '#00d4aa';
+    chartCtx.lineWidth = 1.5;
+    chartCtx.beginPath();
+    cpuHistory.forEach((v, i) => {
+      const x = (i / 59) * w;
+      const y = h - (v / 100) * h;
+      i === 0 ? chartCtx.moveTo(x, y) : chartCtx.lineTo(x, y);
+    });
+    chartCtx.stroke();
+
+    // Memory line
+    chartCtx.strokeStyle = '#f59e0b';
+    chartCtx.lineWidth = 1.5;
+    chartCtx.beginPath();
+    memHistory.forEach((v, i) => {
+      const x = (i / 59) * w;
+      const y = h - (v / 500) * h;
+      i === 0 ? chartCtx.moveTo(x, y) : chartCtx.lineTo(x, y);
+    });
+    chartCtx.stroke();
+
+    // Labels
+    chartCtx.fillStyle = '#00d4aa';
+    chartCtx.font = '10px system-ui';
+    chartCtx.fillText('CPU', 8, 14);
+    chartCtx.fillStyle = '#f59e0b';
+    chartCtx.fillText('MEM', 50, 14);
+  }
+
+  tmInterval = setInterval(() => {
+    cpuHistory.push(Math.random() * 40 + 5);
+    cpuHistory.shift();
+    memHistory.push(Math.random() * 300 + 50);
+    memHistory.shift();
+    updateTable();
+    drawChart();
+  }, 1000);
+
+  updateTable();
+  drawChart();
+
+  // Clean up interval when window closes
+  const origClose = win.querySelector('.close');
+  origClose.addEventListener('click', () => { clearInterval(tmInterval); }, { capture: true });
+}
+
+// ==================== GAME: AETHER MINER ====================
+function openGame() {
+  const content = `
+    <div class="game-container" style="position:relative;">
+      <div class="game-hud">
+        <span>Score: <b class="game-score">0</b></span>
+        <span>Level: <b class="game-level">1</b></span>
+        <span>Lives: <b class="game-lives">3</b></span>
+      </div>
+      <canvas class="game-canvas" width="400" height="400" tabindex="0"></canvas>
+      <div class="game-overlay" id="game-overlay">
+        <div class="game-overlay-content">
+          <h2>⛏️ Aether Miner</h2>
+          <p style="margin-bottom:16px;color:var(--text-secondary);">Use arrow keys to move.<br>Collect gems 💎, avoid obstacles 🔴</p>
+          <button class="game-start-btn">Start Game</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const winId = createWindow('game', 'Aether Miner', 440, 500, content);
+  const win = windows[winId].element;
+  const canvas = win.querySelector('.game-canvas');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = win.querySelector('.game-score');
+  const levelEl = win.querySelector('.game-level');
+  const livesEl = win.querySelector('.game-lives');
+  const overlay = win.querySelector('#game-overlay');
+  const startBtn = win.querySelector('.game-start-btn');
+
+  const GRID = 20;
+  const CELL = canvas.width / GRID;
+  let player = { x: 0, y: 0 };
+  let gems = [];
+  let obstacles = [];
+  let score = 0;
+  let level = 1;
+  let lives = 3;
+  let gameRunning = false;
+  let gameLoop = null;
+
+  function initLevel() {
+    gems = [];
+    obstacles = [];
+    player = { x: Math.floor(GRID / 2), y: Math.floor(GRID / 2) };
+
+    for (let i = 0; i < 5 + level * 2; i++) {
+      let gx, gy;
+      do { gx = Math.floor(Math.random() * GRID); gy = Math.floor(Math.random() * GRID); }
+      while (gx === player.x && gy === player.y);
+      gems.push({ x: gx, y: gy });
+    }
+
+    for (let i = 0; i < 3 + level * 3; i++) {
+      let ox, oy;
+      do { ox = Math.floor(Math.random() * GRID); oy = Math.floor(Math.random() * GRID); }
+      while ((ox === player.x && oy === player.y) || gems.some(g => g.x === ox && g.y === oy));
+      obstacles.push({ x: ox, y: oy });
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = '#0a0a1a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Grid lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    for (let i = 0; i <= GRID; i++) {
+      ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, canvas.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * CELL); ctx.lineTo(canvas.width, i * CELL); ctx.stroke();
+    }
+
+    // Player
+    ctx.fillStyle = '#00d4aa';
+    ctx.shadowColor = '#00d4aa';
+    ctx.shadowBlur = 10;
+    ctx.fillRect(player.x * CELL + 2, player.y * CELL + 2, CELL - 4, CELL - 4);
+    ctx.shadowBlur = 0;
+
+    // Gems
+    ctx.fillStyle = '#8b5cf6';
+    ctx.shadowColor = '#8b5cf6';
+    ctx.shadowBlur = 8;
+    gems.forEach(g => {
+      ctx.beginPath();
+      ctx.arc(g.x * CELL + CELL/2, g.y * CELL + CELL/2, CELL/3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.shadowBlur = 0;
+
+    // Obstacles
+    ctx.fillStyle = '#ef4444';
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = 8;
+    obstacles.forEach(o => {
+      ctx.fillRect(o.x * CELL + 3, o.y * CELL + 3, CELL - 6, CELL - 6);
+    });
+    ctx.shadowBlur = 0;
+  }
+
+  function movePlayer(dx, dy) {
+    if (!gameRunning) return;
+    const nx = player.x + dx;
+    const ny = player.y + dy;
+    if (nx < 0 || nx >= GRID || ny < 0 || ny >= GRID) return;
+
+    // Check obstacle
+    if (obstacles.some(o => o.x === nx && o.y === ny)) {
+      lives--;
+      livesEl.textContent = lives;
+      if (lives <= 0) { gameOver(); return; }
+      player = { x: Math.floor(GRID / 2), y: Math.floor(GRID / 2) };
+      draw();
+      return;
+    }
+
+    player.x = nx;
+    player.y = ny;
+
+    // Check gem
+    const gemIdx = gems.findIndex(g => g.x === nx && g.y === ny);
+    if (gemIdx >= 0) {
+      gems.splice(gemIdx, 1);
+      score += 10 * level;
+      scoreEl.textContent = score;
+      if (gems.length === 0) { levelUp(); }
+    }
+
+    draw();
+  }
+
+  function levelUp() {
+    level++;
+    levelEl.textContent = level;
+    showToast('Level ' + level + '!');
+    initLevel();
+    draw();
+  }
+
+  function gameOver() {
+    gameRunning = false;
+    if (gameLoop) { clearInterval(gameLoop); gameLoop = null; }
+    overlay.style.display = 'flex';
+    overlay.querySelector('h2').textContent = '💀 Game Over';
+    overlay.querySelector('p').innerHTML = `Score: ${score}<br>Level: ${level}`;
+    startBtn.textContent = 'Play Again';
+  }
+
+  function startGame() {
+    score = 0; level = 1; lives = 3;
+    scoreEl.textContent = '0'; levelEl.textContent = '1'; livesEl.textContent = '3';
+    overlay.style.display = 'none';
+    gameRunning = true;
+    initLevel();
+    draw();
+    canvas.focus();
+  }
+
+  startBtn.addEventListener('click', startGame);
+
+  win.addEventListener('keydown', e => {
+    if (!gameRunning) return;
+    switch(e.key) {
+      case 'ArrowUp': e.preventDefault(); movePlayer(0, -1); break;
+      case 'ArrowDown': e.preventDefault(); movePlayer(0, 1); break;
+      case 'ArrowLeft': e.preventDefault(); movePlayer(-1, 0); break;
+      case 'ArrowRight': e.preventDefault(); movePlayer(1, 0); break;
+    }
+  });
+
+  canvas.addEventListener('click', () => canvas.focus());
+}
+
+// ==================== INIT ====================
+settings.apply();
+bootSequence();
+
+// Wire up logout/shutdown buttons
+document.getElementById('btn-logout').addEventListener('click', doLogout);
+document.getElementById('btn-shutdown').addEventListener('click', doShutdown);
+</script>
+</body>
+</html>

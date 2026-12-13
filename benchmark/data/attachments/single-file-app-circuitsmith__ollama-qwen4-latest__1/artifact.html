@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CircuitSmith - Digital Logic Circuit Simulator</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Courier New', monospace; background: #1a1a1a; color: #00ff00; overflow: hidden; height: 100vh; }
+#app { display: grid; grid-template-columns: 200px 1fr 250px; grid-template-rows: 50px 1fr 150px; height: 100vh; gap: 2px; }
+#toolbar { grid-column: 1 / -1; background: #2a2a2a; border-bottom: 2px solid #00ff00; display: flex; align-items: center; padding: 5px 10px; gap: 5px; flex-wrap: wrap; }
+.toolbar-btn { background: #3a3a3a; color: #00ff00; border: 1px solid #00ff00; padding: 5px 10px; cursor: pointer; font-family: 'Courier New', monospace; font-size: 11px; transition: all 0.2s; }
+.toolbar-btn:hover { background: #00ff00; color: #1a1a1a; }
+.toolbar-btn:active { transform: scale(0.95); }
+.toolbar-separator { width: 2px; height: 30px; background: #00ff00; margin: 0 5px; }
+#left-sidebar { background: #2a2a2a; border-right: 2px solid #00ff00; overflow-y: auto; padding: 10px; }
+#main-area { display: flex; flex-direction: column; background: #1a1a1a; }
+#canvas-container { flex: 1; position: relative; overflow: hidden; background: #0f0f0f; }
+#main-canvas { position: absolute; top: 0; left: 0; cursor: crosshair; }
+#timeline-canvas { height: 150px; background: #0f0f0f; border-top: 2px solid #00ff00; }
+#right-sidebar { background: #2a2a2a; border-left: 2px solid #00ff00; overflow-y: auto; padding: 10px; }
+.panel { margin-bottom: 15px; background: #1a1a1a; border: 1px solid #00ff00; padding: 10px; }
+.panel-title { font-size: 12px; font-weight: bold; margin-bottom: 8px; color: #00ff00; text-transform: uppercase; }
+.component-btn { display: block; width: 100%; background: #3a3a3a; color: #00ff00; border: 1px solid #00ff00; padding: 8px; margin-bottom: 5px; cursor: pointer; font-family: 'Courier New', monospace; font-size: 10px; text-align: left; transition: all 0.2s; }
+.component-btn:hover { background: #00ff00; color: #1a1a1a; }
+.component-btn:active { transform: scale(0.98); }
+select, input[type="number"], input[type="text"] { background: #1a1a1a; color: #00ff00; border: 1px solid #00ff00; padding: 5px; font-family: 'Courier New', monospace; font-size: 10px; width: 100%; margin-bottom: 5px; }
+.inspector-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 10px; }
+.inspector-label { flex: 0 0 80px; color: #00ff00; }
+.inspector-value { flex: 1; color: #ffff00; }
+.truth-table { width: 100%; border-collapse: collapse; font-size: 9px; margin-top: 5px; }
+.truth-table th, .truth-table td { border: 1px solid #00ff00; padding: 3px; text-align: center; }
+.truth-table th { background: #3a3a3a; color: #00ff00; }
+.truth-table td { background: #1a1a1a; color: #ffff00; }
+.validation-msg { font-size: 9px; padding: 3px; margin-bottom: 3px; border-left: 3px solid; }
+.validation-error { border-color: #ff0000; color: #ff0000; }
+.validation-warning { border-color: #ffff00; color: #ffff00; }
+.validation-ok { border-color: #00ff00; color: #00ff00; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #1a1a1a; }
+::-webkit-scrollbar-thumb { background: #00ff00; }
+::-webkit-scrollbar-thumb:hover { background: #00cc00; }
+</style>
+</head>
+<body>
+<div id="app">
+    <div id="toolbar">
+        <button class="toolbar-btn" id="btn-play">▶ Play</button>
+        <button class="toolbar-btn" id="btn-pause">⏸ Pause</button>
+        <button class="toolbar-btn" id="btn-step">⏭ Step</button>
+        <button class="toolbar-btn" id="btn-reset">↺ Reset</button>
+        <div class="toolbar-separator"></div>
+        <button class="toolbar-btn" id="btn-undo">↶ Undo</button>
+        <button class="toolbar-btn" id="btn-redo">↷ Redo</button>
+        <div class="toolbar-separator"></div>
+        <button class="toolbar-btn" id="btn-copy">📋 Copy</button>
+        <button class="toolbar-btn" id="btn-paste">📌 Paste</button>
+        <button class="toolbar-btn" id="btn-delete">🗑 Delete</button>
+        <div class="toolbar-separator"></div>
+        <button class="toolbar-btn" id="btn-save">💾 Save</button>
+        <button class="toolbar-btn" id="btn-load">📂 Load</button>
+        <button class="toolbar-btn" id="btn-export">⬇ Export</button>
+        <button class="toolbar-btn" id="btn-import">⬆ Import</button>
+        <div class="toolbar-separator"></div>
+        <button class="toolbar-btn" id="btn-zoom-in">🔍+</button>
+        <button class="toolbar-btn" id="btn-zoom-out">🔍-</button>
+        <button class="toolbar-btn" id="btn-zoom-reset">🔍 Reset</button>
+        <button class="toolbar-btn" id="btn-grid">⊞ Grid</button>
+        <div class="toolbar-separator"></div>
+        <label style="font-size:10px;color:#00ff00;">Period:</label>
+        <input type="number" id="clock-period" value="5" min="1" max="100" style="width:50px;">
+        <div class="toolbar-separator"></div>
+        <select id="examples-select" style="width: 150px;">
+            <option value="">-- Examples --</option>
+            <option value="half-adder">Half Adder</option>
+            <option value="full-adder">Full Adder</option>
+            <option value="4bit-adder">4-bit Adder</option>
+            <option value="binary-counter">Binary Counter</option>
+        </select>
+    </div>
+    <div id="left-sidebar">
+        <div class="panel">
+            <div class="panel-title">Inputs</div>
+            <button class="component-btn" data-component="INPUT">INPUT Switch</button>
+            <button class="component-btn" data-component="PUSHBUTTON">Push Button</button>
+            <button class="component-btn" data-component="CLOCK">Clock</button>
+            <button class="component-btn" data-component="CONSTANT">Constant</button>
+        </div>
+        <div class="panel">
+            <div class="panel-title">Logic Gates</div>
+            <button class="component-btn" data-component="NOT">NOT</button>
+            <button class="component-btn" data-component="AND">AND</button>
+            <button class="component-btn" data-component="NAND">NAND</button>
+            <button class="component-btn" data-component="OR">OR</button>
+            <button class="component-btn" data-component="NOR">NOR</button>
+            <button class="component-btn" data-component="XOR">XOR</button>
+            <button class="component-btn" data-component="XNOR">XNOR</button>
+        </div>
+        <div class="panel">
+            <div class="panel-title">Sequential</div>
+            <button class="component-btn" data-component="D_FF">D Flip-Flop</button>
+            <button class="component-btn" data-component="JK_FF">JK Flip-Flop</button>
+            <button class="component-btn" data-component="REGISTER">Register</button>
+            <button class="component-btn" data-component="COUNTER">Counter</button>
+        </div>
+        <div class="panel">
+            <div class="panel-title">Complex</div>
+            <button class="component-btn" data-component="TRI_STATE">Tri-State Buffer</button>
+            <button class="component-btn" data-component="MUX">Multiplexer</button>
+            <button class="component-btn" data-component="DEMUX">Demultiplexer</button>
+            <button class="component-btn" data-component="HALF_ADDER">Half Adder</button>
+            <button class="component-btn" data-component="FULL_ADDER">Full Adder</button>
+        </div>
+        <div class="panel">
+            <div class="panel-title">Outputs</div>
+            <button class="component-btn" data-component="LED">LED</button>
+            <button class="component-btn" data-component="SEVEN_SEG">7-Segment</button>
+            <button class="component-btn" data-component="PROBE">Probe</button>
+        </div>
+    </div>
+    <div id="main-area">
+        <div id="canvas-container">
+            <canvas id="main-canvas"></canvas>
+        </div>
+        <canvas id="timeline-canvas"></canvas>
+    </div>
+    <div id="right-sidebar">
+        <div class="panel" id="inspector-panel">
+            <div class="panel-title">Component Inspector</div>
+            <div id="inspector-content">
+                <div style="color: #666; font-size: 10px;">Select a component to inspect</div>
+            </div>
+        </div>
+        <div class="panel" id="truth-table-panel">
+            <div class="panel-title">Truth Table</div>
+            <div id="truth-table-content">
+                <div style="color: #666; font-size: 10px;">Select component to generate truth table</div>
+            </div>
+        </div>
+        <div class="panel" id="validation-panel">
+            <div class="panel-title">Circuit Validation</div>
+            <div id="validation-content">
+                <div class="validation-msg validation-ok">✓ Circuit is valid</div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+const LogicState = { ZERO: 0, ONE: 1, UNDEFINED: 'U', HIGH_Z: 'Z' };
+
+class ComponentDef {
+    constructor(type, inputs, outputs, evaluate, draw) {
+        this.type = type; this.inputs = inputs; this.outputs = outputs;
+        this.evaluate = evaluate; this.draw = draw;
+    }
+}
+
+const ComponentDefs = {
+    INPUT: new ComponentDef('INPUT', [], ['out'],
+        (state) => ({ out: state.value ? LogicState.ONE : LogicState.ZERO }),
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.fillStyle = comp.state.value ? '#00ff00' : '#333';
+            ctx.fillRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.strokeRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.fillStyle = '#00ff00'; ctx.font = '10px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('IN', comp.x, comp.y + 5);
+        }
+    ),
+    PUSHBUTTON: new ComponentDef('PUSHBUTTON', [], ['out'],
+        (state) => ({ out: state.pressed ? LogicState.ONE : LogicState.ZERO }),
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.fillStyle = comp.state.pressed ? '#00ff00' : '#333';
+            ctx.fillRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.strokeRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.fillStyle = '#00ff00'; ctx.font = '10px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('BTN', comp.x, comp.y + 5);
+        }
+    ),
+    CLOCK: new ComponentDef('CLOCK', [], ['out'],
+        (state) => ({ out: state.value ? LogicState.ONE : LogicState.ZERO }),
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.fillStyle = comp.state.value ? '#00ff00' : '#333';
+            ctx.fillRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.strokeRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.fillStyle = '#00ff00'; ctx.font = '10px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('CLK', comp.x, comp.y + 5);
+        }
+    ),
+    CONSTANT: new ComponentDef('CONSTANT', [], ['out'],
+        (state) => ({ out: state.value ? LogicState.ONE : LogicState.ZERO }),
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.fillStyle = comp.state.value ? '#00ff00' : '#333';
+            ctx.fillRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.strokeRect(comp.x - 20, comp.y - 15, 40, 30);
+            ctx.fillStyle = '#00ff00'; ctx.font = '10px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('C' + (comp.state.value ? '1' : '0'), comp.x, comp.y + 5);
+        }
+    ),
+    NOT: new ComponentDef('NOT', ['in'], ['out'],
+        (state) => {
+            const input = state.inputs.in;
+            if (input === LogicState.UNDEFINED || input === LogicState.HIGH_Z) return { out: LogicState.UNDEFINED };
+            return { out: input === LogicState.ONE ? LogicState.ZERO : LogicState.ONE };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15); ctx.lineTo(comp.x + 10, comp.y);
+            ctx.lineTo(comp.x - 20, comp.y + 15); ctx.closePath(); ctx.stroke();
+            ctx.beginPath(); ctx.arc(comp.x + 15, comp.y, 5, 0, Math.PI * 2); ctx.stroke();
+        }
+    ),
+    AND: new ComponentDef('AND', ['a', 'b'], ['out'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: (a === LogicState.ONE && b === LogicState.ONE) ? LogicState.ONE : LogicState.ZERO };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15); ctx.lineTo(comp.x - 20, comp.y + 15);
+            ctx.lineTo(comp.x, comp.y + 15); ctx.arc(comp.x, comp.y, 15, Math.PI / 2, -Math.PI / 2);
+            ctx.lineTo(comp.x - 20, comp.y - 15); ctx.stroke();
+        }
+    ),
+    NAND: new ComponentDef('NAND', ['a', 'b'], ['out'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: (a === LogicState.ONE && b === LogicState.ONE) ? LogicState.ZERO : LogicState.ONE };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15); ctx.lineTo(comp.x - 20, comp.y + 15);
+            ctx.lineTo(comp.x, comp.y + 15); ctx.arc(comp.x, comp.y, 15, Math.PI / 2, -Math.PI / 2);
+            ctx.lineTo(comp.x - 20, comp.y - 15); ctx.stroke();
+            ctx.beginPath(); ctx.arc(comp.x + 20, comp.y, 5, 0, Math.PI * 2); ctx.stroke();
+        }
+    ),
+    OR: new ComponentDef('OR', ['a', 'b'], ['out'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: (a === LogicState.ONE || b === LogicState.ONE) ? LogicState.ONE : LogicState.ZERO };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y - 15, comp.x - 5, comp.y);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y + 15, comp.x - 20, comp.y + 15);
+            ctx.quadraticCurveTo(comp.x, comp.y + 10, comp.x + 15, comp.y);
+            ctx.quadraticCurveTo(comp.x, comp.y - 10, comp.x - 20, comp.y - 15); ctx.stroke();
+        }
+    ),
+    NOR: new ComponentDef('NOR', ['a', 'b'], ['out'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: (a === LogicState.ONE || b === LogicState.ONE) ? LogicState.ZERO : LogicState.ONE };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y - 15, comp.x - 5, comp.y);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y + 15, comp.x - 20, comp.y + 15);
+            ctx.quadraticCurveTo(comp.x, comp.y + 10, comp.x + 15, comp.y);
+            ctx.quadraticCurveTo(comp.x, comp.y - 10, comp.x - 20, comp.y - 15); ctx.stroke();
+            ctx.beginPath(); ctx.arc(comp.x + 20, comp.y, 5, 0, Math.PI * 2); ctx.stroke();
+        }
+    ),
+    XOR: new ComponentDef('XOR', ['a', 'b'], ['out'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: (a !== b) ? LogicState.ONE : LogicState.ZERO };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 25, comp.y - 15); ctx.lineTo(comp.x - 20, comp.y - 15);
+            ctx.moveTo(comp.x - 25, comp.y + 15); ctx.lineTo(comp.x - 20, comp.y + 15); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y - 15, comp.x - 5, comp.y);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y + 15, comp.x - 20, comp.y + 15);
+            ctx.quadraticCurveTo(comp.x, comp.y + 10, comp.x + 15, comp.y);
+            ctx.quadraticCurveTo(comp.x, comp.y - 10, comp.x - 20, comp.y - 15); ctx.stroke();
+        }
+    ),
+    XNOR: new ComponentDef('XNOR', ['a', 'b'], ['out'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: (a === b) ? LogicState.ONE : LogicState.ZERO };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 25, comp.y - 15); ctx.lineTo(comp.x - 20, comp.y - 15);
+            ctx.moveTo(comp.x - 25, comp.y + 15); ctx.lineTo(comp.x - 20, comp.y + 15); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y - 15, comp.x - 5, comp.y);
+            ctx.quadraticCurveTo(comp.x - 10, comp.y + 15, comp.x - 20, comp.y + 15);
+            ctx.quadraticCurveTo(comp.x, comp.y + 10, comp.x + 15, comp.y);
+            ctx.quadraticCurveTo(comp.x, comp.y - 10, comp.x - 20, comp.y - 15); ctx.stroke();
+            ctx.beginPath(); ctx.arc(comp.x + 20, comp.y, 5, 0, Math.PI * 2); ctx.stroke();
+        }
+    ),
+    LED: new ComponentDef('LED', ['in'], [],
+        (state) => ({}),
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.fillStyle = comp.state.inputs.in === LogicState.ONE ? '#00ff00' : '#333';
+            ctx.beginPath(); ctx.arc(comp.x, comp.y, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+    ),
+    D_FF: new ComponentDef('D_FF', ['d', 'clk'], ['q', 'q_not'],
+        (state) => {
+            if (state.clk_rising_edge) state.q = state.inputs.d;
+            return { q: state.q, q_not: state.q === LogicState.ONE ? LogicState.ZERO : LogicState.ONE };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.strokeRect(comp.x - 25, comp.y - 20, 50, 40);
+            ctx.fillStyle = '#00ff00'; ctx.font = '10px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('DFF', comp.x, comp.y + 5);
+        }
+    ),
+    JK_FF: new ComponentDef('JK_FF', ['j', 'k', 'clk'], ['q', 'q_not'],
+        (state) => {
+            if (state.clk_rising_edge) {
+                const j = state.inputs.j, k = state.inputs.k;
+                if (j === LogicState.ONE && k === LogicState.ZERO) state.q = LogicState.ONE;
+                else if (j === LogicState.ZERO && k === LogicState.ONE) state.q = LogicState.ZERO;
+                else if (j === LogicState.ONE && k === LogicState.ONE) state.q = state.q === LogicState.ONE ? LogicState.ZERO : LogicState.ONE;
+            }
+            return { q: state.q, q_not: state.q === LogicState.ONE ? LogicState.ZERO : LogicState.ONE };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.strokeRect(comp.x - 25, comp.y - 20, 50, 40);
+            ctx.fillStyle = '#00ff00'; ctx.font = '10px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('JK', comp.x, comp.y + 5);
+        }
+    ),
+    HALF_ADDER: new ComponentDef('HALF_ADDER', ['a', 'b'], ['sum', 'carry'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED) return { sum: LogicState.UNDEFINED, carry: LogicState.UNDEFINED };
+            return { sum: (a !== b) ? LogicState.ONE : LogicState.ZERO, carry: (a === LogicState.ONE && b === LogicState.ONE) ? LogicState.ONE : LogicState.ZERO };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.strokeRect(comp.x - 25, comp.y - 20, 50, 40);
+            ctx.fillStyle = '#00ff00'; ctx.font = '9px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('HALF', comp.x, comp.y); ctx.fillText('ADDER', comp.x, comp.y + 10);
+        }
+    ),
+    FULL_ADDER: new ComponentDef('FULL_ADDER', ['a', 'b', 'cin'], ['sum', 'cout'],
+        (state) => {
+            const a = state.inputs.a, b = state.inputs.b, cin = state.inputs.cin;
+            if (a === LogicState.UNDEFINED || b === LogicState.UNDEFINED || cin === LogicState.UNDEFINED) return { sum: LogicState.UNDEFINED, cout: LogicState.UNDEFINED };
+            const sum = (a !== b) !== (cin === LogicState.ONE) ? LogicState.ONE : LogicState.ZERO;
+            const cout = (a === LogicState.ONE && b === LogicState.ONE) || ((a !== b) && (cin === LogicState.ONE)) ? LogicState.ONE : LogicState.ZERO;
+            return { sum, cout };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.strokeRect(comp.x - 25, comp.y - 20, 50, 40);
+            ctx.fillStyle = '#00ff00'; ctx.font = '9px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('FULL', comp.x, comp.y); ctx.fillText('ADDER', comp.x, comp.y + 10);
+        }
+    ),
+    MUX: new ComponentDef('MUX', ['in0', 'in1', 'sel'], ['out'],
+        (state) => {
+            const sel = state.inputs.sel;
+            if (sel === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: sel === LogicState.ONE ? state.inputs.in1 : state.inputs.in0 };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 20); ctx.lineTo(comp.x + 15, comp.y - 10);
+            ctx.lineTo(comp.x + 15, comp.y + 10); ctx.lineTo(comp.x - 20, comp.y + 20); ctx.closePath(); ctx.stroke();
+            ctx.fillStyle = '#00ff00'; ctx.font = '9px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('MUX', comp.x, comp.y + 5);
+        }
+    ),
+    DEMUX: new ComponentDef('DEMUX', ['in', 'sel'], ['out0', 'out1'],
+        (state) => {
+            const sel = state.inputs.sel, input = state.inputs.in;
+            if (sel === LogicState.UNDEFINED) return { out0: LogicState.UNDEFINED, out1: LogicState.UNDEFINED };
+            return { out0: sel === LogicState.ZERO ? input : LogicState.HIGH_Z, out1: sel === LogicState.ONE ? input : LogicState.HIGH_Z };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 15, comp.y - 10); ctx.lineTo(comp.x + 20, comp.y - 20);
+            ctx.lineTo(comp.x + 20, comp.y + 20); ctx.lineTo(comp.x - 15, comp.y + 10); ctx.closePath(); ctx.stroke();
+            ctx.fillStyle = '#00ff00'; ctx.font = '9px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('DEMUX', comp.x, comp.y + 5);
+        }
+    ),
+    TRI_STATE: new ComponentDef('TRI_STATE', ['in', 'enable'], ['out'],
+        (state) => {
+            const enable = state.inputs.enable;
+            if (enable === LogicState.UNDEFINED) return { out: LogicState.UNDEFINED };
+            return { out: enable === LogicState.ONE ? state.inputs.in : LogicState.HIGH_Z };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.beginPath(); ctx.moveTo(comp.x - 20, comp.y - 15); ctx.lineTo(comp.x + 10, comp.y);
+            ctx.lineTo(comp.x - 20, comp.y + 15); ctx.closePath(); ctx.stroke();
+            ctx.fillStyle = '#00ff00'; ctx.font = '8px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('TRI', comp.x, comp.y + 5);
+        }
+    ),
+    SEVEN_SEG: new ComponentDef('SEVEN_SEG', ['a', 'b', 'c', 'd', 'e', 'f', 'g'], [],
+        (state) => ({}),
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.strokeRect(comp.x - 20, comp.y - 25, 40, 50);
+            ctx.fillStyle = '#00ff00'; ctx.font = '8px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('7SEG', comp.x, comp.y + 5);
+        }
+    ),
+    REGISTER: new ComponentDef('REGISTER', ['data', 'clk', 'load'], ['out'],
+        (state) => {
+            if (state.clk_rising_edge && state.inputs.load === LogicState.ONE) state.value = state.inputs.data;
+            return { out: state.value };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.strokeRect(comp.x - 25, comp.y - 20, 50, 40);
+            ctx.fillStyle = '#00ff00'; ctx.font = '9px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('REG', comp.x, comp.y + 5);
+        }
+    ),
+    COUNTER: new ComponentDef('COUNTER', ['clk', 'reset'], ['out'],
+        (state) => {
+            if (state.inputs.reset === LogicState.ONE) state.count = 0;
+            else if (state.clk_rising_edge) state.count = (state.count + 1) % 16;
+            return { out: state.count & 1 };
+        },
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.strokeRect(comp.x - 25, comp.y - 20, 50, 40);
+            ctx.fillStyle = '#00ff00'; ctx.font = '9px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('CNT', comp.x, comp.y + 5);
+        }
+    ),
+    PROBE: new ComponentDef('PROBE', ['in'], [],
+        (state) => ({}),
+        (ctx, comp, selected) => {
+            ctx.strokeStyle = selected ? '#ffff00' : '#00ff00';
+            ctx.fillStyle = comp.state.inputs.in === LogicState.ONE ? '#00ff00' : '#333';
+            ctx.beginPath(); ctx.arc(comp.x, comp.y, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#000'; ctx.font = '8px Courier New'; ctx.textAlign = 'center';
+            ctx.fillText('P', comp.x, comp.y + 4);
+        }
+    )
+};
+
+class Simulator {
+    constructor() {
+        this.components = []; this.wires = []; this.running = false; this.tick = 0;
+        this.iterationLimit = 1000; this.clockState = false; this.history = []; this.maxHistory = 100;
+        this.clockPeriod = 5; this.clockCounter = 0; this.iterationHit = false;
+    }
+    addComponent(type, x, y) {
+        const def = ComponentDefs[type]; if (!def) return null;
+        const comp = { id: Date.now() + Math.random(), type, x, y, state: this.createInitialState(type), selected: false, rotation: 0 };
+        this.components.push(comp); return comp;
+    }
+    createInitialState(type) {
+        const def = ComponentDefs[type];
+        const state = { inputs: {}, value: false, pressed: false, count: 0, q: LogicState.ZERO, clk_rising_edge: false };
+        def.inputs.forEach(input => { state.inputs[input] = LogicState.ZERO; });
+        return state;
+    }
+    addWire(fromComp, fromPin, toComp, toPin) {
+        const wire = { id: Date.now() + Math.random(), fromComp, fromPin, toComp, toPin, state: LogicState.ZERO };
+        this.wires.push(wire); return wire;
+    }
+    step() {
+        if (!this.running) return;
+        this.tick++; this.clockCounter++; this.iterationHit = false;
+        if (this.clockCounter >= this.clockPeriod) { this.clockCounter = 0; this.clockState = !this.clockState; }
+        this.components.forEach(comp => { if (comp.type === 'CLOCK') comp.state.value = this.clockState; });
+        for (let i = 0; i < this.iterationLimit; i++) {
+            let changed = false;
+            this.wires.forEach(wire => {
+                const fromComp = this.components.find(c => c.id === wire.fromComp);
+                if (fromComp) {
+                    const outputs = ComponentDefs[fromComp.type].evaluate(fromComp.state);
+                    const newState = outputs[wire.fromPin] !== undefined ? outputs[wire.fromPin] : LogicState.ZERO;
+                    if (wire.state !== newState) { wire.state = newState; changed = true; }
+                }
+            });
+            this.components.forEach(comp => {
+                this.wires.forEach(wire => {
+                    if (wire.toComp === comp.id && comp.state.inputs[wire.toPin] !== wire.state) {
+                        comp.state.inputs[wire.toPin] = wire.state; changed = true;
+                    }
+                });
+            });
+            this.components.forEach(comp => {
+                if (['D_FF', 'JK_FF', 'REGISTER', 'COUNTER'].includes(comp.type)) {
+                    const prevClk = comp.state.clk_rising_edge;
+                    comp.state.clk_rising_edge = comp.state.inputs.clk === LogicState.ONE && !prevClk;
+                }
+            });
+            this.components.forEach(comp => {
+                const def = ComponentDefs[comp.type];
+                const newOutputs = def.evaluate(comp.state);
+                Object.keys(newOutputs).forEach(key => {
+                    if (comp.state[key] !== newOutputs[key]) { comp.state[key] = newOutputs[key]; changed = true; }
+                });
+            });
+            if (!changed) break;
+            if (i === this.iterationLimit - 1) this.iterationHit = true;
+        }
+        this.history.push({ tick: this.tick, components: this.components.map(c => ({ id: c.id, state: {...c.state} })), wires: this.wires.map(w => ({ id: w.id, state: w.state })) });
+        if (this.history.length > this.maxHistory) this.history.shift();
+    }
+    start() { this.running = true; }
+    stop() { this.running = false; }
+    reset() {
+        this.tick = 0; this.clockState = false; this.clockCounter = 0; this.history = [];
+        this.components.forEach(comp => { comp.state = this.createInitialState(comp.type); });
+        this.wires.forEach(wire => { wire.state = LogicState.ZERO; });
+    }
+    clear() { this.components = []; this.wires = []; this.history = []; this.tick = 0; }
+}
+
+class Wire {
+    constructor(id, fromComp, fromPin, toComp, toPin) {
+        this.id = id; this.fromComp = fromComp; this.fromPin = fromPin; this.toComp = toComp; this.toPin = toPin;
+        this.state = LogicState.ZERO; this.points = [];
+    }
+}
+
+class UndoRedoManager {
+    constructor(maxSize = 50) { this.undoStack = []; this.redoStack = []; this.maxSize = maxSize; }
+    push(state) { this.undoStack.push(JSON.parse(JSON.stringify(state))); if (this.undoStack.length > this.maxSize) this.undoStack.shift(); this.redoStack = []; }
+    undo() { if (this.undoStack.length === 0) return null; this.redoStack.push(JSON.parse(JSON.stringify(this._getCurrentState()))); return this.undoStack.pop(); }
+    redo() { if (this.redoStack.length === 0) return null; this.undoStack.push(JSON.parse(JSON.stringify(this._getCurrentState()))); return this.redoStack.pop(); }
+    _getCurrentState() { return {}; }
+    clear() { this.undoStack = []; this.redoStack = []; }
+}
+
+class TimingDiagram {
+    constructor(canvas, simulator) {
+        this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.simulator = simulator;
+        this.signals = []; this.maxSignals = 16; this.timeWindow = 200;
+    }
+    addSignal(name, getter) { if (this.signals.length >= this.maxSignals) return; this.signals.push({ name, getter, history: [] }); }
+    record() { this.signals.forEach(sig => { sig.history.push(sig.getter()); if (sig.history.length > this.timeWindow) sig.history.shift(); }); }
+    render() {
+        const ctx = this.ctx, w = this.canvas.width, h = this.canvas.height;
+        ctx.clearRect(0, 0, w, h); if (this.signals.length === 0) return;
+        const rowH = Math.floor(h / this.signals.length);
+        ctx.font = '9px Courier New';
+        this.signals.forEach((sig, i) => {
+            const yBase = i * rowH + rowH / 2;
+            ctx.strokeStyle = '#00ff00'; ctx.fillStyle = '#00ff00';
+            ctx.fillText(sig.name, 2, yBase - rowH / 4);
+            ctx.beginPath();
+            const data = sig.history;
+            for (let j = 0; j < data.length; j++) {
+                const x = 60 + j * ((w - 70) / this.timeWindow);
+                const y = data[j] === LogicState.ONE ? yBase - rowH / 3 : yBase + rowH / 3;
+                if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        });
+    }
+    clear() { this.signals.forEach(s => s.history = []); }
+}
+
+class CanvasEditor {
+    constructor(canvas, simulator) {
+        this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.simulator = simulator;
+        this.offsetX = 0; this.offsetY = 0; this.zoom = 1; this.gridSize = 20; this.showGrid = true;
+        this.dragging = false; this.dragComponent = null; this.dragOffsetX = 0; this.dragOffsetY = 0;
+        this.panning = false; this.panStartX = 0; this.panStartY = 0;
+        this.selectedComponents = []; this.clipboard = [];
+        this.wireStart = null; this.wireStartComp = null; this.wireStartPin = null;
+        this.rubberBand = null; this.spaceDown = false;
+        this.setupEventListeners(); this.resize(); this.render();
+    }
+    setupEventListeners() {
+        this.canvas.addEventListener('mousedown', this.onMouseDown.bind(this));
+        this.canvas.addEventListener('mousemove', this.onMouseMove.bind(this));
+        this.canvas.addEventListener('mouseup', this.onMouseUp.bind(this));
+        this.canvas.addEventListener('wheel', this.onWheel.bind(this));
+        this.canvas.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('resize', this.resize.bind(this));
+        window.addEventListener('keydown', this.onKeyDown.bind(this));
+        window.addEventListener('keyup', this.onKeyUp.bind(this));
+    }
+    resize() {
+        const container = this.canvas.parentElement;
+        this.canvas.width = container.clientWidth; this.canvas.height = container.clientHeight; this.render();
+    }
+    screenToWorld(sx, sy) { return { x: (sx - this.offsetX) / this.zoom, y: (sy - this.offsetY) / this.zoom }; }
+    worldToScreen(wx, wy) { return { x: wx * this.zoom + this.offsetX, y: wy * this.zoom + this.offsetY }; }
+    getComponentAt(wx, wy) {
+        for (let i = this.simulator.components.length - 1; i >= 0; i--) {
+            const comp = this.simulator.components[i];
+            if (Math.abs(comp.x - wx) < 25 && Math.abs(comp.y - wy) < 20) return comp;
+        }
+        return null;
+    }
+    getPinAt(wx, wy) {
+        for (const comp of this.simulator.components) {
+            const def = ComponentDefs[comp.type];
+            const inCount = def.inputs.length;
+            const outCount = def.outputs.length;
+            for (let i = 0; i < inCount; i++) {
+                const px = comp.x - 25, py = comp.y - 15 + i * (30 / Math.max(inCount - 1, 1));
+                if (Math.abs(wx - px) < 8 && Math.abs(wy - py) < 8) return { comp, pin: def.inputs[i], isInput: true };
+            }
+            for (let i = 0; i < outCount; i++) {
+                const px = comp.x + 25, py = comp.y - 15 + i * (30 / Math.max(outCount - 1, 1));
+                if (Math.abs(wx - px) < 8 && Math.abs(wy - py) < 8) return { comp, pin: def.outputs[i], isInput: false };
+            }
+        }
+        return null;
+    }
+    onMouseDown(e) {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+        const world = this.screenToWorld(sx, sy);
+        if (e.button === 1 || (e.button === 0 && (e.shiftKey || this.spaceDown))) {
+            this.panning = true; this.panStartX = sx; this.panStartY = sy; this.canvas.style.cursor = 'grabbing'; return;
+        }
+        if (e.button === 2) { this.panning = true; this.panStartX = sx; this.panStartY = sy; this.canvas.style.cursor = 'grabbing'; return; }
+        if (e.button === 0) {
+            const pin = this.getPinAt(world.x, world.y);
+            if (pin && !pin.isInput) {
+                this.wireStart = { x: world.x, y: world.y }; this.wireStartComp = pin.comp; this.wireStartPin = pin.pin;
+                this.canvas.style.cursor = 'crosshair'; return;
+            }
+            const comp = this.getComponentAt(world.x, world.y);
+            if (comp) {
+                if (!e.ctrlKey && !e.metaKey) { this.selectedComponents.forEach(c => c.selected = false); this.selectedComponents = [comp]; }
+                comp.selected = true; this.dragging = true; this.dragComponent = comp;
+                this.dragOffsetX = world.x - comp.x; this.dragOffsetY = world.y - comp.y;
+                this.canvas.style.cursor = 'move';
+            } else {
+                this.selectedComponents.forEach(c => c.selected = false); this.selectedComponents = [];
+                this.rubberBand = { startX: world.x, startY: world.y, endX: world.x, endY: world.y };
+            }
+            this.render();
+        }
+    }
+    onMouseMove(e) {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+        const world = this.screenToWorld(sx, sy);
+        if (this.panning) {
+            this.offsetX += sx - this.panStartX; this.offsetY += sy - this.panStartY;
+            this.panStartX = sx; this.panStartY = sy; this.render();
+        } else if (this.dragging && this.dragComponent) {
+            const newX = Math.round((world.x - this.dragOffsetX) / this.gridSize) * this.gridSize;
+            const newY = Math.round((world.y - this.dragOffsetY) / this.gridSize) * this.gridSize;
+            this.dragComponent.x = newX; this.dragComponent.y = newY; this.render();
+        } else if (this.rubberBand) {
+            this.rubberBand.endX = world.x; this.rubberBand.endY = world.y; this.render();
+        } else if (this.wireStart) {
+            this.render();
+            const ctx = this.ctx;
+            ctx.save(); ctx.translate(this.offsetX, this.offsetY); ctx.scale(this.zoom, this.zoom);
+            ctx.strokeStyle = '#ffff00'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.moveTo(this.wireStart.x, this.wireStart.y); ctx.lineTo(world.x, world.y); ctx.stroke();
+            ctx.setLineDash([]); ctx.restore();
+        }
+    }
+    onMouseUp(e) {
+        if (this.panning) { this.panning = false; this.canvas.style.cursor = 'crosshair'; }
+        if (this.dragging) { this.dragging = false; this.dragComponent = null; this.canvas.style.cursor = 'crosshair'; }
+        if (this.rubberBand) {
+            const rb = this.rubberBand;
+            const minX = Math.min(rb.startX, rb.endX), maxX = Math.max(rb.startX, rb.endX);
+            const minY = Math.min(rb.startY, rb.endY), maxY = Math.max(rb.startY, rb.endY);
+            this.simulator.components.forEach(c => {
+                if (c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY) { c.selected = true; if (!this.selectedComponents.includes(c)) this.selectedComponents.push(c); }
+            });
+            this.rubberBand = null; this.render();
+        }
+        if (this.wireStart) {
+            const rect = this.canvas.getBoundingClientRect();
+            const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+            const world = this.screenToWorld(sx, sy);
+            const pin = this.getPinAt(world.x, world.y);
+            if (pin && pin.isInput && pin.comp !== this.wireStartComp) {
+                this.simulator.addWire(this.wireStartComp.id, this.wireStartPin, pin.comp.id, pin.pin);
+            }
+            this.wireStart = null; this.wireStartComp = null; this.wireStartPin = null;
+            this.canvas.style.cursor = 'crosshair'; this.render();
+        }
+    }
+    onWheel(e) { e.preventDefault(); const delta = e.deltaY > 0 ? 0.9 : 1.1; this.zoom *= delta; this.zoom = Math.max(0.1, Math.min(5, this.zoom)); this.render(); }
+    onKeyDown(e) {
+        if (e.key === ' ') { this.spaceDown = true; e.preventDefault(); }
+        if (e.key === 'Delete' || e.key === 'Backspace') this.deleteSelected();
+        else if ((e.ctrlKey || e.metaKey) && e.key === 'c') this.copy();
+        else if ((e.ctrlKey || e.metaKey) && e.key === 'v') this.paste();
+        else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); if (this.onUndo) this.onUndo(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key === 'y') { e.preventDefault(); if (this.onRedo) this.onRedo(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key === 'r') { e.preventDefault(); this.rotateSelected(); }
+    }
+    onKeyUp(e) { if (e.key === ' ') this.spaceDown = false; }
+    rotateSelected() { this.selectedComponents.forEach(comp => { comp.rotation = ((comp.rotation || 0) + 90) % 360; }); this.render(); }
+    deleteSelected() {
+        if (this.onBeforeChange) this.onBeforeChange();
+        this.simulator.components = this.simulator.components.filter(c => !c.selected);
+        this.simulator.wires = this.simulator.wires.filter(w =>
+            this.simulator.components.some(c => c.id === w.fromComp) && this.simulator.components.some(c => c.id === w.toComp)
+        );
+        this.selectedComponents = []; this.render();
+    }
+    copy() { this.clipboard = this.selectedComponents.map(c => ({...c})); }
+    paste() {
+        this.clipboard.forEach(comp => {
+            const newComp = this.simulator.addComponent(comp.type, comp.x + 40, comp.y + 40);
+            if (newComp) { newComp.state = {...comp.state}; newComp.rotation = comp.rotation || 0; }
+        });
+        this.render();
+    }
+    render() {
+        const ctx = this.ctx;
+        ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        ctx.save(); ctx.translate(this.offsetX, this.offsetY); ctx.scale(this.zoom, this.zoom);
+        if (this.showGrid) {
+            ctx.strokeStyle = '#222'; ctx.lineWidth = 1;
+            const gridSize = this.gridSize;
+            const startX = Math.floor(-this.offsetX / this.zoom / gridSize) * gridSize;
+            const startY = Math.floor(-this.offsetY / this.zoom / gridSize) * gridSize;
+            const endX = startX + this.canvas.width / this.zoom + gridSize;
+            const endY = startY + this.canvas.height / this.zoom + gridSize;
+            for (let x = startX; x < endX; x += gridSize) { ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke(); }
+            for (let y = startY; y < endY; y += gridSize) { ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke(); }
+        }
+        this.simulator.wires.forEach(wire => {
+            const fromComp = this.simulator.components.find(c => c.id === wire.fromComp);
+            const toComp = this.simulator.components.find(c => c.id === wire.toComp);
+            if (fromComp && toComp) {
+                ctx.strokeStyle = wire.state === LogicState.ONE ? '#00ff00' : wire.state === LogicState.ZERO ? '#004400' : '#ffff00';
+                ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fromComp.x + 20, fromComp.y);
+                const midX = (fromComp.x + 20 + toComp.x - 20) / 2;
+                ctx.lineTo(midX, fromComp.y); ctx.lineTo(midX, toComp.y); ctx.lineTo(toComp.x - 20, toComp.y); ctx.stroke();
+            }
+        });
+        this.simulator.components.forEach(comp => {
+            const def = ComponentDefs[comp.type];
+            ctx.save();
+            if (comp.rotation) { ctx.translate(comp.x, comp.y); ctx.rotate(comp.rotation * Math.PI / 180); ctx.translate(-comp.x, -comp.y); }
+            def.draw(ctx, comp, comp.selected);
+            ctx.restore();
+        });
+        if (this.rubberBand) {
+            const rb = this.rubberBand;
+            ctx.strokeStyle = '#ffff00'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+            ctx.strokeRect(Math.min(rb.startX, rb.endX), Math.min(rb.startY, rb.endY), Math.abs(rb.endX - rb.startX), Math.abs(rb.endY - rb.startY));
+            ctx.setLineDash([]);
+        }
+        ctx.restore();
+    }
+}
+
+class TimelineCanvas {
+    constructor(canvas, simulator) { this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.simulator = simulator; this.resize(); this.render(); }
+    resize() { this.canvas.width = this.canvas.parentElement.clientWidth; this.canvas.height = 150; }
+    render() {
+        const ctx = this.ctx; ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        if (this.simulator.history.length === 0) return;
+        const history = this.simulator.history, width = this.canvas.width, height = this.canvas.height, rowHeight = 20;
+        ctx.strokeStyle = '#00ff00'; ctx.fillStyle = '#00ff00'; ctx.font = '9px Courier New';
+        history.forEach((snapshot, i) => {
+            const y = i * rowHeight; if (y > height) return;
+            ctx.fillText(`T${snapshot.tick}`, 5, y + 12);
+            snapshot.components.forEach((compState, j) => {
+                const compY = y + j * 3; if (compY > height) return;
+                const value = compState.state.value || compState.state.q || 0;
+                ctx.fillRect(50 + i * 5, compY, 3, 2);
+            });
+        });
+    }
+}
+
+class TruthTableGenerator {
+    static generate(componentType) {
+        const def = ComponentDefs[componentType]; if (!def) return null;
+        const inputCount = def.inputs.length; if (inputCount > 4) return null;
+        const rows = [], maxRows = Math.pow(2, inputCount);
+        for (let i = 0; i < maxRows; i++) {
+            const state = { inputs: {}, value: false, pressed: false, count: 0, q: LogicState.ZERO, clk_rising_edge: false };
+            def.inputs.forEach((input, idx) => { state.inputs[input] = (i >> idx) & 1; });
+            const outputs = def.evaluate(state);
+            rows.push({ inputs: {...state.inputs}, outputs });
+        }
+        return { inputs: def.inputs, rows };
+    }
+}
+
+class CircuitValidator {
+    static validate(simulator) {
+        const issues = [];
+        simulator.components.forEach(comp => {
+            const def = ComponentDefs[comp.type];
+            def.inputs.forEach(input => {
+                const hasConnection = simulator.wires.some(w => w.toComp === comp.id && w.toPin === input);
+                if (!hasConnection && comp.state.inputs[input] === LogicState.UNDEFINED) issues.push({ type: 'warning', msg: `Floating input: ${comp.type}.${input}` });
+            });
+        });
+        simulator.components.forEach(comp => {
+            const def = ComponentDefs[comp.type];
+            def.outputs.forEach(output => {
+                const hasConnection = simulator.wires.some(w => w.fromComp === comp.id && w.fromPin === output);
+                if (!hasConnection) issues.push({ type: 'warning', msg: `Unconnected output: ${comp.type}.${output}` });
+            });
+        });
+        return issues;
+    }
+}
+
+const ExampleCircuits = {
+    'half-adder': (simulator) => {
+        simulator.clear();
+        const inputA = simulator.addComponent('INPUT', 100, 100);
+        const inputB = simulator.addComponent('INPUT', 100, 200);
+        const adder = simulator.addComponent('HALF_ADDER', 250, 150);
+        const sumLED = simulator.addComponent('LED', 400, 120);
+        const carryLED = simulator.addComponent('LED', 400, 180);
+        simulator.addWire(inputA.id, 'out', adder.id, 'a');
+        simulator.addWire(inputB.id, 'out', adder.id, 'b');
+        simulator.addWire(adder.id, 'sum', sumLED.id, 'in');
+        simulator.addWire(adder.id, 'carry', carryLED.id, 'in');
+    },
+    'full-adder': (simulator) => {
+        simulator.clear();
+        const inputA = simulator.addComponent('INPUT', 100, 100);
+        const inputB = simulator.addComponent('INPUT', 100, 180);
+        const inputCin = simulator.addComponent('INPUT', 100, 260);
+        const adder = simulator.addComponent('FULL_ADDER', 250, 180);
+        const sumLED = simulator.addComponent('LED', 400, 150);
+        const carryLED = simulator.addComponent('LED', 400, 210);
+        simulator.addWire(inputA.id, 'out', adder.id, 'a');
+        simulator.addWire(inputB.id, 'out', adder.id, 'b');
+        simulator.addWire(inputCin.id, 'out', adder.id, 'cin');
+        simulator.addWire(adder.id, 'sum', sumLED.id, 'in');
+        simulator.addWire(adder.id, 'cout', carryLED.id, 'in');
+    },
+    '4bit-adder': (simulator) => {
+        simulator.clear();
+        const inputsA = [], inputsB = [], adders = [];
+        for (let i = 0; i < 4; i++) {
+            inputsA.push(simulator.addComponent('INPUT', 50, 50 + i * 60));
+            inputsB.push(simulator.addComponent('INPUT', 50, 80 + i * 60));
+            adders.push(simulator.addComponent('FULL_ADDER', 200, 65 + i * 60));
+        }
+        for (let i = 0; i < 4; i++) {
+            simulator.addWire(inputsA[i].id, 'out', adders[i].id, 'a');
+            simulator.addWire(inputsB[i].id, 'out', adders[i].id, 'b');
+            if (i > 0) simulator.addWire(adders[i-1].id, 'cout', adders[i].id, 'cin');
+            else simulator.addWire(adders[i].id, 'cin', adders[i].id, 'cin');
+        }
+    },
+    'binary-counter': (simulator) => {
+        simulator.clear();
+        const clock = simulator.addComponent('CLOCK', 100, 150);
+        const reset = simulator.addComponent('INPUT', 100, 250);
+        const counter = simulator.addComponent('COUNTER', 250, 200);
+        simulator.addWire(clock.id, 'out', counter.id, 'clk');
+        simulator.addWire(reset.id, 'out', counter.id, 'reset');
+    }
+};
+
+class CircuitSmith {
+    constructor() {
+        this.simulator = new Simulator();
+        this.undoRedo = new UndoRedoManager(50);
+        this.canvasEditor = new CanvasEditor(document.getElementById('main-canvas'), this.simulator);
+        this.timelineCanvas = new TimelineCanvas(document.getElementById('timeline-canvas'), this.simulator);
+        this.timingDiagram = new TimingDiagram(document.getElementById('timeline-canvas'), this.simulator);
+        this.canvasEditor.onUndo = () => this.undo();
+        this.canvasEditor.onRedo = () => this.redo();
+        this.canvasEditor.onBeforeChange = () => this.pushUndoState();
+        this.setupToolbar(); this.setupComponentPalette(); this.setupExamples(); this.setupInspector();
+        this.simulationInterval = null; this.startSimulationLoop();
+    }
+    setupToolbar() {
+        document.getElementById('btn-play').addEventListener('click', () => { this.simulator.start(); });
+        document.getElementById('btn-pause').addEventListener('click', () => { this.simulator.stop(); });
+        document.getElementById('btn-step').addEventListener('click', () => { this.simulator.running = true; this.simulator.step(); this.simulator.running = false; this.updateUI(); });
+        document.getElementById('btn-reset').addEventListener('click', () => { this.simulator.reset(); this.updateUI(); });
+        document.getElementById('btn-undo').addEventListener('click', () => this.undo());
+        document.getElementById('btn-redo').addEventListener('click', () => this.redo());
+        document.getElementById('btn-copy').addEventListener('click', () => this.canvasEditor.copy());
+        document.getElementById('btn-paste').addEventListener('click', () => this.canvasEditor.paste());
+        document.getElementById('btn-delete').addEventListener('click', () => this.canvasEditor.deleteSelected());
+        document.getElementById('btn-save').addEventListener('click', () => this.saveToLocalStorage());
+        document.getElementById('btn-load').addEventListener('click', () => this.loadFromLocalStorage());
+        document.getElementById('btn-export').addEventListener('click', () => this.exportJSON());
+        document.getElementById('btn-import').addEventListener('click', () => this.importJSON());
+        document.getElementById('btn-zoom-in').addEventListener('click', () => { this.canvasEditor.zoom *= 1.2; this.canvasEditor.render(); });
+        document.getElementById('btn-zoom-out').addEventListener('click', () => { this.canvasEditor.zoom *= 0.8; this.canvasEditor.render(); });
+        document.getElementById('btn-zoom-reset').addEventListener('click', () => { this.canvasEditor.zoom = 1; this.canvasEditor.offsetX = 0; this.canvasEditor.offsetY = 0; this.canvasEditor.render(); });
+        document.getElementById('btn-grid').addEventListener('click', () => { this.canvasEditor.showGrid = !this.canvasEditor.showGrid; this.canvasEditor.render(); });
+        document.getElementById('clock-period').addEventListener('change', (e) => { this.simulator.clockPeriod = parseInt(e.target.value) || 5; });
+    }
+    setupComponentPalette() {
+        document.querySelectorAll('.component-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const type = e.target.dataset.component;
+                const x = Math.random() * 400 + 100, y = Math.random() * 300 + 100;
+                this.simulator.addComponent(type, x, y); this.canvasEditor.render();
+            });
+        });
+    }
+    setupExamples() {
+        document.getElementById('examples-select').addEventListener('change', (e) => {
+            const example = e.target.value;
+            if (example && ExampleCircuits[example]) { ExampleCircuits[example](this.simulator); this.canvasEditor.render(); e.target.value = ''; }
+        });
+    }
+    setupInspector() {
+        this.canvasEditor.canvas.addEventListener('mouseup', () => { this.updateInspector(); this.updateTruthTable(); });
+    }
+    updateInspector() {
+        const container = document.getElementById('inspector-content');
+        const selected = this.canvasEditor.selectedComponents;
+        if (selected.length === 0) { container.innerHTML = '<div style="color: #666; font-size: 10px;">Select a component to inspect</div>'; return; }
+        const comp = selected[0], def = ComponentDefs[comp.type];
+        let html = `<div class="inspector-row"><span class="inspector-label">Type:</span><span class="inspector-value">${comp.type}</span></div>`;
+        html += `<div class="inspector-row"><span class="inspector-label">Position:</span><span class="inspector-value">${Math.round(comp.x)}, ${Math.round(comp.y)}</span></div>`;
+        html += `<div class="inspector-row"><span class="inspector-label">Rotation:</span><span class="inspector-value">${comp.rotation || 0}°</span></div>`;
+        html += `<div class="inspector-row"><span class="inspector-label">Inputs:</span><span class="inspector-value">${def.inputs.join(', ') || 'none'}</span></div>`;
+        html += `<div class="inspector-row"><span class="inspector-label">Outputs:</span><span class="inspector-value">${def.outputs.join(', ') || 'none'}</span></div>`;
+        container.innerHTML = html;
+    }
+    updateTruthTable() {
+        const container = document.getElementById('truth-table-content');
+        const selected = this.canvasEditor.selectedComponents;
+        if (selected.length === 0) { container.innerHTML = '<div style="color: #666; font-size: 10px;">Select component to generate truth table</div>'; return; }
+        const comp = selected[0], table = TruthTableGenerator.generate(comp.type);
+        if (!table) { container.innerHTML = '<div style="color: #666; font-size: 10px;">Too many inputs for truth table</div>'; return; }
+        let html = '<table class="truth-table"><tr>';
+        table.inputs.forEach(inp => { html += `<th>${inp}</th>`; });
+        const outKeys = Object.keys(table.rows[0].outputs);
+        outKeys.forEach(k => { html += `<th>${k}</th>`; });
+        html += '</tr>';
+        table.rows.forEach(row => {
+            html += '<tr>';
+            table.inputs.forEach(inp => { html += `<td>${row.inputs[inp]}</td>`; });
+            outKeys.forEach(k => { html += `<td>${row.outputs[k]}</td>`; });
+            html += '</tr>';
+        });
+        html += '</table>';
+        container.innerHTML = html;
+    }
+    pushUndoState() {
+        this.undoRedo.push({
+            components: this.simulator.components.map(c => ({ id: c.id, type: c.type, x: c.x, y: c.y, rotation: c.rotation || 0 })),
+            wires: this.simulator.wires.map(w => ({ id: w.id, fromComp: w.fromComp, fromPin: w.fromPin, toComp: w.toComp, toPin: w.toPin }))
+        });
+    }
+    undo() {
+        const state = this.undoRedo.undo(); if (!state) return;
+        this.simulator.components = state.components.map(c => ({ id: c.id, type: c.type, x: c.x, y: c.y, rotation: c.rotation || 0, state: this.simulator.createInitialState(c.type), selected: false }));
+        this.simulator.wires = state.wires.map(w => ({ id: w.id, fromComp: w.fromComp, fromPin: w.fromPin, toComp: w.toComp, toPin: w.toPin, state: LogicState.ZERO }));
+        this.canvasEditor.selectedComponents = []; this.canvasEditor.render();
+    }
+    redo() {
+        const state = this.undoRedo.redo(); if (!state) return;
+        this.simulator.components = state.components.map(c => ({ id: c.id, type: c.type, x: c.x, y: c.y, rotation: c.rotation || 0, state: this.simulator.createInitialState(c.type), selected: false }));
+        this.simulator.wires = state.wires.map(w => ({ id: w.id, fromComp: w.fromComp, fromPin: w.fromPin, toComp: w.toComp, toPin: w.toPin, state: LogicState.ZERO }));
+        this.canvasEditor.selectedComponents = []; this.canvasEditor.render();
+    }
+    startSimulationLoop() {
+        setInterval(() => { if (this.simulator.running) this.simulator.step(); this.updateUI(); }, 100);
+    }
+    updateUI() {
+        this.canvasEditor.render(); this.timelineCanvas.render(); this.timingDiagram.record(); this.timingDiagram.render(); this.updateValidation();
+    }
+    updateValidation() {
+        const issues = CircuitValidator.validate(this.simulator);
+        const container = document.getElementById('validation-content');
+        if (this.simulator.iterationHit) issues.push({ type: 'error', msg: 'Iteration limit hit - possible unstable feedback loop' });
+        if (issues.length === 0) container.innerHTML = '<div class="validation-msg validation-ok">✓ Circuit is valid</div>';
+        else container.innerHTML = issues.map(issue => `<div class="validation-msg validation-${issue.type}">${issue.type === 'error' ? '✗' : '⚠'} ${issue.msg}</div>`).join('');
+    }
+    saveToLocalStorage() {
+        const data = { components: this.simulator.components, wires: this.simulator.wires };
+        localStorage.setItem('circuitsmith_circuit', JSON.stringify(data)); alert('Circuit saved to localStorage');
+    }
+    loadFromLocalStorage() {
+        const data = localStorage.getItem('circuitsmith_circuit');
+        if (data) {
+            const parsed = JSON.parse(data);
+            this.simulator.components = (parsed.components || []).map(c => ({ ...c, state: this.simulator.createInitialState(c.type), selected: false }));
+            this.simulator.wires = parsed.wires || [];
+            this.canvasEditor.render(); alert('Circuit loaded from localStorage');
+        } else alert('No saved circuit found');
+    }
+    exportJSON() {
+        const data = { components: this.simulator.components, wires: this.simulator.wires };
+        const json = JSON.stringify(data, null, 2);
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'circuit.json'; a.click(); URL.revokeObjectURL(url);
+    }
+    importJSON() {
+        const input = document.createElement('input'); input.type = 'file'; input.accept = '.json';
+        input.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const data = JSON.parse(event.target.result);
+                        this.simulator.components = (data.components || []).map(c => ({ ...c, state: this.simulator.createInitialState(c.type), selected: false }));
+                        this.simulator.wires = data.wires || [];
+                        this.canvasEditor.render(); alert('Circuit imported successfully');
+                    } catch (err) { alert('Error importing circuit: ' + err.message); }
+                };
+                reader.readAsText(file);
+            }
+        });
+        input.click();
+    }
+}
+
+window.addEventListener('DOMContentLoaded', () => { new CircuitSmith(); });
+</script>
+</body>
+</html>

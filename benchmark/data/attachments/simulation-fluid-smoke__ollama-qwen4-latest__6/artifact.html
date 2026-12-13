@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fluid Smoke Simulation</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    }
+    
+    #canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: crosshair;
+    }
+    
+    #controls {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: rgba(20, 20, 25, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 0;
+      min-width: 280px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+      transition: transform 0.3s ease;
+    }
+    
+    #controls.collapsed {
+      transform: translateX(calc(100% - 50px));
+    }
+    
+    #controls-header {
+      padding: 16px 20px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      user-select: none;
+    }
+    
+    #controls-header h3 {
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0;
+    }
+    
+    #controls-toggle {
+      color: #888;
+      font-size: 18px;
+      transition: transform 0.3s ease;
+    }
+    
+    #controls.collapsed #controls-toggle {
+      transform: rotate(180deg);
+    }
+    
+    #controls-content {
+      padding: 20px;
+      max-height: 70vh;
+      overflow-y: auto;
+    }
+    
+    #controls.collapsed #controls-content {
+      display: none;
+    }
+    
+    .control-group {
+      margin-bottom: 20px;
+    }
+    
+    .control-label {
+      display: block;
+      color: #aaa;
+      font-size: 12px;
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+    
+    .control-value {
+      color: #4af;
+      font-weight: 600;
+      margin-left: 6px;
+    }
+    
+    input[type="range"] {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 3px;
+      outline: none;
+      -webkit-appearance: none;
+    }
+    
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      background: #4af;
+      border-radius: 50%;
+      cursor: pointer;
+    }
+    
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      background: #4af;
+      border-radius: 50%;
+      cursor: pointer;
+      border: none;
+    }
+    
+    select {
+      width: 100%;
+      padding: 8px 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 6px;
+      color: #fff;
+      font-size: 13px;
+      cursor: pointer;
+      outline: none;
+    }
+    
+    select:focus {
+      border-color: #4af;
+    }
+    
+    .button-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 16px;
+    }
+    
+    button {
+      padding: 10px 16px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 6px;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+      outline: none;
+    }
+    
+    button:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    
+    button.active {
+      background: rgba(68, 170, 255, 0.2);
+      border-color: #4af;
+      color: #4af;
+    }
+    
+    #stats {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(20, 20, 25, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 12px 16px;
+      color: #aaa;
+      font-size: 12px;
+      line-height: 1.6;
+      backdrop-filter: blur(10px);
+      font-family: 'Courier New', monospace;
+    }
+    
+    .stat-value {
+      color: #4af;
+      font-weight: 600;
+    }
+    
+    .checkbox-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      cursor: pointer;
+    }
+    
+    .checkbox-label {
+      color: #aaa;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  
+  <div id="controls">
+    <div id="controls-header">
+      <h3>Controls</h3>
+      <span id="controls-toggle">▼</span>
+    </div>
+    <div id="controls-content">
+      <div class="control-group">
+        <label class="control-label">
+          Resolution
+          <span class="control-value" id="resolution-value">192</span>
+        </label>
+        <select id="resolution">
+          <option value="64">64x64</option>
+          <option value="128">128x128</option>
+          <option value="192" selected>192x192</option>
+          <option value="256">256x256</option>
+        </select>
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          View Mode
+          <span class="control-value" id="view-mode-value">Dye</span>
+        </label>
+        <select id="view-mode">
+          <option value="dye" selected>Dye</option>
+          <option value="velocity">Velocity</option>
+          <option value="pressure">Pressure</option>
+          <option value="curl">Curl</option>
+        </select>
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Viscosity
+          <span class="control-value" id="viscosity-value">0.0000</span>
+        </label>
+        <input type="range" id="viscosity" min="0" max="0.001" step="0.00001" value="0">
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Diffusion
+          <span class="control-value" id="diffusion-value">0.0000</span>
+        </label>
+        <input type="range" id="diffusion" min="0" max="0.001" step="0.00001" value="0">
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Vorticity
+          <span class="control-value" id="vorticity-value">30</span>
+        </label>
+        <input type="range" id="vorticity" min="0" max="100" step="1" value="30">
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Pressure Iterations
+          <span class="control-value" id="pressure-iters-value">20</span>
+        </label>
+        <input type="range" id="pressure-iters" min="1" max="60" step="1" value="20">
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Dye Fade
+          <span class="control-value" id="dye-fade-value">0.995</span>
+        </label>
+        <input type="range" id="dye-fade" min="0.95" max="1.0" step="0.001" value="0.995">
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Splat Radius
+          <span class="control-value" id="splat-radius-value">20</span>
+        </label>
+        <input type="range" id="splat-radius" min="5" max="50" step="1" value="20">
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Splat Force
+          <span class="control-value" id="splat-force-value">5.0</span>
+        </label>
+        <input type="range" id="splat-force" min="1" max="20" step="0.5" value="5">
+      </div>
+      
+      <div class="control-group">
+        <label class="control-label">
+          Time Step
+          <span class="control-value" id="time-step-value">0.1</span>
+        </label>
+        <input type="range" id="time-step" min="0.01" max="0.5" step="0.01" value="0.1">
+      </div>
+      
+      <div class="checkbox-group">
+        <input type="checkbox" id="show-arrows">
+        <label class="checkbox-label" for="show-arrows">Show Velocity Arrows</label>
+      </div>
+      
+      <div class="button-group">
+        <button id="pause-btn">Pause (P)</button>
+        <button id="clear-btn">Clear (C)</button>
+        <button id="demo-btn" class="active">Demo (D)</button>
+        <button id="screenshot-btn">Screenshot (S)</button>
+      </div>
+    </div>
+  </div>
+  
+  <div id="stats">
+    FPS: <span class="stat-value" id="fps-display">0</span><br>
+    Grid: <span class="stat-value" id="grid-display">192x192</span><br>
+    Solver: <span class="stat-value" id="solver-display">0.00</span>ms
+  </div>
+
+  <script>
+    // Configuration
+    const config = {
+      resolution: 192,
+      viscosity: 0.0,
+      diffusion: 0.0,
+      vorticity: 30,
+      pressureIterations: 20,
+      dyeFade: 0.995,
+      splatRadius: 20,
+      splatForce: 5.0,
+      timeStep: 0.1,
+      viewMode: 'dye',
+      showArrows: false,
+      paused: false,
+      demoEnabled: true
+    };
+
+    // Canvas setup
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    let width, height, N, N1;
+    let imageData, pixels;
+
+    // Fluid simulation arrays
+    let u, v, u0, v0;
+    let dens_r, dens_g, dens_b;
+    let dens_r0, dens_g0, dens_b0;
+    let pressure, divergence;
+    let curl;
+
+    // Mouse state
+    let mouseX = 0, mouseY = 0;
+    let prevMouseX = 0, prevMouseY = 0;
+    let mouseDown = false;
+    let shiftDown = false;
+
+    // Demo emitters
+    let emitters = [];
+    let emitterTime = 0;
+
+    // Performance tracking
+    let lastTime = performance.now();
+    let fpsCounter = 0;
+    let fpsTime = performance.now();
+    let solverTime = 0;
+
+    // Initialize
+    function init() {
+      resize();
+      window.addEventListener('resize', resize);
+      
+      // Mouse events
+      canvas.addEventListener('mousedown', onMouseDown);
+      canvas.addEventListener('mousemove', onMouseMove);
+      canvas.addEventListener('mouseup', onMouseUp);
+      canvas.addEventListener('mouseleave', onMouseUp);
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+      
+      // Touch events
+      canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+      canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+      canvas.addEventListener('touchend', onTouchEnd);
+      
+      // Keyboard
+      document.addEventListener('keydown', onKeyDown);
+      
+      // Controls
+      setupControls();
+      
+      // Initialize emitters
+      initEmitters();
+      
+      // Start simulation
+      animate();
+    }
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+      
+      N = config.resolution;
+      N1 = N + 2;
+      
+      // Allocate arrays
+      u = new Float32Array(N1 * N1);
+      v = new Float32Array(N1 * N1);
+      u0 = new Float32Array(N1 * N1);
+      v0 = new Float32Array(N1 * N1);
+      
+      dens_r = new Float32Array(N1 * N1);
+      dens_g = new Float32Array(N1 * N1);
+      dens_b = new Float32Array(N1 * N1);
+      dens_r0 = new Float32Array(N1 * N1);
+      dens_g0 = new Float32Array(N1 * N1);
+      dens_b0 = new Float32Array(N1 * N1);
+      
+      pressure = new Float32Array(N1 * N1);
+      divergence = new Float32Array(N1 * N1);
+      curl = new Float32Array(N1 * N1);
+      
+      imageData = ctx.createImageData(N, N);
+      pixels = imageData.data;
+      
+      document.getElementById('grid-display').textContent = `${N}x${N}`;
+    }
+
+    function IX(i, j) {
+      return i + j * N1;
+    }
+
+    function addSource(x, s, dt) {
+      for (let i = 0; i < N1 * N1; i++) {
+        x[i] += dt * s[i];
+      }
+    }
+
+    function setBnd(b, x) {
+      for (let i = 1; i <= N; i++) {
+        x[IX(0, i)] = b === 1 ? -x[IX(1, i)] : x[IX(1, i)];
+        x[IX(N1 - 1, i)] = b === 1 ? -x[IX(N, i)] : x[IX(N, i)];
+        x[IX(i, 0)] = b === 2 ? -x[IX(i, 1)] : x[IX(i, 1)];
+        x[IX(i, N1 - 1)] = b === 2 ? -x[IX(i, N)] : x[IX(i, N)];
+      }
+      
+      x[IX(0, 0)] = 0.5 * (x[IX(1, 0)] + x[IX(0, 1)]);
+      x[IX(0, N1 - 1)] = 0.5 * (x[IX(1, N1 - 1)] + x[IX(0, N - 1)]);
+      x[IX(N1 - 1, 0)] = 0.5 * (x[IX(N1 - 2, 0)] + x[IX(N1 - 1, 1)]);
+      x[IX(N1 - 1, N1 - 1)] = 0.5 * (x[IX(N1 - 2, N1 - 1)] + x[IX(N1 - 1, N - 1)]);
+    }
+
+    function linSolve(b, x, x0, a, c, iter) {
+      const iterCount = iter || 20;
+      for (let k = 0; k < iterCount; k++) {
+        for (let j = 1; j <= N; j++) {
+          for (let i = 1; i <= N; i++) {
+            x[IX(i, j)] = (x0[IX(i, j)] + a * (
+              x[IX(i - 1, j)] + x[IX(i + 1, j)] +
+              x[IX(i, j - 1)] + x[IX(i, j + 1)]
+            )) / c;
+          }
+        }
+        setBnd(b, x);
+      }
+    }
+
+    function diffuse(b, x, x0, diff, dt) {
+      const a = dt * diff * N * N;
+      linSolve(b, x, x0, a, 1 + 4 * a);
+    }
+
+    function advect(b, d, d0, u, v, dt) {
+      const dt0 = dt * N;
+      
+      for (let j = 1; j <= N; j++) {
+        for (let i = 1; i <= N; i++) {
+          let x = i - dt0 * u[IX(i, j)];
+          let y = j - dt0 * v[IX(i, j)];
+          
+          x = Math.max(0.5, Math.min(N + 0.5, x));
+          y = Math.max(0.5, Math.min(N + 0.5, y));
+          
+          const i0 = Math.floor(x);
+          const i1 = i0 + 1;
+          const j0 = Math.floor(y);
+          const j1 = j0 + 1;
+          
+          const s1 = x - i0;
+          const s0 = 1 - s1;
+          const t1 = y - j0;
+          const t0 = 1 - t1;
+          
+          d[IX(i, j)] = s0 * (t0 * d0[IX(i0, j0)] + t1 * d0[IX(i0, j1)]) +
+                        s1 * (t0 * d0[IX(i1, j0)] + t1 * d0[IX(i1, j1)]);
+        }
+      }
+      setBnd(b, d);
+    }
+
+    function project(u, v, p, div) {
+      for (let j = 1; j <= N; j++) {
+        for (let i = 1; i <= N; i++) {
+          div[IX(i, j)] = -0.5 * (
+            u[IX(i + 1, j)] - u[IX(i - 1, j)] +
+            v[IX(i, j + 1)] - v[IX(i, j - 1)]
+          ) / N;
+          p[IX(i, j)] = 0;
+        }
+      }
+      setBnd(0, div);
+      setBnd(0, p);
+      
+      linSolve(0, p, div, 1, 4, config.pressureIterations);
+      
+      for (let j = 1; j <= N; j++) {
+        for (let i = 1; i <= N; i++) {
+          u[IX(i, j)] -= config.pressureIterations * (p[IX(i + 1, j)] - p[IX(i - 1, j)]) / (2 * N);
+          v[IX(i, j)] -= config.pressureIterations * (p[IX(i, j + 1)] - p[IX(i, j - 1)]) / (2 * N);
+        }
+      }
+      setBnd(1, u);
+      setBnd(2, v);
+    }
+
+    function computeCurl() {
+      for (let j = 1; j <= N; j++) {
+        for (let i = 1; i <= N; i++) {
+          curl[IX(i, j)] = 0.5 * (v[IX(i + 1, j)] - v[IX(i - 1, j)] - 
+                                   u[IX(i, j + 1)] + u[IX(i, j - 1)]);
+        }
+      }
+    }
+
+    function vorticityConfinement(u, v, dt) {
+      computeCurl();
+      
+      for (let j = 2; j < N; j++) {
+        for (let i = 2; i < N; i++) {
+          const dwdx = Math.abs(curl[IX(i + 1, j)]) - Math.abs(curl[IX(i - 1, j)]);
+          const dwdy = Math.abs(curl[IX(i, j + 1)]) - Math.abs(curl[IX(i, j - 1)]);
+          
+          const len = Math.sqrt(dwdx * dwdx + dwdy * dwdy) + 1e-5;
+          
+          u[IX(i, j)] += config.vorticity * (dwdy / len) * curl[IX(i, j)] * dt;
+          v[IX(i, j)] -= config.vorticity * (dwdx / len) * curl[IX(i, j)] * dt;
+        }
+      }
+    }
+
+    function step() {
+      const dt = config.timeStep;
+      
+      // Velocity step
+      addSource(u, u0, dt);
+      addSource(v, v0, dt);
+      
+      [u, u0] = [u0, u];
+      diffuse(1, u, u0, config.viscosity, dt);
+      
+      [v, v0] = [v0, v];
+      diffuse(2, v, v0, config.viscosity, dt);
+      
+      project(u, v, u0, v0);
+      
+      [u, u0] = [u0, u];
+      [v, v0] = [v0, v];
+      
+      advect(1, u, u0, u0, v0, dt);
+      advect(2, v, v0, u0, v0, dt);
+      
+      project(u, v, u0, v0);
+      
+      vorticityConfinement(u, v, dt);
+      
+      // Density step for each color channel
+      addSource(dens_r, dens_r0, dt);
+      [dens_r, dens_r0] = [dens_r0, dens_r];
+      diffuse(0, dens_r, dens_r0, config.diffusion, dt);
+      [dens_r, dens_r0] = [dens_r0, dens_r];
+      advect(0, dens_r, dens_r0, u, v, dt);
+      
+      addSource(dens_g, dens_g0, dt);
+      [dens_g, dens_g0] = [dens_g0, dens_g];
+      diffuse(0, dens_g, dens_g0, config.diffusion, dt);
+      [dens_g, dens_g0] = [dens_g0, dens_g];
+      advect(0, dens_g, dens_g0, u, v, dt);
+      
+      addSource(dens_b, dens_b0, dt);
+      [dens_b, dens_b0] = [dens_b0, dens_b];
+      diffuse(0, dens_b, dens_b0, config.diffusion, dt);
+      [dens_b, dens_b0] = [dens_b0, dens_b];
+      advect(0, dens_b, dens_b0, u, v, dt);
+      
+      // Apply dye fade
+      for (let i = 0; i < N1 * N1; i++) {
+        dens_r[i] *= config.dyeFade;
+        dens_g[i] *= config.dyeFade;
+        dens_b[i] *= config.dyeFade;
+      }
+      
+      // Clear source arrays
+      u0.fill(0);
+      v0.fill(0);
+      dens_r0.fill(0);
+      dens_g0.fill(0);
+      dens_b0.fill(0);
+    }
+
+    function addSplat(x, y, forceX, forceY, radius, r, g, b) {
+      const gridX = Math.floor(x / width * N) + 1;
+      const gridY = Math.floor(y / height * N) + 1;
+      const gridRadius = Math.floor(radius / Math.max(width, height) * N);
+      
+      for (let j = -gridRadius; j <= gridRadius; j++) {
+        for (let i = -gridRadius; i <= gridRadius; i++) {
+          const gi = gridX + i;
+          const gj = gridY + j;
+          
+          if (gi < 1 || gi > N || gj < 1 || gj > N) continue;
+          
+          const dist = Math.sqrt(i * i + j * j);
+          if (dist > gridRadius) continue;
+          
+          const falloff = 1 - dist / gridRadius;
+          const idx = IX(gi, gj);
+          
+          u0[idx] += forceX * falloff;
+          v0[idx] += forceY * falloff;
+          dens_r0[idx] += r * falloff;
+          dens_g0[idx] += g * falloff;
+          dens_b0[idx] += b * falloff;
+        }
+      }
+    }
+
+    function initEmitters() {
+      emitters = [
+        { angle: 0, radius: 0.3, speed: 0.5, color: { r: 1, g: 0.3, b: 0.3 } },
+        { angle: 2.094, radius: 0.3, speed: 0.5, color: { r: 0.3, g: 1, b: 0.3 } },
+        { angle: 4.188, radius: 0.3, speed: 0.5, color: { r: 0.3, g: 0.3, b: 1 } }
+      ];
+    }
+
+    function updateEmitters(dt) {
+      if (!config.demoEnabled) return;
+      
+      emitterTime += dt;
+      
+      emitters.forEach((emitter, idx) => {
+        emitter.angle += emitter.speed * dt;
+        
+        const x = width * (0.5 + emitter.radius * Math.cos(emitter.angle));
+        const y = height * (0.5 + emitter.radius * Math.sin(emitter.angle));
+        
+        const forceX = -Math.cos(emitter.angle) * config.splatForce;
+        const forceY = -Math.sin(emitter.angle) * config.splatForce;
+        
+        addSplat(x, y, forceX, forceY, config.splatRadius, 
+                 emitter.color.r, emitter.color.g, emitter.color.b);
+      });
+    }
+
+    function render() {
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const idx = (j * N + i) * 4;
+          const simIdx = IX(i + 1, j + 1);
+          
+          let r, g, b;
+          
+          if (config.viewMode === 'dye') {
+            r = dens_r[simIdx];
+            g = dens_g[simIdx];
+            b = dens_b[simIdx];
+          } else if (config.viewMode === 'velocity') {
+            const uVal = u[simIdx];
+            const vVal = v[simIdx];
+            const speed = Math.sqrt(uVal * uVal + vVal * vVal);
+            const angle = Math.atan2(vVal, uVal);
+            
+            r = 0.5 + 0.5 * Math.cos(angle);
+            g = 0.5 + 0.5 * Math.cos(angle + 2.094);
+            b = 0.5 + 0.5 * Math.cos(angle + 4.188);
+            
+            r *= speed;
+            g *= speed;
+            b *= speed;
+          } else if (config.viewMode === 'pressure') {
+            const p = pressure[simIdx];
+            r = 0.5 + p * 0.5;
+            g = 0.5;
+            b = 0.5 - p * 0.5;
+          } else if (config.viewMode === 'curl') {
+            const c = curl[simIdx];
+            r = 0.5 + c * 0.5;
+            g = 0.5;
+            b = 0.5 - c * 0.5;
+          }
+          
+          pixels[idx] = Math.min(255, r * 255);
+          pixels[idx + 1] = Math.min(255, g * 255);
+          pixels[idx + 2] = Math.min(255, b * 255);
+          pixels[idx + 3] = 255;
+        }
+      }
+      
+      // Create temporary canvas for scaling
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = N;
+      tempCanvas.height = N;
+      const tempCtx = tempCanvas.getContext('2d');
+      tempCtx.putImageData(imageData, 0, 0);
+      
+      // Draw scaled to main canvas
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(tempCanvas, 0, 0, width, height);
+      
+      // Draw velocity arrows if enabled
+      if (config.showArrows && (config.viewMode === 'dye' || config.viewMode === 'velocity')) {
+        drawArrows();
+      }
+    }
+
+    function drawArrows() {
+      const step = Math.max(8, Math.floor(N / 16));
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.lineWidth = 1;
+      
+      for (let j = step; j < N; j += step) {
+        for (let i = step; i < N; i += step) {
+          const simIdx = IX(i + 1, j + 1);
+          const uVal = u[simIdx];
+          const vVal = v[simIdx];
+          const speed = Math.sqrt(uVal * uVal + vVal * vVal);
+          
+          if (speed > 0.01) {
+            const x = (i / N) * width;
+            const y = (j / N) * height;
+            const scale = Math.min(speed * 50, 20);
+            const angle = Math.atan2(vVal, uVal);
+            
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + Math.cos(angle) * scale, y + Math.sin(angle) * scale);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    function animate() {
+      const now = performance.now();
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+      
+      // FPS counter
+      fpsCounter++;
+      if (now - fpsTime > 1000) {
+        document.getElementById('fps-display').textContent = fpsCounter;
+        fpsCounter = 0;
+        fpsTime = now;
+      }
+      
+      if (!config.paused) {
+        const solverStart = performance.now();
+        
+        updateEmitters(dt);
+        handleMouseInput();
+        step();
+        
+        solverTime = performance.now() - solverStart;
+        document.getElementById('solver-display').textContent = solverTime.toFixed(2);
+      }
+      
+      render();
+      requestAnimationFrame(animate);
+    }
+
+    function handleMouseInput() {
+      if (!mouseDown) return;
+      
+      const dx = mouseX - prevMouseX;
+      const dy = mouseY - prevMouseY;
+      
+      if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
+        addSplat(mouseX, mouseY, dx * config.splatForce, dy * config.splatForce,
+                 config.splatRadius, 1, 0.5, 0.5);
+      } else {
+        // Radial burst on click
+        const burstRadius = config.splatRadius * 2;
+        for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 8) {
+          const fx = Math.cos(angle) * config.splatForce * 3;
+          const fy = Math.sin(angle) * config.splatForce * 3;
+          addSplat(mouseX, mouseY, fx, fy, burstRadius, 1, 1, 0.5);
+        }
+      }
+      
+      prevMouseX = mouseX;
+      prevMouseY = mouseY;
+    }
+
+    function onMouseDown(e) {
+      mouseDown = true;
+      shiftDown = e.shiftKey;
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      prevMouseX = mouseX;
+      prevMouseY = mouseY;
+    }
+
+    function onMouseMove(e) {
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      if (mouseDown) {
+        shiftDown = e.shiftKey;
+      }
+    }
+
+    function onMouseUp() {
+      mouseDown = false;
+    }
+
+    function onTouchStart(e) {
+      e.preventDefault();
+      if (e.touches.length > 0) {
+        mouseDown = true;
+        mouseX = e.touches[0].clientX;
+        mouseY = e.touches[0].clientY;
+        prevMouseX = mouseX;
+        prevMouseY = mouseY;
+      }
+    }
+
+    function onTouchMove(e) {
+      e.preventDefault();
+      if (e.touches.length > 0 && mouseDown) {
+        mouseX = e.touches[0].clientX;
+        mouseY = e.touches[0].clientY;
+      }
+    }
+
+    function onTouchEnd() {
+      mouseDown = false;
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'p' || e.key === 'P') {
+        config.paused = !config.paused;
+        document.getElementById('pause-btn').classList.toggle('active', config.paused);
+      } else if (e.key === 'c' || e.key === 'C') {
+        clear();
+      } else if (e.key === 'd' || e.key === 'D') {
+        config.demoEnabled = !config.demoEnabled;
+        document.getElementById('demo-btn').classList.toggle('active', config.demoEnabled);
+      } else if (e.key === 's' || e.key === 'S') {
+        screenshot();
+      }
+    }
+
+    function clear() {
+      u.fill(0);
+      v.fill(0);
+      u0.fill(0);
+      v0.fill(0);
+      dens_r.fill(0);
+      dens_g.fill(0);
+      dens_b.fill(0);
+      dens_r0.fill(0);
+      dens_g0.fill(0);
+      dens_b0.fill(0);
+      pressure.fill(0);
+      divergence.fill(0);
+      curl.fill(0);
+    }
+
+    function screenshot() {
+      const link = document.createElement('a');
+      link.download = `fluid-sim-${Date.now()}.png`;
+      link.href = canvas.toDataURL();
+      link.click();
+    }
+
+    function setupControls() {
+      // Collapsible panel
+      const header = document.getElementById('controls-header');
+      const controls = document.getElementById('controls');
+      header.addEventListener('click', () => {
+        controls.classList.toggle('collapsed');
+      });
+      
+      // Resolution
+      const resolutionSelect = document.getElementById('resolution');
+      resolutionSelect.addEventListener('change', (e) => {
+        config.resolution = parseInt(e.target.value);
+        document.getElementById('resolution-value').textContent = config.resolution;
+        resize();
+      });
+      
+      // View mode
+      const viewModeSelect = document.getElementById('view-mode');
+      viewModeSelect.addEventListener('change', (e) => {
+        config.viewMode = e.target.value;
+        document.getElementById('view-mode-value').textContent = 
+          e.target.options[e.target.selectedIndex].text;
+      });
+      
+      // Sliders
+      const sliders = [
+        { id: 'viscosity', key: 'viscosity', display: 'viscosity-value', format: v => parseFloat(v).toFixed(4) },
+        { id: 'diffusion', key: 'diffusion', display: 'diffusion-value', format: v => parseFloat(v).toFixed(4) },
+        { id: 'vorticity', key: 'vorticity', display: 'vorticity-value', format: v => parseInt(v) },
+        { id: 'pressure-iters', key: 'pressureIterations', display: 'pressure-iters-value', format: v => parseInt(v) },
+        { id: 'dye-fade', key: 'dyeFade', display: 'dye-fade-value', format: v => parseFloat(v).toFixed(3) },
+        { id: 'splat-radius', key: 'splatRadius', display: 'splat-radius-value', format: v => parseInt(v) },
+        { id: 'splat-force', key: 'splatForce', display: 'splat-force-value', format: v => parseFloat(v).toFixed(1) },
+        { id: 'time-step', key: 'timeStep', display: 'time-step-value', format: v => parseFloat(v).toFixed(2) }
+      ];
+      
+      sliders.forEach(({ id, key, display, format }) => {
+        const slider = document.getElementById(id);
+        slider.addEventListener('input', (e) => {
+          config[key] = parseFloat(e.target.value);
+          document.getElementById(display).textContent = format(e.target.value);
+        });
+      });
+      
+      // Checkbox
+      document.getElementById('show-arrows').addEventListener('change', (e) => {
+        config.showArrows = e.target.checked;
+      });
+      
+      // Buttons
+      document.getElementById('pause-btn').addEventListener('click', () => {
+        config.paused = !config.paused;
+        document.getElementById('pause-btn').classList.toggle('active', config.paused);
+      });
+      
+      document.getElementById('clear-btn').addEventListener('click', clear);
+      
+      document.getElementById('demo-btn').addEventListener('click', () => {
+        config.demoEnabled = !config.demoEnabled;
+        document.getElementById('demo-btn').classList.toggle('active', config.demoEnabled);
+      });
+      
+      document.getElementById('screenshot-btn').addEventListener('click', screenshot);
+    }
+
+    // Start
+    init();
+  </script>
+</body>
+</html>

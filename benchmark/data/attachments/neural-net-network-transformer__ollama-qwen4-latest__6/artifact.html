@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transformer Neural Network — Interactive Visualization</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#21262d;--border:#30363d;
+  --text:#e6edf3;--text2:#8b949e;--accent:#58a6ff;--accent2:#3fb950;
+  --accent3:#d29922;--accent4:#f85149;--accent5:#bc8cff;--accent6:#f778ba;
+  --glow:0 0 12px rgba(88,166,255,.5)
+}
+html{font-size:14px}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+.mono{font-family:'Courier New',Consolas,monospace}
+
+/* ── Controls ── */
+#controls{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:sticky;top:0;z-index:100}
+#controls label{font-size:.85rem;color:var(--text2)}
+#controls input[type=text]{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:.9rem;width:220px;outline:none;transition:border .2s}
+#controls input[type=text]:focus{border-color:var(--accent)}
+.preset-btn{background:var(--surface2);border:1px solid var(--border);color:var(--text2);padding:4px 10px;border-radius:12px;font-size:.75rem;cursor:pointer;transition:all .2s}
+.preset-btn:hover{border-color:var(--accent);color:var(--accent)}
+.ctrl-btn{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 14px;border-radius:6px;font-size:.85rem;cursor:pointer;transition:all .15s;display:inline-flex;align-items:center;gap:4px}
+.ctrl-btn:hover{border-color:var(--accent);background:#1c2433}
+.ctrl-btn.active{border-color:var(--accent);box-shadow:var(--glow)}
+.ctrl-btn:disabled{opacity:.4;cursor:not-allowed}
+#speedSlider{width:100px;accent-color:var(--accent)}
+select{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 8px;border-radius:6px;font-size:.85rem;cursor:pointer;outline:none}
+.toggle-wrap{display:flex;align-items:center;gap:6px}
+.toggle{position:relative;width:40px;height:22px;cursor:pointer}
+.toggle input{display:none}
+.toggle .slider{position:absolute;inset:0;background:var(--surface2);border:1px solid var(--border);border-radius:11px;transition:.2s}
+.toggle .slider::before{content:'';position:absolute;width:16px;height:16px;left:2px;top:2px;background:var(--text2);border-radius:50%;transition:.2s}
+.toggle input:checked+.slider{background:var(--accent);border-color:var(--accent)}
+.toggle input:checked+.slider::before{transform:translateX(18px);background:#fff}
+.sep{width:1px;height:24px;background:var(--border);margin:0 4px}
+
+/* ── Main Layout ── */
+#main{display:flex;gap:0;height:calc(100vh - 56px);overflow:hidden}
+#arch-panel{width:260px;min-width:220px;background:var(--surface);border-right:1px solid var(--border);padding:16px 12px;overflow-y:auto;flex-shrink:0}
+#viz-panel{flex:1;padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+
+/* ── Architecture Diagram ── */
+.arch-title{font-size:.75rem;text-transform:uppercase;letter-spacing:1.5px;color:var(--text2);margin-bottom:12px;text-align:center}
+.arch-block{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;text-align:center;font-size:.82rem;transition:all .4s;position:relative;cursor:default}
+.arch-block.active{border-color:var(--accent);box-shadow:var(--glow);background:#1a2740}
+.arch-block.active .block-label{color:var(--accent)}
+.block-label{font-weight:600;transition:color .3s}
+.arch-arrow{text-align:center;color:var(--text2);font-size:1.1rem;padding:2px 0;transition:color .3s}
+.arch-arrow.active{color:var(--accent)}
+.arch-sublabel{font-size:.7rem;color:var(--text2);margin-top:2px}
+.encoder-decoder-wrap{display:flex;gap:8px;margin-top:8px}
+.encoder-decoder-wrap>div{flex:1}
+.stack-label{font-size:.7rem;text-transform:uppercase;letter-spacing:1px;color:var(--text2);text-align:center;margin-bottom:6px;padding:4px;background:var(--surface2);border-radius:4px}
+.cross-attn-arrow{text-align:center;padding:4px;color:var(--accent6);font-size:.75rem;cursor:default}
+.cross-attn-arrow.active{color:var(--accent6);text-shadow:0 0 8px rgba(247,120,186,.5)}
+
+/* ── Visualization Panel ── */
+#step-title{font-size:1.3rem;font-weight:700;color:var(--accent);margin-bottom:4px}
+#step-subtitle{font-size:.85rem;color:var(--text2);margin-bottom:12px}
+.viz-section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;transition:all .3s}
+.viz-section h3{font-size:.95rem;margin-bottom:10px;color:var(--text)}
+.viz-section h3 span{color:var(--accent);font-weight:400;font-size:.8rem;margin-left:8px}
+
+/* Token chips */
+.token-chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.token-chip{display:inline-flex;flex-direction:column;align-items:center;padding:6px 12px;border-radius:8px;border:1px solid var(--border);transition:all .3s;min-width:50px}
+.token-chip .tok-text{font-weight:600;font-size:.95rem}
+.token-chip .tok-id{font-size:.7rem;color:var(--text2);margin-top:2px}
+
+/* Embedding bars */
+.emb-row{display:flex;align-items:center;gap:8px;margin:4px 0}
+.emb-label{min-width:80px;font-size:.8rem;text-align:right;color:var(--text2)}
+.emb-bars{display:flex;gap:2px;align-items:flex-end;height:28px}
+.emb-bar{width:8px;border-radius:2px 2px 0 0;transition:height .4s,background .4s;min-height:1px}
+.emb-vals{font-size:.65rem;color:var(--text2);margin-left:6px;white-space:nowrap}
+
+/* Heatmap */
+.heatmap-wrap{display:inline-block;margin:8px 0}
+.heatmap{border-collapse:collapse;font-size:.72rem}
+.heatmap th{padding:4px 6px;color:var(--text2);font-weight:400;white-space:nowrap}
+.heatmap td{width:36px;height:28px;text-align:center;border:1px solid var(--border);transition:background .4s;cursor:default;position:relative}
+.heatmap td:hover::after{content:attr(data-val);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:#000;color:#fff;padding:2px 6px;border-radius:4px;font-size:.7rem;white-space:nowrap;z-index:10}
+.heatmap-title{font-size:.8rem;color:var(--text2);margin-bottom:4px}
+.heatmaps-row{display:flex;gap:24px;flex-wrap:wrap}
+
+/* Probability bars */
+.prob-row{display:flex;align-items:center;gap:8px;margin:3px 0}
+.prob-label{min-width:100px;text-align:right;font-size:.82rem}
+.prob-bar-bg{flex:1;height:22px;background:var(--surface2);border-radius:4px;overflow:hidden;position:relative;max-width:400px}
+.prob-bar-fill{height:100%;border-radius:4px;transition:width .5s;display:flex;align-items:center;padding-left:6px;font-size:.7rem;color:#fff;font-weight:600;min-width:0}
+.prob-bar-fill.top{box-shadow:0 0 8px rgba(88,166,255,.4)}
+
+/* Explanation box */
+#explanation{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;line-height:1.6}
+#explanation h3{color:var(--accent);margin-bottom:8px;font-size:1rem}
+#explanation p{color:var(--text);font-size:.88rem;margin-bottom:8px}
+#explanation .formula{background:var(--surface2);padding:8px 12px;border-radius:6px;font-family:'Courier New',monospace;font-size:.82rem;color:var(--accent3);margin:8px 0;overflow-x:auto;white-space:pre-wrap}
+#explanation .analogy{background:#1a2020;border-left:3px solid var(--accent2);padding:8px 12px;margin:8px 0;font-size:.85rem;color:var(--accent2)}
+
+/* Step indicator */
+#step-indicator{display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.step-dot{width:10px;height:10px;border-radius:50%;background:var(--surface2);border:1px solid var(--border);transition:all .3s;cursor:pointer}
+.step-dot.done{background:var(--accent2);border-color:var(--accent2)}
+.step-dot.current{background:var(--accent);border-color:var(--accent);box-shadow:0 0 6px rgba(88,166,255,.5)}
+.step-dot-label{font-size:.65rem;color:var(--text2);margin-right:8px}
+
+/* Responsive */
+@media(max-width:700px){
+  #main{flex-direction:column}
+  #arch-panel{width:100%;border-right:none;border-bottom:1px solid var(--border);max-height:200px}
+  #controls{gap:6px;padding:8px}
+  #controls input[type=text]{width:140px}
+}
+</style>
+</head>
+<body>
+
+<!-- ── Controls Bar ── -->
+<div id="controls">
+  <input type="text" id="inputText" value="The cat sat on the mat" placeholder="Enter a sentence…">
+  <button class="preset-btn" data-text="The cat sat on the mat">The cat sat on the mat</button>
+  <button class="preset-btn" data-text="Transformers are amazing">Transformers are amazing</button>
+  <button class="preset-btn" data-text="I love machine learning">I love machine learning</button>
+  <button class="preset-btn" data-text="Natural language processing is fascinating">NLP is fascinating</button>
+  <div class="sep"></div>
+  <button class="ctrl-btn" id="btnPrev" title="Previous Step">⏮ Prev</button>
+  <button class="ctrl-btn" id="btnPlay" title="Play">▶ Play</button>
+  <button class="ctrl-btn" id="btnPause" title="Pause">⏸ Pause</button>
+  <button class="ctrl-btn" id="btnNext" title="Next Step">Next ⏭</button>
+  <button class="ctrl-btn" id="btnReset" title="Reset">↺ Reset</button>
+  <div class="sep"></div>
+  <label>Speed</label>
+  <input type="range" id="speedSlider" min="1" max="10" value="5">
+  <div class="sep"></div>
+  <div class="toggle-wrap">
+    <label class="toggle" title="Simplified / Advanced">
+      <input type="checkbox" id="modeToggle">
+      <span class="slider"></span>
+    </label>
+    <span id="modeLabel" style="font-size:.8rem;color:var(--text2)">Simplified</span>
+  </div>
+  <div class="sep"></div>
+  <label>Architecture</label>
+  <select id="archSelect">
+    <option value="encoder-decoder">Encoder-Decoder</option>
+    <option value="encoder-only">Encoder-Only</option>
+    <option value="decoder-only">Decoder-Only</option>
+  </select>
+</div>
+
+<!-- ── Main Layout ── -->
+<div id="main">
+  <!-- Left: Architecture Diagram -->
+  <div id="arch-panel"></div>
+  <!-- Right: Visualization -->
+  <div id="viz-panel">
+    <div id="step-indicator"></div>
+    <div id="step-title"></div>
+    <div id="step-subtitle"></div>
+    <div id="viz-content"></div>
+    <div id="explanation"></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+const S = {
+  text: 'The cat sat on the mat',
+  tokens: [],
+  tokenIds: [],
+  embeddings: [],
+  posEncodings: [],
+  combined: [],
+  Q: [], K: [], V: [],
+  attnScores: [],
+  attnWeights: [],
+  head1Weights: [],
+  head2Weights: [],
+  ffOutputs: [],
+  residualOutputs: [],
+  normOutputs: [],
+  outputProbs: [],
+  vocab: [],
+  currentStep: 0,
+  playing: false,
+  playTimer: null,
+  speed: 5,
+  advanced: false,
+  architecture: 'encoder-decoder',
+  steps: [
+    'Tokenization','Embeddings','Positional Encoding','Self-Attention',
+    'Multi-Head Attention','Feed-Forward','Residual Connections',
+    'Layer Normalization','Output Probabilities'
+  ],
+  stepBlocks: [
+    ['tokens'],['embeddings'],['positional'],['attention'],
+    ['attention','ff'],['ff'],['residual'],['norm'],['output']
+  ]
+};
+
+// ═══════════════════════════════════════════════════════════════
+// MATH HELPERS
+// ═══════════════════════════════════════════════════════════════
+function seededRandom(seed) {
+  let s = seed | 0;
+  return function() {
+    s = (s * 1664525 + 1013904223) & 0x7fffffff;
+    return s / 0x7fffffff;
+  };
+}
+
+function hashStr(str) {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) & 0x7fffffff;
+  return h;
+}
+
+function matmul(A, B) {
+  const rA = A.length, cA = A[0].length, cB = B[0].length;
+  const C = Array.from({length: rA}, () => new Array(cB).fill(0));
+  for (let i = 0; i < rA; i++)
+    for (let j = 0; j < cB; j++) {
+      let s = 0;
+      for (let k = 0; k < cA; k++) s += A[i][k] * B[k][j];
+      C[i][j] = s;
+    }
+  return C;
+}
+
+function transpose(M) {
+  return M[0].map((_, j) => M.map(r => r[j]));
+}
+
+function softmax(arr) {
+  const max = Math.max(...arr);
+  const exps = arr.map(v => Math.exp(v - max));
+  const sum = exps.reduce((a, b) => a + b, 0);
+  return exps.map(v => v / sum);
+}
+
+function softmaxRows(M) {
+  return M.map(row => softmax(row));
+}
+
+function scaleMatrix(M, s) {
+  return M.map(r => r.map(v => v * s));
+}
+
+function addMatrices(A, B) {
+  return A.map((r, i) => r.map((v, j) => v + B[i][j]));
+}
+
+function layerNorm(vec) {
+  const n = vec.length;
+  const mean = vec.reduce((a, b) => a + b, 0) / n;
+  const variance = vec.reduce((a, b) => a + (b - mean) ** 2, 0) / n;
+  const std = Math.sqrt(variance + 1e-8);
+  return vec.map(v => (v - mean) / std);
+}
+
+function relu(x) { return Math.max(0, x); }
+
+// ═══════════════════════════════════════════════════════════════
+// TOKENIZATION & COMPUTATION
+// ═══════════════════════════════════════════════════════════════
+const EMBED_DIM = 8;
+const MAX_TOKENS = 12;
+
+function tokenize(text) {
+  const raw = text.trim().split(/\s+/).filter(t => t.length > 0);
+  const capped = raw.slice(0, MAX_TOKENS);
+  const vocabSet = new Set();
+  capped.forEach(t => vocabSet.add(t.toLowerCase()));
+  const extras = ['[UNK]', '[SEP]', '[EOS]', 'is', 'was', 'a', 'the', 'in'];
+  extras.forEach(e => { if (!vocabSet.has(e)) vocabSet.add(e); });
+  const vocab = Array.from(vocabSet).sort();
+  const ids = capped.map(t => {
+    const idx = vocab.indexOf(t.toLowerCase());
+    return idx >= 0 ? idx : 0;
+  });
+  return { tokens: capped, ids, vocab };
+}
+
+function computeEmbeddings(ids, vocab) {
+  return ids.map(id => {
+    const rng = seededRandom(hashStr(vocab[id] || String(id)));
+    return Array.from({length: EMBED_DIM}, () => (rng() - 0.5) * 2);
+  });
+}
+
+function computePositionalEncoding(seqLen, dim) {
+  const PE = Array.from({length: seqLen}, (_, pos) => {
+    return Array.from({length: dim}, (_, i) => {
+      const angle = pos / Math.pow(10000, (2 * Math.floor(i / 2)) / dim);
+      return i % 2 === 0 ? Math.sin(angle) : Math.cos(angle);
+    });
+  });
+  return PE;
+}
+
+function computeQKV(embeddings, vocab) {
+  const seqLen = embeddings.length;
+  const rng = seededRandom(hashStr(vocab.join('')));
+  const W = Array.from({length: EMBED_DIM}, () =>
+    Array.from({length: EMBED_DIM}, () => (rng() - 0.5) * 0.5)
+  );
+  const Q = embeddings.map(row => row.map((v, j) => {
+    let s = 0; for (let k = 0; k < EMBED_DIM; k++) s += v * W[k][j]; return s;
+  }));
+  const K = embeddings.map(row => row.map((v, j) => {
+    let s = 0; for (let k = 0; k < EMBED_DIM; k++) s += v * W[k][j] * 0.8; return s;
+  }));
+  const V = embeddings.map(row => row.map((v, j) => {
+    let s = 0; for (let k = 0; k < EMBED_DIM; k++) s += v * W[k][j] * 1.2; return s;
+  }));
+  return { Q, K, V };
+}
+
+function computeAttention(Q, K, V) {
+  const KT = transpose(K);
+  const scores = matmul(Q, KT);
+  const d = Math.sqrt(K[0].length);
+  const scaled = scaleMatrix(scores, 1 / d);
+  const weights = softmaxRows(scaled);
+  const output = matmul(weights, V);
+  return { scores: scaled, weights, output };
+}
+
+function computeMultiHeadAttention(Q, K, V) {
+  const half = Math.ceil(EMBED_DIM / 2);
+  const Q1 = Q.map(r => r.slice(0, half));
+  const K1 = K.map(r => r.slice(0, half));
+  const V1 = V.map(r => r.slice(0, half));
+  const Q2 = Q.map(r => r.slice(half));
+  const K2 = K.map(r => r.slice(half));
+  const V2 = V.map(r => r.slice(half));
+  const h1 = computeAttention(Q1, K1, V1);
+  const h2 = computeAttention(Q2, K2, V2);
+  return { head1: h1, head2: h2 };
+}
+
+function computeFeedForward(embeddings) {
+  const rng = seededRandom(42);
+  const W1 = Array.from({length: EMBED_DIM}, () =>
+    Array.from({length: EMBED_DIM * 2}, () => (rng() - 0.5) * 0.6)
+  );
+  const W2 = Array.from({length: EMBED_DIM * 2}, () =>
+    Array.from({length: EMBED_DIM}, () => (rng() - 0.5) * 0.6)
+  );
+  return embeddings.map(row => {
+    const hidden = row.map((v, i) => {
+      let s = 0;
+      for (let k = 0; k < EMBED_DIM; k++) s += v * W1[k][i];
+      return relu(s);
+    });
+    const output = hidden.map((v, i) => {
+      let s = 0;
+      for (let k = 0; k < hidden.length; k++) s += v * W2[k][i];
+      return s;
+    });
+    return { hidden, output };
+  });
+}
+
+function computeOutputProbs(hiddenStates, vocab) {
+  const rng = seededRandom(123);
+  const Wout = vocab.map(() =>
+    Array.from({length: EMBED_DIM}, () => (rng() - 0.5) * 0.3)
+  );
+  return hiddenStates.map(row => {
+    const logits = vocab.map((_, vi) => {
+      let s = 0;
+      for (let k = 0; k < EMBED_DIM; k++) s += row[k] * Wout[vi][k];
+      return s;
+    });
+    return softmax(logits);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// FULL PIPELINE COMPUTATION
+// ═══════════════════════════════════════════════════════════════
+function computeAll() {
+  const { tokens, ids, vocab } = tokenize(S.text);
+  S.tokens = tokens;
+  S.tokenIds = ids;
+  S.vocab = vocab;
+  S.embeddings = computeEmbeddings(ids, vocab);
+  S.posEncodings = computePositionalEncoding(tokens.length, EMBED_DIM);
+  S.combined = addMatrices(S.embeddings, S.posEncodings);
+  const { Q, K, V } = computeQKV(S.combined, vocab);
+  S.Q = Q; S.K = K; S.V = V;
+  const attn = computeAttention(Q, K, V);
+  S.attnScores = attn.scores;
+  S.attnWeights = attn.weights;
+  const mha = computeMultiHeadAttention(Q, K, V);
+  S.head1Weights = mha.head1.weights;
+  S.head2Weights = mha.head2.weights;
+  S.ffOutputs = computeFeedForward(S.combined);
+  S.residualOutputs = S.ffOutputs.map((ff, i) =>
+    ff.output.map((v, j) => v + S.combined[i][j])
+  );
+  S.normOutputs = S.residualOutputs.map(row => layerNorm(row));
+  S.outputProbs = computeOutputProbs(S.normOutputs, vocab);
+  S.currentStep = 0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ARCHITECTURE DIAGRAM
+// ═══════════════════════════════════════════════════════════════
+function renderArchDiagram() {
+  const panel = document.getElementById('arch-panel');
+  const arch = S.architecture;
+  let html = '';
+
+  if (arch === 'encoder-decoder') {
+    html += `<div class="arch-title">Architecture</div>`;
+    html += `<div class="encoder-decoder-wrap">`;
+    // Encoder stack
+    html += `<div>`;
+    html += `<div class="stack-label">Encoder</div>`;
+    const encBlocks = [
+      {id:'tokens', label:'Tokens', sub:'Input'},
+      {id:'embeddings', label:'Embeddings', sub:'Lookup'},
+      {id:'positional', label:'Pos. Encoding', sub:'Sin/Cos'},
+      {id:'attention', label:'Self-Attention', sub:'Q·K·V'},
+      {id:'ff', label:'Feed-Forward', sub:'MLP'},
+      {id:'residual', label:'Residual', sub:'Skip +'},
+      {id:'norm', label:'Layer Norm', sub:'μ,σ'}
+    ];
+    encBlocks.forEach((b, i) => {
+      html += `<div class="arch-block" data-block="${b.id}"><div class="block-label">${b.label}</div><div class="arch-sublabel">${b.sub}</div></div>`;
+      if (i < encBlocks.length - 1) html += `<div class="arch-arrow" data-arrow="${b.id}">↓</div>`;
+    });
+    html += `</div>`;
+    // Decoder stack
+    html += `<div>`;
+    html += `<div class="stack-label">Decoder</div>`;
+    const decBlocks = [
+      {id:'tokens', label:'Tokens', sub:'Output'},
+      {id:'embeddings', label:'Embeddings', sub:'Lookup'},
+      {id:'positional', label:'Pos. Encoding', sub:'Sin/Cos'},
+      {id:'attention', label:'Self-Attention', sub:'Masked'},
+      {id:'ff', label:'Feed-Forward', sub:'MLP'},
+      {id:'residual', label:'Residual', sub:'Skip +'},
+      {id:'norm', label:'Layer Norm', sub:'μ,σ'},
+      {id:'output', label:'Output Head', sub:'Softmax'}
+    ];
+    decBlocks.forEach((b, i) => {
+      html += `<div class="arch-block" data-block="${b.id}"><div class="block-label">${b.label}</div><div class="arch-sublabel">${b.sub}</div></div>`;
+      if (i < decBlocks.length - 1) html += `<div class="arch-arrow" data-arrow="${b.id}">↓</div>`;
+    });
+    html += `</div></div>`;
+    // Cross-attention indicator
+    html += `<div class="cross-attn-arrow" data-block="cross-attn">⟵ Cross-Attention ⟶</div>`;
+  } else {
+    html += `<div class="arch-title">Architecture (${arch === 'encoder-only' ? 'Encoder-Only' : 'Decoder-Only'})</div>`;
+    const blocks = [
+      {id:'tokens', label:'Tokens', sub:'Input'},
+      {id:'embeddings', label:'Embeddings', sub:'Lookup'},
+      {id:'positional', label:'Pos. Encoding', sub:'Sin/Cos'},
+      {id:'attention', label:'Self-Attention', sub: arch === 'decoder-only' ? 'Masked' : 'Q·K·V'},
+      {id:'ff', label:'Feed-Forward', sub:'MLP'},
+      {id:'residual', label:'Residual', sub:'Skip +'},
+      {id:'norm', label:'Layer Norm', sub:'μ,σ'},
+      {id:'output', label:'Output Head', sub:'Softmax'}
+    ];
+    blocks.forEach((b, i) => {
+      html += `<div class="arch-block" data-block="${b.id}"><div class="block-label">${b.label}</div><div class="arch-sublabel">${b.sub}</div></div>`;
+      if (i < blocks.length - 1) html += `<div class="arch-arrow" data-arrow="${b.id}">↓</div>`;
+    });
+  }
+  panel.innerHTML = html;
+}
+
+function highlightArchBlocks(step) {
+  const activeBlocks = S.stepBlocks[step] || [];
+  document.querySelectorAll('.arch-block').forEach(el => {
+    el.classList.toggle('active', activeBlocks.includes(el.dataset.block));
+  });
+  document.querySelectorAll('.arch-arrow').forEach(el => {
+    el.classList.toggle('active', activeBlocks.includes(el.dataset.arrow));
+  });
+  const crossEl = document.querySelector('.cross-attn-arrow');
+  if (crossEl) crossEl.classList.toggle('active', step === 3);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STEP INDICATOR
+// ═══════════════════════════════════════════════════════════════
+function renderStepIndicator() {
+  const el = document.getElementById('step-indicator');
+  let html = '';
+  S.steps.forEach((name, i) => {
+    const cls = i < S.currentStep ? 'done' : i === S.currentStep ? 'current' : '';
+    html += `<div class="step-dot ${cls}" data-step="${i}" title="${name}"></div>`;
+  });
+  html += `<span class="step-dot-label" style="margin-left:8px">Step ${S.currentStep + 1} / ${S.steps.length}</span>`;
+  el.innerHTML = html;
+  el.querySelectorAll('.step-dot').forEach(d => {
+    d.addEventListener('click', () => { S.currentStep = parseInt(d.dataset.step); renderStep(); });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// VISUALIZATION RENDERERS
+// ═══════════════════════════════════════════════════════════════
+const COLORS = ['#58a6ff','#3fb950','#d29922','#f85149','#bc8cff','#f778ba','#39d2c0','#ff9f43','#a29bfe','#fd79a8','#00cec9','#e17055'];
+
+function tokenColor(idx) { return COLORS[idx % COLORS.length]; }
+
+function renderTokenization() {
+  let html = `<div class="viz-section"><h3>Tokenization <span>Splitting text into tokens</span></h3>`;
+  html += `<div class="token-chips">`;
+  S.tokens.forEach((t, i) => {
+    const c = tokenColor(i);
+    html += `<div class="token-chip" style="border-color:${c};background:${c}15">
+      <span class="tok-text" style="color:${c}">${t}</span>
+      <span class="tok-id mono">id: ${S.tokenIds[i]}</span>
+    </div>`;
+  });
+  html += `</div>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-top:8px">The input sentence is split into ${S.tokens.length} tokens. Each token is assigned a unique ID from the vocabulary (${S.vocab.length} tokens total).</p>`;
+  html += `</div>`;
+  return html;
+}
+
+function renderEmbeddings() {
+  let html = `<div class="viz-section"><h3>Embeddings <span>Token → Dense Vector</span></h3>`;
+  S.tokens.forEach((t, i) => {
+    const emb = S.embeddings[i];
+    const c = tokenColor(i);
+    html += `<div class="emb-row">
+      <span class="emb-label" style="color:${c}">${t}</span>
+      <div class="emb-bars">`;
+    emb.forEach(v => {
+      const h = Math.abs(v) * 14;
+      const col = v >= 0 ? c : '#f8514980';
+      html += `<div class="emb-bar" style="height:${Math.max(1,h)}px;background:${col}"></div>`;
+    });
+    html += `</div>`;
+    if (S.advanced) {
+      html += `<span class="emb-vals mono">[${emb.map(v => v.toFixed(2)).join(', ')}]</span>`;
+    }
+    html += `</div>`;
+  });
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-top:8px">Each token is mapped to a ${EMBED_DIM}-dimensional vector via a learned embedding table. Similar tokens should have similar embeddings.</p>`;
+  html += `</div>`;
+  return html;
+}
+
+function renderPositionalEncoding() {
+  let html = `<div class="viz-section"><h3>Positional Encoding <span>Adding position information</span></h3>`;
+  html += `<div style="overflow-x:auto"><table class="heatmap" style="font-size:.7rem">`;
+  html += `<tr><th></th>`;
+  for (let j = 0; j < EMBED_DIM; j++) html += `<th style="width:40px;text-align:center">${j}</th>`;
+  html += `</tr>`;
+  S.tokens.forEach((t, i) => {
+    const c = tokenColor(i);
+    html += `<tr><th style="color:${c};text-align:right;padding-right:8px">${t}</th>`;
+    for (let j = 0; j < EMBED_DIM; j++) {
+      const pe = S.posEncodings[i][j];
+      const combined = S.combined[i][j];
+      const intensity = Math.min(1, Math.abs(pe));
+      const bg = pe >= 0 ? `rgba(88,166,255,${intensity * 0.6})` : `rgba(248,81,73,${intensity * 0.6})`;
+      html += `<td style="background:${bg}" data-val="PE:${pe.toFixed(3)} → ${combined.toFixed(3)}">${S.advanced ? pe.toFixed(2) : ''}</td>`;
+    }
+    html += `</tr>`;
+  });
+  html += `</table></div>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-top:8px">Positional encodings use sine and cosine functions at different frequencies to encode each token's position. These are <em>added</em> to the token embeddings.</p>`;
+  if (S.advanced) {
+    html += `<div class="formula">PE(pos, 2i) = sin(pos / 10000^(2i/d))\nPE(pos, 2i+1) = cos(pos / 10000^(2i/d))</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderHeatmap(weights, tokens, title, id) {
+  let html = `<div class="heatmap-wrap"><div class="heatmap-title">${title}</div>`;
+  html += `<table class="heatmap" id="${id}"><tr><th></th>`;
+  tokens.forEach((t, j) => {
+    const c = tokenColor(j);
+    html += `<th style="color:${c}">${t.length > 6 ? t.slice(0,5)+'…' : t}</th>`;
+  });
+  html += `</tr>`;
+  tokens.forEach((t, i) => {
+    const c = tokenColor(i);
+    html += `<tr><th style="color:${c};text-align:right;padding-right:6px">${t.length > 6 ? t.slice(0,5)+'…' : t}</th>`;
+    weights[i].forEach((w, j) => {
+      const intensity = w;
+      const r = Math.round(255 * intensity);
+      const g = Math.round(100 * (1 - intensity));
+      const b = Math.round(255 * (1 - intensity) * 0.5);
+      const bg = `rgba(${r > 128 ? r : 40}, ${g > 80 ? g : 60}, ${120 + Math.round(intensity * 135)}, ${0.15 + intensity * 0.85})`;
+      html += `<td style="background:${bg}" data-val="${w.toFixed(4)}">${S.advanced ? w.toFixed(2) : ''}</td>`;
+    });
+    html += `</tr>`;
+  });
+  html += `</table></div>`;
+  return html;
+}
+
+function renderSelfAttention() {
+  let html = `<div class="viz-section"><h3>Self-Attention <span>Query · Key · Value</span></h3>`;
+  html += `<div class="analogy">💡 <strong>Analogy:</strong> Think of attention like a library search. Each token asks a <strong style="color:var(--accent)">Question</strong> (Query), looks at all the <strong style="color:var(--accent2)">Key labels</strong> on the shelves, and retrieves the most relevant <strong style="color:var(--accent3)">Book content</strong> (Value).</div>`;
+  html += renderHeatmap(S.attnWeights, S.tokens, 'Attention Weights (softmax of QK<sup>T</sup>/√d)', 'attn-heatmap');
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-top:8px">Each row shows how much a token "pays attention" to every other token. Brighter cells = higher attention weight. Each row sums to 1.0.</p>`;
+  if (S.advanced) {
+    html += `<div class="formula">Attention(Q, K, V) = softmax(QK<sup>T</sup> / √d<sub>k</sub>) · V</div>`;
+    html += `<p style="font-size:.78rem;color:var(--text2)">Q (Query): ${S.Q.length}×${EMBED_DIM} matrix — "What am I looking for?"<br>`;
+    html += `K (Key): ${S.K.length}×${EMBED_DIM} matrix — "What do I contain?"<br>`;
+    html += `V (Value): ${S.V.length}×${EMBED_DIM} matrix — "What information do I provide?"</p>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderMultiHeadAttention() {
+  let html = `<div class="viz-section"><h3>Multi-Head Attention <span>Multiple attention perspectives</span></h3>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-bottom:12px">Instead of one attention function, multi-head attention runs several in parallel. Each "head" learns to focus on different relationships (syntax, semantics, position, etc.).</p>`;
+  html += `<div class="heatmaps-row">`;
+  html += renderHeatmap(S.head1Weights, S.tokens, 'Head 1', 'head1-heatmap');
+  html += renderHeatmap(S.head2Weights, S.tokens, 'Head 2', 'head2-heatmap');
+  html += `</div>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-top:8px">Notice the two heads attend to different patterns. In a real transformer, there are typically 8-16 heads.</p>`;
+  html += `</div>`;
+  return html;
+}
+
+function renderFeedForward() {
+  let html = `<div class="viz-section"><h3>Feed-Forward Network <span>Position-wise MLP</span></h3>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-bottom:8px">After attention, each token's representation passes through a simple 2-layer neural network independently. This adds non-linear processing capacity.</p>`;
+  S.tokens.forEach((t, i) => {
+    const c = tokenColor(i);
+    const ff = S.ffOutputs[i];
+    html += `<div style="margin:6px 0"><span style="color:${c};font-weight:600;font-size:.82rem">${t}</span>`;
+    html += `<div class="emb-bars" style="height:20px;margin-top:2px">`;
+    ff.hidden.slice(0, EMBED_DIM).forEach(v => {
+      const h = Math.min(20, Math.abs(v) * 10);
+      html += `<div class="emb-bar" style="height:${Math.max(1,h)}px;background:${v > 0 ? c : '#f8514960'}"></div>`;
+    });
+    html += `</div></div>`;
+  });
+  if (S.advanced) {
+    html += `<div class="formula">FFN(x) = max(0, xW₁ + b₁)W₂ + b₂</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderResidual() {
+  let html = `<div class="viz-section"><h3>Residual Connections <span>Skip connections</span></h3>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-bottom:8px">Residual connections add the original input back to the sub-layer output. This helps gradients flow through deep networks and preserves information.</p>`;
+  S.tokens.forEach((t, i) => {
+    const c = tokenColor(i);
+    html += `<div style="margin:4px 0;display:flex;align-items:center;gap:8px">`;
+    html += `<span style="color:${c};min-width:80px;text-align:right;font-size:.82rem">${t}</span>`;
+    html += `<span style="font-size:.7rem;color:var(--text2)">emb + sublayer =</span>`;
+    html += `<div class="emb-bars" style="height:18px">`;
+    S.residualOutputs[i].forEach((v, j) => {
+      const orig = S.combined[i][j];
+      const h = Math.abs(v) * 8;
+      html += `<div class="emb-bar" style="height:${Math.max(1,h)}px;background:${Math.abs(v) > Math.abs(orig) ? c : '#8b949e'}"></div>`;
+    });
+    html += `</div></div>`;
+  });
+  html += `<div class="formula" style="margin-top:8px">output = LayerNorm(x + Sublayer(x))</div>`;
+  html += `</div>`;
+  return html;
+}
+
+function renderLayerNorm() {
+  let html = `<div class="viz-section"><h3>Layer Normalization <span>Stabilizing activations</span></h3>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-bottom:8px">Layer normalization normalizes each token's vector to have zero mean and unit variance, which stabilizes training.</p>`;
+  S.tokens.forEach((t, i) => {
+    const c = tokenColor(i);
+    const normed = S.normOutputs[i];
+    const mean = normed.reduce((a, b) => a + b, 0) / normed.length;
+    html += `<div style="margin:4px 0;display:flex;align-items:center;gap:8px">`;
+    html += `<span style="color:${c};min-width:80px;text-align:right;font-size:.82rem">${t}</span>`;
+    html += `<div class="emb-bars" style="height:18px">`;
+    normed.forEach(v => {
+      const h = Math.abs(v) * 10;
+      html += `<div class="emb-bar" style="height:${Math.max(1,h)}px;background:${v >= 0 ? '#3fb950' : '#f85149'}"></div>`;
+    });
+    html += `</div>`;
+    if (S.advanced) html += `<span class="mono" style="font-size:.65rem;color:var(--text2)">μ≈${mean.toFixed(4)}</span>`;
+    html += `</div>`;
+  });
+  html += `<div class="formula" style="margin-top:8px">LayerNorm(x) = (x - μ) / √(σ² + ε) · γ + β</div>`;
+  html += `</div>`;
+  return html;
+}
+
+function renderOutputProbs() {
+  let html = `<div class="viz-section"><h3>Output Probabilities <span>Next token prediction</span></h3>`;
+  html += `<p style="font-size:.82rem;color:var(--text2);margin-bottom:12px">The final hidden states are projected to vocabulary logits and passed through softmax to get probability distributions over possible next tokens.</p>`;
+  S.tokens.forEach((t, i) => {
+    const c = tokenColor(i);
+    const probs = S.outputProbs[i];
+    const sorted = probs.map((p, j) => ({ token: S.vocab[j], prob: p, idx: j }))
+      .sort((a, b) => b.prob - a.prob).slice(0, 6);
+    html += `<div style="margin:10px 0"><span style="color:${c};font-weight:600;font-size:.85rem">After "${t}":</span>`;
+    sorted.forEach((item, rank) => {
+      const pct = (item.prob * 100).toFixed(1);
+      const isTop = rank === 0;
+      const barColor = isTop ? c : '#30363d';
+      html += `<div class="prob-row">
+        <span class="prob-label" style="color:${isTop ? c : 'var(--text2)'}">${item.token}</span>
+        <div class="prob-bar-bg"><div class="prob-bar-fill ${isTop ? 'top' : ''}" style="width:${Math.max(2, item.prob * 100)}%;background:${barColor}">${pct}%</div></div>
+      </div>`;
+    });
+    html += `</div>`;
+  });
+  html += `</div>`;
+  return html;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXPLANATIONS
+// ═══════════════════════════════════════════════════════════════
+function getExplanation(step) {
+  const explanations = [
+    {
+      title: 'Step 1: Tokenization',
+      simple: `<p>The sentence is broken into individual words (tokens). Each token gets a unique ID number. This is like looking up words in a dictionary to find their page numbers.</p><p>Why? Neural networks can't process raw text — they need numbers!</p>`,
+      advanced: `<p>Tokenization maps each subword/word to an integer ID from a fixed vocabulary. The vocabulary size determines the embedding table dimensions.</p><div class="formula">tokens = ["${S.tokens.join('", "')}"]\nids = [${S.tokenIds.join(', ')}]</div>`
+    },
+    {
+      title: 'Step 2: Embeddings',
+      simple: `<p>Each token ID is converted to a dense vector of numbers. Think of it as giving each word a "fingerprint" — a list of numbers that captures its meaning.</p><p>Words with similar meanings will have similar vectors. These vectors are learned during training.</p>`,
+      advanced: `<p>Each token ID indexes into an embedding matrix E ∈ ℝ^(${S.vocab.length} × ${EMBED_DIM}). The embedding converts discrete tokens to continuous vectors.</p><div class="formula">embedding = E[token_id]  (dimension: ${EMBED_DIM})</div>`
+    },
+    {
+      title: 'Step 3: Positional Encoding',
+      simple: `<p>Since attention doesn't know word order, we add "position information" to each token. This is done using sine and cosine waves at different frequencies — like giving each position a unique fingerprint.</p><p>The positional encoding is <em>added</em> to the token embedding.</p>`,
+      advanced: `<p>Positional encodings use sinusoidal functions to create unique position representations that allow the model to attend to relative positions.</p><div class="formula">PE(pos, 2i) = sin(pos / 10000^(2i/d_model))\nPE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))\ncombined = embedding + PE</div>`
+    },
+    {
+      title: 'Step 4: Self-Attention',
+      simple: `<p>This is the heart of the Transformer! Each token looks at every other token and decides how much "attention" to pay to each one.</p><p>Think of it like a conversation: each word asks "who is relevant to me?" (Query), compares against what every word offers (Key), and gathers the information (Value).</p><p>The heatmap shows attention weights — brighter = more attention.</p>`,
+      advanced: `<p>Self-attention computes compatibility between all token pairs using scaled dot-product attention.</p><div class="formula">Attention(Q, K, V) = softmax(QK<sup>T</sup> / √d<sub>k</sub>) · V\n\nQ = combined · W_Q  (queries)\nK = combined · W_K  (keys)\nV = combined · W_V  (values)\n\nd_k = ${EMBED_DIM}, √d_k = ${Math.sqrt(EMBED_DIM).toFixed(3)}</div>`
+    },
+    {
+      title: 'Step 5: Multi-Head Attention',
+      simple: `<p>Instead of computing attention once, we do it multiple times ("heads") in parallel. Each head can learn different types of relationships — one might focus on grammar, another on meaning.</p><p>The two heatmaps show different attention patterns learned by each head.</p>`,
+      advanced: `<p>Multi-head attention projects Q, K, V into multiple lower-dimensional subspaces, computes attention independently in each, then concatenates.</p><div class="formula">MultiHead(Q,K,V) = Concat(head_1, ..., head_h) · W_O\nhead_i = Attention(QW_Q_i, KW_K_i, VW_V_i)</div>`
+    },
+    {
+      title: 'Step 6: Feed-Forward Network',
+      simple: `<p>After attention, each token is processed independently through a small neural network. This adds extra processing power — it's like each word getting some "thinking time" on its own.</p><p>The network expands the dimension, applies ReLU activation, then projects back.</p>`,
+      advanced: `<p>Position-wise feed-forward network applies the same MLP to each position independently.</p><div class="formula">FFN(x) = max(0, xW₁ + b₁)W₂ + b₂\n\nHidden dim: ${EMBED_DIM * 2}, Input/Output dim: ${EMBED_DIM}</div>`
+    },
+    {
+      title: 'Step 7: Residual Connections',
+      simple: `<p>Every sub-layer (attention, feed-forward) has a "shortcut" that adds the original input back. This is like saying "don't forget what you started with!"</p><p>This helps information flow through the network and prevents the signal from disappearing in deep networks.</p>`,
+      advanced: `<p>Residual connections implement the formula: output = LayerNorm(x + Sublayer(x)). The skip connection ensures gradients can flow directly through the network during backpropagation.</p><div class="formula">residual_output = x + Sublayer(x)\n\nThis creates an "identity path" for gradients.</div>`
+    },
+    {
+      title: 'Step 8: Layer Normalization',
+      simple: `<p>Layer normalization adjusts each token's vector so it has a consistent scale (mean ≈ 0, variance ≈ 1). This keeps the numbers in a reasonable range and helps training be stable.</p>`,
+      advanced: `<p>Layer normalization normalizes across the feature dimension for each token independently.</p><div class="formula">LayerNorm(x) = γ · (x - μ) / √(σ² + ε) + β\n\nμ = mean(x), σ² = variance(x), ε = ${1e-8}</div>`
+    },
+    {
+      title: 'Step 9: Output Probabilities',
+      simple: `<p>Finally, the model predicts what token should come next! For each position, it computes a probability distribution over the entire vocabulary.</p><p>The highest probability token is the model's prediction. In a language model, this is how text is generated one token at a time.</p>`,
+      advanced: `<p>The output head projects hidden states to vocabulary logits, then applies softmax to get a probability distribution.</p><div class="formula">logits = h · W_output  (shape: ${S.tokens.length} × ${S.vocab.length})\nprobs = softmax(logits, dim=-1)\n\nVocabulary size: ${S.vocab.length}</div>`
+    }
+  ];
+  return explanations[step];
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN RENDER
+// ═══════════════════════════════════════════════════════════════
+function renderStep() {
+  const step = S.currentStep;
+  const titleEl = document.getElementById('step-title');
+  const subtitleEl = document.getElementById('step-subtitle');
+  const contentEl = document.getElementById('viz-content');
+  const explainEl = document.getElementById('explanation');
+
+  titleEl.textContent = S.steps[step];
+  subtitleEl.textContent = `Step ${step + 1} of ${S.steps.length} — ${S.architecture.replace('-', ' → ')}`;
+
+  const renderers = [
+    renderTokenization, renderEmbeddings, renderPositionalEncoding,
+    renderSelfAttention, renderMultiHeadAttention, renderFeedForward,
+    renderResidual, renderLayerNorm, renderOutputProbs
+  ];
+  contentEl.innerHTML = renderers[step]();
+
+  const expl = getExplanation(step);
+  explainEl.innerHTML = `<h3>${expl.title}</h3>${S.advanced ? expl.advanced : expl.simple}`;
+
+  highlightArchBlocks(step);
+  renderStepIndicator();
+  updateButtonStates();
+}
+
+function updateButtonStates() {
+  document.getElementById('btnPrev').disabled = S.currentStep <= 0;
+  document.getElementById('btnNext').disabled = S.currentStep >= S.steps.length - 1;
+  document.getElementById('btnPlay').classList.toggle('active', S.playing);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PLAYBACK CONTROLS
+// ═══════════════════════════════════════════════════════════════
+function getInterval() {
+  return Math.max(300, 2500 - S.speed * 220);
+}
+
+function startPlaying() {
+  if (S.playing) return;
+  S.playing = true;
+  updateButtonStates();
+  tick();
+}
+
+function tick() {
+  if (!S.playing) return;
+  if (S.currentStep < S.steps.length - 1) {
+    S.currentStep++;
+    renderStep();
+    S.playTimer = setTimeout(tick, getInterval());
+  } else {
+    stopPlaying();
+  }
+}
+
+function stopPlaying() {
+  S.playing = false;
+  clearTimeout(S.playTimer);
+  updateButtonStates();
+}
+
+function resetAll() {
+  stopPlaying();
+  computeAll();
+  renderStep();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EVENT LISTENERS
+// ═══════════════════════════════════════════════════════════════
+document.getElementById('btnPlay').addEventListener('click', startPlaying);
+document.getElementById('btnPause').addEventListener('click', stopPlaying);
+document.getElementById('btnNext').addEventListener('click', () => {
+  stopPlaying();
+  if (S.currentStep < S.steps.length - 1) { S.currentStep++; renderStep(); }
+});
+document.getElementById('btnPrev').addEventListener('click', () => {
+  stopPlaying();
+  if (S.currentStep > 0) { S.currentStep--; renderStep(); }
+});
+document.getElementById('btnReset').addEventListener('click', resetAll);
+
+document.getElementById('speedSlider').addEventListener('input', e => {
+  S.speed = parseInt(e.target.value);
+});
+
+document.getElementById('modeToggle').addEventListener('change', e => {
+  S.advanced = e.target.checked;
+  document.getElementById('modeLabel').textContent = S.advanced ? 'Advanced' : 'Simplified';
+  renderStep();
+});
+
+document.getElementById('archSelect').addEventListener('change', e => {
+  S.architecture = e.target.value;
+  renderArchDiagram();
+  resetAll();
+});
+
+document.getElementById('inputText').addEventListener('input', e => {
+  S.text = e.target.value;
+  resetAll();
+});
+
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    S.text = btn.dataset.text;
+    document.getElementById('inputText').value = S.text;
+    resetAll();
+  });
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if (e.key === 'ArrowRight' || e.key === 'l') { stopPlaying(); if (S.currentStep < S.steps.length - 1) { S.currentStep++; renderStep(); } }
+  if (e.key === 'ArrowLeft' || e.key === 'h') { stopPlaying(); if (S.currentStep > 0) { S.currentStep--; renderStep(); } }
+  if (e.key === ' ') { e.preventDefault(); S.playing ? stopPlaying() : startPlaying(); }
+  if (e.key === 'r') resetAll();
+});
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+renderArchDiagram();
+computeAll();
+renderStep();
+</script>
+</body>
+</html>

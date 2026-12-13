@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voxel Frontier</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100vw; height:100vh; overflow:hidden; background:#000; font-family:'Segoe UI',Arial,sans-serif; user-select:none; }
+  #gl { position:fixed; top:0; left:0; width:100vw; height:100vh; display:block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:10; }
+
+  /* Crosshair */
+  #crosshair { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:22px; height:22px; }
+  #crosshair::before, #crosshair::after { content:''; position:absolute; background:rgba(255,255,255,0.85); }
+  #crosshair::before { left:10px; top:2px; width:2px; height:18px; }
+  #crosshair::after  { left:2px; top:10px; width:18px; height:2px; }
+
+  /* Status bars (health / hunger) */
+  #statusBars { position:absolute; left:16px; bottom:96px; display:flex; flex-direction:column; gap:8px; }
+  .barWrap { display:flex; align-items:center; gap:8px; }
+  .barLabel { color:#fff; font-size:13px; font-weight:600; text-shadow:1px 1px 2px #000; width:56px; text-align:right; }
+  .barOuter { width:180px; height:14px; background:rgba(0,0,0,0.55); border:1px solid rgba(255,255,255,0.35); border-radius:3px; overflow:hidden; }
+  .barInner { height:100%; transition:width .25s ease; }
+  #healthBar { background:linear-gradient(180deg,#ff5b5b,#c81e1e); width:100%; }
+  #hungerBar { background:linear-gradient(180deg,#ffb04d,#c8781e); width:100%; }
+
+  /* Hotbar */
+  #hotbar { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:6px; padding:6px; background:rgba(0,0,0,0.45); border-radius:8px; }
+  .slot { width:52px; height:52px; background:rgba(20,20,20,0.75); border:2px solid #555; border-radius:6px; position:relative; display:flex; align-items:center; justify-content:center; }
+  .slot.active { border-color:#fff; box-shadow:0 0 10px rgba(255,255,255,0.6); background:rgba(60,60,60,0.85); }
+  .slot .icon { width:34px; height:34px; border-radius:4px; }
+  .slot .count { position:absolute; right:3px; bottom:1px; color:#fff; font-size:12px; font-weight:700; text-shadow:1px 1px 1px #000; }
+  .slot .key { position:absolute; left:3px; top:1px; color:#aaa; font-size:10px; }
+  .slotName { position:absolute; left:50%; bottom:74px; transform:translateX(-50%); color:#fff; font-size:14px; font-weight:600; text-shadow:1px 1px 2px #000; white-space:nowrap; }
+
+  /* Info panel */
+  #info { position:absolute; top:12px; left:12px; color:#fff; font-size:13px; line-height:1.55; text-shadow:1px 1px 2px #000; background:rgba(0,0,0,0.35); padding:8px 12px; border-radius:6px; }
+  #info b { color:#ffd76a; }
+
+  /* Message toast */
+  #toast { position:absolute; top:18%; left:50%; transform:translateX(-50%); color:#fff; font-size:16px; font-weight:600; text-shadow:1px 1px 3px #000; background:rgba(0,0,0,0.5); padding:8px 18px; border-radius:6px; opacity:0; transition:opacity .3s; }
+  #toast.show { opacity:1; }
+
+  /* Start overlay */
+  #overlay { position:fixed; inset:0; background:rgba(8,10,18,0.88); z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; text-align:center; cursor:pointer; }
+  #overlay h1 { font-size:44px; letter-spacing:2px; margin-bottom:10px; color:#8fd15f; text-shadow:0 0 18px rgba(120,220,90,0.5); }
+  #overlay p { font-size:15px; line-height:1.8; color:#ccc; max-width:560px; }
+  #overlay .keys { margin-top:18px; display:grid; grid-template-columns:auto auto; gap:6px 22px; font-size:14px; text-align:left; }
+  #overlay .keys span:nth-child(odd) { color:#ffd76a; font-weight:700; text-align:right; }
+  #overlay .startBtn { margin-top:26px; padding:12px 40px; font-size:18px; font-weight:700; background:#3f9b3f; border:none; border-radius:8px; color:#fff; cursor:pointer; }
+  #overlay .startBtn:hover { background:#4cb34c; }
+  #overlay.hidden { display:none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="statusBars">
+    <div class="barWrap"><span class="barLabel">Health</span><div class="barOuter"><div class="barInner" id="healthBar"></div></div></div>
+    <div class="barWrap"><span class="barLabel">Hunger</span><div class="barOuter"><div class="barInner" id="hungerBar"></div></div></div>
+  </div>
+  <div id="hotbar"></div>
+  <div class="slotName" id="slotName"></div>
+  <div id="info"></div>
+  <div id="toast"></div>
+</div>
+
+<div id="overlay">
+  <h1>VOXEL FRONTIER</h1>
+  <p>A procedurally generated voxel world. Explore, mine resources, and build.</p>
+  <div class="keys">
+    <span>W A S D</span><span>Move</span>
+    <span>SPACE</span><span>Jump</span>
+    <span>Mouse</span><span>Look around</span>
+    <span>Left Click</span><span>Mine block</span>
+    <span>Right Click</span><span>Place block</span>
+    <span>1 - 9</span><span>Select hotbar slot</span>
+    <span>Scroll</span><span>Cycle hotbar</span>
+    <span>F</span><span>Toggle fly mode</span>
+    <span>Esc</span><span>Release mouse</span>
+  </div>
+  <button class="startBtn" id="startBtn">CLICK TO PLAY</button>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+   VOXEL FRONTIER - single-file voxel game
+   Raw WebGL renderer, procedural chunked terrain, mining/building,
+   day-night cycle, weather, HUD. No external dependencies.
+   ===================================================================== */
+
+/* ----------------------------- CONFIG ----------------------------- */
+const CHUNK = 16;            // chunk size in X/Z
+const WORLD_H = 64;          // world height in blocks
+const SEA_LEVEL = 26;
+const RENDER_DIST = 4;       // chunk radius rendered
+const UNLOAD_DIST = 6;       // chunk radius kept in memory
+const GRAVITY = 26;
+const JUMP_VEL = 8.6;
+const WALK_SPEED = 5.2;
+const FLY_SPEED = 11;
+const PLAYER_W = 0.6;        // player collision box width
+const PLAYER_H = 1.8;        // player height
+const EYE_H = 1.62;
+const REACH = 5.5;           // block interaction reach
+const DAY_LENGTH = 240;      // seconds per full day
+
+/* ----------------------------- BLOCKS ----------------------------- */
+// id: 0 air. Each block: name, solid, colors for faces (top/side/bottom)
+const BLOCKS = [
+  { id:0,  name:'Air',        solid:false },
+  { id:1,  name:'Grass',      solid:true, top:[0.36,0.66,0.25], side:[0.42,0.60,0.30], bottom:[0.44,0.32,0.20] },
+  { id:2,  name:'Dirt',       solid:true, top:[0.44,0.32,0.20], side:[0.44,0.32,0.20], bottom:[0.44,0.32,0.20] },
+  { id:3,  name:'Stone',      solid:true, top:[0.52,0.52,0.55], side:[0.52,0.52,0.55], bottom:[0.52,0.52,0.55] },
+  { id:4,  name:'Sand',       solid:true, top:[0.83,0.76,0.50], side:[0.83,0.76,0.50], bottom:[0.83,0.76,0.50] },
+  { id:5,  name:'Wood',       solid:true, top:[0.62,0.47,0.28], side:[0.50,0.36,0.20], bottom:[0.62,0.47,0.28] },
+  { id:6,  name:'Leaves',     solid:true, top:[0.25,0.52,0.18], side:[0.22,0.47,0.16], bottom:[0.22,0.47,0.16] },
+  { id:7,  name:'Water',      solid:false, top:[0.20,0.42,0.75], side:[0.18,0.38,0.70], bottom:[0.16,0.34,0.65] },
+  { id:8,  name:'Snow',       solid:true, top:[0.92,0.94,0.97], side:[0.88,0.90,0.94], bottom:[0.44,0.32,0.20] },
+  { id:9,  name:'Cobble',     solid:true, top:[0.47,0.47,0.49], side:[0.45,0.45,0.47], bottom:[0.45,0.45,0.47] },
+  { id:10, name:'Planks',     solid:true, top:[0.68,0.53,0.32], side:[0.66,0.51,0.30], bottom:[0.68,0.53,0.32] },
+  { id:11, name:'Bedrock',    solid:true, top:[0.13,0.13,0.15], side:[0.13,0.13,0.15], bottom:[0.13,0.13,0.15] },
+  { id:12, name:'Cactus',     solid:true, top:[0.20,0.55,0.25], side:[0.16,0.48,0.22], bottom:[0.20,0.55,0.25] },
+  { id:13, name:'Glass',      solid:true, top:[0.72,0.85,0.90], side:[0.72,0.85,0.90], bottom:[0.72,0.85,0.90], transparent:true },
+  { id:14, name:'Coal Ore',   solid:true, top:[0.35,0.35,0.37], side:[0.35,0.35,0.37], bottom:[0.35,0.35,0.37] },
+  { id:15, name:'Ice',        solid:true, top:[0.68,0.82,0.95], side:[0.66,0.80,0.93], bottom:[0.66,0.80,0.93] },
+];
+const BLOCK_BY_NAME = {};
+for (const b of BLOCKS) BLOCK_BY_NAME[b.name] = b.id;
+
+/* ----------------------------- NOISE ----------------------------- */
+// Deterministic hash-based value noise + fBm. Seedable, no libraries.
+function hash2(x, y, seed) {
+  let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
+  h = (h ^ (h >>> 13)) | 0;
+  h = Math.imul(h, 1274126177);
+  h = (h ^ (h >>> 16)) | 0;
+  return (h >>> 0) / 4294967295;
+}
+function smooth(t) { return t * t * (3 - 2 * t); }
+function valueNoise2(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = smooth(xf), v = smooth(yf);
+  const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed);
+  const c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm2(x, y, seed, octaves, lac, gain) {
+  let amp = 1, freq = 1, sum = 0, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * valueNoise2(x * freq, y * freq, seed + i * 101);
+    norm += amp;
+    amp *= gain;
+    freq *= lac;
+  }
+  return sum / norm;
+}
+function hash3(x, y, z, seed) {
+  let h = (x * 374761393 + y * 668265263 + z * 2147483423 + seed * 99923) | 0;
+  h = (h ^ (h >>> 13)) | 0;
+  h = Math.imul(h, 1274126177);
+  h = (h ^ (h >>> 16)) | 0;
+  return (h >>> 0) / 4294967295;
+}
+function valueNoise3(x, y, z, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = smooth(xf), v = smooth(yf), w = smooth(zf);
+  const c000 = hash3(xi, yi, zi, seed),     c100 = hash3(xi+1, yi, zi, seed);
+  const c010 = hash3(xi, yi+1, zi, seed),  c110 = hash3(xi+1, yi+1, zi, seed);
+  const c001 = hash3(xi, yi, zi+1, seed),  c101 = hash3(xi+1, yi, zi+1, seed);
+  const c011 = hash3(xi, yi+1, zi+1, seed),c111 = hash3(xi+1, yi+1, zi+1, seed);
+  const x00 = c000 + (c100 - c000) * u;
+  const x10 = c010 + (c110 - c010) * u;
+  const x01 = c001 + (c101 - c001) * u;
+  const x11 = c011 + (c111 - c011) * u;
+  const y0 = x00 + (x10 - x00) * v;
+  const y1 = x01 + (x11 - x01) * v;
+  return y0 + (y1 - y0) * w;
+}
+function fbm3(x, y, z, seed, octaves) {
+  let amp = 1, freq = 1, sum = 0, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * valueNoise3(x * freq, y * freq, z * freq, seed + i * 77);
+    norm += amp;
+    amp *= 0.5; freq *= 2;
+  }
+  return sum / norm;
+}
+
+/* ----------------------------- WORLD ----------------------------- */
+const WORLD_SEED = 1337;
+const chunks = new Map();     // "cx,cz" -> chunk object
+const edits = new Map();      // "x,y,z" -> blockId (player edits persisted)
+let chunkGenQueue = [];
+
+function chunkKey(cx, cz) { return cx + ',' + cz; }
+function blockKey(x, y, z) { return x + ',' + y + ',' + z; }
+
+// Biome determination from low-frequency noise
+function biomeAt(wx, wz) {
+  const t = fbm2(wx * 0.004, wz * 0.004, WORLD_SEED + 500, 3, 2, 0.5);   // temperature
+  const m = fbm2(wx * 0.005 + 100, wz * 0.005 + 100, WORLD_SEED + 900, 3, 2, 0.5); // moisture
+  if (t < 0.32) return 'snow';
+  if (t > 0.68 && m < 0.42) return 'desert';
+  if (m > 0.62) return 'forest';
+  return 'plains';
+}
+
+function terrainHeight(wx, wz) {
+  const base = fbm2(wx * 0.012, wz * 0.012, WORLD_SEED, 4, 2, 0.5);
+  const hills = fbm2(wx * 0.03, wz * 0.03, WORLD_SEED + 31, 3, 2, 0.5);
+  let h = SEA_LEVEL - 4 + base * 18 + hills * 8 - 4;
+  return Math.max(2, Math.min(WORLD_H - 6, Math.floor(h)));
+}
+
+function generateChunk(cx, cz) {
+  const data = new Uint8Array(CHUNK * CHUNK * WORLD_H);
+  const wx0 = cx * CHUNK, wz0 = cz * CHUNK;
+  const idx = (x, y, z) => (z * CHUNK + x) * WORLD_H + y;
+
+  for (let x = 0; x < CHUNK; x++) {
+    for (let z = 0; z < CHUNK; z++) {
+      const wx = wx0 + x, wz = wz0 + z;
+      const biome = biomeAt(wx, wz);
+      const h = terrainHeight(wx, wz);
+      for (let y = 0; y < WORLD_H; y++) {
+        let block = 0;
+        if (y === 0) {
+          block = 11; // bedrock floor
+        } else if (y < h - 3) {
+          block = 3; // stone
+          // ore veins in stone
+          if (y > 2 && y < h - 6 && hash3(wx, y, wz, WORLD_SEED + 42) > 0.965) block = 14;
+        } else if (y < h) {
+          block = (biome === 'desert') ? 4 : 2; // subsurface
+        } else if (y === h) {
+          if (biome === 'desert') block = 4;
+          else if (biome === 'snow') block = 8;
+          else if (h <= SEA_LEVEL + 1) block = 4; // beach
+          else block = 1; // grass
+        } else if (y <= SEA_LEVEL && h < SEA_LEVEL) {
+          block = 7; // water fills below sea level
+          if (biome === 'snow' && y === SEA_LEVEL) block = 15; // frozen surface
+        }
+        data[idx(x, y, z)] = block;
+      }
+      // caves: carve with 3D noise in the subsurface
+      for (let y = 3; y < Math.min(h, SEA_LEVEL + 8); y++) {
+        const cave = fbm3(wx * 0.09, y * 0.11, wz * 0.09, WORLD_SEED + 777, 3);
+        if (cave > 0.62) data[idx(x, y, z)] = 0;
+      }
+      // surface decoration: trees & cacti (deterministic per column)
+      if (h > SEA_LEVEL) {
+        const r = hash2(wx, wz, WORLD_SEED + 2024);
+        const biome2 = biomeAt(wx, wz);
+        if (biome2 === 'forest' && r > 0.985 && x > 1 && x < CHUNK - 2 && z > 1 && z < CHUNK - 2) {
+          const th = 4 + Math.floor(hash2(wx, wz, 7) * 3);
+          for (let ty = 1; ty <= th; ty++) if (h + ty < WORLD_H) data[idx(x, h + ty, z)] = 5;
+          for (let lx = -2; lx <= 2; lx++) for (let lz = -2; lz <= 2; lz++) for (let ly = th - 1; ly <= th + 1; ly++) {
+            const tx = x + lx, tz = z + lz;
+            if (tx >= 0 && tx < CHUNK && tz >= 0 && tz < CHUNK && h + ly < WORLD_H) {
+              const i2 = idx(tx, h + ly, tz);
+              if (data[i2] === 0) data[i2] = 6;
+            }
+          }
+        } else if (biome2 === 'desert' && r > 0.992 && x > 1 && x < CHUNK - 2 && z > 1 && z < CHUNK - 2) {
+          const ch = 2 + Math.floor(hash2(wx, wz, 9) * 2);
+          for (let ty = 1; ty <= ch; ty++) if (h + ty < WORLD_H) data[idx(x, h + ty, z)] = 12;
+        } else if ((biome2 === 'plains') && r > 0.995 && x > 1 && x < CHUNK - 2 && z > 1 && z < CHUNK - 2) {
+          const th = 3 + Math.floor(hash2(wx, wz, 11) * 2);
+          for (let ty = 1; ty <= th; ty++) if (h + ty < WORLD_H) data[idx(x, h + ty, z)] = 5;
+          for (let lx = -1; lx <= 1; lx++) for (let lz = -1; lz <= 1; lz++) for (let ly = th - 1; ly <= th + 1; ly++) {
+            const tx = x + lx, tz = z + lz;
+            if (tx >= 0 && tx < CHUNK && tz >= 0 && tz < CHUNK && h + ly < WORLD_H) {
+              const i2 = idx(tx, h + ly, tz);
+              if (data[i2] === 0) data[i2] = 6;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // apply persisted player edits that fall inside this chunk
+  for (const [key, id] of edits) {
+    const parts = key.split(',');
+    const ex = +parts[0], ey = +parts[1], ez = +parts[2];
+    if (ex >= wx0 && ex < wx0 + CHUNK && ez >= wz0 && ez < wz0 + CHUNK && ey >= 0 && ey < WORLD_H) {
+      data[idx(ex - wx0, ey, ez - wz0)] = id;
+    }
+  }
+
+  return { cx, cz, data, mesh: null, dirty: true };
+}
+
+function getBlock(wx, wy, wz) {
+  if (wy < 0 || wy >= WORLD_H) return 0;
+  const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+  const ch = chunks.get(chunkKey(cx, cz));
+  if (!ch) return 0;
+  const lx = wx - cx * CHUNK, lz = wz - cz * CHUNK;
+  return ch.data[(lz * CHUNK + lx) * WORLD_H + wy];
+}
+function setBlock(wx, wy, wz, id) {
+  if (wy < 0 || wy >= WORLD_H) return;
+  const cx = Math.floor(wx / CHUNK), cz = Math.floor(wz / CHUNK);
+  const ch = chunks.get(chunkKey(cx, cz));
+  if (!ch) return;
+  const lx = wx - cx * CHUNK, lz = wz - cz * CHUNK;
+  ch.data[(lz * CHUNK + lx) * WORLD_H + wy] = id;
+  edits.set(blockKey(wx, wy, wz), id);
+  ch.dirty = true;
+  // mark neighbor chunks dirty if block is on the border
+  if (lx === 0) markDirty(cx - 1, cz);
+  if (lx === CHUNK - 1) markDirty(cx + 1, cz);
+  if (lz === 0) markDirty(cx, cz - 1);
+  if (lz === CHUNK - 1) markDirty(cx, cz + 1);
+}
+function markDirty(cx, cz) {
+  const ch = chunks.get(chunkKey(cx, cz));
+  if (ch) ch.dirty = true;
+}
+
+function ensureChunk(cx, cz) {
+  const key = chunkKey(cx, cz);
+  if (!chunks.has(key)) chunks.set(key, generateChunk(cx, cz));
+  return chunks.get(key);
+}
+
+/* ----------------------------- WEBGL SETUP ----------------------------- */
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl', { antialias: false, alpha: false }) || canvas.getContext('experimental-webgl');
+if (!gl) {
+  document.body.innerHTML = '<div style="color:#fff;padding:40px;font-size:18px">WebGL is not supported by this browser.</div>';
+  throw new Error('No WebGL');
+}
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error('Shader error: ' + gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+function makeProgram(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error('Link error: ' + gl.getProgramInfoLog(p));
+  }
+  return p;
+}
+
+/* Terrain shader: per-face color + AO-ish shading + fog + day/night tint */
+const TERRAIN_VS = `
+attribute vec3 aPos;
+attribute vec3 aNormal;
+attribute vec3 aColor;
+uniform mat4 uProj;
+uniform mat4 uView;
+varying vec3 vColor;
+varying vec3 vNormal;
+varying vec3 vWorld;
+varying float vFogDist;
+void main() {
+  vColor = aColor;
+  vNormal = aNormal;
+  vWorld = aPos;
+  vec4 viewPos = uView * vec4(aPos, 1.0);
+  vFogDist = length(viewPos.xyz);
+  gl_Position = uProj * viewPos;
+}`;
+const TERRAIN_FS = `
+precision mediump float;
+varying vec3 vColor;
+varying vec3 vNormal;
+varying vec3 vWorld;
+varying float vFogDist;
+uniform vec3 uSunDir;
+uniform vec3 uAmbient;
+uniform vec3 uFogColor;
+uniform float uFogNear;
+uniform float uFogFar;
+uniform float uAlphaTest;
+void main() {
+  float ndl = max(dot(normalize(vNormal), normalize(uSunDir)), 0.0);
+  vec3 lit = vColor * (uAmbient + vec3(ndl) * 0.75);
+  // simple height fog
+  float fog = clamp((vFogDist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
+  vec3 col = mix(lit, uFogColor, fog);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+/* Sky shader: full-screen gradient with sun/moon disc and stars */
+const SKY_VS = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos;
+  gl_Position = vec4(aPos, 0.9999, 1.0);
+}`;
+const SKY_FS = `
+precision mediump float;
+varying vec2 vUv;
+uniform vec3 uTopColor;
+uniform vec3 uBottomColor;
+uniform vec3 uSunDir;
+uniform float uTime;
+uniform float uNight;
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+void main() {
+  float t = clamp(vUv.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 col = mix(uBottomColor, uTopColor, pow(t, 0.8));
+  // stars at night
+  if (uNight > 0.05) {
+    vec2 sp = floor(vUv * 220.0);
+    float star = step(0.996, hash(sp));
+    col += vec3(star) * uNight * (0.5 + 0.5 * sin(uTime * 2.0 + hash(sp) * 40.0));
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+const terrainProg = makeProgram(TERRAIN_VS, TERRAIN_FS);
+const skyProg = makeProgram(SKY_VS, SKY_FS);
+
+const tLoc = {
+  aPos: gl.getAttribLocation(terrainProg, 'aPos'),
+  aNormal: gl.getAttribLocation(terrainProg, 'aNormal'),
+  aColor: gl.getAttribLocation(terrainProg, 'aColor'),
+  uProj: gl.getUniformLocation(terrainProg, 'uProj'),
+  uView: gl.getUniformLocation(terrainProg, 'uView'),
+  uSunDir: gl.getUniformLocation(terrainProg, 'uSunDir'),
+  uAmbient: gl.getUniformLocation(terrainProg, 'uAmbient'),
+  uFogColor: gl.getUniformLocation(terrainProg, 'uFogColor'),
+  uFogNear: gl.getUniformLocation(terrainProg, 'uFogNear'),
+  uFogFar: gl.getUniformLocation(terrainProg, 'uFogFar'),
+};
+const sLoc = {
+  aPos: gl.getAttribLocation(skyProg, 'aPos'),
+  uTopColor: gl.getUniformLocation(skyProg, 'uTopColor'),
+  uBottomColor: gl.getUniformLocation(skyProg, 'uBottomColor'),
+  uSunDir: gl.getUniformLocation(skyProg, 'uSunDir'),
+  uTime: gl.getUniformLocation(skyProg, 'uTime'),
+  uNight: gl.getUniformLocation(skyProg, 'uNight'),
+};
+
+/* Fullscreen sky quad */
+const skyVBO = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, skyVBO);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+  -1, -1,  1, -1,  -1, 1,
+  -1,  1,  1, -1,   1, 1
+]), gl.STATIC_DRAW);
+
+/* Matrix helpers (column-major, WebGL style) */
+function mat4Perspective(out, fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2);
+  out[0] = f / aspect; out[1] = 0; out[2] = 0; out[3] = 0;
+  out[4] = 0; out[5] = f; out[6] = 0; out[7] = 0;
+  out[8] = 0; out[9] = 0; out[10] = (far + near) / (near - far); out[11] = -1;
+  out[12] = 0; out[13] = 0; out[14] = (2 * far * near) / (near - far); out[15] = 0;
+  return out;
+}
+function mat4LookAt(out, eye, center, up) {
+  let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+  let len = Math.hypot(zx, zy, zz) || 1;
+  zx /= len; zy /= len; zz /= len;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  len = Math.hypot(xx, xy, xz) || 1;
+  xx /= len; xy /= len; xz /= len;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+  out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+  out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+  out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+  out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+  out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+  out[15] = 1;
+  return out;
+}
+
+/* ----------------------------- CHUNK MESHING ----------------------------- */
+// Face table: direction, normal, 4 corner offsets
+const FACES = [
+  { dir:[ 1,0,0], corners:[[1,1,0],[1,0,0],[1,1,1],[1,0,1]], shade:0.80 }, // +X
+  { dir:[-1,0,0], corners:[[0,1,1],[0,0,1],[0,1,0],[0,0,0]], shade:0.80 }, // -X
+  { dir:[0, 1,0], corners:[[0,1,1],[1,1,1],[0,1,0],[1,1,0]], shade:1.00 }, // +Y
+  { dir:[0,-1,0], corners:[[0,0,0],[1,0,0],[0,0,1],[1,0,1]], shade:0.55 }, // -Y
+  { dir:[0,0, 1], corners:[[0,0,1],[1,0,1],[0,1,1],[1,1,1]], shade:0.70 }, // +Z
+  { dir:[0,0,-1], corners:[[1,0,0],[0,0,0],[1,1,0],[0,1,0]], shade:0.70 }, // -Z
+];
+// corner ordering for two triangles: 0,1,2 and 2,1,3 (CCW outward)
+const TRI_IDX = [0,1,2, 2,1,3];
+
+function buildChunkMesh(ch) {
+  const positions = [], normals = [], colors = [], indices = [];
+  const wx0 = ch.cx * CHUNK, wz0 = ch.cz * CHUNK;
+  const idx = (x, y, z) => (z * CHUNK + x) * WORLD_H + y;
+  let vi = 0;
+
+  const getB = (lx, y, lz) => {
+    if (y < 0 || y >= WORLD_H) return 0;
+    if (lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK) return ch.data[idx(lx, y, lz)];
+    // sample neighbor chunk for border faces
+    const wx = wx0 + lx, wz = wz0 + lz;
+    return getBlock(wx, y, wz);
+  };
+
+  for (let x = 0; x < CHUNK; x++) {
+    for (let z = 0; z < CHUNK; z++) {
+      for (let y = 0; y < WORLD_H; y++) {
+        const id = ch.data[idx(x, y, z)];
+        if (id === 0) continue;
+        const blk = BLOCKS[id];
+        if (!blk) continue;
+        const isWater = (id === 7);
+        for (let f = 0; f < 6; f++) {
+          const face = FACES[f];
+          const nx = x + face.dir[0], ny = y + face.dir[1], nz = z + face.dir[2];
+          const neighbor = getB(nx, ny, nz);
+          const nBlk = BLOCKS[neighbor];
+          // draw face if neighbor is air or transparent (and not same water)
+          let draw = false;
+          if (neighbor === 0) draw = true;
+          else if (nBlk && nBlk.transparent && neighbor !== id) draw = true;
+          else if (isWater && neighbor === 0) draw = true;
+          if (!draw) continue;
+
+          let col;
+          if (f === 2) col = blk.top;
+          else if (f === 3) col = blk.bottom;
+          else col = blk.side;
+          const shade = face.shade * (isWater ? 0.9 : 1.0);
+          // slight per-block color variation for texture feel
+          const jitter = (hash3(wx0 + x, y, wz0 + z, 5) - 0.5) * 0.06;
+
+          for (let c = 0; c < 4; c++) {
+            const corner = face.corners[c];
+            positions.push(wx0 + x + corner[0], y + corner[1], wz0 + z + corner[2]);
+            normals.push(face.dir[0], face.dir[1], face.dir[2]);
+            colors.push(
+              Math.min(1, Math.max(0, col[0] * shade + jitter)),
+              Math.min(1, Math.max(0, col[1] * shade + jitter)),
+              Math.min(1, Math.max(0, col[2] * shade + jitter))
+            );
+          }
+          for (let t = 0; t < 6; t++) indices.push(vi + TRI_IDX[t]);
+          vi += 4;
+        }
+      }
+    }
+  }
+
+  if (indices.length === 0) { ch.mesh = null; ch.dirty = false; return; }
+
+  if (ch.mesh) {
+    gl.deleteBuffer(ch.mesh.vbo);
+    gl.deleteBuffer(ch.mesh.nbo);
+    gl.deleteBuffer(ch.mesh.cbo);
+    gl.deleteBuffer(ch.mesh.ibo);
+  }
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+  const nbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, nbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+  const cbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(colors), gl.STATIC_DRAW);
+  const ibo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW);
+  ch.mesh = { vbo, nbo, cbo, ibo, count: indices.length };
+  ch.dirty = false;
+}
+
+/* ----------------------------- MATH / PLAYER ----------------------------- */
+const player = {
+  x: 8, y: 40, z: 8,
+  vx: 0, vy: 0, vz: 0,
+  yaw: 0, pitch: 0,
+  onGround: false,
+  fly: false,
+  health: 100,
+  hunger: 100,
+  hungerTimer: 0,
+  regenTimer: 0,
+};
+
+function collides(px, py, pz) {
+  // AABB vs solid blocks
+  const minX = Math.floor(px - PLAYER_W / 2), maxX = Math.floor(px + PLAYER_W / 2);
+  const minY = Math.floor(py), maxY = Math.floor(py + PLAYER_H);
+  const minZ = Math.floor(pz - PLAYER_W / 2), maxZ = Math.floor(pz + PLAYER_W / 2);
+  for (let x = minX; x <= maxX; x++)
+    for (let y = minY; y <= maxY; y++)
+      for (let z = minZ; z <= maxZ; z++) {
+        const b = getBlock(x, y, z);
+        if (b !== 0 && BLOCKS[b] && BLOCKS[b].solid) return true;
+      }
+  return false;
+}
+
+function spawnPlayer() {
+  // find a safe spawn near origin
+  for (let r = 0; r < 40; r++) {
+    for (let a = 0; a < 8; a++) {
+      const x = Math.round(Math.cos(a * Math.PI / 4) * r);
+      const z = Math.round(Math.sin(a * Math.PI / 4) * r);
+      let y = WORLD_H - 1;
+      while (y > 0 && getBlock(x, y, z) === 0) y--;
+      if (y > SEA_LEVEL && !collides(x + 0.5, y + 1, z + 0.5)) {
+        player.x = x + 0.5;
+        player.y = y + 1;
+        player.z = z + 0.5;
+        return;
+      }
+    }
+  }
+  // fallback: place above sea level at origin
+  player.x = 0.5; player.y = SEA_LEVEL + 4; player.z = 0.5;
+}
+
+/* ----------------------------- RAYCAST (block picking) ----------------------------- */
+function raycast(originX, originY, originZ, dirX, dirY, dirZ, maxDist) {
+  // DDA voxel traversal (Amanatides & Woo)
+  let x = Math.floor(originX), y = Math.floor(originY), z = Math.floor(originZ);
+  const stepX = dirX > 0 ? 1 : -1, stepY = dirY > 0 ? 1 : -1, stepZ = dirZ > 0 ? 1 : -1;
+  const tDeltaX = dirX !== 0 ? Math.abs(1 / dirX) : Infinity;
+  const tDeltaY = dirY !== 0 ? Math.abs(1 / dirY) : Infinity;
+  const tDeltaZ = dirZ !== 0 ? Math.abs(1 / dirZ) : Infinity;
+  let tMaxX = dirX !== 0 ? ((dirX > 0 ? (x + 1 - originX) : (originX - x)) * tDeltaX) : Infinity;
+  let tMaxY = dirY !== 0 ? ((dirY > 0 ? (y + 1 - originY) : (originY - y)) * tDeltaY) : Infinity;
+  let tMaxZ = dirZ !== 0 ? ((dirZ > 0 ? (z + 1 - originZ) : (originZ - z)) * tDeltaZ) : Infinity;
+  let face = [0, 0, 0];
+  let dist = 0;
+  while (dist <= maxDist) {
+    const b = getBlock(x, y, z);
+    if (b !== 0) return { x, y, z, id: b, face };
+    if (tMaxX < tMaxY) {
+      if (tMaxX < tMaxZ) { x += stepX; dist = tMaxX; tMaxX += tDeltaX; face = [-stepX, 0, 0]; }
+      else { z += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ; face = [0, 0, -stepZ]; }
+    } else {
+      if (tMaxY < tMaxZ) { y += stepY; dist = tMaxY; tMaxY += tDeltaY; face = [0, -stepY, 0]; }
+      else { z += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ; face = [0, 0, -stepZ]; }
+    }
+  }
+  return null;
+}
+
+/* ----------------------------- INVENTORY ----------------------------- */
+const inventory = new Map(); // blockId -> count
+let hotbarSlots = [1, 2, 3, 4, 5, 6, 9, 10, 13]; // default: grass,dirt,stone,sand,wood,leaves,cobble,planks,glass
+let activeSlot = 0;
+
+function addToInventory(id, n) {
+  inventory.set(id, (inventory.get(id) || 0) + n);
+  renderHotbar();
+}
+function removeFromInventory(id, n) {
+  const have = inventory.get(id) || 0;
+  if (have < n) return false;
+  if (have === n) inventory.delete(id);
+  else inventory.set(id, have - n);
+  renderHotbar();
+  return true;
+}
+function getHotbarItem() { return hotbarSlots[activeSlot]; }
+
+/* ----------------------------- HUD ----------------------------- */
+const hotbarEl = document.getElementById('hotbar');
+const slotNameEl = document.getElementById('slotName');
+const healthBarEl = document.getElementById('healthBar');
+const hungerBarEl = document.getElementById('hungerBar');
+const infoEl = document.getElementById('info');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+function blockColorCss(id) {
+  const b = BLOCKS[id];
+  if (!b || !b.top) return '#000';
+  const c = b.top;
+  return `rgb(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)})`;
+}
+
+function renderHotbar() {
+  hotbarEl.innerHTML = '';
+  for (let i = 0; i < hotbarSlots.length; i++) {
+    const id = hotbarSlots[i];
+    const div = document.createElement('div');
+    div.className = 'slot' + (i === activeSlot ? ' active' : '');
+    const key = document.createElement('span');
+    key.className = 'key';
+    key.textContent = (i + 1);
+    div.appendChild(key);
+    if (id !== undefined && id !== 0 && (inventory.get(id) || 0) > 0) {
+      const icon = document.createElement('div');
+      icon.className = 'icon';
+      icon.style.background = blockColorCss(id);
+      div.appendChild(icon);
+      const cnt = document.createElement('span');
+      cnt.className = 'count';
+      cnt.textContent = inventory.get(id);
+      div.appendChild(cnt);
+    }
+    hotbarEl.appendChild(div);
+  }
+  const cur = hotbarSlots[activeSlot];
+  slotNameEl.textContent = (cur && BLOCKS[cur]) ? BLOCKS[cur].name : 'Empty';
+}
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+}
+
+function updateStatusBars() {
+  healthBarEl.style.width = Math.max(0, Math.min(100, player.health)) + '%';
+  hungerBarEl.style.width = Math.max(0, Math.min(100, player.hunger)) + '%';
+}
+
+/* ----------------------------- INPUT ----------------------------- */
+const keys = {};
+let pointerLocked = false;
+let mouseDownLeft = false, mouseDownRight = false;
+let lastMineTime = 0, lastPlaceTime = 0;
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('startBtn');
+
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code.startsWith('Digit')) {
+    const n = parseInt(e.code.slice(5), 10);
+    if (n >= 1 && n <= 9 && n <= hotbarSlots.length) {
+      activeSlot = n - 1;
+      renderHotbar();
+    }
+  }
+  if (e.code === 'KeyF') {
+    player.fly = !player.fly;
+    player.vy = 0;
+    showToast(player.fly ? 'Fly mode ON' : 'Fly mode OFF');
+    e.preventDefault();
+  }
+  if (e.code === 'Space') e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+canvas.addEventListener('mousedown', e => {
+  if (!pointerLocked) return;
+  if (e.button === 0) mouseDownLeft = true;
+  if (e.button === 2) mouseDownRight = true;
+});
+document.addEventListener('mouseup', e => {
+  if (e.button === 0) mouseDownLeft = false;
+  if (e.button === 2) mouseDownRight = false;
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('mousemove', e => {
+  if (!pointerLocked) return;
+  player.yaw -= e.movementX * 0.0024;
+  player.pitch -= e.movementY * 0.0024;
+  const lim = Math.PI / 2 - 0.01;
+  player.pitch = Math.max(-lim, Math.min(lim, player.pitch));
+});
+document.addEventListener('wheel', e => {
+  if (!pointerLocked) return;
+  activeSlot = (activeSlot + (e.deltaY > 0 ? 1 : -1) + hotbarSlots.length) % hotbarSlots.length;
+  renderHotbar();
+});
+
+function requestLock() {
+  canvas.requestPointerLock = canvas.requestPointerLock || canvas.mozRequestPointerLock;
+  if (canvas.requestPointerLock) canvas.requestPointerLock();
+}
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = (document.pointerLockElement === canvas);
+  overlay.classList.toggle('hidden', pointerLocked);
+});
+overlay.addEventListener('click', () => { requestLock(); });
+
+/* ----------------------------- GAME LOGIC ----------------------------- */
+let gameTime = DAY_LENGTH * 0.25; // start at morning
+let weather = 0;        // 0 clear, ramps to 1 during rain
+let weatherTarget = 0;
+let weatherChangeTimer = 0;
+let rainDrops = [];     // screen-space rain particles
+let lastTime = performance.now();
+let fpsAccum = 0, fpsCount = 0, fpsShown = 0;
+
+function updatePlayer(dt) {
+  // movement input relative to yaw
+  let fx = 0, fz = 0;
+  if (keys['KeyW']) { fx += Math.sin(player.yaw); fz -= Math.cos(player.yaw); }
+  if (keys['KeyS']) { fx -= Math.sin(player.yaw); fz += Math.cos(player.yaw); }
+  if (keys['KeyA']) { fx -= Math.cos(player.yaw); fz -= Math.sin(player.yaw); }
+  if (keys['KeyD']) { fx += Math.cos(player.yaw); fz += Math.sin(player.yaw); }
+  const len = Math.hypot(fx, fz);
+  const speed = player.fly ? FLY_SPEED : WALK_SPEED;
+  if (len > 0) { fx /= len; fz /= len; }
+
+  if (player.fly) {
+    player.vx = fx * speed;
+    player.vz = fz * speed;
+    player.vy = 0;
+    if (keys['Space']) player.vy = speed * 0.8;
+    if (keys['ShiftLeft'] || keys['ShiftRight']) player.vy = -speed * 0.8;
+  } else {
+    // horizontal: direct velocity with slight smoothing
+    const targetVx = fx * speed, targetVz = fz * speed;
+    const accel = player.onGround ? 14 : 6;
+    player.vx += (targetVx - player.vx) * Math.min(1, accel * dt);
+    player.vz += (targetVz - player.vz) * Math.min(1, accel * dt);
+    // gravity
+    player.vy -= GRAVITY * dt;
+    if (player.vy < -40) player.vy = -40;
+    // jump
+    if (keys['Space'] && player.onGround) {
+      player.vy = JUMP_VEL;
+      player.onGround = false;
+      player.hunger = Math.max(0, player.hunger - 0.15);
+    }
+  }
+
+  // move with collision, axis by axis
+  moveAxis('x', player.vx * dt);
+  moveAxis('y', player.vy * dt);
+  moveAxis('z', player.vz * dt);
+
+  // out-of-world fall protection
+  if (player.y < -10) {
+    player.health -= 100;
+  }
+
+  // hunger drains slowly; starvation damages
+  player.hungerTimer += dt;
+  if (player.hungerTimer > 3) {
+    player.hungerTimer = 0;
+    player.hunger = Math.max(0, player.hunger - 1);
+    if (player.hunger <= 0) player.health -= 1;
+  }
+  // regeneration when hunger is high
+  if (player.hunger > 70 && player.health < 100) {
+    player.regenTimer += dt;
+    if (player.regenTimer > 2) {
+      player.regenTimer = 0;
+      player.health = Math.min(100, player.health + 1);
+      player.hunger = Math.max(0, player.hunger - 0.5);
+    }
+  }
+  if (player.health <= 0) respawnPlayer();
+  updateStatusBars();
+}
+
+function moveAxis(axis, amount) {
+  if (amount === 0) return;
+  const step = 0.05;
+  const steps = Math.max(1, Math.ceil(Math.abs(amount) / step));
+  const inc = amount / steps;
+  for (let i = 0; i < steps; i++) {
+    if (axis === 'x') {
+      const nx = player.x + inc;
+      if (!collides(nx, player.y, player.z)) player.x = nx;
+      else player.vx = 0;
+    } else if (axis === 'y') {
+      const ny = player.y + inc;
+      if (!collides(player.x, ny, player.z)) {
+        player.y = ny;
+        if (inc < 0) player.onGround = false;
+      } else {
+        if (inc < 0) {
+          player.onGround = true;
+          // landing damage
+          if (player.vy < -18) {
+            const dmg = Math.floor((-player.vy - 18) * 2);
+            if (dmg > 0) {
+              player.health -= dmg;
+              showToast('Fall damage!');
+            }
+          }
+        }
+        player.vy = 0;
+      }
+    } else {
+      const nz = player.z + inc;
+      if (!collides(player.x, player.y, nz)) player.z = nz;
+      else player.vz = 0;
+    }
+  }
+}
+
+function respawnPlayer() {
+  player.health = 100;
+  player.hunger = 100;
+  player.vy = 0; player.vx = 0; player.vz = 0;
+  spawnPlayer();
+  showToast('You died! Respawned.');
+}
+
+/* mining / placing */
+function tryMine() {
+  const dir = getViewDir();
+  const hit = raycast(player.x, player.y + EYE_H, player.z, dir[0], dir[1], dir[2], REACH);
+  if (!hit) return;
+  if (hit.id === 11) { showToast('Bedrock is unbreakable'); return; }
+  setBlock(hit.x, hit.y, hit.z, 0);
+  // drops: grass->dirt, stone->cobble, leaves->nothing sometimes
+  let drop = hit.id;
+  if (hit.id === 1) drop = 2;
+  if (hit.id === 3) drop = 9;
+  if (hit.id === 8) drop = 2;
+  addToInventory(drop, 1);
+  // eating: hunger restored when mining food-ish? keep simple: mining leaves rarely gives berry (hunger)
+  if (hit.id === 6 && Math.random() < 0.25) {
+    player.hunger = Math.min(100, player.hunger + 8);
+    showToast('+8 hunger (berries)');
+  }
+}
+
+function tryPlace() {
+  const id = getHotbarItem();
+  if (!id || !BLOCKS[id] || (inventory.get(id) || 0) <= 0) { showToast('No blocks in this slot'); return; }
+  const dir = getViewDir();
+  const hit = raycast(player.x, player.y + EYE_H, player.z, dir[0], dir[1], dir[2], REACH);
+  if (!hit) return;
+  // place adjacent to hit face
+  const px = hit.x + hit.face[0], py = hit.y + hit.face[1], pz = hit.z + hit.face[2];
+  if (py < 0 || py >= WORLD_H) return;
+  // don't place inside the player
+  const minX = player.x - PLAYER_W / 2, maxX = player.x + PLAYER_W / 2;
+  const minZ = player.z - PLAYER_W / 2, maxZ = player.z + PLAYER_W / 2;
+  if (px + 1 > minX && px < maxX && pz + 1 > minZ && pz < maxZ && py + 1 > player.y && py < player.y + PLAYER_H) {
+    showToast('Cannot place inside yourself');
+    return;
+  }
+  if (getBlock(px, py, pz) !== 0) return;
+  setBlock(px, py, pz, id);
+  removeFromInventory(id, 1);
+}
+
+function getViewDir() {
+  const cp = Math.cos(player.pitch);
+  return [
+    -Math.sin(player.yaw) * cp,
+    Math.sin(player.pitch),
+    -Math.cos(player.yaw) * cp
+  ];
+}
+
+/* ----------------------------- WEATHER ----------------------------- */
+function updateWeather(dt) {
+  weatherChangeTimer -= dt;
+  if (weatherChangeTimer <= 0) {
+    weatherChangeTimer = 20 + Math.random() * 40;
+    weatherTarget = Math.random() < 0.35 ? 0.6 + Math.random() * 0.4 : 0;
+  }
+  weather += (weatherTarget - weather) * Math.min(1, dt * 0.4);
+  // rain particles (screen space)
+  const targetDrops = Math.floor(weather * 220);
+  while (rainDrops.length < targetDrops) {
+    rainDrops.push({ x: Math.random(), y: Math.random(), s: 0.6 + Math.random() * 0.8 });
+  }
+  while (rainDrops.length > targetDrops) rainDrops.pop();
+  for (const d of rainDrops) {
+    d.y += d.s * dt * 1.6;
+    if (d.y > 1) { d.y = -0.02; d.x = Math.random(); }
+  }
+}
+
+/* ----------------------------- CHUNK MANAGEMENT ----------------------------- */
+function updateChunks() {
+  const pcx = Math.floor(player.x / CHUNK);
+  const pcz = Math.floor(player.z / CHUNK);
+  // ensure chunks within render distance exist (queue generation)
+  chunkGenQueue.length = 0;
+  for (let dx = -RENDER_DIST; dx <= RENDER_DIST; dx++) {
+    for (let dz = -RENDER_DIST; dz <= RENDER_DIST; dz++) {
+      if (dx * dx + dz * dz > (RENDER_DIST + 0.5) * (RENDER_DIST + 0.5)) continue;
+      const cx = pcx + dx, cz = pcz + dz;
+      if (!chunks.has(chunkKey(cx, cz))) chunkGenQueue.push([cx, cz]);
+    }
+  }
+  // generate a few per frame to avoid hitches
+  const genBudget = 2;
+  for (let i = 0; i < Math.min(genBudget, chunkGenQueue.length); i++) {
+    const [cx, cz] = chunkGenQueue[i];
+    ensureChunk(cx, cz);
+  }
+  // unload far chunks
+  for (const [key, ch] of chunks) {
+    const dx = ch.cx - pcx, dz = ch.cz - pcz;
+    if (dx * dx + dz * dz > UNLOAD_DIST * UNLOAD_DIST) {
+      if (ch.mesh) {
+        gl.deleteBuffer(ch.mesh.vbo);
+        gl.deleteBuffer(ch.mesh.nbo);
+        gl.deleteBuffer(ch.mesh.cbo);
+        gl.deleteBuffer(ch.mesh.ibo);
+      }
+      chunks.delete(key);
+    }
+  }
+  // rebuild dirty meshes (budget per frame)
+  let meshBudget = 2;
+  for (const ch of chunks.values()) {
+    if (meshBudget <= 0) break;
+    if (ch.dirty) { buildChunkMesh(ch); meshBudget--; }
+  }
+}
+
+/* ----------------------------- RENDER ----------------------------- */
+const projMat = new Float32Array(16);
+const viewMat = new Float32Array(16);
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const w = Math.floor(window.innerWidth * dpr);
+  const h = Math.floor(window.innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+}
+window.addEventListener('resize', resize);
+
+function sunDirection(t) {
+  // t in [0,1) day fraction; sun rises in east, sets in west
+  const ang = (t - 0.25) * Math.PI * 2;
+  return [Math.cos(ang) * 0.4, Math.sin(ang), Math.sin(ang * 0.5) * 0.3];
+}
+
+function render(now) {
+  resize();
+  const t = (gameTime % DAY_LENGTH) / DAY_LENGTH;
+  const sun = sunDirection(t);
+  const dayLight = Math.max(0, Math.min(1, sun[1] * 2.2 + 0.25));
+  const night = 1 - dayLight;
+
+  // sky colors
+  const topR = 0.20 * dayLight + 0.02 * night;
+  const topG = 0.45 * dayLight + 0.02 * night;
+  const topB = 0.80 * dayLight + 0.08 * night;
+  const botR = 0.65 * dayLight + 0.03 * night;
+  const botG = 0.75 * dayLight + 0.03 * night;
+  const botB = 0.85 * dayLight + 0.06 * night;
+  const fogR = botR, fogG = botG, fogB = botB;
+
+  gl.clearColor(fogR, fogG, fogB, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+
+  // ---- sky ----
+  gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(skyProg);
+  gl.bindBuffer(gl.ARRAY_BUFFER, skyVBO);
+  gl.enableVertexAttribArray(sLoc.aPos);
+  gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform3f(sLoc.uTopColor, topR, topG, topB);
+  gl.uniform3f(sLoc.uBottomColor, botR, botG, botB);
+  gl.uniform3f(sLoc.uSunDir, sun[0], sun[1], sun[2]);
+  gl.uniform1f(sLoc.uTime, now * 0.001);
+  gl.uniform1f(sLoc.uNight, night);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.enable(gl.DEPTH_TEST);
+
+  // ---- terrain ----
+  gl.useProgram(terrainProg);
+  gl.uniformMatrix4fv(tLoc.uProj, false, projMat);
+  gl.uniformMatrix4fv(tLoc.uView, false, viewMat);
+  gl.uniform3f(tLoc.uSunDir, sun[0], Math.max(0.15, sun[1]), sun[2]);
+  const amb = 0.35 + dayLight * 0.35;
+  gl.uniform3f(tLoc.uAmbient, amb, amb, amb * 1.05);
+  gl.uniform3f(tLoc.uFogColor, fogR, fogG, fogB);
+  gl.uniform1f(tLoc.uFogNear, RENDER_DIST * CHUNK * 0.45);
+  gl.uniform1f(tLoc.uFogFar, RENDER_DIST * CHUNK * 0.95);
+
+  let drawnChunks = 0;
+  for (const ch of chunks.values()) {
+    if (!ch.mesh) continue;
+    // simple frustum cull: chunk bounding sphere vs view distance
+    const ccx = ch.cx * CHUNK + CHUNK / 2, ccz = ch.cz * CHUNK + CHUNK / 2;
+    const ddx = ccx - player.x, ddz = ccz - player.z;
+    if (ddx * ddx + ddz * ddz > (RENDER_DIST + 1.5) * (RENDER_DIST + 1.5) * CHUNK * CHUNK) continue;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, ch.mesh.vbo);
+    gl.enableVertexAttribArray(tLoc.aPos);
+    gl.vertexAttribPointer(tLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ch.mesh.nbo);
+    gl.enableVertexAttribArray(tLoc.aNormal);
+    gl.vertexAttribPointer(tLoc.aNormal, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ch.mesh.cbo);
+    gl.enableVertexAttribArray(tLoc.aColor);
+    gl.vertexAttribPointer(tLoc.aColor, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ch.mesh.ibo);
+    gl.drawElements(gl.TRIANGLES, ch.mesh.count, gl.UNSIGNED_INT, 0);
+    drawnChunks++;
+  }
+
+  // ---- rain overlay (2D) ----
+  if (rainDrops.length > 0) {
+    gl.disable(gl.DEPTH_TEST);
+    drawRain();
+    gl.enable(gl.DEPTH_TEST);
+  }
+  return drawnChunks;
+}
+
+/* Rain as GL points with a simple shader */
+let rainProg = null, rainBuf = null, rainVBO = null;
+function initRainShader() {
+  const vs = `
+    attribute vec2 aPos;
+    attribute float aSize;
+    void main() {
+      gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0);
+      gl_PointSize = aSize;
+    }`;
+  const fs = `
+    precision mediump float;
+    uniform vec3 uColor;
+    void main() {
+      vec2 c = gl_PointCoord - 0.5;
+      float a = smoothstep(0.5, 0.1, abs(c.x) * 3.0 + abs(c.y));
+      gl_FragColor = vec4(uColor, a * 0.55);
+    }`;
+  rainProg = makeProgram(vs, fs);
+  rainVBO = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, rainVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, 2000 * 3 * 4, gl.DYNAMIC_DRAW);
+}
+function drawRain() {
+  if (!rainProg) initRainShader();
+  gl.useProgram(rainProg);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  const n = rainDrops.length;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    arr[i * 3] = rainDrops[i].x;
+    arr[i * 3 + 1] = rainDrops[i].y;
+    arr[i * 3 + 2] = 2.0 + rainDrops[i].s * 3.0;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, rainVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+  const aPos = gl.getAttribLocation(rainProg, 'aPos');
+  const aSize = gl.getAttribLocation(rainProg, 'aSize');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 12, 0);
+  gl.enableVertexAttribArray(aSize);
+  gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, 12, 8);
+  gl.uniform3f(gl.getUniformLocation(rainProg, 'uColor'), 0.65, 0.70, 0.80);
+  gl.drawArrays(gl.POINTS, 0, n);
+  gl.disable(gl.BLEND);
+}
+
+/* ----------------------------- MAIN LOOP ----------------------------- */
+let chunkCountShown = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = (now - lastTime) / 1000;
+  lastTime = now;
+  if (dt > 0.1) dt = 0.1; // clamp big pauses
+
+  // fps counter
+  fpsAccum += dt; fpsCount++;
+  if (fpsAccum >= 1) { fpsShown = Math.round(fpsCount / fpsAccum); fpsAccum = 0; fpsCount = 0; }
+
+  if (pointerLocked) {
+    updatePlayer(dt);
+    // continuous mining/placing while held
+    if (mouseDownLeft && now - lastMineTime > 220) { lastMineTime = now; tryMine(); }
+    if (mouseDownRight && now - lastPlaceTime > 220) { lastPlaceTime = now; tryPlace(); }
+  }
+  gameTime += dt;
+  updateWeather(dt);
+  updateChunks();
+
+  // camera
+  const aspect = canvas.width / Math.max(1, canvas.height);
+  mat4Perspective(projMat, 1.2, aspect, 0.1, 400);
+  const dir = getViewDir();
+  const ex = player.x, ey = player.y + EYE_H, ez = player.z;
+  mat4LookAt(viewMat, [ex, ey, ez], [ex + dir[0], ey + dir[1], ez + dir[2]], [0, 1, 0]);
+
+  chunkCountShown = render(now);
+
+  // HUD info
+  const biome = biomeAt(Math.floor(player.x), Math.floor(player.z));
+  infoEl.innerHTML =
+    `<b>${fpsShown}</b> FPS &nbsp; chunks: <b>${chunks.size}</b> &nbsp; biome: <b>${biome}</b><br>` +
+    `pos: ${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}` +
+    (player.fly ? ' &nbsp; <b>FLY</b>' : '') +
+    (weather > 0.15 ? ' &nbsp; <b>RAIN</b>' : '');
+}
+
+/* ----------------------------- BOOT ----------------------------- */
+function boot() {
+  // preload chunks around origin before first frame
+  for (let dx = -RENDER_DIST; dx <= RENDER_DIST; dx++) {
+    for (let dz = -RENDER_DIST; dz <= RENDER_DIST; dz++) {
+      if (dx * dx + dz * dz <= (RENDER_DIST + 0.5) * (RENDER_DIST + 0.5)) ensureChunk(dx, dz);
+    }
+  }
+  spawnPlayer();
+  renderHotbar();
+  updateStatusBars();
+  requestAnimationFrame(frame);
+}
+boot();
+</script>
+</body>
+</html>

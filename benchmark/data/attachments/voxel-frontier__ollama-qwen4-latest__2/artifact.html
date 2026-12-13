@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Voxel Frontier</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#000}
+canvas{display:block;width:100vw;height:100vh;cursor:crosshair}
+#hud{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10}
+#crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font:bold 24px monospace;text-shadow:0 0 4px #000;opacity:.85}
+#health-bar,#hunger-bar{position:absolute;left:12px;width:160px;height:16px;border:2px solid #555;border-radius:3px;background:#222}
+#health-bar{bottom:80px}
+#hunger-bar{bottom:60px}
+#health-fill{height:100%;background:#c33;border-radius:2px;transition:width .2s}
+#hunger-fill{height:100%;background:#a83;border-radius:2px;transition:width .2s}
+.bar-label{position:absolute;left:178px;color:#fff;font:bold 11px monospace;text-shadow:0 0 3px #000;line-height:20px}
+#hotbar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:3px}
+.slot{width:44px;height:44px;border:2px solid #666;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;flex-direction:column;border-radius:3px;position:relative}
+.slot.active{border-color:#fff;background:rgba(255,255,255,.18)}
+.slot-color{width:22px;height:22px;border-radius:2px;border:1px solid rgba(0,0,0,.3)}
+.slot-count{color:#fff;font:bold 10px monospace;text-shadow:0 0 2px #000}
+#info{position:absolute;top:8px;left:8px;color:#fff;font:12px monospace;text-shadow:0 0 3px #000;white-space:pre;line-height:1.5}
+#start-msg{position:fixed;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7);z-index:20;cursor:pointer}
+#start-msg div{color:#fff;font:bold 22px monospace;text-align:center;padding:30px;border:2px solid #555;border-radius:8px;background:rgba(0,0,0,.8)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+<div id="crosshair">+</div>
+<div id="health-bar"><div id="health-fill" style="width:100%"></div></div>
+<span class="bar-label" style="bottom:80px">❤ HP</span>
+<div id="hunger-bar"><div id="hunger-fill" style="width:100%"></div></div>
+<span class="bar-label" style="bottom:60px">🍖 Food</span>
+<div id="hotbar"></div>
+<div id="info"></div>
+</div>
+<div id="start-msg"><div>VOXEL FRONTIER<br><br>Click to Play<br><br>WASD Move · Mouse Look<br>Space Jump · Shift Sprint<br>LClick Mine · RClick Place<br>1-9 Select Hotbar · E Eat</div></div>
+<script>
+(function(){
+"use strict";
+
+const CX=16,CY=64,CZ=16;
+const AIR=0,GRASS=1,DIRT=2,STONE=3,SAND=4,WOOD=5,LEAVES=6,WATER=7,COAL=8,IRON=9;
+const BLOCK_NAMES=['Air','Grass','Dirt','Stone','Sand','Wood','Leaves','Water','Coal','Iron'];
+const BLOCK_COLORS=[
+[0,0,0],[76,153,51],[139,90,43],[128,128,128],[210,180,100],[100,70,30],[34,120,34],[30,80,160],[40,40,40],[180,160,140]
+];
+const RENDER_DIST=4;
+const GRAVITY=22;
+const JUMP_VEL=8.5;
+const WALK_SPEED=5;
+const SPRINT_MULT=1.7;
+const MOUSE_SENS=0.002;
+const PLAYER_H=1.7;
+const PLAYER_R=0.28;
+const REACH=6;
+const FOV=1.2;
+
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+let W=0,H=0;
+let world=new Map();
+let player={x:8,y:40,z:8,yaw:0,pitch:0,vx:0,vy:0,vz:0,onGround:false};
+let health=100,hunger=100;
+let hotbar=[{id:0,count:0},{id:0,count:0},{id:0,count:0},{id:0,count:0},{id:0,count:0},{id:0,count:0},{id:0,count:0},{id:0,count:0},{id:0,count:0}];
+let activeSlot=0;
+let keys={};
+let locked=false;
+let gameTime=0.25;
+let weather='clear';
+let weatherTimer=300;
+let rainDrops=[];
+let lastTime=0;
+let fps=0,fpsCount=0,fpsTime=0;
+let started=false;
+let zbuf=new Float64Array(0);
+
+const PERM=new Uint8Array(512);
+(function(){const p=[];for(let i=0;i<256;i++)p[i]=i;for(let i=255;i>0;i--){const j=Math.floor(Math.random()*(i+1));[p[i],p[j]]=[p[j],p[i]];}for(let i=0;i<512;i++)PERM[i]=p[i&255];})();
+
+function fade(t){return t*t*t*(t*(t*6-15)+10);}
+function lerp(a,b,t){return a+t*(b-a);}
+function grad2(hash,x,y){const h=hash&3;const u=h<2?x:y;const v=h<2?y:x;return((h&1)?-u:u)+((h&2)?-2*v:2*v);}
+function grad3(hash,x,y,z){const h=hash&15;const u=(h<8?x:y);const v=(h<4?y:(h<8&&h!==14?x:z));const a=((h&1)?-u:u);const b=((h&2)?-v:v);const c=((h&4)?-z:z);return a+b+c;}
+
+function noise2D(x,y){
+const xi=Math.floor(x)&255,yi=Math.floor(y)&255;
+const xf=x-Math.floor(x),yf=y-Math.floor(y);
+const u=fade(xf),v=fade(yf);
+const aa=PERM[PERM[xi]+yi],ab=PERM[PERM[xi]+yi+1],ba=PERM[PERM[xi+1]+yi],bb=PERM[PERM[xi+1]+yi+1];
+return lerp(lerp(grad2(aa,xf,yf),grad2(ba,xf-1,yf),u),lerp(grad2(ab,xf,yf-1),grad2(bb,xf-1,yf-1),u),v);
+}
+
+function noise3D(x,y,z){
+const xi=Math.floor(x)&255,yi=Math.floor(y)&255,zi=Math.floor(z)&255;
+const xf=x-Math.floor(x),yf=y-Math.floor(y),zf=z-Math.floor(z);
+const u=fade(xf),v=fade(yf),w=fade(zf);
+const a=PERM[xi]+yi,aa=PERM[a]+zi,ab=PERM[a+1]+zi,ba=PERM[xi+1]+yi,bb=PERM[ba]+zi,bc=PERM[ba+1]+zi;
+return lerp(lerp(lerp(grad3(PERM[aa],xf,yf,zf),grad3(PERM[ba],xf-1,yf,zf),u),lerp(grad3(PERM[ab],xf,yf-1,zf),grad3(PERM[bb],xf-1,yf-1,zf),u),v),lerp(lerp(grad3(PERM[aa+1],xf,yf,zf-1),grad3(PERM[ba+1],xf-1,yf,zf-1),u),lerp(grad3(PERM[ab+1],xf,yf-1,zf-1),grad3(PERM[bb+1],xf-1,yf-1,zf-1),u),v),w);
+}
+
+function fbm2(x,y,oct){let v=0,a=1,f=1,t=0;for(let i=0;i<oct;i++){v+=a*noise2D(x*f,y*f);t+=a;a*=0.5;f*=2;}return v/t;}
+
+function getBiome(wx,wz){
+const t=fbm2(wx*0.005,wz*0.005,3);
+const m=fbm2(wx*0.005+100,wz*0.005+100,3);
+if(t>0.15&&m>0.1)return'forest';
+if(t<-0.15)return'desert';
+return'plains';
+}
+
+function generateChunk(cx,cz){
+const data=new Uint8Array(CX*CY*CZ);
+for(let lx=0;lx<CX;lx++){
+for(let lz=0;lz<CZ;lz++){
+const wx=cx*CX+lx,wz=cz*CZ+lz;
+const b=getBiome(wx,wz);
+let surfaceH;
+if(b==='plains'){surfaceH=28+Math.floor(fbm2(wx*0.02,wz*0.02,4)*8);}
+else if(b==='desert'){surfaceH=26+Math.floor(fbm2(wx*0.015,wz*0.015,3)*6);}
+else{surfaceH=30+Math.floor(fbm2(wx*0.025,wz*0.025,4)*10);}
+surfaceH=Math.max(10,Math.min(CY-2,surfaceH));
+for(let y=0;y<CY;y++){
+const idx=(lx*CY+y)*CZ+lz;
+if(y>surfaceH)continue;
+if(y===surfaceH){
+data[idx]=(b==='desert')?SAND:GRASS;
+}else if(y>surfaceH-4){
+data[idx]=(b==='desert')?SAND:DIRT;
+}else{
+data[idx]=STONE;
+if(noise3D(wx*0.1,y*0.1,wz*0.1)>0.4)data[idx]=COAL;
+if(y<15&&noise3D(wx*0.08+50,y*0.08,wz*0.08+50)>0.5)data[idx]=IRON;
+}
+if(y<surfaceH-2&&y>1){
+const cave=noise3D(wx*0.06,y*0.08,wz*0.06);
+if(cave>0.3)data[idx]=AIR;
+}
+}
+if(b==='forest'&&lx>2&&lx<CX-3&&lz>2&&lz<CZ-3){
+const tv=noise2D(wx*0.5,wz*0.5);
+if(tv>0.3){
+const th=5+Math.floor(Math.random()*3);
+const base=surfaceH;
+for(let ty=0;ty<th;ty++){
+const idx=(lx*CY+(base+1+ty))*CZ+lz;
+if(base+1+ty<CY)data[idx]=WOOD;
+}
+for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=-1;dy<=1;dy++){
+const tx=lx+dx,tz=lz+dz,ty=base+th+dy;
+if(tx>=0&&tx<CX&&tz>=0&&tz<CZ&&ty>=0&&ty<CY){
+const idx=(tx*CY+ty)*CZ+tz;
+if(data[idx]===AIR)data[idx]=LEAVES;
+}}
+lx+=3;
+}
+}
+}}
+return data;
+}
+
+function getBlockWorld(wx,wy,wz){
+if(wy<0||wy>=CY)return AIR;
+const cx=Math.floor(wx/CX),cz=Math.floor(wz/CZ);
+const ck=cx+','+cz;
+const chunk=world.get(ck);
+if(!chunk)return AIR;
+const lx=((wx%CX)+CX)%CX,lz=((wz%CZ)+CZ)%CZ;
+return chunk[(lx*CY+wy)*CZ+lz];
+}
+
+function setBlockWorld(wx,wy,wz,id){
+if(wy<0||wy>=CY)return;
+const cx=Math.floor(wx/CX),cz=Math.floor(wz/CZ);
+const ck=cx+','+cz;
+const chunk=world.get(ck);
+if(!chunk)return;
+const lx=((wx%CX)+CX)%CX,lz=((wz%CZ)+CZ)%CZ;
+chunk[(lx*CY+wy)*CZ+lz]=id;
+}
+
+function updateChunks(){
+const pcx=Math.floor(player.x/CX),pcz=Math.floor(player.z/CZ);
+for(let dx=-RENDER_DIST;dx<=RENDER_DIST;dx++){
+for(let dz=-RENDER_DIST;dz<=RENDER_DIST;dz++){
+const cx=pcx+dx,cz=pcz+dz;
+const key=cx+','+cz;
+if(!world.has(key)){
+world.set(key,generateChunk(cx,cz));
+}
+}}
+const maxChunks=(RENDER_DIST*2+2)*(RENDER_DIST*2+2);
+if(world.size>maxChunks){
+for(const key of world.keys()){
+const parts=key.split(',');
+const cx=parseInt(parts[0]),cz=parseInt(parts[1]);
+if(Math.abs(cx-pcx)>RENDER_DIST+2||Math.abs(cz-pcz)>RENDER_DIST+2){
+world.delete(key);
+}}}
+}
+
+function render(){
+const dayLight=Math.max(0.15,Math.sin(gameTime*Math.PI*2)*0.5+0.5);
+const skyTop=lerpColor([10,10,40],[135,206,235],dayLight);
+const skyBot=lerpColor([20,20,50],[200,220,255],dayLight);
+
+const grad=ctx.createLinearGradient(0,0,0,H);
+grad.addColorStop(0,'rgb('+skyTop[0]+','+skyTop[1]+','+skyTop[2]+')');
+grad.addColorStop(1,'rgb('+skyBot[0]+','+skyBot[1]+','+skyBot[2]+')');
+ctx.fillStyle=grad;
+ctx.fillRect(0,0,W,H);
+
+if(zbuf.length!==W)zbuf=new Float64Array(W);
+
+const tanHalfFov=Math.tan(FOV*0.5);
+const forwardX=Math.sin(player.yaw);
+const forwardZ=Math.cos(player.yaw);
+const rightX=Math.cos(player.yaw);
+const rightZ=-Math.sin(player.yaw);
+const tanPitch=Math.tan(player.pitch);
+const maxDist=RENDER_DIST*CX;
+const focalLength=H*0.8;
+
+for(let col=0;col<W;col++){
+const screenX=(col/W-0.5)*2;
+const rayDirX=forwardX+rightX*screenX*tanHalfFov;
+const rayDirZ=forwardZ+rightZ*screenX*tanHalfFov;
+const rayDirY=tanPitch;
+
+const len=Math.sqrt(rayDirX*rayDirX+rayDirY*rayDirY+rayDirZ*rayDirZ);
+const rdx=rayDirX/len,rdy=rayDirY/len,rdz=rayDirZ/len;
+
+let mx=Math.floor(player.x),my=Math.floor(player.y),mz=Math.floor(player.z);
+const stepX=rdx>0?1:-1,stepY=rdy>0?1:-1,stepZ=rdz>0?1:-1;
+const tDeltaX=rdx!==0?Math.abs(1/rdx):1e30;
+const tDeltaY=rdy!==0?Math.abs(1/rdy):1e30;
+const tDeltaZ=rdz!==0?Math.abs(1/rdz):1e30;
+let tMaxX=rdx>0?(mx+1-player.x)*tDeltaX:(player.x-mx)*tDeltaX;
+let tMaxY=rdy>0?(my+1-player.y)*tDeltaY:(player.y-my)*tDeltaY;
+let tMaxZ=rdz>0?(mz+1-player.z)*tDeltaZ:(player.z-mz)*tDeltaZ;
+
+let hitBlock=AIR,face=0,dist=0,found=false;
+
+for(let step=0;step<200;step++){
+let bestT;
+if(tMaxX<tMaxY){
+if(tMaxX<tMaxZ){bestT=tMaxX;tMaxX+=tDeltaX;mx+=stepX;face=0;}
+else{bestT=tMaxZ;tMaxZ+=tDeltaZ;mz+=stepZ;face=2;}
+}else{
+if(tMaxY<tMaxZ){bestT=tMaxY;tMaxY+=tDeltaY;my+=stepY;face=1;}
+else{bestT=tMaxZ;tMaxZ+=tDeltaZ;mz+=stepZ;face=2;}
+}
+if(bestT>maxDist)break;
+if(my<0||my>=CY)continue;
+const block=getBlockWorld(mx,my,mz);
+if(block!==AIR){
+hitBlock=block;dist=bestT;found=true;break;
+}
+}
+
+if(found&&dist>0.01){
+const lineHeight=focalLength/dist;
+const pitchOffset=tanPitch*focalLength/(2*dist);
+const yCenter=H/2+pitchOffset;
+const y0=Math.max(0,Math.floor(yCenter-lineHeight/2));
+const y1=Math.min(H,Math.ceil(yCenter+lineHeight/2));
+const col2=BLOCK_COLORS[hitBlock];
+const shade=dayLight*(face===1?0.7:face===2?0.85:1.0);
+const fog=Math.min(1,dist/maxDist);
+const r=Math.max(0,Math.min(255,(col2[0]*shade)*(1-fog*0.7)));
+const g=Math.max(0,Math.min(255,(col2[1]*shade)*(1-fog*0.7)));
+const b=Math.max(0,Math.min(255,(col2[2]*shade)*(1-fog*0.7)));
+ctx.fillStyle='rgb('+(r|0)+','+(g|0)+','+(b|0)+')';
+ctx.fillRect(col,y0,1,y1-y0);
+zbuf[col]=dist;
+}else{
+zbuf[col]=maxDist;
+}
+}
+
+if(weather==='rain'){
+ctx.strokeStyle='rgba(180,180,220,0.4)';
+ctx.lineWidth=1;
+for(const drop of rainDrops){
+const sx=drop.sx*W,sy=drop.sy*H;
+ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx-2,sy+12);ctx.stroke();
+}
+}
+
+if(dayLight<0.5){
+ctx.fillStyle='rgba(0,0,20,'+((0.5-dayLight)*0.8)+')';
+ctx.fillRect(0,0,W,H);
+}
+}
+
+function lerpColor(a,b,t){return[Math.round(a[0]+(b[0]-a[0])*t),Math.round(a[1]+(b[1]-a[1])*t),Math.round(a[2]+(b[2]-a[2])*t)];}
+
+function collides(x,y,z){
+const minX=Math.floor(x-PLAYER_R),maxX=Math.floor(x+PLAYER_R);
+const minY=Math.floor(y),maxY=Math.floor(y+PLAYER_H);
+const minZ=Math.floor(z-PLAYER_R),maxZ=Math.floor(z+PLAYER_R);
+for(let bx=minX;bx<=maxX;bx++){
+for(let by=minY;by<=maxY;by++){
+for(let bz=minZ;bz<=maxZ;bz++){
+const block=getBlockWorld(bx,by,bz);
+if(block!==AIR&&block!==WATER){
+return true;
+}
+}}
+}
+return false;
+}
+
+function updatePlayer(dt){
+dt=Math.min(dt,0.05);
+const speed=WALK_SPEED*(keys['ShiftLeft']||keys['ShiftRight']?SPRINT_MULT:1);
+let moveX=0,moveZ=0;
+if(keys['KeyW']){moveX+=Math.sin(player.yaw)*speed*dt;moveZ+=Math.cos(player.yaw)*speed*dt;}
+if(keys['KeyS']){moveX-=Math.sin(player.yaw)*speed*dt;moveZ-=Math.cos(player.yaw)*speed*dt;}
+if(keys['KeyA']){moveX+=Math.cos(player.yaw)*speed*dt;moveZ-=Math.sin(player.yaw)*speed*dt;}
+if(keys['KeyD']){moveX-=Math.cos(player.yaw)*speed*dt;moveZ+=Math.sin(player.yaw)*speed*dt;}
+
+player.vy-=GRAVITY*dt;
+if(keys['Space']&&player.onGround){player.vy=JUMP_VEL;player.onGround=false;}
+
+const newX=player.x+moveX;
+if(!collides(newX,player.y,player.z))player.x=newX;
+const newZ=player.z+moveZ;
+if(!collides(player.x,player.y,newZ))player.z=newZ;
+const newY=player.y+player.vy*dt;
+if(!collides(player.x,newY,player.z)){
+player.y=newY;
+player.onGround=false;
+}else{
+if(player.vy<0)player.onGround=true;
+player.vy=0;
+}
+
+if(player.y<-10){player.y=50;player.vy=0;}
+
+hunger-=dt*0.3;
+if(hunger<=0){hunger=0;health-=dt*2;}
+if(hunger>80&&health<100)health=Math.min(100,health+dt*1);
+health=Math.max(0,Math.min(100,health));
+hunger=Math.max(0,Math.min(100,hunger));
+}
+
+function raycastBlock(maxD){
+const dirX=Math.sin(player.yaw)*Math.cos(player.pitch);
+const dirY=Math.sin(player.pitch);
+const dirZ=Math.cos(player.yaw)*Math.cos(player.pitch);
+let x=player.x,y=player.y+PLAYER_H*0.9,z=player.z;
+const step=0.05;
+let lastX=Math.floor(x),lastY=Math.floor(y),lastZ=Math.floor(z);
+for(let d=0;d<maxD;d+=step){
+x+=dirX*step;y+=dirY*step;z+=dirZ*step;
+const bx=Math.floor(x),by=Math.floor(y),bz=Math.floor(z);
+if(bx!==lastX||by!==lastY||bz!==lastZ){
+const block=getBlockWorld(bx,by,bz);
+if(block!==AIR&&block!==WATER){
+return{x:bx,y:by,z:bz,block:block,prevX:lastX,prevY:lastY,prevZ:lastZ};
+}
+lastX=bx;lastY=by;lastZ=bz;
+}
+}
+return null;
+}
+
+function mineBlock(){
+const hit=raycastBlock(REACH);
+if(hit){
+setBlockWorld(hit.x,hit.y,hit.z,AIR);
+addToInventory(hit.block);
+}
+}
+
+function placeBlock(){
+const hit=raycastBlock(REACH);
+if(hit){
+const slot=hotbar[activeSlot];
+if(slot.id>0&&slot.count>0){
+setBlockWorld(hit.prevX,hit.prevY,hit.prevZ,slot.id);
+slot.count--;
+if(slot.count<=0){slot.id=0;slot.count=0;}
+updateHotbarUI();
+}
+}
+}
+
+function eatFood(){
+for(let i=0;i<9;i++){
+if(hotbar[i].id>0&&hotbar[i].count>0){
+hotbar[i].count--;
+if(hotbar[i].count<=0){hotbar[i].id=0;hotbar[i].count=0;}
+hunger=Math.min(100,hunger+25);
+updateHotbarUI();
+return;
+}
+}
+}
+
+function addToInventory(blockId){
+for(let i=0;i<9;i++){
+if(hotbar[i].id===blockId){hotbar[i].count++;updateHotbarUI();return;}
+}
+for(let i=0;i<9;i++){
+if(hotbar[i].id===0){hotbar[i].id=blockId;hotbar[i].count=1;updateHotbarUI();return;}
+}
+}
+
+function updateHotbarUI(){
+const hb=document.getElementById('hotbar');
+hb.innerHTML='';
+for(let i=0;i<9;i++){
+const slot=document.createElement('div');
+slot.className='slot'+(i===activeSlot?' active':'');
+if(hotbar[i].id>0){
+const col=BLOCK_COLORS[hotbar[i].id];
+const swatch=document.createElement('div');
+swatch.className='slot-color';
+swatch.style.background='rgb('+col[0]+','+col[1]+','+col[2]+')';
+const cnt=document.createElement('div');
+cnt.className='slot-count';
+cnt.textContent=hotbar[i].count;
+slot.appendChild(swatch);
+slot.appendChild(cnt);
+}
+const key=document.createElement('div');
+key.style.cssText='position:absolute;top:1px;left:3px;color:#888;font:9px monospace';
+key.textContent=i+1;
+slot.appendChild(key);
+hb.appendChild(slot);
+}
+}
+
+function updateHUD(){
+document.getElementById('health-fill').style.width=health+'%';
+document.getElementById('hunger-fill').style.width=hunger+'%';
+const dayPhase=gameTime<0.25?'Dawn':gameTime<0.5?'Day':gameTime<0.75?'Dusk':'Night';
+document.getElementById('info').textContent=
+'FPS: '+fps+'\nPos: '+player.x.toFixed(1)+' '+player.y.toFixed(1)+' '+player.z.toFixed(1)+'\nChunks: '+world.size+'\nTime: '+dayPhase+'\nWeather: '+weather;
+}
+
+function updateWeather(dt){
+weatherTimer-=dt;
+if(weatherTimer<=0){
+weather=weather==='clear'?'rain':'clear';
+weatherTimer=weather==='rain'?15+Math.random()*30:30+Math.random()*60;
+if(weather==='rain'){
+rainDrops=[];
+for(let i=0;i<200;i++)rainDrops.push({sx:Math.random(),sy:Math.random(),speed:0.5+Math.random()*0.5});
+}
+}
+if(weather==='rain'){
+for(const d of rainDrops){
+d.sy+=d.speed*dt*2;
+if(d.sy>1){d.sy=0;d.sx=Math.random();}
+}
+}
+}
+
+document.addEventListener('keydown',function(e){
+keys[e.code]=true;
+if(e.code>='Digit1'&&e.code<='Digit9'){activeSlot=parseInt(e.code[5])-1;updateHotbarUI();}
+if(e.code==='KeyE'){eatFood();}
+e.preventDefault();
+});
+document.addEventListener('keyup',function(e){keys[e.code]=false;e.preventDefault();});
+document.addEventListener('mousemove',function(e){
+if(!locked)return;
+player.yaw+=e.movementX*MOUSE_SENS;
+player.pitch=Math.max(-Math.PI/2+0.01,Math.min(Math.PI/2-0.01,player.pitch-e.movementY*MOUSE_SENS));
+});
+document.addEventListener('mousedown',function(e){
+if(!locked)return;
+if(e.button===0)mineBlock();
+if(e.button===2)placeBlock();
+});
+document.addEventListener('contextmenu',function(e){e.preventDefault();});
+
+document.getElementById('start-msg').addEventListener('click',function(){
+canvas.requestPointerLock();
+});
+
+document.addEventListener('pointerlockchange',function(){
+locked=!!document.pointerLockElement;
+document.getElementById('start-msg').style.display=locked?'none':'flex';
+if(locked&&!started){started=true;init();}
+});
+
+function resize(){
+W=canvas.width=window.innerWidth;
+H=canvas.height=window.innerHeight;
+zbuf=new Float64Array(W);
+}
+window.addEventListener('resize',resize);
+
+function init(){
+resize();
+for(let y=CY-1;y>=0;y--){
+if(getBlockWorld(8,y,8)!==AIR){
+player.y=y+1;
+break;
+}
+}
+updateChunks();
+updateHotbarUI();
+lastTime=performance.now();
+requestAnimationFrame(gameLoop);
+}
+
+function gameLoop(now){
+const dt=Math.min((now-lastTime)/1000,0.1);
+lastTime=now;
+
+fpsCount++;
+fpsTime+=dt;
+if(fpsTime>=1){fps=fpsCount;fpsCount=0;fpsTime=0;}
+
+gameTime=(gameTime+dt/120)%1;
+
+updatePlayer(dt);
+updateChunks();
+updateWeather(dt);
+updateHUD();
+render();
+
+requestAnimationFrame(gameLoop);
+}
+
+window.addEventListener('load',function(){
+resize();
+});
+
+})();
+</script>
+</body>
+</html>

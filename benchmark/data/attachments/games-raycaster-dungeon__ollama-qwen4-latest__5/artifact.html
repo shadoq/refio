@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Sunken Archive</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;display:flex;justify-content:center;align-items:center;height:100vh;overflow:hidden}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair}
+</style>
+</head>
+<body>
+<canvas id="gc"></canvas>
+<script>
+'use strict';
+const W=480,H=270,TS=64,HALF_H=H/2;
+const gc=document.getElementById('gc'),gx=gc.getContext('2d');
+const oc=document.createElement('canvas');oc.width=W;oc.height=H;
+const ox=oc.getContext('2d',{willReadFrequently:true});
+let cw,ch;
+function resize(){cw=window.innerWidth;ch=window.innerHeight;gc.width=cw;gc.height=ch;
+const s=Math.min(cw/W,ch/H);gc.style.width=(W*s)+'px';gc.style.height=(H*s)+'px';}
+window.addEventListener('resize',resize);resize();
+
+// ===== RNG =====
+let _s=42;
+function sr(s){_s=s}
+function rnd(){_s=(_s*1103515245+12345)&0x7fffffff;return _s/0x7fffffff}
+
+// ===== TEXTURES =====
+const tex={},ftex={},ctex={},spr={};
+function mkC(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function g2(c){return c.getContext('2d')}
+
+function genTextures(){
+// Stone bricks
+tex[1]=mkC(TS,TS);let c=tex[1],x=g2(c);
+x.fillStyle='#4a4a52';x.fillRect(0,0,TS,TS);sr(100);
+for(let row=0;row<8;row++){let off=row%2?16:0;
+for(let col=-1;col<5;col++){let bx=col*16+off,by=row*8;
+let v=Math.floor(rnd()*25);x.fillStyle=`rgb(${74+v},${74+v},${82+v})`;
+x.fillRect(bx+1,by+1,14,6);
+if(rnd()>0.6){x.fillStyle=`rgba(0,0,0,${rnd()*0.2})`;x.fillRect(bx+2,by+2,4,3)}}}
+x.fillStyle='rgba(0,0,0,0.15)';for(let i=0;i<20;i++){x.fillRect(Math.floor(rnd()*TS),Math.floor(rnd()*TS),1,1)}
+
+// Wood planks
+tex[2]=mkC(TS,TS);c=tex[2];x=g2(c);
+x.fillStyle='#6b4226';x.fillRect(0,0,TS,TS);sr(200);
+for(let i=0;i<8;i++){let y=i*8;
+x.fillStyle=`rgb(${90+Math.floor(rnd()*30)},${55+Math.floor(rnd()*20)},${30+Math.floor(rnd()*15)})`;
+x.fillRect(0,y,TS,7);x.fillStyle='rgba(0,0,0,0.3)';x.fillRect(0,y+7,TS,1);
+for(let j=0;j<3;j++){let gx2=Math.floor(rnd()*TS);x.fillStyle=`rgba(${60+Math.floor(rnd()*40)},${35+Math.floor(rnd()*20)},${15},0.5)`;
+x.fillRect(gx2,y,1,7)}}
+
+// Metal panels
+tex[3]=mkC(TS,TS);c=tex[3];x=g2(c);
+x.fillStyle='#5a6a7a';x.fillRect(0,0,TS,TS);sr(300);
+for(let py=0;py<2;py++)for(let px=0;px<2;px++){
+let bx=px*32,by=py*32;let v=Math.floor(rnd()*20);
+x.fillStyle=`rgb(${80+v},${95+v},${110+v})`;x.fillRect(bx+2,by+2,28,28);
+x.fillStyle='rgba(255,255,255,0.1)';x.fillRect(bx+2,by+2,28,2);
+x.fillStyle='rgba(0,0,0,0.2)';x.fillRect(bx+2,by+28,28,2);
+x.fillStyle='#4a5a6a';x.fillRect(bx+4,by+4,3,3);x.fillRect(bx+25,by+4,3,3);
+x.fillRect(bx+4,by+25,3,3);x.fillRect(bx+25,by+25,3,3)}
+
+// Mossy rock
+tex[4]=mkC(TS,TS);c=tex[4];x=g2(c);
+x.fillStyle='#3a4a3a';x.fillRect(0,0,TS,TS);sr(400);
+for(let i=0;i<200;i++){let px=Math.floor(rnd()*TS),py=Math.floor(rnd()*TS);
+let g=rnd();if(g>0.5){x.fillStyle=`rgba(${40+Math.floor(rnd()*40)},${60+Math.floor(rnd()*50)},${30+Math.floor(rnd()*30)},0.7)`;
+x.fillRect(px,py,2,2)}else{x.fillStyle=`rgba(${50+Math.floor(rnd()*30)},${50+Math.floor(rnd()*30)},${50+Math.floor(rnd()*30)},0.5)`;
+x.fillRect(px,py,1,1)}}
+
+// Door texture
+tex[5]=mkC(TS,TS);c=tex[5];x=g2(c);
+x.fillStyle='#8B7355';x.fillRect(0,0,TS,TS);sr(500);
+for(let i=0;i<6;i++){x.fillStyle=`rgba(${100+Math.floor(rnd()*40)},${70+Math.floor(rnd()*30)},${40+Math.floor(rnd()*20)},0.5)`;
+x.fillRect(0,i*11,TS,10)}
+x.fillStyle='#c8a832';x.beginPath();x.arc(48,32,4,0,Math.PI*2);x.fill();
+x.fillStyle='#2a2a2a';x.fillRect(44,30,8,4);
+
+// Locked door
+tex[6]=mkC(TS,TS);c=tex[6];x=g2(c);
+x.fillStyle='#6a5a4a';x.fillRect(0,0,TS,TS);sr(600);
+for(let i=0;i<6;i++){x.fillStyle=`rgba(${80+Math.floor(rnd()*30)},${60+Math.floor(rnd()*20)},${35+Math.floor(rnd()*15)},0.5)`;
+x.fillRect(0,i*11,TS,10)}
+x.fillStyle='#daa520';x.beginPath();x.arc(32,28,6,0,Math.PI*2);x.fill();
+x.fillStyle='#b8860b';x.fillRect(30,34,4,8);x.fillRect(28,38,8,3);
+
+// Exit
+tex[7]=mkC(TS,TS);c=tex[7];x=g2(c);
+x.fillStyle='#1a3a4a';x.fillRect(0,0,TS,TS);
+for(let i=0;i<TS;i++)for(let j=0;j<TS;j++){
+let d=Math.sqrt((i-32)*(i-32)+(j-32)*(j-32));
+if(d<28){let b=Math.floor(40+30*Math.sin(d*0.3));x.fillStyle=`rgba(${b},${b+40},${b+60},0.8)`;x.fillRect(i,j,1,1)}}
+x.fillStyle='rgba(100,200,255,0.3)';x.fillRect(24,24,16,16);
+
+// Floor texture
+ftex[0]=mkC(TS,TS);c=ftex[0];x=g2(c);
+x.fillStyle='#2a2a30';x.fillRect(0,0,TS,TS);sr(700);
+for(let i=0;i<100;i++){x.fillStyle=`rgba(${30+Math.floor(rnd()*30)},${30+Math.floor(rnd()*30)},${35+Math.floor(rnd()*30)},0.5)`;
+x.fillRect(Math.floor(rnd()*TS),Math.floor(rnd()*TS),2,2)}
+
+// Ceiling texture
+ctex[0]=mkC(TS,TS);c=ctex[0];x=g2(c);
+x.fillStyle='#1a1a22';x.fillRect(0,0,TS,TS);sr(800);
+for(let i=0;i<60;i++){x.fillStyle=`rgba(${20+Math.floor(rnd()*20)},${20+Math.floor(rnd()*20)},${25+Math.floor(rnd()*20)},0.5)`;
+x.fillRect(Math.floor(rnd()*TS),Math.floor(rnd()*TS),2,2)}
+
+// Level 2 floor/ceiling
+ftex[1]=mkC(TS,TS);c=ftex[1];x=g2(c);
+x.fillStyle='#2a3040';x.fillRect(0,0,TS,TS);sr(900);
+for(let i=0;i<80;i++){x.fillStyle=`rgba(${35+Math.floor(rnd()*25)},${40+Math.floor(rnd()*25)},${50+Math.floor(rnd()*25)},0.5)`;
+x.fillRect(Math.floor(rnd()*TS),Math.floor(rnd()*TS),2,2)}
+ctex[1]=mkC(TS,TS);c=ctex[1];x=g2(c);
+x.fillStyle='#1a2030';x.fillRect(0,0,TS,TS);sr(1000);
+for(let i=0;i<50;i++){x.fillStyle=`rgba(${25+Math.floor(rnd()*20)},${30+Math.floor(rnd()*20)},${40+Math.floor(rnd()*20)},0.5)`;
+x.fillRect(Math.floor(rnd()*TS),Math.floor(rnd()*TS),2,2)}
+}
+
+// ===== SPRITES =====
+function genSprites(){
+// Ink Ghoul (brute) - dark blob creature
+spr.ghoul=[];
+for(let f=0;f<4;f++){let c=mkC(32,48),x=g2(c);sr(1100+f);
+x.fillStyle='#1a1a2e';
+x.beginPath();x.ellipse(16,36,10,12,0,0,Math.PI*2);x.fill();
+x.beginPath();x.ellipse(16,18,8,10,0,0,Math.PI*2);x.fill();
+x.fillStyle='#303050';x.beginPath();x.ellipse(16,14,6,6,0,0,Math.PI*2);x.fill();
+x.fillStyle='#ff4444';x.fillRect(12,12,3,3);x.fillRect(18,12,3,3);
+// Drip effect
+let drip=f%2?2:4;
+for(let i=0;i<drip;i++){x.fillStyle='rgba(20,20,40,0.7)';
+x.fillRect(10+Math.floor(rnd()*12),40+Math.floor(rnd()*8),2,3)}
+if(f===3){x.fillStyle='rgba(255,255,255,0.5)';x.fillRect(0,0,32,48)}
+spr.ghoul.push(c)}
+
+// Paper Wisp (flyer) - origami spirit
+spr.wisp=[];
+for(let f=0;f<4;f++){let c=mkC(24,24),x=g2(c);sr(1200+f);
+let yo=f%2?1:-1;
+x.fillStyle='#e8dcc8';x.beginPath();x.moveTo(12,4+yo);x.lineTo(20,16+yo);x.lineTo(12,12+yo);x.lineTo(4,16+yo);x.closePath();x.fill();
+x.fillStyle='#d4c4a8';x.beginPath();x.moveTo(12,6+yo);x.lineTo(16,14+yo);x.lineTo(12,11+yo);x.lineTo(8,14+yo);x.closePath();x.fill();
+x.fillStyle='#ffaa00';x.fillRect(10,8+yo,2,2);x.fillRect(13,8+yo,2,2);
+if(f===3){x.fillStyle='rgba(255,255,255,0.6)';x.fillRect(0,0,24,24)}
+spr.wisp.push(c)}
+
+// Torch
+spr.torch=[];
+for(let f=0;f<4;f++){let c=mkC(16,32),x=g2(c);sr(1300);
+x.fillStyle='#5a4030';x.fillRect(6,16,4,16);
+sr(1400+f);
+x.fillStyle='#ff8800';x.beginPath();x.moveTo(8,4);x.lineTo(12,16);x.lineTo(4,16);x.closePath();x.fill();
+x.fillStyle='#ffcc00';x.beginPath();x.moveTo(8,8);x.lineTo(10,14);x.lineTo(6,14);x.closePath();x.fill();
+x.fillStyle='#fff8e0';x.fillRect(7,10,2,3);
+spr.torch.push(c)}
+
+// Barrel
+spr.barrel=mkC(24,32);let c=spr.barrel,x=g2(c);sr(1500);
+x.fillStyle='#6b4226';x.fillRect(4,4,16,24);
+x.fillStyle='#8B6914';x.fillRect(4,8,16,2);x.fillRect(4,20,16,2);
+x.fillStyle='#5a3520';x.fillRect(6,6,12,20);
+x.fillStyle='#7a5230';x.fillRect(8,6,8,20);
+
+// Health pickup
+spr.health=mkC(16,16);c=spr.health;x=g2(c);
+x.fillStyle='#cc2222';x.fillRect(6,2,4,12);x.fillRect(2,6,12,4);
+x.fillStyle='#ff4444';x.fillRect(7,3,2,10);x.fillRect(3,7,10,2);
+
+// Ammo pickup
+spr.ammo=mkC(16,16);c=spr.ammo;x=g2(c);
+x.fillStyle='#4488cc';x.fillRect(4,4,8,8);
+x.fillStyle='#66aaee';x.fillRect(5,5,6,6);
+x.fillStyle='#aaddff';x.fillRect(6,6,4,4);
+
+// Key pickup
+spr.key=mkC(16,16);c=spr.key;x=g2(c);
+x.fillStyle='#daa520';x.fillRect(7,2,2,8);x.fillRect(5,10,6,2);x.fillRect(6,12,2,2);
+x.fillStyle='#ffd700';x.fillRect(7,3,1,6);x.fillRect(6,11,4,1);
+
+// Weapon (Memory Siphon)
+spr.weapon=[];
+for(let f=0;f<4;f++){let c=mkC(120,80),x=g2(c);
+// Hand/grip
+x.fillStyle='#3a3a4a';x.fillRect(40,50,40,30);
+x.fillStyle='#4a4a5a';x.fillRect(44,54,32,22);
+// Barrel
+x.fillStyle='#2a2a3a';x.fillRect(50,20,20,35);
+x.fillStyle='#3a3a5a';x.fillRect(54,10,12,45);
+// Glow elements
+let glow=f===1?1:(f===2?0.5:0.2);
+x.fillStyle=`rgba(100,200,255,${glow})`;x.fillRect(56,14,8,8);
+x.fillStyle=`rgba(100,200,255,${glow*0.5})`;x.fillRect(52,30,4,20);x.fillRect(64,30,4,20);
+// Muzzle flash
+if(f===1){x.fillStyle='rgba(255,200,50,0.8)';x.beginPath();x.arc(60,8,10,0,Math.PI*2);x.fill();
+x.fillStyle='rgba(255,255,200,0.6)';x.beginPath();x.arc(60,8,5,0,Math.PI*2);x.fill()}
+if(f===2){x.fillStyle='rgba(255,200,50,0.3)';x.beginPath();x.arc(60,8,6,0,Math.PI*2);x.fill()}
+spr.weapon.push(c)}
+}
+
+// ===== AUDIO =====
+let actx=null;
+function initAudio(){if(actx)return;actx=new(window.AudioContext||window.webkitAudioContext)()}
+function playSound(type){
+if(!actx)return;
+let t=actx.currentTime;
+if(type==='shoot'){
+let o=actx.createOscillator(),g=actx.createGain();
+o.type='sawtooth';o.frequency.setValueAtTime(800,t);o.frequency.exponentialRampToValueAtTime(200,t+0.15);
+g.gain.setValueAtTime(0.15,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.15);
+o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+0.15);
+}else if(type==='hit'){
+let o=actx.createOscillator(),g=actx.createGain();
+o.type='square';o.frequency.setValueAtTime(300,t);o.frequency.exponentialRampToValueAtTime(100,t+0.1);
+g.gain.setValueAtTime(0.12,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.1);
+o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+0.1);
+}else if(type==='pickup'){
+let o=actx.createOscillator(),g=actx.createGain();
+o.type='sine';o.frequency.setValueAtTime(400,t);o.frequency.exponentialRampToValueAtTime(800,t+0.15);
+g.gain.setValueAtTime(0.1,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.2);
+o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+0.2);
+}else if(type==='door'){
+let o=actx.createOscillator(),g=actx.createGain();
+o.type='sawtooth';o.frequency.setValueAtTime(80,t);o.frequency.linearRampToValueAtTime(120,t+0.3);
+g.gain.setValueAtTime(0.08,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.4);
+o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+0.4);
+}else if(type==='alert'){
+let o=actx.createOscillator(),g=actx.createGain();
+o.type='square';o.frequency.setValueAtTime(200,t);o.frequency.exponentialRampToValueAtTime(500,t+0.2);
+g.gain.setValueAtTime(0.08,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.3);
+o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+0.3);
+}else if(type==='death'){
+let o=actx.createOscillator(),g=actx.createGain();
+o.type='sawtooth';o.frequency.setValueAtTime(400,t);o.frequency.exponentialRampToValueAtTime(50,t+0.5);
+g.gain.setValueAtTime(0.12,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.5);
+o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+0.5);
+}else if(type==='hurt'){
+let o=actx.createOscillator(),g=actx.createGain();
+o.type='square';o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(80,t+0.15);
+g.gain.setValueAtTime(0.1,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.15);
+o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+0.15);
+}}
+
+// ===== LEVELS =====
+// 0=empty,1=stone,2=wood,3=metal,4=moss,5=door,6=locked_door,7=exit,8=torch,9=barrel,10=health,11=ammo,12=key
+const levels=[
+{name:"The Drowned Stacks",floorTex:0,ceilTex:0,
+map:[
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+[1,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+[1,0,10,0,0,0,1,0,1,0,8,0,0,0,1,0,0,0,11,0,0,0,0,1],
+[1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,9,0,5,0,1,0,0,0,0,0,5,0,0,0,0,0,9,0,0,1],
+[1,0,0,0,0,0,1,0,1,0,0,12,0,0,1,0,0,0,0,0,0,0,0,1],
+[1,1,5,1,1,1,1,0,1,1,1,1,1,1,1,1,1,5,1,1,1,1,1,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,1],
+[1,0,0,0,1,1,0,1,1,0,0,0,0,1,1,0,1,1,0,0,0,0,0,1],
+[1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+[1,0,11,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,11,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,1,1,1,1,1,1,1,1,5,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,9,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+],
+enemies:[
+{x:3.5,y:3.5,type:'ghoul'},{x:20.5,y:3.5,type:'wisp'},
+{x:3.5,y:20.5,type:'wisp'},{x:20.5,y:20.5,type:'ghoul'},
+{x:12,y:7.5,type:'wisp'},{x:12,y:13.5,type:'ghoul'},
+{x:7.5,y:10.5,type:'wisp'},{x:16.5,y:10.5,type:'wisp'}
+],
+playerStart:{x:1.5,y:1.5,a:0},
+exitPos:{x:11.5,y:22.5}
+},
+{name:"The Iron Vault",floorTex:1,ceilTex:1,
+map:[
+[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3],
+[3,0,0,0,0,0,3,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,0,3],
+[3,0,11,0,0,0,3,0,8,0,0,0,0,0,3,0,0,0,10,0,0,0,0,3],
+[3,0,0,0,0,0,5,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,3],
+[3,0,0,9,0,0,3,0,0,0,0,12,0,0,3,0,0,9,0,0,0,0,0,3],
+[3,0,0,0,0,0,3,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,0,3],
+[3,3,3,5,3,3,3,0,3,3,3,6,3,3,3,0,3,3,3,3,3,3,3,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,3],
+[3,0,0,0,3,3,0,3,3,0,0,0,0,3,3,0,3,3,0,0,0,0,0,3],
+[3,0,0,0,3,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,3],
+[3,0,10,0,3,0,0,0,0,0,0,0,0,0,0,0,0,3,0,10,0,0,0,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,3,3,3,3,3,3,3,5,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,0,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,0,0,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,9,0,0,0,0,0,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3],
+[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]
+],
+enemies:[
+{x:3.5,y:3.5,type:'ghoul'},{x:20.5,y:3.5,type:'ghoul'},
+{x:3.5,y:20.5,type:'ghoul'},{x:20.5,y:20.5,type:'ghoul'},
+{x:12,y:7.5,type:'wisp'},{x:12,y:13.5,type:'wisp'},
+{x:7.5,y:10.5,type:'wisp'},{x:16.5,y:10.5,type:'wisp'},
+{x:7.5,y:17.5,type:'wisp'},{x:16.5,y:17.5,type:'wisp'}
+],
+playerStart:{x:1.5,y:1.5,a:0},
+exitPos:{x:11.5,y:22.5}
+}
+];
+
+// ===== GAME STATE =====
+const ST={TITLE:0,INTRO:1,PLAYING:2,PAUSED:3,GAMEOVER:4,VICTORY:5};
+let state=ST.TITLE;
+let curLevel=0;
+let map=[],mapW=24,mapH=24;
+let px=1.5,py=1.5,pa=0;
+let health=100,ammo=30,hasKey=false;
+let kills=0,secretsFound=0,startTime=0,totalTime=0;
+let muzzleFlash=0,shootAnim=0;
+let explored=null;
+let enemies=[];
+let pickups=[];
+let doors={};
+let doorCloseTimers={};
+let depthBuf=new Float64Array(W);
+let frameCount=0,fps=0,lastFpsTime=0;
+let bobPhase=0;
+let keys={};
+let mouseLocked=false;
+let levelIntroTimer=0;
+let gameOverTimer=0;
+
+// ===== INPUT =====
+document.addEventListener('keydown',e=>{keys[e.code]=true;
+if(e.code==='Escape'){
+if(state===ST.PLAYING){state=ST.PAUSED;document.exitPointerLock()}
+else if(state===ST.PAUSED){state=ST.PLAYING;gc.requestPointerLock()}
+}
+if(e.code==='KeyE'&&state===ST.PLAYING)tryDoor();
+e.preventDefault()});
+document.addEventListener('keyup',e=>{keys[e.code]=false;e.preventDefault()});
+gc.addEventListener('click',()=>{
+initAudio();
+if(state===ST.TITLE){startGame();gc.requestPointerLock()}
+else if(state===ST.PLAYING){gc.requestPointerLock()}
+else if(state===ST.GAMEOVER){startGame()}
+else if(state===ST.VICTORY){state=ST.TITLE}
+});
+document.addEventListener('pointerlockchange',()=>{mouseLocked=!!document.pointerLockElement});
+document.addEventListener('mousemove',e=>{
+if(mouseLocked&&state===ST.PLAYING){pa+=e.movementX*0.002}
+});
+document.addEventListener('mousedown',e=>{
+if(state===ST.PLAYING&&mouseLocked&&e.button===0)shoot();
+});
+
+// ===== GAME LOGIC =====
+function startGame(){
+curLevel=0;health=100;ammo=30;hasKey=false;kills=0;secretsFound=0;
+startTime=performance.now();
+loadLevel(0);state=ST.INTRO;levelIntroTimer=120;
+}
+
+function loadLevel(idx){
+let lv=levels[idx];
+mapW=lv.map[0].length;mapH=lv.map.length;
+map=[];
+for(let y=0;y<mapH;y++){map[y]=[];for(let x=0;x<mapW;x++){
+map[y][x]=lv.map[y][x];
+}}
+px=lv.playerStart.x;py=lv.playerStart.y;pa=lv.playerStart.a;
+hasKey=false;doors={};doorCloseTimers={};
+explored=[];for(let y=0;y<mapH;y++){explored[y]=[];for(let x=0;x<mapW;x++)explored[y][x]=false}
+
+// Spawn enemies
+enemies=[];
+for(let e of lv.enemies){
+enemies.push({x:e.x,y:e.y,type:e.type,hp:e.type==='ghoul'?60:25,
+maxHp:e.type==='ghoul'?60:25,state:'idle',stateTimer:0,
+hurtTimer:0,deathTimer:0,alive:true,
+animFrame:0,animTimer:0,
+patrolDir:Math.random()*Math.PI*2,
+alertTimer:0});
+}
+
+// Find pickups
+pickups=[];
+for(let y=0;y<mapH;y++)for(let x=0;x<mapW;x++){
+if(map[y][x]>=10&&map[y][x]<=12){
+pickups.push({x:x+0.5,y:y+0.5,type:map[y][x],alive:true});
+}}
+}
+
+function tryDoor(){
+let checkDist=1.5;
+for(let angle=-0.5;angle<=0.5;angle+=0.25){
+let cx=px+Math.cos(pa+angle)*checkDist;
+let cy=py+Math.sin(pa+angle)*checkDist;
+let mx=Math.floor(cx),my=Math.floor(cy);
+if(mx>=0&&mx<mapW&&my>=0&&my<mapH){
+if(map[my][mx]===5){openDoor(mx,my);return}
+if(map[my][mx]===6&&hasKey){openDoor(mx,my);return}
+}}}
+
+function openDoor(mx,my){
+let k=mx+','+my;
+if(!doors[k])doors[k]=0;
+if(doors[k]<1){playSound('door');
+doorCloseTimers[k]=180;// close after 3 seconds at 60fps
+}}
+
+function isSolid(x,y){
+let mx=Math.floor(x),my=Math.floor(y);
+if(mx<0||mx>=mapW||my<0||my>=mapH)return true;
+let t=map[my][mx];
+if(t===0)return false;
+if(t===7)return false;// exit is walkable
+if(t===5||t===6){let k=mx+','+my;return doors[k]<0.9}
+if(t===8||t===9)return false;// torch and barrel are not solid for movement
+return true;
+}
+
+function canMove(nx,ny){
+let r=0.2;
+return !isSolid(nx-r,ny-r)&&!isSolid(nx+r,ny-r)&&!isSolid(nx-r,ny+r)&&!isSolid(nx+r,ny+r);
+}
+
+function shoot(){
+if(ammo<=0)return;
+ammo--;muzzleFlash=8;shootAnim=4;
+playSound('shoot');
+
+// Hitscan
+let dx=Math.cos(pa),dy=Math.sin(pa);
+let hitDist=0;
+// Check wall hit
+let testX=px,testY=py;
+for(let i=0;i<500;i++){
+testX+=dx*0.02;testY+=dy*0.02;
+if(isSolid(testX,testY)){hitDist=Math.sqrt((testX-px)*(testX-px)+(testY-py)*(testY-py));break}
+}
+if(hitDist===0)hitDist=20;
+
+// Check enemy hits
+let closestDist=hitDist,closestEnemy=null;
+for(let e of enemies){
+if(!e.alive)continue;
+let ex=e.x-px,ey=e.y-py;
+let proj=ex*dx+ey*dy;
+if(proj<0||proj>hitDist)continue;
+let perpX=ex-proj*dx,perpY=ey-proj*dy;
+let perpDist=Math.sqrt(perpX*perpX+perpY*perpY);
+let hitRadius=e.type==='ghoul'?0.4:0.3;
+if(perpDist<hitRadius&&proj<closestDist){closestDist=proj;closestEnemy=e}
+}
+if(closestEnemy){
+closestEnemy.hp-=15+Math.floor(Math.random()*10);
+closestEnemy.hurtTimer=8;
+closestEnemy.state='chase';
+playSound('hit');
+if(closestEnemy.hp<=0){
+closestEnemy.alive=false;closestEnemy.deathTimer=30;
+kills++;playSound('death');
+}}}
+
+function losCheck(ax,ay,bx,by){
+let dx=bx-ax,dy=by-ay;
+let dist=Math.sqrt(dx*dx+dy*dy);
+if(dist<0.01)return true;
+let steps=Math.ceil(dist*4);
+for(let i=1;i<steps;i++){
+let t=i/steps;
+let cx=ax+dx*t,cy=ay+dy*t;
+if(isSolid(cx,cy))return false;
+}
+return true;
+}
+
+function updatePlayer(){
+let speed=keys['ShiftLeft']||keys['ShiftRight']?0.06:0.035;
+let mx=0,my=0;
+let forward=0,strafe=0;
+if(keys['KeyW']||keys['ArrowUp'])forward=1;
+if(keys['KeyS']||keys['ArrowDown'])forward=-1;
+if(keys['KeyA'])strafe=-1;
+if(keys['KeyD'])strafe=1;
+if(keys['ArrowLeft'])pa-=0.04;
+if(keys['ArrowRight'])pa+=0.04;
+
+let dx=Math.cos(pa)*forward+Math.cos(pa+Math.PI/2)*strafe;
+let dy=Math.sin(pa)*forward+Math.sin(pa+Math.PI/2)*strafe;
+if(dx||dy){
+let len=Math.sqrt(dx*dx+dy*dy);dx/=len;dy/=len;
+let nx=px+dx*speed,ny=py+dy*speed;
+// Slide collision
+if(canMove(nx,py))px=nx;
+if(canMove(px,ny))py=ny;
+bobPhase+=speed*8;
+}
+
+// Check pickups
+for(let p of pickups){
+if(!p.alive)continue;
+let d=Math.sqrt((px-p.x)*(px-p.x)+(py-p.y)*(py-p.y));
+if(d<0.5){
+p.alive=false;playSound('pickup');
+if(p.type===10){health=Math.min(100,health+25)}
+else if(p.type===11){ammo+=10}
+else if(p.type===12){hasKey=true;secretsFound++}
+}}
+
+// Check exit
+let ex=levels[curLevel].exitPos;
+let ed=Math.sqrt((px-ex.x)*(px-ex.x)+(py-ex.y)*(py-ex.y));
+if(ed<0.5){
+if(curLevel===0){curLevel=1;loadLevel(1);state=ST.INTRO;levelIntroTimer=120}
+else{totalTime=(performance.now()-startTime)/1000;state=ST.VICTORY;document.exitPointerLock()}
+}
+
+// Mark explored
+let pmx=Math.floor(px),pmy=Math.floor(py);
+for(let dy2=-2;dy2<=2;dy2++)for(let dx2=-2;dx2<=2;dx2++){
+let ex2=pmx+dx2,ey2=pmy+dy2;
+if(ex2>=0&&ex2<mapW&&ey2>=0&&ey2<mapH)explored[ey2][ex2]=true;
+}
+}
+
+function updateDoors(){
+for(let k in doors){
+if(doors[k]<1){doors[k]=Math.min(1,doors[k]+1/30)}// 0.5s at 60fps
+}
+for(let k in doorCloseTimers){
+doorCloseTimers[k]--;
+if(doorCloseTimers[k]<=0){
+if(doors[k]>0){doors[k]=Math.max(0,doors[k]-1/30)}
+if(doors[k]<=0){delete doorCloseTimers[k];delete doors[k]}
+}}}
+
+function updateEnemies(){
+for(let e of enemies){
+if(!e.alive){if(e.deathTimer>0)e.deathTimer--;continue}
+e.animTimer++;if(e.animTimer>=10){e.animTimer=0;e.animFrame=(e.animFrame+1)%4}
+if(e.hurtTimer>0)e.hurtTimer--;
+
+let dx=px-e.x,dy=py-e.y;
+let dist=Math.sqrt(dx*dx+dy*dy);
+let canSee=losCheck(e.x,e.y,px,py);
+
+if(e.state==='idle'){
+e.stateTimer++;
+if(canSee&&dist<8){e.state='chase';playSound('alert');e.alertTimer=30}
+if(e.stateTimer>120){e.state='patrol';e.stateTimer=0}
+}else if(e.state==='patrol'){
+e.stateTimer++;
+let spd=e.type==='wisp'?0.02:0.01;
+let nx=e.x+Math.cos(e.patrolDir)*spd;
+let ny=e.y+Math.sin(e.patrolDir)*spd;
+if(canMove(nx,ny)){e.x=nx;e.y=ny}
+else{e.patrolDir+=Math.PI+Math.random()*0.5}
+if(e.stateTimer>180){e.patrolDir=Math.random()*Math.PI*2;e.stateTimer=0}
+if(canSee&&dist<8){e.state='chase';playSound('alert');e.alertTimer=30}
+}else if(e.state==='chase'){
+let spd=e.type==='wisp'?0.035:0.02;
+if(dist>1){
+let ndx=dx/dist,ndy=dy/dist;
+let nx=e.x+ndx*spd,ny=e.y+ndy*spd;
+if(canMove(nx,e.y))e.x=nx;
+if(canMove(e.x,ny))e.y=ny;
+}
+if(dist<1.2){
+if(e.stateTimer<=0){
+health-=e.type==='ghoul'?12:8;
+e.stateTimer=60;playSound('hurt');
+if(health<=0){health=0;state=ST.GAMEOVER;document.exitPointerLock()}
+}}
+if(!canSee&&dist>6){e.state='idle';e.stateTimer=0}
+}
+if(e.stateTimer>0)e.stateTimer--;
+}
+}
+}
+
+// ===== RENDERING =====
+function render(){
+let imgData=ox.createImageData(W,H);
+let d=imgData.data;
+let lv=levels[curLevel];
+let floorT=ftex[lv.floorTex],ceilT=ctex[lv.ceilTex];
+let floorData=floorT.getContext('2d').getImageData(0,0,TS,TS).data;
+let ceilData=ceilT.getContext('2d').getImageData(0,0,TS,TS).data;
+
+// Pre-compute wall texture data
+let wallData={};
+for(let t=1;t<=7;t++){
+if(tex[t]){wallData[t]=tex[t].getContext('2d').getImageData(0,0,TS,TS).data}
+}
+
+let globalBright=1+muzzleFlash*0.15;
+let dirX=Math.cos(pa),dirY=Math.sin(pa);
+let planeX=-dirY*0.66,planeY=dirX*0.66;
+
+// Clear
+for(let i=0;i<W*H*4;i+=4){d[i]=0;d[i+1]=0;d[i+2]=0;d[i+3]=255}
+
+// === WALL CASTING ===
+for(let x=0;x<W;x++){
+let cameraX=2*x/W-1;
+let rayDirX=dirX+planeX*cameraX;
+let rayDirY=dirY+planeY*cameraX;
+let mapX=Math.floor(px),mapY=Math.floor(py);
+let sideDistX,sideDistY,deltaDistX,deltaDistY;
+if(rayDirX===0){deltaDistX=1e30}else{deltaDistX=Math.abs(1/rayDirX)}
+if(rayDirY===0){deltaDistY=1e30}else{deltaDistY=Math.abs(1/rayDirY)}
+let stepX,stepY;
+if(rayDirX<0){stepX=-1;sideDistX=(px-mapX)*deltaDistX}else{stepX=1;sideDistX=(1-px+mapX)*deltaDistX}
+if(rayDirY<0){stepY=-1;sideDistY=(py-mapY)*deltaDistY}else{stepY=1;sideDistY=(1-py+mapY)*deltaDistY}
+
+let hit=0,side=0,tileType=0;
+let maxSteps=60;
+while(!hit&&maxSteps-->0){
+if(sideDistX<sideDistY){sideDistX+=deltaDistX;mapX+=stepX;side=0}
+else{sideDistY+=deltaDistY;mapY+=stepY;side=1}
+if(mapX<0||mapX>=mapW||mapY<0||mapY>=mapH){hit=2;break}
+let t=map[mapY][mapX];
+if(t>0){
+if(t===5||t===6){let k=mapX+','+mapY;if(doors[k]&&doors[k]>=0.9)continue}
+hit=1;tileType=t;break;
+}}
+
+let perpDist;
+if(side===0)perpDist=(mapX-px+(1-stepX)/2)/rayDirX;
+else perpDist=(mapY-py+(1-stepY)/2)/rayDirY;
+if(perpDist<0.01)perpDist=0.01;
+depthBuf[x]=perpDist;
+
+let lineH=Math.floor(H/perpDist);
+let drawStart=Math.max(0,Math.floor(HALF_H-lineH/2));
+let drawEnd=Math.min(H-1,Math.floor(HALF_H+lineH/2));
+
+if(hit===1&&tileType>0){
+let wallX;
+if(side===0)wallX=py+perpDist*rayDirY;
+else wallX=px+perpDist*rayDirX;
+wallX-=Math.floor(wallX);
+
+let texX=Math.floor(wallX*TS);
+if(texX<0)texX=0;if(texX>=TS)texX=TS-1;
+
+let td=wallData[tileType];
+if(td){
+// Distance fog
+let fog=Math.min(1,perpDist/16);
+let sideDim=side===1?0.7:1.0;
+let bright=globalBright*sideDim*(1-fog*0.8);
+
+// Torch lighting
+let torchBright=0;
+for(let ty=Math.max(0,mapY-3);ty<=Math.min(mapH-1,mapY+3);ty++){
+for(let tx=Math.max(0,mapX-3);tx<=Math.min(mapW-1,mapX+3);tx++){
+if(ty>=0&&ty<mapH&&tx>=0&&tx<mapW&&map[ty][tx]===8){
+let tdist=Math.sqrt((tx-mapX)*(tx-mapX)+(ty-mapY)*(ty-mapY));
+if(tdist<4)torchBright=Math.max(torchBright,(4-tdist)/4*0.5);
+}}}
+bright=Math.min(2,bright+torchBright);
+
+for(let y=drawStart;y<=drawEnd;y++){
+let texY=Math.floor((y-drawStart)/(drawEnd-drawStart+1)*TS);
+if(texY<0)texY=0;if(texY>=TS)texY=TS-1;
+let ti=(texY*TS+texX)*4;
+let r=td[ti]*bright,g=td[ti+1]*bright,b=td[ti+2]*bright;
+let pi=(y*W+x)*4;
+d[pi]=Math.min(255,r);d[pi+1]=Math.min(255,g);d[pi+2]=Math.min(255,b);d[pi+3]=255;
+}}}
+
+// === FLOOR & CEILING ===
+let rdX0=dirX-planeX,rdY0=dirY-planeY;
+let rdX1=dirX+planeX,rdY1=dirY+planeY;
+for(let y=Math.floor(HALF_H)+1;y<H;y++){
+let rowDist=(H/2)/(y-HALF_H);
+if(rowDist>30)continue;
+let fog=Math.min(1,rowDist/16);
+let bright=(1-fog*0.8)*globalBright;
+
+for(let x=0;x<W;x++){
+if(depthBuf[x]<rowDist)continue;
+let cameraX=2*x/W-1;
+let floorStepX=rdX0+(rdX1-rdX0)*x/W;
+let floorStepY=rdY0+(rdY1-rdY0)*x/W;
+let fx=px+floorStepX*rowDist;
+let fy=py+floorStepY*rowDist;
+let tx=Math.floor(fx)%TS,ty=Math.floor(fy)%TS;
+if(tx<0)tx+=TS;if(ty<0)ty+=TS;
+
+// Floor
+let fi=(ty*TS+tx)*4;
+let pi=(y*W+x)*4;
+d[pi]=Math.min(255,floorData[fi]*bright);
+d[pi+1]=Math.min(255,floorData[fi+1]*bright);
+d[pi+2]=Math.min(255,floorData[fi+2]*bright);
+
+// Ceiling (mirror row)
+let cy=H-1-y;
+if(cy>=0&&cy<H){
+let ci=(cy*W+x)*4;
+d[ci]=Math.min(255,ceilData[fi]*bright*0.6);
+d[ci+1]=Math.min(255,ceilData[fi+1]*bright*0.6);
+d[ci+2]=Math.min(255,ceilData[fi+2]*bright*0.6);
+}
+}}
+
+// === SPRITES ===
+let spriteList=[];
+// Enemies
+for(let e of enemies){
+if(!e.alive&&e.deathTimer<=0)continue;
+let dx=e.x-px,dy=e.y-py;
+let dist=dx*dx+dy*dy;
+spriteList.push({x:e.x,y:e.y,dist:dist,type:'enemy',ref:e});
+}
+// Pickups
+for(let p of pickups){
+if(!p.alive)continue;
+let dx=p.x-px,dy=p.y-py;
+let dist=dx*dx+dy*dy;
+spriteList.push({x:p.x,y:p.y,dist:dist,type:'pickup',ref:p});
+}
+// Torches (from map)
+for(let y=0;y<mapH;y++)for(let x=0;x<mapW;x++){
+if(map[y][x]===8){
+let dx=x+0.5-px,dy=y+0.5-py;
+let dist=dx*dx+dy*dy;
+spriteList.push({x:x+0.5,y:y+0.5,dist:dist,type:'torch',ref:null});
+}}
+// Barrels
+for(let y=0;y<mapH;y++)for(let x=0;x<mapW;x++){
+if(map[y][x]===9){
+let dx=x+0.5-px,dy=y+0.5-py;
+let dist=dx*dx+dy*dy;
+spriteList.push({x:x+0.5,y:y+0.5,dist:dist,type:'barrel',ref:null});
+}}
+
+spriteList.sort((a,b)=>b.dist-a.dist);
+
+let invDet=1/(planeX*dirY-dirX*planeY);
+
+for(let s of spriteList){
+let sx=s.x-px,sy=s.y-py;
+let transformX=invDet*(dirY*sx-dirX*sy);
+let transformY=invDet*(-planeY*sx+planeX*sy);
+if(transformY<0.2)continue;
+
+let spriteScreenX=Math.floor(W/2*(1+transformX/transformY));
+let spriteH=Math.abs(Math.floor(H/transformY));
+let spriteW=spriteH;
+
+let drawStartY=Math.floor(HALF_H-spriteH/2);
+let drawEndY=Math.floor(HALF_H+spriteH/2);
+let drawStartX=Math.floor(spriteScreenX-spriteW/2);
+let drawEndX=Math.floor(spriteScreenX+spriteW/2);
+
+let fog=Math.min(1,transformY/16);
+let bright=(1-fog*0.7)*globalBright;
+
+let sCanvas=null;
+if(s.type==='enemy'){
+let e=s.ref;
+if(!e.alive){
+let alpha=e.deathTimer/30;
+if(alpha<=0)continue;
+sCanvas=getEnemySprite(e);
+}else{sCanvas=getEnemySprite(e)}
+}else if(s.type==='pickup'){
+let p=s.ref;
+if(p.type===10)sCanvas=spr.health;
+else if(p.type===11)sCanvas=spr.ammo;
+else if(p.type===12)sCanvas=spr.key;
+}else if(s.type==='torch'){
+sCanvas=spr.torch[Math.floor(frameCount/8)%4];
+}else if(s.type==='barrel'){
+sCanvas=spr.barrel;
+}
+if(!sCanvas)continue;
+
+let sd=sCanvas.getContext('2d').getImageData(0,0,sCanvas.width,sCanvas.height).data;
+let sw=sCanvas.width,sh=sCanvas.height;
+
+for(let stripe=Math.max(0,drawStartX);stripe<=Math.min(W-1,drawEndX);stripe++){
+if(depthBuf[stripe]<transformY)continue;
+let texX=Math.floor((stripe-drawStartX)/(drawEndX-drawStartX+1)*sw);
+if(texX<0||texX>=sw)continue;
+
+for(let y=Math.max(0,drawStartY);y<=Math.min(H-1,drawEndY);y++){
+let texY=Math.floor((y-drawStartY)/(drawEndY-drawStartY+1)*sh);
+if(texY<0||texY>=sh)continue;
+let ti=(texY*sw+texX)*4;
+if(sd[ti+3]<128)continue;
+let pi=(y*W+stripe)*4;
+let r=sd[ti]*bright,g=sd[ti+1]*bright
+}else if(e.state==='patrol'){
+e.stateTimer++;
+if(canSee&&dist<8){e.state='chase';playSound('alert');e.alertTimer=30}
+if(e.stateTimer>60){
+e.stateTimer=0;
+e.patrolDir+=((Math.random()-0.5)*Math.PI)/2;
+}
+let spd=e.type==='ghoul'?0.015:0.025;
+let nx=e.x+Math.cos(e.patrolDir)*spd;
+let ny=e.y+Math.sin(e.patrolDir)*spd;
+if(!isSolid(nx,ny)){e.x=nx;e.y=ny}else{e.patrolDir+=Math.PI}
+}
+}else if(e.state==='chase'){
+let spd=e.type==='ghoul'?0.02:0.035;
+let angle=Math.atan2(py-e.y,px-e.x);
+let nx=e.x+Math.cos(angle)*spd;
+let ny=e.y+Math.sin(angle)*spd;
+if(!isSolid(nx,ny)){e.x=nx;e.y=ny}
+if(dist<1.2){
+e.state='attack';e.stateTimer=0;
+}else if(!canSee||dist>10){
+e.state='idle';e.stateTimer=0;
+}
+}
+}else if(e.state==='attack'){
+e.stateTimer++;
+if(e.stateTimer>=30){
+e.stateTimer=0;
+if(dist<1.5){
+let dmg=e.type==='ghoul'?15:8;
+health-=dmg;
+playSound('hurt');
+if(health<=0){health=0;state=ST.GAMEOVER;document.exitPointerLock()}
+}
+}
+if(dist>2){e.state='chase'}
+}
+}
+}
+
+// ===== RENDERING =====
+function render(){
+let imgData=ox.createImageData(W,H);
+let data=imgData.data;
+
+// Clear to black
+for(let i=0;i<data.length;i+=4){data[i]=0;data[i+1]=0;data[i+2]=0;data[i+3]=255}
+
+// Raycasting
+for(let x=0;x<W;x++){
+let cameraX=2*x/W-1;
+let rayDirX=Math.cos(pa)+Math.sin(pa)*cameraX;
+let rayDirY=Math.sin(pa)-Math.cos(pa)*cameraX;
+
+let mapX=Math.floor(px),mapY=Math.floor(py);
+let deltaDistX,deltaDistY,stepX,stepY,sideDistX,sideDistY;
+if(rayDirX===0){deltaDistX=1e30}else{deltaDistX=Math.abs(1/rayDirX)}
+if(rayDirY===0){deltaDistY=1e30}else{deltaDistY=Math.abs(1/rayDirY)}
+if(rayDirX<0){stepX=-1;sideDistX=(px-mapX)*deltaDistX}else{stepX=1;sideDistX=(1-px+mapX)*deltaDistX}
+if(rayDirY<0){stepY=-1;sideDistY=(py-mapY)*deltaDistY}else{stepY=1;sideDistY=(1-py+mapY)*deltaDistY}
+
+let hit=0,side=0,tileType=0;
+let maxSteps=60;
+while(!hit&&maxSteps-->0){
+if(sideDistX<sideDistY){sideDistX+=deltaDistX;mapX+=stepX;side=0}
+else{sideDistY+=deltaDistY;mapY+=stepY;side=1}
+if(mapX<0||mapX>=mapW||mapY<0||mapY>=mapH){hit=2;break}
+let t=map[mapY][mapX];
+if(t>0){
+if(t===5||t===6){let k=mapX+','+mapY;if(doors[k]&&doors[k]>=0.9)continue}
+hit=1;tileType=t;break;
+}}
+
+let perpDist;
+if(side===0)perpDist=(mapX-px+(1-stepX)/2)/rayDirX;
+else perpDist=(mapY-py+(1-stepY)/2)/rayDirY;
+if(perpDist<0.01)perpDist=0.01;
+depthBuf[x]=perpDist;
+
+let lineH=Math.floor(H/perpDist);
+let drawStart=Math.max(0,Math.floor(HALF_H-lineH/2));
+let drawEnd=Math.min(H-1,Math.floor(HALF_H+lineH/2));
+
+if(hit===1&&tileType>0){
+let tex;
+if(tileType===7){tex=tex[1]}// exit uses stone texture
+else if(tileType===8||tileType===9){tex=tex[1]}// torch/barrel use stone
+else{tex=tex[tileType]||tex[1]}
+
+let wallX;
+if(side===0)wallX=py+perpDist*rayDirY;
+else wallX=px+perpDist*rayDirX;
+wallX-=Math.floor(wallX);
+
+let texX=Math.floor(wallX*TS);
+if(side===0&&rayDirX>0)texX=TS-texX-1;
+if(side===1&&rayDirY<0)texX=TS-texX-1;
+
+let bright=muzzleFlash>0?1.3:1;
+if(side===1)bright*=0.7;
+bright*=Math.max(0.3,1-perpDist/20);
+
+let texData=tex.getContext('2d').getImageData(0,0,TS,TS).data;
+for(let y=drawStart;y<=drawEnd;y++){
+let texY=Math.floor((y-drawStart)/(drawEnd-drawStart+1)*TS);
+if(texY<0||texY>=TS)continue;
+let ti=(texY*TS+texX)*4;
+let pi=(y*W+x)*4;
+data[pi]=texData[ti]*bright;
+data[pi+1]=texData[ti+1]*bright;
+data[pi+2]=texData[ti+2]*bright;
+data[pi+3]=255;
+}}
+}
+
+// Floor and ceiling casting
+for(let y=0;y<H;y++){
+if(y===Math.floor(HALF_H))continue;
+let rayDirX0=Math.cos(pa)-Math.sin(pa)*0.66;
+let rayDirY0=Math.sin(pa)+Math.cos(pa)*0.66;
+let rayDirX1=Math.cos(pa)+Math.sin(pa)*0.66;
+let rayDirY1=Math.sin(pa)-Math.cos(pa)*0.66;
+let p=y-HALF_H;
+let posZ=0.5*H;
+let rowDistance=posZ/Math.abs(p);
+if(rowDistance<=0||rowDistance>20)continue;
+
+let stepFloorX=rowDistance*(rayDirX1-rayDirX0)/W;
+let stepFloorY=rowDistance*(rayDirY1-rayDirY0)/W;
+let floorX=rowDistance*rayDirX0+px;
+let floorY=rowDistance*rayDirY0+py;
+
+let floorTex=ftex[levels[curLevel].floorTex]||ftex[0];
+let ceilTex=ctex[levels[curLevel].ceilTex]||ctex[0];
+let floorData=floorTex.getContext('2d').getImageData(0,0,TS,TS).data;
+let ceilData=ceilTex.getContext('2d').getImageData(0,0,TS,TS).data;
+
+let bright=Math.max(0.3,1-rowDistance/20);
+if(muzzleFlash>0)bright*=1.2;
+
+for(let x=0;x<W;x++){
+if(depthBuf[x]<rowDistance)continue;
+let cellFloorX=Math.floor(floorX),cellFloorY=Math.floor(floorY);
+let cellCeilX=Math.floor(floorX),cellCeilY=Math.floor(floorY);
+
+let texXU=floorX-Math.floor(floorX);
+let texYU=floorY-Math.floor(floorY);
+let texX=Math.floor(texXU*TS);
+let texY=Math.floor(texYU*TS);
+
+let fi=(texY*TS+texX)*4;
+let pi=(y*W+x)*4;
+if(y>HALF_H){
+data[pi]=floorData[fi]*bright;
+data[pi+1]=floorData[fi+1]*bright;
+data[pi+2]=floorData[fi+2]*bright;
+data[pi+3]=255;
+}else{
+data[pi]=ceilData[fi]*bright;
+data[pi+1]=ceilData[fi+1]*bright;
+data[pi+2]=ceilData[fi+2]*bright;
+data[pi+3]=255;
+}
+floorX+=stepFloorX;floorY+=stepFloorY;
+}}
+
+// Draw sprites
+let spriteList=[];
+for(let e of enemies){
+if(!e.alive&&e.deathTimer<=0)continue;
+let dx=e.x-px,dy=e.y-py;
+let dist=dx*dx+dy*dy;
+spriteList.push({x:e.x,y:e.y,dist:dist,type:e.type,entity:e});
+}
+for(let p of pickups){
+if(!p.alive)continue;
+let dx=p.x-px,dy=p.y-py;
+let dist=dx*dx+dy*dy;
+let type=p.type===10?'health':p.type===11?'ammo':'key';
+spriteList.push({x:p.x,y:p.y,dist:dist,type:type,entity:p});
+}
+
+// Add torches from map
+for(let y=0;y<mapH;y++)for(let x=0;x<mapW;x++){
+if(map[y][x]===8){
+let dx=x+0.5-px,dy=y+0.5-py;
+let dist=dx*dx+dy*dy;
+spriteList.push({x:x+0.5,y:y+0.5,dist:dist,type:'torch',entity:null});
+}}
+
+spriteList.sort((a,b)=>b.dist-a.dist);
+
+for(let s of spriteList){
+let sCanvas=null;
+if(s.type==='ghoul'){sCanvas=spr.ghoul[s.entity.animFrame]}
+else if(s.type==='wisp'){sCanvas=spr.wisp[s.entity.animFrame]}
+else if(s.type==='torch'){sCanvas=spr.torch[frameCount%4]}
+else if(s.type==='health'){sCanvas=spr.health}
+else if(s.type==='ammo'){sCanvas=spr.ammo}
+else if(s.type==='key'){sCanvas=spr.key}
+else if(s.type==='barrel'){sCanvas=spr.barrel}
+if(!sCanvas)continue;
+
+let sd=sCanvas.getContext('2d').getImageData(0,0,sCanvas.width,sCanvas.height).data;
+let sw=sCanvas.width,sh=sCanvas.height;
+
+let spriteScreenX=Math.floor((s.x-px)/(s.y-py)*W/2+W/2);
+let spriteHeight=Math.abs(Math.floor(H/(s.y-py)));
+let spriteWidth=Math.abs(Math.floor(H/(s.y-py)*(sw/sh)));
+let drawStartY=Math.max(0,Math.floor(-spriteHeight/2+HALF_H));
+let drawEndY=Math.min(H-1,Math.floor(spriteHeight/2+HALF_H));
+let drawStartX=Math.max(0,Math.floor(-spriteWidth/2+spriteScreenX));
+let drawEndX=Math.min(W-1,Math.floor(spriteWidth/2+spriteScreenX));
+
+let bright=muzzleFlash>0?1.2:1;
+bright*=Math.max(0.4,1-Math.sqrt(s.dist)/15);
+
+for(let stripe=drawStartX;stripe<=drawEndX;stripe++){
+if(depthBuf[stripe]<Math.sqrt(s.dist))continue;
+let texX=Math.floor((stripe-drawStartX)/(drawEndX-drawStartX+1)*sw);
+if(texX<0||texX>=sw)continue;
+
+for(let y=drawStartY;y<=drawEndY;y++){
+let texY=Math.floor((y-drawStartY)/(drawEndY-drawStartY+1)*sh);
+if(texY<0||texY>=sh)continue;
+let ti=(texY*sw+texX)*4;
+if(sd[ti+3]<128)continue;
+let pi=(y*W+stripe)*4;
+let r=sd[ti]*bright,g=sd[ti+1]*bright,b=sd[ti+2]*bright;
+data[pi]=r;data[pi+1]=g;data[pi+2]=b;data[pi+3]=255;
+}}
+}
+
+// Draw to offscreen canvas
+ox.putImageData(imgData,0,0);
+
+// Scale to main canvas with crisp pixels
+gx.imageSmoothingEnabled=false;
+gx.drawImage(oc,0,0,W,H,0,0,cw,ch);
+
+// HUD overlay
+drawHUD();
+}
+
+function drawHUD(){
+gx.save();
+gx.scale(cw/W,ch/H);
+
+// Health bar
+gx.fillStyle='rgba(0,0,0,0.7)';
+gx.fillRect(10,H-30,104,20);
+gx.fillStyle='#cc2222';
+gx.fillRect(12,H-28,health,16);
+gx.fillStyle='#fff';
+gx.font='10px monospace';
+gx.fillText('HP: '+health,15,H-15);
+
+// Ammo
+gx.fillStyle='rgba(0,0,0,0.7)';
+gx.fillRect(120,H-30,60,20);
+gx.fillStyle='#4488cc';
+gx.fillRect(122,H-28,Math.min(56,ammo*2),16);
+gx.fillStyle='#fff';
+gx.fillText('AMMO: '+ammo,125,H-15);
+
+// Key icon
+if(hasKey){
+gx.fillStyle='#ffd700';
+gx.fillRect(190,H-25,8,12);
+gx.fillRect(188,H-15,12,4);
+}
+
+// Level name
+gx.fillStyle='rgba(0,0,0,0.7)';
+gx.fillRect(W/2-80,10,160,20);
+gx.fillStyle='#fff';
+gx.font='12px monospace';
+gx.textAlign='center';
+gx.fillText(levels[curLevel].name,W/2,25);
+gx.textAlign='left';
+
+// FPS
+gx.fillStyle='#fff';
+gx.font='10px monospace';
+gx.fillText('FPS: '+fps,W-60,20);
+
+// Minimap
+let mmSize=80,mmX=W-mmSize-10,mmY=H-mmSize-10;
+gx.fillStyle='rgba(0,0,0,0.8)';
+gx.fillRect(mmX,mmY,mmSize,mmSize);
+let cellSize=mmSize/Math.max(mapW,mapH);
+for(let y=0;y<mapH;y++)for(let x=0;x<mapW;x++){
+if(!explored[y][x])continue;
+let t=map[y][x];
+if(t>0){
+gx.fillStyle=t===5?'#8B7355':t===6?'#daa520':t===7?'#1a3a4a':'#4a4a52';
+gx.fillRect(mmX+x*cellSize,mmY+y*cellSize,cellSize,cellSize);
+}}
+
+// Player position on minimap
+let pmx=Math.floor(px),pmy=Math.floor(py);
+gx.fillStyle='#00ff00';
+gx.fillRect(mmX+pmx*cellSize,mmY+pmy*cellSize,cellSize,cellSize);
+
+// View cone
+gx.strokeStyle='#00ff00';
+gx.lineWidth=1;
+gx.beginPath();
+gx.moveTo(mmX+px*cellSize,mmY+py*cellSize);
+gx.lineTo(mmX+(px+Math.cos(pa-0.3)*2)*cellSize,mmY+(py+Math.sin(pa-0.3)*2)*cellSize);
+gx.moveTo(mmX+px*cellSize,mmY+py*cellSize);
+gx.lineTo(mmX+(px+Math.cos(pa+0.3)*2)*cellSize,mmY+(py+Math.sin(pa+0.3)*2)*cellSize);
+gx.stroke();
+
+// Weapon sprite
+let wFrame=shootAnim>0?1:0;
+let wCanvas=spr.weapon[wFrame];
+let bobY=Math.sin(bobPhase)*3;
+gx.drawImage(wCanvas,W/2-wCanvas.width/2,H-wCanvas.height+bobY);
+
+// Muzzle flash overlay
+if(muzzleFlash>0){
+gx.fillStyle=`rgba(255,200,50,${muzzleFlash/16})`;
+gx.fillRect(0,0,W,H);
+}
+
+gx.restore();
+}
+
+// ===== SCREENS =====
+function drawTitleScreen(){
+gx.fillStyle='#000';
+gx.fillRect(0,0,cw,ch);
+gx.save();
+gx.scale(cw/W,ch/H);
+gx.fillStyle='#fff';
+gx.font='bold 24px monospace';
+gx.textAlign='center';
+gx.fillText('THE SUNKEN ARCHIVE',W/2,60);
+gx.font='12px monospace';
+gx.fillText('A Memory-Weaver's Descent',W/2,85);
+gx.font='10px monospace';
+gx.fillText('WASD to move, Mouse to look',W/2,140);
+gx.fillText('Click to shoot, E to open doors',W/2,155);
+gx.fillText('Shift to run, Esc to pause',W/2,170);
+gx.fillText('Click to start',W/2,200);
+gx.restore();
+}
+
+function drawIntroScreen(){
+gx.fillStyle='#000';
+gx.fillRect(0,0,cw,ch);
+gx.save();
+gx.scale(cw/W,ch/H);
+gx.fillStyle='#fff';
+gx.font='bold 16px monospace';
+gx.textAlign='center';
+gx.fillText(levels[curLevel].name,W/2,H/2-20);
+gx.font='10px monospace';
+let alpha=Math.min(1,levelIntroTimer/60);
+gx.globalAlpha=alpha;
+gx.fillText('Level '+(curLevel+1)+' of 2',W/2,H/2+10);
+gx.restore();
+}
+
+function drawPauseScreen(){
+gx.fillStyle='rgba(0,0,0,0.7)';
+gx.fillRect(0,0,cw,ch);
+gx.save();
+gx.scale(cw/W,ch/H);
+gx.fillStyle='#fff';
+gx.font='bold 20px monospace';
+gx.textAlign='center';
+gx.fillText('PAUSED',W/2,H/2);
+gx.font='10px monospace';
+gx.fillText('Press Esc to resume',W/2,H/2+25);
+gx.restore();
+}
+
+function drawGameOverScreen(){
+gx.fillStyle='#000';
+gx.fillRect(0,0,cw,ch);
+gx.save();
+gx.scale(cw/W,ch/H);
+gx.fillStyle='#cc2222';
+gx.font='bold 24px monospace';
+gx.textAlign='center';
+gx.fillText('GAME OVER',W/2,H/2-20);
+gx.fillStyle='#fff';
+gx.font='10px monospace';
+gx.fillText('Click to retry',W/2,H/2+10);
+gx.restore();
+}
+
+function drawVictoryScreen(){
+gx.fillStyle='#000';
+gx.fillRect(0,0,cw,ch);
+gx.save();
+gx.scale(cw/W,ch/H);
+gx.fillStyle='#ffd700';
+gx.font='bold 24px monospace';
+gx.textAlign='center';
+gx.fillText('VICTORY',W/2,60);
+gx.fillStyle='#fff';
+gx.font='12px monospace';
+gx.fillText('The memories are restored.',W/2,90);
+gx.font='10px monospace';
+gx.fillText('Time: '+totalTime.toFixed(1)+'s',W/2,130);
+gx.fillText('Kills: '+kills,W/2,145);
+gx.fillText('Secrets: '+secretsFound,W/2,160);
+gx.fillText('Click to return to title',W/2,200);
+gx.restore();
+}
+
+// ===== GAME LOOP =====
+function gameLoop(){
+frameCount++;
+let now=performance.now();
+if(now-lastFpsTime>=1000){fps=frameCount;frameCount=0;lastFpsTime=now}
+
+if(state===ST.TITLE){
+drawTitleScreen();
+}else if(state===ST.INTRO){
+levelIntroTimer--;
+if(levelIntroTimer<=0){state=ST.PLAYING;gc.requestPointerLock()}
+drawIntroScreen();
+}else if(state===ST.PLAYING){
+updatePlayer();
+updateDoors();
+updateEnemies();
+if(muzzleFlash>0)muzzleFlash--;
+if(shootAnim>0)shootAnim--;
+render();
+}else if(state===ST.PAUSED){
+render();
+drawPauseScreen();
+}else if(state===ST.GAMEOVER){
+drawGameOverScreen();
+}else if(state===ST.VICTORY){
+drawVictoryScreen();
+}
+
+requestAnimationFrame(gameLoop);
+}
+
+// ===== INIT =====
+genTextures();
+genSprites();
+gameLoop();
+</script>
+</body>
+</html>

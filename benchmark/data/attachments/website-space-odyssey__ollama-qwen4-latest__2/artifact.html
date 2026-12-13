@@ -1,0 +1,1722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Space Odyssey — A Journey from Sputnik to JWST</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+:root {
+  --bg-primary: #0a0a1a;
+  --bg-secondary: #10102a;
+  --bg-card: #161636;
+  --text-primary: #e8e8f0;
+  --text-secondary: #a0a0c0;
+  --text-dim: #606080;
+  --accent-blue: #4a9eff;
+  --accent-gold: #f0c040;
+  --accent-cyan: #40e0d0;
+  --accent-purple: #a070ff;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', sans-serif;
+  --chapter-height: 200vh;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html {
+  scroll-behavior: smooth;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  line-height: 1.6;
+}
+
+body {
+  background: var(--bg-primary);
+  overflow-x: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* ── Accessibility Toggle ── */
+#motion-toggle {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1000;
+  background: rgba(22, 22, 54, 0.9);
+  border: 1px solid var(--accent-blue);
+  color: var(--text-primary);
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-family: var(--font-body);
+  backdrop-filter: blur(8px);
+  transition: background 0.2s;
+}
+#motion-toggle:hover { background: rgba(74, 158, 255, 0.2); }
+
+/* ── Hero Section ── */
+#hero {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+#starfield {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 0;
+}
+
+.hero-content {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  padding: 2rem;
+}
+
+.hero-content h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.5rem, 8vw, 6rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan), var(--accent-gold));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  margin-bottom: 1rem;
+}
+
+.hero-content .subtitle {
+  font-size: clamp(1rem, 2.5vw, 1.4rem);
+  color: var(--text-secondary);
+  font-weight: 300;
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.scroll-hint {
+  position: absolute;
+  bottom: 2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  animation: bobbing 2s ease-in-out infinite;
+}
+
+.scroll-hint .chevron {
+  width: 24px;
+  height: 24px;
+  border-right: 2px solid var(--accent-blue);
+  border-bottom: 2px solid var(--accent-blue);
+  transform: rotate(45deg);
+}
+
+@keyframes bobbing {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(8px); }
+}
+
+/* ── Progress Rail ── */
+#progress-rail {
+  position: fixed;
+  right: 1.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-end;
+}
+
+.rail-year {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  transition: all 0.3s;
+  text-align: right;
+  position: relative;
+}
+
+.rail-year::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: all 0.3s;
+}
+
+.rail-year.active {
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+
+.rail-year.active::before {
+  background: var(--accent-gold);
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 8px var(--accent-gold);
+}
+
+.rail-year:hover { color: var(--accent-blue); }
+
+@media (max-width: 768px) {
+  #progress-rail {
+    right: 0.5rem;
+    gap: 0.1rem;
+  }
+  .rail-year { font-size: 0.65rem; padding: 0.15rem 0.3rem; }
+}
+
+/* ── Chapter Sections ── */
+.chapter {
+  position: relative;
+  min-height: var(--chapter-height);
+}
+
+.chapter-sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.chapter-bg {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 0;
+}
+
+.chapter-bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.35);
+  transition: filter 0.6s;
+}
+
+.chapter.active .chapter-bg img {
+  filter: brightness(0.45);
+}
+
+.img-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 1.2rem;
+  text-align: center;
+  padding: 2rem;
+}
+
+.chapter-overlay {
+  position: relative;
+  z-index: 1;
+  max-width: 700px;
+  margin-left: 8%;
+  padding: 2rem;
+}
+
+.chapter-year {
+  font-family: var(--font-display);
+  font-size: clamp(3rem, 8vw, 6rem);
+  font-weight: 700;
+  color: var(--accent-gold);
+  line-height: 1;
+  margin-bottom: 0.5rem;
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.6s, transform 0.6s;
+}
+
+.chapter.active .chapter-year {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.chapter-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.2rem, 3vw, 1.8rem);
+  font-weight: 600;
+  color: var(--accent-cyan);
+  margin-bottom: 1.5rem;
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.6s 0.1s, transform 0.6s 0.1s;
+}
+
+.chapter.active .chapter-title {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.chapter-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.chapter-text p {
+  font-size: clamp(0.9rem, 1.8vw, 1.05rem);
+  color: var(--text-primary);
+  background: rgba(10, 10, 26, 0.75);
+  padding: 1rem 1.25rem;
+  border-radius: 8px;
+  border-left: 3px solid var(--accent-blue);
+  opacity: 0;
+  transform: translateY(30px);
+  transition: opacity 0.5s, transform 0.5s;
+}
+
+.chapter.active .chapter-text p {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.chapter.active .chapter-text p:nth-child(1) { transition-delay: 0.2s; }
+.chapter.active .chapter-text p:nth-child(2) { transition-delay: 0.4s; }
+.chapter.active .chapter-text p:nth-child(3) { transition-delay: 0.6s; }
+
+.chapter-caption {
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+/* ── Scale of Distance Section ── */
+#scale-section {
+  position: relative;
+  min-height: 300vh;
+  background: linear-gradient(180deg, var(--bg-primary) 0%, #050510 100%);
+}
+
+.scale-sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+}
+
+.scale-display {
+  text-align: center;
+  max-width: 600px;
+}
+
+.scale-display .scale-label {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 4vw, 2.5rem);
+  font-weight: 600;
+  color: var(--accent-cyan);
+  margin-bottom: 1rem;
+  min-height: 3rem;
+}
+
+.scale-display .scale-distance {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 6vw, 4rem);
+  font-weight: 700;
+  color: var(--accent-gold);
+  margin-bottom: 0.5rem;
+}
+
+.scale-display .scale-light-time {
+  font-size: 1.1rem;
+  color: var(--text-secondary);
+  margin-bottom: 2rem;
+}
+
+.scale-bar-container {
+  width: 100%;
+  max-width: 500px;
+  height: 8px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 0 auto;
+}
+
+.scale-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-blue), var(--accent-cyan), var(--accent-gold));
+  border-radius: 4px;
+  width: 0%;
+  transition: width 0.1s linear;
+}
+
+.scale-landmarks {
+  display: flex;
+  justify-content: space-between;
+  max-width: 500px;
+  margin: 0.75rem auto 0;
+  font-size: 0.7rem;
+  color: var(--text-dim);
+}
+
+/* ── Mission Cards Section ── */
+#missions-section {
+  padding: 6rem 2rem;
+  background: var(--bg-secondary);
+}
+
+#missions-section h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+  text-align: center;
+  margin-bottom: 2rem;
+  color: var(--accent-blue);
+}
+
+.filter-bar {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 2.5rem;
+  flex-wrap: wrap;
+}
+
+.filter-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--text-dim);
+  color: var(--text-secondary);
+  padding: 0.5rem 1.25rem;
+  border-radius: 20px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  transition: all 0.3s;
+}
+
+.filter-btn:hover, .filter-btn.active {
+  background: var(--accent-blue);
+  color: #fff;
+  border-color: var(--accent-blue);
+}
+
+.missions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1.5rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.mission-card {
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 1.5rem;
+  border: 1px solid rgba(255,255,255,0.05);
+  transition: all 0.4s;
+  opacity: 1;
+  transform: scale(1);
+}
+
+.mission-card.hidden {
+  opacity: 0;
+  transform: scale(0.8);
+  position: absolute;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.mission-card:hover {
+  border-color: var(--accent-blue);
+  transform: translateY(-4px);
+  box-shadow: 0 8px 30px rgba(74, 158, 255, 0.15);
+}
+
+.mission-card .card-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.mission-card .card-thumb {
+  width: 60px;
+  height: 60px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.mission-card .card-title {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mission-card .card-years {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.mission-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 10px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.badge-crewed { background: rgba(74, 158, 255, 0.2); color: var(--accent-blue); }
+.badge-robotic { background: rgba(240, 192, 64, 0.2); color: var(--accent-gold); }
+.badge-telescope { background: rgba(160, 112, 255, 0.2); color: var(--accent-purple); }
+
+.mission-card ul {
+  list-style: none;
+  padding: 0;
+  margin-top: 0.75rem;
+}
+
+.mission-card ul li {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  padding: 0.3rem 0;
+  padding-left: 1rem;
+  position: relative;
+}
+
+.mission-card ul li::before {
+  content: '›';
+  position: absolute;
+  left: 0;
+  color: var(--accent-cyan);
+}
+
+/* ── Pale Blue Dot Section ── */
+#pbd-section {
+  position: relative;
+  min-height: 250vh;
+  background: #000;
+}
+
+.pbd-sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pbd-image-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pbd-image-container img {
+  max-width: 90vw;
+  max-height: 60vh;
+  object-fit: contain;
+  transition: transform 0.3s;
+}
+
+.pbd-quote {
+  max-width: 700px;
+  text-align: center;
+  padding: 2rem;
+  font-size: clamp(1rem, 2.5vw, 1.3rem);
+  color: var(--text-secondary);
+  font-style: italic;
+  line-height: 1.8;
+  opacity: 0;
+  transition: opacity 1s;
+}
+
+.pbd-quote.visible { opacity: 1; }
+
+.pbd-quote .attribution {
+  display: block;
+  margin-top: 1rem;
+  font-style: normal;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+
+/* ── Quiz Section ── */
+#quiz-section {
+  padding: 6rem 2rem;
+  background: var(--bg-primary);
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+#quiz-section h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+  text-align: center;
+  margin-bottom: 1rem;
+  color: var(--accent-gold);
+}
+
+.quiz-progress {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 2rem;
+}
+
+.quiz-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: all 0.3s;
+}
+
+.quiz-dot.correct { background: #40c040; }
+.quiz-dot.incorrect { background: #e04040; }
+.quiz-dot.current { background: var(--accent-blue); box-shadow: 0 0 8px var(--accent-blue); }
+
+.quiz-question {
+  display: none;
+}
+
+.quiz-question.active {
+  display: block;
+  animation: fadeIn 0.4s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.quiz-question h3 {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  margin-bottom: 1.5rem;
+  color: var(--text-primary);
+}
+
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.quiz-option {
+  background: var(--bg-card);
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--text-primary);
+  padding: 0.9rem 1.25rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  text-align: left;
+  transition: all 0.3s;
+}
+
+.quiz-option:hover:not(.disabled) {
+  border-color: var(--accent-blue);
+  background: rgba(74, 158, 255, 0.1);
+}
+
+.quiz-option.correct-answer {
+  border-color: #40c040;
+  background: rgba(64, 192, 64, 0.15);
+}
+
+.quiz-option.wrong-answer {
+  border-color: #e04040;
+  background: rgba(224, 64, 64, 0.15);
+}
+
+.quiz-option.disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.quiz-explanation {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: rgba(74, 158, 255, 0.1);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  display: none;
+}
+
+.quiz-explanation.visible { display: block; }
+
+.quiz-nav {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+.quiz-nav-btn {
+  background: var(--accent-blue);
+  color: #fff;
+  border: none;
+  padding: 0.7rem 2rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  display: none;
+  transition: background 0.2s;
+}
+
+.quiz-nav-btn:hover { background: #3080e0; }
+.quiz-nav-btn.visible { display: inline-block; }
+
+.quiz-result {
+  display: none;
+  text-align: center;
+  padding: 3rem 2rem;
+}
+
+.quiz-result.visible { display: block; }
+
+.quiz-result .score {
+  font-family: var(--font-display);
+  font-size: 3rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.quiz-result .score-text {
+  font-size: 1.2rem;
+  color: var(--text-secondary);
+  margin-top: 0.5rem;
+}
+
+/* ── Credits Section ── */
+#credits-section {
+  padding: 4rem 2rem;
+  background: var(--bg-secondary);
+}
+
+#credits-section h2 {
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  text-align: center;
+  margin-bottom: 2rem;
+  color: var(--text-secondary);
+}
+
+.credits-table {
+  max-width: 1000px;
+  margin: 0 auto;
+  overflow-x: auto;
+}
+
+.credits-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.credits-table th {
+  text-align: left;
+  padding: 0.75rem;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+  color: var(--accent-blue);
+  font-weight: 600;
+}
+
+.credits-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  color: var(--text-secondary);
+}
+
+.credits-table a {
+  color: var(--accent-cyan);
+  text-decoration: none;
+}
+
+.credits-table a:hover { text-decoration: underline; }
+
+/* ── Footer ── */
+footer {
+  text-align: center;
+  padding: 3rem 2rem;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+  .chapter-overlay {
+    margin-left: 5%;
+    margin-right: 5%;
+    padding: 1rem;
+  }
+  #progress-rail {
+    right: 0.25rem;
+  }
+  .rail-year {
+    font-size: 0.6rem;
+    padding: 0.1rem 0.2rem;
+  }
+  .missions-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+</head>
+<body>
+
+<button id="motion-toggle" aria-label="Toggle reduced motion">⏸ Reduce Motion</button>
+
+<!-- ═══════════ HERO ═══════════ -->
+<section id="hero">
+  <canvas id="starfield"></canvas>
+  <div class="hero-content">
+    <h1>The Space Odyssey</h1>
+    <p class="subtitle">A Journey from Sputnik to the James Webb Space Telescope</p>
+  </div>
+  <div class="scroll-hint">
+    <span>Scroll to explore</span>
+    <div class="chevron"></div>
+  </div>
+</section>
+
+<!-- ═══════════ PROGRESS RAIL ═══════════ -->
+<nav id="progress-rail" aria-label="Timeline navigation"></nav>
+
+<!-- ═══════════ TIMELINE CHAPTERS ═══════════ -->
+<main id="timeline">
+
+<section class="chapter" id="ch-1957" data-year="1957">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/b/be/Sputnik_asm.jpg"
+           alt="Sputnik 1, the first artificial Earth satellite, launched by the Soviet Union in 1957"
+           width="1280" height="853" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1957">0</div>
+      <h2 class="chapter-title">Sputnik 1 — The Space Age Begins</h2>
+      <div class="chapter-text">
+        <p>On October 4, 1957, the Soviet Union launched Sputnik 1, a polished silver sphere barely larger than a beach ball, into low Earth orbit. Its simple radio pulse — beep… beep… beep… — was audible to amateur operators worldwide, and overnight the world entered a new era.</p>
+        <p>The satellite weighed just 83.6 kilograms and carried no scientific payload beyond its radio transmitter, yet its significance was enormous. It demonstrated that either superpower could reach orbit, igniting the space race and reshaping the geopolitical landscape of the Cold War.</p>
+        <p>Sputnik circled Earth every 96 minutes for three months before its batteries died. It re-entered and burned up over four years later, but the legacy it left was permanent: humanity had reached beyond its own sky.</p>
+      </div>
+      <p class="chapter-caption">Image: Sputnik 1 model assembly, NSSDC/NASA — Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-1961" data-year="1961">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Yuri_Gagarin_%281961%29_-_Restoration.jpg/1280px-Yuri_Gagarin_%281961%29_-_Restoration.jpg"
+           alt="Yuri Gagarin, the first human to journey into outer space, in 1961"
+           width="1280" height="1024" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1961">0</div>
+      <h2 class="chapter-title">Yuri Gagarin — First Human in Space</h2>
+      <div class="chapter-text">
+        <p>On April 12, 1961, Soviet Air Force officer Yuri Gagarin orbited Earth aboard Vostok 1, completing a single revolution in 108 minutes. At 27 years old, he went from modest origins in a collective farm village to the most famous human being on the planet.</p>
+        <p>"Poyekhali!" — "Let's go!" — were his first words as the rocket launched. He experienced weightlessness, saw Earth as a blue sphere against the blackness of space, and returned safely, parachuting to the ground outside Saratov. The world watched and listened in awe.</p>
+        <p>Gagarin's flight proved that humans could survive the environment of space. It also made him an instant international celebrity, though he was rarely allowed to leave the Soviet Union for political reasons. He died in 1968 at age 34 in a training flight crash, a national hero remembered to this day.</p>
+      </div>
+      <p class="chapter-caption">Image: Yuri Gagarin (1961), Arto Jousi / Finnish Museum of Photography — Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-1968" data-year="1968">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/NASA-Apollo8-Dec24-Earthrise.jpg/1280px-NASA-Apollo8-Dec24-Earthrise.jpg"
+           alt="Earthrise, the Earth seen from lunar orbit by the Apollo 8 crew on December 24, 1968"
+           width="1280" height="864" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1968">0</div>
+      <h2 class="chapter-title">Earthrise — A New Perspective</h2>
+      <div class="chapter-text">
+        <p>On Christmas Eve 1968, astronauts Frank Borman, Jim Lovell, and Bill Anders of Apollo 8 became the first humans to leave Earth's gravity and orbit the Moon. As they rounded the far side, Earth rose above the lunar horizon — an unplanned photograph that would change how humanity saw itself.</p>
+        <p>Bill Anders later said: "We came all this way to explore the Moon, and the most important thing is that we discovered the Earth." The image showed our planet as a fragile, finite sphere suspended in the void — no borders visible, no conflicts apparent from that distance.</p>
+        <p>Earthrise is widely credited with fueling the first environmental movement and reshaping public consciousness about our planet's vulnerability. It remains one of the most influential photographs in history.</p>
+      </div>
+      <p class="chapter-caption">Image: Earthrise, Apollo 8, 1968 — NASA/Bill Anders, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-1969-launch" data-year="1969">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Apollo_11_Launch_-_GPN-2000-000630.jpg/1280px-Apollo_11_Launch_-_GPN-2000-000630.jpg"
+           alt="Apollo 11 Saturn V rocket lifting off from Kennedy Space Center on July 16, 1969"
+           width="1280" height="800" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1969">0</div>
+      <h2 class="chapter-title">Apollo 11 — Humanity Walks on the Moon</h2>
+      <div class="chapter-text">
+        <p>On July 16, 1969, the Saturn V rocket carrying Apollo 11 thundered off Launch Pad 39A at Kennedy Space Center. Five million Americans lined the Florida beaches to watch. Neil Armstrong, Michael Collins, and their passengers were about to do something no human had ever done before.</p>
+        <p>Four days later, Armstrong stepped onto the lunar surface and spoke words that echoed around the world: "That's one small step for man, one giant leap for mankind." An estimated 600 million people — one-fifth of humanity at the time — watched on television as humans set foot on another world.</p>
+        <p>The mission lasted just over eight days, but its impact reverberated far beyond that timeframe. It demonstrated what could be achieved when nations committed resources to exploration, and it inspired generations of scientists, engineers, and dreamers.</p>
+      </div>
+      <p class="chapter-caption">Image: Apollo 11 Launch, 1969 — NASA, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-1969-aldrin" data-year="1969">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Aldrin_Apollo_11_original.jpg/1280px-Aldrin_Apollo_11_original.jpg"
+           alt="Buzz Aldrin standing on the Moon's surface reflected in his visor, Apollo 11, 1969"
+           width="1280" height="1024" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1969">0</div>
+      <h2 class="chapter-title">Buzz Aldrin — The Second Moonwalker</h2>
+      <div class="chapter-text">
+        <p>Nineteen minutes after Armstrong's first step, Buzz Aldrin descended the ladder and joined him on the Sea of Tranquility. Aldrin described the surface as "magnificent desolation" — stark, beautiful, and utterly lifeless. Together they spent about two and a half hours outside the lunar module.</p>
+        <p>This iconic photograph shows Aldrin reflected in his gold-visored helmet, with the lunar surface and Earth visible behind him. The reflection captures the entire scene of human achievement in a single frame: the astronaut, the Moon, and our home world.</p>
+        <p>Aldrin also famously privately communicated Holy Communion on the Moon, reading from Psalm 114. The mission returned to splashdown in the Pacific on July 24, with the crew quarantined for three weeks upon return.</p>
+      </div>
+      <p class="chapter-caption">Image: Buzz Aldrin on the Moon, Apollo 11 — Neil Armstrong, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-1972" data-year="1972">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/The_Earth_seen_from_Apollo_17.jpg/1280px-The_Earth_seen_from_Apollo_17.jpg"
+           alt="The Blue Marble photograph of Earth taken by the Apollo 17 crew in 1972"
+           width="1280" height="1194" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1972">0</div>
+      <h2 class="chapter-title">The Blue Marble — The Last Human Moon Mission</h2>
+      <div class="chapter-text">
+        <p>On December 7, 1972, the crew of Apollo 17 — the last crewed mission to the Moon — photographed Earth as they departed lunar orbit. The resulting image, later called "The Blue Marble," shows our planet as a complete, vivid sphere of blue ocean, white cloud, and brown landmass.</p>
+        <p>Astronaut Ron Evans took the photograph from a distance of about 29,000 kilometers using a 70mm Hasselblad camera with an 8-inch telephoto lens. The image has since become one of the most reproduced photographs ever taken — the first truly global portrait of Earth.</p>
+        <p>Apollo 17 was also the first mission since Apollo 11 to include a professional scientist — geologist Harrison Schmitt — as a crew member. Together with Gene Cernan, Schmitt explored the Taurus-Littrow valley, collecting 110 kilograms of lunar samples. No human has been to the Moon since.</p>
+      </div>
+      <p class="chapter-caption">Image: The Blue Marble, Apollo 17 crew, 1972 — NASA, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-1977" data-year="1977">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Voyager_spacecraft.jpg/1280px-Voyager_spacecraft.jpg"
+           alt="Model of the Voyager spacecraft, launched in 1977 to explore the outer solar system"
+           width="1280" height="960" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1977">0</div>
+      <h2 class="chapter-title">Voyager — Messengers to the Stars</h2>
+      <div class="chapter-text">
+        <p>In 1977, NASA launched two Voyager spacecraft on a grand tour of the outer solar system, exploiting a planetary alignment that occurs once every 176 years. Voyager 1 and Voyager 2 flew past Jupiter, Saturn, Uranus, and Neptune, revolutionizing our understanding of the outer planets and their moons.</p>
+        <p>Each spacecraft carries a Golden Record — a gold-plated copper phonograph disk containing sounds and images selected to portray the diversity of life and culture on Earth. The record includes greetings in 55 languages, music from Bach to Chuck Berry, and the sound of a human heartbeat.</p>
+        <p>Both Voyagers have now entered interstellar space. Voyager 1 is over 24 billion kilometers from the Sun — the most distant human-made object ever — and both continue to send back data, more than four decades after launch.</p>
+      </div>
+      <p class="chapter-caption">Image: Voyager spacecraft model — NASA, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-1990" data-year="1990">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/7/73/Pale_Blue_Dot.png"
+           alt="Pale Blue Dot: Earth seen as a tiny point of light from 6 billion kilometers away by Voyager 1 in 1990"
+           width="1280" height="853" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="1990">0</div>
+      <h2 class="chapter-title">Pale Blue Dot — A Perspective on Everything</h2>
+      <div class="chapter-text">
+        <p>On February 14, 1990, at Carl Sagan's urging, Voyager 1 turned its camera back toward Earth from a distance of about 6 billion kilometers. The resulting "Pale Blue Dot" image shows our entire planet as a mote of dust suspended in a sunbeam — every human history, every joy and suffering, contained in less than one pixel.</p>
+        <p>Carl Sagan used this image as the centerpiece of his 1994 book *Pale Blue Dot: A Vision of the Human Future in Space*. His meditation on our place in the cosmos moved millions and became one of the most quoted passages about humanity's position in the universe.</p>
+        <p>The photograph also demonstrated the power of robotic exploration — a small camera on a distant spacecraft could capture a perspective no human eye had ever seen, offering a view that transcended politics, borders, and conflict.</p>
+      </div>
+      <p class="chapter-caption">Image: Pale Blue Dot, Voyager 1, 1990 — NASA, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-2004" data-year="2004">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Hubble_ultra_deep_field_high_rez_edit1.jpg/1280px-Hubble_ultra_deep_field_high_rez_edit1.jpg"
+           alt="Hubble Ultra Deep Field image showing thousands of galaxies in a small region of space"
+           width="1280" height="1280" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="2004">0</div>
+      <h2 class="chapter-title">Hubble Ultra Deep Field — Into the Void</h2>
+      <div class="chapter-text">
+        <p>In late 2003 and early 2004, the Hubble Space Telescope pointed at an apparently empty patch of sky in the constellation Fornax for a total of 11 days of exposure. The result was the Hubble Ultra Deep Field — an image revealing an estimated 10,000 galaxies in a region roughly the size of a grain of sand held at arm's length.</p>
+        <p>The faintest objects in the image are galaxies that formed less than 800 million years after the Big Bang. Each smudge of light is not a star but an entire galaxy containing billions of stars, some receding from us at significant fractions of the speed of light due to the expansion of the universe.</p>
+        <p>The image fundamentally changed our sense of scale. It demonstrated that the universe is not only vast in space but also in time — we are literally looking back billions of years, watching galaxies assemble over cosmic history.</p>
+      </div>
+      <p class="chapter-caption">Image: Hubble Ultra Deep Field — NASA/ESA, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-2009" data-year="2009">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Saturn_during_Equinox.jpg/1280px-Saturn_during_Equinox.jpg"
+           alt="Saturn's rings seen edge-on during equinox by the Cassini spacecraft in 2009"
+           width="1280" height="1280" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="2009">0</div>
+      <h2 class="chapter-title">Cassini at Saturn — Rings Edge-On</h2>
+      <div class="chapter-text">
+        <p>The Cassini spacecraft arrived at Saturn in 2004 and spent 13 years orbiting the gas giant, transforming our understanding of the ring system, its moons, and the planet itself. In 2009, Saturn reached equinox — when the Sun crossed the ring plane — and Cassini captured the rings nearly edge-on, so thin they appeared to vanish.</p>
+        <p>Cassini revealed that Saturn's rings are far more complex than previously thought: braided by moonlet gravity, rippling with spiral density waves, and occasionally disturbed by impacts from passing comets. The mission discovered water geysers on Enceladus, methane lakes on Titan, and hexagonal weather patterns at Saturn's pole.</p>
+        <p>In September 2017, at the end of its mission, Cassini performed a series of "Grand Finale" orbits, diving between Saturn and its rings before plunging into the planet's atmosphere — a deliberate disposal to protect potentially habitable moons from contamination.</p>
+      </div>
+      <p class="chapter-caption">Image: Saturn during equinox, Cassini — NASA/JPL-Caltech/SSI, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-2010" data-year="2010">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/International_Space_Station_after_undocking_of_STS-132.jpg/1280px-International_Space_Station_after_undocking_of_STS-132.jpg"
+           alt="The International Space Station photographed after the undocking of STS-132 in 2010"
+           width="1280" height="853" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="2010">0</div>
+      <h2 class="chapter-title">The ISS — Humanity's Outpost in Orbit</h2>
+      <div class="chapter-text">
+        <p>The International Space Station represents the largest international collaboration in history — a partnership of 15 nations that has maintained a continuous human presence in orbit since November 2000. Assembled piece by piece over hundreds of launches, the ISS is a marvel of engineering: a football-field-sized laboratory orbiting Earth every 90 minutes.</p>
+        <p>More than 240 people from 21 countries have visited the station. Research conducted aboard has advanced our understanding of living in microgravity, leading to breakthroughs in medicine, materials science, and biology. The station serves as a testbed for technologies needed for future missions to the Moon and Mars.</p>
+        <p>Despite geopolitical tensions on Earth, the ISS has remained a symbol of cooperation — astronauts from rival nations flying and working together in orbit, demonstrating that science can transcend terrestrial conflicts.</p>
+      </div>
+      <p class="chapter-caption">Image: ISS after STS-132 undocking, 2010 — NASA, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-2022-pillars" data-year="2022">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Pillars_of_Creation_%28NIRCam_Image%29.jpg/1280px-Pillars_of_Creation_%28NIRCam_Image%29.jpg"
+           alt="Pillars of Creation in the Eagle Nebula imaged by the James Webb Space Telescope in 2022"
+           width="1280" height="1280" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="2022">0</div>
+      <h2 class="chapter-title">JWST Pillars of Creation — A New Era of Astronomy</h2>
+      <div class="chapter-text">
+        <p>On July 12, 2022, the James Webb Space Telescope released its first full-color images, including a stunning new view of the Pillars of Creation in the Eagle Nebula. Webb's infrared vision penetrates the dusty columns to reveal stars being born inside them — objects completely invisible to Hubble.</p>
+        <p>The Pillars span about four light-years and are sites of active star formation. Webb's near-infrared camera resolved features never before seen: jets of molecular hydrogen from young stars, evaporating gas ghouls, and dozens of previously hidden protostars embedded within the dusty pillars.</p>
+        <p>Launched on December 25, 2021, JWST represents humanity's most ambitious space telescope — a 6.5-meter segmented mirror operating at the Sun-Earth L2 point, a million miles from Earth. Its capabilities promise to revolutionize our understanding of the first galaxies, exoplanet atmospheres, and the chemistry of star-forming regions.</p>
+      </div>
+      <p class="chapter-caption">Image: Pillars of Creation (NIRCam), JWST — NASA/ESA/CSA/STScI, Public domain</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ch-2022-cliffs" data-year="2022">
+  <div class="chapter-sticky">
+    <div class="chapter-bg">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs%2C_Glittering_Landscape_of_Star_Birth.jpg/1280px-NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs%2C_Glittering_Landscape_of_Star_Birth.jpg"
+           alt="Cosmic Cliffs in the Carina Nebula photographed by the James Webb Space Telescope in 2022"
+           width="1280" height="720" loading="lazy">
+    </div>
+    <div class="chapter-overlay">
+      <div class="chapter-year" data-target="2022">0</div>
+      <h2 class="chapter-title">Cosmic Cliffs — Mountains of Creation</h2>
+      <div class="chapter-text">
+        <p>The Cosmic Cliffs image shows the edge of the giant molecular cloud NGC 3324 in the Carina Nebula, carved out by ultraviolet radiation from hot, young stars. Webb's infrared vision reveals "steaming" gas and dust — actually hot molecular hydrogen ejecta from young stars — creating an otherworldly landscape spanning about seven light-years.</p>
+        <p>Unlike the visible-light Pillars of Creation image, Webb's view penetrates deep into the nebula's edge, revealing dozens of previously hidden jets and bow shocks from protostars still accumulating mass. The image demonstrates Webb's revolutionary sensitivity in the near-infrared, resolving structures that were completely obscured in previous observations.</p>
+        <p>Together with the Pillars of Creation image, the Cosmic Cliffs photograph announced to the world that the era of JWST had begun — an era in which humanity would peer deeper into cosmic history than ever before, potentially catching glimpses of the first stars that ignited after the cosmic dark ages.</p>
+      </div>
+      <p class="chapter-caption">Image: Cosmic Cliffs (NIRCam), JWST — NASA/ESA/CSA/STScI, Public domain</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ═══════════ SCALE OF DISTANCE ═══════════ -->
+<section id="scale-section">
+  <div class="scale-sticky">
+    <div class="scale-display">
+      <div class="scale-label" id="scale-label">Earth</div>
+      <div class="scale-distance" id="scale-distance">0 km</div>
+      <div class="scale-light-time" id="scale-light-time">Light travel time: 0 seconds</div>
+      <div class="scale-bar-container">
+        <div class="scale-bar-fill" id="scale-bar-fill"></div>
+      </div>
+      <div class="scale-landmarks">
+        <span>Earth</span>
+        <span>Moon</span>
+        <span>Saturn</span>
+        <span>Voyager 1</span>
+        <span>Carina Nebula</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ MISSION CARDS ═══════════ -->
+<section id="missions-section">
+  <h2>Mission Archive</h2>
+  <div class="filter-bar">
+    <button class="filter-btn active" data-filter="all">All</button>
+    <button class="filter-btn" data-filter="crewed">Crewed</button>
+    <button class="filter-btn" data-filter="robotic">Robotic</button>
+    <button class="filter-btn" data-filter="telescope">Telescope</button>
+  </div>
+  <div class="missions-grid" id="missions-grid"></div>
+</section>
+
+<!-- ═══════════ PALE BLUE DOT ═══════════ -->
+<section id="pbd-section">
+  <div class="pbd-sticky">
+    <div class="pbd-image-container">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/7/73/Pale_Blue_Dot.png"
+           alt="Pale Blue Dot: Earth seen as a tiny point of light from 6 billion kilometers away by Voyager 1 in 1990"
+           width="1280" height="853" loading="lazy" id="pbd-img">
+    </div>
+    <div class="pbd-quote" id="pbd-quote">
+      <p>"That's here. That's home. That's us. On it everyone you love, everyone you know, everyone you ever heard of, every human being who ever was, lived out their lives. The aggregate of our joy and suffering, thousands of confident religions, ideologies, and economic doctrines, every hunter and forager, every hero and coward, every creator and destroyer of civilization, every king and peasant, every young couple in love, every mother and father, hopeful child, inventor and explorer, every teacher of morals, every corrupt politician, every 'superstar,' every 'supreme leader,' every saint and sinner in the history of our species lived there — on a mote of dust suspended in a sunbeam."</p>
+      <span class="attribution">— Carl Sagan, <em>Pale Blue Dot: A Vision of the Human Future in Space</em> (1994)</span>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ QUIZ ═══════════ -->
+<section id="quiz-section">
+  <h2>Test Your Knowledge</h2>
+  <div class="quiz-progress" id="quiz-progress"></div>
+  <div id="quiz-container"></div>
+  <div class="quiz-result" id="quiz-result">
+    <div class="score" id="quiz-score"></div>
+    <div class="score-text" id="quiz-score-text"></div>
+  </div>
+</section>
+
+<!-- ═══════════ CREDITS ═══════════ -->
+<section id="credits-section">
+  <h2>Image Credits</h2>
+  <div class="credits-table">
+    <table>
+      <thead>
+        <tr><th>Image</th><th>Caption</th><th>Author</th><th>License</th><th>Source</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><a href="https://upload.wikimedia.org/wikipedia/commons/b/be/Sputnik_asm.jpg" target="_blank">Link</a></td><td>Sputnik 1, first artificial satellite, 1957</td><td>NSSDC, NASA</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Sputnik_asm.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Yuri_Gagarin_%281961%29_-_Restoration.jpg/1280px-Yuri_Gagarin_%281961%29_-_Restoration.jpg" target="_blank">Link</a></td><td>Yuri Gagarin, first human in space, 1961</td><td>Arto Jousi / Finnish Museum of Photography</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Yuri_Gagarin_(1961)_-_Restoration.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/NASA-Apollo8-Dec24-Earthrise.jpg/1280px-NASA-Apollo8-Dec24-Earthrise.jpg" target="_blank">Link</a></td><td>Earthrise, Apollo 8, 1968</td><td>NASA/Bill Anders</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:NASA-Apollo8-Dec24-Earthrise.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Apollo_11_Launch_-_GPN-2000-000630.jpg/1280px-Apollo_11_Launch_-_GPN-2000-000630.jpg" target="_blank">Link</a></td><td>Apollo 11 lifts off on a Saturn V, 1969</td><td>NASA</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Apollo_11_Launch_-_GPN-2000-000630.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Aldrin_Apollo_11_original.jpg/1280px-Aldrin_Apollo_11_original.jpg" target="_blank">Link</a></td><td>Buzz Aldrin on the Moon, Apollo 11, 1969</td><td>Neil Armstrong</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Aldrin_Apollo_11_original.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/The_Earth_seen_from_Apollo_17.jpg/1280px-The_Earth_seen_from_Apollo_17.jpg" target="_blank">Link</a></td><td>The Blue Marble, Earth from Apollo 17, 1972</td><td>NASA / Apollo 17 crew</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Voyager_spacecraft.jpg/1280px-Voyager_spacecraft.jpg" target="_blank">Link</a></td><td>Voyager spacecraft model</td><td>NASA</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Voyager_spacecraft.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://upload.wikimedia.org/wikipedia/commons/7/73/Pale_Blue_Dot.png" target="_blank">Link</a></td><td>Pale Blue Dot, Voyager 1, 1990</td><td>NASA</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Pale_Blue_Dot.png" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/International_Space_Station_after_undocking_of_STS-132.jpg/1280px-International_Space_Station_after_undocking_of_STS-132.jpg" target="_blank">Link</a></td><td>ISS after STS-132 undocking, 2010</td><td>NASA</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:International_Space_Station_after_undocking_of_STS-132.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Hubble_ultra_deep_field_high_rez_edit1.jpg/1280px-Hubble_ultra_deep_field_high_rez_edit1.jpg" target="_blank">Link</a></td><td>Hubble Ultra Deep Field</td><td>NASA/ESA</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Hubble_ultra_deep_field_high_rez_edit1.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Saturn_during_Equinox.jpg/1280px-Saturn_during_Equinox.jpg" target="_blank">Link</a></td><td>Saturn during equinox, Cassini, 2009</td><td>NASA/JPL-Caltech/SSI</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Saturn_during_Equinox.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Pillars_of_Creation_%28NIRCam_Image%29.jpg/1280px-Pillars_of_Creation_%28NIRCam_Image%29.jpg" target="_blank">Link</a></td><td>Pillars of Creation, JWST, 2022</td><td>NASA/ESA/CSA/STScI</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:Pillars_of_Creation_(NIRCam_Image).jpg" target="_blank">Wikimedia Commons</a></td></tr>
+        <tr><td><a href="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs%2C_Glittering_Landscape_of_Star_Birth.jpg/1280px-NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs%2C_Glittering_Landscape_of_Star_Birth.jpg" target="_blank">Link</a></td><td>Cosmic Cliffs, JWST, 2022</td><td>NASA/ESA/CSA/STScI</td><td>Public domain</td><td><a href="https://commons.wikimedia.org/wiki/File:NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg" target="_blank">Wikimedia Commons</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer>
+  <p>All images are in the public domain, courtesy of NASA and Wikimedia Commons contributors.</p>
+</footer>
+
+<script>
+(function() {
+  'use strict';
+
+  // ═══════════ REDUCED MOTION ═══════════
+  let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionToggle = document.getElementById('motion-toggle');
+
+  function updateMotionState() {
+    document.body.classList.toggle('reduced-motion', reducedMotion);
+    motionToggle.textContent = reducedMotion ? '▶ Enable Motion' : '⏸ Reduce Motion';
+  }
+  updateMotionState();
+
+  motionToggle.addEventListener('click', () => {
+    reducedMotion = !reducedMotion;
+    updateMotionState();
+  });
+
+  window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => {
+    reducedMotion = e.matches;
+    updateMotionState();
+  });
+
+  // ═══════════ STARFIELD CANVAS ═══════════
+  const canvas = document.getElementById('starfield');
+  const ctx = canvas.getContext('2d');
+  let stars = [];
+  let mouseX = 0, mouseY = 0;
+  let scrollY = 0;
+  let canvasW, canvasH;
+
+  function resizeCanvas() {
+    canvasW = canvas.width = window.innerWidth;
+    canvasH = canvas.height = window.innerHeight;
+    initStars();
+  }
+
+  function initStars() {
+    stars = [];
+    const count = Math.min(800, Math.floor((canvasW * canvasH) / 2000));
+    for (let i = 0; i < count; i++) {
+      stars.push({
+        x: Math.random() * canvasW,
+        y: Math.random() * canvasH,
+        r: Math.random() * 1.5 + 0.5,
+        alpha: Math.random() * 0.8 + 0.2,
+        twinkleSpeed: Math.random() * 0.02 + 0.005,
+        phase: Math.random() * Math.PI * 2,
+        depth: Math.random() * 3 + 1
+      });
+    }
+  }
+
+  function drawStars(time) {
+    ctx.clearRect(0, 0, canvasW, canvasH);
+    const scrollOffset = scrollY * 0.3;
+
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      let alpha = s.alpha;
+      let x = s.x;
+      let y = s.y;
+
+      if (!reducedMotion) {
+        alpha = s.alpha * (0.5 + 0.5 * Math.sin(time * s.twinkleSpeed + s.phase));
+        y = (s.y - scrollOffset * s.depth * 0.1) % canvasH;
+        if (y < 0) y += canvasH;
+
+        // Mouse parallax
+        const dx = x - mouseX;
+        const dy = y - mouseY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 150) {
+          const force = (150 - dist) / 150 * 3;
+          x += (dx / dist) * force;
+          y += (dy / dist) * force;
+        }
+      }
+
+      ctx.beginPath();
+      ctx.arc(x, y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(220, 230, 255, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  let animFrame;
+  function animateStars(time) {
+    drawStars(time);
+    if (!reducedMotion) {
+      animFrame = requestAnimationFrame(animateStars);
+    }
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  document.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  });
+
+  window.addEventListener('scroll', () => {
+    scrollY = window.pageYOffset;
+  }, { passive: true });
+
+  resizeCanvas();
+  if (reducedMotion) {
+    drawStars(0);
+  } else {
+    animateStars(0);
+  }
+
+  // ═══════════ CHAPTER ACTIVATION ═══════════
+  const chapters = document.querySelectorAll('.chapter');
+  const railContainer = document.getElementById('progress-rail');
+  let activeChapter = null;
+  let yearAnimations = new Map();
+
+  // Build progress rail
+  const railYears = [];
+  chapters.forEach((ch, idx) => {
+    const year = ch.dataset.year;
+    const btn = document.createElement('button');
+    btn.className = 'rail-year';
+    btn.textContent = year;
+    btn.setAttribute('aria-label', `Jump to ${year}`);
+    btn.addEventListener('click', () => {
+      ch.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    });
+    railContainer.appendChild(btn);
+    railYears.push(btn);
+  });
+
+  // Year count-up animation
+  function animateYear(el, targetYear) {
+    if (yearAnimations.has(el)) return;
+    const start = parseInt(el.textContent) || 0;
+    const end = parseInt(targetYear);
+    const duration = 800;
+    const startTime = performance.now();
+
+    function step(now) {
+      const elapsed = now - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = Math.round(start + (end - start) * eased);
+      el.textContent = current;
+      if (progress < 1) {
+        requestAnimationFrame(step);
+      }
+    }
+    yearAnimations.set(el, true);
+    requestAnimationFrame(step);
+  }
+
+  const chapterObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      const ch = entry.target;
+      const idx = Array.from(chapters).indexOf(ch);
+
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.1) {
+        if (activeChapter !== ch) {
+          if (activeChapter) activeChapter.classList.remove('active');
+          ch.classList.add('active');
+          activeChapter = ch;
+
+          // Update rail
+          railYears.forEach((btn, i) => btn.classList.toggle('active', i === idx));
+
+          // Animate year
+          const yearEl = ch.querySelector('.chapter-year');
+          if (yearEl && !yearEl.dataset.animated) {
+            yearEl.dataset.animated = 'true';
+            animateYear(yearEl, yearEl.dataset.target);
+          }
+        }
+      }
+    });
+  }, {
+    threshold: [0, 0.1, 0.25, 0.5, 0.75, 1],
+    rootMargin: '-10% 0px -10% 0px'
+  });
+
+  chapters.forEach(ch => chapterObserver.observe(ch));
+
+  // ═══════════ IMAGE ERROR HANDLING ═══════════
+  document.querySelectorAll('.chapter-bg img').forEach(img => {
+    img.addEventListener('error', function() {
+      const placeholder = document.createElement('div');
+      placeholder.className = 'img-placeholder';
+      placeholder.textContent = this.alt;
+      this.parentNode.replaceChild(placeholder, this);
+    });
+  });
+
+  // ═══════════ KEYBOARD NAVIGATION ═══════════
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+      const currentIdx = activeChapter ? Array.from(chapters).indexOf(activeChapter) : -1;
+      const nextIdx = Math.min(currentIdx + 1, chapters.length - 1);
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        chapters[nextIdx].scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+      }
+    } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+      const currentIdx = activeChapter ? Array.from(chapters).indexOf(activeChapter) : 1;
+      const prevIdx = Math.max(currentIdx - 1, 0);
+      if (prevIdx >= 0) {
+        e.preventDefault();
+        chapters[prevIdx].scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+      }
+    }
+  });
+
+  // ═══════════ SCALE OF DISTANCE ═══════════
+  const scaleSection = document.getElementById('scale-section');
+  const scaleLabel = document.getElementById('scale-label');
+  const scaleDistance = document.getElementById('scale-distance');
+  const scaleLightTime = document.getElementById('scale-light-time');
+  const scaleBarFill = document.getElementById('scale-bar-fill');
+
+  const scaleLandmarks = [
+    { name: 'Earth', km: 0 },
+    { name: 'The Moon', km: 384400 },
+    { name: 'Saturn', km: 1200000000 },
+    { name: 'Voyager 1', km: 24000000000 },
+    { name: 'Carina Nebula', km: 8.04e16 }
+  ];
+
+  const lightSpeed = 299792.458; // km/s
+
+  function formatDistance(km) {
+    if (km === 0) return '0 km';
+    if (km < 1e6) return km.toLocaleString() + ' km';
+    if (km < 1e9) return (km / 1e6).toFixed(1) + ' million km';
+    if (km < 1e12) return (km / 1e9).toFixed(1) + ' billion km';
+    if (km < 1e15) return (km / 1e12).toFixed(1) + ' trillion km';
+    return (km / 1e16).toFixed(2) + ' × 10¹⁶ km';
+  }
+
+  function formatLightTime(km) {
+    if (km === 0) return '—';
+    const seconds = km / lightSpeed;
+    if (seconds < 1) return (seconds * 1000).toFixed(0) + ' milliseconds';
+    if (seconds < 60) return seconds.toFixed(1) + ' seconds';
+    if (seconds < 3600) return (seconds / 60).toFixed(1) + ' minutes';
+    if (seconds < 86400) return (seconds / 3600).toFixed(1) + ' hours';
+    if (seconds < 3.15e7) return (seconds / 86400).toFixed(1) + ' days';
+    const years = seconds / 3.15e7;
+    if (years < 1000) return years.toFixed(1) + ' years';
+    return years.toFixed(0) + ' years';
+  }
+
+  function updateScale() {
+    const rect = scaleSection.getBoundingClientRect();
+    const sectionHeight = scaleSection.offsetHeight - window.innerHeight;
+    const scrolled = -rect.top;
+    const progress = Math.max(0, Math.min(1, scrolled / sectionHeight));
+
+    // Logarithmic interpolation between landmarks
+    const logMin = 0;
+    const logMax = Math.log10(scaleLandmarks[scaleLandmarks.length - 1].km);
+    const logProgress = logMin + (logMax - logMin) * progress;
+    const km = progress === 0 ? 0 : Math.pow(10, logProgress);
+
+    // Find nearest landmark
+    let nearestLandmark = scaleLandmarks[0];
+    let minDist = Infinity;
+    for (const lm of scaleLandmarks) {
+      const d = Math.abs(Math.log10(Math.max(km, 1)) - Math.log10(Math.max(lm.km, 1)));
+      if (d < minDist) {
+        minDist = d;
+        nearestLandmark = lm;
+      }
+    }
+
+    scaleLabel.textContent = nearestLandmark.name;
+    scaleDistance.textContent = formatDistance(km);
+    scaleLightTime.textContent = 'Light travel time: ' + formatLightTime(km);
+    scaleBarFill.style.width = (progress * 100) + '%';
+  }
+
+  let scaleTicking = false;
+  window.addEventListener('scroll', () => {
+    if (!scaleTicking) {
+      scaleTicking = true;
+      requestAnimationFrame(() => {
+        updateScale();
+        scaleTicking = false;
+      });
+    }
+  }, { passive: true });
+  updateScale();
+
+  // ═══════════ MISSION CARDS ═══════════
+  const missions = [
+    { name: 'Sputnik 1', years: '1957', type: 'robotic', facts: ['First artificial Earth satellite', 'Orbited every 96 minutes', 'Transmitted radio pulses for 21 days'], img: 'https://upload.wikimedia.org/wikipedia/commons/b/be/Sputnik_asm.jpg' },
+    { name: 'Vostok 1', years: '1961', type: 'crewed', facts: ['First human spaceflight', 'Yuri Gagarin orbited Earth once', 'Flight duration: 108 minutes'], img: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Yuri_Gagarin_%281961%29_-_Restoration.jpg/1280px-Yuri_Gagarin_%281961%29_-_Restoration.jpg' },
+    { name: 'Apollo 11', years: '1969', type: 'crewed', facts: ['First crewed lunar landing', 'Armstrong and Aldrin walked on the Moon', '22 kg of lunar samples returned'], img: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Apollo_11_Launch_-_GPN-2000-000630.jpg/1280px-Apollo_11_Launch_-_GPN-2000-000630.jpg' },
+    { name: 'Voyager 1 & 2', years: '1977–present', type: 'robotic', facts: ['Grand tour of outer planets', 'Both now in interstellar space', 'Carry Golden Records'], img: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Voyager_spacecraft.jpg/1280px-Voyager_spacecraft.jpg' },
+    { name: 'Hubble Space Telescope', years: '1990–present', type: 'telescope', facts: ['2.4m primary mirror in low Earth orbit', 'Revolutionized observational astronomy', 'Servicing missions extended life decades'], img: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Hubble_ultra_deep_field_high_rez_edit1.jpg/1280px-Hubble_ultra_deep_field_high_rez_edit1.jpg' },
+    { name: 'International Space Station', years: '1998–present', type: 'crewed', facts: ['Largest structure in space', 'Continuous human presence since 2000', '15-nation collaboration'], img: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/International_Space_Station_after_undocking_of_STS-132.jpg/1280px-International_Space_Station_after_undocking_of_STS-132.jpg' },
+    { name: 'Cassini-Huygens', years: '1997–2017', type: 'robotic', facts: ['Orbited Saturn for 13 years', 'Discovered water geysers on Enceladus', 'Grand Finale atmospheric entry'], img: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Saturn_during_Equinox.jpg/1280px-Saturn_during_Equinox.jpg' },
+    { name: 'James Webb Space Telescope', years: '2021–present', type: 'telescope', facts: ['6.5m segmented mirror at L2', 'Infrared-optimized instruments', 'Observing first galaxies and exoplanet atmospheres'], img: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Pillars_of_Creation_%28NIRCam_Image%29.jpg/1280px-Pillars_of_Creation_%28NIRCam_Image%29.jpg' }
+  ];
+
+  const missionsGrid = document.getElementById('missions-grid');
+
+  missions.forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'mission-card';
+    card.dataset.type = m.type;
+    card.innerHTML = `
+      <div class="card-header">
+        <img class="card-thumb" src="${m.img}" alt="${m.name}" width="60" height="60" loading="lazy">
+        <div>
+          <div class="card-title">${m.name}</div>
+          <div class="card-years">${m.years}</div>
+        </div>
+      </div>
+      <span class="mission-badge badge-${m.type}">${m.type}</span>
+      <ul>${m.facts.map(f => `<li>${f}</li>`).join('')}</ul>
+    `;
+    missionsGrid.appendChild(card);
+  });
+
+  // Filter buttons
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const filter = btn.dataset.filter;
+      document.querySelectorAll('.mission-card').forEach(card => {
+        if (filter === 'all' || card.dataset.type === filter) {
+          card.classList.remove('hidden');
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+    });
+  });
+
+  // ═══════════ PALE BLUE DOT ═══════════
+  const pbdSection = document.getElementById('pbd-section');
+  const pbdImg = document.getElementById('pbd-img');
+  const pbdQuote = document.getElementById('pbd-quote');
+
+  function updatePBD() {
+    const rect = pbdSection.getBoundingClientRect();
+    const sectionHeight = pbdSection.offsetHeight - window.innerHeight;
+    const scrolled = -rect.top;
+    const progress = Math.max(0, Math.min(1, scrolled / sectionHeight));
+
+    // Zoom effect
+    const scale = 1 + progress * 3;
+    pbdImg.style.transform = `scale(${scale})`;
+
+    // Show quote after 40% progress
+    if (progress > 0.4) {
+      pbdQuote.classList.add('visible');
+    } else {
+      pbdQuote.classList.remove('visible');
+    }
+  }
+
+  let pbdTicking = false;
+  window.addEventListener('scroll', () => {
+    if (!pbdTicking) {
+      pbdTicking = true;
+      requestAnimationFrame(() => {
+        updatePBD();
+        pbdTicking = false;
+      });
+    }
+  }, { passive: true });
+  updatePBD();
+
+  // ═══════════ QUIZ ═══════════
+  const quizData = [
+    {
+      question: 'In what year was Sputnik 1 launched?',
+      options: ['1955', '1957', '1959', '1961'],
+      correct: 1,
+      explanation: 'Sputnik 1 was launched on October 4, 1957, marking the beginning of the Space Age.'
+    },
+    {
+      question: 'Who was the first human to journey into outer space?',
+      options: ['Alan Shepard', 'John Glenn', 'Yuri Gagarin', 'Gus Grissom'],
+      correct: 2,
+      explanation: 'Yuri Gagarin orbited Earth aboard Vostok 1 on April 12, 1961.'
+    },
+    {
+      question: 'On what date did Apollo 11 land on the Moon?',
+      options: ['July 16, 1969', 'July 20, 1969', 'July 24, 1969', 'June 20, 1969'],
+      correct: 1,
+      explanation: 'Apollo 11\'s lunar module "Eagle" landed on the Sea of Tranquility on July 20, 1969.'
+    },
+    {
+      question: 'Which mission produced the famous "Earthrise" photograph?',
+      options: ['Apollo 11', 'Apollo 8', 'Apollo 13', 'Apollo 17'],
+      correct: 1,
+      explanation: 'The Earthrise photo was taken by the Apollo 8 crew on December 24, 1968, from lunar orbit.'
+    },
+    {
+      question: 'In what year were the Voyager spacecraft launched?',
+      options: ['1975', '1977', '1979', '1981'],
+      correct: 1,
+      explanation: 'Both Voyager 1 and Voyager 2 were launched in 1977 — Voyager 2 in August and Voyager 1 in September.'
+    },
+    {
+      question: 'From approximately what distance was the Pale Blue Dot photograph taken?',
+      options: ['1 million km', '100 million km', '6 billion km', '1 trillion km'],
+      correct: 2,
+      explanation: 'Voyager 1 photographed Earth from about 6 billion kilometers (40.5 AU) away on February 14, 1990.'
+    },
+    {
+      question: 'When was the James Webb Space Telescope launched?',
+      options: ['2019', '2020', '2021', '2022'],
+      correct: 2,
+      explanation: 'JWST launched on December 25, 2021, aboard an Ariane 5 rocket from Kourou, French Guiana.'
+    },
+    {
+      question: 'How many nations collaborate on the International Space Station?',
+      options: ['3', '8', '15', '22'],
+      correct: 2,
+      explanation: 'The ISS is a collaboration of 15 nations, primarily through NASA (USA), Roscosmos (Russia), ESA (Europe), JAXA (Japan), and CSA (Canada).'
+    }
+  ];
+
+  const quizContainer = document.getElementById('quiz-container');
+  const quizProgress = document.getElementById('quiz-progress');
+  const quizResult = document.getElementById('quiz-result');
+  let currentQuestion = 0;
+  let score = 0;
+  let answered = new Array(quizData.length).fill(false);
+
+  // Build progress dots
+  quizData.forEach((_, i) => {
+    const dot = document.createElement('div');
+    dot.className = 'quiz-dot' + (i === 0 ? ' current' : '');
+    quizProgress.appendChild(dot);
+  });
+
+  // Build questions
+  quizData.forEach((q, qi) => {
+    const qDiv = document.createElement('div');
+    qDiv.className = 'quiz-question' + (qi === 0 ? ' active' : '');
+    qDiv.id = `question-${qi}`;
+    qDiv.innerHTML = `
+      <h3>${qi + 1}. ${q.question}</h3>
+      <div class="quiz-options">
+        ${q.options.map((opt, oi) => `<button class="quiz-option" data-question="${qi}" data-option="${oi}">${opt}</button>`).join('')}
+      </div>
+      <div class="quiz-explanation" id="explanation-${qi}">${q.explanation}</div>
+      <div class="quiz-nav"><button class="quiz-nav-btn" id="next-btn-${qi}">Next →</button></div>
+    `;
+    quizContainer.appendChild(qDiv);
+  });
+
+  // Quiz interaction
+  quizContainer.addEventListener('click', (e) => {
+    const optBtn = e.target.closest('.quiz-option');
+    if (optBtn) {
+      const qi = parseInt(optBtn.dataset.question);
+      const oi = parseInt(optBtn.dataset.option);
+      if (answered[qi]) return;
+      answered[qi] = true;
+
+      const q = quizData[qi];
+      const isCorrect = oi === q.correct;
+      if (isCorrect) score++;
+
+      // Mark options
+      const options = optBtn.parentNode.querySelectorAll('.quiz-option');
+      options.forEach((opt, idx) => {
+        opt.classList.add('disabled');
+        if (idx === q.correct) opt.classList.add('correct-answer');
+        if (idx === oi && !isCorrect) opt.classList.add('wrong-answer');
+      });
+
+      // Show explanation
+      document.getElementById(`explanation-${qi}`).classList.add('visible');
+
+      // Update progress dot
+      const dots = quizProgress.querySelectorAll('.quiz-dot');
+      dots[qi].classList.remove('current');
+      dots[qi].classList.add(isCorrect ? 'correct' : 'incorrect');
+
+      // Show next button
+      const nextBtn = document.getElementById(`next-btn-${qi}`);
+      nextBtn.classList.add('visible');
+      nextBtn.addEventListener('click', () => {
+        document.getElementById(`question-${qi}`).classList.remove('active');
+        currentQuestion++;
+        if (currentQuestion < quizData.length) {
+          document.getElementById(`question-${currentQuestion}`).classList.add('active');
+          dots[currentQuestion].classList.add('current');
+        } else {
+          // Show results
+          quizResult.classList.add('visible');
+          document.getElementById('quiz-score').textContent = `${score} / ${quizData.length}`;
+          const pct = score / quizData.length;
+          let msg = '';
+          if (pct === 1) msg = 'Perfect score! You\'re a space expert!';
+          else if (pct >= 0.75) msg = 'Excellent knowledge of space exploration!';
+          else if (pct >= 0.5) msg = 'Good effort — keep exploring!';
+          else msg = 'Time to brush up on your space history!';
+          document.getElementById('quiz-score-text').textContent = msg;
+        }
+      });
+    }
+  });
+
+  // ═══════════ INITIAL STATE ═══════════
+  // Activate first chapter if visible
+  if (chapters.length > 0) {
+    chapters[0].classList.add('active');
+    railYears[0].classList.add('active');
+    activeChapter = chapters[0];
+  }
+
+})();
+</script>
+</body>
+</html>

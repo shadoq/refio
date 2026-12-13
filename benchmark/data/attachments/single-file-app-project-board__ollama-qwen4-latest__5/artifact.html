@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PROJECT BOARD MINI</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #f4f5f7; --surface: #fff; --text: #1a1a2e; --text2: #555; --text3: #888;
+  --border: #ddd; --primary: #4361ee; --primary-h: #3a56d4; --danger: #e63946;
+  --success: #2a9d8f; --warning: #e9c46a; --info: #457b9d;
+  --sidebar-bg: #1a1a2e; --sidebar-text: #ccc; --sidebar-active: #4361ee;
+  --radius: 8px; --shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; min-height: 100vh; }
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.app-layout { display: flex; min-height: 100vh; }
+.sidebar { width: 220px; background: var(--sidebar-bg); color: var(--sidebar-text); display: flex; flex-direction: column; flex-shrink: 0; position: fixed; top: 0; left: 0; bottom: 0; z-index: 100; transition: transform .2s; }
+.sidebar .logo { padding: 20px 16px; font-size: 16px; font-weight: 700; color: #fff; letter-spacing: 1px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.sidebar nav { flex: 1; padding: 12px 0; }
+.sidebar nav a { display: block; padding: 10px 20px; color: var(--sidebar-text); font-size: 14px; transition: background .15s, color .15s; border-left: 3px solid transparent; }
+.sidebar nav a:hover { background: rgba(255,255,255,0.05); color: #fff; text-decoration: none; }
+.sidebar nav a.active { background: rgba(67,97,238,0.15); color: #fff; border-left-color: var(--sidebar-active); }
+.sidebar nav a .icon { margin-right: 8px; }
+.main-content { flex: 1; margin-left: 220px; padding: 24px; max-width: 1200px; }
+.hamburger { display: none; position: fixed; top: 12px; left: 12px; z-index: 200; background: var(--sidebar-bg); color: #fff; border: none; padding: 8px 12px; border-radius: var(--radius); cursor: pointer; font-size: 18px; }
+
+@media (max-width: 768px) {
+  .sidebar { transform: translateX(-100%); }
+  .sidebar.open { transform: translateX(0); }
+  .main-content { margin-left: 0; padding: 60px 16px 24px; }
+  .hamburger { display: block; }
+}
+
+h1 { font-size: 24px; margin-bottom: 20px; }
+h2 { font-size: 18px; margin-bottom: 12px; }
+
+.cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.card { background: var(--surface); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); }
+.card .card-label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--text3); margin-bottom: 8px; }
+.card .card-value { font-size: 32px; font-weight: 700; }
+.card .card-value.danger { color: var(--danger); }
+.card .card-value.success { color: var(--success); }
+.card .card-value.primary { color: var(--primary); }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 14px; }
+th { background: #f8f9fa; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--text2); }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: #f0f4ff; }
+
+.badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+.badge-todo { background: #e2e8f0; color: #475569; }
+.badge-inprogress { background: #dbeafe; color: #1e40af; }
+.badge-review { background: #fef3c7; color: #92400e; }
+.badge-done { background: #d1fae5; color: #065f46; }
+.badge-low { background: #e2e8f0; color: #475569; }
+.badge-medium { background: #fef3c7; color: #92400e; }
+.badge-high { background: #fee2e2; color: #991b1b; }
+.badge-active { background: #d1fae5; color: #065f46; }
+.badge-onhold { background: #fef3c7; color: #92400e; }
+.badge-completed { background: #e2e8f0; color: #475569; }
+.badge-overdue { background: #fee2e2; color: #991b1b; }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: none; border-radius: var(--radius); font-size: 14px; font-weight: 500; cursor: pointer; transition: background .15s, transform .1s; }
+.btn:active { transform: scale(0.97); }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-h); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { background: #c1121f; }
+.btn-secondary { background: #e2e8f0; color: var(--text); }
+.btn-secondary:hover { background: #cbd5e1; }
+.btn-sm { padding: 4px 10px; font-size: 12px; }
+.btn-icon { padding: 4px 8px; font-size: 16px; background: transparent; border: 1px solid var(--border); border-radius: 4px; }
+.btn-icon:hover { background: #f0f4ff; }
+.btn-icon:disabled { opacity: 0.3; cursor: default; }
+
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--text2); }
+.form-group input, .form-group select, .form-group textarea {
+  width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  font-size: 14px; font-family: inherit; background: var(--surface); transition: border-color .15s;
+}
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(67,97,238,0.1); }
+.form-group textarea { resize: vertical; min-height: 80px; }
+.form-group .error-msg { color: var(--danger); font-size: 12px; margin-top: 4px; display: none; }
+.form-group.has-error input, .form-group.has-error select, .form-group.has-error textarea { border-color: var(--danger); }
+.form-group.has-error .error-msg { display: block; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
+
+.filters-bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; align-items: flex-end; }
+.filters-bar .form-group { margin-bottom: 0; flex: 1; min-width: 150px; }
+
+.kanban-board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 16px; }
+@media (max-width: 900px) { .kanban-board { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 500px) { .kanban-board { grid-template-columns: 1fr; } }
+.kanban-column { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; min-height: 200px; }
+.kanban-column .col-header { padding: 12px 14px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--border); }
+.kanban-column .col-header.todo-h { border-bottom-color: #94a3b8; }
+.kanban-column .col-header.inprogress-h { border-bottom-color: #3b82f6; }
+.kanban-column .col-header.review-h { border-bottom-color: #f59e0b; }
+.kanban-column .col-header.done-h { border-bottom-color: #10b981; }
+.kanban-column .col-body { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.kanban-card { background: #f8f9fa; border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; font-size: 13px; }
+.kanban-card .kc-title { font-weight: 600; margin-bottom: 4px; }
+.kanban-card .kc-meta { color: var(--text3); font-size: 12px; margin-bottom: 6px; }
+.kanban-card .kc-actions { display: flex; gap: 4px; }
+
+.empty-state { text-align: center; padding: 48px 20px; color: var(--text3); }
+.empty-state .empty-icon { font-size: 48px; margin-bottom: 12px; }
+.empty-state p { font-size: 15px; }
+
+.toast-container { position: fixed; top: 16px; right: 16px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+.toast { padding: 12px 20px; border-radius: var(--radius); color: #fff; font-size: 14px; font-weight: 500; box-shadow: 0 4px 12px rgba(0,0,0,0.15); animation: slideIn .3s ease; min-width: 250px; }
+.toast-success { background: var(--success); }
+.toast-error { background: var(--danger); }
+.toast-info { background: var(--info); }
+@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.modal-box { background: var(--surface); border-radius: var(--radius); padding: 24px; max-width: 420px; width: 90%; box-shadow: 0 8px 32px rgba(0,0,0,0.2); }
+.modal-box h3 { margin-bottom: 12px; }
+.modal-box p { margin-bottom: 20px; color: var(--text2); font-size: 14px; }
+.modal-box .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px; }
+.breadcrumb { font-size: 13px; color: var(--text3); margin-bottom: 16px; }
+.breadcrumb a { color: var(--primary); }
+
+.settings-section { background: var(--surface); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); margin-bottom: 16px; }
+.settings-section h3 { margin-bottom: 12px; }
+.settings-section p { font-size: 13px; color: var(--text3); margin-bottom: 12px; }
+
+.overdue-row td { background: #fff5f5 !important; }
+</style>
+</head>
+<body>
+
+<button class="hamburger" id="hamburgerBtn">☰</button>
+
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar">
+    <div class="logo">📋 PROJECT BOARD</div>
+    <nav id="sidebarNav">
+      <a href="#/dashboard" data-route="dashboard"><span class="icon">📊</span> Dashboard</a>
+      <a href="#/projects" data-route="projects"><span class="icon">📁</span> Projects</a>
+      <a href="#/tasks" data-route="tasks"><span class="icon">✅</span> Tasks</a>
+      <a href="#/settings" data-route="settings"><span class="icon">⚙️</span> Settings</a>
+    </nav>
+  </aside>
+  <main class="main-content" id="app"></main>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<div id="modalRoot"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ── Helpers ──
+  function esc(s) {
+    const d = document.createElement('div');
+    d.appendChild(document.createTextNode(s));
+    return d.innerHTML;
+  }
+
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+  function today() { return new Date().toISOString().slice(0, 10); }
+
+  function daysAgo(n) {
+    const d = new Date(); d.setDate(d.getDate() - n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function daysFromNow(n) {
+    const d = new Date(); d.setDate(d.getDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function formatDate(s) {
+    if (!s) return '—';
+    const d = new Date(s + 'T00:00:00');
+    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  function isOverdue(dateStr) {
+    if (!dateStr) return false;
+    return dateStr < today();
+  }
+
+  // ── Store ──
+  const STORAGE_KEY = 'projectboardmini_data';
+
+  function loadData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch(e) {}
+    return null;
+  }
+
+  function saveData(data) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }
+
+  function getStore() {
+    let data = loadData();
+    if (!data) {
+      data = seedData();
+      saveData(data);
+    }
+    return data;
+  }
+
+  function setStore(data) { saveData(data); }
+
+  // ── Seed Data ──
+  function seedData() {
+    const projects = [
+      { id: uid(), name: 'Website Redesign', description: 'Complete overhaul of the corporate website with modern design', status: 'Active', client: 'Acme Corp', startDate: daysAgo(30), dueDate: daysFromNow(14) },
+      { id: uid(), name: 'Mobile App', description: 'Build a cross-platform mobile application for iOS and Android', status: 'Active', client: 'StartupXYZ', startDate: daysAgo(15), dueDate: daysFromNow(45) },
+      { id: uid(), name: 'API Integration', description: 'Integrate third-party payment and analytics APIs', status: 'On Hold', client: 'MegaBank', startDate: daysAgo(60), dueDate: daysAgo(5) },
+      { id: uid(), name: 'Data Migration', description: 'Migrate legacy database to cloud infrastructure', status: 'Completed', client: 'HealthPlus', startDate: daysAgo(90), dueDate: daysAgo(10) }
+    ];
+
+    const statuses = ['Todo', 'In Progress', 'Review', 'Done'];
+    const priorities = ['Low', 'Medium', 'High'];
+    const assignees = ['Alice Johnson', 'Bob Smith', 'Carol Davis', 'David Lee', 'Eve Martinez'];
+
+    const taskDefs = [
+      { title: 'Design homepage mockup', desc: 'Create high-fidelity mockups for the new homepage', proj: 0, status: 'Done', priority: 'High', due: daysAgo(5) },
+      { title: 'Implement responsive navigation', desc: 'Build mobile-first responsive navigation component', proj: 0, status: 'In Progress', priority: 'High', due: daysFromNow(3) },
+      { title: 'Set up CI/CD pipeline', desc: 'Configure automated deployment pipeline', proj: 1, status: 'Todo', priority: 'Medium', due: daysFromNow(10) },
+      { title: 'Create onboarding flow', desc: 'Design and implement user onboarding screens', proj: 1, status: 'In Progress', priority: 'High', due: daysAgo(2) },
+      { title: 'Payment gateway integration', desc: 'Integrate Stripe payment processing', proj: 2, status: 'Todo', priority: 'High', due: daysAgo(10) },
+      { title: 'Analytics dashboard widget', desc: 'Build analytics summary widget for admin panel', proj: 0, status: 'Review', priority: 'Medium', due: daysFromNow(7) },
+      { title: 'Database schema design', desc: 'Design normalized schema for new features', proj: 3, status: 'Done', priority: 'Medium', due: daysAgo(20) },
+      { title: 'Write API documentation', desc: 'Document all REST endpoints with examples', proj: 2, status: 'Todo', priority: 'Low', due: daysFromNow(20) },
+      { title: 'User testing sessions', desc: 'Conduct usability testing with 5 users', proj: 1, status: 'Todo', priority: 'Medium', due: daysFromNow(15) },
+      { title: 'Performance optimization', desc: 'Optimize page load times and reduce bundle size', proj: 0, status: 'In Progress', priority: 'High', due: daysAgo(1) },
+      { title: 'Security audit', desc: 'Perform security review and penetration testing', proj: 2, status: 'Review', priority: 'High', due: daysFromNow(5) },
+      { title: 'Data backup verification', desc: 'Verify backup and recovery procedures', proj: 3, status: 'Done', priority: 'Low', due: daysAgo(15) }
+    ];
+
+    const tasks = taskDefs.map((t, i) => ({
+      id: uid(),
+      title: t.title,
+      description: t.desc,
+      projectId: projects[t.proj].id,
+      assignee: assignees[i % assignees.length],
+      priority: t.priority,
+      status: t.status,
+      dueDate: t.due,
+      createdAt: daysAgo(30 - i)
+    }));
+
+    return { projects, tasks };
+  }
+
+  // ── Toast ──
+  function showToast(msg, type) {
+    type = type || 'success';
+    const container = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    el.className = 'toast toast-' + type;
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(function() { el.remove(); }, 3000);
+  }
+
+  // ── Confirm Dialog ──
+  function showConfirm(title, message, onConfirm) {
+    const root = document.getElementById('modalRoot');
+    root.innerHTML = '<div class="modal-overlay" id="confirmOverlay">' +
+      '<div class="modal-box">' +
+      '<h3>' + esc(title) + '</h3>' +
+      '<p>' + esc(message) + '</p>' +
+      '<div class="modal-actions">' +
+      '<button class="btn btn-secondary" id="confirmCancel">Cancel</button>' +
+      '<button class="btn btn-danger" id="confirmOk">Confirm</button>' +
+      '</div></div></div>';
+
+    document.getElementById('confirmCancel').onclick = function() { root.innerHTML = ''; };
+    document.getElementById('confirmOk').onclick = function() { root.innerHTML = ''; onConfirm(); };
+    document.getElementById('confirmOverlay').onclick = function(e) { if (e.target === this) root.innerHTML = ''; };
+  }
+
+  // ── Router ──
+  function getRoute() {
+    const hash = location.hash || '#/dashboard';
+    return hash.slice(1);
+  }
+
+  function navigate(path) {
+    location.hash = '#' + path;
+  }
+
+  function setActiveNav(route) {
+    const links = document.querySelectorAll('#sidebarNav a');
+    links.forEach(function(a) {
+      a.classList.toggle('active', a.getAttribute('data-route') === route);
+    });
+  }
+
+  // ── Render ──
+  function render() {
+    const route = getRoute();
+    const app = document.getElementById('app');
+    const sidebar = document.getElementById('sidebar');
+    sidebar.classList.remove('open');
+
+    if (route === '/dashboard' || route === '') {
+      setActiveNav('dashboard');
+      renderDashboard(app);
+    } else if (route === '/projects') {
+      setActiveNav('projects');
+      renderProjects(app);
+    } else if (route.startsWith('/project/')) {
+      setActiveNav('projects');
+      const id = route.split('/project/')[1];
+      renderProjectDetail(app, id);
+    } else if (route === '/tasks') {
+      setActiveNav('tasks');
+      renderTasks(app);
+    } else if (route === '/task/new') {
+      setActiveNav('tasks');
+      renderTaskForm(app, null);
+    } else if (route.startsWith('/task/') && route !== '/task/new') {
+      setActiveNav('tasks');
+      const id = route.split('/task/')[1];
+      renderTaskForm(app, id);
+    } else if (route === '/settings') {
+      setActiveNav('settings');
+      renderSettings(app);
+    } else {
+      setActiveNav('');
+      app.innerHTML = '<div class="empty-state"><div class="empty-icon">🔍</div><h1>Page Not Found</h1><p>The page you are looking for does not exist.</p><p style="margin-top:12px"><a href="#/dashboard">Go to Dashboard</a></p></div>';
+    }
+  }
+
+  // ── Dashboard ──
+  function renderDashboard(app) {
+    const data = getStore();
+    const tasks = data.tasks;
+    const projects = data.projects;
+    const openTasks = tasks.filter(function(t) { return t.status !== 'Done'; });
+    const overdueTasks = tasks.filter(function(t) { return t.status !== 'Done' && isOverdue(t.dueDate); });
+    const completedTasks = tasks.filter(function(t) { return t.status === 'Done'; });
+
+    const recentTasks = tasks.slice().sort(function(a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); }).slice(0, 8);
+
+    let html = '<h1>Dashboard</h1>';
+    html += '<div class="cards-grid">';
+    html += '<div class="card"><div class="card-label">Total Projects</div><div class="card-value primary">' + projects.length + '</div></div>';
+    html += '<div class="card"><div class="card-label">Open Tasks</div><div class="card-value">' + openTasks.length + '</div></div>';
+    html += '<div class="card"><div class="card-label">Overdue Tasks</div><div class="card-value danger">' + overdueTasks.length + '</div></div>';
+    html += '<div class="card"><div class="card-label">Completed Tasks</div><div class="card-value success">' + completedTasks.length + '</div></div>';
+    html += '</div>';
+
+    html += '<h2>Recent Tasks</h2>';
+    if (recentTasks.length === 0) {
+      html += '<div class="empty-state"><div class="empty-icon">📝</div><p>No tasks yet. <a href="#/task/new">Create one</a></p></div>';
+    } else {
+      html += '<div class="table-wrap"><table><thead><tr><th>Title</th><th>Project</th><th>Status</th><th>Priority</th><th>Due</th><th></th></tr></thead><tbody>';
+      recentTasks.forEach(function(t) {
+        const proj = projects.find(function(p) { return p.id === t.projectId; });
+        const projName = proj ? proj.name : '—';
+        const overdue = t.status !== 'Done' && isOverdue(t.dueDate);
+        html += '<tr' + (overdue ? ' class="overdue-row"' : '') + '>';
+        html += '<td><a href="#/task/' + t.id + '">' + esc(t.title) + '</a></td>';
+        html += '<td>' + esc(projName) + '</td>';
+        html += '<td>' + statusBadge(t.status) + '</td>';
+        html += '<td>' + priorityBadge(t.priority) + '</td>';
+        html += '<td>' + formatDate(t.dueDate) + (overdue ? ' <span class="badge badge-overdue">Overdue</span>' : '') + '</td>';
+        html += '<td><a href="#/task/' + t.id + '" class="btn btn-sm btn-secondary">Edit</a></td>';
+        html += '</tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+
+    app.innerHTML = html;
+  }
+
+  function statusBadge(s) {
+    const cls = s === 'Todo' ? 'badge-todo' : s === 'In Progress' ? 'badge-inprogress' : s === 'Review' ? 'badge-review' : 'badge-done';
+    return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
+  }
+
+  function priorityBadge(p) {
+    const cls = p === 'Low' ? 'badge-low' : p === 'Medium' ? 'badge-medium' : 'badge-high';
+    return '<span class="badge ' + cls + '">' + esc(p) + '</span>';
+  }
+
+  function projectStatusBadge(s) {
+    const cls = s === 'Active' ? 'badge-active' : s === 'On Hold' ? 'badge-onhold' : 'badge-completed';
+    return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
+  }
+
+  // ── Projects List ──
+  function renderProjects(app) {
+    const data = getStore();
+    let html = '<div class="section-header"><h1>Projects</h1><button class="btn btn-primary" id="addProjectBtn">+ New Project</button></div>';
+
+    if (data.projects.length === 0) {
+      html += '<div class="empty-state"><div class="empty-icon">📁</div><p>No projects yet. Create your first project!</p></div>';
+    } else {
+      html += '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Client</th><th>Status</th><th>Start</th><th>Due</th><th>Tasks</th><th>Actions</th></tr></thead><tbody>';
+      data.projects.forEach(function(p) {
+        const taskCount = data.tasks.filter(function(t) { return t.projectId === p.id; }).length;
+        html += '<tr>';
+        html += '<td><a href="#/project/' + p.id + '">' + esc(p.name) + '</a></td>';
+        html += '<td>' + esc(p.client || '—') + '</td>';
+        html += '<td>' + projectStatusBadge(p.status) + '</td>';
+        html += '<td>' + formatDate(p.startDate) + '</td>';
+        html += '<td>' + formatDate(p.dueDate) + '</td>';
+        html += '<td>' + taskCount + '</td>';
+        html += '<td><button class="btn btn-sm btn-secondary" data-edit-project="' + p.id + '">Edit</button> <button class="btn btn-sm btn-danger" data-del-project="' + p.id + '">Delete</button></td>';
+        html += '</tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+
+    app.innerHTML = html;
+
+    document.getElementById('addProjectBtn').onclick = function() { showProjectForm(null); };
+    app.querySelectorAll('[data-edit-project]').forEach(function(btn) {
+      btn.onclick = function() { showProjectForm(this.getAttribute('data-edit-project')); };
+    });
+    app.querySelectorAll('[data-del-project]').forEach(function(btn) {
+      btn.onclick = function() {
+        const id = this.getAttribute('data-del-project');
+        showConfirm('Delete Project', 'Are you sure you want to delete this project and all its tasks?', function() {
+          const d = getStore();
+          d.projects = d.projects.filter(function(p) { return p.id !== id; });
+          d.tasks = d.tasks.filter(function(t) { return t.projectId !== id; });
+          setStore(d);
+          showToast('Project deleted', 'info');
+          render();
+        });
+      };
+    });
+  }
+
+  // ── Project Form (modal) ──
+  function showProjectForm(id) {
+    const data = getStore();
+    const project = id ? data.projects.find(function(p) { return p.id === id; }) : null;
+    const root = document.getElementById('modalRoot');
+
+    let html = '<div class="modal-overlay" id="projectFormOverlay"><div class="modal-box" style="max-width:520px">';
+    html += '<h3>' + (project ? 'Edit Project' : 'New Project') + '</h3>';
+    html += '<form id="projectFormEl">';
+    html += '<div class="form-group" id="fg-pname"><label>Name *</label><input type="text" id="pf-name" value="' + (project ? escAttr(project.name) : '') + '"><div class="error-msg">Name is required</div></div>';
+    html += '<div class="form-group"><label>Description</label><textarea id="pf-desc">' + (project ? escText(project.description) : '') + '</textarea></div>';
+    html += '<div class="form-row">';
+    html += '<div class="form-group"><label>Status</label><select id="pf-status"><option value="Active"' + (project && project.status === 'Active' ? ' selected' : '') + '>Active</option><option value="On Hold"' + (project && project.status === 'On Hold' ? ' selected' : '') + '>On Hold</option><option value="Completed"' + (project && project.status === 'Completed' ? ' selected' : '') + '>Completed</option></select></div>';
+    html += '<div class="form-group"><label>Client</label><input type="text" id="pf-client" value="' + (project ? escAttr(project.client) : '') + '"></div>';
+    html += '</div>';
+    html += '<div class="form-row">';
+    html += '<div class="form-group"><label>Start Date</label><input type="date" id="pf-start" value="' + (project ? project.startDate || '' : '') + '"></div>';
+    html += '<div class="form-group"><label>Due Date</label><input type="date" id="pf-due" value="' + (project ? project.dueDate || '' : '') + '"></div>';
+    html += '</div>';
+    html += '<div class="modal-actions"><button type="button" class="btn btn-secondary" id="pf-cancel">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div>';
+    html += '</form></div></div>';
+
+    root.innerHTML = html;
+
+    document.getElementById('pf-cancel').onclick = function() { root.innerHTML = ''; };
+    document.getElementById('projectFormOverlay').onclick = function(e) { if (e.target === this) root.innerHTML = ''; };
+
+    document.getElementById('projectFormEl').onsubmit = function(e) {
+      e.preventDefault();
+      const name = document.getElementById('pf-name').value.trim();
+      const fg = document.getElementById('fg-pname');
+      if (!name) {
+        fg.classList.add('has-error');
+        return;
+      }
+      fg.classList.remove('has-error');
+
+      const d = getStore();
+      if (project) {
+        const idx = d.projects.findIndex(function(p) { return p.id === project.id; });
+        d.projects[idx] = {
+          id: project.id,
+          name: name,
+          description: document.getElementById('pf-desc').value.trim(),
+          status: document.getElementById('pf-status').value,
+          client: document.getElementById('pf-client').value.trim(),
+          startDate: document.getElementById('pf-start').value,
+          dueDate: document.getElementById('pf-due').value
+        };
+      } else {
+        d.projects.push({
+          id: uid(),
+          name: name,
+          description: document.getElementById('pf-desc').value.trim(),
+          status: document.getElementById('pf-status').value,
+          client: document.getElementById('pf-client').value.trim(),
+          startDate: document.getElementById('pf-start').value,
+          dueDate: document.getElementById('pf-due').value
+        });
+      }
+      setStore(d);
+      root.innerHTML = '';
+      showToast(project ? 'Project updated' : 'Project created');
+      render();
+    };
+  }
+
+  function escAttr(s) { return s ? s.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : ''; }
+  function escText(s) { return s ? s.replace(/</g, '&lt;').replace(/>/g, '&gt;') : ''; }
+
+  // ── Project Detail (Kanban) ──
+  function renderProjectDetail(app, id) {
+    const data = getStore();
+    const project = data.projects.find(function(p) { return p.id === id; });
+    if (!project) {
+      app.innerHTML = '<div class="empty-state"><div class="empty-icon">❌</div><h1>Project Not Found</h1><p><a href="#/projects">Back to Projects</a></p></div>';
+      return;
+    }
+
+    const tasks = data.tasks.filter(function(t) { return t.projectId === id; });
+    const columns = [
+      { key: 'Todo', label: 'Todo', cls: 'todo-h' },
+      { key: 'In Progress', label: 'In Progress', cls: 'inprogress-h' },
+      { key: 'Review', label: 'Review', cls: 'review-h' },
+      { key: 'Done', label: 'Done', cls: 'done-h' }
+    ];
+
+    let html = '<div class="breadcrumb"><a href="#/projects">Projects</a> / ' + esc(project.name) + '</div>';
+    html += '<div class="section-header"><h1>' + esc(project.name) + '</h1><div>';
+    html += '<button class="btn btn-secondary" id="editProjBtn">Edit Project</button> ';
+    html += '<a href="#/task/new?project=' + project.id + '" class="btn btn-primary">+ New Task</a>';
+    html += '</div></div>';
+
+    if (project.description) html += '<p style="color:var(--text2);margin-bottom:16px">' + esc(project.description) + '</p>';
+    html += '<p style="font-size:13px;color:var(--text3);margin-bottom:20px">Client: ' + esc(project.client || '—') + ' | Status: ' + projectStatusBadge(project.status) + ' | Start: ' + formatDate(project.startDate) + ' | Due: ' + formatDate(project.dueDate) + '</p>';
+
+    html += '<div class="kanban-board">';
+    columns.forEach(function(col) {
+      const colTasks = tasks.filter(function(t) { return t.status === col.key; });
+      html += '<div class="kanban-column"><div class="col-header ' + col.cls + '">' + col.label + ' (' + colTasks.length + ')</div><div class="col-body">';
+      colTasks.forEach(function(t) {
+        const colIdx = columns.findIndex(function(c) { return c.key === t.status; });
+        html += '<div class="kanban-card">';
+        html += '<div class="kc-title"><a href="#/task/' + t.id + '">' + esc(t.title) + '</a></div>';
+        html += '<div class="kc-meta">' + esc(t.assignee || '—') + ' · ' + priorityBadge(t.priority) + ' · Due: ' + formatDate(t.dueDate) + '</div>';
+        html += '<div class="kc-actions">';
+        html += '<button class="btn btn-icon" data-move-left="' + t.id + '"' + (colIdx === 0 ? ' disabled' : '') + '>←</button>';
+        html += '<button class="btn btn-icon" data-move-right="' + t.id + '"' + (colIdx === 3 ? ' disabled' : '') + '>→</button>';
+        html += '</div></div>';
+      });
+      if (colTasks.length === 0) html += '<div style="color:var(--text3);font-size:13px;text-align:center;padding:20px">No tasks</div>';
+      html += '</div></div>';
+    });
+    html += '</div>';
+
+    app.innerHTML = html;
+
+    document.getElementById('editProjBtn').onclick = function() { showProjectForm(id); };
+
+    app.querySelectorAll('[data-move-left]').forEach(function(btn) {
+      btn.onclick = function() {
+        const tid = this.getAttribute('data-move-left');
+        moveTask(tid, -1);
+      };
+    });
+    app.querySelectorAll('[data-move-right]').forEach(function(btn) {
+      btn.onclick = function() {
+        const tid = this.getAttribute('data-move-right');
+        moveTask(tid, 1);
+      };
+    });
+  }
+
+  function moveTask(taskId, direction) {
+    const order = ['Todo', 'In Progress', 'Review', 'Done'];
+    const d = getStore();
+    const task = d.tasks.find(function(t) { return t.id === taskId; });
+    if (!task) return;
+    const idx = order.indexOf(task.status);
+    const newIdx = idx + direction;
+    if (newIdx >= 0 && newIdx < order.length) {
+      task.status = order[newIdx];
+      setStore(d);
+      showToast('Task moved to ' + task.status);
+      render();
+    }
+  }
+
+  // ── Tasks List ──
+  function renderTasks(app) {
+    const data = getStore();
+    const projects = data.projects;
+    let html = '<div class="section-header"><h1>Tasks</h1><a href="#/task/new" class="btn btn-primary">+ New Task</a></div>';
+
+    html += '<div class="filters-bar">';
+    html += '<div class="form-group"><label>Search</label><input type="text" id="filterSearch" placeholder="Search tasks..."></div>';
+    html += '<div class="form-group"><label>Project</label><select id="filterProject"><option value="">All</option>';
+    projects.forEach(function(p) { html += '<option value="' + p.id + '">' + esc(p.name) + '</option>'; });
+    html += '</select></div>';
+    html += '<div class="form-group"><label>Status</label><select id="filterStatus"><option value="">All</option><option value="Todo">Todo</option><option value="In Progress">In Progress</option><option value="Review">Review</option><option value="Done">Done</option></select></div>';
+    html += '<div class="form-group"><label>Priority</label><select id="filterPriority"><option value="">All</option><option value="Low">Low</option><option value="Medium">Medium</option><option value="High">High</option></select></div>';
+    html += '<div class="form-group"><label>Sort By</label><select id="filterSort"><option value="due">Due Date</option><option value="priority">Priority</option></select></div>';
+    html += '</div>';
+
+    html += '<div id="tasksTableWrap"></div>';
+    app.innerHTML = html;
+
+    function applyFilters() {
+      const search = document.getElementById('filterSearch').value.toLowerCase();
+      const proj = document.getElementById('filterProject').value;
+      const status = document.getElementById('filterStatus').value;
+      const priority = document.getElementById('filterPriority').value;
+      const sort = document.getElementById('filterSort').value;
+
+      let filtered = data.tasks.slice();
+      if (search) filtered = filtered.filter(function(t) { return t.title.toLowerCase().indexOf(search) !== -1 || (t.description || '').toLowerCase().indexOf(search) !== -1; });
+      if (proj) filtered = filtered.filter(function(t) { return t.projectId === proj; });
+      if (status) filtered = filtered.filter(function(t) { return t.status === status; });
+      if (priority) filtered = filtered.filter(function(t) { return t.priority === priority; });
+
+      const pOrder = { 'High': 0, 'Medium': 1, 'Low': 2 };
+      filtered.sort(function(a, b) {
+        if (sort === 'due') {
+          return (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+        } else {
+          return (pOrder[a.priority] || 0) - (pOrder[b.priority] || 0);
+        }
+      });
+
+      let thtml = '';
+      if (filtered.length === 0) {
+        thtml = '<div class="empty-state"><div class="empty-icon">🔍</div><p>No tasks match your filters.</p></div>';
+      } else {
+        thtml = '<div class="table-wrap"><table><thead><tr><th>Title</th><th>Project</th><th>Status</th><th>Priority</th><th>Assignee</th><th>Due</th><th>Actions</th></tr></thead><tbody>';
+        filtered.forEach(function(t) {
+          const p = projects.find(function(pr) { return pr.id === t.projectId; });
+          const overdue = t.status !== 'Done' && isOverdue(t.dueDate);
+          thtml += '<tr' + (overdue ? ' class="overdue-row"' : '') + '>';
+          thtml += '<td><a href="#/task/' + t.id + '">' + esc(t.title) + '</a></td>';
+          thtml += '<td>' + (p ? esc(p.name) : '—') + '</td>';
+          thtml += '<td>' + statusBadge(t.status) + '</td>';
+          thtml += '<td>' + priorityBadge(t.priority) + '</td>';
+          thtml += '<td>' + esc(t.assignee || '—') + '</td>';
+          thtml += '<td>' + formatDate(t.dueDate) + (overdue ? ' <span class="badge badge-overdue">Overdue</span>' : '') + '</td>';
+          thtml += '<td><a href="#/task/' + t.id + '" class="btn btn-sm btn-secondary">Edit</a> <button class="btn btn-sm btn-danger" data-del-task="' + t.id + '">Delete</button></td>';
+          thtml += '</tr>';
+        });
+        thtml += '</tbody></table></div>';
+      }
+
+      document.getElementById('tasksTableWrap').innerHTML = thtml;
+
+      document.querySelectorAll('[data-del-task]').forEach(function(btn) {
+        btn.onclick = function() {
+          const tid = this.getAttribute('data-del-task');
+          showConfirm('Delete Task', 'Are you sure you want to delete this task?', function() {
+            const d = getStore();
+            d.tasks = d.tasks.filter(function(t) { return t.id !== tid; });
+            setStore(d);
+            showToast('Task deleted', 'info');
+            render();
+          });
+        };
+      });
+    }
+
+    document.getElementById('filterSearch').oninput = applyFilters;
+    document.getElementById('filterProject').onchange = applyFilters;
+    document.getElementById('filterStatus').onchange = applyFilters;
+    document.getElementById('filterPriority').onchange = applyFilters;
+    document.getElementById('filterSort').onchange = applyFilters;
+
+    applyFilters();
+  }
+
+  // ── Task Form ──
+  function renderTaskForm(app, id) {
+    const data = getStore();
+    const projects = data.projects;
+    const task = id ? data.tasks.find(function(t) { return t.id === id; }) : null;
+
+    // Check for ?project= in hash
+    let preProject = '';
+    const hash = location.hash;
+    const qIdx = hash.indexOf('?project=');
+    if (qIdx !== -1) {
+      preProject = hash.slice(qIdx + 9).split('&')[0];
+    }
+
+    let html = '<div class="breadcrumb"><a href="#/tasks">Tasks</a> / ' + (task ? 'Edit' : 'New') + '</div>';
+    html += '<h1>' + (task ? 'Edit Task' : 'New Task') + '</h1>';
+    html += '<form id="taskFormEl" style="max-width:600px">';
+    html += '<div class="form-group" id="fg-ttitle"><label>Title *</label><input type="text" id="tf-title" value="' + (task ? escAttr(task.title) : '') + '"><div class="error-msg">Title is required</div></div>';
+    html += '<div class="form-group"><label>Description</label><textarea id="tf-desc">' + (task ? escText(task.description) : '') + '</textarea></div>';
+    html += '<div class="form-row">';
+    html += '<div class="form-group"><label>Project</label><select id="tf-project"><option value="">— None —</option>';
+    projects.forEach(function(p) {
+      const sel = (task && task.projectId === p.id) || (!task && preProject === p.id) ? ' selected' : '';
+      html += '<option value="' + p.id + '"' + sel + '>' + esc(p.name) + '</option>';
+    });
+    html += '</select></div>';
+    html += '<div class="form-group"><label>Assignee</label><input type="text" id="tf-assignee" value="' + (task ? escAttr(task.assignee) : '') + '"></div>';
+    html += '</div>';
+    html += '<div class="form-row">';
+    html += '<div class="form-group"><label>Priority</label><select id="tf-priority"><option value="Low"' + (task && task.priority === 'Low' ? ' selected' : '') + '>Low</option><option value="Medium"' + (!task || (task && task.priority === 'Medium') ? ' selected' : '') + '>Medium</option><option value="High"' + (task && task.priority === 'High' ? ' selected' : '') + '>High</option></select></div>';
+    html += '<div class="form-group"><label>Status</label><select id="tf-status"><option value="Todo"' + (!task || (task && task.status === 'Todo') ? ' selected' : '') + '>Todo</option><option value="In Progress"' + (task && task.status === 'In Progress' ? ' selected' : '') + '>In Progress</option><option value="Review"' + (task && task.status === 'Review' ? ' selected' : '') + '>Review</option><option value="Done"' + (task && task.status === 'Done' ? ' selected' : '') + '>Done</option></select></div>';
+    html += '</div>';
+    html += '<div class="form-group"><label>Due Date</label><input type="date" id="tf-due" value="' + (task ? task.dueDate || '' : '') + '"></div>';
+    html += '<div style="display:flex;gap:8px;margin-top:8px">';
+    html += '<button type="submit" class="btn btn-primary">Save Task</button>';
+    html += '<a href="#/tasks" class="btn btn-secondary">Cancel</a>';
+    if (task) {
+      html += '<button type="button" class="btn btn-danger" id="tf-delete">Delete</button>';
+    }
+    html += '</div></form>';
+
+    app.innerHTML = html;
+
+    document.getElementById('taskFormEl').onsubmit = function(e) {
+      e.preventDefault();
+      const title = document.getElementById('tf-title').value.trim();
+      const fg = document.getElementById('fg-ttitle');
+      if (!title) { fg.classList.add('has-error'); return; }
+      fg.classList.remove('has-error');
+
+      const d = getStore();
+      const taskObj = {
+        id: task ? task.id : uid(),
+        title: title,
+        description: document.getElementById('tf-desc').value.trim(),
+        projectId: document.getElementById('tf-project').value,
+        assignee: document.getElementById('tf-assignee').value.trim(),
+        priority: document.getElementById('tf-priority').value,
+        status: document.getElementById('tf-status').value,
+        dueDate: document.getElementById('tf-due').value,
+        createdAt: task ? task.createdAt : today()
+      };
+
+      if (task) {
+        const idx = d.tasks.findIndex(function(t) { return t.id === task.id; });
+        d.tasks[idx] = taskObj;
+      } else {
+        d.tasks.push(taskObj);
+      }
+      setStore(d);
+      showToast(task ? 'Task updated' : 'Task created');
+      navigate('/tasks');
+    };
+
+    if (task) {
+      document.getElementById('tf-delete').onclick = function() {
+        showConfirm('Delete Task', 'Are you sure you want to delete this task?', function() {
+          const d = getStore();
+          d.tasks = d.tasks.filter(function(t) { return t.id !== task.id; });
+          setStore(d);
+          showToast('Task deleted', 'info');
+          navigate('/tasks');
+        });
+      };
+    }
+  }
+
+  // ── Settings ──
+  function renderSettings(app) {
+    let html = '<h1>Settings</h1>';
+
+    html += '<div class="settings-section"><h3>Reset Demo Data</h3><p>Clear all data and reload with fresh demo data.</p><button class="btn btn-danger" id="resetBtn">Reset Demo Data</button></div>';
+
+    html += '<div class="settings-section"><h3>Export Data</h3><p>Download all projects and tasks as a JSON file.</p><button class="btn btn-primary" id="exportBtn">Export JSON</button></div>';
+
+    html += '<div class="settings-section"><h3>Import Data</h3><p>Import projects and tasks from a JSON file. This will replace all existing data.</p><input type="file" id="importFile" accept=".json" style="margin-bottom:8px"><br><button class="btn btn-primary" id="importBtn" style="margin-top:8px">Import from File</button></div>';
+
+    app.innerHTML = html;
+
+    document.getElementById('resetBtn').onclick = function() {
+      showConfirm('Reset Data', 'This will delete all current data and load fresh demo data. Continue?', function() {
+        localStorage.removeItem(STORAGE_KEY);
+        getStore();
+        showToast('Demo data restored');
+        render();
+      });
+    };
+
+    document.getElementById('exportBtn').onclick = function() {
+      const data = getStore();
+      const json = JSON.stringify(data, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'project-board-export-' + today() + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Data exported');
+    };
+
+    document.getElementById('importBtn').onclick = function() {
+      const fileInput = document.getElementById('importFile');
+      if (!fileInput.files || !fileInput.files[0]) {
+        showToast('Please select a file first', 'error');
+        return;
+      }
+      const file = fileInput.files[0];
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!imported.projects || !imported.tasks) {
+            showToast('Invalid data format. Expected {projects, tasks}', 'error');
+            return;
+          }
+          showConfirm('Import Data', 'This will replace all existing data with the imported data. Continue?', function() {
+            setStore(imported);
+            showToast('Data imported successfully');
+            render();
+          });
+        } catch(err) {
+          showToast('Invalid JSON file', 'error');
+        }
+      };
+      reader.readAsText(file);
+    };
+  }
+
+  // ── Init ──
+  window.addEventListener('hashchange', render);
+
+  document.getElementById('hamburgerBtn').onclick = function() {
+    document.getElementById('sidebar').classList.toggle('open');
+  };
+
+  // Close sidebar on nav click (mobile)
+  document.getElementById('sidebarNav').addEventListener('click', function(e) {
+    if (e.target.tagName === 'A') {
+      document.getElementById('sidebar').classList.remove('open');
+    }
+  });
+
+  // Default route
+  if (!location.hash || location.hash === '#' || location.hash === '#/') {
+    location.hash = '#/dashboard';
+  } else {
+    render();
+  }
+
+})();
+</script>
+</body>
+</html>

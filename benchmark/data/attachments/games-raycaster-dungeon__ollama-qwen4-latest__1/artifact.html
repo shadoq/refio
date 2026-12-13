@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Hollow Depths</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;overflow:hidden;display:flex;justify-content:center;align-items:center;width:100vw;height:100vh}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+const IW=480,IH=270;
+canvas.width=IW;canvas.height=IH;
+const buf=document.createElement('canvas');
+buf.width=IW;buf.height=IH;
+const bctx=buf.getContext('2d');
+const imgData=bctx.createImageData(IW,IH);
+const px=imgData.data;
+const zBuffer=new Float64Array(IW);
+
+function resize(){
+const s=Math.min(innerWidth/IW,innerHeight/IH);
+canvas.style.width=(IW*s)+'px';canvas.style.height=(IH*s)+'px';
+}
+resize();addEventListener('resize',resize);
+
+// ===== TEXTURE GENERATION =====
+const TEX_SIZE=64;
+const textures=[];
+const floorTex=[];
+const ceilTex=[];
+
+function genStoneBrick(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const mortar=(y%16<2)||((x+(Math.floor(y/16)%2)*8)%16<2);
+let r,g,b;
+if(mortar){r=40;g=38;b=35;}
+else{
+const bx=Math.floor(x/16),by=Math.floor(y/16);
+const seed=(bx*7+by*13)%5;
+r=100+seed*8+((x*3+y*7)%10);g=95+seed*6+((x*5+y*3)%8);b=88+seed*5+((x*2+y*11)%6);
+}
+d[i]=r;d[i+1]=g;d[i+2]=b;d[i+3]=255;
+}return d;}
+
+function genWoodPlanks(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const plank=Math.floor(x/16);
+const grain=Math.sin(y*0.5+plank*3)*10;
+const knot=((x%16-8)*(x%16-8)+(y%32-16)*(y%32-16))<20?1:0;
+let r=120+grain+(knot?-40:0);let g=70+grain*0.5+(knot?-30:0);let b=30+grain*0.3+(knot?-15:0);
+if(x%16<1){r=Math.floor(r*0.5);g=Math.floor(g*0.5);b=Math.floor(b*0.5);}
+d[i]=Math.max(0,Math.min(255,r));d[i+1]=Math.max(0,Math.min(255,g));d[i+2]=Math.max(0,Math.min(255,b));d[i+3]=255;
+}return d;}
+
+function genMetalPanel(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const panel=((x%32<1)||(y%32<1))?1:0;
+const rivet=((x%32-2)*(x%32-2)+(y%32-2)*(y%32-2))<4||((x%32-30)*(x%32-30)+(y%32-2)*(y%32-2))<4||((x%32-2)*(x%32-2)+(y%32-30)*(y%32-30))<4||((x%32-30)*(x%32-30)+(y%32-30)*(y%32-30))<4;
+let base=panel?40:65;
+let r=base+10,g=base+12,b=base+18;
+if(rivet){r=140;g=135;b=130;}
+d[i]=r;d[i+1]=g;d[i+2]=b;d[i+3]=255;
+}return d;}
+
+function genMossyRock(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const n=((x*13+y*7)%20)/20;
+const moss=((Math.sin(x*0.3)*Math.cos(y*0.4)+1)*0.5)>0.55;
+let r,g,b;
+if(moss){r=30+n*20;g=80+n*40;b=25+n*15;}
+else{r=70+n*30;g=68+n*25;b=60+n*20;}
+d[i]=Math.floor(r);d[i+1]=Math.floor(g);d[i+2]=Math.floor(b);d[i+3]=255;
+}return d;}
+
+function genCobbleFloor(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const cx=(x%16)-8,cy=(y%16)-8;
+const dist=Math.sqrt(cx*cx+cy*cy);
+const edge=dist>7?0.6:1.0;
+const n=((x*7+y*11)%15)/15;
+let v=Math.floor((50+n*30)*edge);
+d[i]=v;d[i+1]=v-3;d[i+2]=v-5;d[i+3]=255;
+}return d;}
+
+function genMetalGrate(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const bar=(x%8<2)||(y%8<2);
+let v=bar?80:25;
+d[i]=v;d[i+1]=v+5;d[i+2]=v+10;d[i+3]=255;
+}return d;}
+
+function genDarkStoneCeil(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const n=((x*3+y*5)%10)/10;
+let v=Math.floor(25+n*15);
+d[i]=v;d[i+1]=v;d[i+2]=v+3;d[i+3]=255;
+}return d;}
+
+function genOrganicCeil(){
+const d=new Uint8Array(TEX_SIZE*TEX_SIZE*4);
+for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+const i=(y*TEX_SIZE+x)*4;
+const vein=Math.abs(Math.sin(x*0.2+y*0.15)*20)<2?1:0;
+let r=vein?60:20,g=vein?15:10,b=vein?40:25;
+d[i]=r;d[i+1]=g;d[i+2]=b;d[i+3]=255;
+}return d;}
+
+textures.push(genStoneBrick(),genWoodPlanks(),genMetalPanel(),genMossyRock());
+floorTex.push(genCobbleFloor(),genMetalGrate());
+ceilTex.push(genDarkStoneCeil(),genOrganicCeil());
+
+// ===== SPRITE GENERATION =====
+const SPR_SIZE=64;
+const sprites={};
+
+function genSprite(w,h,fn){
+const c=document.createElement('canvas');c.width=w;c.height=h;
+const x=c.getContext('2d');
+const id=x.createImageData(w,h);
+fn(id.data,w,h);
+x.putImageData(id,0,0);
+return c;
+}
+
+function drawBruteFrame(frame){
+return genSprite(SPR_SIZE,SPR_SIZE,(d,w,h)=>{
+const breathe=frame<2?Math.sin(frame*Math.PI)*2:0;
+const cx=w/2,cy=h/2;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+const i=(y*w+x)*4;
+const dx=x-cx,dy=y-cy+8+breathe;
+const bodyW=12+Math.abs(dy)*0.3;
+const headR=8;
+const inHead=dx*dx+(y-16-breathe)*(y-16-breathe)<headR*headR;
+const inBody=Math.abs(dx)<bodyW&&y>20&&y<55;
+const inArm=Math.abs(Math.abs(dx)-bodyW-2)<3&&y>22&&y<45;
+if(inHead||inBody||inArm){
+const shade=1-Math.abs(dx)/(bodyW+4);
+d[i]=Math.floor(140*shade+40);d[i+1]=Math.floor(20*shade+10);d[i+2]=Math.floor(20*shade+10);d[i+3]=255;
+}
+}
+});
+}
+
+function drawFlyerFrame(frame){
+return genSprite(SPR_SIZE,SPR_SIZE,(d,w,h)=>{
+const pulse=frame<2?Math.sin(frame*Math.PI)*3:0;
+const cx=w/2,cy=h/2;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+const i=(y*w+x)*4;
+const dx=x-cx,dy=y-cy+pulse;
+const r=Math.sqrt(dx*dx+dy*dy);
+if(r<10){
+const glow=1-r/10;
+d[i]=Math.floor(160*glow+40);d[i+1]=Math.floor(40*glow+20);d[i+2]=Math.floor(200*glow+40);d[i+3]=255;
+}else if(r<14){
+const glow=1-(r-10)/4;
+d[i]=Math.floor(80*glow);d[i+1]=Math.floor(20*glow);d[i+2]=Math.floor(120*glow);d[i+3]=Math.floor(200*glow);
+}
+if(r<4){d[i]=255;d[i+1]=200;d[i+2]=255;d[i+3]=255;}
+}
+});
+}
+
+function drawTorchFrame(frame){
+return genSprite(SPR_SIZE,SPR_SIZE,(d,w,h)=>{
+const flicker=Math.sin(frame*2.1)*3;
+const cx=w/2;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+const i=(y*w+x)*4;
+const dx=x-cx,dy=y-20+flicker;
+const r=Math.sqrt(dx*dx+dy*dy);
+if(y>30&&Math.abs(dx)<3){d[i]=80;d[i+1]=50;d[i+2]=20;d[i+3]=255;}
+if(r<8+flicker&&y<35){
+const glow=1-r/(8+flicker);
+d[i]=Math.floor(255*glow);d[i+1]=Math.floor(180*glow*glow);d[i+2]=Math.floor(30*glow);d[i+3]=255;
+}
+}
+});
+}
+
+function drawPickup(type){
+return genSprite(SPR_SIZE,SPR_SIZE,(d,w,h)=>{
+const cx=w/2,cy=h/2;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+const i=(y*w+x)*4;
+const dx=x-cx,dy=y-cy;
+const r=Math.sqrt(dx*dx+dy*dy);
+if(type==='health'){
+if(Math.abs(dx)<3&&Math.abs(dy)<10){d[i]=220;d[i+1]=30;d[i+2]=30;d[i+3]=255;}
+if(Math.abs(dy)<3&&Math.abs(dx)<10){d[i]=220;d[i+1]=30;d[i+2]=30;d[i+3]=255;}
+}else if(type==='ammo'){
+if(Math.abs(dx)<8&&Math.abs(dy)<6){d[i]=200;d[i+1]=180;d[i+2]=40;d[i+3]=255;}
+}else if(type==='key'){
+if(r<6&&r>3){d[i]=255;d[i+1]=215;d[i+2]=0;d[i+3]=255;}
+if(Math.abs(dx)<2&&dy>0&&dy<12){d[i]=255;d[i+1]=215;d[i+2]=0;d[i+3]=255;}
+}
+}
+});
+}
+
+function drawBarrel(){
+return genSprite(SPR_SIZE,SPR_SIZE,(d,w,h)=>{
+const cx=w/2,cy=h/2;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+const i=(y*w+x)*4;
+const dx=x-cx,dy=y-cy;
+if(Math.abs(dx)<10&&Math.abs(dy)<14){
+const shade=1-Math.abs(dx)/10;
+d[i]=Math.floor(100*shade+30);d[i+1]=Math.floor(60*shade+20);d[i+2]=Math.floor(20*shade+10);d[i+3]=255;
+}
+}
+});
+}
+
+sprites.brute=[0,1].map(drawBruteFrame);
+sprites.flyer=[0,1].map(drawFlyerFrame);
+sprites.torch=[0,1,2].map(drawTorchFrame);
+sprites.health=drawPickup('health');
+sprites.ammo=drawPickup('ammo');
+sprites.key=drawPickup('key');
+sprites.barrel=drawBarrel();
+
+// ===== AUDIO ENGINE =====
+let audioCtx=null;
+function initAudio(){if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();}
+
+function playSound(type){
+if(!audioCtx)return;
+const now=audioCtx.currentTime;
+const g=audioCtx.createGain();
+g.connect(audioCtx.destination);
+if(type==='shot'){
+const buf=audioCtx.createBuffer(1,audioCtx.sampleRate*0.1,audioCtx.sampleRate);
+const data=buf.getChannelData(0);
+for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*Math.exp(-i/(audioCtx.sampleRate*0.03));
+const src=audioCtx.createBufferSource();src.buffer=buf;
+const flt=audioCtx.createBiquadFilter();flt.type='lowpass';
+flt.frequency.setValueAtTime(2000,now);flt.frequency.exponentialRampToValueAtTime(200,now+0.1);
+g.gain.setValueAtTime(0.3,now);g.gain.exponentialRampToValueAtTime(0.01,now+0.1);
+src.connect(flt);flt.connect(g);src.start(now);src.stop(now+0.1);
+}else if(type==='hit'){
+const osc=audioCtx.createOscillator();osc.type='sine';osc.frequency.setValueAtTime(80,now);osc.frequency.exponentialRampToValueAtTime(40,now+0.15);
+g.gain.setValueAtTime(0.2,now);g.gain.exponentialRampToValueAtTime(0.01,now+0.15);
+osc.connect(g);osc.start(now);osc.stop(now+0.15);
+}else if(type==='pickup'){
+const osc=audioCtx.createOscillator();osc.type='sine';osc.frequency.setValueAtTime(600,now);osc.frequency.exponentialRampToValueAtTime(1200,now+0.1);
+g.gain.setValueAtTime(0.15,now);g.gain.exponentialRampToValueAtTime(0.01,now+0.15);
+osc.connect(g);osc.start(now);osc.stop(now+0.15);
+}else if(type==='door'){
+const osc=audioCtx.createOscillator();osc.type='sawtooth';osc.frequency.setValueAtTime(50,now);osc.frequency.exponentialRampToValueAtTime(30,now+0.5);
+g.gain.setValueAtTime(0.15,now);g.gain.exponentialRampToValueAtTime(0.01,now+0.5);
+osc.connect(g);osc.start(now);osc.stop(now+0.5);
+}else if(type==='alert'){
+const osc=audioCtx.createOscillator();osc.type='square';osc.frequency.setValueAtTime(200,now);osc.frequency.exponentialRampToValueAtTime(600,now+0.2);
+g.gain.setValueAtTime(0.1,now);g.gain.exponentialRampToValueAtTime(0.01,now+0.2);
+osc.connect(g);osc.start(now);osc.stop(now+0.2);
+}else if(type==='step'){
+const buf=audioCtx.createBuffer(1,audioCtx.sampleRate*0.05,audioCtx.sampleRate);
+const data=buf.getChannelData(0);
+for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*Math.exp(-i/(audioCtx.sampleRate*0.01))*0.5;
+const src=audioCtx.createBufferSource();src.buffer=buf;
+g.gain.setValueAtTime(0.05,now);g.gain.exponentialRampToValueAtTime(0.001,now+0.05);
+src.connect(g);src.start(now);src.stop(now+0.05);
+}
+}
+
+// ===== LEVEL DATA =====
+const MAP_W=28,MAP_H=28;
+
+function generateLevel1(){
+const m=[];
+for(let y=0;y<MAP_H;y++){m[y]=[];for(let x=0;x<MAP_W;x++)m[y][x]=1;}
+function carve(x1,y1,x2,y2){
+for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++)if(y>=0&&y<MAP_H&&x>=0&&x<MAP_W)m[y][x]=0;
+}
+// Main corridors
+carve(1,1,6,6); // start room
+carve(1,8,6,14); // left corridor
+carve(8,1,14,6); // top corridor
+carve(8,8,20,12); // central hall
+carve(22,1,26,8); // right room
+carve(1,16,8,22); // bottom left
+carve(10,14,16,22); // bottom center
+carve(18,14,26,22); // bottom right
+carve(14,6,14,8); // connector
+carve(6,3,8,3); // connector top
+carve(20,10,22,10); // connector right
+carve(4,14,4,16); // connector left
+carve(12,12,12,14); // connector center
+carve(22,8,22,14); // connector right vertical
+carve(8,22,10,22); // connector bottom
+carve(16,22,18,22); // connector bottom 2
+// Walls variety
+for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+if(m[y][x]===1){
+if(y>0&&m[y-1][x]===0)m[y][x]=1;
+else if(x<MAP_W-1&&m[y][x+1]===0)m[y][x]=2;
+else m[y][x]=1;
+}
+}
+// Place doors
+m[7][3]=5; // unlocked door
+m[15][12]=6; // locked door
+// Place torches
+m[1][0]=8;m[1][7]=8;m[8][0]=8;m[8][7]=8;
+m[0][10]=8;m[0][12]=8;m[12][8]=8;m[12][20]=8;
+m[15][0]=8;m[15][8]=8;m[22][10]=8;m[22][18]=8;
+// Place exit
+m[20][25]=7;
+// Place barrels
+m[3][4]=9;m[10][15]=9;m[18][5]=9;m[16][20]=9;
+return m;
+}
+
+function generateLevel2(){
+const m=[];
+for(let y=0;y<MAP_H;y++){m[y]=[];for(let x=0;x<MAP_W;x++)m[y][x]=3;}
+function carve(x1,y1,x2,y2){
+for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++)if(y>=0&&y<MAP_H&&x>=0&&x<MAP_W)m[y][x]=0;
+}
+// More open layout, harder
+carve(1,1,4,4); // start
+carve(6,1,12,4); // top hall
+carve(14,1,20,6); // top right
+carve(22,1,26,6); // far right
+carve(1,6,4,14); // left corridor
+carve(6,6,10,10); // mid left
+carve(12,8,18,14); // central
+carve(20,8,26,14); // right
+carve(1,16,6,22); // bottom left
+carve(8,16,14,22); // bottom center
+carve(16,16,26,24); // bottom right
+carve(4,4,6,6); // connectors
+carve(10,4,12,8);
+carve(20,6,22,8);
+carve(4,14,8,16);
+carve(10,14,12,16);
+carve(14,14,16,16);
+carve(6,10,6,16);
+carve(18,14,18,16);
+// Mossy walls
+for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+if(m[y][x]===3){
+if(Math.random()<0.3)m[y][x]=4;
+}
+}
+// Locked door and key
+m[15][15]=6; // locked door blocking path to exit
+// Key pickup (added in startLevel)
+// Torches
+m[0][2]=8;m[0][8]=8;m[0][16]=8;m[0][24]=8;
+m[5][0]=8;m[5][5]=8;m[10][0]=8;m[15][0]=8;
+m[15][27]=8;m[20][27]=8;m[25][27]=8;
+// Exit
+m[22][25]=7;
+// Barrels
+m[2][2]=9;m[8][8]=9;m[18][10]=9;m[20][20]=9;m[12][24]=9;
+return m;
+}
+
+// ===== GAME STATE =====
+const STATE={TITLE:0,INTRO:1,PLAYING:2,PAUSED:3,GAMEOVER:4,VICTORY:5};
+let gameState=STATE.TITLE;
+let currentLevel=0;
+let levelTimer=0;
+let gameStartTime=0;
+let gameEndTime=0;
+let killCount=0;
+let secretsFound=0;
+
+let player={x:2.5,y:2.5,angle:0,health:100,ammo:30,hasKey:false,
+  bobPhase:0,bobAmount:0,fireAnim:0,muzzleFlash:0,
+  vx:0,vy:0};
+
+let map=null;
+let enemies=[];
+let pickups=[];
+let doors={};
+let torchPositions=[];
+let barrelPositions=[];
+let exitPos=null;
+let explored=null;
+
+let keys={};
+let mouseDX=0;
+let pointerLocked=false;
+let footstepTimer=0;
+
+// ===== INPUT =====
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Escape'){
+if(gameState===STATE.PLAYING)gameState=STATE.PAUSED;
+else if(gameState===STATE.PAUSED)gameState=STATE.PLAYING;
+}if(e.code==='KeyR'&&gameState===STATE.GAMEOVER){startLevel(currentLevel);}
+e.preventDefault();});
+addEventListener('keyup',e=>{keys[e.code]=false;e.preventDefault();});
+
+canvas.addEventListener('click',()=>{
+initAudio();
+if(gameState===STATE.TITLE){startLevel(0);return;}
+if(gameState===STATE.GAMEOVER){startLevel(currentLevel);return;}
+if(gameState===STATE.VICTORY){gameState=STATE.TITLE;return;}
+canvas.requestPointerLock();
+});
+
+document.addEventListener('pointerlockchange',()=>{
+pointerLocked=!!document.pointerLockElement;
+});
+
+addEventListener('mousemove',e=>{
+if(pointerLocked&&gameState===STATE.PLAYING){
+mouseDX+=e.movementX;
+}
+});
+
+addEventListener('mousedown',e=>{
+if(gameState===STATE.PLAYING&&e.button===0){
+shoot();
+}
+});
+
+// ===== GAME LOGIC =====
+function startLevel(n){
+currentLevel=n;
+gameState=STATE.INTRO;
+levelTimer=performance.now();
+if(n===0){gameStartTime=performance.now();killCount=0;secretsFound=0;}
+map=n===0?generateLevel1():generateLevel2();
+player.x=2.5;player.y=2.5;player.angle=0;
+player.health=100;player.ammo=30;player.hasKey=false;
+player.bobPhase=0;player.fireAnim=0;player.muzzleFlash=0;
+enemies=[];pickups=[];doors={};torchPositions=[];barrelPositions=[];exitPos=null;
+explored=[];for(let y=0;y<MAP_H;y++){explored[y]=[];for(let x=0;x<MAP_W;x++)explored[y][x]=false;}
+
+for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+const t=map[y][x];
+if(t===8){torchPositions.push({x:x+0.5,y:y+0.5,frame:0,timer:0});map[y][x]=0;}
+if(t===9){barrelPositions.push({x:x+0.5,y:y+0.5,hp:1});map[y][x]=0;}
+if(t===7){exitPos={x:x+0.5,y:y+0.5};}
+if(t===5){doors[y*MAP_W+x]={open:0,opening:false,timer:0,locked:false};}
+if(t===6){doors[y*MAP_W+x]={open:0,opening:false,timer:0,locked:true};}
+}
+
+// Spawn enemies
+if(n===0){
+spawnEnemy('brute',5.5,3.5);spawnEnemy('brute',10.5,3.5);
+spawnEnemy('brute',4.5,10.5);spawnEnemy('brute',15.5,10.5);
+spawnEnemy('flyer',24.5,4.5);spawnEnemy('flyer',4.5,18.5);
+spawnEnemy('brute',12.5,18.5);spawnEnemy('flyer',22.5,18.5);
+// Pickups
+pickups.push({x:3.5,y:5.5,type:'health'});
+pickups.push({x:10.5,y:2.5,type:'ammo'});
+pickups.push({x:12.5,y:10.5,type:'key'});
+pickups.push({x:5.5,y:20.5,type:'health'});
+pickups.push({x:14.5,y:16.5,type:'ammo'});
+pickups.push({x:20.5,y:16.5,type:'health'});
+}else{
+spawnEnemy('flyer',8.5,2.5);spawnEnemy('flyer',16.5,3.5);
+spawnEnemy('flyer',24.5,3.5);spawnEnemy('brute',3.5,10.5);
+spawnEnemy('flyer',8.5,8.5);spawnEnemy('flyer',14.5,10.5);
+spawnEnemy('brute',22.5,10.5);spawnEnemy('flyer',3.5,18.5);
+spawnEnemy('flyer',10.5,18.5);spawnEnemy('brute',20.5,20.5);
+spawnEnemy('flyer',24.5,20.5);
+pickups.push({x:2.5,y:3.5,type:'health'});
+pickups.push({x:8.5,y:3.5,type:'ammo'});
+pickups.push({x:16.5,y:10.5,type:'key'});
+pickups.push({x:22.5,y:10.5,type:'ammo'});
+pickups.push({x:4.5,y:20.5,type:'health'});
+pickups.push({x:12.5,y:20.5,type:'ammo'});
+}
+}
+
+function spawnEnemy(type,x,y){
+enemies.push({type,x,y,angle:0,state:'idle',hp:type==='brute'?3:1,
+  maxHp:type==='brute'?3:1,frame:0,timer:0,attackTimer:0,
+  speed:type==='brute'?0.8:1.5,damage:type==='brute'?15:8,
+  attackCooldown:type==='brute'?1.5:1.0,
+  patrolDir:1,patrolTimer:0,hurtTimer:0,deathTimer:0,
+  alertPlayed:false});
+}
+
+function isWall(x,y){
+const mx=Math.floor(x),my=Math.floor(y);
+if(mx<0||mx>=MAP_W||my<0||my>=MAP_H)return true;
+const t=map[my][mx];
+if(t===0||t===7)return false;
+if(t===5||t===6){
+const d=doors[my*MAP_W+mx];
+if(d&&d.open>0.8)return false;
+return true;
+}
+return true;
+}
+
+function canSee(x1,y1,x2,y2){
+const dx=x2-x1,dy=y2-y1;
+const dist=Math.sqrt(dx*dx+dy*dy);
+const steps=Math.ceil(dist*4);
+for(let i=0;i<=steps;i++){
+const t=i/steps;
+const cx=x1+dx*t,cy=y1+dy*t;
+if(isWall(cx,cy))return false;
+}
+return true;
+}
+
+function shoot(){
+if(player.ammo<=0)return;
+player.ammo--;
+player.fireAnim=1;
+player.muzzleFlash=5;
+playSound('shot');
+
+// Hitscan
+const dx=Math.cos(player.angle),dy=Math.sin(player.angle);
+let hitEnemy=false;
+for(let t=0;t<20;t+=0.05){
+const cx=player.x+dx*t,cy=player.y+dy*t;
+if(isWall(cx,cy))break;
+// Check enemy hits
+for(let i=enemies.length-1;i>=0;i--){
+const e=enemies[i];
+if(e.state==='death')continue;
+const ex=e.x-player.x,ey=e.y-player.y;
+const proj=ex*dx+ey*dy;
+if(proj<0||proj>t+0.5)continue;
+const perpX=ex-proj*dx,perpY=ey-proj*dy;
+const perpDist=Math.sqrt(perpX*perpX+perpY*perpY);
+const hitRadius=e.type==='brute'?0.5:0.35;
+if(perpDist<hitRadius){
+e.hp--;
+e.hurtTimer=0.2;
+playSound('hit');
+if(e.hp<=0){
+e.state='death';e.deathTimer=0;killCount++;
+}else{
+// Knockback
+e.x+=dx*0.2;e.y+=dy*0.2;
+}
+hitEnemy=true;
+break;
+}
+}
+if(hitEnemy)break;
+}
+}
+
+function tryMoveDoor(){
+const px=player.x+Math.cos(player.angle)*1.5;
+const py=player.y+Math.sin(player.angle)*1.5;
+const mx=Math.floor(px),my=Math.floor(py);
+if(mx>=0&&mx<MAP_W&&my>=0&&my<MAP_H){
+const t=map[my][mx];
+if(t===5){
+const key=my*MAP_W+mx;
+if(doors[key]&&!doors[key].opening){
+doors[key].opening=true;doors[key].timer=0;
+playSound('door');
+}
+}else if(t===6){
+const key=my*MAP_W+mx;
+if(doors[key]&&player.hasKey&&!doors[key].opening){
+doors[key].opening=true;doors[key].timer=0;
+player.hasKey=false;
+playSound('door');
+}
+}
+}
+}
+
+// ===== UPDATE =====
+function update(dt){
+if(gameState===STATE.INTRO){
+if(performance.now()-levelTimer>2000)gameState=STATE.PLAYING;
+return;
+}
+if(gameState!==STATE.PLAYING)return;
+
+// Mouse look
+player.angle+=mouseDX*0.002;
+mouseDX=0;
+
+// Arrow keys
+if(keys['ArrowLeft'])player.angle-=2.5*dt;
+if(keys['ArrowRight'])player.angle+=2.5*dt;
+if(keys['ArrowUp'])keys['KeyW']=true;
+if(keys['ArrowDown'])keys['KeyS']=true;
+
+// Movement
+let moveX=0,moveY=0;
+const speed=(keys['ShiftLeft']||keys['ShiftRight'])?3.6:2.0;
+if(keys['KeyW']){moveX+=Math.cos(player.angle)*speed*dt;moveY+=Math.sin(player.angle)*speed*dt;}
+if(keys['KeyS']){moveX-=Math.cos(player.angle)*speed*dt;moveY-=Math.sin(player.angle)*speed*dt;}
+if(keys['KeyA']){moveX+=Math.cos(player.angle+Math.PI/2)*speed*dt;moveY+=Math.sin(player.angle+Math.PI/2)*speed*dt;}
+if(keys['KeyD']){moveX+=Math.cos(player.angle-Math.PI/2)*speed*dt;moveY+=Math.sin(player.angle-Math.PI/2)*speed*dt;}
+
+// Collision with wall sliding
+const radius=0.2;
+const nx=player.x+moveX;
+const ny=player.y+moveY;
+if(!isWall(nx+radius*Math.sign(moveX),player.y))player.x=nx;
+if(!isWall(player.x,ny+radius*Math.sign(moveY)))player.y=ny;
+
+// Bob
+if(moveX!==0||moveY!==0){
+player.bobPhase+=dt*(keys['ShiftLeft']?12:8);
+footstepTimer+=dt;
+if(footstepTimer>0.4){footstepTimer=0;playSound('step');}
+}else{
+player.bobPhase*=0.9;
+}
+player.bobAmount=Math.sin(player.bobPhase)*4;
+
+// E to open doors
+if(keys['KeyE']){tryMoveDoor();keys['KeyE']=false;}
+
+// Update explored
+const pmx=Math.floor(player.x),pmy=Math.floor(player.y);
+for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
+const ex=pmx+dx,ey=pmy+dy;
+if(ex>=0&&ex<MAP_W&&ey>=0&&ey<MAP_H)explored[ey][ex]=true;
+}
+
+// Check exit
+if(exitPos){
+const edx=player.x-exitPos.x,edy=player.y-exitPos.y;
+if(edx*edx+edy*edy<0.5){
+if(currentLevel===0){startLevel(1);}
+else{gameState=STATE.VICTORY;gameEndTime=performance.now();}
+return;
+}
+}
+
+// Check pickups
+for(let i=pickups.length-1;i>=0;i--){
+const p=pickups[i];
+const dx2=player.x-p.x,dy2=player.y-p.y;
+if(dx2*dx2+dy2*dy2<0.4){
+if(p.type==='health'){player.health=Math.min(100,player.health+25);playSound('pickup');}
+else if(p.type==='ammo'){player.ammo+=10;playSound('pickup');}
+else if(p.type==='key'){player.hasKey=true;playSound('pickup');secretsFound++;}
+pickups.splice(i,1);
+}
+}
+
+// Update doors
+for(const key in doors){
+const d=doors[key];
+if(d.opening){
+d.open+=dt*2;
+if(d.open>=1){d.open=1;d.opening=false;d.timer=3;}
+}else if(d.open>0){
+d.timer-=dt;
+if(d.timer<=0){
+d.open-=dt*2;
+if(d.open<0)d.open=0;
+}
+}
+}
+
+// Update enemies
+for(let i=enemies.length-1;i>=0;i--){
+const e=enemies[i];
+e.timer+=dt;
+
+if(e.state==='death'){
+e.deathTimer+=dt;
+if(e.deathTimer>1){enemies.splice(i,1);}
+continue;
+}
+
+if(e.hurtTimer>0){e.hurtTimer-=dt;}
+
+// AI
+const edx=player.x-e.x,edy=player.y-e.y;
+const dist=Math.sqrt(edx*edx+edy*edy);
+const canS=canSee(e.x,e.y,player.x,player.y);
+
+if(e.state==='idle'){
+if(canS&&dist<8){
+e.state='chase';
+if(!e.alertPlayed){playSound('alert');e.alertPlayed=true;}
+}
+e.frame=Math.floor(e.timer*2)%2;
+}else if(e.state==='chase'){
+if(!canS||dist>12){e.state='idle';e.alertPlayed=false;}
+else if(dist<(e.type==='brute'?1.2:1.0)){
+e.state='attack';e.attackTimer=0;
+}else{
+// Move toward player
+const mdx=edx/dist*e.speed*dt;
+const mdy=edy/dist*e.speed*dt;
+const enx=e.x+mdx,eny=e.y+mdy;
+if(!isWall(enx,e.y))e.x=enx;
+if(!isWall(e.x,eny))e.y=eny;
+e.frame=Math.floor(e.timer*4)%4;
+}
+}else if(e.state==='attack'){
+e.attackTimer+=dt;
+if(e.attackTimer>=e.attackCooldown){
+e.attackTimer=0;
+player.health-=e.damage;
+player.muzzleFlash=2;
+if(player.health<=0){
+gameState=STATE.GAMEOVER;
+return;
+}
+}
+if(dist>2)e.state='chase';
+}
+}
+
+// Player fire animation
+if(player.fireAnim>0)player.fireAnim-=dt*4;
+if(player.muzzleFlash>0)player.muzzleFlash-=dt*10;
+}
+
+// ===== RENDERER =====
+function render(){
+const level=currentLevel;
+const fogDist=12;
+const ambientBoost=player.muzzleFlash>0?player.muzzleFlash*0.1:0;
+
+// Clear
+for(let i=0;i<IW*IH*4;i+=4){px[i]=0;px[i+1]=0;px[i+2]=0;px[i+3]=255;}
+
+const dirX=Math.cos(player.angle),dirY=Math.sin(player.angle);
+const planeX=-dirY*0.66,planeY=dirX*0.66;
+
+// Raycasting walls
+for(let col=0;col<IW;col++){
+const cameraX=2*col/IW-1;
+const rayDirX=dirX+planeX*cameraX;
+const rayDirY=dirY+planeY*cameraX;
+
+let mapX=Math.floor(player.x),mapY=Math.floor(player.y);
+const deltaDistX=Math.abs(1/rayDirX)||1e30;
+const deltaDistY=Math.abs(1/rayDirY)||1e30;
+let stepX,stepY,sideDistX,sideDistY;
+
+if(rayDirX<0){stepX=-1;sideDistX=(player.x-mapX)*deltaDistX;}
+else{stepX=1;sideDistX=(mapX+1-player.x)*deltaDistX;}
+if(rayDirY<0){stepY=-1;sideDistY=(player.y-mapY)*deltaDistY;}
+else{stepY=1;sideDistY=(mapY+1-player.y)*deltaDistY;}
+
+let side=0,hit=0,perpDist=0;
+let wallX=0;
+
+for(let step=0;step<64&&!hit;step++){
+if(sideDistX<sideDistY){sideDistX+=deltaDistX;mapX+=stepX;side=0;}
+else{sideDistY+=deltaDistY;mapY+=stepY;side=1;}
+if(mapX<0||mapX>=MAP_W||mapY<0||mapY>=MAP_H){hit=2;break;}
+const t=map[mapY][mapX];
+if(t!==0&&t!==7){
+// Check door
+if(t===5||t===6){
+const d=doors[mapY*MAP_W+mapX];
+if(d&&d.open>0.8)continue;
+}
+hit=1;
+}
+}
+
+if(hit===2){zBuffer[col]=1e30;continue;}
+
+if(side===0)perpDist=(mapX-player.x+(stepX<0?1:0))/rayDirX;
+else perpDist=(mapY-player.y+(stepY<0?1:0))/rayDirY;
+perpDist=Math.abs(perpDist);
+if(perpDist<0.01)perpDist=0.01;
+zBuffer[col]=perpDist;
+
+const lineHeight=Math.floor(IH/perpDist);
+const drawStart=Math.max(0,Math.floor(IH/2-lineHeight/2));
+const drawEnd=Math.min(IH-1,Math.floor(IH/2+lineHeight/2));
+
+// Texture selection
+let texIdx=0;
+const tileType=map[mapY]?map[mapY][mapX]:1;
+if(tileType===1)texIdx=0;
+else if(tileType===2)texIdx=1;
+else if(tileType===3)texIdx=2;
+else if(tileType===4)texIdx=3;
+else texIdx=0;
+
+// Wall X for texture
+if(side===0)wallX=player.y+perpDist*rayDirY;
+else wallX=player.x+perpDist*rayDirX;
+wallX-=Math.floor(wallX);
+let texX=Math.floor(wallX*TEX_SIZE);
+if(side===0&&rayDirX>0)texX=TEX_SIZE-texX-1;
+if(side===1&&rayDirY<0)texX=TEX_SIZE-texX-1;
+texX=Math.max(0,Math.min(TEX_SIZE-1,texX));
+
+// Door offset
+let doorOffset=0;
+if(tileType===5||tileType===6){
+const d=doors[mapY*MAP_W+mapX];
+if(d)doorOffset=d.open;
+}
+
+// Torch lighting
+let torchLight=0;
+for(const tp of torchPositions){
+const tdx=tp.x-player.x,tdy=tp.y-player.y;
+const tdist=Math.sqrt(tdx*tdx+tdy*tdy);
+if(tdist<5)torchLight+=Math.max(0,(5-tdist)/5)*0.5;
+}
+torchLight=Math.min(1,torchLight);
+
+const fog=Math.max(0,1-perpDist/fogDist);
+const sideShade=side===1?0.7:1.0;
+const brightness=fog*sideShade+ambientBoost+torchLight*fog;
+
+const tex=textures[texIdx];
+for(let y=drawStart;y<=drawEnd;y++){
+const d=y*IH*4+col*4;
+const screenY=y-drawStart;
+let texY=Math.floor(screenY/lineHeight*TEX_SIZE);
+texY=Math.max(0,Math.min(TEX_SIZE-1,texY));
+
+// Door sliding: shift texture
+if(doorOffset>0){
+const shift=Math.floor(doorOffset*TEX_SIZE);
+texY=Math.max(0,Math.min(TEX_SIZE-1,texY+shift));
+}
+
+const ti=(texY*TEX_SIZE+texX)*4;
+const r=tex[ti]*brightness;
+const g=tex[ti+1]*brightness;
+const b=tex[ti+2]*brightness;
+px[d]=Math.min(255,Math.floor(r));
+px[d+1]=Math.min(255,Math.floor(g));
+px[d+2]=Math.min(255,Math.floor(b));
+}
+}
+
+// Floor and ceiling casting
+for(let y=0;y<IH;y++){
+const isFloor=y>IH/2;
+const p=isFloor?y-IH/2:IH/2-y;
+if(p<1)continue;
+const rowDist=IH/(2*p);
+if(rowDist>20)continue;
+
+const floorStepX=rowDist*(planeX*2)/IW;
+const floorStepY=rowDist*(planeY*2)/IW;
+let floorX=player.x+rowDist*dirX-rowDist*planeX;
+let floorY=player.y+rowDist*dirY-rowDist*planeY;
+
+const fog=Math.max(0,1-rowDist/fogDist);
+const ftex=floorTex[level];
+const ctex=ceilTex[level];
+
+for(let x=0;x<IW;x++){
+const cellX=Math.floor(floorX),cellY=Math.floor(floorY);
+if(cellX>=0&&cellX<MAP_W&&cellY>=0&&cellY<MAP_H){
+const tx=Math.floor((floorX-cellX)*TEX_SIZE)&63;
+const ty=Math.floor((floorY-cellY)*TEX_SIZE)&63;
+
+const tex=isFloor?ftex:ctex;
+const ti=(ty*TEX_SIZE+tx)*4;
+const di=y*IW*4+x*4;
+const bright=fog+ambientBoost;
+px[di]=Math.min(255,Math.floor(tex[ti]*bright));
+px[di+1]=Math.min(255,Math.floor(tex[ti+1]*bright));
+px[di+2]=Math.min(255,Math.floor(tex[ti+2]*bright));
+}
+floorX+=floorStepX;floorY+=floorStepY;
+}
+}
+
+// Sprites
+const spriteList=[];
+for(const e of enemies){
+let spr=null;
+if(e.type==='brute')spr=sprites.brute[e.state==='death'?Math.min(1,Math.floor(e.deathTimer*4)):e.frame%2];
+else spr=sprites.flyer[e.state==='death'?Math.min(1,Math.floor(e.deathTimer*4)):e.frame%2];
+if(e.hurtTimer>0){
+// White flash - we'll handle in drawing
+}
+spriteList.push({x:e.x,y:e.y,spr:spr,dist:0,type:'enemy',entity:e});
+}
+for(const p of pickups){
+let spr=null;
+if(p.type==='health')spr=sprites.health;
+else if(p.type==='ammo')spr=sprites.ammo;
+else if(p.type==='key')spr=sprites.key;
+if(spr)spriteList.push({x:p.x,y:p.y,spr:spr,dist:0,type:'pickup'});
+}
+for(const t of torchPositions){
+const frame=Math.floor(performance.now()/200)%3;
+spriteList.push({x:t.x,y:t.y,spr:sprites.torch[frame],dist:0,type:'torch'});
+}
+for(const b of barrelPositions){
+spriteList.push({x:b.x,y:b.y,spr:sprites.barrel,dist:0,type:'barrel'});
+}
+
+// Sort back to front
+spriteList.sort((a,b)=>{
+const adx=a.x-player.x,ady=a.y-player.y;
+const bdx=b.x-player.x,bdy=b.y-player.y;
+return(bdx*bdx+bdy*bdy)-(adx*adx+ady*ady);
+});
+
+// Draw sprites
+for(const s of spriteList){
+const sprData=s.spr;
+if(!sprData)continue;
+const sprCtx=sprData.getContext('2d');
+const sprImg=sprCtx.getImageData(0,0,SPR_SIZE,SPR_SIZE);
+const sd=sprImg.data;
+
+const sx=s.x-player.x,sy=s.y-player.y;
+s.dist=sx*sx+sy*sy;
+const dist=Math.sqrt(s.dist);
+if(dist<0.3)continue;
+
+// Transform
+const invDet=1/(planeX*dirY-dirX*planeY);
+const transformX=invDet*(dirY*sx-dirX*sy);
+const transformY=invDet*(-planeY*sx+planeX*sy);
+if(transformY<0.2)continue;
+
+const spriteScreenX=Math.floor(IW/2*(1+transformX/transformY));
+const spriteH=Math.abs(Math.floor(IH/transformY));
+const spriteW=spriteH;
+
+const drawStartY=Math.max(0,Math.floor(-spriteH/2+IH/2));
+const drawEndY=Math.min(IH-1,Math.floor(spriteH/2+IH/2));
+const drawStartX=Math.max(0,Math.floor(-spriteW/2+spriteScreenX));
+const drawEndX=Math.min(IW-1,Math.floor(spriteW/2+spriteScreenX));
+
+const fog=Math.max(0,1-dist/fogDist);
+const hurtFlash=s.type==='enemy'&&s.entity&&s.entity.hurtTimer>0;
+
+for(let x=drawStartX;x<=drawEndX;x++){
+if(transformY>=zBuffer[x])continue;
+const texX=Math.floor((x-drawStartX)/spriteW*SPR_SIZE);
+if(texX<0||texX>=SPR_SIZE)continue;
+for(let y=drawStartY;y<=drawEndY;y++){
+const texY=Math.floor((y-drawStartY)/spriteH*SPR_SIZE);
+if(texY<0||texY>=SPR_SIZE)continue;
+const si=(texY*SPR_SIZE+texX)*4;
+if(sd[si+3]<128)continue;
+const di=y*IW*4+x*4;
+let r=sd[si]*fog,g=sd[si+1]*fog,b=sd[si+2]*fog;
+if(hurtFlash){r=255;g=255;b=255;}
+px[di]=Math.min(255,Math.floor(r));
+px[di+1]=Math.min(255,Math.floor(g));
+px[di+2]=Math.min(255,Math.floor(b));
+}
+}
+}
+
+// Weapon sprite
+drawWeapon();
+
+// Put image data
+bctx.putImageData(imgData,0,0);
+
+// Draw to main canvas scaled
+ctx.imageSmoothingEnabled=false;
+ctx.drawImage(buf,0,0);
+
+// HUD overlay
+drawHUD();
+}
+
+function drawWeapon(){
+const bob=Math.sin(player.bobPhase)*6;
+const recoil=player.fireAnim>0?player.fireAnim*20:0;
+const wx=IW/2-30;
+const wy=IH-80+bob+recoil;
+
+ctx.save();
+// Staff body
+ctx.fillStyle='#5a3a1a';
+ctx.fillRect(wx+25,wy+20,8,60);
+ctx.fillStyle='#7a5a3a';
+ctx.fillRect(wx+26,wy+20,6,60);
+
+// Staff head - crystal
+ctx.fillStyle='#4040a0';
+ctx.beginPath();
+ctx.moveTo(wx+29,wy);
+ctx.lineTo(wx+20,wy+25);
+ctx.lineTo(wx+38,wy+25);
+ctx.closePath();
+ctx.fill();
+
+ctx.fillStyle='#6060ff';
+ctx.beginPath();
+ctx.moveTo(wx+29,wy+5);
+ctx.lineTo(wx+23,wy+22);
+ctx.lineTo(wx+35,wy+22);
+ctx.closePath();
+ctx.fill();
+
+// Glow
+if(player.muzzleFlash>0){
+ctx.globalAlpha=player.muzzleFlash*0.3;
+ctx.fillStyle='#8080ff';
+ctx.beginPath();
+ctx.arc(wx+29,wy+10,20,0,Math.PI*2);
+ctx.fill();
+ctx.globalAlpha=1;
+}
+
+// Hand
+ctx.fillStyle='#c09070';
+ctx.fillRect(wx+22,wy+50,14,12);
+ctx.restore();
+}
+
+function drawHUD(){
+if(gameState===STATE.PLAYING||gameState===STATE.PAUSED){
+ctx.save();
+
+// Health bar
+ctx.fillStyle='rgba(0,0,0,0.5)';
+ctx.fillRect(8,8,104,12);
+ctx.fillStyle='#aa2020';
+ctx.fillRect(10,10,player.health,8);
+ctx.fillStyle='#ff4040';
+ctx.fillRect(10,10,Math.max(0,player.health),4);
+
+// Ammo
+ctx.fillStyle='#ffcc00';
+ctx.font='10px monospace';
+ctx.textAlign='right';
+ctx.fillText('AMMO: '+player.ammo,IW-10,18);
+
+// Key icon
+if(player.hasKey){
+ctx.fillStyle='#ffd700';
+ctx.beginPath();
+ctx.arc(125,14,5,0,Math.PI*2);
+ctx.fill();
+ctx.fillRect(124,14,2,10);
+}
+
+// Level name
+ctx.fillStyle='#aaa';
+ctx.font='8px monospace';
+ctx.textAlign='center';
+ctx.fillText(currentLevel===0?'THE FORGE HALLS':'THE BLIGHT CORE',IW/2,12);
+
+// Minimap
+const mmSize=60;
+const mmX=IW-mmSize-8;
+const mmY=IH-mmSize-8;
+ctx.fillStyle='rgba(0,0,0,0.6)';
+ctx.fillRect(mmX-1,mmY-1,mmSize+2,mmSize+2);
+
+const mmScale=mmSize/10;
+const pmx=player.x,pmy=player.y;
+for(let dy=-5;dy<=5;dy++)for(let dx=-5;dx<=5;dx++){
+const mx=Math.floor(pmx)+dx,my=Math.floor(pmy)+dy;
+if(mx>=0&&mx<MAP_W&&my>=0&&my<MAP_H&&explored[my][mx]){
+const sx=mmX+(dx+5)*mmScale;
+const sy=mmY+(dy+5)*mmScale;
+const t=map[my][mx];
+if(t===0||t===7)ctx.fillStyle='rgba(60,60,60,0.8)';
+else if(t===5||t===6)ctx.fillStyle='rgba(100,80,40,0.8)';
+else ctx.fillStyle='rgba(40,40,50,0.8)';
+ctx.fillRect(sx,sy,mmScale,mmScale);
+}
+}
+
+// Player dot
+ctx.fillStyle='#fff';
+const px2=mmX+5*mmScale+mmScale/2;
+const py2=mmY+5*mmScale+mmScale/2;
+ctx.fillRect(px2-1,py2-1,3,3);
+
+// View cone
+ctx.strokeStyle='rgba(255,255,0,0.6)';
+ctx.beginPath();
+ctx.moveTo(px2,py2);
+ctx.lineTo(px2+Math.cos(player.angle-0.3)*8,py2+Math.sin(player.angle-0.3)*8);
+ctx.moveTo(px2,py2);
+ctx.lineTo(px2+Math.cos(player.angle+0.3)*8,py2+Math.sin(player.angle+0.3)*8);
+ctx.stroke();
+
+// Enemy dots
+for(const e of enemies){
+if(e.state==='death')continue;
+const ex=mmX+(e.x-pmx+5)*mmScale;
+const ey=mmY+(e.y-pmy+5)*mmScale;
+if(ex>=mmX&&ex<=mmX+mmSize&&ey>=mmY&&ey<=mmY+mmSize){
+ctx.fillStyle='#f00';
+ctx.fillRect(ex-1,ey-1,2,2);
+}
+}
+
+// FPS
+ctx.fillStyle='#0f0';
+ctx.font='8px monospace';
+ctx.textAlign='right';
+ctx.fillText(fps+' FPS',IW-10,IH-4);
+
+ctx.restore();
+}
+}
+
+// ===== SCREENS =====
+function drawTitleScreen(){
+ctx.fillStyle='#0a0a12';
+ctx.fillRect(0,0,IW,IH);
+
+// Atmospheric background
+for(let i=0;i<50;i++){
+const x=(Math.sin(i*7.3+performance.now()*0.0003)*0.5+0.5)*IW;
+const y=(Math.cos(i*5.1+performance.now()*0.0002)*0.5+0.5)*IH;
+ctx.fillStyle=`rgba(${30+i%20},${10+i%10},${40+i%30},0.3)`;
+ctx.fillRect(x,y,3+i%5,3+i%5);
+}
+
+ctx.fillStyle='#c0a060';
+ctx.font='bold 28px monospace';
+ctx.textAlign='center';
+ctx.fillText('HOLLOW DEPTHS',IW/2,60);
+
+ctx.fillStyle='#808080';
+ctx.font='10px monospace';
+ctx.fillText('A Voidwalker\'s Descent',IW/2,80);
+
+ctx.fillStyle='#aaa';
+ctx.font='9px monospace';
+const controls=[
+'WASD - Move & Strafe',
+'Mouse - Look (click to capture)',
+'Shift - Run',
+'E - Open doors',
+'Click - Shoot',
+'ESC - Pause'
+];
+controls.forEach((c,i)=>ctx.fillText(c,IW/2,110+i*16));
+
+ctx.fillStyle='#fff';
+ctx.font='12px monospace';
+const pulse=Math.sin(performance.now()*0.003)*0.3+0.7;
+ctx.globalAlpha=pulse;
+ctx.fillText('[ Click to Start ]',IW/2,230);
+ctx.globalAlpha=1;
+}
+
+function drawIntroScreen(){
+const elapsed=(performance.now()-levelTimer)/1000;
+const alpha=Math.max(0,1-elapsed/2);
+ctx.fillStyle=`rgba(0,0,0,${alpha})`;
+ctx.fillRect(0,0,IW,IH);
+ctx.fillStyle=`rgba(200,180,140,${alpha})`;
+ctx.font='bold 20px monospace';
+ctx.textAlign='center';
+ctx.fillText(currentLevel===0?'THE FORGE HALLS':'THE BLIGHT CORE',IW/2,IH/2);
+ctx.font='10px monospace';
+ctx.fillText(`Level ${currentLevel+1}`,IW/2,IH/2+20);
+}
+
+function drawPauseScreen(){
+ctx.fillStyle='rgba(0,0,0,0.7)';
+ctx.fillRect(0,0,IW,IH);
+ctx.fillStyle='#fff';
+ctx.font='bold 20px monospace';
+ctx.textAlign='center';
+ctx.fillText('PAUSED',IW/2,IH/2-20);
+ctx.font='10px monospace';
+ctx.fillText('Press ESC to resume',IW/2,IH/2+10);
+ctx.fillText(`Health: ${player.health} | Ammo: ${player.ammo} | Kills: ${killCount}`,IW/2,IH/2+30);
+}
+
+function drawGameOverScreen(){
+ctx.fillStyle='rgba(20,0,0,0.85)';
+ctx.fillRect(0,0,IW,IH);
+ctx.fillStyle='#cc2020';
+ctx.font='bold 24px monospace';
+ctx.textAlign='center';
+ctx.fillText('YOU DIED',IW/2,IH/2-20);
+ctx.fillStyle='#aaa';
+ctx.font='10px monospace';
+ctx.fillText(`Kills: ${killCount}`,IW/2,IH/2+10);
+ctx.fillText('Press R or Click to retry',IW/2,IH/2+30);
+}
+
+function drawVictoryScreen(){
+ctx.fillStyle='rgba(0,10,20,0.85)';
+ctx.fillRect(0,0,IW,IH);
+ctx.fillStyle='#ffd700';
+ctx.font='bold 16px monospace';
+ctx.textAlign='center';
+ctx.fillText('YOU ESCAPED THE',IW/2,IH/2-30);
+ctx.fillText('HOLLOW DEPTHS',IW/2,IH/2-10);
+ctx.fillStyle='#aaa';
+ctx.font='10px monospace';
+const time=((gameEndTime-gameStartTime)/1000).toFixed(1);
+ctx.fillText(`Time: ${time}s | Kills: ${killCount} | Secrets: ${secretsFound}`,IW/2,IH/2+20);
+ctx.fillText('Click to return to title',IW/2,IH/2+40);
+}
+
+// ===== MAIN LOOP =====
+let lastTime=performance.now();
+let fps=0,fpsCount=0,fpsTime=0;
+
+function gameLoop(now){
+const dt=Math.min((now-lastTime)/1000,0.05);
+lastTime=now;
+
+fpsCount++;
+fpsTime+=dt;
+if(fpsTime>=1){fps=fpsCount;fpsCount=0;fpsTime-=1;}
+
+if(gameState===STATE.TITLE){
+drawTitleScreen();
+}else if(gameState===STATE.INTRO){
+update(dt);
+render();
+drawIntroScreen();
+}else if(gameState===STATE.PLAYING){
+update(dt);
+render();
+}else if(gameState===STATE.PAUSED){
+render();
+drawPauseScreen();
+}else if(gameState===STATE.GAMEOVER){
+drawGameOverScreen();
+}else if(gameState===STATE.VICTORY){
+drawVictoryScreen();
+}
+
+requestAnimationFrame(gameLoop);
+}
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>

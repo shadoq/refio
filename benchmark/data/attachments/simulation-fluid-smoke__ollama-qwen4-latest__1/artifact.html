@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fluid & Smoke Simulation</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#000;font-family:'Segoe UI',system-ui,sans-serif}
+canvas{display:block;position:fixed;top:0;left:0}
+#panel{position:fixed;top:10px;right:10px;background:rgba(8,8,24,0.88);color:#ccd;border-radius:10px;padding:14px;width:260px;font-size:12px;max-height:calc(100vh - 20px);overflow-y:auto;border:1px solid rgba(80,80,140,0.3);z-index:10;transition:transform .3s ease,opacity .3s ease}
+#panel.collapsed{transform:translateX(calc(100% + 20px));opacity:0;pointer-events:none}
+#toggle-panel{position:fixed;top:10px;right:10px;z-index:11;background:rgba(8,8,24,0.88);color:#8af;border:1px solid rgba(80,80,140,0.3);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:16px;line-height:1}
+#toggle-panel:hover{background:rgba(20,20,50,0.95)}
+#panel h3{margin:0 0 8px;font-size:14px;color:#8af;border-bottom:1px solid rgba(80,80,140,0.3);padding-bottom:6px}
+.cg{margin-bottom:8px}
+.cg label{display:flex;justify-content:space-between;margin-bottom:2px;color:#99a;font-size:11px}
+.cg label span{color:#8af;font-weight:600}
+.cg input[type=range]{width:100%;height:4px;-webkit-appearance:none;appearance:none;background:rgba(80,80,140,0.3);border-radius:2px;outline:none}
+.cg input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#6688cc;cursor:pointer}
+.cg select{width:100%;padding:4px 6px;background:rgba(20,20,50,0.9);color:#ccd;border:1px solid rgba(80,80,140,0.3);border-radius:4px;font-size:11px}
+.br{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
+.br button{flex:1;min-width:50px;padding:5px 4px;background:rgba(40,40,80,0.7);color:#aac;border:1px solid rgba(80,80,140,0.3);border-radius:4px;cursor:pointer;font-size:10px;transition:background .15s}
+.br button:hover{background:rgba(60,60,120,0.8)}
+.br button.active{background:rgba(60,80,160,0.7);color:#fff}
+#stats{margin-top:8px;padding-top:8px;border-top:1px solid rgba(80,80,140,0.3);color:#667;font-size:10px;line-height:1.6}
+.keys{margin-top:6px;color:#556;font-size:9px;line-height:1.5}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="toggle-panel" onclick="togglePanel()">☰</button>
+<div id="panel">
+<h3>🌊 Fluid Simulation</h3>
+<div class="cg"><label>Viscosity <span id="vV">0.00001</span></label><input type="range" id="sVisc" min="-6" max="-2" step="0.1" value="-5"></div>
+<div class="cg"><label>Diffusion <span id="vDif">0.00001</span></label><input type="range" id="sDif" min="-6" max="-2" step="0.1" value="-5"></div>
+<div class="cg"><label>Vorticity <span id="vVor">30</span></label><input type="range" id="sVor" min="0" max="100" step="1" value="30"></div>
+<div class="cg"><label>Pressure Iter <span id="vPI">20</span></label><input type="range" id="sPI" min="1" max="60" step="1" value="20"></div>
+<div class="cg"><label>Dye Fade <span id="vDF">0.995</span></label><input type="range" id="sDF" min="0.98" max="1" step="0.001" value="0.995"></div>
+<div class="cg"><label>Splat Radius <span id="vSR">8</span></label><input type="range" id="sSR" min="2" max="30" step="1" value="8"></div>
+<div class="cg"><label>Splat Force <span id="vSF">200</span></label><input type="range" id="sSF" min="10" max="1000" step="10" value="200"></div>
+<div class="cg"><label>Time Step <span id="vTS">0.1</span></label><input type="range" id="sTS" min="0.01" max="0.5" step="0.01" value="0.1"></div>
+<div class="cg"><label>Grid Resolution</label><select id="sRes"><option value="64">64</option><option value="128">128</option><option value="192" selected>192</option><option value="256">256</option></select></div>
+<div class="cg"><label>View Mode</label><select id="sVM"><option value="dye">Dye</option><option value="velocity">Velocity</option><option value="pressure">Pressure</option><option value="curl">Curl</option></select></div>
+<div class="br">
+<button id="bPause" onclick="togglePause()">⏸ Pause</button>
+<button onclick="clearFields()">🗑 Clear</button>
+<button id="bDemo" class="active" onclick="toggleDemo()">🎭 Demo</button>
+<button onclick="screenshot()">📷 Save</button>
+</div>
+<div id="stats">FPS: -- | Grid: -- | Solver: -- ms</div>
+<div class="keys">P: Pause · C: Clear · D: Demo · S: Screenshot · RMB/Shift: velocity only</div>
+</div>
+<script>
+(function(){
+"use strict";
+
+// ==================== CONFIG ====================
+const C = {
+    viscosity: 1e-5,
+    diffusion: 1e-5,
+    vorticity: 30,
+    pressureIter: 20,
+    dyeFade: 0.995,
+    splatRadius: 8,
+    splatForce: 200,
+    dt: 0.1,
+    shortSide: 192,
+    viewMode: 'dye',
+    paused: false,
+    demoOn: true
+};
+
+// ==================== STATE ====================
+let canvas, ctx, imgData, buf32;
+let NX, NY, W, size;
+let u, v, u0, v0, dr, dg, db, dr0, dg0, db0;
+let p, div, curl;
+let mouseDown = false, mouseX = 0, mouseY = 0, pmouseX = 0, pmouseY = 0;
+let mouseMoved = false, shiftHeld = false;
+let hue = 0, frameCount = 0, lastTime = performance.now();
+let fpsArr = [], solverMs = 0;
+let emitters = [];
+
+// ==================== INIT ====================
+canvas = document.getElementById('c');
+ctx = canvas.getContext('2d', { alpha: false });
+imgData = ctx.createImageData(1, 1);
+buf32 = new Uint32Array(imgData.data.buffer);
+
+function IX(i, j) { return i + j * W; }
+
+function allocFields() {
+    size = (NX + 2) * (NY + 2);
+    u = new Float32Array(size); v = new Float32Array(size);
+    u0 = new Float32Array(size); v0 = new Float32Array(size);
+    dr = new Float32Array(size); dg = new Float32Array(size); db = new Float32Array(size);
+    dr0 = new Float32Array(size); dg0 = new Float32Array(size); db0 = new Float32Array(size);
+    p = new Float32Array(size); div = new Float32Array(size); curl = new Float32Array(size);
+}
+
+function initGrid(shortSide) {
+    const ar = window.innerWidth / window.innerHeight;
+    if (ar >= 1) {
+        NY = shortSide;
+        NX = Math.round(shortSide * ar);
+    } else {
+        NX = shortSide;
+        NY = Math.round(shortSide / ar);
+    }
+    W = NX + 2;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    imgData = ctx.createImageData(NX, NY);
+    buf32 = new Uint32Array(imgData.data.buffer);
+    allocFields();
+    initEmitters();
+}
+
+function initEmitters() {
+    emitters = [];
+    const colors = [
+        [1, 0.15, 0.05],
+        [0.05, 0.3, 1],
+        [0.1, 1, 0.2]
+    ];
+    for (let i = 0; i < 3; i++) {
+        emitters.push({
+            angle: (Math.PI * 2 / 3) * i,
+            speed: 0.3 + i * 0.15,
+            radius: 0.3 + i * 0.05,
+            color: colors[i],
+            phase: i * 2.1
+        });
+    }
+}
+
+// ==================== BOUNDARY ====================
+function setBnd(b, x) {
+    const n = NX, m = NY;
+    for (let i = 1; i <= n; i++) {
+        x[IX(i, 0)]      = b === 2 ? -x[IX(i, 1)] : x[IX(i, 1)];
+        x[IX(i, m + 1)]  = b === 2 ? -x[IX(i, m)] : x[IX(i, m)];
+    }
+    for (let j = 1; j <= m; j++) {
+        x[IX(0, j)]      = b === 1 ? -x[IX(1, j)] : x[IX(1, j)];
+        x[IX(n + 1, j)]  = b === 1 ? -x[IX(n, j)] : x[IX(n, j)];
+    }
+    x[IX(0, 0)]           = 0.5 * (x[IX(1, 0)] + x[IX(0, 1)]);
+    x[IX(0, m + 1)]       = 0.5 * (x[IX(1, m + 1)] + x[IX(0, m)]);
+    x[IX(n + 1, 0)]       = 0.5 * (x[IX(n, 0)] + x[IX(n + 1, 1)]);
+    x[IX(n + 1, m + 1)]   = 0.5 * (x[IX(n, m + 1)] + x[IX(n + 1, m)]);
+}
+
+// ==================== LINEAR SOLVE ====================
+function linSolve(b, x, x0, a, c, iter) {
+    const cInv = 1.0 / c;
+    const n = NX, m = NY;
+    for (let k = 0; k < iter; k++) {
+        for (let j = 1; j <= m; j++) {
+            const jw = j * W;
+            for (let i = 1; i <= n; i++) {
+                const idx = i + jw;
+                x[idx] = (x0[idx] + a * (x[idx - 1] + x[idx + 1] + x[idx - W] + x[idx + W])) * cInv;
+            }
+        }
+        setBnd(b, x);
+    }
+}
+
+// ==================== DIFFUSION ====================
+function diffuse(b, x, x0, diff, dt) {
+    const a = dt * diff * NX * NY;
+    if (a < 1e-10) { x.set(x0); setBnd(b, x); return; }
+    linSolve(b, x, x0, a, 1 + 4 * a, 20);
+}
+
+// ==================== ADVECTION ====================
+function advect(b, d, d0, uu, vv, dt) {
+    const dt0x = dt * NX;
+    const dt0y = dt * NY;
+    const n = NX, m = NY;
+    for (let j = 1; j <= m; j++) {
+        for (let i = 1; i <= n; i++) {
+            const idx = i + j * W;
+            let x = i - dt0x * uu[idx];
+            let y = j - dt0y * vv[idx];
+            if (x < 0.5) x = 0.5;
+            if (x > n + 0.5) x = n + 0.5;
+            if (y < 0.5) y = 0.5;
+            if (y > m + 0.5) y = m + 0.5;
+            const i0 = x | 0, i1 = i0 + 1;
+            const j0 = y | 0, j1 = j0 + 1;
+            const s1 = x - i0, s0 = 1 - s1;
+            const t1 = y - j0, t0 = 1 - t1;
+            d[idx] = s0 * (t0 * d0[IX(i0, j0)] + t1 * d0[IX(i0, j1)]) +
+                      s1 * (t0 * d0[IX(i1, j0)] + t1 * d0[IX(i1, j1)]);
+        }
+    }
+    setBnd(b, d);
+}
+
+// ==================== PROJECTION ====================
+function project(uu, vv, pp, dd) {
+    const n = NX, m = NY;
+    const hScale = 1.0 / Math.max(n, m);
+    for (let j = 1; j <= m; j++) {
+        for (let i = 1; i <= n; i++) {
+            const idx = i + j * W;
+            dd[idx] = -0.5 * hScale * (
+                uu[idx + 1] - uu[idx - 1] +
+                vv[idx + W] - vv[idx - W]
+            );
+            pp[idx] = 0;
+        }
+    }
+    setBnd(0, dd);
+    setBnd(0, pp);
+    linSolve(0, pp, dd, 1, 4, C.pressureIter);
+    for (let j = 1; j <= m; j++) {
+        for (let i = 1; i <= n; i++) {
+            const idx = i + j * W;
+            uu[idx] -= 0.5 * (pp[idx + 1] - pp[idx - 1]) / hScale;
+            vv[idx] -= 0.5 * (pp[idx + W] - pp[idx - W]) / hScale;
+        }
+    }
+    setBnd(1, uu);
+    setBnd(2, vv);
+}
+
+// ==================== CURL & VORTICITY ====================
+function computeCurl() {
+    const n = NX, m = NY;
+    for (let j = 1; j <= m; j++) {
+        for (let i = 1; i <= n; i++) {
+            const idx = i + j * W;
+            curl[idx] = 0.5 * ((v[idx + 1] - v[idx - 1]) - (u[idx + W] - u[idx - W]));
+        }
+    }
+}
+
+function vorticityConfinement(eps) {
+    if (eps <= 0) return;
+    computeCurl();
+    const n = NX, m = NY;
+    const dt = C.dt;
+    for (let j = 2; j < m; j++) {
+        for (let i = 2; i < n; i++) {
+            const idx = i + j * W;
+            const dcdx = (Math.abs(curl[idx + 1]) - Math.abs(curl[idx - 1])) * 0.5;
+            const dcdy = (Math.abs(curl[idx + W]) - Math.abs(curl[idx - W])) * 0.5;
+            const len = Math.sqrt(dcdx * dcdx + dcdy * dcdy) + 1e-5;
+            const nx = dcdx / len;
+            const ny = dcdy / len;
+            u[idx] += eps * dt * (ny * curl[idx]);
+            v[idx] -= eps * dt * (nx * curl[idx]);
+        }
+    }
+}
+
+// ==================== SPLAT ====================
+function splatDye(cx, cy, r, cr, cg, cb) {
+    const n = NX, m = NY;
+    const r2 = r * r;
+    const iMin = Math.max(1, Math.floor(cx - r));
+    const iMax = Math.min(n, Math.ceil(cx + r));
+    const jMin = Math.max(1, Math.floor(cy - r));
+    const jMax = Math.min(m, Math.ceil(cy + r));
+    for (let j = jMin; j <= jMax; j++) {
+        for (let i = iMin; i <= iMax; i++) {
+            const dx = i - cx, dy = j - cy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < r2) {
+                const w = Math.exp(-d2 / (r2 * 0.25));
+                const idx = i + j * W;
+                dr[idx] += cr * w;
+                dg[idx] += cg * w;
+                db[idx] += cb * w;
+            }
+        }
+    }
+}
+
+function splatVelocity(cx, cy, r, fu, fv) {
+    const n = NX, m = NY;
+    const r2 = r * r;
+    const iMin = Math.max(1, Math.floor(cx - r));
+    const iMax = Math.min(n, Math.ceil(cx + r));
+    const jMin = Math.max(1, Math.floor(cy - r));
+    const jMax = Math.min(m, Math.ceil(cy + r));
+    for (let j = jMin; j <= jMax; j++) {
+        for (let i = iMin; i <= iMax; i++) {
+            const dx = i - cx, dy = j - cy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < r2) {
+                const w = Math.exp(-d2 / (r2 * 0.25));
+                const idx = i + j * W;
+                u[idx] += fu * w;
+                v[idx] += fv * w;
+            }
+        }
+    }
+}
+
+// ==================== HSL TO RGB ====================
+function hsl2rgb(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    const m = l - c * 0.5;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [r + m, g + m, b + m];
+}
+
+// ==================== DEMO EMITTERS ====================
+function updateEmitters(time) {
+    if (!C.demoOn) return;
+    const cx = (NX + 2) * 0.5;
+    const cy = (NY + 2) * 0.5;
+    const maxR = Math.min(NX, NY) * 0.35;
+    for (let e = 0; e < emitters.length; e++) {
+        const em = emitters[e];
+        const a = em.angle + time * em.speed;
+        const r = maxR * (0.6 + 0.4 * Math.sin(time * 0.7 + em.phase));
+        const ex = cx + Math.cos(a) * r;
+        const ey = cy + Math.sin(a) * r;
+        const toCenterX = cx - ex;
+        const toCenterY = cy - ey;
+        const dist = Math.sqrt(toCenterX * toCenterX + toCenterY * toCenterY) + 0.01;
+        const force = C.splatForce * 0.5;
+        const fu = (toCenterX / dist) * force * C.dt;
+        const fv = (toCenterY / dist) * force * C.dt;
+        const rad = C.splatRadius * 1.5;
+        splatVelocity(ex, ey, rad, fu, fv);
+        splatDye(ex, ey, rad, em.color[0] * 2, em.color[1] * 2, em.color[2] * 2);
+    }
+}
+
+// ==================== MOUSE INPUT ====================
+function getCanvasPos(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const gx = ((clientX - rect.left) / rect.width) * NX + 1;
+    const gy = ((clientY - rect.top) / rect.height) * NY + 1;
+    return [gx, gy];
+}
+
+function handleInput() {
+    if (!mouseDown) return;
+    const [gx, gy] = getCanvasPos(mouseX, mouseY);
+    const [pgx, pgy] = getCanvasPos(pmouseX, pmouseY);
+    const dx = gx - pgx;
+    const dy = gy - pgy;
+    const moved = Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1;
+    const r = C.splatRadius;
+    const force = C.splatForce;
+
+    if (moved) {
+        const fu = dx * force * C.dt;
+        const fv = dy * force * C.dt;
+        splatVelocity(gx, gy, r, fu, fv);
+        if (!shiftHeld) {
+            hue += 0.5;
+            const [cr, cg, cb] = hsl2rgb(hue, 1, 0.5);
+            splatDye(gx, gy, r, cr * 3, cg * 3, cb * 3);
+        }
+    } else if (!mouseMoved) {
+        // Radial burst on click without movement
+        const burstForce = force * 2;
+        const burstR = r * 2;
+        for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+            const fu = Math.cos(a) * burstForce * C.dt;
+            const fv = Math.sin(a) * burstForce * C.dt;
+            splatVelocity(gx + Math.cos(a) * r * 0.5, gy + Math.sin(a) * r * 0.5, r, fu, fv);
+        }
+        if (!shiftHeld) {
+            hue += 30;
+            const [cr, cg, cb] = hsl2rgb(hue, 1, 0.5);
+            splatDye(gx, gy, burstR, cr * 4, cg * 4, cb * 4);
+        }
+        mouseMoved = true;
+    }
+}
+
+// ==================== RENDERING ====================
+function render() {
+    const n = NX, m = NY;
+    const mode = C.viewMode;
+
+    // Fill the ImageData buffer at simulation resolution
+    if (mode === 'dye') {
+        for (let j = 0; j < m; j++) {
+            for (let i = 0; i < n; i++) {
+                const idx = (i + 1) + (j + 1) * W;
+                let r = dr[idx], g = dg[idx], b = db[idx];
+                // Gamma boost for richer colors
+                r = r > 0 ? Math.pow(Math.min(r, 1), 0.85) : 0;
+                g = g > 0 ? Math.pow(Math.min(g, 1), 0.85) : 0;
+                b = b > 0 ? Math.pow(Math.min(b, 1), 0.85) : 0;
+                const ri = Math.min(255, (r * 255) | 0);
+                const gi = Math.min(255, (g * 255) | 0);
+                const bi = Math.min(255, (b * 255) | 0);
+                buf32[i + j * n] = 0xFF000000 | (bi << 16) | (gi << 8) | ri;
+            }
+        }
+    } else if (mode === 'velocity') {
+        for (let j = 0; j < m; j++) {
+            for (let i = 0; i < n; i++) {
+                const idx = (i + 1) + (j + 1) * W;
+                const vu = u[idx], vv = v[idx];
+                const speed = Math.sqrt(vu * vu + vv * vv);
+                const angle = Math.atan2(vv, vu);
+                const hVal = ((angle / Math.PI) * 180 + 360) % 360;
+                const sVal = Math.min(1, speed * 5);
+                const lVal = Math.min(0.6, speed * 2);
+                const [r, g, b] = hsl2rgb(hVal, sVal, lVal);
+                const ri = Math.min(255, (r * 255) | 0);
+                const gi = Math.min(255, (g * 255) | 0);
+                const bi = Math.min(255, (b * 255) | 0);
+                buf32[i + j * n] = 0xFF000000 | (bi << 16) | (gi << 8) | ri;
+            }
+        }
+    } else if (mode === 'pressure') {
+        for (let j = 0; j < m; j++) {
+            for (let i = 0; i < n; i++) {
+                const idx = (i + 1) + (j + 1) * W;
+                const val = p[idx];
+                const t = Math.max(-1, Math.min(1, val * 10));
+                let r, g, b;
+                if (t > 0) { r = t; g = 1 - t; b = 1 - t; }
+                else { r = 1 + t; g = 1 + t; b = 1; }
+                const ri = Math.min(255, (r * 255) | 0);
+                const gi = Math.min(255, (g * 255) | 0);
+                const bi = Math.min(255, (b * 255) | 0);
+                buf32[i + j * n] = 0xFF000000 | (bi << 16) | (gi << 8) | ri;
+            }
+        }
+    } else if (mode === 'curl') {
+        computeCurl();
+        for (let j = 0; j < m; j++) {
+            for (let i = 0; i < n; i++) {
+                const idx = (i + 1) + (j + 1) * W;
+                const val = curl[idx];
+                const t = Math.max(-1, Math.min(1, val * 3));
+                let r, g, b;
+                if (t > 0) { r = t; g = t * 0.3; b = 1 - t * 0.5; }
+                else { r = 1 + t * 0.5; g = -t * 0.3; b = 1 + t; }
+                const ri = Math.min(255, (r * 255) | 0);
+                const gi = Math.min(255, (g * 255) | 0);
+                const bi = Math.min(255, (b * 255) | 0);
+                buf32[i + j * n] = 0xFF000000 | (bi << 16) | (gi << 8) | ri;
+            }
+        }
+    }
+
+    // Draw to offscreen canvas at simulation resolution, then scale to main canvas
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = n;
+    tempCanvas.height = m;
+    const tempCtx = tempCanvas.getContext('2d');
+    tempCtx.putImageData(imgData, 0, 0);
+    
+    // Scale to main canvas with smooth interpolation
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(tempCanvas, 0, 0, n, m, 0, 0, canvas.width, canvas.height);
+}
+
+// ==================== SIMULATION STEP ====================
+function step(time) {
+    const dt = C.dt;
+    const visc = C.viscosity;
+    const diff = C.diffusion;
+    const fade = C.dyeFade;
+
+    // Add sources
+    handleInput();
+    updateEmitters(time);
+
+    // Vorticity confinement
+    vorticityConfinement(C.vorticity);
+
+    // Velocity step
+    // Diffuse velocity
+    u0.set(u);
+    v0.set(v);
+    diffuse(1, u, u0, visc, dt);
+    diffuse(2, v, v0, visc, dt);
+
+    // Project
+    project(u, v, p, div);
+
+    // Advect velocity
+    u0.set(u);
+    v0.set(v);
+    advect(1, u, u0, u0, v0, dt);
+    advect(2, v, v0, u0, v0, dt);
+
+    // Project again
+    project(u, v, p, div);
+
+    // Dye step
+    // Diffuse dye
+    dr0.set(dr); dg0.set(dg); db0.set(db);
+    diffuse(0, dr, dr0, diff, dt);
+    diffuse(0, dg, dg0, diff, dt);
+    diffuse(0, db, db0, diff, dt);
+
+    // Advect dye
+    dr0.set(dr); dg0.set(dg); db0.set(db);
+    advect(0, dr, dr0, u, v, dt);
+    advect(0, dg, dg0, u, v, dt);
+    advect(0, db, db0, u, v, dt);
+
+    // Dye fade
+    for (let i = 0; i < size; i++) {
+        dr[i] *= fade;
+        dg[i] *= fade;
+        db[i] *= fade;
+    }
+}
+
+// ==================== MAIN LOOP ====================
+function loop(timestamp) {
+    requestAnimationFrame(loop);
+
+    if (C.paused) return;
+
+    const now = performance.now();
+    const delta = now - lastTime;
+    lastTime = now;
+
+    fpsArr.push(1000 / (delta || 16));
+    if (fpsArr.length > 30) fpsArr.shift();
+
+    const time = timestamp * 0.001;
+
+    const t0 = performance.now();
+    step(time);
+    solverMs = performance.now() - t0;
+
+    render();
+
+    frameCount++;
+    if (frameCount % 10 === 0) {
+        const avgFps = fpsArr.reduce((a, b) => a + b, 0) / fpsArr.length;
+        document.getElementById('stats').textContent =
+            `FPS: ${avgFps.toFixed(1)} | Grid: ${NX}×${NY} | Solver: ${solverMs.toFixed(2)} ms`;
+    }
+}
+
+// ==================== EVENT HANDLERS ====================
+canvas.addEventListener('mousedown', e => {
+    e.preventDefault();
+    mouseDown = true;
+    mouseMoved = false;
+    shiftHeld = e.shiftKey;
+    mouseX = e.clientX; mouseY = e.clientY;
+    pmouseX = e.clientX; pmouseY = e.clientY;
+});
+
+canvas.addEventListener('mousemove', e => {
+    pmouseX = mouseX; pmouseY = mouseY;
+    mouseX = e.clientX; mouseY = e.clientY;
+    if (mouseDown) mouseMoved = true;
+    shiftHeld = e.shiftKey;
+});
+
+canvas.addEventListener('mouseup', () => { mouseDown = false; mouseMoved = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; mouseMoved = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    mouseDown = true;
+    mouseMoved = false;
+    const t = e.touches[0];
+    mouseX = t.clientX; mouseY = t.clientY;
+    pmouseX = t.clientX; pmouseY = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    pmouseX = mouseX; pmouseY = mouseY;
+    mouseX = t.clientX; mouseY = t.clientY;
+    mouseMoved = true;
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { mouseDown = false; mouseMoved = false; });
+
+window.addEventListener('resize', () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+});
+
+window.addEventListener('keydown', e => {
+    const key = e.key.toLowerCase();
+    if (key === 'p') togglePause();
+    else if (key === 'c') clearFields();
+    else if (key === 'd') toggleDemo();
+    else if (key === 's') { e.preventDefault(); screenshot(); }
+});
+
+// ==================== CONTROLS ====================
+function bindSlider(id, displayId, parser, setter) {
+    const el = document.getElementById(id);
+    const disp = document.getElementById(displayId);
+    el.addEventListener('input', () => {
+        const val = parser(el.value);
+        disp.textContent = typeof val === 'number' && val < 0.001 ? val.toExponential(1) : val;
+        setter(val);
+    });
+}
+
+bindSlider('sVisc', 'vV', v => Math.pow(10, +v), v => C.viscosity = v);
+bindSlider('sDif', 'vDif', v => Math.pow(10, +v), v => C.diffusion = v);
+bindSlider('sVor', 'vVor', v => +v, v => C.vorticity = v);
+bindSlider('sPI', 'vPI', v => +v, v => C.pressureIter = v);
+bindSlider('sDF', 'vDF', v => +v, v => C.dyeFade = v);
+bindSlider('sSR', 'vSR', v => +v, v => C.splatRadius = v);
+bindSlider('sSF', 'vSF', v => +v, v => C.splatForce = v);
+bindSlider('sTS', 'vTS', v => +v, v => C.dt = v);
+
+document.getElementById('sRes').addEventListener('change', function() {
+    C.shortSide = +this.value;
+    initGrid(C.shortSide);
+});
+
+document.getElementById('sVM').addEventListener('change', function() {
+    C.viewMode = this.value;
+});
+
+// ==================== GLOBAL FUNCTIONS ====================
+window.togglePause = function() {
+    C.paused = !C.paused;
+    document.getElementById('bPause').textContent = C.paused ? '▶ Play' : '⏸ Pause';
+    document.getElementById('bPause').classList.toggle('active', C.paused);
+};
+
+window.clearFields = function() {
+    u.fill(0); v.fill(0); u0.fill(0); v0.fill(0);
+    dr.fill(0); dg.fill(0); db.fill(0);
+    dr0.fill(0); dg0.fill(0); db0.fill(0);
+    p.fill(0); div.fill(0); curl.fill(0);
+};
+
+window.toggleDemo = function() {
+    C.demoOn = !C.demoOn;
+    document.getElementById('bDemo').classList.toggle('active', C.demoOn);
+};
+
+window.screenshot = function() {
+    const link = document.createElement('a');
+    link.download = 'fluid_' + Date.now() + '.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+};
+
+window.togglePanel = function() {
+    document.getElementById('panel').classList.toggle('collapsed');
+};
+
+// ==================== START ====================
+initGrid(C.shortSide);
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>

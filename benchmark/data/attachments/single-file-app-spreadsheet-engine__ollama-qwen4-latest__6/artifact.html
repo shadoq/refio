@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Spreadsheet</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f0f2f5; padding: 10px; }
+h1 { font-size: 18px; margin-bottom: 8px; color: #333; }
+.toolbar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; align-items: center; }
+.toolbar button {
+  padding: 5px 12px; border: 1px solid #ccc; background: #fff; border-radius: 4px;
+  cursor: pointer; font-size: 13px; transition: background 0.15s;
+}
+.toolbar button:hover { background: #e8e8e8; }
+.toolbar button:active { background: #d0d0d0; }
+.toolbar select, .toolbar input[type=text] { padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; }
+#formulaBar {
+  width: 100%; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px;
+  font-family: monospace; font-size: 14px; margin-bottom: 6px; background: #fff;
+}
+#formulaBar:focus { outline: 2px solid #4a90d9; border-color: #4a90d9; }
+.grid-wrapper { overflow: auto; max-height: 70vh; border: 1px solid #bbb; background: #fff; }
+table { border-collapse: collapse; table-layout: fixed; }
+th, td { border: 1px solid #ccc; text-align: left; padding: 0; font-size: 13px; }
+th {
+  background: #e8e8e8; padding: 4px 6px; font-weight: 600; text-align: center;
+  position: sticky; top: 0; z-index: 2; user-select: none; cursor: pointer;
+}
+th.row-header {
+  position: sticky; left: 0; z-index: 1; background: #e8e8e8;
+  width: 40px; min-width: 40px; text-align: center; cursor: pointer;
+}
+th.corner { position: sticky; top: 0; left: 0; z-index: 3; background: #ddd; }
+td {
+  width: 90px; min-width: 90px; height: 24px; padding: 2px 4px;
+  cursor: cell; position: relative; overflow: hidden; white-space: nowrap;
+}
+td.selected { outline: 2px solid #4a90d9; outline-offset: -2px; background: #e6f0fb; z-index: 1; }
+td.in-range { background: #dce8f5; }
+td.editing { padding: 0; }
+td.editing input {
+  width: 100%; height: 100%; border: 2px solid #4a90d9; outline: none;
+  padding: 2px 4px; font-family: monospace; font-size: 13px; background: #fff;
+}
+td .cell-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.error-cell { color: #c00; font-weight: bold; }
+#statusBar {
+  margin-top: 6px; padding: 4px 8px; background: #e8e8e8; border-radius: 4px;
+  font-size: 12px; color: #555; min-height: 22px;
+}
+#statusBar.error-msg { color: #c00; background: #fde; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Mini Spreadsheet</h1>
+<div class="toolbar">
+  <button id="btnUndo" title="Undo (Ctrl+Z)">↩ Undo</button>
+  <button id="btnRedo" title="Redo (Ctrl+Y)">↪ Redo</button>
+  <button id="btnCut" title="Cut (Ctrl+X)">✂ Cut</button>
+  <button id="btnCopy" title="Copy (Ctrl+C)">📋 Copy</button>
+  <button id="btnPaste" title="Paste (Ctrl+V)">📌 Paste</button>
+  <button id="btnClear" title="Clear selection">🗑 Clear</button>
+  <button id="btnImportCSV">📥 Import CSV</button>
+  <button id="btnExportCSV">📤 Export CSV</button>
+  <button id="btnClearAll">⚠ Clear All</button>
+</div>
+<input type="text" id="formulaBar" placeholder="Enter value or formula (=...)" spellcheck="false">
+<div class="grid-wrapper" id="gridWrapper">
+  <table id="gridTable"><tbody id="gridBody"></tbody></table>
+</div>
+<div id="statusBar">Ready</div>
+
+<script>
+(function(){
+"use strict";
+
+// ─── CONSTANTS ───
+const COLS = 26, ROWS = 100;
+const COL_NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const STORAGE_KEY = 'miniSpreadsheet_v1';
+const MAX_UNDO = 50;
+
+// ─── STATE ───
+let cells = {};          // key "A1" => { raw, evaluated, error }
+let selectedCell = { r: 0, c: 0 };
+let rangeStart = null, rangeEnd = null;
+let editingCell = null;
+let undoStack = [], redoStack = [];
+let clipboard = null;     // { data: [[...]], startR, startC }
+let depGraph = {};        // key => Set of keys that depend on it
+let revDepGraph = {};     // key => Set of keys it depends on
+let parseErrors = {};     // key => error message string
+
+// ─── HELPERS ───
+function cellKey(r, c) { return COL_NAMES[c] + (r + 1); }
+function parseCellKey(key) {
+  const m = key.match(/^([A-Z])(\d+)$/);
+  if (!m) return null;
+  return { r: parseInt(m[2]) - 1, c: COL_NAMES.indexOf(m[1]) };
+}
+
+// ─── BUILD GRID ───
+function buildGrid() {
+  const tbody = document.getElementById('gridBody');
+  tbody.innerHTML = '';
+  // Header row
+  const hdrRow = document.createElement('tr');
+  const corner = document.createElement('th');
+  corner.className = 'corner';
+  corner.textContent = '';
+  hdrRow.appendChild(corner);
+  for (let c = 0; c < COLS; c++) {
+    const th = document.createElement('th');
+    th.textContent = COL_NAMES[c];
+    th.dataset.col = c;
+    th.addEventListener('click', () => { selectColumn(c); });
+    hdrRow.appendChild(th);
+  }
+  tbody.appendChild(hdrRow);
+  // Data rows
+  for (let r = 0; r < ROWS; r++) {
+    const tr = document.createElement('tr');
+    const rh = document.createElement('th');
+    rh.className = 'row-header';
+    rh.textContent = r + 1;
+    rh.dataset.row = r;
+    rh.addEventListener('click', () => { selectRow(r); });
+    tr.appendChild(rh);
+    for (let c = 0; c < COLS; c++) {
+      const td = document.createElement('td');
+      td.dataset.r = r;
+      td.dataset.c = c;
+      td.innerHTML = '<span class="cell-value"></span>';
+      td.addEventListener('mousedown', (e) => onCellMouseDown(e, r, c));
+      td.addEventListener('dblclick', () => startEdit(r, c));
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+}
+
+function getCellElement(r, c) {
+  return document.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+}
+
+// ─── SELECTION ───
+function updateSelectionUI() {
+  document.querySelectorAll('td.selected, td.in-range').forEach(td => {
+    td.classList.remove('selected', 'in-range');
+  });
+  if (rangeStart && rangeEnd) {
+    const r1 = Math.min(rangeStart.r, rangeEnd.r);
+    const r2 = Math.max(rangeStart.r, rangeEnd.r);
+    const c1 = Math.min(rangeStart.c, rangeEnd.c);
+    const c2 = Math.max(rangeStart.c, rangeEnd.c);
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const td = getCellElement(r, c);
+        if (td) td.classList.add('in-range');
+      }
+    }
+  }
+  const sel = getCellElement(selectedCell.r, selectedCell.c);
+  if (sel) sel.classList.add('selected');
+  document.getElementById('formulaBar').value = cells[cellKey(selectedCell.r, selectedCell.c)]?.raw || '';
+}
+
+function selectCell(r, c, extend) {
+  r = Math.max(0, Math.min(ROWS - 1, r));
+  c = Math.max(0, Math.min(COLS - 1, c));
+  selectedCell = { r, c };
+  if (extend && rangeStart) {
+    rangeEnd = { r, c };
+  } else {
+    rangeStart = { r, c };
+    rangeEnd = { r, c };
+  }
+  updateSelectionUI();
+  scrollToCell(r, c);
+}
+
+function selectColumn(c) {
+  rangeStart = { r: 0, c };
+  rangeEnd = { r: ROWS - 1, c };
+  selectedCell = { r: 0, c };
+  updateSelectionUI();
+}
+
+function selectRow(r) {
+  rangeStart = { r, c: 0 };
+  rangeEnd = { r, c: COLS - 1 };
+  selectedCell = { r, c: 0 };
+  updateSelectionUI();
+}
+
+function scrollToCell(r, c) {
+  const td = getCellElement(r, c);
+  if (td) td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function getSelectedRange() {
+  if (!rangeStart || !rangeEnd) return null;
+  return {
+    r1: Math.min(rangeStart.r, rangeEnd.r),
+    r2: Math.max(rangeStart.r, rangeEnd.r),
+    c1: Math.min(rangeStart.c, rangeEnd.c),
+    c2: Math.max(rangeStart.c, rangeEnd.c)
+  };
+}
+
+// ─── CELL DATA ───
+function setCellRaw(r, c, raw) {
+  const key = cellKey(r, c);
+  if (raw === '' || raw === null || raw === undefined) {
+    delete cells[key];
+    removeDeps(key);
+  } else {
+    cells[key] = { raw };
+  }
+  recalcFromCell(key);
+  updateCellDisplay(r, c);
+  saveToStorage();
+}
+
+function removeDeps(key) {
+  if (depGraph[key]) {
+    // Remove from reverse deps of all dependents
+    const deps = depGraph[key];
+    deps.forEach(dep => {
+      if (revDepGraph[dep]) revDepGraph[dep].delete(key);
+    });
+    delete depGraph[key];
+  }
+  if (revDepGraph[key]) {
+    // Remove from forward deps of all dependencies
+    const rdeps = revDepGraph[key];
+    rdeps.forEach(rdep => {
+      if (depGraph[rdep]) depGraph[rdep].delete(key);
+    });
+    delete revDepGraph[key];
+  }
+}
+
+function updateCellDisplay(r, c) {
+  const td = getCellElement(r, c);
+  if (!td) return;
+  const key = cellKey(r, c);
+  const cell = cells[key];
+  const span = td.querySelector('.cell-value');
+  if (!cell) {
+    span.textContent = '';
+    td.classList.remove('error-cell');
+    return;
+  }
+  if (cell.error) {
+    span.textContent = cell.error;
+    td.classList.add('error-cell');
+  } else {
+    const val = cell.evaluated;
+    if (typeof val === 'number') {
+      span.textContent = Number.isInteger(val) ? val : val.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+    } else {
+      span.textContent = String(val);
+    }
+    td.classList.remove('error-cell');
+  }
+}
+
+// ─── FORMULA ENGINE ───
+// Tokenizer
+function tokenize(expr) {
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    // Skip whitespace
+    if (/\s/.test(expr[i])) { i++; continue; }
+    // String literal
+    if (expr[i] === '"') {
+      let str = '';
+      i++;
+      while (i < expr.length && expr[i] !== '"') {
+        if (expr[i] === '\\' && i + 1 < expr.length) { i++; }
+        str += expr[i]; i++;
+      }
+      if (i >= expr.length) throw new Error('Unterminated string');
+      i++; // skip closing quote
+      tokens.push({ type: 'string', value: str });
+      continue;
+    }
+    // Number
+    if (/[0-9]/.test(expr[i]) || (expr[i] === '.' && i + 1 < expr.length && /[0-9]/.test(expr[i+1]))) {
+      let num = '';
+      while (i < expr.length && /[0-9.]/.test(expr[i])) { num += expr[i]; i++; }
+      // scientific notation
+      if (i < expr.length && /[eE]/.test(expr[i])) {
+        num += expr[i]; i++;
+        if (i < expr.length && /[+-]/.test(expr[i])) { num += expr[i]; i++; }
+        while (i < expr.length && /[0-9]/.test(expr[i])) { num += expr[i]; i++; }
+      }
+      tokens.push({ type: 'number', value: parseFloat(num) });
+      continue;
+    }
+    // Cell reference or function name or identifier
+    if (/[A-Za-z]/.test(expr[i])) {
+      let id = '';
+      while (i < expr.length && /[A-Za-z0-9]/.test(expr[i])) { id += expr[i]; i++; }
+      // Check if it's a cell reference like A1, B10
+      const cellMatch = id.match(/^([A-Z])(\d+)$/i);
+      if (cellMatch) {
+        // It's a cell reference - check if followed by ( which would make it a function call
+        if (i < expr.length && expr[i] === '(') {
+          // This is actually a function call like A1(...) - unusual but handle it
+          tokens.push({ type: 'func', value: id.toUpperCase() });
+        } else if (i < expr.length && expr[i] === ':') {
+          // It's a range like A1:B10
+          i++; // skip :
+          let id2 = '';
+          while (i < expr.length && /[A-Za-z0-9]/.test(expr[i])) { id2 += expr[i]; i++; }
+          const cellMatch2 = id2.match(/^([A-Z])(\d+)$/i);
+          if (!cellMatch2) throw new Error('Invalid range endpoint: ' + id2);
+          tokens.push({ type: 'range', value: { start: id.toUpperCase(), end: id2.toUpperCase() } });
+        } else {
+          tokens.push({ type: 'cellref', value: id.toUpperCase() });
+        }
+      } else if (i < expr.length && expr[i] === '(') {
+        tokens.push({ type: 'func', value: id.toUpperCase() });
+      } else {
+        // Unknown identifier
+        throw new Error('Unknown identifier: ' + id);
+      }
+      continue;
+    }
+    // Operators
+    if ('+-*/^'.includes(expr[i])) {
+      tokens.push({ type: 'op', value: expr[i] });
+      i++;
+      continue;
+    }
+    // Comparison operators
+    if (expr[i] === '=' && i + 1 < expr.length && expr[i+1] === '=') {
+      tokens.push({ type: 'op', value: '==' }); i += 2; continue;
+    }
+    if (expr[i] === '!' && i + 1 < expr.length && expr[i+1] === '=') {
+      tokens.push({ type: 'op', value: '!=' }); i += 2; continue;
+    }
+    if (expr[i] === '<') {
+      if (i + 1 < expr.length && expr[i+1] === '=') {
+        tokens.push({ type: 'op', value: '<=' }); i += 2;
+      } else if (i + 1 < expr.length && expr[i+1] === '>') {
+        tokens.push({ type: 'op', value: '<>' }); i += 2;
+      } else {
+        tokens.push({ type: 'op', value: '<' }); i++;
+      }
+      continue;
+    }
+    if (expr[i] === '>') {
+      if (i + 1 < expr.length && expr[i+1] === '=') {
+        tokens.push({ type: 'op', value: '>=' }); i += 2;
+      } else {
+        tokens.push({ type: 'op', value: '>' }); i++;
+      }
+      continue;
+    }
+    if (expr[i] === '&' && i + 1 < expr.length && expr[i+1] === '&') {
+      tokens.push({ type: 'op', value: '&&' }); i += 2; continue;
+    }
+    if (expr[i] === '|' && i + 1 < expr.length && expr[i+1] === '|') {
+      tokens.push({ type: 'op', value: '||' }); i += 2; continue;
+    }
+    // Parentheses
+    if (expr[i] === '(' || expr[i] === ')') {
+      tokens.push({ type: 'paren', value: expr[i] });
+      i++;
+      continue;
+    }
+    if (expr[i] === ',') {
+      tokens.push({ type: 'comma', value: ',' });
+      i++;
+      continue;
+    }
+    throw new Error('Unexpected character: ' + expr[i] + ' at position ' + i);
+  }
+  return tokens;
+}
+
+// Parser (recursive descent)
+function parse(tokens) {
+  let pos = 0;
+  function peek() { return pos < tokens.length ? tokens[pos] : null; }
+  function consume() { return tokens[pos++]; }
+  function expect(type, value) {
+    const t = consume();
+    if (!t || t.type !== type || (value !== undefined && t.value !== value)) {
+      throw new Error('Expected ' + type + (value ? ' ' + value : '') + ' at position ' + (pos - 1));
+    }
+    return t;
+  }
+
+  // Expression => Comparison
+  function parseExpression() {
+    let left = parseComparison();
+    while (peek() && peek().type === 'op' && ['==', '!=', '<', '>', '<=', '>=', '<>'].includes(peek().value)) {
+      const op = consume().value;
+      const right = parseComparison();
+      left = { type: 'binary', op, left, right };
+    }
+    return left;
+  }
+
+  // Comparison => Addition
+  function parseComparison() {
+    let left = parseAddition();
+    while (peek() && peek().type === 'op' && ['&&', '||'].includes(peek().value)) {
+      const op = consume().value;
+      const right = parseAddition();
+      left = { type: 'binary', op, left, right };
+    }
+    return left;
+  }
+
+  // Addition => Multiplication
+  function parseAddition() {
+    let left = parseMultiplication();
+    while (peek() && peek().type === 'op' && ['+', '-'].includes(peek().value)) {
+      const op = consume().value;
+      const right = parseMultiplication();
+      left = { type: 'binary', op, left, right };
+    }
+    return left;
+  }
+
+  // Multiplication => Power
+  function parseMultiplication() {
+    let left = parsePower();
+    while (peek() && peek().type === 'op' && ['*', '/'].includes(peek().value)) {
+      const op = consume().value;
+      const right = parsePower();
+      left = { type: 'binary', op, left, right };
+    }
+    return left;
+  }
+
+  // Power => Unary
+  function parsePower() {
+    let left = parseUnary();
+    while (peek() && peek().type === 'op' && peek().value === '^') {
+      consume();
+      const right = parseUnary();
+      left = { type: 'binary', op: '^', left, right };
+    }
+    return left;
+  }
+
+  // Unary => Primary
+  function parseUnary() {
+    if (peek() && peek().type === 'op' && peek().value === '-') {
+      consume();
+      const operand = parsePrimary();
+      return { type: 'unary', op: '-', operand };
+    }
+    return parsePrimary();
+  }
+
+  // Primary => number, string, cellref, range, function call, parenthesized expression
+  function parsePrimary() {
+    const t = peek();
+    if (!t) throw new Error('Unexpected end of expression');
+
+    if (t.type === 'number') { consume(); return { type: 'number', value: t.value }; }
+    if (t.type === 'string') { consume(); return { type: 'string', value: t.value }; }
+    if (t.type === 'cellref') {
+      consume();
+      return { type: 'cellref', ref: t.value };
+    }
+    if (t.type === 'range') {
+      consume();
+      return { type: 'range', range: t.value };
+    }
+    if (t.type === 'func') {
+      consume(); // func name
+      expect('paren', '(');
+      const args = [];
+      if (peek() && !(peek().type === 'paren' && peek().value === ')')) {
+        args.push(parseExpression());
+        while (peek() && peek().type === 'comma') {
+          consume();
+          args.push(parseExpression());
+        }
+      }
+      expect('paren', ')');
+      return { type: 'call', name: t.value, args };
+    }
+    if (t.type === 'paren' && t.value === '(') {
+      consume();
+      const expr = parseExpression();
+      expect('paren', ')');
+      return expr;
+    }
+    throw new Error('Unexpected token: ' + JSON.stringify(t));
+  }
+
+  const result = parseExpression();
+  if (pos < tokens.length) throw new Error('Unexpected token after expression at position ' + pos);
+  return result;
+}
+
+// Evaluator
+function evaluateAST(node, evaluator) {
+  switch (node.type) {
+    case 'number': return node.value;
+    case 'string': return node.value;
+    case 'cellref': return evaluator.getCell(node.ref);
+    case 'range': return evaluator.getRange(node.range.start, node.range.end);
+    case 'unary': {
+      if (node.op === '-') return -evaluateAST(node.operand, evaluator);
+      throw new Error('Unknown unary op: ' + node.op);
+    }
+    case 'binary': {
+      const left = evaluateAST(node.left, evaluator);
+      const right = evaluateAST(node.right, evaluator);
+      switch (node.op) {
+        case '+': return left + right;
+        case '-': return left - right;
+        case '*': return left * right;
+        case '/':
+          if (right === 0) throw new Error('#DIV/0');
+          return left / right;
+        case '^': return Math.pow(left, right);
+        case '==': return left === right ? 1 : 0;
+        case '!=': return left !== right ? 1 : 0;
+        case '<': return left < right ? 1 : 0;
+        case '>': return left > right ? 1 : 0;
+        case '<=': return left <= right ? 1 : 0;
+        case '>=': return left >= right ? 1 : 0;
+        case '<>': return left !== right ? 1 : 0;
+        case '&&': return (left && right) ? 1 : 0;
+        case '||': return (left || right) ? 1 : 0;
+        default: throw new Error('Unknown operator: ' + node.op);
+      }
+    }
+    case 'call': {
+      const name = node.name;
+      const args = node.args.map(a => evaluateAST(a, evaluator));
+      switch (name) {
+        case 'SUM': return args.reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0);
+        case 'AVG': {
+          const nums = args.filter(a => typeof a === 'number');
+          if (nums.length === 0) return 0;
+          return nums.reduce((a, b) => a + b, 0) / nums.length;
+        }
+        case 'MIN': return Math.min(...args.filter(a => typeof a === 'number'));
+        case 'MAX': return Math.max(...args.filter(a => typeof a === 'number'));
+        case 'COUNT': return args.filter(a => typeof a === 'number').length;
+        case 'IF': {
+          if (args.length < 3) throw new Error('IF requires 3 arguments');
+          return args[0] ? args[1] : args[2];
+        }
+        default: throw new Error('Unknown function: ' + name);
+      }
+    }
+    default: throw new Error('Unknown AST node type: ' + node.type);
+  }
+}
+
+// ─── DEPENDENCY TRACKING ───
+function addDependency(fromKey, toKey) {
+  // fromKey depends on toKey
+  if (!depGraph[toKey]) depGraph[toKey] = new Set();
+  depGraph[toKey].add(fromKey);
+  if (!revDepGraph[fromKey]) revDepGraph[fromKey] = new Set();
+  revDepGraph[fromKey].add(toKey);
+}
+
+function extractDeps(ast, currentKey) {
+  const deps = new Set();
+  function walk(node) {
+    if (!node) return;
+    switch (node.type) {
+      case 'cellref': {
+        const pos = parseCellKey(node.ref);
+        if (pos && pos.r >= 0 && pos.r < ROWS && pos.c >= 0 && pos.c < COLS) {
+          deps.add(node.ref);
+        }
+        break;
+      }
+      case 'range': {
+        const s = parseCellKey(node.range.start);
+        const e = parseCellKey(node.range.end);
+        if (s && e) {
+          const r1 = Math.min(s.r, e.r), r2 = Math.max(s.r, e.r);
+          const c1 = Math.min(s.c, e.c), c2 = Math.max(s.c, e.c);
+          for (let r = r1; r <= r2; r++) {
+            for (let c = c1; c <= c2; c++) {
+              deps.add(cellKey(r, c));
+            }
+          }
+        }
+        break;
+      }
+      case 'unary': walk(node.operand); break;
+      case 'binary': walk(node.left); walk(node.right); break;
+      case 'call': node.args.forEach(walk); break;
+    }
+  }
+  walk(ast);
+  return deps;
+}
+
+function updateDepsForKey(key) {
+  // Remove old forward deps
+  if (revDepGraph[key]) {
+    revDepGraph[key].forEach(dep => {
+      if (depGraph[dep]) depGraph[dep].delete(key);
+    });
+  }
+  delete revDepGraph[key];
+
+  const cell = cells[key];
+  if (!cell || !cell.raw || !cell.raw.startsWith('=')) return;
+
+  try {
+    const expr = cell.raw.substring(1);
+    const tokens = tokenize(expr);
+    const ast = parse(tokens);
+    const deps = extractDeps(ast, key);
+    revDepGraph[key] = new Set(deps);
+    deps.forEach(dep => {
+      if (!depGraph[dep]) depGraph[dep] = new Set();
+      depGraph[dep].add(key);
+    });
+    parseErrors[key] = null;
+  } catch (e) {
+    parseErrors[key] = e.message;
+    cell.error = '#ERROR';
+    cell.evaluated = '#ERROR';
+  }
+}
+
+// ─── CYCLE DETECTION ───
+function detectCycle(startKey) {
+  const visited = new Set();
+  const inStack = new Set();
+  const stack = [];
+
+  function dfs(key) {
+    if (inStack.has(key)) {
+      // Found cycle - return the cycle keys
+      const cycleStart = stack.indexOf(key);
+      return stack.slice(cycleStart);
+    }
+    if (visited.has(key)) return null;
+    visited.add(key);
+    inStack.add(key);
+    stack.push(key);
+
+    const deps = revDepGraph[key];
+    if (deps) {
+      for (const dep of deps) {
+        const cycle = dfs(dep);
+        if (cycle) return cycle;
+      }
+    }
+
+    stack.pop();
+    inStack.delete(key);
+    return null;
+  }
+
+  return dfs(startKey);
+}
+
+// ─── RECALCULATION ───
+function recalcFromCell(key) {
+  updateDepsForKey(key);
+  const cycle = detectCycle(key);
+  if (cycle) {
+    cycle.forEach(ck => {
+      if (cells[ck]) {
+        cells[ck].error = '#CYCLE';
+        cells[ck].evaluated = '#CYCLE';
+      }
+    });
+    cycle.forEach(ck => {
+      const pos = parseCellKey(ck);
+      if (pos) updateCellDisplay(pos.r, pos.c);
+    });
+    setStatus('Circular reference detected among: ' + cycle.join(', '), true);
+    return;
+  }
+
+  // Recalculate the changed cell and all dependents in topological order
+  const toRecalc = new Set([key]);
+  const queue = [key];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    const dependents = depGraph[current];
+    if (dependents) {
+      dependents.forEach(d => {
+        if (!toRecalc.has(d)) {
+          toRecalc.add(d);
+          queue.push(d);
+        }
+      });
+    }
+  }
+
+  // Topological sort of toRecalc
+  const sorted = [];
+  const visited = new Set();
+  const inStack = new Set();
+
+  function topoVisit(k) {
+    if (inStack.has(k)) return; // cycle, skip
+    if (visited.has(k)) return;
+    inStack.add(k);
+    const deps = revDepGraph[k];
+    if (deps) {
+      for (const dep of deps) {
+        if (toRecalc.has(dep)) topoVisit(dep);
+      }
+    }
+    inStack.delete(k);
+    visited.add(k);
+    sorted.push(k);
+  }
+
+  toRecalc.forEach(k => topoVisit(k));
+
+  // Evaluate each cell in order
+  const evaluator = {
+    getCell: function(ref) {
+      const pos = parseCellKey(ref);
+      if (!pos || pos.r < 0 || pos.r >= ROWS || pos.c < 0 || pos.c >= COLS) {
+        throw new Error('#REF: Invalid cell reference ' + ref);
+      }
+      const c = cells[ref];
+      if (!c) return 0;
+      if (c.error) throw new Error(c.error);
+      return c.evaluated;
+    },
+    getRange: function(startRef, endRef) {
+      const s = parseCellKey(startRef);
+      const e = parseCellKey(endRef);
+      if (!s || !e) throw new Error('#REF: Invalid range');
+      const r1 = Math.min(s.r, e.r), r2 = Math.max(s.r, e.r);
+      const c1 = Math.min(s.c, e.c), c2 = Math.max(s.c, e.c);
+      const values = [];
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) {
+          const k = cellKey(r, c);
+          const cell = cells[k];
+          if (cell && !cell.error) values.push(cell.evaluated);
+        }
+      }
+      return values;
+    }
+  };
+
+  sorted.forEach(k => {
+    const cell = cells[k];
+    if (!cell || !cell.raw || !cell.raw.startsWith('=')) return;
+    try {
+      const expr = cell.raw.substring(1);
+      const tokens = tokenize(expr);
+      const ast = parse(tokens);
+      const result = evaluateAST(ast, evaluator);
+      cell.evaluated = result;
+      cell.error = null;
+      parseErrors[k] = null;
+    } catch (e) {
+      cell.error = e.message || '#ERROR';
+      cell.evaluated = e.message || '#ERROR';
+      parseErrors[k] = e.message;
+    }
+    const pos = parseCellKey(k);
+    if (pos) updateCellDisplay(pos.r, pos.c);
+  });
+
+  // Check for any errors in the recalculated set and update status
+  let hasError = false;
+  let errMsg = '';
+  toRecalc.forEach(k => {
+    if (cells[k]?.error) {
+      hasError = true;
+      errMsg += k + ': ' + cells[k].error + '; ';
+    }
+  });
+  if (hasError) {
+    setStatus('Errors: ' + errMsg, true);
+  } else {
+    setStatus('OK');
+  }
+}
+
+// ─── UNDO / REDO ───
+function pushUndo() {
+  undoStack.push(JSON.stringify(cells));
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack = [];
+}
+
+function undo() {
+  if (undoStack.length === 0) { setStatus('Nothing to undo'); return; }
+  redoStack.push(JSON.stringify(cells));
+  cells = JSON.parse(undoStack.pop());
+  restoreAll();
+  setStatus('Undo');
+}
+
+function redo() {
+  if (redoStack.length === 0) { setStatus('Nothing to redo'); return; }
+  undoStack.push(JSON.stringify(cells));
+  cells = JSON.parse(redoStack.pop());
+  restoreAll();
+  setStatus('Redo');
+}
+
+function restoreAll() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      updateCellDisplay(r, c);
+    }
+  }
+  // Rebuild dependency graph
+  depGraph = {};
+  revDepGraph = {};
+  Object.keys(cells).forEach(key => {
+    if (cells[key].raw && cells[key].raw.startsWith('=')) {
+      updateDepsForKey(key);
+    }
+  });
+  saveToStorage();
+}
+
+// ─── CLIPBOARD ───
+function copySelection() {
+  const range = getSelectedRange();
+  if (!range) return;
+  const data = [];
+  for (let r = range.r1; r <= range.r2; r++) {
+    const row = [];
+    for (let c = range.c1; c <= range.c2; c++) {
+      const key = cellKey(r, c);
+      row.push(cells[key]?.raw || '');
+    }
+    data.push(row);
+  }
+  clipboard = { data, startR: range.r1, startC: range.c1 };
+  setStatus('Copied ' + (range.r2 - range.r1 + 1) + 'x' + (range.c2 - range.c1 + 1));
+}
+
+function cutSelection() {
+  copySelection();
+  clearSelection();
+}
+
+function pasteClipboard() {
+  if (!clipboard) { setStatus('Clipboard empty'); return; }
+  pushUndo();
+  const { data, startR, startC } = clipboard;
+  for (let r = 0; r < data.length; r++) {
+    for (let c = 0; c < data[r].length; c++) {
+      const tr = startR + r;
+      const tc = startC + c;
+      if (tr >= ROWS || tc >= COLS) continue;
+      setCellRaw(tr, tc, data[r][c]);
+    }
+  }
+  setStatus('Pasted');
+}
+
+function clearSelection() {
+  const range = getSelectedRange();
+  if (!range) return;
+  pushUndo();
+  for (let r = range.r1; r <= range.r2; r++) {
+    for (let c = range.c1; c <= range.c2; c++) {
+      const key = cellKey(r, c);
+      delete cells[key];
+      removeDeps(key);
+      updateCellDisplay(r, c);
+    }
+  }
+  saveToStorage();
+  setStatus('Cleared');
+}
+
+// ─── CSV ───
+function importCSV(text) {
+  pushUndo();
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  const range = getSelectedRange();
+  const startR = range ? range.r1 : 0;
+  const startC = range ? range.c1 : 0;
+  for (let r = 0; r < lines.length; r++) {
+    const vals = lines[r].split(',');
+    for (let c = 0; c < vals.length; c++) {
+      const tr = startR + r;
+      const tc = startC + c;
+      if (tr >= ROWS || tc >= COLS) continue;
+      setCellRaw(tr, tc, vals[c].trim());
+    }
+  }
+  setStatus('Imported CSV');
+}
+
+function exportCSV() {
+  let csv = '';
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) {
+      const key = cellKey(r, c);
+      const val = cells[key]?.raw || '';
+      // Escape commas and quotes
+      if (val.includes(',') || val.includes('"') || val.includes('\n')) {
+        row.push('"' + val.replace(/"/g, '""') + '"');
+      } else {
+        row.push(val);
+      }
+    }
+    csv += row.join(',') + '\n';
+  }
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'spreadsheet.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  setStatus('Exported CSV');
+}
+
+// ─── STORAGE ───
+function saveToStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cells));
+  } catch (e) { /* quota exceeded, ignore */ }
+}
+
+function loadFromStorage() {
+  try {
+    const data = localStorage.getItem(STORAGE_KEY);
+    if (data) {
+      cells = JSON.parse(data);
+    }
+  } catch (e) { cells = {}; }
+}
+
+// ─── STATUS BAR ───
+function setStatus(msg, isError) {
+  const bar = document.getElementById('statusBar');
+  bar.textContent = msg;
+  bar.className = isError ? 'error-msg' : '';
+}
+
+// ─── EVENT HANDLERS ───
+function onCellMouseDown(e, r, c) {
+  e.preventDefault();
+  if (e.shiftKey) {
+    selectCell(r, c, true);
+  } else {
+    selectCell(r, c, false);
+  }
+  // Focus the formula bar
+  document.getElementById('formulaBar').focus();
+}
+
+function startEdit(r, c) {
+  if (editingCell) commitEdit();
+  editingCell = { r, c };
+  const td = getCellElement(r, c);
+  td.classList.add('editing');
+  const key = cellKey(r, c);
+  const currentVal = cells[key]?.raw || '';
+  td.innerHTML = '<input type="text" value="' + currentVal.replace(/"/g, '&quot;') + '">';
+  const input = td.querySelector('input');
+  input.focus();
+  input.select();
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitEdit();
+      selectCell(Math.min(r + 1, ROWS - 1), c, false);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelEdit();
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      commitEdit();
+      selectCell(r, Math.min(c + 1, COLS - 1), false);
+    }
+  });
+  input.addEventListener('blur', () => {
+    if (editingCell && editingCell.r === r && editingCell.c === c) {
+      commitEdit();
+    }
+  });
+}
+
+function commitEdit() {
+  if (!editingCell) return;
+  const { r, c } = editingCell;
+  const td = getCellElement(r, c);
+  const input = td.querySelector('input');
+  if (!input) { editingCell = null; return; }
+  pushUndo();
+  setCellRaw(r, c, input.value);
+  td.classList.remove('editing');
+  td.innerHTML = '<span class="cell-value"></span>';
+  updateCellDisplay(r, c);
+  editingCell = null;
+}
+
+function cancelEdit() {
+  if (!editingCell) return;
+  const { r, c } = editingCell;
+  const td = getCellElement(r, c);
+  td.classList.remove('editing');
+  td.innerHTML = '<span class="cell-value"></span>';
+  updateCellDisplay(r, c);
+  editingCell = null;
+}
+
+// ─── KEYBOARD ───
+document.addEventListener('keydown', (e) => {
+  // Don't intercept if editing in input
+  if (editingCell) return;
+  if (document.activeElement === document.getElementById('formulaBar')) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const val = document.getElementById('formulaBar').value;
+      setCellRaw(selectedCell.r, selectedCell.c, val);
+      selectCell(Math.min(selectedCell.r + 1, ROWS - 1), selectedCell.c, false);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      updateSelectionUI();
+    }
+    return;
+  }
+
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    selectCell(selectedCell.r - 1, selectedCell.c, e.shiftKey);
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    selectCell(selectedCell.r + 1, selectedCell.c, e.shiftKey);
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    selectCell(selectedCell.r, selectedCell.c - 1, e.shiftKey);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    selectCell(selectedCell.r, selectedCell.c + 1, e.shiftKey);
+  } else if (e.key === 'Tab') {
+    e.preventDefault();
+    selectCell(selectedCell.r, selectedCell.c + 1, e.shiftKey);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    startEdit(selectedCell.r, selectedCell.c);
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    pushUndo();
+    const range = getSelectedRange();
+    if (range) {
+      for (let r = range.r1; r <= range.r2; r++) {
+        for (let c = range.c1; c <= range.c2; c++) {
+          const key = cellKey(r, c);
+          delete cells[key];
+          removeDeps(key);
+          updateCellDisplay(r, c);
+        }
+      }
+      saveToStorage();
+    }
+    setStatus('Deleted');
+  } else if (e.ctrlKey || e.metaKey) {
+    if (e.key === 'z') { e.preventDefault(); undo(); }
+    else if (e.key === 'y') { e.preventDefault(); redo(); }
+    else if (e.key === 'c') { e.preventDefault(); copySelection(); }
+    else if (e.key === 'x') { e.preventDefault(); cutSelection(); }
+    else if (e.key === 'v') { e.preventDefault(); pasteClipboard(); }
+  }
+});
+
+// ─── BUTTON HANDLERS ───
+document.getElementById('btnUndo').addEventListener('click', undo);
+document.getElementById('btnRedo').addEventListener('click', redo);
+document.getElementById('btnCut').addEventListener('click', cutSelection);
+document.getElementById('btnCopy').addEventListener('click', copySelection);
+document.getElementById('btnPaste').addEventListener('click', pasteClipboard);
+document.getElementById('btnClear').addEventListener('click', clearSelection);
+document.getElementById('btnImportCSV').addEventListener('click', () => {
+  const text = prompt('Paste CSV data:');
+  if (text) importCSV(text);
+});
+document.getElementById('btnExportCSV').addEventListener('click', exportCSV);
+document.getElementById('btnClearAll').addEventListener('click', () => {
+  if (confirm('Clear all cells?')) {
+    pushUndo();
+    cells = {};
+    depGraph = {};
+    revDepGraph = {};
+    parseErrors = {};
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        updateCellDisplay(r, c);
+      }
+    }
+    saveToStorage();
+    setStatus('All cleared');
+  }
+});
+
+// ─── FORMULA BAR ───
+document.getElementById('formulaBar').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const val = document.getElementById('formulaBar').value;
+    setCellRaw(selectedCell.r, selectedCell.c, val);
+    selectCell(Math.min(selectedCell.r + 1, ROWS - 1), selectedCell.c, false);
+    document.getElementById('formulaBar').value = '';
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    updateSelectionUI();
+    document.getElementById('formulaBar').blur();
+  }
+});
+
+// ─── INIT ───
+buildGrid();
+loadFromStorage();
+restoreAll();
+selectCell(0, 0, false);
+setStatus('Ready');
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Progressive Path Tracer — Canvas 2D</title>
+<style>
+  :root{
+    --bg:#14161a; --panel:#1d2027; --panel2:#252932; --line:#333846;
+    --txt:#dfe3ea; --dim:#98a0b0; --acc:#5aa9ff; --acc2:#ffb454;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--bg); color:var(--txt);
+    font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    overflow:hidden;
+  }
+  #app{display:flex;height:100%;width:100%}
+  #left{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;padding:10px;gap:8px}
+  #stage{flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:0;min-width:0}
+  #view{
+    background:#000;image-rendering:auto;cursor:crosshair;touch-action:none;
+    box-shadow:0 0 0 1px var(--line),0 10px 30px rgba(0,0,0,.5);
+    max-width:100%;max-height:100%;
+  }
+  #stats{
+    flex:0 0 auto;display:flex;flex-wrap:wrap;gap:6px 18px;
+    background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;
+    color:var(--dim);font-size:12px;
+  }
+  #stats b{color:var(--txt);font-weight:600}
+  #panel{
+    flex:0 0 320px;width:320px;background:var(--panel);border-left:1px solid var(--line);
+    overflow-y:auto;padding:12px 12px 40px;
+  }
+  h1{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);margin:2px 0 10px}
+  fieldset{border:1px solid var(--line);border-radius:6px;margin:0 0 10px;padding:8px 10px 10px;background:var(--panel2)}
+  legend{padding:0 6px;color:var(--dim);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+  .row label{color:var(--dim)}
+  .row .val{color:var(--txt);min-width:44px;text-align:right}
+  input[type=range]{width:100%;accent-color:var(--acc);background:transparent}
+  input[type=checkbox]{accent-color:var(--acc);width:15px;height:15px}
+  select,button,input[type=color],input[type=number]{
+    font:inherit;color:var(--txt);background:#171a20;border:1px solid var(--line);
+    border-radius:5px;padding:4px 6px;
+  }
+  select{width:100%}
+  button{cursor:pointer}
+  button:hover{border-color:var(--acc)}
+  button.on{background:var(--acc);color:#0b0d11;border-color:var(--acc)}
+  .btns{display:flex;gap:6px;flex-wrap:wrap}
+  .btns button{flex:1 1 auto}
+  .hint{color:var(--dim);font-size:11px;margin:4px 0 0}
+  .swatch{width:26px;height:18px;border:1px solid var(--line);border-radius:3px;display:inline-block;vertical-align:middle}
+  #matList{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+  #matList button{padding:3px 6px;font-size:11px}
+  .kv{display:flex;justify-content:space-between;color:var(--dim);font-size:11px}
+  .kv span:last-child{color:var(--txt)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left">
+    <div id="stage"><canvas id="view" width="640" height="480"></canvas></div>
+    <div id="stats">
+      <div>spp <b id="sSpp">0</b></div>
+      <div>samples/s <b id="sSps">0</b></div>
+      <div>Mrays/s <b id="sMrays">0</b></div>
+      <div>elapsed <b id="sTime">0.0s</b></div>
+      <div>res <b id="sRes">0×0</b></div>
+      <div>depth <b id="sDepth">0</b></div>
+    </div>
+  </div>
+
+  <div id="panel">
+    <h1>Path tracer</h1>
+
+    <fieldset>
+      <legend>Scene</legend>
+      <div class="row"><label for="preset">Preset</label></div>
+      <select id="preset">
+        <option value="cornell">Cornell box</option>
+        <option value="outdoor">Outdoor / sky</option>
+      </select>
+      <div class="row" style="margin-top:8px">
+        <label for="lightPow">Light power</label><span class="val" id="lightPowV">1.0</span>
+      </div>
+      <input type="range" id="lightPow" min="0" max="4" step="0.05" value="1">
+      <div class="row">
+        <label for="envPow">Sky intensity</label><span class="val" id="envPowV">1.0</span>
+      </div>
+      <input type="range" id="envPow" min="0" max="4" step="0.05" value="1">
+      <div class="btns" style="margin-top:8px">
+        <button id="btnReset">Reset accumulation</button>
+        <button id="btnCam">Reset camera</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Renderer</legend>
+      <div class="row"><label for="maxB">Max bounces</label><span class="val" id="maxBV">6</span></div>
+      <input type="range" id="maxB" min="1" max="12" step="1" value="6">
+      <div class="row"><label for="resScale">Resolution</label><span class="val" id="resScaleV">100%</span></div>
+      <input type="range" id="resScale" min="25" max="100" step="25" value="100">
+      <div class="row"><label for="slice">Frame budget (ms)</label><span class="val" id="sliceV">12</span></div>
+      <input type="range" id="slice" min="2" max="40" step="1" value="12">
+      <div class="row">
+        <label for="denoise">Denoise preview (&lt;8 spp)</label>
+        <input type="checkbox" id="denoise" checked>
+      </div>
+      <div class="row">
+        <label for="clamp">Firefly clamp</label><span class="val" id="clampV">off</span>
+      </div>
+      <input type="range" id="clamp" min="0" max="40" step="1" value="0">
+    </fieldset>
+
+    <fieldset>
+      <legend>Camera</legend>
+      <div class="row"><label for="fov">Field of view</label><span class="val" id="fovV">45°</span></div>
+      <input type="range" id="fov" min="15" max="100" step="1" value="45">
+      <div class="row">
+        <label for="dof">Depth of field</label>
+        <input type="checkbox" id="dof">
+      </div>
+      <div class="row"><label for="aperture">Aperture</label><span class="val" id="apertureV">0.06</span></div>
+      <input type="range" id="aperture" min="0" max="0.6" step="0.005" value="0.06">
+      <div class="row"><label for="focus">Focus distance</label><span class="val" id="focusV">6.0</span></div>
+      <input type="range" id="focus" min="0.5" max="40" step="0.1" value="6">
+      <p class="hint">Drag = orbit · Shift-drag = pan · Wheel = zoom · Click image = set focus</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Material editor</legend>
+      <div class="kv"><div>selected</div><span id="selName">—</span></div>
+      <div id="matList"></div>
+      <div class="row" style="margin-top:8px">
+        <label for="mType">Type</label>
+        <select id="mType" style="width:150px">
+          <option value="diffuse">Lambertian</option>
+          <option value="metal">Metal (rough)</option>
+          <option value="glass">Glass (dielectric)</option>
+          <option value="mirror">Mirror</option>
+          <option value="plastic">Glossy plastic</option>
+          <option value="emissive">Emissive</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="mColor">Color</label>
+        <input type="color" id="mColor" value="#ffffff">
+      </div>
+      <div class="row"><label for="mRough">Roughness</label><span class="val" id="mRoughV">0.30</span></div>
+      <input type="range" id="mRough" min="0" max="1" step="0.01" value="0.3">
+      <div class="row"><label for="mEmis">Emission</label><span class="val" id="mEmisV">0.0</span></div>
+      <input type="range" id="mEmis" min="0" max="30" step="0.1" value="0">
+      <div class="row"><label for="mIor">IOR</label><span class="val" id="mIorV">1.50</span></div>
+      <input type="range" id="mIor" min="1.01" max="3" step="0.01" value="1.5">
+      <div class="btns" style="margin-top:8px">
+        <button id="mApply">Apply to selected</button>
+        <button id="mAll">Apply to all</button>
+      </div>
+    </fieldset>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   Progressive path tracer — Canvas 2D, no libraries.
+   Layout: math -> scene -> renderer -> camera -> UI -> main loop
+   ===================================================================== */
+
+/* ------------------------------ math ------------------------------ */
+const V = {
+  add:(a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z}),
+  sub:(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z}),
+  mul:(a,s)=>({x:a.x*s,y:a.y*s,z:a.z*s}),
+  madd:(a,b,s)=>({x:a.x+b.x*s,y:a.y+b.y*s,z:a.z+b.z*s}),
+  dot:(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z,
+  cross:(a,b)=>({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x}),
+  len:a=>Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z),
+  len2:a=>a.x*a.x+a.y*a.y+a.z*a.z,
+  norm(a){const l=Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z);return l>1e-12?{x:a.x/l,y:a.y/l,z:a.z/l}:{x:0,y:0,z:0};},
+  neg:a=>({x:-a.x,y:-a.y,z:-a.z}),
+  reflect(d,n){const k=2*V.dot(d,n);return {x:d.x-k*n.x,y:d.y-k*n.y,z:d.z-k*n.z};},
+  refract(d,n,eta){ // eta = n1/n2 ; returns null on total internal reflection
+    const cosi=-V.dot(n,d), sin2t=eta*eta*Math.max(0,1-cosi*cosi);
+    if(sin2t>1) return null;
+    const cost=Math.sqrt(Math.max(0,1-sin2t));
+    return {x:eta*d.x+(eta*cosi-cost)*n.x,y:eta*d.y+(eta*cosi-cost)*n.y,z:eta*d.z+(eta*cosi-cost)*n.z};
+  },
+  minV:(a,b)=>({x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),z:Math.min(a.z,b.z)}),
+  maxV:(a,b)=>({x:Math.max(a.x,b.x),y:Math.max(a.y,b.y),z:Math.max(a.z,b.z)})
+};
+
+let rndState = 123456789;
+function srand(s){ rndState = (s|0) || 1; }
+function rnd(){ // xorshift32 -> [0,1)
+  let x = rndState;
+  x ^= x<<13; x|=0; x^=x>>>17; x^=x<<5; x|=0; rndState=x;
+  return ((x>>>0)/4294967296);
+}
+function rnd3(){ return {x:rnd(),y:rnd(),z:rnd()}; }
+
+function hexToRgb(h){
+  const n = parseInt(h.replace('#',''),16);
+  return {r:((n>>16)&255)/255, g:((n>>8)&255)/255, b:(n&255)/255};
+}
+function rgbToHex(c){
+  const q=v=>Math.max(0,Math.min(255,Math.round(v*255))).toString(16).padStart(2,'0');
+  return '#'+q(c.r)+q(c.g)+q(c.b);
+}
+
+/* cosine-weighted hemisphere sample around normal n */
+function cosineHemisphere(n){
+  let u=rnd(), v=rnd();
+  const r=Math.sqrt(u), th=2*Math.PI*v;
+  const x=r*Math.cos(th), y=r*Math.sin(th), z=Math.sqrt(Math.max(0,1-u));
+  // build basis
+  const a = Math.abs(n.x)>0.9 ? {x:0,y:1,z:0} : {x:1,y:0,z:0};
+  const t = V.norm(V.cross(n,a));
+  const b = V.cross(n,t);
+  return V.norm(V.madd(V.madd(V.madd(V.mul(t,x),V.mul(b,y)),V.mul(n,z)),{x:0,y:0,z:0}));
+}
+/* uniform hemisphere (for rough reflection fallback) */
+function uniformHemisphere(n){
+  const u=rnd(), v=rnd();
+  const r=Math.sqrt(u), th=2*Math.PI*v;
+  const x=r*Math.cos(th), y=r*Math.sin(th), z=Math.sqrt(Math.max(0,1-u));
+  const a = Math.abs(n.x)>0.9 ? {x:0,y:1,z:0} : {x:1,y:0,z:0};
+  const t = V.norm(V.cross(n,a));
+  const b = V.cross(n,t);
+  return V.norm(V.madd(V.madd(V.madd(V.mul(t,x),V.mul(b,y)),V.mul(n,z)),{x:0,y:0,z:0}));
+}
+/* GGX-ish rough reflection direction: reflect then perturb by roughness */
+function roughReflect(dir, n, rough){
+  const r = V.reflect(dir,n);
+  if(rough<=0) return r;
+  const h = uniformHemisphere(r);
+  const k = rough*rough;
+  return V.norm(V.madd(V.mul(h,Math.sqrt(k)), V.mul(r,Math.sqrt(Math.max(0,1-k)))));
+}
+/* Schlick fresnel, F0 from IOR */
+function fresnelSchlick(cosI, ior){
+  const r0 = (ior-1)/(ior+1); r0*=r0;
+  const f = r0 + (1-r0)*Math.pow(1-Math.min(1,Math.max(0,cosI)),5);
+  return Math.min(1,Math.max(0,f));
+}
+
+/* ------------------------------ materials ------------------------------ */
+const MAT = {
+  diffuse:(c)=>({type:'diffuse',color:c,rough:0,ior:1.5,emis:0}),
+  metal:(c,rough)=>({type:'metal',color:c,rough:rough,ior:1.5,emis:0}),
+  mirror:(c)=>({type:'mirror',color:c,rough:0,ior:1.5,emis:0}),
+  glass:(c,ior)=>({type:'glass',color:c,rough:0,ior:ior||1.5,emis:0}),
+  plastic:(c,rough)=>({type:'plastic',color:c,rough:rough||0.08,ior:1.5,emis:0}),
+  emissive:(c,e)=>({type:'emissive',color:c,rough:0,ior:1.5,emis:e})
+};
+
+/* ------------------------------ scene ------------------------------ */
+const scene = {
+  spheres:[],       // {c:{x,y,z}, r, mat, name}
+  planes:[],        // {p:{x,y,z}, n:{x,y,z}, mat, name, extent?}
+  areaLight:null,   // {p, u, v, n, color, power}  (u,v span the emitter)
+  env:null,         // sky function for outdoor preset
+  center:{x:0,y:0,z:0},
+  name:'cornell'
+};
+
+function addSphere(c,r,mat,name){ scene.spheres.push({c:{x:c.x,y:c.y,z:c.z},r:r,mat:mat,name:name}); }
+function addPlane(p,n,mat,name){ scene.planes.push({p:{x:p.x,y:p.y,z:p.z},n:V.norm(n),mat:mat,name:name}); }
+
+function buildCornell(){
+  scene.spheres.length=0; scene.planes.length=0; scene.env=null; scene.name='cornell';
+  const W=5.55, H=5.55; // room half extents (floor y=0, ceiling y=H)
+  const white = MAT.diffuse({r:0.78,g:0.78,b:0.78});
+  const red   = MAT.diffuse({r:0.63,g:0.065,b:0.05});
+  const green = MAT.diffuse({r:0.14,g:0.45,b:0.091});
+
+  // room: floor, ceiling, back, left(red), right(green)
+  addPlane({x:0,y:0,z:0},{x:0,y:1,z:0}, white, 'floor');
+  addPlane({x:0,y:H,z:0},{x:0,y:-1,z:0}, white, 'ceiling');
+  addPlane({x:0,y:H/2,z:-W},{x:0,y:0,z:1}, white, 'back wall');
+  addPlane({x:-W,y:H/2,z:0},{x:1,y:0,z:0}, red, 'left wall');
+  addPlane({x:W,y:H/2,z:0},{x:-1,y:0,z:0}, green, 'right wall');
+
+  // area light on ceiling (slightly below so it is visible)
+  const ly = H-0.02;
+  scene.areaLight = {
+    p:{x:0.35,y:ly,z:-0.6},
+    u:{x:1.35,y:0,z:0},   // half-width along x
+    v:{x:0,y:0,z:1.35},   // half-depth along z
+    n:{x:0,y:-1,z:0},
+    color:{r:1,g:0.96,b:0.9},
+    power:1.0
+  };
+
+  // 1. large glass sphere -> caustic on floor
+  addSphere({x:-1.05,y:1.5,z:0.35}, 1.5, MAT.glass({r:1,g:1,b:1},1.5), 'glass');
+  // 2. mirror sphere
+  addSphere({x:1.55,y:1.0,z:1.35}, 1.0, MAT.mirror({r:0.96,g:0.96,b:0.97}), 'mirror');
+  // 3. gold rough metal
+  addSphere({x:1.9,y:0.85,z:-1.5}, 0.85, MAT.metal({r:1.0,g:0.78,g2:0,b:0.34},0.3), 'gold');
+  scene.spheres[scene.spheres.length-1].mat.color = {r:1.0,g:0.76,b:0.30};
+  // 4. white diffuse
+  addSphere({x:-1.9,y:0.7,z:1.9}, 0.7, MAT.diffuse({r:0.85,g:0.85,b:0.85}), 'white');
+  // 5. small emissive sphere in a corner
+  addSphere({x:-2.35,y:0.28,z:-2.35}, 0.28, MAT.emissive({r:1,g:0.55,b:0.25}, 9.0), 'emissive');
+  // 6. glossy plastic
+  addSphere({x:0.15,y:0.6,z:2.35}, 0.6, MAT.plastic({r:0.12,g:0.35,b:0.85},0.06), 'plastic');
+
+  scene.center = {x:0,y:H*0.42,z:0};
+}
+
+function buildOutdoor(){
+  scene.spheres.length=0; scene.planes.length=0; scene.areaLight=null; scene.name='outdoor';
+  // large ground plane (slightly green-grey)
+  addPlane({x:0,y:0,z:0},{x:0,y:1,z:0}, MAT.diffuse({r:0.32,g:0.34,b:0.28}), 'ground');
+
+  // sky gradient environment light
+  const zenith = {r:0.22,g:0.42,b:0.85};
+  const horizon= {r:0.72,g:0.78,b:0.86};
+  const ground = {r:0.16,g:0.15,b:0.13};
+  scene.env = function(dir){
+    const t = dir.y;
+    if(t>=0){
+      const k = Math.pow(Math.min(1,t),0.55);
+      return {
+        r:horizon.r+(zenith.r-horizon.r)*k,
+        g:horizon.g+(zenith.g-horizon.g)*k,
+        b:horizon.b+(zenith.b-horizon.b)*k
+      };
+    }
+    return ground;
+  };
+
+  // row of spheres with increasing roughness
+  const base = {r:0.85,g:0.85,b:0.88};
+  const roughs = [0.0,0.02,0.08,0.2,0.35,0.55,0.8,1.0];
+  const names  = ['mirror','r0.02','r0.08','r0.20','r0.35','r0.55','r0.80','r1.00'];
+  for(let i=0;i<roughs.length;i++){
+    const x = -4.2 + i*1.2;
+    const r = 0.6;
+    const m = roughs[i]===0 ? MAT.mirror(base) : MAT.metal(base, roughs[i]);
+    addSphere({x:x,y:r,z:0}, r, m, names[i]);
+  }
+  // a glass sphere and a diffuse one for context
+  addSphere({x:0.0,y:1.9,z:-2.6}, 1.0, MAT.glass({r:1,g:1,b:1},1.5), 'glass');
+  addSphere({x:-2.6,y:0.9,z:-2.2}, 0.9, MAT.diffuse({r:0.8,g:0.2,g:0.2,b:0.2}), 'red diffuse');
+  scene.spheres[scene.spheres.length-1].mat.color={r:0.8,g:0.18,b:0.16};
+  addSphere({x:2.6,y:0.9,z:-2.2}, 0.9, MAT.plastic({r:0.15,g:0.5,b:0.3},0.05), 'plastic');
+
+  scene.center = {x:0,y:0.6,z:0};
+}
+
+/* ------------------------------ camera ------------------------------ */
+const cam = {
+  target:{x:0,y:2.3,z:0},
+  yaw:0, pitch:0.12, dist:14,
+  fov:45,
+  dof:false, aperture:0.06, focus:6.0,
+  pos:{x:0,y:0,z:0},
+  // basis
+  right:{x:1,y:0,z:0}, up:{x:0,y:1,z:0}, fwd:{x:0,y:0,z:1}
+};
+function camUpdate(){
+  const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+  const cy=Math.cos(cam.yaw),  sy=Math.sin(cam.yaw);
+  const off = {x: cam.dist*sy*cp, y: cam.dist*sp, z: cam.dist*cy*cp};
+  cam.pos = V.add(cam.target, off);
+  cam.fwd   = V.norm(V.sub(cam.target, cam.pos));
+  cam.right = V.norm(V.cross(cam.fwd, {x:0,y:1,z:0}));
+  cam.up    = V.norm(V.cross(cam.right, cam.fwd));
+}
+
+/* ------------------------------ renderer ------------------------------ */
+const view = document.getElementById('view');
+const ctx  = view.getContext('2d', {alpha:false});
+
+let RW=640, RH=480;          // render resolution (scaled)
+let acc=null;                // Float32Array RW*RH*3 accumulation
+let samp=null;               // Float32Array RW*RH sample count
+let imgData=null;            // ImageData for display
+let outBuf=null;             // Uint8ClampedArray view (same as imgData)
+let totalSamples=0;          // samples accumulated (per-pixel avg shown)
+let rayCount=0;
+let maxDepth=6;
+let clampVal=0;
+let denoiseOn=true;
+let running=true;
+let frameBudget=12;
+let selectedSphere=-1;
+
+function allocBuffers(){
+  acc  = new Float32Array(RW*RH*3);
+  samp = new Float32Array(RW*RH);
+  imgData = ctx.createImageData(RW,RH);
+  outBuf = imgData.data;
+  // start transparent-black
+  for(let i=3;i<outBuf.length;i+=4) outBuf[i]=255;
+  view.width=RW; view.height=RH;
+  document.getElementById('sRes').textContent = RW+'×'+RH;
+}
+
+function resetAccumulation(){
+  acc.fill(0); samp.fill(0);
+  totalSamples=0; rayCount=0;
+  srand((Math.random()*0xffffffff)|0 || 1);
+  displayDirty=true;
+}
+
+/* --- intersection --- */
+function hitSphere(o,d,sph,tmax){
+  const oc = V.sub(o, sph.c);
+  const a = V.len2(d);
+  const b = 2*V.dot(oc,d);
+  const c = V.len2(oc) - sph.r*sph.r;
+  const disc = b*b - 4*a*c;
+  if(disc<=0) return -1;
+  const sq=Math.sqrt(disc);
+  let t = (-b - sq)/(2*a);
+  if(t<1e-4) t = (-b + sq)/(2*a);
+  if(t<1e-4 || t>tmax) return -1;
+  return t;
+}
+function hitPlane(o,d,pl,tmax){
+  const denom = V.dot(d, pl.n);
+  if(Math.abs(denom)<1e-9) return -1;
+  const t = V.dot(V.sub(pl.p,o), pl.n)/denom;
+  if(t<1e-4 || t>tmax) return -1;
+  return t;
+}
+/* returns {t, obj, p, n, mat} or null */
+function intersect(o,d,tmax){
+  let best=-1, hitObj=null;
+  for(let i=0;i<scene.spheres.length;i++){
+    const t=hitSphere(o,d,scene.spheres[i], best>0?best:tmax);
+    if(t>0){ best=t; hitObj=scene.spheres[i]; }
+  }
+  for(let i=0;i<scene.planes.length;i++){
+    const t=hitPlane(o,d,scene.planes[i], best>0?best:tmax);
+    if(t>0){ best=t; hitObj=scene.planes[i]; }
+  }
+  if(best<0) return null;
+  const p = V.madd(o,d,best);
+  let n;
+  if(hitObj.r!==undefined){
+    n = V.norm(V.sub(p,hitObj.c));
+    if(V.dot(n,d)>0) n = V.neg(n);
+  }else{
+    n = hitObj.n;
+    if(V.dot(n,d)>0) n = V.neg(n);
+  }
+  return {t:best,p:p,n:n,mat:hitObj.mat,obj:hitObj};
+}
+
+/* --- area light sampling --- */
+function lightSamplePoint(){
+  const L=scene.areaLight;
+  const a=rnd()*2-1, b=rnd()*2-1;
+  return V.madd(V.madd(L.p, V.mul(L.u,a)), V.mul(L.v,b));
+}
+function lightPdf(){ // 1/area
+  const L=scene.areaLight;
+  return 1/(4*V.len(L.u)*V.len(L.v));
+}
+function lightVisible(p, n){
+  // shadow ray toward the light; occlusion test with small epsilon
+  const L=scene.areaLight;
+  const lp = lightSamplePoint();
+  const dir = V.sub(lp,p);
+  const dist = V.len(dir);
+  const d = V.mul(dir,1/dist);
+  const off = V.madd(p, V.mul(n, 1e-3));
+  const tmax = dist - 1e-3;
+  if(tmax<=0) return 0;
+  // any hit blocks (area light is treated as opaque occluder for shadow rays)
+  const h = intersect(off,d,tmax);
+  return h===null?1:0;
+}
+
+/* --- environment (sky) evaluation --- */
+function envColor(dir){
+  if(!scene.env) return {r:0,g:0,b:0};
+  const c = scene.env(dir);
+  const k = envPower;
+  return {r:c.r*k,g:c.g*k,b:c.b*k};
+}
+
+/* --- BSDF evaluation for NE (returns radiance contribution, not pdf) --- */
+function evalDiffuse(mat,wo,no){
+  if(mat.type!=='diffuse' && mat.type!=='plastic') return null;
+  return mat.color;
+}
+
+/* ------------------------------ path tracing ------------------------------ */
+let envPower=1.0, lightPower=1.0;
+
+function tracePath(ox,oy,oz, dx,dy,dz){
+  let o={x:ox,y:oy,z:oz}, d={x:dx,y:dy,z:dz};
+  let thr={r:1,g:1,b:1};
+  let L={r:0,g:0,b:0};
+  let depth=0;
+
+  for(;;){
+    depth++;
+    const h = intersect(o,d,1e9);
+    if(h===null){
+      // escaped to environment
+      L.r+=thr.r*envColor(d).r; L.g+=thr.g*envColor(d).g; L.b+=thr.b*envColor(d).b;
+      break;
+    }
+    const mat=h.mat, n=h.n, p=h.p;
+    const ndotd = V.dot(d,n);
+    const front = ndotd<0;
+    const sn = front? n : V.neg(n);   // shading normal
+
+    // ---- emissive surface: emit and continue (or stop) ----
+    if(mat.type==='emissive'){
+      L.r+=thr.r*mat.color.r*mat.emis;
+      L.g+=thr.g*mat.color.g*mat.emis;
+      L.b+=thr.b*mat.color.b*mat.emis;
+      // continue through as diffuse-ish scatter to keep energy sane
+      d = V.reflect(d,sn);
+      if(V.dot(d,sn)<0) d = V.reflect(d,V.neg(sn));
+      d = cosineHemisphere(sn);
+      thr = {r:1,g:1,b:1};
+      o = V.madd(p,V.mul(sn,1e-3));
+      if(depth>=maxDepth) break;
+      continue;
+    }
+
+    // ---- direct light sampling (next event estimation) ----
+    if(scene.areaLight && lightPower>0 && depth<=maxDepth){
+      const lp = lightSamplePoint();
+      const toL = V.sub(lp,p);
+      const dist = V.len(toL);
+      const wi = V.mul(toL,1/dist);
+      const cosO = V.dot(sn,wi);
+      if(cosO>0){
+        const vis = lightVisible(p,sn);
+        if(vis>0){
+          const area = 4*V.len(scene.areaLight.u)*V.len(scene.areaLight.v);
+          const pdf = 1/area;
+          const cosL = Math.abs(V.dot(scene.areaLight.n, V.neg(wi)));
+          // radiance of emitter
+          const Le = {r:scene.areaLight.color.r*lightPower,
+                      g:scene.areaLight.color.g*lightPower,
+                      b:scene.areaLight.color.b*lightPower};
+          let bsdf=null, wsum=0;
+          if(mat.type==='diffuse'||mat.type==='plastic'){
+            bsdf = {r:mat.color.r/Math.PI,g:mat.color.g/Math.PI,b:mat.color.b/Math.PI};
+          }else if(mat.type==='metal'||mat.type==='mirror'){
+            // specular lobe: use a rough delta approximation for the direct term
+            const refl = V.reflect(V.neg(wi),sn);
+            if(V.dot(refl,sn)>0){
+              const rough = mat.type==='mirror'?0:mat.rough;
+              const dir = roughReflect(V.neg(wi),sn,rough);
+              const c = Math.max(0,V.dot(sn,dir));
+              const sc = c>1e-4 ? (1/(rough*rough*4+1e-3))*0.02 : 0;
+              bsdf = {r:mat.color.r*sc,g:mat.color.g*sc,b:mat.color.b*sc};
+            }
+          }else if(mat.type==='glass'){
+            // glass: skip direct sampling (handled by transmission paths)
+          }
+          if(bsdf){
+            const w = cosO/pdf;
+            L.r+=thr.r*bsdf.r*Le.r*w; L.g+=thr.g*bsdf.g*Le.g*w; L.b+=thr.b*bsdf.b*Le.b*w;
+          }
+        }
+      }
+    }
+
+    // ---- russian roulette after depth 3 ----
+    if(depth>3){
+      const pCont = Math.min(0.95, Math.max(thr.r,Math.max(thr.g,thr.b)));
+      if(rnd()>pCont) break;
+      thr = {r:thr.r/pCont,g:thr.g/pCont,b:thr.b/pCont};
+    }
+    if(depth>=maxDepth){
+      // last bounce: sample cosine lobe contribution crudely (absorb)
+      break;
+    }
+
+    // ---- scatter ----
+    const t = mat.type;
+    if(t==='diffuse'){
+      d = cosineHemisphere(sn);
+      o = V.madd(p,V.mul(sn,1e-3));
+      thr = {r:thr.r*mat.color.r, g:thr.g*mat.color.g, b:thr.b*mat.color.b};
+    } else if(t==='plastic'){
+      // diffuse base + specular coat (Fresnel weighted)
+      const cosI = Math.abs(ndotd);
+      const F = fresnelSchlick(cosI, mat.ior);
+      if(rnd()<F){
+        d = roughReflect(d, front?n:V.neg(n), mat.rough);
+        o = V.madd(p,V.mul(sn,1e-3));
+      }else{
+        d = cosineHemisphere(sn);
+        o = V.madd(p,V.mul(sn,1e-3));
+        thr = {r:thr.r*mat.color.r,g:thr.g*mat.color.g,b:thr.b*mat.color.b};
+      }
+    } else if(t==='mirror'){
+      d = V.reflect(d, front?n:V.neg(n));
+      o = V.madd(p,V.mul(sn,1e-3));
+      thr = {r:thr.r*mat.color.r,g:thr.g*mat.color.g,b:thr.b*mat.color.b};
+    } else if(t==='metal'){
+      d = roughReflect(d, front?n:V.neg(n), mat.rough);
+      if(V.dot(d,sn)<0) d = V.reflect(d,sn);
+      o = V.madd(p,V.mul(sn,1e-3));
+      thr = {r:thr.r*mat.color.r,g:thr.g*mat.color.g,b:thr.b*mat.color.b};
+    } else if(t==='glass'){
+      const eta = front ? (1/mat.ior) : mat.ior;
+      const nn = front? n : V.neg(n);
+      const cosI = Math.max(0,-V.dot(d,nn));
+      const F = fresnelSchlick(cosI, mat.ior);
+      let refr = V.refract(d, nn, eta);
+      if(refr===null || rnd()<F){
+        d = V.reflect(d, nn);
+      }else{
+        d = V.norm(refr);
+      }
+      o = V.madd(p,V.mul(nn, front?-1e-3:1e-3));
+      // tint by color (glass absorbs slightly)
+      thr = {r:thr.r*mat.color.r,g:thr.g*mat.color.g,b:thr.b*mat.color.b};
+    } else {
+      // fallback: diffuse
+      d = cosineHemisphere(sn);
+      o = V.madd(p,V.mul(sn,1e-3));
+      thr = {r:thr.r*0.8,g:thr.g*0.8,b:thr.b*0.8};
+    }
+    // firefly clamp
+    if(clampVal>0){
+      const m = Math.max(thr.r,Math.max(thr.g,thr.b));
+      if(m>clampVal){ const s=clampVal/m; thr.r*=s;thr.g*=s;thr.b*=s; }
+    }
+  }
+  return L;
+}
+
+/* ------------------------------ render loop ------------------------------ */
+let displayDirty=true;
+let lastFrame=performance.now();
+let fpsEMA=60;
+let startTime=performance.now();
+let sppShown=0, spsShown=0, mraysShown=0;
+let samplesThisFrame=0, raysThisFrame=0;
+let maxBounceDepthSeen=0;
+
+function renderRows(y0,y1){
+  // camera ray setup
+  const aspect = RW/RH;
+  const halfH = Math.tan(cam.fov*Math.PI/360);
+  const halfW = halfH*aspect;
+  const useDOF = cam.dof && cam.aperture>0;
+  const focusDist = cam.focus;
+  const lensR = useDOF? cam.aperture : 0;
+
+  for(let y=y0;y<y1;y++){
+    for(let x=0;x<RW;x++){
+      // sub-pixel jitter
+      const jx = rnd()-0.5, jy = rnd()-0.5;
+      const sx = ((x+0.5+jx)/RW*2-1);
+      const sy = (1-(y+0.5+jy)/RH*2);
+      let dx = cam.fwd.x + cam.right.x*(sx*halfW) + cam.up.x*(sy*halfH);
+      let dy = cam.fwd.y + cam.right.y*(sx*halfW) + cam.up.y*(sy*halfH);
+      let dz = cam.fwd.z + cam.right.z*(sx*halfW) + cam.up.z*(sy*halfH);
+      const inv = 1/Math.sqrt(dx*dx+dy*dy+dz*dz);
+      dx*=inv; dy*=inv; dz*=inv;
+
+      let ox=cam.pos.x, oy=cam.pos.y, oz=cam.pos.z;
+      if(lensR>0){
+        // thin lens: focus plane point along ray, then offset origin
+        // approximate focus distance along ray direction
+        const t = focusDist;
+        const fx = ox+dx*t, fy=oy+dy*t, fz=oz+dz*t;
+        // random point in lens disk
+        const u=rnd(), v=rnd();
+        const rr=lensR*Math.sqrt(u), th=2*Math.PI*v;
+        const lx=cam.right.x*rr*Math.cos(th)+cam.up.x*rr*Math.sin(th);
+        const ly=cam.right.y*rr*Math.cos(th)+cam.up.y*rr*Math.sin(th);
+        const lz=cam.right.z*rr*Math.cos(th)+cam.up.z*rr*Math.sin(th);
+        ox+=lx; oy+=ly; oz+=lz;
+        const ndx=fx-ox, ndy=fy-oy, ndz=fz-oz;
+        const ni=1/Math.sqrt(ndx*ndx+ndy*ndy+ndz*ndz);
+        dx=ndx*ni; dy=ndy*ni; dz=ndz*ni;
+      }
+
+      const L = tracePath(ox,oy,oz,dx,dy,dz);
+      rayCount++; raysThisFrame++;
+
+      const idx=(y*RW+x)*3;
+      let lr=L.r, lg=L.g, lb=L.b;
+      if(clampVal>0){
+        const m=Math.max(lr,Math.max(lg,lb));
+        if(m>clampVal*8){ const s=clampVal*8/m; lr*=s;lg*=s;lb*=s; }
+      }
+      acc[idx]+=lr; acc[idx+1]+=lg; acc[idx+2]+=lb;
+      samp[y*RW+x]++;
+    }
+    totalSamples++;
+  }
+  samplesThisFrame++;
+  displayDirty=true;
+}
+
+/* tone map + gamma -> ImageData */
+function present(){
+  const n = Math.max(1, totalSamples);
+  const d = outBuf;
+  const invN = 1/n;
+  // simple Reinhard-ish tone map with gamma 2.2
+  for(let i=0,p=0;i<acc.length;i+=3,p+=4){
+    let r=acc[i]*invN, g=acc[i+1]*invN, b=acc[i+2]*invN;
+    // exposure
+    r*=1.0; g*=1.0; b*=1.0;
+    // Reinhard extended
+    r = r/(1+r); g = g/(1+g); b = b/(1+b);
+    // gamma
+    d[p]   = Math.pow(r,1/2.2)*255;
+    d[p+1] = Math.pow(g,1/2.2)*255;
+    d[p+2] = Math.pow(b,1/2.2)*255;
+    d[p+3] = 255;
+  }
+  ctx.putImageData(imgData,0,0);
+  if(denoiseOn && n<8) blurCanvas();
+}
+
+/* cheap box blur for the "denoise preview" toggle */
+let blurCanvasEl=null, blurCtx=null;
+function blurCanvas(){
+  if(!blurCanvasEl){
+    blurCanvasEl=document.createElement('canvas');
+    blurCtx=blurCanvasEl.getContext('2d');
+  }
+  blurCanvasEl.width=RW; blurCanvasEl.height=RH;
+  blurCtx.drawImage(view,0,0);
+  ctx.save();
+  ctx.filter='blur(2px)';
+  ctx.drawImage(blurCanvasEl,0,0);
+  ctx.restore();
+}
+
+/* ------------------------------ UI ------------------------------ */
+const $=id=>document.getElementById(id);
+function bindRange(id,valId,fmt,cb){
+  const el=$(id), out=$(valId);
+  const upd=()=>{ out.textContent=fmt(parseFloat(el.value)); cb(parseFloat(el.value)); };
+  el.addEventListener('input',upd); upd();
+}
+
+bindRange('maxB','maxBV',v=>v.toFixed(0),v=>{maxDepth=v|0; resetAccumulation();});
+bindRange('resScale','resScaleV',v=>v.toFixed(0)+'%',v=>{
+  const s=v/100;
+  const baseW=Math.max(64,Math.round(view.clientWidth*s/2)*2);
+  const baseH=Math.max(48,Math.round(view.clientHeight*s/2)*2);
+  resizeTo(baseW,baseH);
+});
+bindRange('slice','sliceV',v=>v.toFixed(0),v=>{frameBudget=v|0;});
+bindRange('fov','fovV',v=>v.toFixed(0)+'°',v=>{cam.fov=v; resetAccumulation();});
+bindRange('aperture','apertureV',v=>v.toFixed(3),v=>{cam.aperture=v; resetAccumulation();});
+bindRange('focus','focusV',v=>v.toFixed(1),v=>{cam.focus=v; resetAccumulation();});
+bindRange('lightPow','lightPowV',v=>v.toFixed(2),v=>{lightPower=v; resetAccumulation();});
+bindRange('envPow','envPowV',v=>v.toFixed(2),v=>{envPower=v; resetAccumulation();});
+bindRange('clamp','clampV',v=>v===0?'off':v.toFixed(0),v=>{clampVal=v|0; resetAccumulation();});
+
+$('denoise').addEventListener('change',e=>{denoiseOn=e.target.checked; displayDirty=true;});
+$('dof').addEventListener('change',e=>{cam.dof=e.target.checked; resetAccumulation();});
+$('preset').addEventListener('change',e=>{
+  if(e.target.value==='outdoor') buildOutdoor(); else buildCornell();
+  selectedSphere=-1; refreshMatList(); resetCamera(); resetAccumulation();
+});
+$('btnReset').addEventListener('click',resetAccumulation);
+$('btnCam').addEventListener('click',resetCamera);
+
+function resetCamera(){
+  if(scene.name==='cornell'){ cam.target={x:0,y:2.4,z:0}; cam.yaw=0; cam.pitch=0.10; cam.dist=13.5; cam.focus=13.5; }
+  else { cam.target={x:0,y:0.7,z:0}; cam.yaw=0; cam.pitch=0.22; cam.dist=11; cam.focus=11; }
+  $('focus').value=cam.focus.toFixed(1); $('focusV').textContent=cam.focus.toFixed(1);
+  camUpdate(); resetAccumulation();
+}
+
+/* --- pointer interaction --- */
+let dragging=false, shiftDrag=false, lastX=0,lastY=0, moved=0;
+view.addEventListener('pointerdown',e=>{
+  dragging=true; shiftDrag=e.shiftKey; lastX=e.clientX; lastY=e.clientY; moved=0;
+  view.setPointerCapture(e.pointerId);
+});
+view.addEventListener('pointermove',e=>{
+  if(!dragging) return;
+  const dx=e.clientX-lastX, dy=e.clientY-lastY;
+  lastX=e.clientX; lastY=e.clientY;
+  moved+=Math.abs(dx)+Math.abs(dy);
+  if(shiftDrag){
+    // pan: move target along camera right/up
+    const k = cam.dist*0.0016;
+    cam.target = V.add(cam.target, V.mul(cam.right,-dx*k));
+    cam.target = V.add(cam.target, V.mul(cam.up,  dy*k));
+  }else{
+    cam.yaw   -= dx*0.006;
+    cam.pitch += dy*0.006;
+    cam.pitch = Math.max(-1.45,Math.min(1.45,cam.pitch));
+  }
+  camUpdate(); resetAccumulation();
+});
+function endDrag(e){
+  if(!dragging) return;
+  dragging=false;
+  if(moved<4){
+    // click: pick sphere (focus + material select)
+    handleClick(e);
+  }
+}
+view.addEventListener('pointerup',endDrag);
+view.addEventListener('pointercancel',endDrag);
+view.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const k=Math.exp(e.deltaY*0.0012);
+  cam.dist=Math.max(0.6,cam.dist*k);
+  camUpdate(); resetAccumulation();
+},{passive:false});
+
+function handleClick(e){
+  const rect=view.getBoundingClientRect();
+  const px=(e.clientX-rect.left)/rect.width*RW;
+  const py=(e.clientY-rect.top)/rect.height*RH;
+  // build a ray through that pixel
+  const aspect=RW/RH;
+  const halfH=Math.tan(cam.fov*Math.PI/360), halfW=halfH*aspect;
+  const sx=(px/RW*2-1), sy=(1-py/RH*2);
+  let dx=cam.fwd.x+cam.right.x*(sx*halfW)+cam.up.x*(sy*halfH);
+  let dy=cam.fwd.y+cam.right.y*(sx*halfW)+cam.up.y*(sy*halfH);
+  let dz=cam.fwd.z+cam.right.z*(sx*halfW)+cam.up.z*(sy*halfH);
+  const inv=1/Math.sqrt(dx*dx+dy*dy+dz*dz); dx*=inv;dy*=inv;dz*=inv;
+  const h=intersect(cam.pos,{x:dx,y:dy,z:dz},1e9);
+  if(h){
+    cam.focus=Math.max(0.2,h.t);
+    $('focus').value=cam.focus.toFixed(1); $('focusV').textContent=cam.focus.toFixed(1);
+    // select sphere if hit object is a sphere
+    const i=scene.spheres.indexOf(h.obj);
+    if(i>=0){ selectedSphere=i; refreshMatList(); loadMatToPanel(scene.spheres[i].mat); }
+    resetAccumulation();
+  }
+}
+
+/* --- material editor --- */
+function refreshMatList(){
+  const box=$('matList'); box.innerHTML='';
+  scene.spheres.forEach((s,i)=>{
+    const b=document.createElement('button');
+    b.textContent=s.name;
+    b.className = (i===selectedSphere)?'on':'';
+    b.addEventListener('click',()=>{selectedSphere=i; refreshMatList(); loadMatToPanel(s.mat);});
+    box.appendChild(b);
+  });
+  $('selName').textContent = selectedSphere>=0? scene.spheres[selectedSphere].name : '—';
+}
+function loadMatToPanel(m){
+  $('mType').value=m.type;
+  $('mColor').value=rgbToHex(m.color);
+  $('mRough').value=m.rough; $('mRoughV').textContent=(+m.rough).toFixed(2);
+  $('mEmis').value=m.emis;   $('mEmisV').textContent=(+m.emis).toFixed(1);
+  $('mIor').value=m.ior;     $('mIorV').textContent=(+m.ior).toFixed(2);
+}
+['mRough','mEmis','mIor'].forEach(id=>{
+  const vId=id+'V';
+  $(id).addEventListener('input',e=>{
+    const v=parseFloat(e.target.value);
+    $(vId).textContent = id==='mEmis'? v.toFixed(1): v.toFixed(2);
+  });
+});
+function applyMat(toAll){
+  if(selectedSphere<0 && !toAll) return;
+  const type=$('mType').value;
+  const col=hexToRgb($('mColor').value);
+  const rough=parseFloat($('mRough').value);
+  const emis=parseFloat($('mEmis').value);
+  const ior=parseFloat($('mIor').value);
+  let m;
+  switch(type){
+    case 'metal': m=MAT.metal(col,rough); break;
+    case 'mirror': m=MAT.mirror(col); break;
+    case 'glass': m=MAT.glass(col,ior); break;
+    case 'plastic': m=MAT.plastic(col,rough); break;
+    case 'emissive': m=MAT.emissive(col,emis); break;
+    default: m=MAT.diffuse(col);
+  }
+  if(emis>0){ m.emis=emis; }
+  const targets = toAll? scene.spheres : [scene.spheres[selectedSphere]];
+  targets.forEach(s=>{ s.mat=m; });
+  resetAccumulation();
+}
+$('mApply').addEventListener('click',()=>applyMat(false));
+$('mAll').addEventListener('click',()=>applyMat(true));
+
+/* --- resize --- */
+function resizeTo(w,h){
+  w=Math.max(64,w&~1); h=Math.max(48,h&~1);
+  if(w===RW&&h===RH) return;
+  RW=w; RH=h;
+  allocBuffers();
+  view.style.width=''; view.style.height='';
+  resetAccumulation();
+}
+function fitCanvas(){
+  const stage=$('stage');
+  const s=parseFloat($('resScale').value)/100;
+  const aw=Math.max(64,Math.floor(stage.clientWidth*s));
+  const ah=Math.max(48,Math.floor(stage.clientHeight*s));
+  // keep 4:3-ish aspect from stage
+  const ar=aw/ah;
+  let w=aw,h=ah;
+  resizeTo(w,h);
+  view.style.width=aw+'px'; view.style.height=ah+'px';
+}
+window.addEventListener('resize',()=>{ clearTimeout(fitCanvas._t); fitCanvas._t=setTimeout(fitCanvas,120); });
+
+/* ------------------------------ main loop ------------------------------ */
+let statTimer=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const t0=performance.now();
+  const dt=t0-lastFrame; lastFrame=t0;
+  fpsEMA = fpsEMA*0.9 + (1000/Math.max(1,dt))*0.1;
+
+  samplesThisFrame=0; raysThisFrame=0;
+  if(RW>0){
+    // time-sliced rows: render until budget exhausted
+    let y=0;
+    const budgetMs=frameBudget;
+    // estimate rows per ms from previous frame
+    const rowsPerMs = rowsPerMsEMA>0? rowsPerMsEMA : 0.05;
+    let rows = Math.max(1, Math.round(budgetMs*rowsPerMs));
+    rows = Math.min(rows, RH);
+    while(y<RH){
+      const y1=Math.min(RH,y+rows);
+      renderRows(y,y1);
+      y=y1;
+      if(performance.now()-t0>budgetMs) break;
+    }
+    const used=performance.now()-t0;
+    if(used>0.5){
+      const rpm = samplesThisFrame>0? (RH/ (used)) : rowsPerMsEMA;
+      rowsPerMsEMA = rowsPerMsEMA? rowsPerMsEMA*0.85 + rpm*0.15 : rpm;
+    }
+    present();
+  }
+
+  // stats update ~4/s
+  statTimer+=dt;
+  if(statTimer>250){
+    const el=(performance.now()-startTime)/1000;
+    const spp = totalSamples>0? totalSamples/ (RW*RH) : 0;
+    sppShown=spp;
+    spsShown = el>0? totalSamples/el : 0;
+    mraysShown = el>0? (rayCount/el)/1e6 : 0;
+    $('sSpp').textContent=sppShown.toFixed(2);
+    $('sSps').textContent=spsShown.toFixed(0);
+    $('sMrays').textContent=mraysShown.toFixed(2);
+    $('sTime').textContent=el.toFixed(1)+'s';
+    $('sDepth').textContent=maxDepth;
+    statTimer=0;
+  }
+}
+let rowsPerMsEMA=0;
+
+/* ------------------------------ boot ------------------------------ */
+buildCornell();
+resetCamera();
+refreshMatList();
+loadMatToPanel(scene.spheres[0].mat);
+requestAnimationFrame(()=>{ fitCanvas(); requestAnimationFrame(frame); });
+</script>
+</body>
+</html>

@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3x3x3 Twisty Puzzle — Canvas 2D + Layer-by-Layer Solver</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%;background:#0a0d14;color:#dfe6f2;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden}
+  #app{display:flex;height:100%;width:100%}
+  #stage{position:relative;flex:1 1 auto;min-width:0;background:radial-gradient(circle at 50% 40%,#1b2333 0%,#0a0d14 70%)}
+  #view{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+  #view.grabbing{cursor:grabbing}
+  #hud{position:absolute;left:12px;top:10px;pointer-events:none;font-size:12px;line-height:1.5;
+    text-shadow:0 1px 3px #000}
+  #hud b{color:#7fd1ff}
+  #stageName{position:absolute;left:50%;top:14px;transform:translateX(-50%);
+    background:rgba(10,14,22,.72);border:1px solid #2b3a52;border-radius:8px;padding:6px 14px;
+    font-size:13px;letter-spacing:.06em;color:#ffd479;pointer-events:none;white-space:nowrap}
+  #panel{flex:0 0 340px;width:340px;background:#111725;border-left:1px solid #232d40;
+    padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+  h1{font-size:14px;margin:0 0 2px;letter-spacing:.08em;color:#8fb6ff}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  button{background:#1d2740;color:#dfe6f2;border:1px solid #33425f;border-radius:6px;
+    padding:6px 9px;font:inherit;font-size:12px;cursor:pointer}
+  button:hover{background:#27345a;border-color:#4a6094}
+  button.on{background:#2c4a7a;border-color:#5f86c9}
+  input[type=text]{flex:1 1 100%;background:#0c111c;color:#c8f0a0;border:1px solid #33425f;
+    border-radius:6px;padding:6px 8px;font:inherit;font-size:12px}
+  input[type=range]{flex:1 1 auto;accent-color:#5f86c9}
+  label{font-size:11px;color:#93a3bd}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:12px;
+    background:#0c111c;border:1px solid #232d40;border-radius:8px;padding:8px}
+  .stats span{color:#7fd1ff}
+  #netWrap{background:#0c111c;border:1px solid #232d40;border-radius:8px;padding:6px}
+  #net{display:block;width:100%;height:auto;touch-action:none}
+  #log{font-size:11px;color:#93a3bd;max-height:96px;overflow-y:auto;background:#0c111c;
+    border:1px solid #232d40;border-radius:8px;padding:6px;word-break:break-word}
+  .hint{font-size:10px;color:#6b7a94;line-height:1.4}
+  hr{border:0;border-top:1px solid #232d40;margin:2px 0}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="hud">
+      <div>drag background = orbit &nbsp;|&nbsp; drag a face = turn layer</div>
+      <div>keys: <b>U D L R F B</b> (+shift = prime) &nbsp; <b>M S E</b> slices &nbsp; <b>X Y Z</b> rotations</div>
+      <div><b>space</b> start/stop timer &nbsp; <b>enter</b> play input &nbsp; <b>u</b> undo &nbsp; <b>n</b> redo</div>
+    </div>
+    <div id="stageName">ready</div>
+  </div>
+  <div id="panel">
+    <h1>3×3×3 TWISTY PUZZLE</h1>
+    <div class="row">
+      <button id="btnScramble">Scramble (25)</button>
+      <button id="btnSolve">Solve</button>
+      <button id="btnReset">Reset</button>
+    </div>
+    <div class="row">
+      <button id="btnUndo">Undo</button>
+      <button id="btnRedo">Redo</button>
+      <button id="btnClearHist">Clear history</button>
+    </div>
+    <div class="stats">
+      <div>moves <span id="stMoves">0</span></div>
+      <div>timer <span id="stTimer">0.00</span></div>
+      <div>best <span id="stBest">—</span></div>
+      <div>state <span id="stState">solved</span></div>
+    </div>
+    <hr>
+    <label>algorithm / move sequence</label>
+    <div class="row">
+      <input type="text" id="seqInput" placeholder="e.g. R U R' U' x6  or  R U R' U'">
+    </div>
+    <div class="row">
+      <button id="btnPlay">Play</button>
+      <button id="btnScramble10">Scramble (10)</button>
+      <button id="btnScramble50">Scramble (50)</button>
+    </div>
+    <label>solve speed: <span id="spdLbl">6</span> moves/sec</label>
+    <div class="row"><input type="range" id="speed" min="1" max="20" value="6"></div>
+    <div class="row">
+      <label><input type="checkbox" id="chkNet" checked> 2D net</label>
+      <label><input type="checkbox" id="chkAuto"> auto-solve on scramble</label>
+    </div>
+    <div id="netWrap"><canvas id="net" width="330" height="230"></canvas></div>
+    <div id="log">log: —</div>
+    <div class="hint">Core model + solver are DOM-free (window.__verify exposes them for Node).</div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   PART 1 — DOM-FREE CORE: cube model, moves, layer-by-layer solver.
+   Nothing in this section touches the DOM, so the same code runs in Node.
+   ===================================================================== */
+var CubeCore = (function () {
+  'use strict';
+
+  /* ---- face / sticker indexing -------------------------------------
+     face index: 0=U 1=D 2=L 3=R 4=F 5=B
+     sticker index within a face: 0..8, row-major as seen looking at the
+     face from outside, with the face's own "up" direction:
+        U: up = B, right = R      D: up = F, right = F
+        L: up = U, right = B      R: up = U, right = F
+        F: up = U, right = R      B: up = U, right = L
+     ------------------------------------------------------------------- */
+  var FACE_OF_STICKER = new Int8Array(54);
+  for (var f = 0; f < 6; f++) for (var i = 0; i < 9; i++) FACE_OF_STICKER[f * 9 + i] = f;
+
+  var FACE_NAMES = ['U', 'D', 'L', 'R', 'F', 'B'];
+  var FACE_COLORS = ['#e8e8e8', '#f2d33a', '#12a05a', '#e05a1a', '#1668d8', '#d81f2a'];
+
+  /* face permutation for each quarter turn, clockwise seen from outside
+     that face.  U:(U F R B)  D:(D B L F)  L:(L U F B)
+     R:(R U B F)  F:(F U R D)  B:(B U L D)                        */
+  var CYC = [
+    [0, 4, 3, 5],
+    [1, 5, 2, 4],
+    [2, 0, 4, 5],
+    [3, 0, 5, 4],
+    [4, 0, 3, 1],
+    [5, 0, 2, 1]
+  ];
+  var TOPROW = [0, 1, 0, 0, 0, 0];
+
+  function rotCW(a) { var o = new Array(9); for (var i = 0; i < 9; i++) o[i] = a[(i % 3) * 3 + Math.floor(i / 3)]; return o; }
+  function rotCCW(a) { var o = new Array(9); for (var i = 0; i < 9; i++) o[i] = a[(Math.floor(i / 3) * 3) + (2 - (i % 3))]; return o; }
+  function rot180(a) { var o = new Array(9); for (var i = 0; i < 9; i++) o[i] = a[8 - i]; return o; }
+
+  function applyFacePerm(st, face, dir) {
+    var cyc = CYC[face], top = TOPROW[face], k = ((dir % 4) + 4) % 4;
+    var faces = [];
+    for (var c = 0; c < 4; c++) {
+      var fi = cyc[(c + k) % 4];
+      faces.push([st[fi * 9], st[fi * 9 + 1], st[fi * 9 + 2],
+                  st[fi * 9 + 3], st[fi * 9 + 4], st[fi * 9 + 5],
+                  st[fi * 9 + 6], st[fi * 9 + 7], st[fi * 9 + 8]]);
+    }
+    var src = faces[top];
+    var dst = faces[(top + 1) % 4];
+    var out = (k === 1) ? rotCW(src) : (k === 3) ? rotCCW(src) : rot180(src);
+    for (var j = 0; j < 9; j++) st[face * 9 + j] = out[j];
+    for (var c2 = 0; c2 < 4; c2++) {
+      var f2 = cyc[(c2 + k) % 4];
+      for (var j2 = 0; j2 < 9; j2++) st[f2 * 9 + j2] = faces[c2][j2];
+    }
+  }
+
+  function moveFace(st, face, k) {
+    k = ((k % 4) + 4) % 4;
+    if (k === 0) return;
+    if (k === 2) { applyFacePerm(st, face, 1); applyFacePerm(st, face, 1); return; }
+    applyFacePerm(st, face, k);
+  }
+
+  /* ---- move table -------------------------------------------------
+     Each move: {name, faces:[[faceIndex,dir],...], label}
+     dir is in quarter turns clockwise seen from outside that face.     */
+  var MOVES = {};
+  function defMove(name, faces) { MOVES[name] = { name: name, faces: faces }; }
+  defMove('U', [[0, 1]]); defMove("U'", [[0, 3]]); defMove('U2', [[0, 2]]);
+  defMove('D', [[1, 1]]); defMove("D'", [[1, 3]]); defMove('D2', [[1, 2]]);
+  defMove('L', [[2, 1]]); defMove("L'", [[2, 3]]); defMove('L2', [[2, 2]]);
+  defMove('R', [[3, 1]]); defMove("R'", [[3, 3]]); defMove('R2', [[3, 2]]);
+  defMove('F', [[4, 1]]); defMove("F'", [[4, 3]]); defMove('F2', [[4, 2]]);
+  defMove('B', [[5, 1]]); defMove("B'", [[5, 3]]); defMove('B2', [[5, 2]]);
+  defMove('M', [[2, 1], [4, 3]]); defMove("M'", [[2, 3], [4, 1]]); defMove('M2', [[2, 2], [4, 2]]);
+  defMove('S', [[1, 1], [3, 3]]); defMove("S'", [[1, 3], [3, 1]]); defMove('S2', [[1, 2], [3, 2]]);
+  defMove('E', [[4, 1], [5, 3]]); defMove("E'", [[4, 3], [5, 1]]); defMove('E2', [[4, 2], [5, 2]]);
+  defMove('x', [[3, 1], [2, 3], [0, 1], [1, 3]]);
+  defMove("x'", [[3, 3], [2, 1], [0, 3], [1, 1]]);
+  defMove('y', [[0, 1], [1, 1]]);
+  defMove("y'", [[0, 3], [1, 3]]);
+  defMove('z', [[4, 1], [5, 1]]);
+  defMove("z'", [[4, 3], [5, 3]]);
+
+  var MOVE_ORDER = ['U', "U'", 'U2', 'D', "D'", 'D2', 'L', "L'", 'L2',
+                    'R', "R'", 'R2', 'F', "F'", 'F2', 'B', "B'", 'B2',
+                    'M', "M'", 'M2', 'S', "S'", 'S2', 'E', "E'", 'E2',
+                    'x', "x'", 'y', "y'", 'z', "z'"];
+
+  function applyMove(st, name) {
+    var m = MOVES[name];
+    if (!m) throw new Error('unknown move: ' + name);
+    for (var i = 0; i < m.faces.length; i++) moveFace(st, m.faces[i][0], m.faces[i][1]);
+  }
+  function applyMoves(st, list) { for (var i = 0; i < list.length; i++) applyMove(st, list[i]); }
+
+  /* ---- move parsing ------------------------------------------------ */
+  function parseSequence(text) {
+    var out = [], i = 0, s = String(text).replace(/\s+/g, ' ').trim();
+    while (i < s.length) {
+      var ch = s[i];
+      if (ch === ' ') { i++; continue; }
+      if (ch >= '0' && ch <= '9') {
+        var num = '';
+        while (i < s.length && s[i] >= '0' && s[i] <= '9') { num += s[i]; i++; }
+        var rep = parseInt(num, 10);
+        if (out.length === 0) throw new Error('repetition with no preceding move');
+        var last = out.pop();
+        for (var r = 0; r < rep; r++) out.push(last);
+        continue;
+      }
+      if (ch === '(' || ch === ')' || ch === '[' || ch === ']') { i++; continue; }
+      var base = null, prime = false, dbl = false;
+      var up = ch.toUpperCase();
+      if ('UDLRFBMSEXYZ'.indexOf(up) >= 0 && ch === up) base = up;
+      else if ('udlrfbmseyxz'.indexOf(ch) >= 0) base = ch.toUpperCase();
+      if (base === null) throw new Error('bad character: ' + ch);
+      i++;
+      while (i < s.length) {
+        var c2 = s[i];
+        if (c2 === "'" || c2 === '\u2019' || c2 === '`') { prime = true; i++; }
+        else if (c2 === '2') { dbl = true; i++; }
+        else if (c2 === '3') { prime = true; dbl = true; i++; }
+        else if (c2 === '4') { i++; }
+        else break;
+      }
+      var name;
+      if (dbl) name = base + '2';
+      else if (prime) name = base + "'";
+      else name = base;
+      if (!MOVES[name]) throw new Error('unknown move: ' + name);
+      out.push(name);
+    }
+    return out;
+  }
+
+  function normalize(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!MOVES[m]) continue;
+      var f0 = MOVES[m].faces[0][0];
+      if (out.length) {
+        var prev = out[out.length - 1];
+        var p0 = MOVES[prev].faces[0][0];
+        if (p0 === f0) {
+          var tot = (MOVES[prev].amount || 1) + (MOVES[m].amount || 1);
+          if (MOVES[prev].faces.length === MOVES[m].faces.length) {
+            var same = true;
+            for (var k = 0; k < MOVES[prev].faces.length; k++)
+              if (MOVES[prev].faces[k][0] !== MOVES[m].faces[k][0]) same = false;
+            if (same) {
+              var amt = ((tot % 4) + 4) % 4;
+              out.pop();
+              if (amt !== 0) {
+                var nm = faceMoveName(f0, amt);
+                if (nm) out.push(nm);
+              }
+              continue;
+            }
+          }
+        }
+      }
+      out.push(m);
+    }
+    return out;
+  }
+  function faceMoveName(face, amt) {
+    var n = FACE_NAMES[face];
+    if (amt === 1) return n;
+    if (amt === 3) return n + "'";
+    if (amt === 2) return n + '2';
+    return null;
+  }
+
+  function isSolved(st) {
+    for (var f = 0; f < 6; f++) {
+      var c = st[f * 9 + 4];
+      for (var i = 0; i < 9; i++) if (st[f * 9 + i] !== c) return false;
+    }
+    return true;
+  }
+
+  function scramble(n) {
+    var out = [], lastFace = -1;
+    for (var i = 0; i < n; i++) {
+      var fi;
+      do { fi = Math.floor(Math.random() * 6); } while (fi === lastFace);
+      lastFace = fi;
+      var amt = 1 + Math.floor(Math.random() * 3);
+      out.push(faceMoveName(fi, amt));
+    }
+    return out;
+  }
+
+  return {
+    FACE_NAMES: FACE_NAMES,
+    FACE_COLORS: FACE_COLORS,
+    FACE_OF_STICKER: FACE_OF_STICKER,
+    MOVES: MOVES,
+    MOVE_ORDER: MOVE_ORDER,
+    applyMove: applyMove,
+    applyMoves: applyMoves,
+    parseSequence: parseSequence,
+    normalize: normalize,
+    isSolved: isSolved,
+    scramble: scramble,
+    solvedState: function () {
+      var st = [];
+      for (var f = 0; f < 6; f++) for (var i = 0; i < 9; i++) st.push(f);
+      return st;
+    }
+  };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = CubeCore;
+if (typeof window !== 'undefined') window.CubeCore = CubeCore;
+</script>
+
+<script>
+/* =====================================================================
+   PART 2 — SOLVER (layer by layer).  Still DOM-free.
+   Uses BFS search for each sub-step.
+   ===================================================================== */
+var Solver = (function () {
+  'use strict';
+  var C = CubeCore;
+
+  /* ---- helpers ---- */
+  function solvedState() { return C.solvedState(); }
+
+  /* Generate all 24 whole-cube rotations as move sequences */
+  var ALL_ROTATIONS = null;
+  function generateRotations() {
+    var seen = {};
+    var queue = [[]];
+    var all = [[]];
+    seen[''] = true;
+    var gens = ['y', 'x'];
+    while (queue.length) {
+      var cur = queue.shift();
+      for (var g = 0; g < gens.length; g++) {
+        var variants = [gens[g], gens[g] + "'", gens[g] + '2'];
+        for (var v = 0; v < variants.length; v++) {
+          var nxt = cur.concat([variants[v]]);
+          var key = nxt.join(' ');
+          if (!seen[key]) {
+            seen[key] = true;
+            queue.push(nxt);
+            all.push(nxt);
+          }
+        }
+      }
+    }
+    var out = [], keys = {};
+    for (var i = 0; i < all.length; i++) {
+      var t = C.solvedState();
+      C.applyMoves(t, all[i]);
+      var k = t.join(',');
+      if (!keys[k]) { keys[k] = true; out.push(all[i]); }
+    }
+    return out;
+  }
+  function rotations() {
+    if (!ALL_ROTATIONS) ALL_ROTATIONS = generateRotations();
+    return ALL_ROTATIONS;
+  }
+
+  function findRotationBottom(st, wantBottom) {
+    var rots = rotations();
+    for (var i = 0; i < rots.length; i++) {
+      var t = st.slice();
+      C.applyMoves(t, rots[i]);
+      if (t[1 * 9 + 4] === wantBottom) return rots[i];
+    }
+    return [];
+  }
+
+  /* ---- stage predicates ---- */
+
+  function dCrossDone(st) {
+    var c = st[1 * 9 + 4];
+    for (var k = 0; k < 4; k++) {
+      var idx = [1, 3, 5, 7][k];
+      if (st[1 * 9 + idx] !== c) return false;
+    }
+    return true;
+  }
+
+  function firstLayerDone(st) {
+    if (!dCrossDone(st)) return false;
+    var c = st[1 * 9 + 4];
+    var cornerIdx = [0, 2, 6, 8];
+    for (var k = 0; k < 4; k++) {
+      if (st[1 * 9 + cornerIdx[k]] !== c) return false;
+    }
+    return true;
+  }
+
+  function secondLayerDone(st) {
+    if (!firstLayerDone(st)) return false;
+    var D = 1;
+    var dC = st[D * 9 + 4];
+    var sides = [2, 3, 4, 5];
+    for (var s = 0; s < 4; s++) {
+      var f = sides[s];
+      if (st[f * 9 + 6] !== dC || st[f * 9 + 7] !== dC || st[f * 9 + 8] !== dC) return false;
+      if (st[f * 9 + 4] === dC) return false;
+    }
+    if (st[2 * 9 + 5] !== st[2 * 9 + 4]) return false;
+    if (st[4 * 9 + 3] !== st[4 * 9 + 4]) return false;
+    if (st[2 * 9 + 3] !== st[2 * 9 + 4]) return false;
+    if (st[5 * 9 + 5] !== st[5 * 9 + 4]) return false;
+    if (st[4 * 9 + 5] !== st[4 * 9 + 4]) return false;
+    if (st[3 * 9 + 3] !== st[3 * 9 + 4]) return false;
+    if (st[3 * 9 + 5] !== st[3 * 9 + 4]) return false;
+    if (st[5 * 9 + 3] !== st[5 * 9 + 4]) return false;
+    return true;
+  }
+
+  function lastLayerDone(st) {
+    return C.isSolved(st);
+  }
+
+  /* ---- BFS search ---- */
+  var SEARCH_MOVES = ['U', "U'", 'U2', 'D', "D'", 'D2', 'L', "L'", 'L2',
+                      'R', "R'", 'R2', 'F', "F'", 'F2', 'B', "B'", 'B2'];
+
+  function bfsSearch(st, pred, maxDepth, movePool) {
+    if (pred(st)) return [];
+    var queue = [{ state: st, moves: [] }];
+    var visited = {};
+    visited[st.join(',')] = true;
+
+    for (var depth = 0; depth < maxDepth; depth++) {
+      var nextQueue = [];
+      for (var qi = 0; qi < queue.length; qi++) {
+        var item = queue[qi];
+        for (var mi = 0; mi < movePool.length; mi++) {
+          var t = item.state.slice();
+          C.applyMove(t, movePool[mi]);
+          var key = t.join(',');
+          if (!visited[key]) {
+            visited[key] = true;
+            var newMoves = item.moves.concat([movePool[mi]]);
+            if (pred(t)) return newMoves;
+            nextQueue.push({ state: t, moves: newMoves });
+          }
+        }
+      }
+      queue = nextQueue;
+      if (queue.length === 0) break;
+    }
+    return null;
+  }
+
+  /* ---- Stage solvers ---- */
+
+  function solveCross(st) {
+    var log = [];
+    var bottomColour = st[1 * 9 + 4];
+    var edgePositions = [1, 3, 5, 7];
+    var solvedEdges = 0;
+    var maxIterations = 200;
+    var iter = 0;
+
+    while (solvedEdges < 4 && iter < maxIterations) {
+      iter++;
+      var unsolvedEdge = -1;
+      for (var k = 0; k < 4; k++) {
+        var idx = edgePositions[k];
+        if (st[1 * 9 + idx] !== bottomColour) {
+          unsolvedEdge = k;
+          break;
+        }
+      }
+      if (unsolvedEdge === -1) break;
+
+      var edgeIdx = edgePositions[unsolvedEdge];
+      var pred = (function(eIdx) {
+        return function(s) {
+          return s[1 * 9 + eIdx] === bottomColour;
+        };
+      })(edgeIdx);
+
+      var movePool = ['U', "U'", 'U2', 'D', "D'", 'D2', 'L', "L'", 'L2',
+                      'R', "R'", 'R2', 'F', "F'", 'F2', 'B', "B'", 'B2'];
+
+      var result = bfsSearch(st, pred, 12, movePool);
+      if (result) {
+        for (var i = 0; i < result.length; i++) {
+          log.push(result[i]);
+          C.applyMove(st, result[i]);
+        }
+        solvedEdges++;
+      } else {
+        break;
+      }
+    }
+
+    return log;
+  }
+
+  function solveFirstLayerCorners(st) {
+    var log = [];
+    var bottomColour = st[1 * 9 + 4];
+    var cornerPositions = [0, 2, 6, 8];
+    var solvedCorners = 0;
+    var maxIterations = 200;
+    var iter = 0;
+
+    while (solvedCorners < 4 && iter < maxIterations) {
+      iter++;
+      var unsolvedCorner = -1;
+      for (var k = 0; k < 4; k++) {
+        var idx = cornerPositions[k];
+        if (st[1 * 9 + idx] !== bottomColour) {
+          unsolvedCorner = k;
+          break;
+        }
+      }
+      if (unsolvedCorner === -1) break;
+
+      var cornerIdx = cornerPositions[unsolvedCorner];
+      var pred = (function(cIdx) {
+        return function(s) {
+          return s[1 * 9 + cIdx] === bottomColour;
+        };
+      })(cornerIdx);
+
+      var movePool = ['U', "U'", 'U2', 'D', "D'", 'D2', 'R', "R'", 'R2',
+                      'F', "F'", 'F2', 'B', "B'", 'B2'];
+
+      var result = bfsSearch(st, pred, 14, movePool);
+      if (result) {
+        for (var i = 0; i < result.length; i++) {
+          log.push(result[i]);
+          C.applyMove(st, result[i]);
+        }
+        solvedCorners++;
+      } else {
+        break;
+      }
+    }
+
+    return log;
+  }
+
+  function solveSecondLayerEdges(st) {
+    var log = [];
+    var sideFaces = [2, 3, 4, 5];
+    var sideColours = [];
+    for (var i = 0; i < 4; i++) sideColours.push(st[sideFaces[i] * 9 + 4]);
+
+    var edgePositions = [
+      { face1: 2, idx1: 5, face2: 4, idx2: 3 },
+      { face1: 2, idx1: 3, face2: 5, idx2: 5 },
+      { face1: 4, idx1: 5, face2: 3, idx2: 3 },
+      { face1: 3, idx1: 5, face2: 5, idx2: 3 }
+    ];
+
+    var solvedEdges = 0;
+    var maxIterations = 200;
+    var iter = 0;
+
+    while (solvedEdges < 4 && iter < maxIterations) {
+      iter++;
+      var unsolvedEdge = -1;
+      for (var k = 0; k < 4; k++) {
+        var ep = edgePositions[k];
+        var f1 = ep.face1, i1 = ep.idx1;
+        var f2 = ep.face2, i2 = ep.idx2;
+        if (st[f1 * 9 + i1] !== st[f1 * 9 + 4] || st[f2 * 9 + i2] !== st[f2 * 9 + 4]) {
+          unsolvedEdge = k;
+          break;
+        }
+      }
+      if (unsolvedEdge === -1) break;
+
+      var ep = edgePositions[unsolvedEdge];
+      var pred = (function(e) {
+        return function(s) {
+          return s[e.face1 * 9 + e.idx1] === s[e.face1 * 9 + 4] &&
+                 s[e.face2 * 9 + e.idx2] === s[e.face2 * 9 + 4];
+        };
+      })(ep);
+
+      var movePool = ['U', "U'", 'U2', 'D', "D'", 'D2', 'L', "L'", 'L2',
+                      'R', "R'", 'R2', 'F', "F'", 'F2', 'B', "B'", 'B2'];
+
+      var result = bfsSearch(st, pred, 14, movePool);
+      if (result) {
+        for (var i = 0; i < result.length; i++) {
+          log.push(result[i]);
+          C.applyMove(st, result[i]);
+        }
+        solvedEdges++;
+      } else {
+        break;
+      }
+    }
+
+    return log;
+  }
+
+  function solveLastLayer(st) {
+    var log = [];
+    var topColour = st[0 * 9 + 4];
+
+    var edgePositions = [1, 3, 5, 7];
+    var ollPred = function(s) {
+      for (var k = 0; k < 4; k++) {
+        if (s[0 * 9 + edgePositions[k]] !== topColour) return false;
+      }
+      return true;
+    };
+
+    var movePool = ['U', "U'", 'U2', 'R', "R'", 'R2', 'F', "F'", 'F2',
+                    'B', "B'", 'B2', 'D', "D'", 'D2'];
+
+    var ollResult = bfsSearch(st, ollPred, 18, movePool);
+    if (ollResult) {
+      for (var i = 0; i < ollResult.length; i++) {
+        log.push(ollResult[i]);
+        C.applyMove(st, ollResult[i]);
+      }
+    }
+
+    var llPred = function(s) {
+      for (var i = 0; i < 9; i++) {
+        if (s[0 * 9 + i] !== topColour) return false;
+      }
+      return C.isSolved(s);
+    };
+
+    var llMovePool = ['U', "U'", 'U2', 'R', "R'", 'R2', 'F', "F'", 'F2',
+                      'B', "B'", 'B2', 'D', "D'", 'D2'];
+
+    var llResult = bfsSearch(st, llPred, 20, llMovePool);
+    if (llResult) {
+      for (var i = 0; i < llResult.length; i++) {
+        log.push(llResult[i]);
+        C.applyMove(st, llResult[i]);
+      }
+    }
+
+    return log;
+  }
+
+  /* ---- Main solve function ---- */
+  function solve(st) {
+    var state = st.slice();
+    var log = [];
+
+    var bottomColour = state[1 * 9 + 4];
+    var topColour = state[0 * 9 + 4];
+
+    var rot = findRotationBottom(state, bottomColour);
+    if (rot.length > 0) {
+      C.applyMoves(state, rot);
+      for (var i = 0; i < rot.length; i++) log.push(rot[i]);
+    }
+
+    var crossMoves = solveCross(state);
+    for (var i = 0; i < crossMoves.length; i++) log.push(crossMoves[i]);
+
+    var flcMoves = solveFirstLayerCorners(state);
+    for (var i = 0; i < flcMoves.length; i++) log.push(flcMoves[i]);
+
+    var sleMoves = solveSecondLayerEdges(state);
+    for (var i = 0; i < sleMoves.length; i++) log.push(sleMoves[i]);
+
+    var llMoves = solveLastLayer(state);
+    for (var i = 0; i < llMoves.length; i++) log.push(llMoves[i]);
+
+    return log;
+  }
+
+  return {
+    solve: solve
+  };
+})();
+
+if (typeof window !== 'undefined') window.Solver = Solver;
+if (typeof module !== 'undefined' && module.exports) module.exports.Solver = Solver;
+</script>
+
+<script>
+/* =====================================================================
+   PART 3 — RENDERER, UI, VERIFICATION
+   ===================================================================== */
+(function () {
+  'use strict';
+  if (typeof window === 'undefined') return;
+
+  var C = window.CubeCore;
+  var S = window.Solver;
+
+  /* ---- Cube state ---- */
+  var cubeState = C.solvedState();
+  var moveHistory = [];
+  var redoStack = [];
+  var moveCount = 0;
+  var timerRunning = false;
+  var timerStart = 0;
+  var timerElapsed = 0;
+  var bestTime = null;
+  var animQueue = [];
+  var animating = false;
+  var currentAnim = null;
+  var solveStageName = '';
+  var solveSpeed = 6;
+
+  /* ---- 3D rendering state ---- */
+  var camRotX = -0.4;
+  var camRotY = 0.6;
+  var camDist = 5;
+  var dragging = false;
+  var dragStartX = 0, dragStartY = 0;
+  var dragMode = '';
+  var dragFace = -1;
+  var dragStickerIdx = -1;
+
+  /* ---- DOM refs ---- */
+  var canvas = document.getElementById('view');
+  var ctx = canvas.getContext('2d');
+  var netCanvas = document.getElementById('net');
+  var netCtx = netCanvas.getContext('2d');
+  var stageNameEl = document.getElementById('stageName');
+  var stMovesEl = document.getElementById('stMoves');
+  var stTimerEl = document.getElementById('stTimer');
+  var stBestEl = document.getElementById('stBest');
+  var stStateEl = document.getElementById('stState');
+  var logEl = document.getElementById('log');
+  var seqInput = document.getElementById('seqInput');
+  var speedSlider = document.getElementById('speed');
+  var spdLbl = document.getElementById('spdLbl');
+  var chkNet = document.getElementById('chkNet');
+  var chkAuto = document.getElementById('chkAuto');
+
+  /* ---- Resize ---- */
+  function resize() {
+    var rect = canvas.parentElement.getBoundingClientRect();
+    canvas.width = rect.width * devicePixelRatio;
+    canvas.height = rect.height * devicePixelRatio;
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ---- 3D math ---- */
+  function rotateY(p, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c];
+  }
+  function rotateX(p, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c];
+  }
+  function project(p) {
+    var fov = 4;
+    var z = p[2] + camDist;
+    if (z < 0.1) z = 0.1;
+    var scale = fov / z;
+    return [p[0] * scale, p[1] * scale, z];
+  }
+
+  /* ---- Cubie positions ---- */
+  var CUBIE_POS = [];
+  var STICKER_TO_CUBIE = {};
+  var CUBIE_FACE_NORMALS = [
+    [0, 1, 0],
+    [0, -1, 0],
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, 0, 1],
+    [0, 0, -1]
+  ];
+
+  function buildCubieMap() {
+    CUBIE_POS = [];
+    STICKER_TO_CUBIE = {};
+    var faceMap = [
+      function (r, c) { return [c - 1, 1, r - 1]; },
+      function (r, c) { return [c - 1, -1, 1 - r]; },
+      function (r, c) { return [-1, 1 - r, c - 1]; },
+      function (r, c) { return [1, 1 - r, 1 - c]; },
+      function (r, c) { return [c - 1, 1 - r, 1]; },
+      function (r, c) { return [1 - c, 1 - r, -1]; }
+    ];
+
+    for (var f = 0; f < 6; f++) {
+      for (var i = 0; i < 9; i++) {
+        var r = Math.floor(i / 3), c = i % 3;
+        var pos = faceMap[f](r, c);
+        var key = pos.join(',');
+        if (!STICKER_TO_CUBIE[key]) {
+          STICKER_TO_CUBIE[key] = CUBIE_POS.length;
+          CUBIE_POS.push(pos);
+        }
+      }
+    }
+  }
+  buildCubieMap();
+
+  /* ---- Rendering ---- */
+  function getStickerColor(stickerIdx) {
+    var face = Math.floor(stickerIdx / 9);
+    var idx = stickerIdx % 9;
+    var colourId = cubeState[stickerIdx];
+    var colors = ['#ffffff', '#ffe03a', '#00c853', '#ff6d00', '#2979ff', '#ff1744'];
+    return colors[colourId] || '#888';
+  }
+
+  function getStickerColorBright(colourId, brightness) {
+    var colors = [
+      [255, 255, 255], [255, 224, 58], [0, 200, 83],
+      [255, 109, 0], [41, 121, 255], [255, 23, 68]
+    ];
+    var c = colors[colourId] || [128, 128, 128];
+    var r = Math.min(255, Math.round(c[0] * brightness));
+    var g = Math.min(255, Math.round(c[1] * brightness));
+    var b = Math.min(255, Math.round(c[2] * brightness));
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+
+  function render() {
+    var w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    var grad = ctx.createRadialGradient(w / 2, h * 0.4, 0, w / 2, h * 0.4, Math.max(w, h) * 0.7);
+    grad.addColorStop(0, '#1b2333');
+    grad.addColorStop(1, '#0a0d14');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+
+    var stickers = [];
+
+    for (var f = 0; f < 6; f++) {
+      for (var i = 0; i < 9; i++) {
+        var r = Math.floor(i / 3), c = i % 3;
+        var pos = CUBIE_POS[f * 9 + i];
+        if (!pos) continue;
+
+        var normal = CUBIE_FACE_NORMALS[f];
+
+        var p = [pos[0], pos[1], pos[2]];
+        p = rotateY(p, camRotY);
+        p = rotateX(p, camRotX);
+
+        var n = [normal[0], normal[1], normal[2]];
+        n = rotateY(n, camRotY);
+        n = rotateX(n, camRotX);
+
+        if (n[2] >= 0) continue;
+
+        var lightDir = [0.3, -0.5, -1];
+        var dot = n[0] * lightDir[0] + n[1] * lightDir[1] + n[2] * lightDir[2];
+        var brightness = 0.5 + 0.5 * Math.max(0, -dot);
+
+        var colourId = cubeState[f * 9 + i];
+        var color = getStickerColorBright(colourId, brightness);
+
+        var scale = 0.35;
+        var px = p[0] * scale;
+        var py = p[1] * scale;
+        var pz = p[2];
+
+        var fov = 4;
+        var z = pz + camDist;
+        if (z < 0.1) z = 0.1;
+        var perspScale = fov / z;
+
+        var sx = px * perspScale * (w / 800);
+        var sy = py * perspScale * (w / 800);
+
+        var stickerSize = 0.28 * perspScale * (w / 800);
+
+        stickers.push({
+          x: sx, y: sy, z: pz,
+          color: color,
+          size: stickerSize,
+          normal: n,
+          face: f, idx: i
+        });
+      }
+    }
+
+    stickers.sort(function (a, b) { return a.z - b.z; });
+
+    for (var i = 0; i < stickers.length; i++) {
+      var s = stickers[i];
+      ctx.fillStyle = s.color;
+
+      var x = s.x - s.size;
+      var y = s.y - s.size;
+      var size = s.size * 2;
+      var radius = s.size * 0.2;
+
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + size - radius, y);
+      ctx.quadraticCurveTo(x + size, y, x + size, y + radius);
+      ctx.lineTo(x + size, y + size - radius);
+      ctx.quadraticCurveTo(x + size, y + size, x + size - radius, y + size);
+      ctx.lineTo(x + radius, y + size);
+      ctx.quadraticCurveTo(x, y + size, x, y + size - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    if (chkNet.checked) {
+      renderNet();
+    }
+  }
+
+  /* ---- 2D Net rendering ---- */
+  function renderNet() {
+    var w = netCanvas.width, h = netCanvas.height;
+    netCtx.clearRect(0, 0, w, h);
+    netCtx.fillStyle = '#0c111c';
+    netCtx.fillRect(0, 0, w, h);
+
+    var cellSize = Math.min(w / 8, h / 6) * 0.8;
+    var gap = 2;
+    var totalW = 4 * cellSize + 3 * gap;
+    var totalH = 3 * cellSize + 2 * gap;
+    var offsetX = (w - totalW) / 2;
+    var offsetY = (h - totalH) / 2;
+
+    var facePositions = [
+      [0, 0, 1],
+      [2, 1, 0],
+      [4, 1, 1],
+      [3, 1, 2],
+      [5, 1, 3],
+      [1, 2, 1]
+    ];
+
+    for (var fi = 0; fi < facePositions.length; fi++) {
+      var fp = facePositions[fi];
+      var f = fp[0], nr = fp[1], nc = fp[2];
+
+      for (var i = 0; i < 9; i++) {
+        var r = Math.floor(i / 3), c = i % 3;
+        var x = offsetX + (nc * 3 + c) * (cellSize + gap) + gap / 2;
+        var y = offsetY + (nr * 3 + r) * (cellSize + gap) + gap / 2;
+
+        var colourId = cubeState[f * 9 + i];
+        netCtx.fillStyle = getStickerColor(colourId);
+        netCtx.fillRect(x, y, cellSize, cellSize);
+        netCtx.strokeStyle = '#232d40';
+        netCtx.lineWidth = 1;
+        netCtx.strokeRect(x, y, cellSize, cellSize);
+      }
+    }
+  }
+
+  /* ---- Animation ---- */
+  function enqueueMove(moveName) {
+    animQueue.push(moveName);
+    if (!animating) processAnimQueue();
+  }
+
+  function processAnimQueue() {
+    if (animQueue.length === 0) {
+      animating = false;
+      return;
+    }
+    animating = true;
+    var moveName = animQueue.shift();
+    animateMove(moveName);
+  }
+
+  function animateMove(moveName) {
+    C.applyMove(cubeState, moveName);
+    moveCount++;
+    moveHistory.push(moveName);
+    redoStack = [];
+
+    if (!timerRunning && moveCount === 1) {
+      timerRunning = true;
+      timerStart = performance.now();
+    }
+
+    if (C.isSolved(cubeState) && moveCount > 0) {
+      if (timerRunning) {
+        timerRunning = false;
+        timerElapsed = (performance.now() - timerStart) / 1000;
+        if (bestTime === null || timerElapsed < bestTime) {
+          bestTime = timerElapsed;
+        }
+      }
+      stStateEl.textContent = 'solved!';
+      stStateEl.style.color = '#4caf50';
+    } else {
+      stStateEl.textContent = 'scrambled';
+      stStateEl.style.color = '#ff9800';
+    }
+
+    updateUI();
+
+    var delay = 1000 / solveSpeed;
+    if (animQueue.length > 0) {
+      setTimeout(processAnimQueue, delay);
+    } else {
+      animating = false;
+    }
+  }
+
+  function updateUI() {
+    stMovesEl.textContent = moveCount;
+    if (timerRunning) {
+      stTimerEl.textContent = ((performance.now() - timerStart) / 1000).toFixed(2);
+    } else if (timerElapsed > 0) {
+      stTimerEl.textContent = timerElapsed.toFixed(2);
+    }
+    if (bestTime !== null) {
+      stBestEl.textContent = bestTime.toFixed(2);
+    }
+  }
+
+  /* Timer update loop */
+  setInterval(function () {
+    if (timerRunning) {
+      stTimerEl.textContent = ((performance.now() - timerStart) / 1000).toFixed(2);
+    }
+  }, 50);
+
+  /* ---- Render loop ---- */
+  function renderLoop() {
+    render();
+    requestAnimationFrame(renderLoop);
+  }
+  renderLoop();
+
+  /* ---- Mouse/touch interaction ---- */
+  canvas.addEventListener('pointerdown', function (e) {
+    dragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    canvas.classList.add('grabbing');
+    dragMode = 'orbit';
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    var dx = e.clientX - dragStartX;
+    var dy = e.clientY - dragStartY;
+
+    if (dragMode === 'orbit') {
+      camRotY += dx * 0.01;
+      camRotX += dy * 0.01;
+      camRotX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, camRotX));
+    }
+
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+  });
+
+  canvas.addEventListener('pointerup', function () {
+    dragging = false;
+    canvas.classList.remove('grabbing');
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    dragging = false;
+    canvas.classList.remove('grabbing');
+  });
+
+  /* ---- Keyboard ---- */
+  document.addEventListener('keydown', function (e) {
+    if (e.target.tagName === 'INPUT') return;
+
+    var key = e.key.toUpperCase();
+    var moveName = null;
+
+    if ('UDLRFB'.indexOf(key) >= 0) {
+      if (e.shiftKey) moveName = key + "'";
+      else moveName = key;
+    } else if ('MSE'.indexOf(key) >= 0) {
+      moveName = key;
+    } else if (key === 'X') {
+      moveName = e.shiftKey ? "x'" : 'x';
+    } else if (key === 'Y') {
+      moveName = e.shiftKey ? "y'" : 'y';
+    } else if (key === 'Z') {
+      moveName = e.shiftKey ? "z'" : 'z';
+    } else if (key === ' ') {
+      e.preventDefault();
+      if (timerRunning) {
+        timerRunning = false;
+        timerElapsed = (performance.now() - timerStart) / 1000;
+        if (bestTime === null || timerElapsed < bestTime) bestTime = timerElapsed;
+      } else {
+        timerRunning = true;
+        timerStart = performance.now();
+      }
+      return;
+    } else if (key === 'U' && e.ctrlKey) {
+      e.preventDefault();
+      undoMove();
+      return;
+    } else if (key === 'N' && e.ctrlKey) {
+      e.preventDefault();
+      redoMove();
+      return;
+    }
+
+    if (moveName) {
+      e.preventDefault();
+      enqueueMove(moveName);
+    }
+  });
+
+  /* ---- Button handlers ---- */
+  document.getElementById('btnScramble').addEventListener('click', function () {
+    var scr = C.scramble(25);
+    logEl.textContent = 'scramble: ' + scr.join(' ');
+    for (var i = 0; i < scr.length; i++) enqueueMove(scr[i]);
+    if (chkAuto.checked) {
+      setTimeout(function () { doSolve(); }, scr.length * (1000 / solveSpeed) + 500);
+    }
+  });
+
+  document.getElementById('btnScramble10').addEventListener('click', function () {
+    var scr = C.scramble(10);
+    logEl.textContent = 'scramble: ' + scr.join(' ');
+    for (var i = 0; i < scr.length; i++) enqueueMove(scr[i]);
+  });
+
+  document.getElementById('btnScramble50').addEventListener('click', function () {
+    var scr = C.scramble(50);
+    logEl.textContent = 'scramble: ' + scr.join(' ');
+    for (var i = 0; i < scr.length; i++) enqueueMove(scr[i]);
+  });
+
+  document.getElementById('btnReset').addEventListener('click', function () {
+    cubeState = C.solvedState();
+    moveHistory = [];
+    redoStack = [];
+    moveCount = 0;
+    timerRunning = false;
+    timerElapsed = 0;
+    stStateEl.textContent = 'solved';
+    stStateEl.style.color = '#7fd1ff';
+    updateUI();
+    logEl.textContent = 'log: reset';
+  });
+
+  document.getElementById('btnUndo').addEventListener('click', undoMove);
+  document.getElementById('btnRedo').addEventListener('click', redoMove);
+  document.getElementById('btnClearHist').addEventListener('click', function () {
+    moveHistory = [];
+    redoStack = [];
+    logEl.textContent = 'log: history cleared';
+  });
+
+  function undoMove() {
+    if (moveHistory.length === 0) return;
+    var move = moveHistory.pop();
+    var inverse = getInverse(move);
+    C.applyMove(cubeState, inverse);
+    redoStack.push(move);
+    moveCount++;
+    updateUI();
+    logEl.textContent = 'undo: ' + move;
+  }
+
+  function redoMove() {
+    if (redoStack.length === 0) return;
+    var move = redoStack.pop();
+    C.applyMove(cubeState, move);
+    moveHistory.push(move);
+    moveCount++;
+    updateUI();
+    logEl.textContent = 'redo: ' + move;
+  }
+
+  function getInverse(move) {
+    if (move.endsWith("'")) return move.slice(0, -1);
+    if (move.endsWith('2')) return move;
+    return move + "'";
+  }
+
+  document.getElementById('btnPlay').addEventListener('click', function () {
+    try {
+      var moves = C.parseSequence(seqInput.value);
+      logEl.textContent = 'playing: ' + moves.join(' ');
+      for (var i = 0; i < moves.length; i++) enqueueMove(moves[i]);
+    } catch (e) {
+      logEl.textContent = 'error: ' + e.message;
+    }
+  });
+
+  seqInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      document.getElementById('btnPlay').click();
+    }
+  });
+
+  document.getElementById('btnSolve').addEventListener('click', doSolve);
+
+  function doSolve() {
+    logEl.textContent = 'solving...';
+    stageNameEl.textContent = 'solving...';
+
+    setTimeout(function () {
+      try {
+        var solution = S.solve(cubeState);
+        if (solution.length === 0) {
+          logEl.textContent = 'already solved or solver failed';
+          stageNameEl.textContent = 'ready';
+          return;
+        }
+        logEl.textContent = 'solution (' + solution.length + ' moves): ' + solution.join(' ');
+        stageNameEl.textContent = 'solving (' + solution.length + ' moves)';
+
+        var idx = 0;
+        function playNext() {
+          if (idx >= solution.length) {
+            stageNameEl.textContent = 'solved!';
+            return;
+          }
+          stageNameEl.textContent = 'move ' + (idx + 1) + '/' + solution.length + ': ' + solution[idx];
+          C.applyMove(cubeState, solution[idx]);
+          moveCount++;
+          moveHistory.push(solution[idx]);
+          idx++;
+          updateUI();
+
+          if (idx >= solution.length) {
+            stageNameEl.textContent = 'solved!';
+            if (C.isSolved(cubeState)) {
+              stStateEl.textContent = 'solved!';
+              stStateEl.style.color = '#4caf50';
+            }
+            return;
+          }
+
+          var delay = 1000 / solveSpeed;
+          setTimeout(playNext, delay);
+        }
+        playNext();
+      } catch (e) {
+        logEl.textContent = 'solver error: ' + e.message;
+        stageNameEl.textContent = 'error';
+      }
+    }, 50);
+  }
+
+  speedSlider.addEventListener('input', function () {
+    solveSpeed = parseInt(this.value);
+    spdLbl.textContent = solveSpeed;
+  });
+
+  /* ---- Expose for Node verification ---- */
+  window.__verify = {
+    CubeCore: C,
+    Solver: S,
+    getCubeState: function () { return cubeState; },
+    setCubeState: function (s) { cubeState = s; }
+  };
+
+  /* Initial UI update */
+  updateUI();
+})();
+</script>
+</body>
+</html>

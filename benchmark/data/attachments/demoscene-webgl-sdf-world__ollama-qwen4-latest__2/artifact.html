@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDF Raymarched World</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: monospace; color: #ddd; }
+canvas { display: block; width: 100vw; height: 100vh; }
+#overlay {
+  position: fixed; top: 10px; left: 10px; background: rgba(0,0,0,0.75);
+  padding: 12px; border-radius: 6px; font-size: 13px; z-index: 10;
+  max-height: 90vh; overflow-y: auto; min-width: 220px;
+}
+#overlay label { display: block; margin: 4px 0; cursor: pointer; }
+#overlay input[type="range"] { width: 140px; vertical-align: middle; }
+#overlay input[type="checkbox"] { margin-right: 6px; }
+#overlay h3 { margin: 8px 0 4px; font-size: 14px; border-bottom: 1px solid #444; padding-bottom: 2px; }
+#error {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  background: #1a0000; color: #ff4444; padding: 20px; border-radius: 8px;
+  border: 2px solid #ff4444; max-width: 80vw; max-height: 80vh; overflow: auto;
+  display: none; white-space: pre-wrap; font-size: 12px; z-index: 100;
+}
+#info { position: fixed; bottom: 10px; left: 10px; font-size: 11px; color: #888; z-index: 10; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="overlay">
+  <h3>Stats</h3>
+  <div id="stats">FPS: --</div>
+  <h3>Controls</h3>
+  <label>Render Scale: <input type="range" id="scaleSlider" min="0.25" max="1" step="0.05" value="0.5"> <span id="scaleVal">0.5</span></label>
+  <label>Time of Day: <input type="range" id="timeSlider" min="0" max="1" step="0.01" value="0.35"> <span id="timeVal">0.35</span></label>
+  <label><input type="checkbox" id="shadowsChk" checked> Shadows</label>
+  <label><input type="checkbox" id="aoChk" checked> Ambient Occlusion</label>
+  <label><input type="checkbox" id="fogChk" checked> Fog</label>
+  <label><input type="checkbox" id="heatmapChk"> Step Heatmap</label>
+</div>
+<div id="error"></div>
+<div id="info">Click canvas for free flight | WASD+Mouse | Space/Shift up/down | Scroll=speed | T=tour</div>
+<script>
+"use strict";
+
+const canvas = document.getElementById('c');
+const errorDiv = document.getElementById('error');
+const statsDiv = document.getElementById('stats');
+
+function showError(msg) {
+  errorDiv.style.display = 'block';
+  errorDiv.textContent = msg;
+}
+
+const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+if (!gl) { showError('WebGL2 not available in this browser.'); throw new Error('No WebGL2'); }
+
+// --- Shader Sources ---
+const VS = `#version 300 es
+in vec2 aPos;
+void main() {
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform float uTime;
+uniform vec2 uResolution;
+uniform vec3 uCamPos;
+uniform vec3 uCamTarget;
+uniform vec3 uSunDir;
+uniform float uRenderScale;
+uniform bool uShadows;
+uniform bool uAO;
+uniform bool uFog;
+uniform bool uHeatmap;
+uniform float uTimeOfDay;
+
+out vec4 fragColor;
+
+#define PI 3.14159265359
+#define MAX_STEPS 160
+#define MAX_DIST 200.0
+#define SURF_DIST 0.001
+#define WATER_Y -0.5
+
+// --- Noise functions ---
+float hash(float n) { return fract(sin(n)*43758.5453123); }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+vec2 hash2(vec2 p) {
+  return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f*f*(3.0-2.0*f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0,0.0));
+  float c = hash(i + vec2(0.0,1.0));
+  float d = hash(i + vec2(1.0,1.0));
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+}
+
+float terrainFBM(vec2 p, int octaves) {
+  float val = 0.0, amp = 1.0, freq = 1.0, total = 0.0;
+  for(int i = 0; i < 8; i++) {
+    if(i >= octaves) break;
+    val += amp * valueNoise(p * freq);
+    total += amp;
+    amp *= 0.5;
+    freq *= 2.0;
+    p += vec2(5.2, 1.3);
+  }
+  return val / total;
+}
+
+// --- SDF Primitives ---
+float sdSphere(vec3 p, float r) { return length(p) - r; }
+float sdBox(vec3 p, vec3 b) { vec3 q = abs(p) - b; return length(max(q,0.0)) + min(max(q.x,max(q.y,q.z)),0.0); }
+float sdTorus(vec3 p, vec2 t) { vec2 q = vec2(length(p.xz)-t.x, p.y); return length(q)-t.y; }
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
+  vec3 pa = p-a, ba = b-a;
+  float h = clamp(dot(pa,ba)/dot(ba,ba), 0.0, 1.0);
+  return length(pa - ba*h) - r;
+}
+float sdCylinder(vec3 p, float h, float r) {
+  vec2 d = vec2(length(p.xz)-r, abs(p.y)-h);
+  return min(max(d.x,d.y),0.0) + length(max(d,0.0));
+}
+
+// --- SDF Operations ---
+float smin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5*(b-a)/k, 0.0, 1.0);
+  return mix(b, a, h) - k*h*(1.0-h);
+}
+float smax(float a, float b, float k) {
+  return -smin(-a, -b, k);
+}
+
+vec2 opU(vec2 a, vec2 b) { return a.x < b.x ? a : b; }
+
+// --- Scene ---
+float terrainHeight(vec2 p, float dist) {
+  int oct = dist > 60.0 ? 3 : (dist > 30.0 ? 5 : 8);
+  float h = terrainFBM(p * 0.08, oct);
+  h = h * 6.0 - 2.0;
+  // ridges
+  float r = terrainFBM(p * 0.05 + vec2(100.0), oct);
+  h += (1.0 - abs(r * 2.0 - 1.0)) * 3.0 - 1.5;
+  return h;
+}
+
+// Landmark 1: Floating crystal with twisted facets
+float sdCrystal(vec3 p) {
+  p.y -= 8.0;
+  // twist domain
+  float angle = p.y * 0.5 + uTime * 0.3;
+  float ca = cos(angle), sa = sin(angle);
+  vec3 tp = vec3(p.x*ca - p.z*sa, p.y, p.x*sa + p.z*ca);
+  // base shape
+  float d = sdSphere(tp, 1.5);
+  // subtract with rotated boxes for facets
+  for(int i = 0; i < 5; i++) {
+    float fi = float(i);
+    float a = fi * PI * 2.0 / 5.0 + uTime * 0.2;
+    vec3 bp = tp - vec3(cos(a)*2.0, 0.0, sin(a)*2.0);
+    float rot = uTime * 0.5 + fi;
+    float cr = cos(rot), sr = sin(rot);
+    bp.xz = mat2(cr,-sr,sr,cr) * bp.xz;
+    float box = sdBox(bp, vec3(0.8, 1.2, 0.8));
+    d = smax(d, -box, 0.3);
+  }
+  // smooth union with sphere core
+  d = smin(d, sdSphere(tp, 1.0), 0.5);
+  return d;
+}
+
+// Landmark 2: Natural arch
+float sdArch(vec3 p) {
+  p -= vec3(20.0, 2.0, -15.0);
+  // main box
+  float d = sdBox(p, vec3(4.0, 5.0, 2.0));
+  // subtract inner to make arch
+  float inner = sdBox(p - vec3(0.0, -1.0, 0.0), vec3(2.5, 4.5, 3.0));
+  d = smax(d, -inner, 0.5);
+  // subtract cylinder for arch opening
+  float arch = sdCylinder(p - vec3(0.0, 1.0, 0.0), 3.0, 2.0);
+  d = smax(d, -arch, 0.8);
+  // add roughness
+  d += sin(p.x*3.0)*sin(p.y*2.0)*sin(p.z*3.0)*0.15;
+  return d;
+}
+
+// Landmark 3: Ruined tower with repeated windows
+float sdTower(vec3 p) {
+  p -= vec3(-15.0, 0.0, 20.0);
+  // main cylinder
+  float d = sdCylinder(p - vec3(0.0, 6.0, 0.0), 6.0, 2.5);
+  // subtract windows using domain repetition
+  vec3 wp = p;
+  wp.y = mod(wp.y, 3.0) - 1.5;
+  float angle = atan(wp.z, wp.x);
+  float aRep = mod(angle + PI/4.0, PI/2.0) - PI/4.0;
+  vec3 windowP = vec3(cos(angle)*2.5, wp.y, sin(angle)*2.5);
+  float win = sdBox(windowP - vec3(2.5, 0.0, 0.0), vec3(0.5, 0.8, 0.4));
+  d = smax(d, -win, 0.2);
+  // subtract top for ruin effect
+  float ruin = sdBox(p - vec3(1.0, 11.0, 0.0), vec3(3.0, 2.0, 3.0));
+  d = smax(d, -ruin, 0.5);
+  // add some noise
+  d += sin(p.x*5.0)*sin(p.y*3.0)*sin(p.z*4.0)*0.1;
+  return d;
+}
+
+// Terrain SDF
+float sdTerrain(vec3 p, float dist) {
+  float h = terrainHeight(p.xz, dist);
+  return p.y - h;
+}
+
+// Full scene SDF - returns vec2(distance, materialId)
+// Materials: 0=empty, 1=rock, 2=grass, 3=snow, 4=crystal, 5=water, 6=arch, 7=tower
+vec2 scene(vec3 p) {
+  float camDist = length(p - uCamPos);
+  
+  // Terrain
+  float h = terrainHeight(p.xz, camDist);
+  float terrain = p.y - h;
+  vec2 result = vec2(terrain, 1.0); // rock default
+  
+  // Water plane
+  float water = p.y - WATER_Y;
+  if(water < result.x) result = vec2(water, 5.0);
+  
+  // Crystal
+  float crystal = sdCrystal(p);
+  if(crystal < result.x) result = vec2(crystal, 4.0);
+  
+  // Arch
+  float arch = sdArch(p);
+  if(arch < result.x) result = vec2(arch, 6.0);
+  
+  // Tower
+  float tower = sdTower(p);
+  if(tower < result.x) result = vec2(tower, 7.0);
+  
+  return result;
+}
+
+// --- Normals (tetrahedron technique) ---
+vec3 calcNormal(vec3 p) {
+  float e = 0.001;
+  vec2 k = vec2(1.0, -1.0);
+  return normalize(
+    k.xyy * scene(p + k.xyy * e).x +
+    k.yyx * scene(p + k.yyx * e).x +
+    k.yxy * scene(p + k.yxy * e).x +
+    k.xxx * scene(p + k.xxx * e).x
+  );
+}
+
+// --- Soft Shadows ---
+float softShadow(vec3 ro, vec3 rd, float mint, float maxt, float k) {
+  if(!uShadows) return 1.0;
+  float res = 1.0;
+  float t = mint;
+  for(int i = 0; i < 24; i++) {
+    float d = scene(ro + rd * t).x;
+    res = min(res, k * d / t);
+    t += clamp(d, 0.02, 0.5);
+    if(d < 0.001 || t > maxt) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+// --- Ambient Occlusion ---
+float calcAO(vec3 p, vec3 n) {
+  if(!uAO) return 1.0;
+  float occ = 0.0;
+  float sca = 1.0;
+  for(int i = 0; i < 5; i++) {
+    float h = 0.01 + 0.12 * float(i) / 4.0;
+    float d = scene(p + n * h).x;
+    occ += (h - d) * sca;
+    sca *= 0.95;
+  }
+  return clamp(1.0 - 3.0 * occ, 0.0, 1.0);
+}
+
+// --- Sky ---
+vec3 skyColor(vec3 rd, vec3 sunDir) {
+  float t = uTimeOfDay;
+  // Day/night sky gradient
+  float sunHeight = sunDir.y;
+  vec3 dayTop = vec3(0.3, 0.5, 0.9);
+  vec3 dayBot = vec3(0.6, 0.7, 0.9);
+  vec3 nightTop = vec3(0.02, 0.02, 0.06);
+  vec3 nightBot = vec3(0.05, 0.05, 0.1);
+  vec3 sunsetTop = vec3(0.1, 0.1, 0.3);
+  vec3 sunsetBot = vec3(0.8, 0.3, 0.1);
+  
+  float dayFactor = smoothstep(-0.1, 0.3, sunHeight);
+  float sunsetFactor = smoothstep(-0.2, 0.05, sunHeight) * (1.0 - smoothstep(0.05, 0.3, sunHeight));
+  
+  vec3 top = mix(nightTop, dayTop, dayFactor);
+  vec3 bot = mix(nightBot, dayBot, dayFactor);
+  top = mix(top, sunsetTop, sunsetFactor);
+  bot = mix(bot, sunsetBot, sunsetFactor);
+  
+  float gradient = rd.y * 0.5 + 0.5;
+  vec3 col = mix(bot, top, gradient);
+  
+  // Sun disk
+  float sunDot = dot(rd, sunDir);
+  float sunDisk = smoothstep(0.9995, 0.9999, sunDot);
+  vec3 sunCol = mix(vec3(1.0, 0.8, 0.3), vec3(1.0, 0.3, 0.1), sunsetFactor);
+  col += sunDisk * sunCol * 20.0;
+  
+  // Sun glow
+  float glow = pow(max(sunDot, 0.0), 64.0);
+  col += glow * sunCol * 0.5;
+  
+  // Stars at night
+  float nightAmount = 1.0 - dayFactor;
+  if(nightAmount > 0.1 && rd.y > 0.0) {
+    vec2 starUV = rd.xz / (rd.y + 0.01) * 50.0;
+    float star = hash(floor(starUV));
+    star = pow(star, 20.0) * nightAmount;
+    col += vec3(star);
+  }
+  
+  return col;
+}
+
+// --- Material ---
+void getMaterial(float matId, vec3 p, vec3 n, out vec3 albedo, out float roughness, out vec3 emissive) {
+  albedo = vec3(0.5);
+  roughness = 0.8;
+  emissive = vec3(0.0);
+  
+  if(matId < 1.5) {
+    // Rock
+    albedo = vec3(0.35, 0.3, 0.28);
+    roughness = 0.9;
+    // Grass on flat slopes
+    if(n.y > 0.85 && p.y > WATER_Y + 0.5) {
+      albedo = mix(albedo, vec3(0.2, 0.5, 0.15), smoothstep(0.85, 0.95, n.y));
+    }
+    // Snow on high flat areas
+    if(p.y > 4.0 && n.y > 0.7) {
+      float snowAmount = smoothstep(4.0, 6.0, p.y) * smoothstep(0.7, 0.9, n.y);
+      albedo = mix(albedo, vec3(0.9, 0.9, 0.95), snowAmount);
+    }
+  } else if(matId < 3.5) {
+    // Grass
+    albedo = vec3(0.2, 0.5, 0.15);
+    roughness = 0.85;
+  } else if(matId < 4.5) {
+    // Snow
+    albedo = vec3(0.9, 0.9, 0.95);
+    roughness = 0.6;
+  } else if(matId < 5.5) {
+    // Crystal
+    albedo = vec3(0.3, 0.6, 0.9);
+    roughness = 0.1;
+    emissive = vec3(0.2, 0.5, 1.0) * (0.5 + 0.5 * sin(uTime * 2.0));
+  } else if(matId < 6.5) {
+    // Water
+    albedo = vec3(0.1, 0.2, 0.4);
+    roughness = 0.05;
+  } else if(matId < 7.5) {
+    // Arch/tower stone
+    albedo = vec3(0.5, 0.45, 0.4);
+    roughness = 0.85;
+  }
+}
+
+// --- Water normal ---
+vec3 waterNormal(vec3 p) {
+  vec2 uv = p.xz;
+  float t = uTime;
+  float wave1 = sin(uv.x * 2.0 + t * 1.5) * 0.02;
+  float wave2 = sin(uv.y * 3.0 + t * 1.2) * 0.02;
+  float wave3 = sin((uv.x + uv.y) * 1.5 + t * 0.8) * 0.015;
+  float wave4 = sin(uv.x * 5.0 - t * 2.0) * 0.005;
+  float wave5 = sin(uv.y * 4.0 + t * 1.8) * 0.005;
+  return normalize(vec3(wave1 + wave4, 1.0, wave2 + wave3 + wave5));
+}
+
+// --- Tone mapping ---
+vec3 ACESFilm(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.0, 1.0);
+}
+
+// --- Main ---
+void main() {
+  vec2 uv = gl_FragCoord.xy / uResolution;
+  vec2 p = (gl_FragCoord.xy * 2.0 - uResolution) / min(uResolution.x, uResolution.y);
+  
+  // Camera setup
+  vec3 ro = uCamPos;
+  vec3 target = uCamTarget;
+  vec3 forward = normalize(target - ro);
+  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, forward);
+  vec3 rd = normalize(forward * 1.5 + right * p.x + up * p.y);
+  
+  // Sun direction from time of day
+  float sunAngle = uTimeOfDay * PI;
+  vec3 sunDir = normalize(vec3(cos(sunAngle) * 0.5, sin(sunAngle), sin(sunAngle * 0.5) * 0.3));
+  sunDir = normalize(uSunDir);
+  
+  // Raymarching
+  float t = 0.0;
+  float totalSteps = 0.0;
+  vec2 res = vec2(0.0);
+  
+  for(int i = 0; i < MAX_STEPS; i++) {
+    totalSteps = float(i);
+    vec3 pos = ro + rd * t;
+    res = scene(pos);
+    if(res.x < max(SURF_DIST, t * 0.0001)) break;
+    t += res.x;
+    if(t > MAX_DIST) break;
+  }
+  
+  vec3 col = vec3(0.0);
+  
+  if(t < MAX_DIST) {
+    vec3 pos = ro + rd * t;
+    vec3 n = calcNormal(pos);
+    
+    vec3 albedo;
+    float roughness;
+    vec3 emissive;
+    getMaterial(res.y, pos, n, albedo, roughness, emissive);
+    
+    // Water special handling
+    if(res.y > 4.5 && res.y < 5.5) {
+      n = waterNormal(pos);
+      // Fresnel
+      float fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+      fresnel = mix(0.02, 1.0, fresnel);
+      
+      // Reflection
+      vec3 reflDir = reflect(rd, n);
+      vec3 reflCol = skyColor(reflDir, sunDir);
+      
+      // Refraction approximation
+      vec3 deepCol = vec3(0.02, 0.08, 0.15);
+      col = mix(deepCol, reflCol, fresnel);
+      col += emissive;
+    } else {
+      // Lighting
+      vec3 lightDir = sunDir;
+      float NdotL = max(dot(n, lightDir), 0.0);
+      
+      // Shadow
+      float shadow = softShadow(pos + n * 0.02, lightDir, 0.02, 30.0, 8.0);
+      
+      // AO
+      float ao = calcAO(pos, n);
+      
+      // Sun light
+      vec3 sunCol = mix(vec3(1.0, 0.9, 0.7), vec3(1.0, 0.5, 0.2), 1.0 - sunDir.y);
+      vec3 diffuse = albedo * sunCol * NdotL * shadow;
+      
+      // Sky ambient (hemisphere)
+      float hemi = n.y * 0.5 + 0.5;
+      vec3 skyAmb = mix(vec3(0.05, 0.05, 0.1), vec3(0.2, 0.3, 0.5), hemi);
+      skyAmb *= ao;
+      vec3 ambient = albedo * skyAmb;
+      
+      // Rim light
+      float rim = 1.0 - max(dot(n, -rd), 0.0);
+      rim = pow(rim, 3.0);
+      vec3 rimCol = vec3(0.4, 0.5, 0.7) * rim * 0.5;
+      
+      col = diffuse + ambient + rimCol + emissive;
+    }
+    
+    // Distance fog
+    if(uFog) {
+      float fogAmount = 1.0 - exp(-t * 0.015);
+      vec3 fogCol = mix(vec3(0.4, 0.5, 0.6), vec3(0.8, 0.4, 0.2), 1.0 - sunDir.y);
+      fogCol = mix(fogCol, skyColor(rd, sunDir), 0.3);
+      col = mix(col, fogCol, fogAmount);
+    }
+  } else {
+    // Sky
+    col = skyColor(rd, sunDir);
+  }
+  
+  // Step heatmap
+  if(uHeatmap) {
+    float h = totalSteps / float(MAX_STEPS);
+    vec3 heatCol = vec3(h, 0.0, 1.0 - h);
+    col = mix(col, heatCol, 0.7);
+  }
+  
+  // Tone mapping
+  col = ACESFilm(col * 1.2);
+  
+  // Gamma correction
+  col = pow(col, vec3(1.0/2.2));
+  
+  fragColor = vec4(col, 1.0);
+}`;
+
+// --- Shader compilation ---
+function createShader(gl, type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error('Shader compile error:\n' + log);
+  }
+  return shader;
+}
+
+function createProgram(gl, vs, fs) {
+  const program = gl.createProgram();
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(program);
+    gl.deleteProgram(program);
+    throw new Error('Program link error:\n' + log);
+  }
+  return program;
+}
+
+let program;
+try {
+  const vs = createShader(gl, gl.VERTEX_SHADER, VS);
+  const fs = createShader(gl, gl.FRAGMENT_SHADER, FS);
+  program = createProgram(gl, vs, fs);
+} catch(e) {
+  showError(e.message);
+  throw e;
+}
+
+// --- Geometry: full-screen quad ---
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+  -1, -1,  1, -1,  -1, 1,  1, 1
+]), gl.STATIC_DRAW);
+const aPosLoc = gl.getAttribLocation(program, 'aPos');
+gl.enableVertexAttribArray(aPosLoc);
+gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+// --- Uniforms ---
+const locs = {};
+const uniformNames = ['uTime','uResolution','uCamPos','uCamTarget','uSunDir','uRenderScale','uShadows','uAO','uFog','uHeatmap','uTimeOfDay'];
+for(const name of uniformNames) {
+  locs[name] = gl.getUniformLocation(program, name);
+}
+
+// --- State ---
+let renderScale = 0.5;
+let timeOfDay = 0.35;
+let shadowsOn = true, aoOn = true, fogOn = true, heatmapOn = false;
+let startTime = performance.now();
+
+// Camera state
+let camPos = [0, 5, -20];
+let camTarget = [0, 3, 0];
+let freeFlight = false;
+let yaw = 0, pitch = 0;
+let moveSpeed = 10.0;
+let keys = {};
+
+// Auto-tour path (Catmull-Rom spline through landmarks)
+const tourPoints = [
+  { pos: [0, 8, -25], target: [0, 3, 0] },
+  { pos: [10, 6, -15], target: [20, 2, -15] },
+  { pos: [25, 5, -10], target: [20, 2, -15] },
+  { pos: [20, 4, 0], target: [20, 2, -15] },
+  { pos: [5, 6, 10], target: [-15, 6, 20] },
+  { pos: [-10, 8, 15], target: [-15, 6, 20] },
+  { pos: [-15, 10, 25], target: [-15, 6, 20] },
+  { pos: [-5, 12, 5], target: [0, 8, 0] },
+  { pos: [0, 10, -5], target: [0, 8, 0] },
+  { pos: [0, 8, -25], target: [0, 3, 0] },
+];
+
+function catmullRom(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * ((2*p1) + (-p0+p2)*t + (2*p0-5*p1+4*p2-p3)*t2 + (-p0+3*p1-3*p2+p3)*t3);
+}
+
+function getSplinePoint(points, t) {
+  const n = points.length;
+  const scaledT = t * (n - 1);
+  const i = Math.floor(scaledT);
+  const f = scaledT - i;
+  const i0 = Math.max(0, i - 1);
+  const i1 = Math.min(n - 1, i);
+  const i2 = Math.min(n - 1, i + 1);
+  const i3 = Math.min(n - 1, i + 2);
+  
+  const result = [];
+  for(let d = 0; d < 3; d++) {
+    result.push(catmullRom(
+      points[i0].pos[d], points[i1].pos[d], points[i2].pos[d], points[i3].pos[d], f
+    ));
+  }
+  return result;
+}
+
+function getTargetSplinePoint(points, t) {
+  const n = points.length;
+  const scaledT = t * (n - 1);
+  const i = Math.floor(scaledT);
+  const f = scaledT - i;
+  const i0 = Math.max(0, i - 1);
+  const i1 = Math.min(n - 1, i);
+  const i2 = Math.min(n - 1, i + 1);
+  const i3 = Math.min(n - 1, i + 2);
+  
+  const result = [];
+  for(let d = 0; d < 3; d++) {
+    result.push(catmullRom(
+      points[i0].target[d], points[i1].target[d], points[i2].target[d], points[i3].target[d], f
+    ));
+  }
+  return result;
+}
+
+// --- Input ---
+document.addEventListener('keydown', e => { keys[e.code] = true; if(e.code === 'KeyT') { freeFlight = false; } });
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+canvas.addEventListener('click', () => {
+  if(!freeFlight) {
+    canvas.requestPointerLock();
+  }
+});
+
+document.addEventListener('pointerlockchange', () => {
+  freeFlight = document.pointerLockElement === canvas;
+});
+
+document.addEventListener('mousemove', e => {
+  if(freeFlight && document.pointerLockElement === canvas) {
+    yaw -= e.movementX * 0.002;
+    pitch -= e.movementY * 0.002;
+    pitch = Math.max(-Math.PI/2 + 0.01, Math.min(Math.PI/2 - 0.01, pitch));
+  }
+});
+
+document.addEventListener('wheel', e => {
+  if(freeFlight) {
+    moveSpeed = Math.max(1, Math.min(100, moveSpeed * (e.deltaY > 0 ? 0.9 : 1.1)));
+  }
+});
+
+// --- UI ---
+const scaleSlider = document.getElementById('scaleSlider');
+const timeSlider = document.getElementById('timeSlider');
+const scaleVal = document.getElementById('scaleVal');
+const timeVal = document.getElementById('timeVal');
+const shadowsChk = document.getElementById('shadowsChk');
+const aoChk = document.getElementById('aoChk');
+const fogChk = document.getElementById('fogChk');
+const heatmapChk = document.getElementById('heatmapChk');
+
+scaleSlider.addEventListener('input', () => { scaleVal.textContent = scaleSlider.value; });
+timeSlider.addEventListener('input', () => { timeVal.textContent = timeSlider.value; });
+shadowsChk.addEventListener('change', () => { shadowsOn = shadowsChk.checked; });
+aoChk.addEventListener('change', () => { aoOn = aoChk.checked; });
+fogChk.addEventListener('change', () => { fogOn = fogChk.checked; });
+heatmapChk.addEventListener('change', () => { heatmapOn = heatmapChk.checked; });
+
+// --- FPS tracking ---
+let frameCount = 0;
+let lastFPSTime = performance.now();
+let fps = 0;
+let frameTime = 0;
+
+// --- Resize ---
+function resize() {
+  const w = Math.floor(canvas.clientWidth * renderScale);
+  const h = Math.floor(canvas.clientHeight * renderScale);
+  if(canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+}
+
+// --- Render loop ---
+function render() {
+  const now = performance.now();
+  const elapsed = (now - startTime) * 0.001;
+  
+  // FPS
+  frameCount++;
+  if(now - lastFPSTime > 500) {
+    fps = frameCount / ((now - lastFPSTime) * 0.001);
+    frameTime = (now - lastFPSTime) / frameCount;
+    frameCount = 0;
+    lastFPSTime = now;
+    statsDiv.textContent = `FPS: ${fps.toFixed(1)} | Frame: ${frameTime.toFixed(1)}ms`;
+  }
+  
+  renderScale = parseFloat(scaleSlider.value);
+  timeOfDay = parseFloat(timeSlider.value);
+  
+  resize();
+  
+  // Camera update
+  if(freeFlight) {
+    const speed = moveSpeed * 0.016;
+    const forward = [
+      Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      Math.cos(yaw) * Math.cos(pitch)
+    ];
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    
+    if(keys['KeyW']) { camPos[0] += forward[0]*speed; camPos[1] += forward[1]*speed; camPos[2] += forward[2]*speed; }
+    if(keys['KeyS']) { camPos[0] -= forward[0]*speed; camPos[1] -= forward[1]*speed; camPos[2] -= forward[2]*speed; }
+    if(keys['KeyA']) { camPos[0] -= right[0]*speed; camPos[2] -= right[2]*speed; }
+    if(keys['KeyD']) { camPos[0] += right[0]*speed; camPos[2] += right[2]*speed; }
+    if(keys['Space']) { camPos[1] += speed; }
+    if(keys['ShiftLeft'] || keys['ShiftRight']) { camPos[1] -= speed; }
+    
+    camTarget = [camPos[0]+forward[0], camPos[1]+forward[1], camPos[2]+forward[2]];
+  } else {
+    // Auto tour
+    const tourT = (elapsed * 0.03) % 1.0;
+    const pos = getSplinePoint(tourPoints, tourT);
+    const tgt = getTargetSplinePoint(tourPoints, tourT);
+    camPos = pos;
+    camTarget = tgt;
+  }
+  
+  // Sun direction
+  const sunAngle = timeOfDay * PI;
+  const sunDir = [Math.cos(sunAngle) * 0.8, Math.max(0.05, Math.sin(sunAngle)), Math.sin(sunAngle * 0.5) * 0.3];
+  const sunLen = Math.sqrt(sunDir[0]*sunDir[0]+sunDir[1]*sunDir[1]+sunDir[2]*sunDir[2]);
+  sunDir[0] /= sunLen; sunDir[1] /= sunLen; sunDir[2] /= sunLen;
+  
+  // Set uniforms
+  gl.useProgram(program);
+  gl.uniform1f(locs['uTime'], elapsed);
+  gl.uniform2f(locs['uResolution'], canvas.width, canvas.height);
+  gl.uniform3f(locs['uCamPos'], camPos[0], camPos[1], camPos[2]);
+  gl.uniform3f(locs['uCamTarget'], camTarget[0], camTarget[1], camTarget[2]);
+  gl.uniform3f(locs['uSunDir'], sunDir[0], sunDir[1], sunDir[2]);
+  gl.uniform1f(locs['uRenderScale'], renderScale);
+  gl.uniform1i(locs['uShadows'], shadowsOn ? 1 : 0);
+  gl.uniform1i(locs['uAO'], aoOn ? 1 : 0);
+  gl.uniform1i(locs['uFog'], fogOn ? 1 : 0);
+  gl.uniform1i(locs['uHeatmap'], heatmapOn ? 1 : 0);
+  gl.uniform1f(locs['uTimeOfDay'], timeOfDay);
+  
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  
+  requestAnimationFrame(render);
+}
+
+render();
+</script>
+</body>
+</html>

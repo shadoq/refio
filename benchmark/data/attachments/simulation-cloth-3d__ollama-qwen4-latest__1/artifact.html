@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Cloth Simulation</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #1a1a2e; font-family: 'Segoe UI', Arial, sans-serif; overflow: hidden; display: flex; height: 100vh; }
+#sidebar { width: 280px; background: rgba(20,20,40,0.95); padding: 12px; overflow-y: auto; flex-shrink: 0; border-right: 1px solid #333; }
+#sidebar h2 { color: #8af; font-size: 14px; margin: 10px 0 6px; border-bottom: 1px solid #333; padding-bottom: 4px; }
+#sidebar label { color: #aaa; font-size: 11px; display: block; margin-top: 6px; }
+#sidebar input[type=range] { width: 100%; margin: 2px 0; }
+#sidebar select, #sidebar button { width: 100%; padding: 5px; margin: 3px 0; background: #2a2a4a; color: #ddd; border: 1px solid #444; border-radius: 3px; cursor: pointer; font-size: 11px; }
+#sidebar button:hover { background: #3a3a6a; }
+#sidebar button.active { background: #4a4a8a; border-color: #8af; }
+#sidebar .val { color: #8af; float: right; font-size: 11px; }
+#sidebar .row { display: flex; gap: 4px; margin: 3px 0; }
+#sidebar .row button { flex: 1; }
+#canvasWrap { flex: 1; position: relative; }
+canvas { display: block; width: 100%; height: 100%; }
+#hud { position: absolute; top: 8px; left: 8px; color: #8f8; font-size: 11px; font-family: monospace; pointer-events: none; text-shadow: 0 0 4px #000; }
+#info { position: absolute; bottom: 8px; left: 8px; color: #888; font-size: 10px; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="sidebar">
+<h2>Presets</h2>
+<div class="row">
+<button onclick="setPreset('curtain')" id="btnCurtain">Curtain</button>
+<button onclick="setPreset('flag')" id="btnFlag">Flag</button>
+</div>
+<div class="row">
+<button onclick="setPreset('tablecloth')" id="btnTable">Tablecloth</button>
+<button onclick="setPreset('hammock')" id="btnHammock">Hammock</button>
+</div>
+<h2>Grid</h2>
+<label>Resolution <span class="val" id="vRes">50×40</span></label>
+<select id="selRes" onchange="changeRes()">
+<option value="30,24">30×24</option>
+<option value="40,32">40×32</option>
+<option value="50,40" selected>50×40</option>
+<option value="60,48">60×48</option>
+<option value="70,56">70×56</option>
+<option value="80,64">80×64</option>
+</select>
+<h2>Physics</h2>
+<label>Gravity <span class="val" id="vGrav">9.81</span></label>
+<input type="range" id="sGrav" min="0" max="30" step="0.1" value="9.81" oninput="updateParam()">
+<label>Wind Strength <span class="val" id="vWind">5.0</span></label>
+<input type="range" id="sWind" min="0" max="20" step="0.1" value="5" oninput="updateParam()">
+<label>Wind Direction <span class="val" id="vWDir">0°</span></label>
+<input type="range" id="sWDir" min="0" max="360" step="1" value="0" oninput="updateParam()">
+<label>Sub-steps <span class="val" id="vSub">4</span></label>
+<input type="range" id="sSub" min="1" max="10" step="1" value="4" oninput="updateParam()">
+<label>Solver Iterations <span class="val" id="vIter">8</span></label>
+<input type="range" id="sIter" min="1" max="20" step="1" value="8" oninput="updateParam()">
+<label>Damping <span class="val" id="vDamp">0.99</span></label>
+<input type="range" id="sDamp" min="0.9" max="1.0" step="0.001" value="0.99" oninput="updateParam()">
+<h2>Constraints</h2>
+<label>Structural Stiffness <span class="val" id="vSS">0.5</span></label>
+<input type="range" id="sSS" min="0.01" max="1" step="0.01" value="0.5" oninput="updateParam()">
+<label>Shear Stiffness <span class="val" id="vShS">0.3</span></label>
+<input type="range" id="sShS" min="0.01" max="1" step="0.01" value="0.3" oninput="updateParam()">
+<label>Bending Stiffness <span class="val" id="vBS">0.1</span></label>
+<input type="range" id="sBS" min="0.01" max="1" step="0.01" value="0.1" oninput="updateParam()">
+<label>Tear Factor <span class="val" id="vTear">3.0</span></label>
+<input type="range" id="sTear" min="1.5" max="10" step="0.1" value="3" oninput="updateParam()">
+<h2>Collisions</h2>
+<label><input type="checkbox" id="chkSphere" checked> Sphere collision</label>
+<label><input type="checkbox" id="chkGround" checked> Ground collision</label>
+<label><input type="checkbox" id="chkSelf"> Self-collision</label>
+<h2>Display</h2>
+<label><input type="checkbox" id="chkWire"> Wireframe</label>
+<label><input type="checkbox" id="chkParticles"> Show particles</label>
+<label><input type="checkbox" id="chkShadow" checked> Ground shadow</label>
+<div class="row">
+<button onclick="togglePause()" id="btnPause">⏸ Pause</button>
+<button onclick="resetSim()">↺ Reset</button>
+</div>
+</div>
+<div id="canvasWrap">
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="info">Left-drag: grab | Right-drag: orbit | Wheel: zoom | Shift+Right: pan | C: cut | Dbl-click: release pins | Alt+drag: sphere</div>
+</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hud = document.getElementById('hud');
+
+// --- Parameters ---
+let params = {
+    cols: 50, rows: 40, gravity: 9.81, windStrength: 5, windDir: 0,
+    subSteps: 4, iterations: 8, damping: 0.99,
+    structStiff: 0.5, shearStiff: 0.3, bendStiff: 0.1, tearFactor: 3.0,
+    sphereCollision: true, groundCollision: true, selfCollision: false,
+    wireframe: false, showParticles: false, showShadow: true, paused: false
+};
+
+// --- 3D Math ---
+function v3(x,y,z) { return {x:x||0, y:y||0, z:z||0}; }
+function v3add(a,b) { return {x:a.x+b.x, y:a.y+b.y, z:a.z+b.z}; }
+function v3sub(a,b) { return {x:a.x-b.x, y:a.y-b.y, z:a.z-b.z}; }
+function v3scale(a,s) { return {x:a.x*s, y:a.y*s, z:a.z*s}; }
+function v3dot(a,b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+function v3cross(a,b) { return {x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x}; }
+function v3len(a) { return Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z); }
+function v3norm(a) { let l=v3len(a); return l>1e-10?v3scale(a,1/l):v3(0,0,0); }
+function v3lerp(a,b,t) { return {x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, z:a.z+(b.z-a.z)*t}; }
+
+// --- Noise (simplex-like) ---
+const PERM = new Uint8Array(512);
+(function(){let p=[];for(let i=0;i<256;i++)p[i]=i;for(let i=255;i>0;i--){let j=Math.floor(Math.random()*(i+1));[p[i],p[j]]=[p[j],p[i]];}for(let i=0;i<512;i++)PERM[i]=p[i&255];})();
+function fade(t){return t*t*t*(t*(t*6-15)+10);}
+function lerp(a,b,t){return a+t*(b-a);}
+function grad3(hash,x,y,z){let h=hash&15;let u=h<8?x:y;let v=h<4?y:(h===12||h===14?x:z);return((h&1)?-u:u)+((h&2)?-v:v);}
+function noise3D(x,y,z){
+    let X=Math.floor(x)&255,Y=Math.floor(y)&255,Z=Math.floor(z)&255;
+    x-=Math.floor(x);y-=Math.floor(y);z-=Math.floor(z);
+    let u=fade(x),v=fade(y),w=fade(z);
+    let A=PERM[X]+Y,AA=PERM[A]+Z,AB=PERM[A+1]+Z,B=PERM[X+1]+Y,BA=PERM[B]+Z,BB=PERM[B+1]+Z;
+    return lerp(lerp(lerp(grad3(PERM[AA],x,y,z),grad3(PERM[BA],x-1,y,z),u),
+                     lerp(grad3(PERM[AB],x,y-1,z),grad3(PERM[BB],x-1,y-1,z),u),v),
+                lerp(lerp(grad3(PERM[AA+1],x,y,z-1),grad3(PERM[BA+1],x-1,y,z-1),u),
+                     lerp(grad3(PERM[AB+1],x,y-1,z-1),grad3(PERM[BB+1],x-1,y-1,z-1),u),v),w);
+}
+
+// --- Camera ---
+let cam = { theta: 0.3, phi: 0.8, dist: 5, target: v3(0,0,0), fov: 60 };
+let camRight = v3(1,0,0), camUp = v3(0,1,0), camFwd = v3(0,0,1);
+
+function updateCamera() {
+    let ct=Math.cos(cam.theta), st=Math.sin(cam.theta);
+    let cp=Math.cos(cam.phi), sp=Math.sin(cam.phi);
+    let pos = v3(cam.target.x + cam.dist*cp*st, cam.target.y + cam.dist*sp, cam.target.z + cam.dist*cp*ct);
+    camFwd = v3norm(v3sub(cam.target, pos));
+    camRight = v3norm(v3cross(camFwd, v3(0,1,0)));
+    if(v3len(camRight)<0.01) camRight = v3(1,0,0);
+    camUp = v3norm(v3cross(camRight, camFwd));
+    return pos;
+}
+
+function project(p, camPos, W, H) {
+    let d = v3sub(p, camPos);
+    let x = v3dot(d, camRight);
+    let y = v3dot(d, camUp);
+    let z = v3dot(d, camFwd);
+    if(z < 0.01) return null;
+    let fovRad = cam.fov * Math.PI / 180;
+    let f = 1 / Math.tan(fovRad / 2);
+    let aspect = W / H;
+    let sx = (x * f / aspect / z * 0.5 + 0.5) * W;
+    let sy = (1 - (y * f / z * 0.5 + 0.5)) * H;
+    return { x: sx, y: sy, z: z };
+}
+
+// --- Cloth Data ---
+let particles = [], constraints = [], triangles = [];
+let pinned = new Set();
+let sphere = { pos: v3(0, -0.5, 0), radius: 0.4 };
+let time = 0;
+let grabbedParticle = -1;
+let grabPos = v3(0,0,0);
+let cutMode = false;
+let cutPath = [];
+
+function initCloth() {
+    particles = []; constraints = []; triangles = []; pinned = new Set();
+    let cols = params.cols, rows = params.rows;
+    let spacing = 2.0 / (cols - 1);
+    let offX = -1.0, offY = 1.0;
+
+    for(let r=0; r<rows; r++) {
+        for(let c=0; c<cols; c++) {
+            let x = offX + c * spacing;
+            let y = offY - r * spacing;
+            let z = 0;
+            particles.push({
+                pos: v3(x, y, z), prev: v3(x, y, z),
+                pinned: false, gridR: r, gridC: c
+            });
+        }
+    }
+
+    function idx(r,c) { return r * cols + c; }
+
+    // Structural constraints
+    for(let r=0; r<rows; r++) {
+        for(let c=0; c<cols; c++) {
+            if(c < cols-1) constraints.push({a:idx(r,c), b:idx(r,c+1), type:'struct', rest:spacing, alive:true});
+            if(r < rows-1) constraints.push({a:idx(r,c), b:idx(r+1,c), type:'struct', rest:spacing, alive:true});
+        }
+    }
+    // Shear constraints
+    for(let r=0; r<rows-1; r++) {
+        for(let c=0; c<cols-1; c++) {
+            let d = spacing * Math.SQRT2;
+            constraints.push({a:idx(r,c), b:idx(r+1,c+1), type:'shear', rest:d, alive:true});
+            constraints.push({a:idx(r,c+1), b:idx(r+1,c), type:'shear', rest:d, alive:true});
+        }
+    }
+    // Bending constraints
+    for(let r=0; r<rows; r++) {
+        for(let c=0; c<cols; c++) {
+            if(c < cols-2) constraints.push({a:idx(r,c), b:idx(r,c+2), type:'bend', rest:spacing*2, alive:true});
+            if(r < rows-2) constraints.push({a:idx(r,c), b:idx(r+2,c), type:'bend', rest:spacing*2, alive:true});
+        }
+    }
+
+    // Triangles
+    for(let r=0; r<rows-1; r++) {
+        for(let c=0; c<cols-1; c++) {
+            triangles.push({a:idx(r,c), b:idx(r,c+1), c:idx(r+1,c), alive:true});
+            triangles.push({a:idx(r,c+1), b:idx(r+1,c+1), c:idx(r+1,c), alive:true});
+        }
+    }
+
+    applyPreset(currentPreset);
+}
+
+let currentPreset = 'curtain';
+
+function applyPreset(preset) {
+    currentPreset = preset;
+    let cols = params.cols, rows = params.rows;
+    let spacing = 2.0 / (cols - 1);
+    pinned = new Set();
+
+    function idx(r,c) { return r * cols + c; }
+
+    if(preset === 'curtain') {
+        for(let c=0; c<cols; c++) {
+            let i = idx(0, c);
+            particles[i].pinned = true;
+            pinned.add(i);
+        }
+        sphere.pos = v3(0, -0.5, 0);
+        sphere.radius = 0.4;
+    } else if(preset === 'flag') {
+        for(let r=0; r<rows; r++) {
+            let i = idx(r, 0);
+            particles[i].pinned = true;
+            pinned.add(i);
+        }
+        sphere.pos = v3(0, -0.5, 0);
+        sphere.radius = 0.4;
+    } else if(preset === 'tablecloth') {
+        sphere.pos = v3(0, -0.3, 0);
+        sphere.radius = 0.5;
+        // Pin corners
+        pinned.add(idx(0,0)); pinned.add(idx(0,cols-1));
+        pinned.add(idx(rows-1,0)); pinned.add(idx(rows-1,cols-1));
+        for(let i of pinned) particles[i].pinned = true;
+    } else if(preset === 'hammock') {
+        for(let c=0; c<cols; c++) {
+            if(c === 0 || c === cols-1) {
+                let i = idx(Math.floor(rows/2), c);
+                particles[i].pinned = true;
+                pinned.add(i);
+            }
+        }
+        sphere.pos = v3(0, -0.2, 0);
+        sphere.radius = 0.35;
+    }
+}
+
+// --- Physics ---
+function simulate(dt) {
+    if(params.paused) return;
+    let subDt = dt / params.subSteps;
+    for(let s=0; s<params.subSteps; s++) {
+        verletIntegrate(subDt);
+        for(let it=0; it<params.iterations; it++) {
+            solveConstraints();
+            solveCollisions();
+        }
+        applyWind(subDt);
+    }
+    time += dt;
+}
+
+function verletIntegrate(dt) {
+    let g = params.gravity;
+    let damp = params.damping;
+    for(let i=0; i<particles.length; i++) {
+        let p = particles[i];
+        if(p.pinned) continue;
+        let vx = (p.pos.x - p.prev.x) * damp;
+        let vy = (p.pos.y - p.prev.y) * damp;
+        let vz = (p.pos.z - p.prev.z) * damp;
+        p.prev.x = p.pos.x;
+        p.prev.y = p.pos.y;
+        p.prev.z = p.pos.z;
+        p.pos.x += vx;
+        p.pos.y += vy - g * dt * dt;
+        p.pos.z += vz;
+    }
+}
+
+function applyWind(dt) {
+    let str = params.windStrength;
+    if(str < 0.01) return;
+    let dirRad = params.windDir * Math.PI / 180;
+    let baseDir = v3(Math.cos(dirRad), 0, Math.sin(dirRad));
+    let cols = params.cols;
+
+    for(let t of triangles) {
+        if(!t.alive) continue;
+        let pa = particles[t.a], pb = particles[t.b], pc = particles[t.c];
+        let n = v3norm(v3cross(v3sub(pb.pos, pa.pos), v3sub(pc.pos, pa.pos)));
+        let cx = (pa.gridC + pb.gridC + pc.gridC) / 3;
+        let cy = (pa.gridR + pb.gridR + pc.gridR) / 3;
+        let nx = noise3D(cx*0.15, cy*0.15, time*2.0);
+        let ny = noise3D(cx*0.15+100, cy*0.15+100, time*2.0);
+        let gust = 1.0 + 0.8 * nx + 0.3 * ny;
+        let windForce = v3scale(baseDir, str * gust * dt * dt);
+        let dotN = v3dot(windForce, n);
+        let force = v3scale(n, dotN * 0.5);
+        if(!pa.pinned){ pa.pos.x+=force.x; pa.pos.y+=force.y; pa.pos.z+=force.z; }
+        if(!pb.pinned){ pb.pos.x+=force.x; pb.pos.y+=force.y; pb.pos.z+=force.z; }
+        if(!pc.pinned){ pc.pos.x+=force.x; pc.pos.y+=force.y; pc.pos.z+=force.z; }
+    }
+}
+
+function solveConstraints() {
+    let tearFactor = params.tearFactor;
+    for(let c of constraints) {
+        if(!c.alive) continue;
+        let pa = particles[c.a], pb = particles[c.b];
+        let dx = pb.pos.x - pa.pos.x;
+        let dy = pb.pos.y - pa.pos.y;
+        let dz = pb.pos.z - pa.pos.z;
+        let dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+        if(dist < 1e-8) continue;
+
+        // Tear check for structural
+        if(c.type === 'struct' && dist > c.rest * tearFactor) {
+            c.alive = false;
+            continue;
+        }
+
+        let stiff;
+        if(c.type === 'struct') stiff = params.structStiff;
+        else if(c.type === 'shear') stiff = params.shearStiff;
+        else stiff = params.bendStiff;
+
+        let diff = (dist - c.rest) / dist * stiff;
+        let mx = dx * diff * 0.5;
+        let my = dy * diff * 0.5;
+        let mz = dz * diff * 0.5;
+
+        if(!pa.pinned) { pa.pos.x += mx; pa.pos.y += my; pa.pos.z += mz; }
+        if(!pb.pinned) { pb.pos.x -= mx; pb.pos.y -= my; pb.pos.z -= mz; }
+    }
+}
+
+function solveCollisions() {
+    let cols = params.cols;
+    for(let i=0; i<particles.length; i++) {
+        let p = particles[i];
+        if(p.pinned) continue;
+
+        // Ground
+        if(params.groundCollision && p.pos.y < -1.5) {
+            p.pos.y = -1.5;
+            p.prev.y = p.pos.y + (p.pos.y - p.prev.y) * 0.3;
+            // friction
+            p.prev.x += (p.pos.x - p.prev.x) * 0.1;
+            p.prev.z += (p.pos.z - p.prev.z) * 0.1;
+        }
+
+        // Sphere
+        if(params.sphereCollision) {
+            let dx = p.pos.x - sphere.pos.x;
+            let dy = p.pos.y - sphere.pos.y;
+            let dz = p.pos.z - sphere.pos.z;
+            let dist = Math.sqrt(dx*dx+dy*dy+dz*dz);
+            if(dist < sphere.radius && dist > 1e-6) {
+                let scale = sphere.radius / dist;
+                p.pos.x = sphere.pos.x + dx * scale;
+                p.pos.y = sphere.pos.y + dy * scale;
+                p.pos.z = sphere.pos.z + dz * scale;
+            }
+        }
+
+        // Self-collision (simple repulsion)
+        if(params.selfCollision && i % 4 === 0) {
+            for(let j = i+1; j < particles.length; j += 4) {
+                let q = particles[j];
+                if(q.pinned) continue;
+                let dx = p.pos.x - q.pos.x;
+                let dy = p.pos.y - q.pos.y;
+                let dz = p.pos.z - q.pos.z;
+                let d2 = dx*dx+dy*dy+dz*dz;
+                let minDist = 0.04;
+                if(d2 < minDist*minDist && d2 > 1e-10) {
+                    let d = Math.sqrt(d2);
+                    let push = (minDist - d) * 0.1 / d;
+                    if(!p.pinned){ p.pos.x+=dx*push; p.pos.y+=dy*push; p.pos.z+=dz*push; }
+                    if(!q.pinned){ q.pos.x-=dx*push; q.pos.y-=dy*push; q.pos.z-=dz*push; }
+                }
+            }
+        }
+    }
+}
+
+// --- Rendering ---
+function render() {
+    let W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // Sky gradient
+    let skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+    skyGrad.addColorStop(0, '#4488cc');
+    skyGrad.addColorStop(0.7, '#88bbee');
+    skyGrad.addColorStop(1, '#aaccee');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    let camPos = updateCamera();
+
+    // Project all particles
+    let projected = new Array(particles.length);
+    for(let i=0; i<particles.length; i++) {
+        projected[i] = project(particles[i].pos, camPos, W, H);
+    }
+
+    // Ground plane
+    if(params.groundCollision) {
+        drawGround(camPos, W, H);
+    }
+
+    // Sphere
+    if(params.sphereCollision) {
+        drawSphere(camPos, W, H);
+    }
+
+    // Shadow
+    if(params.showShadow && params.groundCollision) {
+        drawShadow(camPos, W, H);
+    }
+
+    // Cloth triangles - sort back to front
+    let triList = [];
+    for(let i=0; i<triangles.length; i++) {
+        let t = triangles[i];
+        if(!t.alive) continue;
+        let pa = projected[t.a], pb = projected[t.b], pc = projected[t.c];
+        if(!pa || !pb || !pc) continue;
+        let avgZ = (pa.z + pb.z + pc.z) / 3;
+        triList.push({i, avgZ, pa, pb, pc});
+    }
+    triList.sort((a,b) => b.avgZ - a.avgZ);
+
+    // Light direction
+    let lightDir = v3norm(v3(0.5, 0.8, 0.3));
+
+    for(let item of triList) {
+        let t = triangles[item.i];
+        let pa = particles[t.a], pb = particles[t.b], pc = particles[t.c];
+
+        // Face normal
+        let fn = v3norm(v3cross(v3sub(pb.pos, pa.pos), v3sub(pc.pos, pa.pos)));
+        let facing = v3dot(fn, v3sub(camPos, v3lerp(pa.pos, pc.pos, 0.5)));
+        let isFront = facing > 0;
+
+        // Lighting
+        let diff = Math.max(0, v3dot(fn, lightDir));
+        let ambient = 0.25;
+        let lit = ambient + diff * 0.7;
+
+        // Specular
+        let viewDir = v3norm(v3sub(camPos, pa.pos));
+        let halfDir = v3norm(v3add(lightDir, viewDir));
+        let spec = Math.pow(Math.max(0, v3dot(fn, halfDir)), 32) * 0.4;
+
+        // Pattern
+        let gc = (pa.gridC + pb.gridC + pc.gridC) / 3;
+        let gr = (pa.gridR + pb.gridR + pc.gridR) / 3;
+        let pattern = (Math.floor(gc/4) + Math.floor(gr/4)) % 2;
+
+        let baseR, baseG, baseB;
+        if(isFront) {
+            baseR = pattern ? 200 : 180;
+            baseG = pattern ? 60 : 50;
+            baseB = pattern ? 60 : 50;
+        } else {
+            baseR = pattern ? 160 : 140;
+            baseG = pattern ? 40 : 35;
+            baseB = pattern ? 40 : 35;
+        }
+
+        let r = Math.min(255, Math.floor(baseR * lit + spec * 255));
+        let g = Math.min(255, Math.floor(baseG * lit + spec * 200));
+        let b = Math.min(255, Math.floor(baseB * lit + spec * 200));
+
+        ctx.beginPath();
+        ctx.moveTo(item.pa.x, item.pa.y);
+        ctx.lineTo(item.pb.x, item.pb.y);
+        ctx.lineTo(item.pc.x, item.pc.y);
+        ctx.closePath();
+
+        if(params.wireframe) {
+            ctx.strokeStyle = `rgba(${r},${g},${b},0.8)`;
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+        } else {
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fill();
+        }
+    }
+
+    // Particles
+    if(params.showParticles) {
+        ctx.fillStyle = 'rgba(255,255,100,0.7)';
+        for(let i=0; i<particles.length; i++) {
+            let p = projected[i];
+            if(p) {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 2, 0, Math.PI*2);
+                ctx.fill();
+            }
+        }
+    }
+
+    // HUD
+    let aliveC = constraints.filter(c=>c.alive).length;
+    let brokenC = constraints.filter(c=>!c.alive).length;
+    let aliveT = triangles.filter(t=>t.alive).length;
+    hud.textContent = `Particles: ${particles.length} | Constraints: ${aliveC} | Broken: ${brokenC} | Triangles: ${aliveT} | FPS: ${fps}`;
+}
+
+function drawGround(camPos, W, H) {
+    let groundY = -1.5;
+    let size = 4;
+    let corners = [
+        v3(-size, groundY, -size), v3(size, groundY, -size),
+        v3(size, groundY, size), v3(-size, groundY, size)
+    ];
+    let proj = corners.map(c => project(c, camPos, W, H));
+    if(proj.some(p => p === null)) return;
+    ctx.beginPath();
+    ctx.moveTo(proj[0].x, proj[0].y);
+    for(let i=1;i<4;i++) ctx.lineTo(proj[i].x, proj[i].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(60,80,60,0.5)';
+    ctx.fill();
+}
+
+function drawSphere(camPos, W, H) {
+    let sp = project(sphere.pos, camPos, W, H);
+    if(!sp) return;
+    let edge = project(v3(sphere.pos.x + sphere.radius, sphere.pos.y, sphere.pos.z), camPos, W, H);
+    if(!edge) return;
+    let r = Math.abs(edge.x - sp.x);
+    if(r < 1) r = 1;
+
+    let grad = ctx.createRadialGradient(sp.x - r*0.3, sp.y - r*0.3, r*0.05, sp.x, sp.y, r);
+    grad.addColorStop(0, '#eee');
+    grad.addColorStop(0.5, '#999');
+    grad.addColorStop(1, '#333');
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, r, 0, Math.PI*2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+}
+
+function drawShadow(camPos, W, H) {
+    let groundY = -1.5;
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    let cols = params.cols;
+    let step = Math.max(1, Math.floor(particles.length / 200));
+    for(let i=0; i<particles.length; i+=step) {
+        let p = particles[i];
+        let shadowPos = v3(p.pos.x, groundY + 0.01, p.pos.z);
+        let sp = project(shadowPos, camPos, W, H);
+        if(sp) {
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, 4, 0, Math.PI*2);
+            ctx.fill();
+        }
+    }
+}
+
+// --- Interaction ---
+let mouseX = 0, mouseY = 0, mouseDown = false, rightDown = false, shiftRight = false;
+let lastMX = 0, lastMY = 0;
+let altDown = false;
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('mousedown', e => {
+    mouseX = e.offsetX; mouseY = e.offsetY;
+    lastMX = e.clientX; lastMY = e.clientY;
+    if(e.button === 0) {
+        mouseDown = true;
+        if(cutMode) {
+            cutPath = [{x: mouseX, y: mouseY}];
+        } else {
+            grabNearest(e);
+        }
+    } else if(e.button === 2) {
+        rightDown = true;
+        shiftRight = e.shiftKey;
+    }
+});
+
+canvas.addEventListener('mousemove', e => {
+    let dx = e.clientX - lastMX;
+    let dy = e.clientY - lastMY;
+    lastMX = e.clientX; lastMY = e.clientY;
+    mouseX = e.offsetX; mouseY = e.offsetY;
+
+    if(rightDown) {
+        if(shiftRight) {
+            let panSpeed = 0.003 * cam.dist;
+            cam.target.x -= camRight.x * dx * panSpeed - camUp.x * dy * panSpeed;
+            cam.target.y -= camRight.y * dx * panSpeed - camUp.y * dy * panSpeed;
+            cam.target.z -= camRight.z * dx * panSpeed - camUp.z * dy * panSpeed;
+        } else {
+            cam.theta += dx * 0.005;
+            cam.phi = Math.max(-Math.PI/2+0.01, Math.min(Math.PI/2-0.01, cam.phi + dy * 0.005));
+        }
+    }
+
+    if(mouseDown && grabbedParticle >= 0) {
+        let p = particles[grabbedParticle];
+        let camPos = updateCamera();
+        // Project grab position to 3D
+        let fovRad = cam.fov * Math.PI / 180;
+        let f = 1 / Math.tan(fovRad / 2);
+        let aspect = canvas.width / canvas.height;
+        let ndcX = (mouseX / canvas.width - 0.5) * 2;
+        let ndcY = -(mouseY / canvas.height - 0.5) * 2;
+        let ray = v3norm(v3add(v3add(v3scale(camRight, ndcX / f * aspect), v3scale(camUp, ndcY / f)), camFwd));
+        let t = -v3dot(v3sub(camPos, p.pos), v3norm(camFwd)) / v3dot(ray, v3norm(camFwd));
+        if(t > 0) {
+            p.pos = v3add(camPos, v3scale(ray, t));
+            p.prev = {...p.pos};
+        }
+    }
+
+    if(mouseDown && cutMode) {
+        cutPath.push({x: mouseX, y: mouseY});
+        cutAtMouse(e);
+    }
+
+    // Alt drag sphere
+    if(altDown && mouseDown) {
+        let camPos = updateCamera();
+        let fovRad = cam.fov * Math.PI / 180;
+        let f = 1 / Math.tan(fovRad / 2);
+        let aspect = canvas.width / canvas.height;
+        let ndcX = (mouseX / canvas.width - 0.5) * 2;
+        let ndcY = -(mouseY / canvas.height - 0.5) * 2;
+        let ray = v3norm(v3add(v3add(v3scale(camRight, ndcX / f * aspect), v3scale(camUp, ndcY / f)), camFwd));
+        let t = -v3dot(v3sub(camPos, sphere.pos), v3norm(camFwd)) / v3dot(ray, v3norm(camFwd));
+        if(t > 0) {
+            sphere.pos = v3add(camPos, v3scale(ray, t));
+        }
+    }
+});
+
+canvas.addEventListener('mouseup', e => {
+    if(e.button === 0) { mouseDown = false; grabbedParticle = -1; cutPath = []; }
+    if(e.button === 2) { rightDown = false; shiftRight = false; }
+});
+
+canvas.addEventListener('wheel', e => {
+    cam.dist *= e.deltaY > 0 ? 1.1 : 0.9;
+    cam.dist = Math.max(0.5, Math.min(20, cam.dist));
+    e.preventDefault();
+}, {passive: false});
+
+canvas.addEventListener('dblclick', e => {
+    for(let p of particles) { p.pinned = false; }
+    pinned.clear();
+});
+
+document.addEventListener('keydown', e => {
+    if(e.key === 'c' || e.key === 'C') { cutMode = !cutMode; }
+    if(e.key === 'Alt') { altDown = true; }
+});
+document.addEventListener('keyup', e => {
+    if(e.key === 'Alt') { altDown = false; }
+});
+
+function grabNearest(e) {
+    let camPos = updateCamera();
+    let bestDist = Infinity, bestIdx = -1;
+    for(let i=0; i<particles.length; i++) {
+        let p = projected_screen(particles[i].pos, camPos);
+        if(!p) continue;
+        let dx = p.x - e.offsetX, dy = p.y - e.offsetY;
+        let d = dx*dx + dy*dy;
+        if(d < bestDist) { bestDist = d; bestIdx = i; }
+    }
+    if(bestDist < 900) grabbedParticle = bestIdx;
+}
+
+function projected_screen(pos, camPos) {
+    return project(pos, camPos, canvas.width, canvas.height);
+}
+
+function cutAtMouse(e) {
+    let camPos = updateCamera();
+    let W = canvas.width, H = canvas.height;
+    for(let c of constraints) {
+        if(!c.alive || c.type !== 'struct') continue;
+        let pa = project(particles[c.a].pos, camPos, W, H);
+        let pb = project(particles[c.b].pos, camPos, W, H);
+        if(!pa || !pb) continue;
+        let mx = (pa.x+pb.x)/2, my = (pa.y+pb.y)/2;
+        let dx = mx - e.offsetX, dy = my - e.offsetY;
+        if(dx*dx+dy*dy < 400) c.alive = false;
+    }
+}
+
+// --- UI ---
+function updateParam() {
+    params.gravity = +document.getElementById('sGrav').value;
+    params.windStrength = +document.getElementById('sWind').value;
+    params.windDir = +document.getElementById('sWDir').value;
+    params.subSteps = +document.getElementById('sSub').value;
+    params.iterations = +document.getElementById('sIter').value;
+    params.damping = +document.getElementById('sDamp').value;
+    params.structStiff = +document.getElementById('sSS').value;
+    params.shearStiff = +document.getElementById('sShS').value;
+    params.bendStiff = +document.getElementById('sBS').value;
+    params.tearFactor = +document.getElementById('sTear').value;
+    params.sphereCollision = document.getElementById('chkSphere').checked;
+    params.groundCollision = document.getElementById('chkGround').checked;
+    params.selfCollision = document.getElementById('chkSelf').checked;
+    params.wireframe = document.getElementById('chkWire').checked;
+    params.showParticles = document.getElementById('chkParticles').checked;
+    params.showShadow = document.getElementById('chkShadow').checked;
+
+    document.getElementById('vGrav').textContent = params.gravity.toFixed(1);
+    document.getElementById('vWind').textContent = params.windStrength.toFixed(1);
+    document.getElementById('vWDir').textContent = params.windDir + '°';
+    document.getElementById('vSub').textContent = params.subSteps;
+    document.getElementById('vIter').textContent = params.iterations;
+    document.getElementById('vDamp').textContent = params.damping.toFixed(3);
+    document.getElementById('vSS').textContent = params.structStiff.toFixed(2);
+    document.getElementById('vShS').textContent = params.shearStiff.toFixed(2);
+    document.getElementById('vBS').textContent = params.bendStiff.toFixed(2);
+    document.getElementById('vTear').textContent = params.tearFactor.toFixed(1);
+}
+
+function changeRes() {
+    let v = document.getElementById('selRes').value.split(',');
+    params.cols = +v[0]; params.rows = +v[1];
+    document.getElementById('vRes').textContent = params.cols + '×' + params.rows;
+    initCloth();
+}
+
+function setPreset(p) {
+    applyPreset(p);
+}
+
+function togglePause() {
+    params.paused = !params.paused;
+    document.getElementById('btnPause').textContent = params.paused ? '▶ Play' : '⏸ Pause';
+}
+
+function resetSim() {
+    initCloth();
+    time = 0;
+}
+
+// --- Main Loop ---
+let fps = 0, frameCount = 0, lastFpsTime = performance.now();
+
+function resize() {
+    let wrap = document.getElementById('canvasWrap');
+    canvas.width = wrap.clientWidth * devicePixelRatio;
+    canvas.height = wrap.clientHeight * devicePixelRatio;
+    canvas.style.width = wrap.clientWidth + 'px';
+    canvas.style.height = wrap.clientHeight + 'px';
+}
+
+function loop() {
+    requestAnimationFrame(loop);
+    simulate(1/60);
+    render();
+    frameCount++;
+    let now = performance.now();
+    if(now - lastFpsTime > 1000) {
+        fps = frameCount;
+        frameCount = 0;
+        lastFpsTime = now;
+    }
+}
+
+window.addEventListener('resize', resize);
+resize();
+initCloth();
+updateParam();
+loop();
+</script>
+</body>
+</html>

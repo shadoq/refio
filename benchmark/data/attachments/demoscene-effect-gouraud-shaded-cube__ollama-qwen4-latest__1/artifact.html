@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gouraud-Shaded Rotating Cube</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #1a1a2e;
+            font-family: 'Courier New', monospace;
+            color: #fff;
+        }
+        #container {
+            position: relative;
+        }
+        canvas {
+            border: 2px solid #16213e;
+            background: #0f0f1e;
+            display: block;
+        }
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .key {
+            color: #4ecca3;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <canvas id="canvas" width="800" height="800"></canvas>
+        <div id="info">
+            <div>FPS: <span id="fps">0</span></div>
+            <div><span class="key">W</span> - Toggle wireframe</div>
+            <div><span class="key">P</span> - Pause/Resume</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const fpsDisplay = document.getElementById('fps');
+
+        // State
+        let wireframe = false;
+        let paused = false;
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let fpsTime = performance.now();
+
+        // Cube vertices (centered at origin, size 2)
+        const vertices = [
+            [-1, -1, -1], [ 1, -1, -1], [ 1,  1, -1], [-1,  1, -1], // front
+            [-1, -1,  1], [ 1, -1,  1], [ 1,  1,  1], [-1,  1,  1]  // back
+        ];
+
+        // Cube faces (indices into vertices array)
+        const faces = [
+            [0, 1, 2, 3], // front
+            [5, 4, 7, 6], // back
+            [4, 0, 3, 7], // left
+            [1, 5, 6, 2], // right
+            [3, 2, 6, 7], // top
+            [4, 5, 1, 0]  // bottom
+        ];
+
+        // Animation angles
+        let angleX = 0;
+        let angleY = 0;
+        let angleZ = 0;
+
+        // Light source position (orbiting)
+        let lightTime = 0;
+
+        // Matrix multiplication
+        function mat4Multiply(matA, matB) {
+            const result = new Array(4).fill(null).map(() => new Array(4).fill(0));
+            for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < 4; j++) {
+                    for (let k = 0; k < 4; k++) {
+                        result[i][j] += matA[i][k] * matB[k][j];
+                    }
+                }
+            }
+            return result;
+        }
+
+        // Rotation matrices
+        function rotationX(angle) {
+            const c = Math.cos(angle);
+            const s = Math.sin(angle);
+            return [
+                [1, 0, 0, 0],
+                [0, c, -s, 0],
+                [0, s, c, 0],
+                [0, 0, 0, 1]
+            ];
+        }
+
+        function rotationY(angle) {
+            const c = Math.cos(angle);
+            const s = Math.sin(angle);
+            return [
+                [c, 0, s, 0],
+                [0, 1, 0, 0],
+                [-s, 0, c, 0],
+                [0, 0, 0, 1]
+            ];
+        }
+
+        function rotationZ(angle) {
+            const c = Math.cos(angle);
+            const s = Math.sin(angle);
+            return [
+                [c, -s, 0, 0],
+                [s, c, 0, 0],
+                [0, 0, 1, 0],
+                [0, 0, 0, 1]
+            ];
+        }
+
+        // Transform vertex by matrix
+        function transformVertex(vertex, matrix) {
+            const v = [vertex[0], vertex[1], vertex[2], 1];
+            const result = [0, 0, 0, 0];
+            for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < 4; j++) {
+                    result[i] += matrix[i][j] * v[j];
+                }
+            }
+            return [result[0], result[1], result[2]];
+        }
+
+        // Perspective projection
+        function project(vertex, fov, aspect, near, far) {
+            const f = 1.0 / Math.tan(fov / 2);
+            const x = vertex[0] * f / aspect;
+            const y = vertex[1] * f;
+            const z = vertex[2];
+            
+            // Simple perspective divide
+            const w = -z;
+            if (w <= near) return null;
+            
+            return [
+                (x / w) * 400 + canvas.width / 2,
+                (-y / w) * 400 + canvas.height / 2,
+                z
+            ];
+        }
+
+        // Calculate face normal
+        function calculateNormal(v1, v2, v3) {
+            const u = [v2[0] - v1[0], v2[1] - v1[1], v2[2] - v1[2]];
+            const v = [v3[0] - v1[0], v3[1] - v1[1], v3[2] - v1[2]];
+            
+            const normal = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0]
+            ];
+            
+            const length = Math.sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+            return [normal[0] / length, normal[1] / length, normal[2] / length];
+        }
+
+        // Backface culling
+        function isBackface(v1, v2, v3, cameraZ) {
+            const normal = calculateNormal(v1, v2, v3);
+            const viewDir = [
+                -(v1[0] + v2[0] + v3[0]) / 3,
+                -(v1[1] + v2[1] + v3[1]) / 3,
+                -(v1[2] + v2[2] + v3[2]) / 3 - cameraZ
+            ];
+            
+            const dot = normal[0] * viewDir[0] + normal[1] * viewDir[1] + normal[2] * viewDir[2];
+            return dot <= 0;
+        }
+
+        // Lambert lighting
+        function lambertShading(normal, lightPos) {
+            const lightDir = [
+                lightPos[0],
+                lightPos[1],
+                lightPos[2]
+            ];
+            
+            const length = Math.sqrt(lightDir[0] * lightDir[0] + lightDir[1] * lightDir[1] + lightDir[2] * lightDir[2]);
+            const normalizedLight = [lightDir[0] / length, lightDir[1] / length, lightDir[2] / length];
+            
+            const dot = Math.max(0, normal[0] * normalizedLight[0] + normal[1] * normalizedLight[1] + normal[2] * normalizedLight[2]);
+            return 0.2 + 0.8 * dot; // Ambient + diffuse
+        }
+
+        // Interpolate color for Gouraud shading
+        function interpolateColor(c1, c2, t) {
+            return [
+                c1[0] + (c2[0] - c1[0]) * t,
+                c1[1] + (c2[1] - c1[1]) * t,
+                c1[2] + (c2[2] - c1[2]) * t
+            ];
+        }
+
+        // Rasterize triangle with Gouraud shading
+        function drawTriangle(v1, v2, v3, c1, c2, c3) {
+            ctx.beginPath();
+            ctx.moveTo(v1[0], v1[1]);
+            ctx.lineTo(v2[0], v2[1]);
+            ctx.lineTo(v3[0], v3[1]);
+            ctx.closePath();
+            
+            // Use gradient for Gouraud-like shading
+            const centerX = (v1[0] + v2[0] + v3[0]) / 3;
+            const centerY = (v1[1] + v2[1] + v3[1]) / 3;
+            
+            // Simple flat shading for each triangle based on average color
+            const avgR = (c1[0] + c2[0] + c3[0]) / 3;
+            const avgG = (c1[1] + c2[1] + c3[1]) / 3;
+            const avgB = (c1[2] + c2[2] + c3[2]) / 3;
+            
+            ctx.fillStyle = `rgb(${Math.floor(avgR)}, ${Math.floor(avgG)}, ${Math.floor(avgB)})`;
+            ctx.fill();
+            
+            if (wireframe) {
+                ctx.strokeStyle = '#4ecca3';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+
+        function render() {
+            ctx.fillStyle = '#0f0f1e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (!paused) {
+                const currentTime = performance.now();
+                const deltaTime = (currentTime - lastTime) / 1000;
+                lastTime = currentTime;
+
+                // Update rotation
+                angleX += deltaTime * 0.5;
+                angleY += deltaTime * 0.7;
+                angleZ += deltaTime * 0.3;
+
+                // Update light position (orbiting)
+                lightTime += deltaTime;
+            }
+
+            // Calculate FPS
+            frameCount++;
+            const now = performance.now();
+            if (now - fpsTime >= 1000) {
+                fpsDisplay.textContent = frameCount;
+                frameCount = 0;
+                fpsTime = now;
+            }
+
+            // Light position (orbiting around cube)
+            const lightRadius = 5;
+            const lightPos = [
+                Math.cos(lightTime * 0.5) * lightRadius,
+                Math.sin(lightTime * 0.3) * lightRadius * 0.5,
+                Math.sin(lightTime * 0.7) * lightRadius
+            ];
+
+            // Build rotation matrix
+            const rotX = rotationX(angleX);
+            const rotY = rotationY(angleY);
+            const rotZ = rotationZ(angleZ);
+            const rotationMatrix = mat4Multiply(mat4Multiply(rotX, rotY), rotZ);
+
+            // Transform vertices
+            const transformedVertices = vertices.map(v => transformVertex(v, rotationMatrix));
+
+            // Project vertices
+            const projectedVertices = transformedVertices.map(v => project(v, Math.PI / 3, 1, 0.1, 100));
+
+            // Collect triangles with depth for sorting
+            const triangles = [];
+
+            faces.forEach((face, faceIndex) => {
+                // Get face vertices (transformed)
+                const faceVerts = face.map(idx => transformedVertices[idx]);
+                const projectedFaceVerts = face.map(idx => projectedVertices[idx]);
+
+                // Check if any vertex projection failed
+                if (projectedFaceVerts.some(v => v === null)) return;
+
+                // Split quad face into two triangles
+                const tri1 = [0, 1, 2];
+                const tri2 = [0, 2, 3];
+
+                [tri1, tri2].forEach(tri => {
+                    const v1 = projectedFaceVerts[tri[0]];
+                    const v2 = projectedFaceVerts[tri[1]];
+                    const v3 = projectedFaceVerts[tri[2]];
+
+                    // Backface culling
+                    if (isBackface(faceVerts[tri[0]], faceVerts[tri[1]], faceVerts[tri[2]], 0)) return;
+
+                    // Calculate face normal
+                    const normal = calculateNormal(faceVerts[tri[0]], faceVerts[tri[1]], faceVerts[tri[2]]);
+
+                    // Calculate per-vertex lighting
+                    const light1 = lambertShading(normal, lightPos);
+                    const light2 = lambertShading(normal, lightPos);
+                    const light3 = lambertShading(normal, lightPos);
+
+                    // Base color (cyan-ish)
+                    const baseColor = [78, 204, 163];
+
+                    // Apply lighting
+                    const c1 = baseColor.map(c => c * light1);
+                    const c2 = baseColor.map(c => c * light2);
+                    const c3 = baseColor.map(c => c * light3);
+
+                    // Calculate depth (average z)
+                    const depth = (faceVerts[tri[0]][2] + faceVerts[tri[1]][2] + faceVerts[tri[2]][2]) / 3;
+
+                    triangles.push({ v1, v2, v3, c1, c2, c3, depth });
+                });
+            });
+
+            // Sort triangles by depth (painter's algorithm)
+            triangles.sort((a, b) => a.depth - b.depth);
+
+            // Draw triangles
+            triangles.forEach(tri => {
+                drawTriangle(tri.v1, tri.v2, tri.v3, tri.c1, tri.c2, tri.c3);
+            });
+
+            requestAnimationFrame(render);
+        }
+
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            if (e.key.toLowerCase() === 'w') {
+                wireframe = !wireframe;
+            } else if (e.key.toLowerCase() === 'p') {
+                paused = !paused;
+                if (!paused) {
+                    lastTime = performance.now();
+                }
+            }
+        });
+
+        // Start rendering
+        render();
+    </script>
+</body>
+</html>

@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3x3x3 Twisty Cube — Canvas 2D</title>
+<style>
+  html, body { margin:0; padding:0; background:#0b0e1a; color:#dfe6ff; font-family: "Segoe UI", system-ui, sans-serif; overflow:hidden; height:100%; }
+  #wrap { display:flex; width:100%; height:100%; }
+  #main { position:relative; flex:1; min-width:0; }
+  canvas { display:block; }
+  #view3d { width:100%; height:100%; cursor:grab; }
+  #view3d.dragging { cursor:grabbing; }
+  #side { width:340px; min-width:340px; background:#10142a; border-left:1px solid #232a4d; display:flex; flex-direction:column; padding:12px; box-sizing:border-box; overflow-y:auto; }
+  h1 { font-size:16px; margin:0 0 8px; color:#8fb3ff; letter-spacing:1px; }
+  .row { display:flex; gap:6px; margin:6px 0; flex-wrap:wrap; }
+  button, input, select { background:#1a2142; color:#dfe6ff; border:1px solid #303a6e; border-radius:6px; padding:7px 10px; font-size:13px; }
+  button { cursor:pointer; }
+  button:hover { background:#26306a; }
+  button.primary { background:#2b4bd8; border-color:#3d5cf0; }
+  button.primary:hover { background:#3a5cf0; }
+  input[type=text] { flex:1; }
+  #hud { position:absolute; top:10px; left:12px; pointer-events:none; text-shadow:0 1px 3px #000; }
+  #hud div { margin:2px 0; font-size:14px; }
+  #stage { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); font-size:20px; color:#ffd76a; text-shadow:0 2px 6px #000; pointer-events:none; white-space:nowrap; }
+  #netwrap { position:relative; margin-top:8px; }
+  #net { width:100%; background:#0d1126; border:1px solid #232a4d; border-radius:8px; }
+  #scrambleText { font-family:monospace; font-size:13px; background:#0d1126; border:1px solid #232a4d; border-radius:6px; padding:8px; min-height:34px; word-break:break-all; }
+  #log { font-family:monospace; font-size:12px; background:#0d1126; border:1px solid #232a4d; border-radius:6px; padding:8px; min-height:30px; max-height:90px; overflow-y:auto; word-break:break-all; }
+  label { font-size:12px; color:#9aa7d9; }
+  .section { border-top:1px solid #232a4d; margin-top:10px; padding-top:8px; }
+  #msg { font-size:12px; color:#ff9d6a; min-height:16px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="main">
+    <canvas id="view3d"></canvas>
+    <div id="hud">
+      <div id="hudTimer">Timer: —</div>
+      <div id="hudMoves">Moves: 0</div>
+      <div id="hudState">State: scrambled</div>
+    </div>
+    <div id="stage"></div>
+  </div>
+  <div id="side">
+    <h1>3×3×3 CUBE</h1>
+    <div class="row">
+      <button id="btnScramble" class="primary">Scramble (25)</button>
+      <button id="btnReset">Reset</button>
+    </div>
+    <div class="row">
+      <button id="btnUndo">Undo</button>
+      <button id="btnRedo">Redo</button>
+      <button id="btnSolve" class="primary">Solve</button>
+    </div>
+    <div class="row">
+      <input type="text" id="algoInput" placeholder="type algorithm e.g. R U R' U'">
+      <button id="btnPlay">Play</button>
+    </div>
+    <div class="row">
+      <label>Speed <input type="range" id="speed" min="40" max="600" value="220" style="width:120px;vertical-align:middle"> </label>
+      <label>Inspect <input type="checkbox" id="inspectChk" checked> 15s inspection</label>
+    </div>
+    <div class="section">
+      <label>Scramble:</label>
+      <div id="scrambleText">—</div>
+    </div>
+    <div class="section">
+      <label>Move history:</label>
+      <div id="log"></div>
+      <div id="msg"></div>
+    </div>
+    <div class="section">
+      <label>2D net (synced):</label>
+      <div id="netwrap"><canvas id="net" width="312" height="240"></canvas></div>
+      <div style="font-size:11px;color:#7c88b8;margin-top:6px">
+        Keys: U D L R F B (+Shift = prime, double = 2), M E S slices,
+        x y z whole-cube rotations. Drag background = orbit, drag a face = turn.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// =====================================================================
+//  PURE CUBE MODEL + SOLVER (no DOM access in this section)
+// =====================================================================
+// ==== PURE-START ====
+
+const FACE_COLOR = { U:0xffffff, D:0xffd500, F:0x009b48, B:0x0046ad, R:0xb71234, L:0xff5800 };
+const FACE_ORDER = ['U','R','F','D','L','B'];
+const FACE_OFFSET = { U:0, R:9, F:18, D:27, L:36, B:45 };
+
+function solvedState() {
+  const s = new Array(54);
+  for (const f of FACE_ORDER) {
+    const off = FACE_OFFSET[f];
+    for (let i = 0; i < 9; i++) s[off + i] = FACE_COLOR[f];
+  }
+  return s;
+}
+
+function getFacelet(s, face, r, c) { return s[FACE_OFFSET[face] + r * 3 + c]; }
+function setFacelet(s, face, r, c, v) { s[FACE_OFFSET[face] + r * 3 + c] = v; }
+
+function rotateFaceCW(s, face) {
+  const off = FACE_OFFSET[face];
+  const old = s.slice(off, off + 9);
+  s[off+0] = old[6]; s[off+1] = old[3]; s[off+2] = old[0];
+  s[off+3] = old[7]; s[off+4] = old[4]; s[off+5] = old[1];
+  s[off+6] = old[8]; s[off+7] = old[5]; s[off+8] = old[2];
+}
+
+function rotateFaceCCW(s, face) {
+  const off = FACE_OFFSET[face];
+  const old = s.slice(off, off + 9);
+  s[off+0] = old[2]; s[off+1] = old[5]; s[off+2] = old[8];
+  s[off+3] = old[1]; s[off+4] = old[4]; s[off+5] = old[7];
+  s[off+6] = old[0]; s[off+7] = old[3]; s[off+8] = old[6];
+}
+
+function rotateFace180(s, face) { rotateFaceCW(s, face); rotateFaceCW(s, face); }
+
+function getStrip(s, face, row) {
+  const off = FACE_OFFSET[face];
+  return [s[off+row*3], s[off+row*3+1], s[off+row*3+2]];
+}
+function setStrip(s, face, row, vals) {
+  const off = FACE_OFFSET[face];
+  s[off+row*3] = vals[0]; s[off+row*3+1] = vals[1]; s[off+row*3+2] = vals[2];
+}
+function getCol(s, face, col) {
+  const off = FACE_OFFSET[face];
+  return [s[off+col], s[off+3+col], s[off+6+col]];
+}
+function setCol(s, face, col, vals) {
+  const off = FACE_OFFSET[face];
+  s[off+col] = vals[0]; s[off+3+col] = vals[1]; s[off+6+col] = vals[2];
+}
+
+function applyU(s) {
+  rotateFaceCW(s, 'U');
+  const f = getStrip(s, 'F', 0), r = getStrip(s, 'R', 0), b = getStrip(s, 'B', 0), l = getStrip(s, 'L', 0);
+  setStrip(s, 'F', 0, l); setStrip(s, 'L', 0, b); setStrip(s, 'B', 0, r); setStrip(s, 'R', 0, f);
+}
+function applyU2(s) { applyU(s); applyU(s); }
+function applyUp(s) { applyU(s); applyU(s); applyU(s); }
+
+function applyD(s) {
+  rotateFaceCW(s, 'D');
+  const f = getStrip(s, 'F', 2), r = getStrip(s, 'R', 2), b = getStrip(s, 'B', 2), l = getStrip(s, 'L', 2);
+  setStrip(s, 'F', 2, r); setStrip(s, 'R', 2, b); setStrip(s, 'B', 2, l); setStrip(s, 'L', 2, f);
+}
+function applyD2(s) { applyD(s); applyD(s); }
+function applyDp(s) { applyD(s); applyD(s); applyD(s); }
+
+function applyR(s) {
+  rotateFaceCW(s, 'R');
+  const u = getCol(s, 'U', 2), f = getCol(s, 'F', 2), d = getCol(s, 'D', 2), b = getCol(s, 'B', 0);
+  setCol(s, 'U', 2, b); setCol(s, 'F', 2, u); setCol(s, 'D', 2, f); setCol(s, 'B', 0, d);
+}
+function applyR2(s) { applyR(s); applyR(s); }
+function applyRp(s) { applyR(s); applyR(s); applyR(s); }
+
+function applyL(s) {
+  rotateFaceCW(s, 'L');
+  const u = getCol(s, 'U', 0), f = getCol(s, 'F', 0), d = getCol(s, 'D', 0), b = getCol(s, 'B', 2);
+  setCol(s, 'U', 0, f); setCol(s, 'F', 0, d); setCol(s, 'D', 0, b); setCol(s, 'B', 2, u);
+}
+function applyL2(s) { applyL(s); applyL(s); }
+function applyLp(s) { applyL(s); applyL(s); applyL(s); }
+
+function applyF(s) {
+  rotateFaceCW(s, 'F');
+  const u = getStrip(s, 'U', 2), r = getCol(s, 'R', 0), d = getStrip(s, 'D', 0), l = getCol(s, 'L', 2);
+  setStrip(s, 'U', 2, r); setCol(s, 'R', 0, d); setStrip(s, 'D', 0, l); setCol(s, 'L', 2, u);
+}
+function applyF2(s) { applyF(s); applyF(s); }
+function applyFp(s) { applyF(s); applyF(s); applyF(s); }
+
+function applyB(s) {
+  rotateFaceCW(s, 'B');
+  const u = getStrip(s, 'U', 0), l = getCol(s, 'L', 0), d = getStrip(s, 'D', 2), r = getCol(s, 'R', 2);
+  setStrip(s, 'U', 0, l); setCol(s, 'L', 0, d); setStrip(s, 'D', 2, r); setCol(s, 'R', 2, u);
+}
+function applyB2(s) { applyB(s); applyB(s); }
+function applyBp(s) { applyB(s); applyB(s); applyB(s); }
+
+function applyM(s) {
+  const u = getCol(s, 'U', 1), f = getCol(s, 'F', 1), d = getCol(s, 'D', 1), b = getCol(s, 'B', 1);
+  setCol(s, 'U', 1, f); setCol(s, 'F', 1, d); setCol(s, 'D', 1, b); setCol(s, 'B', 1, u);
+}
+function applyM2(s) { applyM(s); applyM(s); }
+function applyMp(s) { applyM(s); applyM(s); applyM(s); }
+
+function applyE(s) {
+  const f = getStrip(s, 'F', 1), r = getStrip(s, 'R', 1), b = getStrip(s, 'B', 1), l = getStrip(s, 'L', 1);
+  setStrip(s, 'F', 1, l); setStrip(s, 'R', 1, f); setStrip(s, 'B', 1, r); setStrip(s, 'L', 1, b);
+}
+function applyE2(s) { applyE(s); applyE(s); }
+function applyEp(s) { applyE(s); applyE(s); applyE(s); }
+
+function applyS(s) {
+  const u = getStrip(s, 'U', 1), l = getStrip(s, 'L', 1), d = getStrip(s, 'D', 1), r = getStrip(s, 'R', 1);
+  setStrip(s, 'U', 1, l); setStrip(s, 'L', 1, d); setStrip(s, 'D', 1, r); setStrip(s, 'R', 1, u);
+}
+function applyS2(s) { applyS(s); applyS(s); }
+function applySp(s) { applyS(s); applyS(s); applyS(s); }
+
+function applyX(s) { applyR(s); applyLp(s); applyM2(s); }
+function applyY(s) { applyU(s); applyDp(s); applyE2(s); }
+function applyZ(s) { applyF(s); applyBp(s); applyS2(s); }
+
+const MOVE_FUNCS = {
+  'U': applyU, 'U2': applyU2, "U'": applyUp,
+  'D': applyD, 'D2': applyD2, "D'": applyDp,
+  'R': applyR, 'R2': applyR2, "R'": applyRp,
+  'L': applyL, 'L2': applyL2, "L'": applyLp,
+  'F': applyF, 'F2': applyF2, "F'": applyFp,
+  'B': applyB, 'B2': applyB2, "B'": applyBp,
+  'M': applyM, 'M2': applyM2, "M'": applyMp,
+  'E': applyE, 'E2': applyE2, "E'": applyEp,
+  'S': applyS, 'S2': applyS2, "S'": applySp,
+  'x': applyX, 'x2': (s)=>{applyX(s);applyX(s);}, "x'": (s)=>{applyX(s);applyX(s);applyX(s);},
+  'y': applyY, 'y2': (s)=>{applyY(s);applyY(s);}, "y'": (s)=>{applyY(s);applyY(s);applyY(s);},
+  'z': applyZ, 'z2': (s)=>{applyZ(s);applyZ(s);}, "z'": (s)=>{applyZ(s);applyZ(s);applyZ(s);},
+};
+
+function applyMove(s, token) {
+  const fn = MOVE_FUNCS[token];
+  if (!fn) throw new Error('Unknown move: ' + token);
+  fn(s);
+}
+
+function applyMoves(s, tokenString) {
+  const tokens = tokenString.trim().split(/\s+/).filter(Boolean);
+  for (const t of tokens) applyMove(s, t);
+}
+
+function isSolved(s) {
+  for (const f of FACE_ORDER) {
+    const off = FACE_OFFSET[f];
+    const c = s[off];
+    for (let i = 1; i < 9; i++) if (s[off + i] !== c) return false;
+  }
+  return true;
+}
+
+function stateToString(s) { return s.join(','); }
+
+function parseMove(token) {
+  token = token.trim();
+  if (!token) return [];
+  const moves = [];
+  const re = /([UDLRFBMESxyz])(?:(['\u2019])|2)?/g;
+  let m;
+  while ((m = re.exec(token))) moves.push(m[0]);
+  return moves;
+}
+
+function inverseToken(t) {
+  t = t.trim();
+  const m = /^([UDLRFBMESxyz])(['\u2019]?)(2?)$/.exec(t);
+  if (!m) return t;
+  const letter = m[1], prime = m[2] === "'" || m[2] === '\u2019', dbl = m[3] === '2';
+  if (dbl) return letter;
+  if (prime) return letter;
+  return letter + "'";
+}
+
+// ---------- Solver ----------
+function faceColorOf(s, face, r, c) { return getFacelet(s, face, r, c); }
+
+function edgeSolved(s, face1, r1, c1, face2, r2, c2) {
+  return getFacelet(s, face1, r1, c1) === FACE_COLOR[face1] &&
+         getFacelet(s, face2, r2, c2) === FACE_COLOR[face2];
+}
+
+function cornerSolved(s, f1, r1, c1, f2, r2, c2, f3, r3, c3) {
+  return getFacelet(s, f1, r1, c1) === FACE_COLOR[f1] &&
+         getFacelet(s, f2, r2, c2) === FACE_COLOR[f2] &&
+         getFacelet(s, f3, r3, c3) === FACE_COLOR[f3];
+}
+
+const CROSS_EDGES = [
+  { face1: 'D', r1: 0, c1: 1, face2: 'F', r2: 2, c2: 1 },
+  { face1: 'D', r1: 1, c1: 2, face2: 'R', r2: 2, c2: 2 },
+  { face1: 'D', r1: 2, c1: 1, face2: 'B', r2: 2, c2: 1 },
+  { face1: 'D', r1: 1, c1: 0, face2: 'L', r2: 2, c2: 0 },
+];
+
+const D_CORNERS = [
+  { faces: [['D',0,2],['F',2,2],['R',2,2]] },
+  { faces: [['D',0,0],['F',2,0],['L',2,0]] },
+  { faces: [['D',2,0],['B',2,2],['L',2,2]] },
+  { faces: [['D',2,2],['B',2,0],['R',2,0]] },
+];
+
+const MID_EDGES = [
+  { face1: 'F', r1: 1, c1: 2, face2: 'R', r2: 1, c2: 2 },
+  { face1: 'F', r1: 1, c1: 0, face2: 'L', r2: 1, c2: 0 },
+  { face1: 'B', r1: 1, c1: 2, face2: 'L', r2: 1, c2: 2 },
+  { face1: 'B', r1: 1, c1: 0, face2: 'R', r2: 1, c2: 0 },
+];
+
+const LL_EDGES = [
+  { face1: 'U', r1: 2, c1: 1, face2: 'F', r2: 0, c2: 1 },
+  { face1: 'U', r1: 1, c1: 2, face2: 'R', r2: 0, c2: 2 },
+  { face1: 'U', r1: 0, c1: 1, face2: 'B', r2: 0, c2: 1 },
+  { face1: 'U', r1: 1, c1: 0, face2: 'L', r2: 0, c2: 0 },
+];
+
+const LL_CORNERS = [
+  { faces: [['U',2,2],['F',0,2],['R',0,2]] },
+  { faces: [['U',2,0],['F',0,0],['L',0,0]] },
+  { faces: [['U',0,0],['B',0,2],['L',0,2]] },
+  { faces: [['U',0,2],['B',0,0],['R',0,0]] },
+];
+
+function checkPiece(s, pieceDef) {
+  if (pieceDef.faces) {
+    for (const [f, r, c] of pieceDef.faces) {
+      if (getFacelet(s, f, r, c) !== FACE_COLOR[f]) return false;
+    }
+    return true;
+  } else {
+    return getFacelet(s, pieceDef.face1, pieceDef.r1, pieceDef.c1) === FACE_COLOR[pieceDef.face1] &&
+           getFacelet(s, pieceDef.face2, pieceDef.r2, pieceDef.c2) === FACE_COLOR[pieceDef.face2];
+  }
+}
+
+function checkAllPieces(s, pieceDefs) {
+  for (const p of pieceDefs) {
+    if (!checkPiece(s, p)) return false;
+  }
+  return true;
+}
+
+const ALL_FACE_MOVES = ['U', "U'", 'R', "R'", 'F', "F'", 'D', "D'", 'L', "L'", 'B', "B'"];
+
+function countCorrect(s, pieceDefs) {
+  let count = 0;
+  for (const p of pieceDefs) {
+    if (checkPiece(s, p)) count++;
+  }
+  return count;
+}
+
+function solveStage(state, pieceDefs, maxDepth, beamWidth) {
+  const startState = state.slice();
+  if (checkAllPieces(startState, pieceDefs)) return [];
+  let beam = [{ state: startState, moves: [] }];
+  const visited = new Set();
+  visited.add(stateToString(startState));
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    const nextBeam = [];
+    for (const entry of beam) {
+      for (const move of ALL_FACE_MOVES) {
+        const ns = entry.state.slice();
+        applyMove(ns, move);
+        const key = stateToString(ns);
+        if (visited.has(key)) continue;
+        visited.add(key);
+        if (checkAllPieces(ns, pieceDefs)) return entry.moves.concat([move]);
+        nextBeam.push({ state: ns, moves: entry.moves.concat([move]) });
+      }
+    }
+    nextBeam.sort((a, b) => countCorrect(b.state, pieceDefs) - countCorrect(a.state, pieceDefs));
+    beam = nextBeam.slice(0, beamWidth);
+    if (beam.length === 0) break;
+  }
+  return null;
+}
+
+function solveStageWithProtection(state, targetPieceDefs, protectedPieceDefs, maxDepth, beamWidth) {
+  const startState = state.slice();
+  if (checkAllPieces(startState, targetPieceDefs)) return [];
+  let beam = [{ state: startState, moves: [] }];
+  const visited = new Set();
+  visited.add(stateToString(startState));
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    const nextBeam = [];
+    for (const entry of beam) {
+      for (const move of ALL_FACE_MOVES) {
+        const ns = entry.state.slice();
+        applyMove(ns, move);
+        const key = stateToString(ns);
+        if (visited.has(key)) continue;
+        visited.add(key);
+        if (checkAllPieces(ns, targetPieceDefs)) return entry.moves.concat([move]);
+        if (protectedPieceDefs.length > 0 && checkAllPieces(ns, protectedPieceDefs)) {
+          nextBeam.push({ state: ns, moves: entry.moves.concat([move]) });
+        }
+      }
+    }
+    nextBeam.sort((a, b) => countCorrect(b.state, targetPieceDefs) - countCorrect(a.state, targetPieceDefs));
+    beam = nextBeam.slice(0, beamWidth);
+    if (beam.length === 0) break;
+  }
+  return null;
+}
+
+function solveCube(state) {
+  const s = state.slice();
+  const allMoves = [];
+  const allStages = [];
+
+  const stage1Name = 'Bottom cross';
+  for (let i = 0; i < CROSS_EDGES.length; i++) {
+    const protectedPieces = CROSS_EDGES.slice(0, i);
+    const targetPiece = [CROSS_EDGES[i]];
+    const result = solveStageWithProtection(s, targetPiece, protectedPieces, 6, 500);
+    if (result) { for (const m of result) { allMoves.push(m); allStages.push(stage1Name); applyMove(s, m); } }
+  }
+
+  const stage2Name = 'First layer corners';
+  for (let i = 0; i < D_CORNERS.length; i++) {
+    const protectedPieces = D_CORNERS.slice(0, i);
+    const targetPiece = [D_CORNERS[i]];
+    const result = solveStageWithProtection(s, targetPiece, protectedPieces, 6, 500);
+    if (result) { for (const m of result) { allMoves.push(m); allStages.push(stage2Name); applyMove(s, m); } }
+  }
+
+  const stage3Name = 'Second layer edges';
+  for (let i = 0; i < MID_EDGES.length; i++) {
+    const protectedPieces = MID_EDGES.slice(0, i);
+    const targetPiece = [MID_EDGES[i]];
+    const result = solveStageWithProtection(s, targetPiece, protectedPieces, 6, 500);
+    if (result) { for (const m of result) { allMoves.push(m); allStages.push(stage3Name); applyMove(s, m); } }
+  }
+
+  const stage4Name = 'Last layer: edge orientation';
+  {
+    const result = solveStage(s, LL_EDGES, 8, 1000);
+    if (result) { for (const m of result) { allMoves.push(m); allStages.push(stage4Name); applyMove(s, m); } }
+  }
+
+  const stage5Name = 'Last layer: corner orientation';
+  for (let i = 0; i < LL_CORNERS.length; i++) {
+    const protectedPieces = LL_CORNERS.slice(0, i);
+    const targetPiece = [LL_CORNERS[i]];
+    const result = solveStageWithProtection(s, targetPiece, protectedPieces, 6, 500);
+    if (result) { for (const m of result) { allMoves.push(m); allStages.push(stage5Name); applyMove(s, m); } }
+  }
+
+  const stage6Name = 'Last layer: corner permutation';
+  {
+    const result = solveStage(s, LL_CORNERS, 8, 1000);
+    if (result) { for (const m of result) { allMoves.push(m); allStages.push(stage6Name); applyMove(s, m); } }
+  }
+
+  const stage7Name = 'Last layer: edge permutation';
+  {
+    const result = solveStage(s, LL_EDGES, 8, 1000);
+    if (result) { for (const m of result) { allMoves.push(m); allStages.push(stage7Name); applyMove(s, m); } }
+  }
+
+  return { moves: allMoves, stages: allStages };
+}
+
+// ==== PURE-END ====
+
+// =====================================================================
+//  UI / RENDERING CODE (DOM access below this point)
+// =====================================================================
+
+// ---------- 3D Renderer ----------
+const canvas3d = document.getElementById('view3d');
+const ctx3d = canvas3d.getContext('2d');
+const netCanvas = document.getElementById('net');
+const ctxNet = netCanvas.getContext('2d');
+
+let cubeState = solvedState();
+let moveHistory = [];
+let redoStack = [];
+let moveCount = 0;
+let animQueue = [];
+let animating = false;
+let currentAnim = null;
+let timerStart = null;
+let timerRunning = false;
+let timerInterval = null;
+let inspectionStart = null;
+let inspectionActive = false;
+let solvingActive = false;
+let solveStageNames = [];
+let currentSolveStage = '';
+let camRotX = 0.45, camRotY = 0.7, camDist = 6.5;
+let isDragging = false, dragStartX = 0, dragStartY = 0;
+let dragOnFace = false, dragFaceStart = null;
+let lastFrameTime = 0;
+
+function resizeCanvas() {
+  const main = document.getElementById('main');
+  canvas3d.width = main.clientWidth;
+  canvas3d.height = main.clientHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// ---------- 3D Math ----------
+function rotateY(p, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [c*p[0]+s*p[2], p[1], -s*p[0]+c*p[2]];
+}
+function rotateX(p, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [p[0], c*p[1]-s*p[2], s*p[1]+c*p[2]];
+}
+
+function project(p3) {
+  let p = [p3[0], p3[1], p3[2]];
+  p = rotateY(p, camRotY);
+  p = rotateX(p, camRotX);
+  p[2] += camDist;
+  if (p[2] < 0.1) p[2] = 0.1;
+  const fov = 500;
+  const scale = fov / p[2];
+  const cx = canvas3d.width / 2;
+  const cy = canvas3d.height / 2;
+  return [cx + p[0] * scale, cy - p[1] * scale, p[2]];
+}
+
+function colorToRGB(c) { return [(c>>16)&0xff, (c>>8)&0xff, c&0xff]; }
+function rgbStr(r,g,b) { return `rgb(${r},${g},${b})`; }
+function shadeColor(c, factor) {
+  let [r,g,b] = colorToRGB(c);
+  r = Math.min(255, Math.max(0, Math.round(r * factor)));
+  g = Math.min(255, Math.max(0, Math.round(g * factor)));
+  b = Math.min(255, Math.max(0, Math.round(b * factor)));
+  return rgbStr(r,g,b);
+}
+
+// ---------- Cubie positions ----------
+// Each cubie at (x,y,z) where x,y,z in {-1,0,1}
+// We render stickers on the 6 faces of each cubie
+
+function getCubieColor(state, x, y, z, face) {
+  // Map cubie position to facelet indices
+  // face: 'U'(y=1), 'D'(y=-1), 'F'(z=1), 'B'(z=-1), 'R'(x=1), 'L'(x=-1)
+  const FACE_MAP = {
+    'U': { face: 'U', axis: 1, val: 1 },
+    'D': { face: 'D', axis: 1, val: -1 },
+    'F': { face: 'F', axis: 2, val: 1 },
+    'B': { face: 'B', axis: 2, val: -1 },
+    'R': { face: 'R', axis: 0, val: 1 },
+    'L': { face: 'L', axis: 0, val: -1 },
+  };
+  const fm = FACE_MAP[face];
+  if (fm.axis === 1) { // y-axis (U/D)
+    if (fm.val !== y) return null;
+    // row: z maps to row (z=1 -> row2 for U, z=-1 -> row0 for U)
+    // col: x maps to col (x=-1 -> col0, x=1 -> col2)
+    let r, c;
+    if (face === 'U') { r = 1 - z; c = x + 1; }
+    else { r = z + 1; c = x + 1; }
+    return getFacelet(state, face, r, c);
+  } else if (fm.axis === 0) { // x-axis (R/L)
+    if (fm.val !== x) return null;
+    // row: y maps to row (y=1 -> row0 for R, y=-1 -> row2 for R)
+    // col: z maps to col
+    let r, c;
+    if (face === 'R') { r = 1 - y; c = z + 1; }
+    else { r = 1 - y; c = 1 - z; }
+    return getFacelet(state, face, r, c);
+  } else { // z-axis (F/B)
+    if (fm.val !== z) return null;
+    // row: y maps to row (y=1 -> row0 for F)
+    // col: x maps to col
+    let r, c;
+    if (face === 'F') { r = 1 - y; c = x + 1; }
+    else { r = 1 - y; c = 1 - x; }
+    return getFacelet(state, face, r, c);
+  }
+}
+
+// ---------- Animation state ----------
+let animLayer = null; // { axis: 0|1|2, val: -1|0|1, angle: 0..PI/2, move: token }
+let animAngle = 0;
+let animDuration = 200; // ms per quarter turn
+
+function getLayerCubies(axis, val) {
+  const cubies = [];
+  for (let x = -1; x <= 1; x++)
+    for (let y = -1; y <= 1; y++)
+      for (let z = -1; z <= 1; z++) {
+        const coords = [x, y, z];
+        if (coords[axis] === val) cubies.push(coords);
+      }
+  return cubies;
+}
+
+function rotatePoint(p, axis, angle) {
+  if (axis === 0) return rotateX(p, angle);
+  if (axis === 1) return rotateY(p, angle);
+  // axis === 2: rotate in XY plane
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return [c*p[0]-s*p[1], s*p[0]+c*p[1], p[2]];
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y);
+  ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r);
+  ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h);
+  ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r);
+  ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+}
+
+function render3D() {
+  const W = canvas3d.width, H = canvas3d.height;
+  // Background gradient
+  const grad = ctx3d.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W,H)*0.7);
+  grad.addColorStop(0, '#1a2040');
+  grad.addColorStop(1, '#080c18');
+  ctx3d.fillStyle = grad;
+  ctx3d.fillRect(0, 0, W, H);
+
+  // Collect all visible faces with depth sorting
+  const facesToDraw = [];
+  const gap = 0.04;
+  const cubieSize = 0.95;
+
+  for (let x = -1; x <= 1; x++) {
+    for (let y = -1; y <= 1; y++) {
+      for (let z = -1; z <= 1; z++) {
+        if (x === 0 && y === 0 && z === 0) continue;
+        const faces = ['U','D','F','B','R','L'];
+        for (const face of faces) {
+          const color = getCubieColor(cubeState, x, y, z, face);
+          if (color === null) continue;
+          // Determine if this face is on the exterior
+          let isExterior = false;
+          if (face === 'U' && y === 1) isExterior = true;
+          if (face === 'D' && y === -1) isExterior = true;
+          if (face === 'F' && z === 1) isExterior = true;
+          if (face === 'B' && z === -1) isExterior = true;
+          if (face === 'R' && x === 1) isExterior = true;
+          if (face === 'L' && x === -1) isExterior = true;
+          if (!isExterior) continue;
+
+          // Compute 3D position of sticker center
+          let center = [x, y, z];
+          let normal = [0, 0, 0];
+          if (face === 'U') { center[1] += 0.5; normal[1] = 1; }
+          if (face === 'D') { center[1] -= 0.5; normal[1] = -1; }
+          if (face === 'F') { center[2] += 0.5; normal[2] = 1; }
+          if (face === 'B') { center[2] -= 0.5; normal[2] = -1; }
+          if (face === 'R') { center[0] += 0.5; normal[0] = 1; }
+          if (face === 'L') { center[0] -= 0.5; normal[0] = -1; }
+
+          // Apply animation rotation if this cubie is in the animating layer
+          if (animLayer && animAngle > 0) {
+            const coords = [x, y, z];
+            if (coords[animLayer.axis] === animLayer.val) {
+              center = rotatePoint(center, animLayer.axis, animAngle);
+              // Rotate normal too
+              const n = [0,0,0];
+              if (face === 'U') n[1] = 1;
+              if (face === 'D') n[1] = -1;
+              if (face === 'F') n[2] = 1;
+              if (face === 'B') n[2] = -1;
+              if (face === 'R') n[0] = 1;
+              if (face === 'L') n[0] = -1;
+              normal = rotatePoint(n, animLayer.axis, animAngle);
+            }
+          }
+
+          // Compute sticker corners in 3D
+          const half = cubieSize / 2 - gap;
+          let corners3d = [];
+          if (face === 'U' || face === 'D') {
+            corners3d = [
+              [center[0]-half, center[1], center[2]-half],
+              [center[0]+half, center[1], center[2]-half],
+              [center[0]+half, center[1], center[2]+half],
+              [center[0]-half, center[1], center[2]+half],
+            ];
+          } else if (face === 'F' || face === 'B') {
+            corners3d = [
+              [center[0]-half, center[1]+half, center[2]],
+              [center[0]+half, center[1]+half, center[2]],
+              [center[0]+half, center[1]-half, center[2]],
+              [center[0]-half, center[1]-half, center[2]],
+            ];
+          } else {
+            corners3d = [
+              [center[0], center[1]+half, center[2]-half],
+              [center[0], center[1]+half, center[2]+half],
+              [center[0], center[1]-half, center[2]+half],
+              [center[0], center[1]-half, center[2]-half],
+            ];
+          }
+
+          // Project corners
+          const projected = corners3d.map(c => project(c));
+
+          // Compute average depth for sorting
+          const avgZ = projected.reduce((s, p) => s + p[2], 0) / 4;
+
+          // Backface culling: check if normal points toward camera
+          let camNormal = [...normal];
+          camNormal = rotateY(camNormal, camRotY);
+          camNormal = rotateX(camNormal, camRotX);
+          // Camera is at (0,0,-camDist) looking at origin, so view direction is (0,0,1) in camera space
+          // Actually after rotation, camera looks along +z. If normal.z > 0, face is visible.
+          if (camNormal[2] > 0.01) continue; // back-facing
+
+          // Lighting
+          const lightDir = [0.3, 0.8, -0.5];
+          let rotLight = [...lightDir];
+          rotLight = rotateY(rotLight, camRotY);
+          rotLight = rotateX(rotLight, camRotX);
+          const dot = Math.max(0, -(normal[0]*rotLight[0] + normal[1]*rotLight[1] + normal[2]*rotLight[2]));
+          const ambient = 0.35;
+          const diffuse = 0.65;
+          const brightness = ambient + diffuse * dot;
+
+          facesToDraw.push({ projected, color, brightness, avgZ });
+        }
+      }
+    }
+  }
+
+  // Sort by depth (far to near)
+  facesToDraw.sort((a, b) => b.avgZ - a.avgZ);
+
+  // Draw
+  for (const face of facesToDraw) {
+    const pts = face.projected;
+    ctx3d.beginPath();
+    ctx3d.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx3d.lineTo(pts[i][0], pts[i][1]);
+    ctx3d.closePath();
+    ctx3d.fillStyle = shadeColor(face.color, face.brightness);
+    ctx3d.fill();
+    ctx3d.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx3d.lineWidth = 1;
+    ctx3d.stroke();
+  }
+}
+
+// ---------- 2D Net ----------
+function renderNet() {
+  const W = netCanvas.width, H = netCanvas.height;
+  ctxNet.fillStyle = '#0d1126';
+  ctxNet.fillRect(0, 0, W, H);
+
+  const cellSize = 28;
+  const pad = 2;
+  // Layout: cross pattern
+  //       U
+  //   L  F  R  B
+  //       D
+  const positions = {
+    'U': { x: 2, y: 0 },
+    'L': { x: 0, y: 1 },
+    'F': { x: 1, y: 1 },
+    'R': { x: 2, y: 1 },
+    'B': { x: 3, y: 1 },
+    'D': { x: 1, y: 2 },
+  };
+
+  for (const face of FACE_ORDER) {
+    const pos = positions[face];
+    const ox = pos.x * (cellSize * 3 + pad * 2) + pad;
+    const oy = pos.y * (cellSize * 3 + pad * 2) + pad;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const color = getFacelet(cubeState, face, r, c);
+        const [cr, cg, cb] = colorToRGB(color);
+        ctxNet.fillStyle = rgbStr(cr, cg, cb);
+        const x = ox + c * cellSize;
+        const y = oy + r * cellSize;
+        drawRoundedRect(ctxNet, x+1, y+1, cellSize-2, cellSize-2, 3);
+        ctxNet.fill();
+        ctxNet.strokeStyle = 'rgba(0,0,0,0.4)';
+        ctxNet.lineWidth = 0.5;
+        ctxNet.stroke();
+      }
+    }
+  }
+}
+
+// ---------- UI Updates ----------
+function updateHUD() {
+  document.getElementById('hudMoves').textContent = 'Moves: ' + moveCount;
+  document.getElementById('hudState').textContent = 'State: ' + (isSolved(cubeState) ? 'SOLVED!' : 'scrambled');
+  document.getElementById('stage').textContent = currentSolveStage;
+}
+
+function updateLog() {
+  document.getElementById('log').textContent = moveHistory.join(' ');
+}
+
+function updateTimer() {
+  if (timerRunning && timerStart !== null) {
+    const elapsed = Date.now() - timerStart;
+    document.getElementById('hudTimer').textContent = 'Timer: ' + (elapsed / 1000).toFixed(2) + 's';
+  } else if (inspectionActive && inspectionStart !== null) {
+    const elapsed = Date.now() - inspectionStart;
+    const remaining = Math.max(0, 15 - elapsed / 1000);
+    document.getElementById('hudTimer').textContent = 'Inspection: ' + remaining.toFixed(1) + 's';
+  }
+}
+
+// ---------- Move execution ----------
+function executeMove(token) {
+  moveHistory.push(token);
+  redoStack = [];
+  applyMove(cubeState, token);
+  moveCount++;
+
+  if (!timerRunning && !inspectionActive && !isSolved(cubeState)) {
+    startTimer();
+  }
+
+  updateHUD();
+  updateLog();
+  renderNet();
+}
+
+function startTimer() {
+  if (timerRunning) return;
+  timerRunning = true;
+  timerStart = Date.now();
+  timerInterval = setInterval(updateTimer, 50);
+}
+
+function stopTimer() {
+  if (!timerRunning) return;
+  timerRunning = false;
+  clearInterval(timerInterval);
+  const elapsed = Date.now() - timerStart;
+  document.getElementById('hudTimer').textContent = 'Timer: ' + (elapsed / 1000).toFixed(2) + 's';
+}
+
+function startInspection() {
+  if (!document.getElementById('inspectChk').checked) return;
+  inspectionActive = true;
+  inspectionStart = Date.now();
+  timerInterval = setInterval(() => {
+    updateTimer();
+    if (inspectionActive && Date.now() - inspectionStart >= 15000) {
+      inspectionActive = false;
+      clearInterval(timerInterval);
+      startTimer();
+    }
+  }, 100);
+}
+
+// ---------- Animation queue ----------
+function queueMove(token) {
+  animQueue.push(token);
+  if (!animating) processQueue();
+}
+
+function processQueue() {
+  if (animQueue.length === 0) {
+    animating = false;
+    if (isSolved(cubeState)) {
+      stopTimer();
+      updateHUD();
+    }
+    return;
+  }
+  animating = true;
+  const token = animQueue.shift();
+  animateMove(token);
+}
+
+function animateMove(token) {
+  const speed = parseInt(document.getElementById('speed').value);
+  const duration = Math.max(40, 640 - speed);
+
+  // Determine axis and layer for this move
+  let axis = -1, val = 0;
+  const base = token[0];
+  const isPrime = token.includes("'") || token.includes('\u2019');
+  const isDouble = token.includes('2');
+  const turns = isDouble ? 2 : 1;
+  const direction = isPrime ? -1 : 1;
+
+  // Map face to axis/layer
+  const FACE_AXIS = {
+    'U': { axis: 1, val: 1 }, 'D': { axis: 1, val: -1 },
+    'R': { axis: 0, val: 1 }, 'L': { axis: 0, val: -1 },
+    'F': { axis: 2, val: 1 }, 'B': { axis: 2, val: -1 },
+    'M': { axis: 0, val: 0 }, 'E': { axis: 1, val: 0 }, 'S': { axis: 2, val: 0 },
+    'x': { axis: 0, val: 0 }, 'y': { axis: 1, val: 0 }, 'z': { axis: 2, val: 0 },
+  };
+
+  const info = FACE_AXIS[base];
+  if (!info) {
+    // Fallback
+    executeMove(token);
+    processQueue();
+    return;
+  }
+
+  axis = info.axis;
+  val = info.val;
+
+  // For whole-cube rotations, we animate all layers
+  const isWholeCube = ['x','y','z'].includes(base);
+
+  animLayer = { axis, val };
+  animAngle = 0;
+  const startTime = performance.now();
+  const totalAngle = Math.PI / 2 * turns * direction;
+
+  function animFrame(now) {
+    const elapsed = now - startTime;
+    const progress = Math.min(1, elapsed / duration);
+    // Ease in-out
+    const eased = progress < 0.5 ? 2*progress*progress : 1 - Math.pow(-2*progress+2, 2)/2;
+    animAngle = totalAngle * eased;
+    render3D();
+
+    if (progress < 1) {
+      requestAnimationFrame(animFrame);
+    } else {
+      animAngle = 0;
+      animLayer = null;
+      executeMove(token);
+      render3D();
+      processQueue();
+    }
+  }
+  requestAnimationFrame(animFrame);
+}
+
+// ---------- Scramble ----------
+function generateScramble(n) {
+  const faces = ['U','D','L','R','F','B'];
+  const mods = ['', "'", '2'];
+  const moves = [];
+  let lastFace = '';
+  for (let i = 0; i < n; i++) {
+    let face;
+    do { face = faces[Math.floor(Math.random() * 6)]; } while (face === lastFace);
+    lastFace = face;
+    moves.push(face + mods[Math.floor(Math.random() * 3)]);
+  }
+  return moves.join(' ');
+}
+
+// ---------- Event handlers ----------
+document.getElementById('btnScramble').addEventListener('click', () => {
+  resetCube();
+  const scramble = generateScramble(25);
+  document.getElementById('scrambleText').textContent = scramble;
+  const tokens = scramble.split(/\s+/);
+  for (const t of tokens) queueMove(t);
+  startInspection();
+});
+
+document.getElementById('btnReset').addEventListener('click', () => {
+  resetCube();
+  document.getElementById('scrambleText').textContent = '—';
+  document.getElementById('hudTimer').textContent = 'Timer: —';
+  currentSolveStage = '';
+  updateHUD();
+});
+
+document.getElementById('btnUndo').addEventListener('click', () => {
+  if (moveHistory.length === 0) return;
+  const last = moveHistory.pop();
+  redoStack.push(last);
+  applyMove(cubeState, inverseToken(last));
+  moveCount++;
+  updateHUD();
+  updateLog();
+  renderNet();
+});
+
+document.getElementById('btnRedo').addEventListener('click', () => {
+  if (redoStack.length === 0) return;
+  const last = redoStack.pop();
+  moveHistory.push(last);
+  applyMove(cubeState, last);
+  moveCount++;
+  updateHUD();
+  updateLog();
+  renderNet();
+});
+
+document.getElementById('btnSolve').addEventListener('click', () => {
+  if (solvingActive) return;
+  solvingActive = true;
+  document.getElementById('msg').textContent = 'Solving...';
+
+  setTimeout(() => {
+    const result = solveCube(cubeState);
+    if (!result || result.moves.length === 0) {
+      document.getElementById('msg').textContent = 'Already solved or solver failed.';
+      solvingActive = false;
+      return;
+    }
+    document.getElementById('msg').textContent = 'Solution: ' + result.moves.length + ' moves';
+    animQueue = [];
+    let prevStage = '';
+    for (let i = 0; i < result.moves.length; i++) {
+      const stage = result.stages[i] || '';
+      if (stage !== prevStage) {
+        currentSolveStage = stage;
+        prevStage = stage;
+        updateHUD();
+      }
+      animQueue.push(result.moves[i]);
+    }
+    if (!animating) processQueue();
+    solvingActive = false;
+  }, 50);
+});
+
+document.getElementById('btnPlay').addEventListener('click', () => {
+  const algo = document.getElementById('algoInput').value.trim();
+  if (!algo) return;
+  const tokens = parseMove(algo);
+  for (const t of tokens) queueMove(t);
+});
+
+document.getElementById('algoInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('btnPlay').click();
+});
+
+// Keyboard input
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  const key = e.key;
+  const validMoves = 'UDLRFBMESxyz';
+  if (validMoves.includes(key)) {
+    let token = key;
+    if (e.shiftKey) token += "'";
+    queueMove(token);
+  }
+});
+
+// Mouse drag on 3D canvas
+canvas3d.addEventListener('mousedown', (e) => {
+  isDragging = true;
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  canvas3d.classList.add('dragging');
+});
+
+canvas3d.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const dx = e.clientX - dragStartX;
+  const dy = e.clientY - dragStartY;
+  camRotY += dx * 0.01;
+  camRotX += dy * 0.01;
+  camRotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, camRotX));
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  if (!animating) render3D();
+});
+
+canvas3d.addEventListener('mouseup', () => {
+  isDragging = false;
+  canvas3d.classList.remove('dragging');
+});
+
+canvas3d.addEventListener('mouseleave', () => {
+  isDragging = false;
+  canvas3d.classList.remove('dragging');
+});
+
+// Touch support
+canvas3d.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  dragStartX = touch.clientX;
+  dragStartY = touch.clientY;
+}, { passive: false });
+
+canvas3d.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  const dx = touch.clientX - dragStartX;
+  const dy = touch.clientY - dragStartY;
+  camRotY += dx * 0.01;
+  camRotX += dy * 0.01;
+  camRotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, camRotX));
+  dragStartX = touch.clientX;
+  dragStartY = touch.clientY;
+  if (!animating) render3D();
+}, { passive: false });
+
+// ---------- Reset ----------
+function resetCube() {
+  cubeState = solvedState();
+  moveHistory = [];
+  redoStack = [];
+  moveCount = 0;
+  animQueue = [];
+  animating = false;
+  animLayer = null;
+  animAngle = 0;
+  timerRunning = false;
+  timerStart = null;
+  inspectionActive = false;
+  clearInterval(timerInterval);
+  currentSolveStage = '';
+  updateHUD();
+  updateLog();
+  renderNet();
+  render3D();
+}
+
+// ---------- Main render loop ----------
+function mainLoop() {
+  if (!animating) render3D();
+  requestAnimationFrame(mainLoop);
+}
+
+// ---------- Init ----------
+resetCube();
+mainLoop();
+setInterval(updateTimer, 200);
+
+// Export for Node testing
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { solvedState, applyMove, applyMoves, isSolved, solveCube, parseMove, inverseToken, stateToString, FACE_ORDER, FACE_OFFSET, FACE_COLOR, getFacelet, setFacelet };
+}
+</script>
+</body>
+</html>

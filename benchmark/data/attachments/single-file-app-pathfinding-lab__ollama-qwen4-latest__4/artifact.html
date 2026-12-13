@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pathfinding & Maze Lab</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background: #1a1a2e; color: #e0e0e0; overflow-x: hidden; }
+#app { display: flex; flex-direction: column; height: 100vh; }
+#toolbar { background: #16213e; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-bottom: 1px solid #0f3460; font-size: 13px; }
+#toolbar label { color: #a0a0c0; font-size: 12px; }
+#toolbar select, #toolbar button, #toolbar input[type=range] { background: #0f3460; color: #e0e0e0; border: 1px solid #1a4080; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+#toolbar button:hover { background: #1a5090; }
+#toolbar button.active { background: #e94560; border-color: #e94560; }
+#toolbar input[type=range] { width: 100px; vertical-align: middle; }
+#toolbar input[type=checkbox] { margin-right: 4px; }
+.sep { width: 1px; height: 24px; background: #0f3460; margin: 0 4px; }
+#main-area { display: flex; flex: 1; overflow: hidden; }
+#canvas-wrap { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; background: #111; }
+canvas { image-rendering: pixelated; }
+#sidebar { width: 220px; background: #16213e; padding: 10px; overflow-y: auto; border-left: 1px solid #0f3460; font-size: 12px; }
+#sidebar h3 { color: #e94560; margin: 8px 0 4px; font-size: 13px; }
+#sidebar .stat-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid #0f3460; }
+#sidebar .stat-row .val { color: #4fc3f7; font-weight: bold; }
+#legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.legend-item { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.legend-swatch { width: 14px; height: 14px; border-radius: 2px; border: 1px solid #333; }
+#message { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(233,69,96,0.9); color: #fff; padding: 6px 16px; border-radius: 4px; font-size: 14px; display: none; z-index: 10; }
+#race-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.92); z-index: 100; flex-direction: column; align-items: center; padding: 10px; overflow-y: auto; }
+#race-overlay.visible { display: flex; }
+#race-close { position: absolute; top: 10px; right: 16px; font-size: 24px; color: #fff; cursor: pointer; z-index: 101; background: none; border: none; }
+#race-grid { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 40px; }
+.race-panel { background: #16213e; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; align-items: center; }
+.race-panel h4 { color: #4fc3f7; font-size: 12px; margin-bottom: 4px; }
+.race-panel canvas { border: 1px solid #0f3460; }
+.race-panel .race-stats { font-size: 11px; color: #a0a0c0; margin-top: 4px; text-align: center; }
+#race-summary { margin-top: 12px; width: 90%; max-width: 700px; }
+#race-summary table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#race-summary th, #race-summary td { padding: 4px 8px; border: 1px solid #0f3460; text-align: center; }
+#race-summary th { background: #0f3460; color: #4fc3f7; }
+#race-summary .optimal { background: rgba(76,175,80,0.25); }
+#speed-display { color: #4fc3f7; min-width: 60px; text-align: center; font-size: 11px; }
+#help-text { font-size: 11px; color: #666; margin-top: 8px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="app">
+<div id="toolbar">
+  <label>Size: <select id="size-select">
+    <option value="30,18">Small 30×18</option>
+    <option value="50,30" selected>Medium 50×30</option>
+    <option value="80,48">Large 80×48</option>
+  </select></label>
+  <div class="sep"></div>
+  <label>Algorithm: <select id="algo-select">
+    <option value="bfs">BFS</option>
+    <option value="dijkstra">Dijkstra</option>
+    <option value="greedy">Greedy Best-First</option>
+    <option value="astar" selected>A*</option>
+  </select></label>
+  <label>Heuristic: <select id="heuristic-select">
+    <option value="manhattan" selected>Manhattan</option>
+    <option value="euclidean">Euclidean</option>
+    <option value="octile">Octile</option>
+    <option value="zero">Zero (=Dijkstra)</option>
+  </select></label>
+  <label><input type="checkbox" id="diagonal-toggle"> Diagonals</label>
+  <div class="sep"></div>
+  <label>Speed: <input type="range" id="speed-slider" min="1" max="500" value="60"> <span id="speed-display">60 s/s</span></label>
+  <div class="sep"></div>
+  <button id="btn-run" title="Enter">▶ Run</button>
+  <button id="btn-step" title="Right Arrow">⏭ Step</button>
+  <button id="btn-pause" title="Space">⏸ Pause</button>
+  <button id="btn-clear-path" title="C">🧹 Clear Path</button>
+  <button id="btn-clear-all" title="X">✖ Clear All</button>
+  <div class="sep"></div>
+  <label>Maze: <select id="maze-select">
+    <option value="backtracker">Recursive Backtracker</option>
+    <option value="prim">Randomized Prim</option>
+    <option value="division">Recursive Division</option>
+    <option value="terrain">Random Terrain</option>
+  </select></label>
+  <button id="btn-generate">🔧 Generate</button>
+  <div class="sep"></div>
+  <label>Preset: <select id="preset-select">
+    <option value="empty">Empty</option>
+    <option value="maze">Maze</option>
+    <option value="mud-valley">Mud Valley</option>
+    <option value="spiral">Spiral</option>
+  </select></label>
+  <button id="btn-race">🏁 Race Mode</button>
+</div>
+<div id="main-area">
+<div id="canvas-wrap">
+  <canvas id="main-canvas"></canvas>
+  <div id="message"></div>
+</div>
+<div id="sidebar">
+  <h3>Statistics</h3>
+  <div id="stats-panel">
+    <div class="stat-row"><span>Nodes Visited</span><span class="val" id="stat-visited">0</span></div>
+    <div class="stat-row"><span>Path Length</span><span class="val" id="stat-length">0</span></div>
+    <div class="stat-row"><span>Path Cost</span><span class="val" id="stat-cost">0</span></div>
+    <div class="stat-row"><span>Max Frontier</span><span class="val" id="stat-frontier">0</span></div>
+    <div class="stat-row"><span>Wall Time</span><span class="val" id="stat-time">0 ms</span></div>
+  </div>
+  <h3>Legend</h3>
+  <div id="legend">
+    <div class="legend-item"><div class="legend-swatch" style="background:#2d2d44"></div>Empty</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#555"></div>Wall</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#8B6914"></div>Mud (5)</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#1565C0"></div>Water (10)</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#81D4FA"></div>Frontier</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#1A237E"></div>Visited</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#FF9800"></div>Current</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#FFEB3B"></div>Path</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#4CAF50"></div>Start</div>
+    <div class="legend-item"><div class="legend-swatch" style="background:#f44336"></div>Goal</div>
+  </div>
+  <div id="help-text">
+    <b>Mouse:</b> Left drag = wall, Shift+left = mud, Ctrl+left = water, Right drag = erase.<br>
+    <b>Keys:</b> Enter=Run, Right=Step, Space=Pause, C=Clear path, X=Clear all.
+  </div>
+</div>
+</div>
+</div>
+
+<div id="race-overlay">
+  <button id="race-close">✕</button>
+  <div id="race-grid"></div>
+  <div id="race-summary"></div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+// ── Config ──
+const SIZES = { small:[30,18], medium:[50,30], large:[80,48] };
+const CELL_COLORS = {
+  empty: '#2d2d44', wall: '#555', mud: '#8B6914', water: '#1565C0',
+  frontier: '#81D4FA', visited: '#1A237E', current: '#FF9800', path: '#FFEB3B',
+  start: '#4CAF50', goal: '#f44336'
+};
+const COST = { empty: 0, mud: 5, water: 10 };
+
+// ── State ──
+let cols = 50, rows = 30;
+let grid = []; // 0=empty,1=wall,2=mud,3=water
+let startR=15, startC=5, goalR=15, goalC=45;
+let cellSize = 16;
+let isRunning = false, isPaused = false, animFrameId = null;
+let lastStepTime = 0;
+let visitedCount = 0, pathLen = 0, pathCost = 0, maxFrontier = 0, wallTime = 0;
+let searchDone = false;
+
+// Search state
+let openSet = [], closedSet = new Set(), gScore = {}, fScore = {};
+let cameFrom = {}, currentNode = null;
+let searchStartTime = 0;
+let stepAccum = 0;
+let searchAborted = false;
+
+// Canvas
+const canvas = document.getElementById('main-canvas');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('canvas-wrap');
+
+// ── Helpers ──
+function key(r,c){ return r * 10000 + c; }
+function unkey(k){ return [Math.floor(k/10000), k%10000]; }
+function inBounds(r,c){ return r>=0 && r<rows && c>=0 && c<cols; }
+function cellCost(r,c){
+  if(r<0||r>=rows||c<0||c>=cols) return Infinity;
+  const v = grid[r][c];
+  if(v===1) return Infinity;
+  if(v===2) return 5;
+  if(v===3) return 10;
+  return 1;
+}
+function isWalkable(r,c){ return inBounds(r,c) && grid[r][c]!==1; }
+
+// ── Init Grid ──
+function initGrid(){
+  grid = [];
+  for(let r=0;r<rows;r++){
+    grid[r] = [];
+    for(let c=0;c<cols;c++) grid[r][c]=0;
+  }
+}
+
+// ── Presets ──
+function loadPreset(name){
+  initGrid();
+  if(name==='maze'){
+    generateMazeAnimated('backtracker', ()=>{});
+  } else if(name==='mud-valley'){
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+      if(r===Math.floor(rows/2)||c===Math.floor(cols/2)) continue;
+      if(Math.random()<0.15) grid[r][c]=1;
+      else if(Math.random()<0.1) grid[r][c]=2;
+    }
+  } else if(name==='spiral'){
+    const cx=Math.floor(cols/2), cy=Math.floor(rows/2);
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) grid[r][c]=0;
+    let top=1,bot=rows-2,left=1,right=cols-2;
+    while(top<=bot && left<=right){
+      for(let c=left;c<=right;c++) grid[top][c]=1;
+      for(let r=top;r<=bot;r++) grid[right][r]=1;
+      if(top<bot) for(let c=right;c>=left;c--) grid[bot][c]=1;
+      if(left<right) for(let r=bot;r>=top;r--) grid[r][left]=1;
+      top++;bot--;left++;right--;
+    }
+  }
+  startR=15; startC=5; goalR=15; goalC=45;
+  if(startR>=rows) startR=rows-1;
+  if(startC>=cols) startC=cols-1;
+  if(goalR>=rows) goalR=rows-1;
+  if(goalC>=cols) goalC=cols-1;
+  clearSearch();
+  resizeCanvas();
+  draw();
+}
+
+// ── Maze Generators ──
+function generateMazeAnimated(type, callback){
+  initGrid();
+  if(type==='backtracker') genBacktracker();
+  else if(type==='prim') genPrim();
+  else if(type==='division') genDivision();
+  else if(type==='terrain') genTerrain();
+  clearSearch();
+  resizeCanvas();
+  draw();
+  if(callback) callback();
+}
+
+function genBacktracker(){
+  const visited = Array.from({length:rows},()=>Array(cols).fill(false));
+  const stack = [];
+  let cr=1, cc=1;
+  visited[cr][cc]=true;
+  grid[cr][cc]=0;
+  stack.push([cr,cc]);
+  const dirs = [[0,2],[0,-2],[2,0],[-2,0]];
+  while(stack.length>0){
+    const [r,c] = stack[stack.length-1];
+    const neighbors = [];
+    for(const [dr,dc] of dirs){
+      const nr=r+dr, nc=c+dc;
+      if(nr>0 && nr<rows-1 && nc>0 && nc<cols-1 && !visited[nr][nc]){
+        neighbors.push([nr,nc,r+dr/2,c+dc/2]);
+      }
+    }
+    if(neighbors.length>0){
+      const [nr,nc,wr,wc] = neighbors[Math.floor(Math.random()*neighbors.length)];
+      visited[nr][nc]=true;
+      grid[nr][nc]=0;
+      grid[wr][wc]=0;
+      stack.push([nr,nc]);
+    } else {
+      stack.pop();
+    }
+  }
+  // Fill borders
+  for(let c=0;c<cols;c++){ grid[0][c]=1; grid[rows-1][c]=1; }
+  for(let r=0;r<rows;r++){ grid[r][0]=1; grid[r][cols-1]=1; }
+}
+
+function genPrim(){
+  const visited = Array.from({length:rows},()=>Array(cols).fill(false));
+  const frontier = [];
+  let cr=1,cc=1;
+  visited[cr][cc]=true;
+  grid[cr][cc]=0;
+  const dirs=[[0,2],[0,-2],[2,0],[-2,0]];
+  function addFrontier(r,c){
+    for(const [dr,dc] of dirs){
+      const nr=r+dr*2, nc=c+dc*2;
+      if(nr>0&&nr<rows-1&&nc>0&&nc<cols-1&&!visited[nr][nc]){
+        frontier.push([nr,nc,r+dr,c+dc]);
+      }
+    }
+  }
+  addFrontier(cr,cc);
+  while(frontier.length>0){
+    const idx=Math.floor(Math.random()*frontier.length);
+    const [nr,nc,wr,wc]=frontier.splice(idx,1)[0];
+    if(!visited[nr][nc]){
+      visited[nr][nc]=true;
+      grid[nr][nc]=0;
+      grid[wr][wc]=0;
+      addFrontier(nr,nc);
+    }
+  }
+  for(let c=0;c<cols;c++){ grid[0][c]=1; grid[rows-1][c]=1; }
+  for(let r=0;r<rows;r++){ grid[r][0]=1; grid[r][cols-1]=1; }
+}
+
+function genDivision(){
+  for(let c=0;c<cols;c++){ grid[0][c]=1; grid[rows-1][c]=1; }
+  for(let r=0;r<rows;r++){ grid[r][0]=1; grid[r][cols-1]=1; }
+  function divide(r1,c1,r2,c2){
+    if(r2-r1<2||c2-c1<2) return;
+    const midR = r1+1+Math.floor(Math.random()*(r2-r1-1));
+    const midC = c1+1+Math.floor(Math.random()*(c2-c1-1));
+    for(let c=c1;c<=c2;c++) grid[midR][c]=1;
+    for(let r=r1;r<=r2;r++) grid[r][midC]=1;
+    // Gaps
+    const gapR = midR;
+    const gapC = midC;
+    const gapsH = Math.max(1, Math.floor((c2-c1)/3));
+    const gapsV = Math.max(1, Math.floor((r2-r1)/3));
+    for(let i=0;i<gapsH;i++){
+      const gc = c1+1+Math.floor(Math.random()*(c2-c1-1));
+      grid[gapR][gc]=0;
+    }
+    for(let i=0;i<gapsV;i++){
+      const gr = r1+1+Math.floor(Math.random()*(r2-r1-1));
+      grid[gr][gapC]=0;
+    }
+    divide(r1,c1,midR-1,midC-1);
+    divide(r1,midC+1,midR-1,c2);
+    divide(midR+1,c1,r2,midC-1);
+    divide(midR+1,midC+1,r2,c2);
+  }
+  divide(1,1,rows-2,cols-2);
+}
+
+function genTerrain(){
+  // Simple value noise
+  const noiseGrid = Array.from({length:rows},()=>Array(cols).fill(0));
+  // Fill walls randomly 25%
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    if(Math.random()<0.25) grid[r][c]=1;
+    else if(Math.random()<0.08) grid[r][c]=2;
+    else if(Math.random()<0.05) grid[r][c]=3;
+  }
+  // Smooth pass for mud/water patches
+  for(let pass=0;pass<2;pass++){
+    const newGrid = grid.map(r=>[...r]);
+    for(let r=1;r<rows-1;r++) for(let c=1;c<cols-1;c++){
+      if(grid[r][c]===0){
+        let mudCount=0, waterCount=0;
+        for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){
+          if(grid[r+dr][c+dc]===2) mudCount++;
+          if(grid[r+dr][c+dc]===3) waterCount++;
+        }
+        if(mudCount>=5) newGrid[r][c]=2;
+        else if(waterCount>=5) newGrid[r][c]=3;
+      }
+    }
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) grid[r][c]=newGrid[r][c];
+  }
+  // Ensure start/goal clear
+  grid[startR][startC]=0;
+  grid[goalR][goalC]=0;
+}
+
+// ── Search ──
+function clearSearch(){
+  openSet=[]; closedSet=new Set(); gScore={}; fScore={}; cameFrom={};
+  currentNode=null; searchDone=false; searchAborted=false;
+  visitedCount=0; pathLen=0; pathCost=0; maxFrontier=0; wallTime=0;
+  updateStats();
+  isRunning=false; isPaused=false;
+  if(animFrameId){ cancelAnimationFrame(animFrameId); animFrameId=null; }
+}
+
+function startSearch(){
+  clearSearch();
+  isRunning=true; isPaused=false;
+  searchStartTime = performance.now();
+  stepAccum = 0;
+  lastStepTime = performance.now();
+  const algo = document.getElementById('algo-select').value;
+  const heuristic = document.getElementById('heuristic-select').value;
+  const allowDiag = document.getElementById('diagonal-toggle').checked;
+
+  // Init
+  gScore[key(startR,startC)] = 0;
+  if(algo==='bfs'){
+    openSet = [{r:startR,c:startC,f:0}];
+  } else if(algo==='dijkstra' || (algo==='astar' && heuristic==='zero')){
+    openSet = [{r:startR,c:startC,f:1}];
+  } else {
+    const h = calcHeuristic(startR,startC,heuristic);
+    openSet = [{r:startR,c:startC,f:h}];
+  }
+  fScore[key(startR,startC)] = openSet[0].f;
+  if(openSet.length>maxFrontier) maxFrontier=openSet.length;
+
+  scheduleFrame();
+}
+
+function calcHeuristic(r,c,type){
+  if(type==='zero') return 0;
+  const dr = Math.abs(r-goalR), dc = Math.abs(c-goalC);
+  if(type==='manhattan') return dr+dc;
+  if(type==='euclidean') return Math.sqrt(dr*dr+dc*dc);
+  if(type==='octile'){
+    const D=1, D2=Math.SQRT2;
+    return D2*Math.min(dr,dc)+(D+D2)*Math.max(0,Math.max(dr,dc)-Math.min(dr,dc));
+  }
+  return 0;
+}
+
+function getNeighbors(r,c,allowDiag){
+  const n=[];
+  const dirs4=[[0,1],[0,-1],[1,0],[-1,0]];
+  for(const [dr,dc] of dirs4){
+    const nr=r+dr, nc=c+dc;
+    if(isWalkable(nr,nc)) n.push([nr,nc]);
+  }
+  if(allowDiag){
+    const ddirs=[[-1,-1],[-1,1],[1,-1],[1,1]];
+    for(const [dr,dc] of ddirs){
+      const nr=r+dr, nc=c+dc;
+      // No corner cutting
+      if(isWalkable(nr,nc)){
+        if(isWalkable(r+dr,c)&&isWalkable(r,c+dc)) continue;
+        n.push([nr,nc]);
+      }
+    }
+  }
+  return n;
+}
+
+function doStep(){
+  if(searchDone || searchAborted) return false;
+  if(openSet.length===0){
+    searchDone=true;
+    isRunning=false;
+    if(animFrameId){ cancelAnimationFrame(animFrameId); animFrameId=null; }
+    wallTime = performance.now()-searchStartTime;
+    if(pathLen===0){
+      showMessage('No path');
+    }
+    return false;
+  }
+
+  const algo = document.getElementById('algo-select').value;
+  const heuristic = document.getElementById('heuristic-select').value;
+  const allowDiag = document.getElementById('diagonal-toggle').checked;
+
+  // Pop from open set
+  let bestIdx=0;
+  if(algo==='bfs'){
+    // BFS: FIFO
+    bestIdx=0;
+  } else if(algo==='dijkstra' || (algo==='astar'&&heuristic==='zero')){
+    // Dijkstra: lowest g
+    bestIdx=0; let bestG=Infinity;
+    for(let i=0;i<openSet.length;i++){
+      const g=gScore[key(openSet[i].r,openSet[i].c)]||0;
+      if(g<bestG||(g===bestG&&openSet[i].f<openSet[bestIdx].f)){ bestG=g; bestIdx=i; }
+    }
+  } else if(algo==='greedy'){
+    bestIdx=0; let bestF=Infinity;
+    for(let i=0;i<openSet.length;i++){
+      const f=openSet[i].f;
+      if(f<bestF||(f===bestF&&openSet[i].r<openSet[bestIdx].r)){ bestF=f; bestIdx=i; }
+    }
+  } else { // A*
+    bestIdx=0; let bestF=Infinity;
+    for(let i=0;i<openSet.length;i++){
+      const f=openSet[i].f;
+      if(f<bestF||(f===bestF&&openSet[i].r<openSet[bestIdx].r)){ bestF=f; bestIdx=i; }
+    }
+  }
+
+  const node = openSet.splice(bestIdx,1)[0];
+  const cr=node.r, cc=node.c;
+  const ck=key(cr,cc);
+
+  if(closedSet.has(ck)) return true;
+  closedSet.add(ck);
+  visitedCount++;
+  currentNode = {r:cr,c:cc};
+
+  // Check goal
+  if(cr===goalR && cc===goalC){
+    searchDone=true; isRunning=false;
+    if(animFrameId){ cancelAnimationFrame(animFrameId); animFrameId=null; }
+    wallTime = performance.now()-searchStartTime;
+    reconstructPath();
+    updateStats();
+    draw();
+    return false;
+  }
+
+  const neighbors = getNeighbors(cr,cc,allowDiag);
+  for(const [nr,nc] of neighbors){
+    const nk=key(nr,nc);
+    if(closedSet.has(nk)) continue;
+    const moveCost = cellCost(nr,nc);
+    const diagCost = (allowDiag && (nr!==cr&&nc!==cc)) ? Math.SQRT2 : 1;
+    const tentativeG = (gScore[ck]||0) + moveCost * diagCost;
+    const existingG = gScore[nk];
+    if(existingG===undefined || tentativeG < existingG){
+      gScore[nk]=tentativeG;
+      cameFrom[nk]=ck;
+      let h=0;
+      if(algo==='astar' && heuristic!=='zero'){
+        h=calcHeuristic(nr,nc,heuristic);
+      } else if(algo==='greedy'){
+        h=calcHeuristic(nr,nc,'manhattan');
+      }
+      const f = (algo==='bfs') ? 0 : tentativeG + h;
+      fScore[nk]=f;
+      // Check if already in open set
+      const existing = openSet.find(n=>n.r===nr&&n.c===nc);
+      if(existing){
+        existing.f=f;
+      } else {
+        openSet.push({r:nr,c:nc,f:f});
+      }
+    }
+  }
+  if(openSet.length>maxFrontier) maxFrontier=openSet.length;
+  updateStats();
+  return true;
+}
+
+function reconstructPath(){
+  const path=[];
+  let ck=key(goalR,goalC);
+  while(ck!==undefined){
+    const [r,c]=unkey(ck);
+    path.unshift({r,c});
+    ck=cameFrom[ck];
+  }
+  pathLen=path.length-1;
+  pathCost=gScore[key(goalR,goalC)]||0;
+  // Draw path
+  drawPath(path);
+}
+
+function drawPath(path){
+  // Draw yellow path on canvas
+  if(path.length<2) return;
+  ctx.save();
+  ctx.strokeStyle=CELL_COLORS.path;
+  ctx.lineWidth=cellSize*0.4;
+  ctx.lineCap='round';
+  ctx.lineJoin='round';
+  ctx.beginPath();
+  ctx.moveTo(path[0].c*cellSize+cellSize/2, path[0].r*cellSize+cellSize/2);
+  for(let i=1;i<path.length;i++){
+    ctx.lineTo(path[i].c*cellSize+cellSize/2, path[i].r*cellSize+cellSize/2);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ── Drawing ──
+function resizeCanvas(){
+  const ww=wrap.clientWidth, wh=wrap.clientHeight;
+  cellSize = Math.floor(Math.min(ww/cols, wh/rows));
+  if(cellSize<2) cellSize=2;
+  canvas.width=cols*cellSize;
+  canvas.height=rows*cellSize;
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    const v=grid[r][c];
+    let color;
+    const ck=key(r,c);
+    if(r===startR&&c===startC) color=CELL_COLORS.start;
+    else if(r===goalR&&c===goalC) color=CELL_COLORS.goal;
+    else if(currentNode && currentNode.r===r && currentNode.c===c) color=CELL_COLORS.current;
+    else if(closedSet.has(ck)) color=CELL_COLORS.visited;
+    else if(openSet.find(n=>n.r===r&&n.c===c)) color=CELL_COLORS.frontier;
+    else if(v===1) color=CELL_COLORS.wall;
+    else if(v===2) color=CELL_COLORS.mud;
+    else if(v===3) color=CELL_COLORS.water;
+    else color=CELL_COLORS.empty;
+    ctx.fillStyle=color;
+    ctx.fillRect(c*cellSize, r*cellSize, cellSize, cellSize);
+  }
+  // Grid lines for large grids
+  if(cellSize>=8){
+    ctx.strokeStyle='rgba(255,255,255,0.05)';
+    ctx.lineWidth=1;
+    for(let r=0;r<=rows;r++){
+      ctx.beginPath(); ctx.moveTo(0,r*cellSize); ctx.lineTo(canvas.width,r*cellSize); ctx.stroke();
+    }
+    for(let c=0;c<=cols;c++){
+      ctx.beginPath(); ctx.moveTo(c*cellSize,0); ctx.lineTo(c*cellSize,canvas.height); ctx.stroke();
+    }
+  }
+}
+
+function updateStats(){
+  document.getElementById('stat-visited').textContent=visitedCount;
+  document.getElementById('stat-length').textContent=pathLen;
+  document.getElementById('stat-cost').textContent=pathCost.toFixed(2);
+  document.getElementById('stat-frontier').textContent=maxFrontier;
+  document.getElementById('stat-time').textContent=wallTime.toFixed(1)+' ms';
+}
+
+function showMessage(text){
+  const el=document.getElementById('message');
+  el.textContent=text;
+  el.style.display='block';
+  setTimeout(()=>{ el.style.display='none'; }, 2000);
+}
+
+// ── Animation Loop ──
+function scheduleFrame(){
+  if(!isRunning) return;
+  animFrameId = requestAnimationFrame(gameLoop);
+}
+
+function gameLoop(timestamp){
+  if(!isRunning || isPaused){ animFrameId=null; return; }
+  const speed = parseInt(document.getElementById('speed-slider').value);
+  const interval = 1000/speed;
+  const now = performance.now();
+  const elapsed = now - lastStepTime;
+  stepAccum += elapsed;
+  lastStepTime = now;
+
+  let stepsThisFrame = Math.floor(stepAccum / interval);
+  stepAccum -= stepsThisFrame * interval;
+  if(stepsThisFrame > 50) stepsThisFrame = 50; // cap
+
+  for(let i=0;i<stepsThisFrame;i++){
+    if(!doStep()) break;
+  }
+  draw();
+  if(isRunning && !searchDone){
+    scheduleFrame();
+  }
+}
+
+// ── Mouse Input ──
+let isMouseDown=false, mouseButton=0, shiftKey=false, ctrlKey=false;
+let dragStartR=-1, dragStartC=-1;
+
+canvas.addEventListener('mousedown', e=>{
+  e.preventDefault();
+  isMouseDown=true;
+  mouseButton=e.button;
+  shiftKey=e.shiftKey;
+  ctrlKey=e.ctrlKey;
+  const rect=canvas.getBoundingClientRect();
+  const c=Math.floor((e.clientX-rect.left)/cellSize);
+  const r=Math.floor((e.clientY-rect.top)/cellSize);
+  if(r===startR&&c===startC){ dragStartR=-2; return; }
+  if(r===goalR&&c===goalC){ dragStartR=-3; return; }
+  dragStartR=r; dragStartC=c;
+  paintCell(r,c);
+});
+
+canvas.addEventListener('mousemove', e=>{
+  if(!isMouseDown) return;
+  const rect=canvas.getBoundingClientRect();
+  const c=Math.floor((e.clientX-rect.left)/cellSize);
+  const r=Math.floor((e.clientY-rect.top)/cellSize);
+  if(dragStartR===-2){
+    startR=r; startC=c; clearSearch(); draw(); return;
+  }
+  if(dragStartR===-3){
+    goalR=r; goalC=c; clearSearch(); draw(); return;
+  }
+  paintCell(r,c);
+});
+
+window.addEventListener('mouseup', ()=>{ isMouseDown=false; dragStartR=-1; });
+
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+
+function paintCell(r,c){
+  if(!inBounds(r,c)) return;
+  if(r===startR&&c===startC) return;
+  if(r===goalR&&c===goalC) return;
+  if(mouseButton===2){ // right click = erase
+    grid[r][c]=0;
+  } else if(mouseButton===0){
+    if(shiftKey) grid[r][c]=2; // mud
+    else if(ctrlKey) grid[r][c]=3; // water
+    else grid[r][c]=1; // wall
+  }
+  clearSearch();
+  draw();
+}
+
+// ── Keyboard ──
+document.addEventListener('keydown', e=>{
+  if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT') return;
+  if(e.key==='Enter') startSearch();
+  else if(e.key==='ArrowRight') doStep(), draw();
+  else if(e.key===' '){ e.preventDefault(); togglePause(); }
+  else if(e.key.toLowerCase()==='c') clearSearch(), draw();
+  else if(e.key.toLowerCase()==='x'){ initGrid(); clearSearch(); draw(); }
+});
+
+function togglePause(){
+  if(!isRunning && !searchDone){
+    isRunning=true; isPaused=!isPaused;
+    if(!isPaused){ lastStepTime=performance.now(); scheduleFrame(); }
+  }
+}
+
+// ── Controls ──
+document.getElementById('btn-run').addEventListener('click', startSearch);
+document.getElementById('btn-step').addEventListener('click', ()=>{ doStep(); draw(); });
+document.getElementById('btn-pause').addEventListener('click', togglePause);
+document.getElementById('btn-clear-path').addEventListener('click', ()=>{ clearSearch(); draw(); });
+document.getElementById('btn-clear-all').addEventListener('click', ()=>{ initGrid(); clearSearch(); draw(); });
+document.getElementById('btn-generate').addEventListener('click', ()=>{
+  const type=document.getElementById('maze-select').value;
+  generateMazeAnimated(type);
+});
+document.getElementById('preset-select').addEventListener('change', e=>{ loadPreset(e.target.value); });
+document.getElementById('size-select').addEventListener('change', e=>{
+  const [c,r]=e.target.value.split(',').map(Number);
+  cols=c; rows=r;
+  startR=Math.min(startR,rows-1); startC=Math.min(startC,cols-1);
+  goalR=Math.min(goalR,rows-1); goalC=Math.min(goalC,cols-1);
+  clearSearch(); resizeCanvas(); draw();
+});
+document.getElementById('speed-slider').addEventListener('input', e=>{
+  document.getElementById('speed-display').textContent=e.target.value+' s/s';
+});
+document.getElementById('algo-select').addEventListener('change', ()=>{ clearSearch(); draw(); });
+document.getElementById('heuristic-select').addEventListener('change', ()=>{ clearSearch(); draw(); });
+document.getElementById('diagonal-toggle').addEventListener('change', ()=>{ clearSearch(); draw(); });
+
+// ── Race Mode ──
+document.getElementById('btn-race').addEventListener('click', startRace);
+document.getElementById('race-close').addEventListener('click', ()=>{
+  document.getElementById('race-overlay').classList.remove('visible');
+});
+
+function startRace(){
+  const overlay = document.getElementById('race-overlay');
+  overlay.classList.add('visible');
+  const gridContainer = document.getElementById('race-grid');
+  const summaryContainer = document.getElementById('race-summary');
+  gridContainer.innerHTML='';
+  summaryContainer.innerHTML='';
+
+  const algos = ['bfs','dijkstra','greedy','astar'];
+  const algoNames = ['BFS','Dijkstra','Greedy Best-First','A* (Manhattan)'];
+  const raceCanvases = [];
+  const raceStates = [];
+
+  const smallCellSize = Math.max(2, Math.min(6, Math.floor(200/Math.max(cols,rows))));
+
+  for(let i=0;i<4;i++){
+    const panel = document.createElement('div');
+    panel.className='race-panel';
+    const h4=document.createElement('h4');
+    h4.textContent=algoNames[i];
+    panel.appendChild(h4);
+    const cv=document.createElement('canvas');
+    cv.width=cols*smallCellSize;
+    cv.height=rows*smallCellSize;
+    panel.appendChild(cv);
+    const statsDiv=document.createElement('div');
+    statsDiv.className='race-stats';
+    statsDiv.id='race-stats-'+i;
+    statsDiv.textContent='Running...';
+    panel.appendChild(statsDiv);
+    gridContainer.appendChild(panel);
+    raceCanvases.push(cv);
+
+    // Init search state for each
+    const state = {
+      openSet: [], closedSet: new Set(), gScore:{}, cameFrom:{},
+      visited:0, pathLen:0, pathCost:0, maxFrontier:0, wallTime:0,
+      done:false, startTime:performance.now()
+    };
+    state.gScore[key(startR,startC)]=0;
+    if(algos[i]==='bfs'){
+      state.openSet=[{r:startR,c:startC,f:0}];
+    } else if(algos[i]==='dijkstra'){
+      state.openSet=[{r:startR,c:startC,f:1}];
+    } else if(algos[i]==='greedy'){
+      state.openSet=[{r:startR,c:startC,f:calcHeuristic(startR,startC,'manhattan')}];
+    } else {
+      state.openSet=[{r:startR,c:startC,f:calcHeuristic(startR,startC,'manhattan')}];
+    }
+    state.maxFrontier=state.openSet.length;
+    raceStates.push(state);
+  }
+
+  let raceRunning=true;
+  let lastRaceTime=performance.now();
+  let raceStepAccum=0;
+  const speed=parseInt(document.getElementById('speed-slider').value);
+  const interval=1000/speed;
+  const allowDiag=document.getElementById('diagonal-toggle').checked;
+
+  function raceLoop(timestamp){
+    if(!raceRunning) return;
+    const now=performance.now();
+    raceStepAccum+=(now-lastRaceTime);
+    lastRaceTime=now;
+    let steps=Math.floor(raceStepAccum/interval);
+    raceStepAccum-=steps*interval;
+    if(steps>100) steps=100;
+
+    let allDone=true;
+    for(let i=0;i<4;i++){
+      if(raceStates[i].done) continue;
+      allDone=false;
+      for(let s=0;s<steps;s++){
+        if(!raceStep(i)) break;
+      }
+      drawRaceCanvas(i, raceCanvases[i], smallCellSize);
+      updateRaceStats(i);
+    }
+    if(allDone){
+      raceRunning=false;
+      showRaceSummary(raceStates, algoNames);
+      return;
+    }
+    requestAnimationFrame(raceLoop);
+  }
+
+  function raceStep(i){
+    const state=raceStates[i];
+    const algo=algos[i];
+    if(state.openSet.length===0){
+      state.done=true;
+      state.wallTime=performance.now()-state.startTime;
+      return false;
+    }
+    // Pop best
+    let bestIdx=0;
+    if(algo==='bfs'){
+      bestIdx=0;
+    } else if(algo==='dijkstra'){
+      let bestG=Infinity;
+      for(let j=0;j<state.openSet.length;j++){
+        const g=state.gScore[key(state.openSet[j].r,state.openSet[j].c)]||0;
+        if(g<bestG){ bestG=g; bestIdx=j; }
+      }
+    } else {
+      let bestF=Infinity;
+      for(let j=0;j<state.openSet.length;j++){
+        const f=state.openSet[j].f;
+        if(f<bestF||(f===bestF&&state.openSet[j].r<state.openSet[bestIdx].r)){ bestF=f; bestIdx=j; }
+      }
+    }
+    const node=state.openSet.splice(bestIdx,1)[0];
+    const cr=node.r, cc=node.c;
+    const ck=key(cr,cc);
+    if(state.closedSet.has(ck)) return true;
+    state.closedSet.add(ck);
+    state.visited++;
+
+    if(cr===goalR&&cc===goalC){
+      state.done=true;
+      state.wallTime=performance.now()-state.startTime;
+      // Reconstruct path
+      const path=[];
+      let cur=ck;
+      while(cur!==undefined){
+        const [r,c]=unkey(cur);
+        path.unshift({r,c});
+        cur=state.cameFrom[cur];
+      }
+      state.pathLen=path.length-1;
+      state.pathCost=state.gScore[ck]||0;
+      state.path=path;
+      updateRaceStats(i);
+      drawRaceCanvas(i, raceCanvases[i], smallCellSize);
+      return false;
+    }
+
+    const neighbors=getNeighbors(cr,cc,allowDiag);
+    for(const [nr,nc] of neighbors){
+      const nk=key(nr,nc);
+      if(state.closedSet.has(nk)) continue;
+      const moveCost=cellCost(nr,nc);
+      const diagCost=(allowDiag&&(nr!==cr&&nc!==cc))?Math.SQRT2:1;
+      const tentativeG=(state.gScore[ck]||0)+moveCost*diagCost;
+      const existingG=state.gScore[nk];
+      if(existingG===undefined||tentativeG<existingG){
+        state.gScore[nk]=tentativeG;
+        state.cameFrom[nk]=ck;
+        let h=0;
+        if(algo==='greedy'||algo==='astar'){
+          h=calcHeuristic(nr,nc,algo==='astar'?'manhattan':'manhattan');
+        }
+        const f=(algo==='bfs')?0: tentativeG+h;
+        const existing=state.openSet.find(n=>n.r===nr&&n.c===nc);
+        if(existing) existing.f=f;
+        else state.openSet.push({r:nr,c:nc,f:f});
+      }
+    }
+    if(state.openSet.length>state.maxFrontier) state.maxFrontier=state.openSet.length;
+    return true;
+  }
+
+  function updateRaceStats(i){
+    const state=raceStates[i];
+    const el=document.getElementById('race-stats-'+i);
+    if(state.done){
+      el.innerHTML=`Visited: ${state.visited} | Path: ${state.pathLen} steps | Cost: ${state.pathCost.toFixed(2)} | Time: ${state.wallTime.toFixed(1)}ms`;
+    } else {
+      el.textContent=`Visited: ${state.visited} | Frontier: ${state.openSet.length}`;
+    }
+  }
+
+  function drawRaceCanvas(i, cv, cs){
+    const cx=cv.getContext('2d');
+    cx.clearRect(0,0,cv.width,cv.height);
+    const state=raceStates[i];
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+      const ck2=key(r,c);
+      let color;
+      if(r===startR&&c===startC) color=CELL_COLORS.start;
+      else if(r===goalR&&c===goalC) color=CELL_COLORS.goal;
+      else if(state.closedSet.has(ck2)) color=CELL_COLORS.visited;
+      else if(state.openSet.find(n=>n.r===r&&n.c===c)) color=CELL_COLORS.frontier;
+      else if(grid[r][c]===1) color=CELL_COLORS.wall;
+      else if(grid[r][c]===2) color=CELL_COLORS.mud;
+      else if(grid[r][c]===3) color=CELL_COLORS.water;
+      else color=CELL_COLORS.empty;
+      cx.fillStyle=color;
+      cx.fillRect(c*cs,r*cs,cs,cs);
+    }
+    // Draw path if done
+    if(state.done && state.path && state.path.length>1){
+      cx.save();
+      cx.strokeStyle=CELL_COLORS.path;
+      cx.lineWidth=cs*0.5;
+      cx.lineCap='round';
+      cx.lineJoin='round';
+      cx.beginPath();
+      cx.moveTo(state.path[0].c*cs+cs/2, state.path[0].r*cs+cs/2);
+      for(let j=1;j<state.path.length;j++){
+        cx.lineTo(state.path[j].c*cs+cs/2, state.path[j].r*cs+cs/2);
+      }
+      cx.stroke();
+      cx.restore();
+    }
+  }
+
+  function showRaceSummary(states, names){
+    const sorted=states.map((s,i)=>({...s,idx:i,name:names[i]}));
+    sorted.sort((a,b)=>a.visited-b.visited);
+    let html='<h3 style="color:#4fc3f7;margin:8px 0">Race Results (sorted by nodes visited)</h3>';
+    html+='<table><tr><th>Rank</th><th>Algorithm</th><th>Nodes Visited</th><th>Path Length</th><th>Path Cost</th><th>Time</th></tr>';
+    const minCost=Math.min(...states.filter(s=>s.pathLen>0).map(s=>s.pathCost));
+    sorted.forEach((s,rank)=>{
+      const isOptimal=s.pathCost===minCost&&s.pathLen>0;
+      html+=`<tr class="${isOptimal?'optimal':''}"><td>${rank+1}</td><td>${s.name}</td><td>${s.visited}</td><td>${s.pathLen}</td><td>${s.pathCost.toFixed(2)}</td><td>${s.wallTime.toFixed(1)}ms</td></tr>`;
+    });
+    html+='</table>';
+    document.getElementById('race-summary').innerHTML=html;
+  }
+
+  requestAnimationFrame(raceLoop);
+}
+
+// ── Window Resize ──
+window.addEventListener('resize', ()=>{ resizeCanvas(); draw(); });
+
+// ── Init ──
+function init(){
+  // Set default start/goal
+  startR=15; startC=5; goalR=15; goalC=45;
+  if(startR>=rows) startR=rows-1;
+  if(startC>=cols) startC=cols-1;
+  if(goalR>=rows) goalR=rows-1;
+  if(goalC>=cols) goalC=cols-1;
+  initGrid();
+  // Generate maze
+  generateMazeAnimated('backtracker');
+  // Ensure start/goal are walkable
+  grid[startR][startC]=0;
+  grid[goalR][goalC]=0;
+  resizeCanvas();
+  draw();
+  // Auto-run search on load for A* with Manhattan
+  setTimeout(()=>{ startSearch(); }, 150);
+}
+
+init();
+
+})();
+</script>
+</body>
+</html>

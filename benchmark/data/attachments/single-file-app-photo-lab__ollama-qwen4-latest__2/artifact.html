@@ -1,0 +1,2055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Photo Lab</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#1e1e1e;--panel:#2d2d2d;--border:#444;--text:#ccc;--text2:#888;--accent:#4a9eff;--accent2:#3578d0;--hover:#3a3a3a;--active:#4a4a4a}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;font-size:12px;background:var(--bg);color:var(--text);user-select:none}
+#app{display:grid;grid-template-rows:32px 1fr 22px;grid-template-columns:44px 1fr 280px;width:100%;height:100%}
+#menubar{grid-column:1/-1;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 4px;gap:2px;z-index:100}
+.menu-item{position:relative;padding:4px 10px;cursor:pointer;border-radius:3px;white-space:nowrap}
+.menu-item:hover{background:var(--hover)}
+.menu-dropdown{position:absolute;top:100%;left:0;background:var(--panel);border:1px solid var(--border);border-radius:4px;min-width:200px;padding:4px 0;display:none;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,.5)}
+.menu-item.open .menu-dropdown{display:block}
+.menu-dropdown .mi{padding:5px 20px;cursor:pointer;display:flex;justify-content:space-between;white-space:nowrap}
+.menu-dropdown .mi:hover{background:var(--accent);color:#fff}
+.menu-dropdown .sep{height:1px;background:var(--border);margin:4px 8px}
+.menu-dropdown .mi .shortcut{color:var(--text2);margin-left:30px;font-size:11px}
+.menu-dropdown .mi:hover .shortcut{color:rgba(255,255,255,.7)}
+#toolbar{grid-row:2;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:4px 0;gap:2px;overflow-y:auto}
+.tool-btn{width:36px;height:36px;border:none;background:transparent;color:var(--text);cursor:pointer;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:18px;position:relative}
+.tool-btn:hover{background:var(--hover)}
+.tool-btn.active{background:var(--accent);color:#fff}
+.tool-btn .tooltip{position:absolute;left:110%;top:50%;transform:translateY(-50%);background:#111;color:#fff;padding:3px 8px;border-radius:3px;white-space:nowrap;display:none;z-index:999;font-size:11px;pointer-events:none}
+.tool-btn:hover .tooltip{display:block}
+#canvas-area{grid-row:2;grid-column:2;position:relative;overflow:hidden;background:#1a1a1a}
+#main-canvas{position:absolute;top:0;left:0;image-rendering:pixelated}
+#right-panel{grid-row:2;grid-column:3;background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.panel-section{border-bottom:1px solid var(--border)}
+.panel-header{padding:6px 10px;background:#262626;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.panel-header:hover{background:var(--hover)}
+.panel-body{padding:8px;max-height:300px;overflow-y:auto}
+.panel-body.collapsed{display:none}
+#layers-list{flex:1;overflow-y:auto;display:flex;flex-direction:column-reverse}
+.layer-item{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid #333;cursor:pointer;min-height:48px}
+.layer-item:hover{background:var(--hover)}
+.layer-item.active{background:#3a3a5a}
+.layer-thumb{width:40px;height:40px;border:1px solid #555;flex-shrink:0;background-size:contain;background-repeat:no-repeat;background-position:center;image-rendering:pixelated}
+.layer-info{flex:1;min-width:0}
+.layer-name{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layer-name-input{background:#111;color:#fff;border:1px solid var(--accent);padding:1px 4px;font-size:11px;width:100%;outline:none}
+.layer-controls{display:flex;gap:4px;align-items:center}
+.layer-vis,.layer-lock{width:20px;height:20px;border:none;background:transparent;color:var(--text);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;border-radius:3px}
+.layer-vis:hover,.layer-lock:hover{background:var(--hover)}
+.layer-vis.hidden{color:var(--text2)}
+.layer-lock.locked{color:#e04040}
+#layers-controls{padding:6px 8px;display:flex;gap:4px;flex-wrap:wrap;border-top:1px solid var(--border)}
+#layers-controls button{padding:3px 8px;background:#3a3a3a;color:var(--text);border:1px solid #555;border-radius:3px;cursor:pointer;font-size:11px}
+#layers-controls button:hover{background:var(--accent);color:#fff}
+#opacity-row{padding:6px 8px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--border)}
+#opacity-row label{font-size:11px;white-space:nowrap}
+#opacity-slider{flex:1;-webkit-appearance:none;height:4px;background:#555;border-radius:2px;outline:none}
+#opacity-slider::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;background:var(--accent);border-radius:50%;cursor:pointer}
+#blend-mode-row{padding:6px 8px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--border)}
+#blend-mode{flex:1;background:#333;color:var(--text);border:1px solid #555;padding:3px 6px;border-radius:3px;font-size:11px}
+#statusbar{grid-column:1/-1;background:#252525;border-top:1px solid var(--border);display:flex;align-items:center;padding:0 10px;gap:16px;font-size:11px;color:var(--text2)}
+#statusbar span{white-space:nowrap}
+#tool-options{position:absolute;top:0;left:50px;background:var(--panel);border:1px solid var(--border);padding:6px 10px;display:flex;gap:10px;align-items:center;z-index:50;border-radius:0 0 4px 4px;font-size:11px}
+#tool-options label{display:flex;align-items:center;gap:4px}
+#tool-options input[type=range]{width:80px}
+#tool-options input[type=number]{width:50px;background:#333;color:var(--text);border:1px solid #555;padding:2px 4px;border-radius:3px}
+#tool-options select{background:#333;color:var(--text);border:1px solid #555;padding:2px 4px;border-radius:3px}
+.modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:2000}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:6px;min-width:300px;max-width:90vw;max-height:90vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.6)}
+.modal-title{padding:10px 14px;background:#262626;border-bottom:1px solid var(--border);font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.modal-title .close-btn{background:none;border:none;color:var(--text);cursor:pointer;font-size:16px}
+.modal-body{padding:14px}
+.modal-footer{padding:10px 14px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+.modal-footer button{padding:5px 16px;border:1px solid #555;border-radius:3px;cursor:pointer;font-size:12px}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)!important}
+.btn-primary:hover{background:var(--accent2)}
+.btn-secondary{background:#3a3a3a;color:var(--text)}
+.btn-secondary:hover{background:var(--hover)}
+.adj-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.adj-row label{width:80px;text-align:right;font-size:11px}
+.adj-row input[type=range]{flex:1}
+.adj-row .val{width:40px;text-align:center;font-size:11px}
+#histogram-canvas{border:1px solid #555;background:#111;display:block;margin:8px auto}
+#curves-canvas{border:1px solid #555;cursor:crosshair;display:block;margin:8px auto}
+#progress-bar{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:8px 16px;display:none;z-index:100;text-align:center}
+#progress-bar .bar{width:200px;height:6px;background:#333;border-radius:3px;margin-top:6px;overflow:hidden}
+#progress-bar .fill{height:100%;background:var(--accent);border-radius:3px;transition:width .1s}
+#color-picker-preview{width:24px;height:24px;border:1px solid #555;border-radius:3px;cursor:pointer}
+#history-list{max-height:200px;overflow-y:auto}
+.history-item{padding:3px 8px;cursor:pointer;font-size:11px;border-radius:2px}
+.history-item:hover{background:var(--hover)}
+.history-item.current{background:var(--accent);color:#fff}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:#1e1e1e}
+::-webkit-scrollbar-thumb{background:#555;border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:#777}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="menubar"></div>
+<div id="toolbar"></div>
+<div id="canvas-area">
+<canvas id="main-canvas"></canvas>
+<div id="tool-options"></div>
+<div id="progress-bar"><span id="progress-text">Processing...</span><div class="bar"><div class="fill" id="progress-fill"></div></div></div>
+</div>
+<div id="right-panel">
+<div class="panel-section" id="adjustments-section">
+<div class="panel-header" onclick="togglePanel(this)">Adjustments <span>▼</span></div>
+<div class="panel-body" id="adjustments-body"></div>
+</div>
+<div class="panel-section" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+<div class="panel-header" onclick="togglePanel(this)">Layers <span>▼</span></div>
+<div id="layers-list"></div>
+<div id="opacity-row"><label>Opacity</label><input type="range" id="opacity-slider" min="0" max="100" value="100"><span id="opacity-val">100%</span></div>
+<div id="blend-mode-row"><label>Blend</label><select id="blend-mode"></select></div>
+<div id="layers-controls"></div>
+</div>
+<div class="panel-section" id="history-section">
+<div class="panel-header" onclick="togglePanel(this)">History <span>▼</span></div>
+<div class="panel-body" id="history-list"></div>
+</div>
+</div>
+<div id="statusbar">
+<span id="status-zoom">100%</span>
+<span id="status-size">0 × 0</span>
+<span id="status-pos">0, 0</span>
+<span id="status-tool">Move</span>
+<span id="status-selection"></span>
+</div>
+</div>
+<script>
+// ==================== CONSTANTS ====================
+const BLEND_MODES = ['normal','multiply','screen','overlay','soft-light','darken','lighten','difference','color','luminosity'];
+const TOOLS = [
+  {id:'move',key:'V',icon:'✥',name:'Move (V)'},
+  {id:'rect-select',key:'M',icon:'⬒',name:'Rectangle Select (M)'},
+  {id:'ellipse-select',key:'M',icon:'⬭',name:'Ellipse Select (M)'},
+  {id:'lasso',key:'L',icon:'✏',name:'Lasso (L)'},
+  {id:'magic-wand',key:'W',icon:'🪄',name:'Magic Wand (W)'},
+  {id:'brush',key:'B',icon:'🖌',name:'Brush (B)'},
+  {id:'eraser',key:'E',icon:'◻',name:'Eraser (E)'},
+  {id:'eyedropper',key:'I',icon:'💉',name:'Eyedropper (I)'},
+  {id:'text',key:'T',icon:'T',name:'Text (T)'},
+  {id:'crop',key:'C',icon:'⎚',name:'Crop (C)'},
+  {id:'hand',key:'H',icon:'✋',name:'Hand (H)'},
+  {id:'clone-stamp',key:'',icon:'🔖',name:'Clone Stamp'},
+  {id:'fill',key:'G',icon:'🪣',name:'Fill (G)'}
+];
+
+// ==================== STATE ====================
+let doc = {width:0,height:0};
+let layers = [];
+let activeLayerIdx = -1;
+let currentTool = 'move';
+let zoom = 1, panX = 0, panY = 0;
+let selection = null; // {x,y,w,h} or mask ImageData
+let brushSize = 20, brushHardness = 80, brushOpacity = 100;
+let wandTolerance = 32;
+let spaceDown = false;
+let isPanning = false, panStartX = 0, panStartY = 0, panStartPanX = 0, panStartPanY = 0;
+let isDrawing = false, drawStartX = 0, drawStartY = 0;
+let history = [], historyIndex = -1;
+let maxHistory = 50;
+let dragLayerIdx = -1;
+let primaryColor = [0,0,0,255];
+let secondaryColor = [255,255,255,255];
+let openMenus = [];
+let adjustmentStack = [];
+let cloneStampSource = null;
+
+const mainCanvas = document.getElementById('main-canvas');
+const mainCtx = mainCanvas.getContext('2d', {willReadFrequently:true});
+const canvasArea = document.getElementById('canvas-area');
+
+// ==================== UTILITY ====================
+function clamp(v,min,max){return Math.max(min,Math.min(max,v))}
+function lerp(a,b,t){return a+(b-a)*t}
+function createImageData(w,h){return new ImageData(w,h)}
+
+function createCanvas(w,h){
+  const c=document.createElement('canvas');c.width=w;c.height=h;return c;
+}
+
+function imageDataToCanvas(id){
+  const c=createCanvas(id.width,id.height);
+  c.getContext('2d').putImageData(id,0,0);
+  return c;
+}
+
+function canvasToImageData(c){
+  return c.getContext('2d').getImageData(0,0,c.width,c.height);
+}
+
+// ==================== BLEND MODES ====================
+function blendPixel(top,bot,mode){
+  if(mode==='normal') return top;
+  let r=0,g=0,b=0;
+  const t=top/255, b2=bot/255;
+  switch(mode){
+    case 'multiply': r=t*b2; break;
+    case 'screen': r=1-(1-t)*(1-b2); break;
+    case 'overlay': r=b2<0.5?2*t*b2:1-2*(1-t)*(1-b2); break;
+    case 'soft-light': r=(1-2*t)*b2*b2+2*t*b2; break;
+    case 'darken': r=Math.min(t,b2); break;
+    case 'lighten': r=Math.max(t,b2); break;
+    case 'difference': r=Math.abs(t-b2); break;
+    default: r=t;
+  }
+  return clamp(Math.round(r*255),0,255);
+}
+
+function blendImageData(topData,botData,mode){
+  if(mode==='normal'){
+    for(let i=0;i<topData.data.length;i+=4){
+      const a=topData.data[i+3]/255;
+      topData.data[i]=topData.data[i]*a+botData.data[i]*(1-a);
+      topData.data[i+1]=topData.data[i+1]*a+botData.data[i+1]*(1-a);
+      topData.data[i+2]=topData.data[i+2]*a+botData.data[i+2]*(1-a);
+      topData.data[i+3]=Math.min(255,topData.data[i+3]+botData.data[i+3]*(1-topData.data[i+3]/255));
+    }
+    return topData;
+  }
+  const td=topData.data, bd=botData.data;
+  for(let i=0;i<td.length;i+=4){
+    const ta=td[i+3]/255;
+    td[i]=blendPixel(td[i],bd[i],mode)*ta+bd[i]*(1-ta);
+    td[i+1]=blendPixel(td[i+1],bd[i+1],mode)*ta+bd[i+1]*(1-ta);
+    td[i+2]=blendPixel(td[i+2],bd[i+2],mode)*ta+bd[i+2]*(1-ta);
+    td[i+3]=Math.min(255,td[i+3]+bd[i+3]*(1-td[i+3]/255));
+  }
+  return topData;
+}
+
+// ==================== LAYER ====================
+let layerIdCounter = 0;
+function createLayer(name,width,height){
+  const c=createCanvas(width,height);
+  return {
+    id:layerIdCounter++,
+    name:name||'Layer '+(layers.length+1),
+    canvas:c,
+    ctx:c.getContext('2d',{willReadFrequently:true}),
+    visible:true,
+    locked:false,
+    opacity:100,
+    blendMode:'normal',
+    type:'raster'
+  };
+}
+
+function addLayer(name){
+  const l=createLayer(name,doc.width,doc.height);
+  layers.push(l);
+  activeLayerIdx=layers.length-1;
+  renderLayersList();
+  requestRender();
+  pushHistory('Add Layer');
+  return l;
+}
+
+function deleteLayer(idx){
+  if(idx<0||idx>=layers.length)return;
+  layers.splice(idx,1);
+  activeLayerIdx=Math.min(activeLayerIdx,layers.length-1);
+  renderLayersList();
+  requestRender();
+  pushHistory('Delete Layer');
+}
+
+function duplicateLayer(idx){
+  if(idx<0||idx>=layers.length)return;
+  const src=layers[idx];
+  const l=createLayer(src.name+' copy',doc.width,doc.height);
+  l.ctx.drawImage(src.canvas,0,0);
+  l.opacity=src.opacity;
+  l.blendMode=src.blendMode;
+  layers.splice(idx+1,0,l);
+  activeLayerIdx=idx+1;
+  renderLayersList();
+  requestRender();
+  pushHistory('Duplicate Layer');
+}
+
+function mergeDown(idx){
+  if(idx<=0||idx>=layers.length)return;
+  const top=layers[idx];
+  const bot=layers[idx-1];
+  if(!top.visible||!bot.visible)return;
+  const tmp=createCanvas(doc.width,doc.height);
+  const tmpCtx=tmp.getContext('2d',{willReadFrequently:true});
+  tmpCtx.globalAlpha=bot.opacity;
+  tmpCtx.drawImage(bot.canvas,0,0);
+  tmpCtx.globalAlpha=1;
+  tmpCtx.globalAlpha=top.opacity;
+  tmpCtx.globalCompositeOperation=top.blendMode==='normal'?'source-over':top.blendMode;
+  tmpCtx.drawImage(top.canvas,0,0);
+  tmpCtx.globalAlpha=1;
+  tmpCtx.globalCompositeOperation='source-over';
+  bot.ctx.clearRect(0,0,doc.width,doc.height);
+  bot.ctx.drawImage(tmp,0,0);
+  layers.splice(idx,1);
+  activeLayerIdx=idx-1;
+  renderLayersList();
+  requestRender();
+  pushHistory('Merge Down');
+}
+
+function flattenImage(){
+  if(layers.length<=1)return;
+  const flat=createCanvas(doc.width,doc.height);
+  const fctx=flat.getContext('2d',{willReadFrequently:true});
+  for(const l of layers){
+    if(!l.visible)continue;
+    fctx.globalAlpha=l.opacity;
+    fctx.globalCompositeOperation=l.blendMode==='normal'?'source-over':l.blendMode;
+    fctx.drawImage(l.canvas,0,0);
+  }
+  fctx.globalAlpha=1;
+  fctx.globalCompositeOperation='source-over';
+  layers=[createLayer('Background',doc.width,doc.height)];
+  layers[0].ctx.drawImage(flat,0,0);
+  activeLayerIdx=0;
+  renderLayersList();
+  requestRender();
+  pushHistory('Flatten');
+}
+
+// ==================== DEMO IMAGE ====================
+function generateDemoImage(){
+  const w=1600,h=1000;
+  doc.width=w;doc.height=h;
+  const c=createCanvas(w,h);
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+
+  // Sky gradient
+  const skyGrad=ctx.createLinearGradient(0,0,0,h*0.6);
+  skyGrad.addColorStop(0,'#0a1628');
+  skyGrad.addColorStop(0.3,'#1a3a5c');
+  skyGrad.addColorStop(0.5,'#3a7cbd');
+  skyGrad.addColorStop(0.7,'#7cb4e0');
+  skyGrad.addColorStop(0.85,'#f0c878');
+  skyGrad.addColorStop(1,'#f08830');
+  ctx.fillStyle=skyGrad;
+  ctx.fillRect(0,0,w,h*0.6);
+
+  // Sun
+  const sunX=w*0.7,sunY=h*0.35,sunR=60;
+  const sunGrad=ctx.createRadialGradient(sunX,sunY,0,sunX,sunY,sunR*4);
+  sunGrad.addColorStop(0,'rgba(255,255,200,1)');
+  sunGrad.addColorStop(0.1,'rgba(255,200,50,0.8)');
+  sunGrad.addColorStop(0.4,'rgba(255,150,30,0.2)');
+  sunGrad.addColorStop(1,'rgba(255,100,0,0)');
+  ctx.fillStyle=sunGrad;
+  ctx.fillRect(0,0,w,h*0.6);
+  ctx.beginPath();
+  ctx.arc(sunX,sunY,sunR,0,Math.PI*2);
+  ctx.fillStyle='#fff8e0';
+  ctx.fill();
+
+  // Clouds
+  ctx.globalAlpha=0.3;
+  for(let i=0;i<8;i++){
+    const cx=Math.random()*w,cy=h*0.1+Math.random()*h*0.25;
+    drawCloud(ctx,cx,cy,80+Math.random()*120);
+  }
+  ctx.globalAlpha=1;
+
+  // Mountains
+  drawMountains(ctx,w,h);
+
+  // Lake
+  const lakeY=h*0.55;
+  const lakeGrad=ctx.createLinearGradient(0,lakeY,0,h);
+  lakeGrad.addColorStop(0,'#2a5a8a');
+  lakeGrad.addColorStop(0.3,'#1a4a7a');
+  lakeGrad.addColorStop(1,'#0a2a4a');
+  ctx.fillStyle=lakeGrad;
+  ctx.fillRect(0,lakeY,w,h-lakeY);
+
+  // Lake reflection
+  ctx.save();
+  ctx.globalAlpha=0.3;
+  ctx.translate(0,lakeY*2);
+  ctx.scale(1,-1);
+  ctx.drawImage(c,0,0);
+  ctx.restore();
+
+  // Water ripples
+  ctx.globalAlpha=0.1;
+  for(let y=lakeY;y<h;y+=3){
+    ctx.fillStyle=y%6===0?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.05)';
+    ctx.fillRect(0,y,w,1);
+  }
+  ctx.globalAlpha=1;
+
+  // Trees
+  drawTrees(ctx,w,h,lakeY);
+
+  // Foreground ground
+  ctx.fillStyle='#1a3020';
+  ctx.beginPath();
+  ctx.moveTo(0,h);
+  for(let x=0;x<=w;x+=20){
+    ctx.lineTo(x,h-20-Math.sin(x*0.01)*15-Math.random()*10);
+  }
+  ctx.lineTo(w,h);
+  ctx.fill();
+
+  layers=[createLayer('Background',w,h)];
+  layers[0].ctx.drawImage(c,0,0);
+  activeLayerIdx=0;
+}
+
+function drawCloud(ctx,x,y,size){
+  ctx.fillStyle='rgba(255,255,255,0.6)';
+  ctx.beginPath();
+  ctx.arc(x,y,size*0.5,0,Math.PI*2);
+  ctx.arc(x+size*0.3,y-size*0.2,size*0.4,0,Math.PI*2);
+  ctx.arc(x-size*0.3,y-size*0.1,size*0.35,0,Math.PI*2);
+  ctx.arc(x+size*0.15,y+size*0.1,size*0.3,0,Math.PI*2);
+  ctx.fill();
+}
+
+function drawMountains(ctx,w,h){
+  const baseY=h*0.55;
+  // Far mountains
+  ctx.fillStyle='#2a3a5a';
+  ctx.beginPath();ctx.moveTo(0,baseY);
+  for(let x=0;x<=w;x+=5){
+    const y=baseY-80-Math.sin(x*0.003)*120-Math.sin(x*0.007)*60-Math.sin(x*0.015)*30;
+    ctx.lineTo(x,y);
+  }
+  ctx.lineTo(w,baseY);ctx.fill();
+
+  // Mid mountains
+  ctx.fillStyle='#1a2a3a';
+  ctx.beginPath();ctx.moveTo(0,baseY);
+  for(let x=0;x<=w;x+=5){
+    const y=baseY-40-Math.sin(x*0.005+1)*100-Math.sin(x*0.012+2)*50-Math.sin(x*0.02)*20;
+    ctx.lineTo(x,y);
+  }
+  ctx.lineTo(w,baseY);ctx.fill();
+
+  // Near mountains
+  ctx.fillStyle='#0a1a2a';
+  ctx.beginPath();ctx.moveTo(0,baseY);
+  for(let x=0;x<=w;x+=5){
+    const y=baseY-10-Math.sin(x*0.008+3)*60-Math.sin(x*0.02+1)*30;
+    ctx.lineTo(x,y);
+  }
+  ctx.lineTo(w,baseY);ctx.fill();
+}
+
+function drawTrees(ctx,w,h,baseY){
+  for(let i=0;i<30;i++){
+    const x=Math.random()*w;
+    const treeH=40+Math.random()*80;
+    const treeY=baseY-5+Math.random()*20;
+    drawTree(ctx,x,treeY,treeH);
+  }
+}
+
+function drawTree(ctx,x,y,h){
+  // Trunk
+  ctx.fillStyle='#2a1a0a';
+  ctx.fillRect(x-3,y-h*0.3,6,h*0.3);
+  // Foliage
+  ctx.fillStyle='#0a3a1a';
+  ctx.beginPath();
+  ctx.moveTo(x,y-h);
+  ctx.lineTo(x-h*0.3,y-h*0.2);
+  ctx.lineTo(x+h*0.3,y-h*0.2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x,y-h*1.1);
+  ctx.lineTo(x-h*0.25,y-h*0.5);
+  ctx.lineTo(x+h*0.25,y-h*0.5);
+  ctx.fill();
+}
+
+// ==================== RENDERING ====================
+let renderQueued = false;
+function requestRender(){
+  if(!renderQueued){
+    renderQueued=true;
+    requestAnimationFrame(()=>{renderQueued=false;render();});
+  }
+}
+
+function render(){
+  const areaW=canvasArea.clientWidth, areaH=canvasArea.clientHeight;
+  mainCanvas.width=areaW;
+  mainCanvas.height=areaH;
+  mainCtx.imageSmoothingEnabled=false;
+
+  // Clear
+  mainCtx.fillStyle='#1a1a1a';
+  mainCtx.fillRect(0,0,areaW,areaH);
+
+  if(doc.width===0)return;
+
+  mainCtx.save();
+  mainCtx.translate(panX+areaW/2, panY+areaH/2);
+  mainCtx.scale(zoom,zoom);
+  mainCtx.translate(-doc.width/2,-doc.height/2);
+
+  // Checkerboard
+  drawCheckerboard(mainCtx,0,0,doc.width,doc.height);
+
+  // Composite layers
+  const compCanvas=createCanvas(doc.width,doc.height);
+  const compCtx=compCanvas.getContext('2d',{willReadFrequently:true});
+
+  for(let i=0;i<layers.length;i++){
+    const l=layers[i];
+    if(!l.visible||l.opacity===0)continue;
+    compCtx.save();
+    compCtx.globalAlpha=l.opacity/100;
+    if(l.blendMode!=='normal'){
+      compCtx.globalCompositeOperation=l.blendMode;
+    }
+    compCtx.drawImage(l.canvas,0,0);
+    compCtx.restore();
+  }
+
+  mainCtx.drawImage(compCanvas,0,0);
+
+  // Selection outline
+  if(selection){
+    mainCtx.save();
+    mainCtx.strokeStyle='#fff';
+    mainCtx.lineWidth=1/zoom;
+    mainCtx.setLineDash([4/zoom,4/zoom]);
+    mainCtx.strokeRect(selection.x,selection.y,selection.w,selection.h);
+    mainCtx.strokeStyle='#000';
+    mainCtx.strokeRect(selection.x,selection.y,selection.w,selection.h);
+    mainCtx.restore();
+  }
+
+  mainCtx.restore();
+
+  // Zoom indicator
+  document.getElementById('status-zoom').textContent=Math.round(zoom*100)+'%';
+  document.getElementById('status-size').textContent=doc.width+' × '+doc.height;
+}
+
+function drawCheckerboard(ctx,x,y,w,h){
+  const sz=8;
+  for(let cy=y;cy<y+h;cy+=sz){
+    for(let cx=x;cx<x+w;cx+=sz){
+      const odd=((Math.floor(cx/sz)+Math.floor(cy/sz))%2);
+      ctx.fillStyle=odd?'#c0c0c0':'#ffffff';
+      ctx.fillRect(cx,cy,Math.min(sz,x+w-cx),Math.min(sz,y+h-cy));
+    }
+  }
+}
+
+// ==================== COORDINATE TRANSFORMS ====================
+function screenToDoc(sx,sy){
+  const areaW=canvasArea.clientWidth, areaH=canvasArea.clientHeight;
+  const dx=(sx-areaW/2-panX)/zoom+doc.width/2;
+  const dy=(sy-areaH/2-panY)/zoom+doc.height/2;
+  return [dx,dy];
+}
+
+function docToScreen(dx,dy){
+  const areaW=canvasArea.clientWidth, areaH=canvasArea.clientHeight;
+  const sx=(dx-doc.width/2)*zoom+panX+areaW/2;
+  const sy=(dy-doc.height/2)*zoom+panY+areaH/2;
+  return [sx,sy];
+}
+
+// ==================== TOOLS ====================
+function setTool(id){
+  currentTool=id;
+  document.querySelectorAll('.tool-btn').forEach(b=>{
+    b.classList.toggle('active',b.dataset.tool===id);
+  });
+  document.getElementById('status-tool').textContent=TOOLS.find(t=>t.id===id)?.name||id;
+  updateToolOptions();
+}
+
+function updateToolOptions(){
+  const el=document.getElementById('tool-options');
+  el.innerHTML='';
+  el.style.display='flex';
+  if(currentTool==='brush'||currentTool==='eraser'){
+    el.innerHTML=`
+      <label>Size <input type="range" min="1" max="200" value="${brushSize}" oninput="brushSize=+this.value;this.nextElementSibling.textContent=this.value"><span>${brushSize}</span></label>
+      <label>Hardness <input type="range" min="0" max="100" value="${brushHardness}" oninput="brushHardness=+this.value"><span>${brushHardness}%</span></label>
+      <label>Opacity <input type="range" min="1" max="100" value="${brushOpacity}" oninput="brushOpacity=+this.value"><span>${brushOpacity}%</span></label>
+    `;
+  } else if(currentTool==='magic-wand'){
+    el.innerHTML=`<label>Tolerance <input type="range" min="0" max="255" value="${wandTolerance}" oninput="wandTolerance=+this.value;this.nextElementSibling.textContent=this.value"><span>${wandTolerance}</span></label>`;
+  } else {
+    el.style.display='none';
+  }
+}
+
+// ==================== MOUSE HANDLING ====================
+let mouseX=0,mouseY=0,lastBrushX=0,lastBrushY=0;
+
+canvasArea.addEventListener('mousedown',e=>{
+  if(e.button===1||spaceDown){
+    isPanning=true;
+    panStartX=e.clientX;panStartY=e.clientY;
+    panStartPanX=panX;panStartPanY=panY;
+    canvasArea.style.cursor='grabbing';
+    e.preventDefault();
+    return;
+  }
+  const rect=canvasArea.getBoundingClientRect();
+  const sx=e.clientX-rect.left, sy=e.clientY-rect.top;
+  const [dx,dy]=screenToDoc(sx,sy);
+
+  if(currentTool==='move'){
+    isPanning=true;
+    panStartX=e.clientX;panStartY=e.clientY;
+    panStartPanX=panX;panStartPanY=panY;
+    canvasArea.style.cursor='grabbing';
+  } else if(currentTool==='rect-select'||currentTool==='ellipse-select'){
+    isDrawing=true;
+    drawStartX=dx;drawStartY=dy;
+    selection={x:dx,y:dy,w:0,h:0};
+  } else if(currentTool==='lasso'){
+    isDrawing=true;
+    selection={points:[[dx,dy]]};
+  } else if(currentTool==='magic-wand'){
+    magicWandSelect(Math.round(dx),Math.round(dy));
+  } else if(currentTool==='brush'||currentTool==='eraser'){
+    isDrawing=true;
+    lastBrushX=dx;lastBrushY=dy;
+    paintBrush(dx,dy);
+  } else if(currentTool==='eyedropper'){
+    pickColor(Math.round(dx),Math.round(dy));
+  } else if(currentTool==='hand'){
+    isPanning=true;
+    panStartX=e.clientX;panStartY=e.clientY;
+    panStartPanX=panX;panStartPanY=panY;
+    canvasArea.style.cursor='grabbing';
+  } else if(currentTool==='crop'){
+    isDrawing=true;
+    drawStartX=dx;drawStartY=dy;
+    selection={x:dx,y:dy,w:0,h:0};
+  } else if(currentTool==='clone-stamp'){
+    if(e.altKey){
+      cloneStampSource={x:Math.round(dx),y:Math.round(dy)};
+      return;
+    }
+    isDrawing=true;
+    lastBrushX=dx;lastBrushY=dy;
+    cloneStampPaint(dx,dy);
+  } else if(currentTool==='fill'){
+    fillAtPoint(Math.round(dx),Math.round(dy));
+  }
+});
+
+canvasArea.addEventListener('mousemove',e=>{
+  const rect=canvasArea.getBoundingClientRect();
+  const sx=e.clientX-rect.left, sy=e.clientY-rect.top;
+  mouseX=sx;mouseY=sy;
+  const [dx,dy]=screenToDoc(sx,sy);
+  document.getElementById('status-pos').textContent=Math.round(dx)+', '+Math.round(dy);
+
+  if(isPanning){
+    panX=panStartPanX+(e.clientX-panStartX);
+    panY=panStartPanY+(e.clientY-panStartY);
+    requestRender();
+    return;
+  }
+
+  if(isDrawing){
+    if(currentTool==='rect-select'||currentTool==='ellipse-select'||currentTool==='crop'){
+      selection.x=Math.min(drawStartX,dx);
+      selection.y=Math.min(drawStartY,dy);
+      selection.w=Math.abs(dx-drawStartX);
+      selection.h=Math.abs(dy-drawStartY);
+      requestRender();
+    } else if(currentTool==='lasso'){
+      if(selection.points) selection.points.push([dx,dy]);
+      requestRender();
+    } else if(currentTool==='brush'||currentTool==='eraser'){
+      paintBrushLine(lastBrushX,lastBrushY,dx,dy);
+      lastBrushX=dx;lastBrushY=dy;
+    } else if(currentTool==='clone-stamp'){
+      cloneStampPaintLine(lastBrushX,lastBrushY,dx,dy);
+      lastBrushX=dx;lastBrushY=dy;
+  }
+});
+
+canvasArea.addEventListener('mouseup',e=>{
+  if(isPanning){
+    isPanning=false;
+    canvasArea.style.cursor='';
+    return;
+  }
+  if(isDrawing){
+    isDrawing=false;
+    if(currentTool==='rect-select'||currentTool==='ellipse-select'){
+      if(selection&&selection.w<2&&selection.h<2) selection=null;
+      requestRender();
+    } else if(currentTool==='crop'&&selection){
+      cropToSelection();
+    } else if((currentTool==='brush'||currentTool==='eraser')&&selection){
+      // done
+    }
+    if(currentTool!=='crop') requestRender();
+  }
+});
+
+canvasArea.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const rect=canvasArea.getBoundingClientRect();
+  const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+  const [dx,dy]=screenToDoc(mx,my);
+
+  const factor=e.deltaY<0?1.1:1/1.1;
+  const newZoom=clamp(zoom*factor,0.25,8);
+
+  // Zoom around cursor
+  const areaW=canvasArea.clientWidth, areaH=canvasArea.clientHeight;
+  panX=mx-areaW/2-(dx-doc.width/2)*newZoom;
+  panY=my-areaH/2-(dy-doc.height/2)*newZoom;
+  zoom=newZoom;
+  requestRender();
+},{passive:false});
+
+// ==================== PAINTING ====================
+function paintBrush(x,y){
+  if(activeLayerIdx<0)return;
+  const l=layers[activeLayerIdx];
+  if(l.locked)return;
+  const ctx=l.ctx;
+  ctx.save();
+  ctx.globalAlpha=brushOpacity/100;
+  if(currentTool==='eraser'){
+    ctx.globalCompositeOperation='destination-out';
+  }
+  if(selection){
+    ctx.beginPath();
+    ctx.rect(selection.x,selection.y,selection.w,selection.h);
+    ctx.clip();
+  }
+  const r=brushSize/2;
+  const grad=ctx.createRadialGradient(x,y,0,x,y,r);
+  grad.addColorStop(0,`rgba(${primaryColor[0]},${primaryColor[1]},${primaryColor[2]},1)`);
+  grad.addColorStop(brushHardness/100,`rgba(${primaryColor[0]},${primaryColor[1]},${primaryColor[2]},1)`);
+  grad.addColorStop(1,`rgba(${primaryColor[0]},${primaryColor[1]},${primaryColor[2]},0)`);
+  ctx.fillStyle=grad;
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fill();
+  ctx.restore();
+  requestRender();
+}
+
+function paintBrushLine(x0,y0,x1,y1){
+  const dist=Math.sqrt((x1-x0)**2+(y1-y0)**2);
+  const steps=Math.max(1,Math.ceil(dist/(brushSize*0.25)));
+  for(let i=0;i<=steps;i++){
+    const t=i/steps;
+    paintBrush(lerp(x0,x1,t),lerp(y0,y1,t));
+  }
+}
+
+function pickColor(x,y){
+  if(activeLayerIdx<0)return;
+  const l=layers[activeLayerIdx];
+  const d=l.ctx.getImageData(x,y,1,1).data;
+  primaryColor=[d[0],d[1],d[2],d[3]];
+  setTool('brush');
+}
+
+function cloneStampPaint(x,y){
+  if(activeLayerIdx<0||!cloneStampSource)return;
+  const l=layers[activeLayerIdx];
+  if(l.locked)return;
+  const srcLayer=layers[0];
+  const srcCtx=srcLayer.ctx;
+  const r=Math.round(brushSize/2);
+  const sx=cloneStampSource.x-r, sy=cloneStampSource.y-r;
+  if(sx<0||sy<0||sx+brushSize>doc.width||sy+brushSize>doc.height)return;
+  const srcData=srcCtx.getImageData(sx,sy,brushSize,brushSize);
+  const dstData=l.ctx.createImageData(brushSize,brushSize);
+  for(let i=0;i<srcData.data.length;i+=4){
+    const a=srcData.data[i+3]/255*(brushOpacity/100);
+    dstData.data[i]=srcData.data[i]*a;
+    dstData.data[i+1]=srcData.data[i+1]*a;
+    dstData.data[i+2]=srcData.data[i+2]*a;
+    dstData.data[i+3]=srcData.data[i+3]*(brushOpacity/100);
+  }
+  const tmpCanvas=createCanvas(brushSize,brushSize);
+  tmpCanvas.getContext('2d').putImageData(dstData,0,0);
+  l.ctx.save();
+  if(selection){l.ctx.beginPath();l.ctx.rect(selection.x,selection.y,selection.w,selection.h);l.ctx.clip();}
+  l.ctx.drawImage(tmpCanvas,Math.round(x-r),Math.round(y-r));
+  l.ctx.restore();
+  requestRender();
+}
+
+function cloneStampPaintLine(x0,y0,x1,y1){
+  const dist=Math.sqrt((x1-x0)**2+(y1-y0)**2);
+  const steps=Math.max(1,Math.ceil(dist/(brushSize*0.25)));
+  for(let i=0;i<=steps;i++){
+    const t=i/steps;
+    cloneStampPaint(lerp(x0,x1,t),lerp(y0,y1,t));
+  }
+}
+
+function fillAtPoint(x,y){
+  if(activeLayerIdx<0||x<0||y<0||x>=doc.width||y>=doc.height)return;
+  const l=layers[activeLayerIdx];
+  if(l.locked)return;
+  const imgData=l.ctx.getImageData(0,0,doc.width,doc.height);
+  const d=imgData.data;
+  const startIdx=(y*doc.width+x)*4;
+  const sr=d[startIdx],sg=d[startIdx+1],sb=d[startIdx+2],sa=d[startIdx+3];
+  const fr=primaryColor[0],fg=primaryColor[1],fb=primaryColor[2],fa=primaryColor[3];
+  if(sr===fr&&sg===fg&&sb===fb&&sa===fa)return;
+  const visited=new Uint8Array(doc.width*doc.height);
+  const stack=[[x,y]];
+  while(stack.length>0){
+    const [cx,cy]=stack.pop();
+    if(cx<0||cy<0||cx>=doc.width||cy>=doc.height)continue;
+    const pi=cy*doc.width+cx;
+    if(visited[pi])continue;
+    visited[pi]=1;
+    const idx=pi*4;
+    if(Math.abs(d[idx]-sr)+Math.abs(d[idx+1]-sg)+Math.abs(d[idx+2]-sb)+Math.abs(d[idx+3]-sa)>32)continue;
+    d[idx]=fr;d[idx+1]=fg;d[idx+2]=fb;d[idx+3]=fa;
+    stack.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);
+  }
+  l.ctx.putImageData(imgData,0,0);
+  requestRender();
+  pushHistory('Fill');
+}
+
+// ==================== MAGIC WAND ====================
+function magicWandSelect(x,y){
+  if(activeLayerIdx<0||x<0||y<0||x>=doc.width||y>=doc.height)return;
+  const l=layers[activeLayerIdx];
+  const imgData=l.ctx.getImageData(0,0,doc.width,doc.height);
+  const data=imgData.data;
+  const visited=new Uint8Array(doc.width*doc.height);
+  const startIdx=(y*doc.width+x)*4;
+  const sr=data[startIdx],sg=data[startIdx+1],sb=data[startIdx+2],sa=data[startIdx+3];
+  const stack=[[x,y]];
+  let minX=doc.width,minY=doc.height,maxX=0,maxY=0;
+
+  while(stack.length>0){
+    const [cx,cy]=stack.pop();
+    if(cx<0||cy<0||cx>=doc.width||cy>=doc.height)continue;
+    const pi=cy*doc.width+cx;
+    if(visited[pi])continue;
+    visited[pi]=1;
+    const idx=pi*4;
+    const dr=data[idx]-sr,dg=data[idx+1]-sg,db=data[idx+2]-sb,da=data[idx+3]-sa;
+    if(Math.abs(dr)+Math.abs(dg)+Math.abs(db)+Math.abs(da)>wandTolerance*4)continue;
+    minX=Math.min(minX,cx);minY=Math.min(minY,cy);
+    maxX=Math.max(maxX,cx);maxY=Math.max(maxY,cy);
+    stack.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);
+  }
+
+  if(maxX>=minX&&maxY>=minY){
+    selection={x:minX,y:minY,w:maxX-minX+1,h:maxY-minY+1};
+  }
+  requestRender();
+}
+
+// ==================== CROP ====================
+function cropToSelection(){
+  if(!selection||selection.w<1||selection.h<1)return;
+  const s=selection;
+  const x=Math.max(0,Math.round(s.x)),y=Math.max(0,Math.round(s.y));
+  const w=Math.min(doc.width-x,Math.round(s.w)),h=Math.min(doc.height-y,Math.round(s.h));
+  if(w<1||h<1)return;
+
+  for(const l of layers){
+    const tmp=createCanvas(w,h);
+    tmp.getContext('2d').drawImage(l.canvas,x,y,w,h,0,0,w,h);
+    l.canvas.width=w;l.canvas.height=h;
+    l.ctx.clearRect(0,0,w,h);
+    l.ctx.drawImage(tmp,0,0);
+  }
+  doc.width=w;doc.height=h;
+  selection=null;
+  fitToScreen();
+  renderLayersList();
+  requestRender();
+  pushHistory('Crop');
+}
+
+// ==================== FILTERS ====================
+function getActiveImageData(){
+  if(activeLayerIdx<0)return null;
+  const l=layers[activeLayerIdx];
+  if(selection){
+    return l.ctx.getImageData(Math.round(selection.x),Math.round(selection.y),Math.round(selection.w),Math.round(selection.h));
+  }
+  return l.ctx.getImageData(0,0,doc.width,doc.height);
+}
+
+function putActiveImageData(imgData){
+  if(activeLayerIdx<0)return;
+  const l=layers[activeLayerIdx];
+  if(selection){
+    l.ctx.putImageData(imgData,Math.round(selection.x),Math.round(selection.y));
+  } else {
+    l.ctx.putImageData(imgData,0,0);
+  }
+  requestRender();
+}
+
+function gaussianBlur(imgData,radius){
+  if(radius<1)return imgData;
+  const w=imgData.width,h=imgData.height;
+  const data=new Float32Array(imgData.data);
+  const out=new Float32Array(imgData.data.length);
+  const sigma=radius/2;
+  const ksize=Math.ceil(sigma*3)*2+1;
+  const kernel=[];
+  let sum=0;
+  for(let i=0;i<ksize;i++){
+    const x=i-Math.floor(ksize/2);
+    const v=Math.exp(-x*x/(2*sigma*sigma))/(Math.sqrt(2*Math.PI)*sigma);
+    kernel.push(v);sum+=v;
+  }
+  for(let i=0;i<ksize;i++)kernel[i]/=sum;
+
+  // Horizontal pass
+  const tmp=new Float32Array(data.length);
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      let r=0,g=0,b=0,a=0;
+      for(let k=0;k<ksize;k++){
+        const sx=clamp(x+k-Math.floor(ksize/2),0,w-1);
+        const idx=(y*w+sx)*4;
+        r+=data[idx]*kernel[k];g+=data[idx+1]*kernel[k];
+        b+=data[idx+2]*kernel[k];a+=data[idx+3]*kernel[k];
+      }
+      const idx=(y*w+x)*4;
+      tmp[idx]=r;tmp[idx+1]=g;tmp[idx+2]=b;tmp[idx+3]=a;
+    }
+  }
+  // Vertical pass
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      let r=0,g=0,b=0,a=0;
+      for(let k=0;k<ksize;k++){
+        const sy=clamp(y+k-Math.floor(ksize/2),0,h-1);
+        const idx=(sy*w+x)*4;
+        r+=tmp[idx]*kernel[k];g+=tmp[idx+1]*kernel[k];
+        b+=tmp[idx+2]*kernel[k];a+=tmp[idx+3]*kernel[k];
+      }
+      const idx=(y*w+x)*4;
+      out[idx]=r;out[idx+1]=g;out[idx+2]=b;out[idx+3]=a;
+    }
+  }
+  for(let i=0;i<imgData.data.length;i++) imgData.data[i]=clamp(Math.round(out[i]),0,255);
+  return imgData;
+}
+
+function unsharpMask(imgData,amount,radius,threshold){
+  const blurred=canvasToImageData(imageDataToCanvas(imgData));
+  gaussianBlur(blurred,radius);
+  const d=imgData.data, bd=blurred.data;
+  for(let i=0;i<d.length;i+=4){
+    for(let c=0;c<3;c++){
+      const diff=d[i+c]-bd[i+c];
+      if(Math.abs(diff)>threshold){
+        d[i+c]=clamp(Math.round(d[i+c]+diff*amount),0,255);
+      }
+    }
+  }
+  return imgData;
+}
+
+function edgeDetect(imgData){
+  const w=imgData.width,h=imgData.height;
+  const src=imgData.data;
+  const out=new Uint8ClampedArray(src.length);
+  for(let y=1;y<h-1;y++){
+    for(let x=1;x<w-1;x++){
+      for(let c=0;c<3;c++){
+        const idx=(y*w+x)*4+c;
+        const tl=src[((y-1)*w+(x-1))*4+c], tc=src[((y-1)*w+x)*4+c], tr=src[((y-1)*w+(x+1))*4+c];
+        const ml=src[(y*w+(x-1))*4+c], mr=src[(y*w+(x+1))*4+c];
+        const bl=src[((y+1)*w+(x-1))*4+c], bc=src[((y+1)*w+x)*4+c], br=src[((y+1)*w+(x+1))*4+c];
+        const gx=Math.abs(tr+2*mr+br-tl-2*ml-bl);
+        const gy=Math.abs(bl+2*bc+br-tl-2*tc-tr);
+        out[idx]=clamp(Math.round(Math.sqrt(gx*gx+gy*gy)),0,255);
+      }
+      out[(y*w+x)*4+3]=src[(y*w+x)*4+3];
+    }
+  }
+  imgData.data.set(out);
+  return imgData;
+}
+
+function embossFilter(imgData){
+  const w=imgData.width,h=imgData.height;
+  const src=imgData.data;
+  const out=new Uint8ClampedArray(src.length);
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      for(let c=0;c<3;c++){
+        const idx=(y*w+x)*4+c;
+        const center=src[idx]*2;
+        const tl=src[((Math.max(0,y-1))*w+(Math.max(0,x-1)))*4+c];
+        const br=src[((Math.min(h-1,y+1))*w+(Math.min(w-1,x+1)))*4+c];
+        out[idx]=clamp(Math.round(128+center-tl-br),0,255);
+      }
+      out[(y*w+x)*4+3]=src[(y*w+x)*4+3];
+    }
+  }
+  imgData.data.set(out);
+  return imgData;
+}
+
+function medianFilter(imgData,radius){
+  const w=imgData.width,h=imgData.height;
+  const src=new Uint8ClampedArray(imgData.data);
+  const out=imgData.data;
+  const size=(radius*2+1);
+  const rBuf=new Uint8Array(size*size);
+  const gBuf=new Uint8Array(size*size);
+  const bBuf=new Uint8Array(size*size);
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      let cnt=0;
+      for(let dy=-radius;dy<=radius;dy++){
+        for(let dx=-radius;dx<=radius;dx++){
+          const sy=clamp(y+dy,0,h-1),sx=clamp(x+dx,0,w-1);
+          const idx=(sy*w+sx)*4;
+          rBuf[cnt]=src[idx];gBuf[cnt]=src[idx+1];bBuf[cnt]=src[idx+2];
+          cnt++;
+        }
+      }
+      rBuf.sort();gBuf.sort();bBuf.sort();
+      const idx=(y*w+x)*4;
+      out[idx]=rBuf[cnt>>1];out[idx+1]=gBuf[cnt>>1];out[idx+2]=bBuf[cnt>>1];
+    }
+  }
+  return imgData;
+}
+
+function pixelateFilter(imgData,blockSize){
+  const w=imgData.width,h=imgData.height;
+  const d=imgData.data;
+  for(let by=0;by<h;by+=blockSize){
+    for(let bx=0;bx<w;bx+=blockSize){
+      let r=0,g=0,b=0,a=0,cnt=0;
+      for(let y=by;y<Math.min(by+blockSize,h);y++){
+        for(let x=bx;x<Math.min(bx+blockSize,w);x++){
+          const idx=(y*w+x)*4;
+          r+=d[idx];g+=d[idx+1];b+=d[idx+2];a+=d[idx+3];cnt++;
+        }
+      }
+      r=Math.round(r/cnt);g=Math.round(g/cnt);b=Math.round(b/cnt);a=Math.round(a/cnt);
+      for(let y=by;y<Math.min(by+blockSize,h);y++){
+        for(let x=bx;x<Math.min(bx+blockSize,w);x++){
+          const idx=(y*w+x)*4;
+          d[idx]=r;d[idx+1]=g;d[idx+2]=b;d[idx+3]=a;
+        }
+      }
+    }
+  }
+  return imgData;
+}
+
+function vignetteFilter(imgData,strength){
+  const w=imgData.width,h=imgData.height;
+  const d=imgData.data;
+  const cx=w/2,cy=h/2;
+  const maxDist=Math.sqrt(cx*cx+cy*cy);
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      const dist=Math.sqrt((x-cx)**2+(y-cy)**2)/maxDist;
+      const factor=1-strength*dist*dist;
+      const idx=(y*w+x)*4;
+      d[idx]=clamp(Math.round(d[idx]*factor),0,255);
+      d[idx+1]=clamp(Math.round(d[idx+1]*factor),0,255);
+      d[idx+2]=clamp(Math.round(d[idx+2]*factor),0,255);
+    }
+  }
+  return imgData;
+}
+
+function posterizeFilter(imgData,levels){
+  const d=imgData.data;
+  const step=255/(levels-1);
+  for(let i=0;i<d.length;i+=4){
+    d[i]=Math.round(Math.round(d[i]/step)*step);
+    d[i+1]=Math.round(Math.round(d[i+1]/step)*step);
+    d[i+2]=Math.round(Math.round(d[i+2]/step)*step);
+  }
+  return imgData;
+}
+
+// ==================== ADJUSTMENTS ====================
+function applyAdjustment(type,params){
+  if(activeLayerIdx<0)return;
+  const imgData=getActiveImageData();
+  if(!imgData)return;
+  const d=imgData.data;
+
+  switch(type){
+    case 'brightness-contrast':{
+      const brightness=params.brightness||0;
+      const contrast=params.contrast||0;
+      const cf=(259*(contrast+255))/(255*(259-contrast));
+      for(let i=0;i<d.length;i+=4){
+        for(let c=0;c<3;c++){
+          d[i+c]=clamp(Math.round(cf*(d[i+c]-128)+128+brightness),0,255);
+        }
+      }
+      break;
+    }
+    case 'hsl':{
+      const hue=params.hue||0, sat=params.saturation||0, light=params.lightness||0;
+      for(let i=0;i<d.length;i+=4){
+        let [h,s,l]=rgbToHsl(d[i],d[i+1],d[i+2]);
+        h=(h+hue/360+1)%1;
+        s=clamp(s+sat/100,0,1);
+        l=clamp(l+light/100,0,1);
+        const [r,g,b]=hslToRgb(h,s,l);
+        d[i]=r;d[i+1]=g;d[i+2]=b;
+      }
+      break;
+    }
+    case 'levels':{
+      const black=params.black||0, gamma=params.gamma||1, white=params.white||255;
+      for(let i=0;i<d.length;i+=4){
+        for(let c=0;c<3;c++){
+          let v=d[i+c];
+          v=(v-black)/(white-black)*255;
+          v=clamp(v,0,255);
+          v=255*Math.pow(v/255,1/gamma);
+          d[i+c]=clamp(Math.round(v),0,255);
+        }
+      }
+      break;
+    }
+    case 'color-balance':{
+      const sh=params.shadows||[0,0,0];
+      const mid=params.midtones||[0,0,0];
+      const hi=params.highlights||[0,0,0];
+      for(let i=0;i<d.length;i+=4){
+        for(let c=0;c<3;c++){
+          const v=d[i+c]/255;
+          let adj;
+          if(v<0.33) adj=sh[c];
+          else if(v<0.66) adj=mid[c];
+          else adj=hi[c];
+          d[i+c]=clamp(Math.round(d[i+c]+adj),0,255);
+        }
+      }
+      break;
+    }
+    case 'black-white':{
+      const ch=params.channels||{r:1,g:0.5,b:0.2};
+      for(let i=0;i<d.length;i+=4){
+        const v=clamp(Math.round(d[i]*ch.r+d[i+1]*ch.g+d[i+2]*ch.b),0,255);
+        d[i]=d[i+1]=d[i+2]=v;
+      }
+      break;
+    }
+  }
+  putActiveImageData(imgData);
+  pushHistory('Adjustment: '+type);
+}
+
+function rgbToHsl(r,g,b){
+  r/=255;g/=255;b/=255;
+  const max=Math.max(r,g,b),min=Math.min(r,g,b);
+  let h=0,s=0,l=(max+min)/2;
+  if(max!==min){
+    s=l<0.5?(max-min)/(max+min):(max-min)/(2-max-min);
+    if(max===r)h=((g-b)/(max-min)+(g<b?6:0))/6;
+    else if(max===g)h=((b-r)/(max-min)+2)/6;
+    else h=((r-g)/(max-min)+4)/6;
+  }
+  return [h,s,l];
+}
+
+function hslToRgb(h,s,l){
+  let r,g,b;
+  if(s===0){r=g=b=l;}
+  else{
+    const hue2rgb=(p,q,t)=>{if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<1/2)return q;if(t<2/3)return p+(q-p)*(2/3-t)*6;return p;};
+    const q=l<0.5?l*(1+s):l+s-l*s;
+    const p=2*l-q;
+    r=hue2rgb(p,q,h+1/3);g=hue2rgb(p,q,h);b=hue2rgb(p,q,h-1/3);
+  }
+  return [Math.round(r*255),Math.round(g*255),Math.round(b*255)];
+}
+
+// ==================== HISTORY ====================
+function pushHistory(action){
+  // Save state
+  const state={
+    action,
+    layersData:layers.map(l=>({
+      name:l.name,
+      visible:l.visible,
+      locked:l.locked,
+      opacity:l.opacity,
+      blendMode:l.blendMode,
+      data:l.ctx.getImageData(0,0,doc.width,doc.height)
+    })),
+    docWidth:doc.width,
+    docHeight:doc.height
+  };
+  // Truncate future
+  history=history.slice(0,historyIndex+1);
+  history.push(state);
+  if(history.length>maxHistory)history.shift();
+  historyIndex=history.length-1;
+  renderHistoryList();
+}
+
+function restoreHistory(idx){
+  if(idx<0||idx>=history.length)return;
+  historyIndex=idx;
+  const state=history[idx];
+  doc.width=state.docWidth;
+  doc.height=state.docHeight;
+  layers=state.layersData.map(ld=>{
+    const l=createLayer(ld.name,doc.width,doc.height);
+    l.visible=ld.visible;l.locked=ld.locked;l.opacity=ld.opacity;l.blendMode=ld.blendMode;
+    l.ctx.putImageData(ld.data,0,0);
+    return l;
+  });
+  activeLayerIdx=Math.min(activeLayerIdx,layers.length-1);
+  renderLayersList();
+  renderHistoryList();
+  requestRender();
+}
+
+function renderHistoryList(){
+  const el=document.getElementById('history-list');
+  el.innerHTML='';
+  history.forEach((h,i)=>{
+    const div=document.createElement('div');
+    div.className='history-item'+(i===historyIndex?' current':'');
+    div.textContent=h.action;
+    div.onclick=()=>restoreHistory(i);
+    el.appendChild(div);
+  });
+  el.scrollTop=el.scrollHeight;
+}
+
+// ==================== LAYERS PANEL ====================
+function renderLayersList(){
+  const el=document.getElementById('layers-list');
+  el.innerHTML='';
+  layers.forEach((l,i)=>{
+    const div=document.createElement('div');
+    div.className='layer-item'+(i===activeLayerIdx?' active':'');
+    div.draggable=true;
+    div.dataset.idx=i;
+
+    // Thumbnail
+    const thumb=document.createElement('div');
+    thumb.className='layer-thumb';
+    const tc=createCanvas(40,40);
+    const tctx=tc.getContext('2d');
+    tctx.drawImage(l.canvas,0,0,40,40);
+    thumb.style.backgroundImage=`url(${tc.toDataURL()})`;
+    div.appendChild(thumb);
+
+    // Info
+    const info=document.createElement('div');
+    info.className='layer-info';
+    const nameEl=document.createElement('div');
+    nameEl.className='layer-name';
+    nameEl.textContent=l.name;
+    nameEl.ondblclick=(e)=>{
+      e.stopPropagation();
+      const input=document.createElement('input');
+      input.className='layer-name-input';
+      input.value=l.name;
+      nameEl.replaceWith(input);
+      input.focus();
+      input.select();
+      input.onblur=()=>{l.name=input.value||l.name;renderLayersList();};
+      input.onkeydown=(ev)=>{if(ev.key==='Enter')input.blur();};
+    };
+    info.appendChild(nameEl);
+    div.appendChild(info);
+
+    // Controls
+    const ctrl=document.createElement('div');
+    ctrl.className='layer-controls';
+    const visBtn=document.createElement('button');
+    visBtn.className='layer-vis'+(l.visible?'':' hidden');
+    visBtn.textContent=l.visible?'👁':'👁';
+    visBtn.onclick=(e)=>{e.stopPropagation();l.visible=!l.visible;renderLayersList();requestRender();};
+    ctrl.appendChild(visBtn);
+    const lockBtn=document.createElement('button');
+    lockBtn.className='layer-lock'+(l.locked?' locked':'');
+    lockBtn.textContent=l.locked?'🔒':'🔓';
+    lockBtn.onclick=(e)=>{e.stopPropagation();l.locked=!l.locked;renderLayersList();};
+    ctrl.appendChild(lockBtn);
+    div.appendChild(ctrl);
+
+    div.onclick=()=>{activeLayerIdx=i;renderLayersList();updateOpacityUI();};
+
+    // Drag reorder
+    div.ondragstart=(e)=>{dragLayerIdx=i;e.dataTransfer.effectAllowed='move';};
+    div.ondragover=(e)=>{e.preventDefault();e.dataTransfer.dropEffect='move';};
+    div.ondrop=(e)=>{
+      e.preventDefault();
+      if(dragLayerIdx>=0&&dragLayerIdx!==i){
+        const item=layers.splice(dragLayerIdx,1)[0];
+        layers.splice(i,0,item);
+        activeLayerIdx=i;
+        dragLayerIdx=-1;
+        renderLayersList();
+        requestRender();
+      }
+    };
+
+    el.appendChild(div);
+  });
+  updateOpacityUI();
+  updateBlendModeUI();
+}
+
+function updateOpacityUI(){
+  const slider=document.getElementById('opacity-slider');
+  const val=document.getElementById('opacity-val');
+  if(activeLayerIdx>=0){
+    slider.value=layers[activeLayerIdx].opacity;
+    val.textContent=layers[activeLayerIdx].opacity+'%';
+  }
+}
+
+function updateBlendModeUI(){
+  const sel=document.getElementById('blend-mode');
+  sel.innerHTML='';
+  BLEND_MODES.forEach(m=>{
+    const opt=document.createElement('option');
+    opt.value=m;opt.textContent=m;
+    sel.appendChild(opt);
+  });
+  if(activeLayerIdx>=0) sel.value=layers[activeLayerIdx].blendMode;
+}
+
+document.getElementById('opacity-slider').oninput=function(){
+  if(activeLayerIdx>=0){
+    layers[activeLayerIdx].opacity=+this.value;
+    document.getElementById('opacity-val').textContent=this.value+'%';
+    requestRender();
+  }
+};
+document.getElementById('opacity-slider').onchange=function(){pushHistory('Opacity');};
+
+document.getElementById('blend-mode').onchange=function(){
+  if(activeLayerIdx>=0){
+    layers[activeLayerIdx].blendMode=this.value;
+    requestRender();
+    pushHistory('Blend Mode');
+  }
+};
+
+// ==================== LAYERS CONTROLS ====================
+function initLayersControls(){
+  const el=document.getElementById('layers-controls');
+  el.innerHTML='';
+  const btns=[
+    {text:'+ Add',fn:()=>addLayer()},
+    {text:'🗑',fn:()=>deleteLayer(activeLayerIdx)},
+    {text:'⧉',fn:()=>duplicateLayer(activeLayerIdx)},
+    {text:'↓ Merge',fn:()=>mergeDown(activeLayerIdx)},
+    {text:'Flatten',fn:()=>flattenImage()}
+  ];
+  btns.forEach(b=>{
+    const btn=document.createElement('button');
+    btn.textContent=b.text;
+    btn.onclick=b.fn;
+    el.appendChild(btn);
+  });
+}
+
+// ==================== TOOLBAR ====================
+function initToolbar(){
+  const el=document.getElementById('toolbar');
+  el.innerHTML='';
+  TOOLS.forEach(t=>{
+    const btn=document.createElement('button');
+    btn.className='tool-btn'+(currentTool===t.id?' active':'');
+    btn.dataset.tool=t.id;
+    btn.innerHTML=t.icon+`<span class="tooltip">${t.name}</span>`;
+    btn.onclick=()=>setTool(t.id);
+    el.appendChild(btn);
+  });
+}
+
+// ==================== MENU BAR ====================
+function initMenuBar(){
+  const el=document.getElementById('menubar');
+  el.innerHTML='';
+  const menus=[
+    {label:'File',items:[
+      {text:'Open Image...',fn:()=>openFileDialog(),shortcut:'Ctrl+O'},
+      {sep:true},
+      {text:'Export as PNG',fn:()=>exportImage('image/png'),shortcut:'Ctrl+S'},
+      {text:'Export as JPEG',fn:()=>exportImage('image/jpeg')},
+      {sep:true},
+      {text:'Document Size...',fn:()=>showDocSizeDialog()},
+      {sep:true},
+      {text:'Save Project...',fn:()=>saveProject()},
+      {text:'Load Project...',fn:()=>loadProject()}
+    ]},
+    {label:'Edit',items:[
+      {text:'Undo',fn:()=>{if(historyIndex>0)restoreHistory(historyIndex-1);},shortcut:'Ctrl+Z'},
+      {text:'Redo',fn:()=>{if(historyIndex<history.length-1)restoreHistory(historyIndex+1);},shortcut:'Ctrl+Y'},
+      {sep:true},
+      {text:'Clear Selection',fn:()=>{selection=null;requestRender();},shortcut:'Ctrl+D'},
+      {text:'Select All',fn:()=>{selection={x:0,y:0,w:doc.width,h:doc.height};requestRender();},shortcut:'Ctrl+A'},
+      {text:'Invert Selection',fn:()=>{}},
+      {sep:true},
+      {text:'Fill Foreground',fn:()=>fillSelection(),shortcut:'Alt+Backspace'},
+    ]},
+    {label:'Image',items:[
+      {text:'Gaussian Blur...',fn:()=>showFilterDialog('gaussian-blur')},
+      {text:'Unsharp Mask...',fn:()=>showFilterDialog('unsharp-mask')},
+      {text:'Edge Detect',fn:()=>applyFilterDirect('edge-detect')},
+      {text:'Emboss',fn:()=>applyFilterDirect('emboss')},
+      {text:'Median Noise...',fn:()=>showFilterDialog('median')},
+      {text:'Pixelate...',fn:()=>showFilterDialog('pixelate')},
+      {text:'Vignette...',fn:()=>showFilterDialog('vignette')},
+      {text:'Posterize...',fn:()=>showFilterDialog('posterize')},
+      {sep:true},
+      {text:'Flip Horizontal',fn:()=>flipH()},
+      {text:'Flip Vertical',fn:()=>flipV()},
+      {text:'Rotate 90° CW',fn:()=>rotate90()},
+    ]},
+    {label:'Adjustments',items:[
+      {text:'Brightness & Contrast...',fn:()=>showAdjustmentDialog('brightness-contrast')},
+      {text:'Hue/Saturation/Lightness...',fn:()=>showAdjustmentDialog('hsl')},
+      {text:'Levels...',fn:()=>showAdjustmentDialog('levels')},
+      {text:'Curves...',fn:()=>showAdjustmentDialog('curves')},
+      {text:'Color Balance...',fn:()=>showAdjustmentDialog('color-balance')},
+      {text:'Black & White...',fn:()=>showAdjustmentDialog('black-white')},
+    ]},
+    {label:'View',items:[
+      {text:'Fit to Screen',fn:()=>fitToScreen(),shortcut:'Ctrl+0'},
+      {text:'100%',fn:()=>{zoom=1;panX=0;panY=0;requestRender();},shortcut:'Ctrl+1'},
+      {text:'200%',fn:()=>{zoom=2;panX=0;panY=0;requestRender();}},
+      {text:'50%',fn:()=>{zoom=0.5;panX=0;panY=0;requestRender();}},
+    ]}
+  ];
+
+  menus.forEach(menu=>{
+    const item=document.createElement('div');
+    item.className='menu-item';
+    item.textContent=menu.label;
+    const dd=document.createElement('div');
+    dd.className='menu-dropdown';
+    menu.items.forEach(mi=>{
+      if(mi.sep){
+        const sep=document.createElement('div');
+        sep.className='sep';
+        dd.appendChild(sep);
+      } else {
+        const miEl=document.createElement('div');
+        miEl.className='mi';
+        miEl.innerHTML=mi.text+(mi.shortcut?`<span class="shortcut">${mi.shortcut}</span>`:'');
+        miEl.onclick=(e)=>{
+          e.stopPropagation();
+          closeAllMenus();
+          mi.fn();
+        };
+        dd.appendChild(miEl);
+      }
+    });
+    item.appendChild(dd);
+    item.onclick=(e)=>{
+      e.stopPropagation();
+      const wasOpen=item.classList.contains('open');
+      closeAllMenus();
+      if(!wasOpen)item.classList.add('open');
+    };
+    el.appendChild(item);
+  });
+}
+
+function closeAllMenus(){
+  document.querySelectorAll('.menu-item.open').forEach(m=>m.classList.remove('open'));
+}
+
+document.addEventListener('click',()=>closeAllMenus());
+
+// ==================== FILE OPERATIONS ====================
+function openFileDialog(){
+  const input=document.createElement('input');
+  input.type='file';input.accept='image/*';
+  input.onchange=(e)=>{
+    const file=e.target.files[0];
+    if(!file)return;
+    const img=new Image();
+    img.onload=()=>{
+      loadDocument(img.width,img.height);
+      layers=[createLayer('Background',doc.width,doc.height)];
+      layers[0].ctx.drawImage(img,0,0);
+      activeLayerIdx=0;
+      renderLayersList();
+      fitToScreen();
+      requestRender();
+      pushHistory('Open Image');
+      URL.revokeObjectURL(img.src);
+    };
+    img.src=URL.createObjectURL(file);
+  };
+  input.click();
+}
+
+function loadDocument(w,h){
+  doc.width=w;doc.height=h;
+  selection=null;
+  fitToScreen();
+}
+
+function exportImage(mime){
+  const flat=createCanvas(doc.width,doc.height);
+  const fctx=flat.getContext('2d');
+  if(mime==='image/jpeg'){fctx.fillStyle='#fff';fctx.fillRect(0,0,doc.width,doc.height);}
+  for(const l of layers){
+    if(!l.visible)continue;
+    fctx.globalAlpha=l.opacity/100;
+    if(l.blendMode!=='normal')fctx.globalCompositeOperation=l.blendMode;
+    fctx.drawImage(l.canvas,0,0);
+  }
+  const a=document.createElement('a');
+  a.download='photo-lab-export.'+(mime==='image/jpeg'?'jpg':'png');
+  a.href=flat.toDataURL(mime,0.92);
+  a.click();
+}
+
+function showExportDialog(){
+  const overlay=document.createElement('div');
+  overlay.className='modal-overlay';
+  overlay.onclick=(e)=>{if(e.target===overlay)overlay.remove();};
+  const modal=document.createElement('div');
+  modal.className='modal';
+  modal.innerHTML=`<div class="modal-title">Export Image<button class="close-btn" onclick="this.closest('.modal-overlay').remove()">✕</button></div><div class="modal-body"><div class="adj-row"><label>Format</label><select id="export-format" style="background:#333;color:#ccc;border:1px solid #555;padding:3px 8px"><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option></select></div><div class="adj-row"><label>Quality</label><input type="range" id="export-quality" min="1" max="100" value="92" oninput="this.nextElementSibling.textContent=this.value+'%'" oninput="updateExportPreview()"><span class="val">92%</span></div><div id="export-preview" style="margin-top:8px;text-align:center"></div><div id="export-size" style="margin-top:4px;text-align:center;color:#888"></div></div><div class="modal-footer"><button class="btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancel</button><button class="btn-primary" id="export-apply">Export</button></div>`;
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+  document.getElementById('export-apply').onclick=()=>{
+    const mime=document.getElementById('export-format').value;
+    const quality=+document.getElementById('export-quality').value/100;
+    const flat=createCanvas(doc.width,doc.height);
+    const fctx=flat.getContext('2d');
+    if(mime==='image/jpeg'){fctx.fillStyle='#fff';fctx.fillRect(0,0,doc.width,doc.height);}
+    for(const l of layers){if(!l.visible)continue;fctx.globalAlpha=l.opacity/100;if(l.blendMode!=='normal')fctx.globalCompositeOperation=l.blendMode;fctx.drawImage(l.canvas,0,0);}
+    const a=document.createElement('a');
+    a.download='photo-lab-export.'+(mime==='image/jpeg'?'jpg':mime==='image/webp'?'webp':'png');
+    a.href=flat.toDataURL(mime,quality);
+    a.click();
+    overlay.remove();
+  };
+}
+
+function saveProject(){
+  const projectData={
+    width:doc.width,height:doc.height,
+    layers:layers.map(l=>({name:l.name,visible:l.visible,locked:l.locked,opacity:l.opacity,blendMode:l.blendMode,data:l.canvas.toDataURL()}))
+  };
+  const json=JSON.stringify(projectData);
+  const blob=new Blob([json],{type:'application/json'});
+  const a=document.createElement('a');
+  a.download='photo-lab-project.json';
+  a.href=URL.createObjectURL(blob);
+  a.click();
+  URL.revokeObjectURL(a.href);
+  pushHistory('Save Project');
+}
+
+function loadProject(){
+  const input=document.createElement('input');
+  input.type='file';input.accept='.json';
+  input.onchange=(e)=>{
+    const file=e.target.files[0];
+    if(!file)return;
+    const reader=new FileReader();
+    reader.onload=(ev)=>{
+      try{
+        const data=JSON.parse(ev.target.result);
+        doc.width=data.width;doc.height=data.height;
+        layers=[];
+        let loaded=0;
+        data.layers.forEach(ld=>{
+          const l=createLayer(ld.name,doc.width,doc.height);
+          l.visible=ld.visible;l.locked=ld.locked;l.opacity=ld.opacity;l.blendMode=ld.blendMode;
+          const img=new Image();
+          img.onload=()=>{
+            l.ctx.drawImage(img,0,0);
+            loaded++;
+            if(loaded===data.layers.length){activeLayerIdx=layers.length-1;renderLayersList();fitToScreen();requestRender();pushHistory('Load Project');}
+          };
+          img.src=ld.data;
+          layers.push(l);
+        });
+      }catch(err){alert('Invalid project file');}
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+function fillSelection(){
+  if(activeLayerIdx<0)return;
+  const l=layers[activeLayerIdx];
+  if(l.locked)return;
+  l.ctx.save();
+  if(selection){
+    l.ctx.beginPath();
+    l.ctx.rect(selection.x,selection.y,selection.w,selection.h);
+    l.ctx.clip();
+  }
+  l.ctx.fillStyle=`rgba(${primaryColor[0]},${primaryColor[1]},${primaryColor[2]},${primaryColor[3]/255})`;
+  l.ctx.fillRect(0,0,doc.width,doc.height);
+  l.ctx.restore();
+  requestRender();
+  pushHistory('Fill');
+}
+
+function flipH(){
+  if(activeLayerIdx<0)return;
+  const l=layers[activeLayerIdx];
+  const tmp=createCanvas(doc.width,doc.height);
+  tmp.getContext('2d').drawImage(l.canvas,0,0);
+  l.ctx.clearRect(0,0,doc.width,doc.height);
+  l.ctx.save();
+  l.ctx.scale(-1,1);
+  l.ctx.drawImage(tmp,-doc.width,0);
+  l.ctx.restore();
+  requestRender();
+  pushHistory('Flip H');
+}
+
+function flipV(){
+  if(activeLayerIdx<0)return;
+  const l=layers[activeLayerIdx];
+  const tmp=createCanvas(doc.width,doc.height);
+  tmp.getContext('2d').drawImage(l.canvas,0,0);
+  l.ctx.clearRect(0,0,doc.width,doc.height);
+  l.ctx.save();
+  l.ctx.scale(1,-1);
+  l.ctx.drawImage(tmp,0,-doc.height);
+  l.ctx.restore();
+  requestRender();
+  pushHistory('Flip V');
+}
+
+function rotate90(){
+  if(activeLayerIdx<0)return;
+  const l=layers[activeLayerIdx];
+  const oldW=doc.width,oldH=doc.height;
+  const tmp=createCanvas(oldW,oldH);
+  tmp.getContext('2d').drawImage(l.canvas,0,0);
+  doc.width=oldH;doc.height=oldW;
+  l.canvas.width=doc.width;l.canvas.height=doc.height;
+  l.ctx.clearRect(0,0,doc.width,doc.height);
+  l.ctx.save();
+  l.ctx.translate(doc.width,0);
+  l.ctx.rotate(Math.PI/2);
+  l.ctx.drawImage(tmp,0,0);
+  l.ctx.restore();
+  requestRender();
+  pushHistory('Rotate 90');
+}
+
+// ==================== FILTER DIALOGS ====================
+function showFilterDialog(type){
+  let title='',fields=[];
+  switch(type){
+    case 'gaussian-blur':
+      title='Gaussian Blur';
+      fields=[{label:'Radius',id:'f-radius',min:1,max:50,value:5,type:'range'}];
+      break;
+    case 'unsharp-mask':
+      title='Unsharp Mask';
+      fields=[
+        {label:'Amount',id:'f-amount',min:0,max:500,value:100,type:'range'},
+        {label:'Radius',id:'f-radius',min:0.1,max:50,value:5,type:'range'},
+        {label:'Threshold',id:'f-threshold',min:0,max:255,value:0,type:'range'}
+      ];
+      break;
+    case 'median':
+      title='Median Noise Reduction';
+      fields=[{label:'Radius',id:'f-radius',min:1,max:5,value:1,type:'range'}];
+      break;
+    case 'pixelate':
+      title='Pixelate';
+      fields=[{label:'Block Size',id:'f-block',min:2,max:100,value:8,type:'range'}];
+      break;
+    case 'vignette':
+      title='Vignette';
+      fields=[{label:'Strength',id:'f-strength',min:0,max:100,value:50,type:'range'}];
+      break;
+    case 'posterize':
+      title='Posterize';
+      fields=[{label:'Levels',id:'f-levels',min:2,max:20,value:4,type:'range'}];
+      break;
+  }
+
+  const overlay=document.createElement('div');
+  overlay.className='modal-overlay';
+  overlay.onclick=(e)=>{if(e.target===overlay)overlay.remove();};
+
+  const modal=document.createElement('div');
+  modal.className='modal';
+  let bodyHtml=`<div class="modal-title">${title}<button class="close-btn" onclick="this.closest('.modal-overlay').remove()">✕</button></div><div class="modal-body">`;
+  fields.forEach(f=>{
+    bodyHtml+=`<div class="adj-row"><label>${f.label}</label><input type="range" id="${f.id}" min="${f.min}" max="${f.max}" value="${f.value}" step="${f.type==='range'&&f.max<=50?1:1}" oninput="this.nextElementSibling.textContent=this.value"><span class="val">${f.value}</span></div>`;
+  });
+  bodyHtml+=`</div><div class="modal-footer"><button class="btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancel</button><button class="btn-primary" id="filter-apply">Apply</button></div>`;
+  modal.innerHTML=bodyHtml;
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  document.getElementById('filter-apply').onclick=()=>{
+    applyFilterFromDialog(type);
+    overlay.remove();
+  };
+}
+
+function applyFilterFromDialog(type){
+  const imgData=getActiveImageData();
+  if(!imgData)return;
+  showProgress('Applying filter...');
+
+  setTimeout(()=>{
+    switch(type){
+      case 'gaussian-blur':{
+        const r=+document.getElementById('f-radius').value;
+        gaussianBlur(imgData,r);
+        break;
+      }
+      case 'unsharp-mask':{
+        const a=+document.getElementById('f-amount').value/100;
+        const r=+document.getElementById('f-radius').value;
+        const t=+document.getElementById('f-threshold').value;
+        unsharpMask(imgData,a,r,t);
+        break;
+      }
+      case 'median':{
+        const r=+document.getElementById('f-radius').value;
+        medianFilter(imgData,r);
+        break;
+      }
+      case 'pixelate':{
+        const b=+document.getElementById('f-block').value;
+        pixelateFilter(imgData,b);
+        break;
+      }
+      case 'vignette':{
+        const s=+document.getElementById('f-strength').value/100;
+        vignetteFilter(imgData,s);
+        break;
+      }
+      case 'posterize':{
+        const l=+document.getElementById('f-levels').value;
+        posterizeFilter(imgData,l);
+        break;
+      }
+    }
+    putActiveImageData(imgData);
+    hideProgress();
+    pushHistory('Filter: '+type);
+  },50);
+}
+
+function applyFilterDirect(type){
+  const imgData=getActiveImageData();
+  if(!imgData)return;
+  switch(type){
+    case 'edge-detect': edgeDetect(imgData); break;
+    case 'emboss': embossFilter(imgData); break;
+  }
+  putActiveImageData(imgData);
+  pushHistory('Filter: '+type);
+}
+
+// ==================== ADJUSTMENT DIALOGS ====================
+function showAdjustmentDialog(type){
+  let title='',bodyHtml='';
+  switch(type){
+    case 'brightness-contrast':
+      title='Brightness & Contrast';
+      bodyHtml=`
+        <div class="adj-row"><label>Brightness</label><input type="range" id="adj-brightness" min="-255" max="255" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Contrast</label><input type="range" id="adj-contrast" min="-255" max="255" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+      `;
+      break;
+    case 'hsl':
+      title='Hue/Saturation/Lightness';
+      bodyHtml=`
+        <div class="adj-row"><label>Hue</label><input type="range" id="adj-hue" min="-180" max="180" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Saturation</label><input type="range" id="adj-sat" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Lightness</label><input type="range" id="adj-light" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+      `;
+      break;
+    case 'levels':
+      title='Levels';
+      bodyHtml=`
+        <div class="adj-row"><label>Black</label><input type="range" id="adj-black" min="0" max="128" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Gamma</label><input type="range" id="adj-gamma" min="0.1" max="5" value="1" step="0.01" oninput="this.nextElementSibling.textContent=this.value"><span class="val">1</span></div>
+        <div class="adj-row"><label>White</label><input type="range" id="adj-white" min="128" max="255" value="255" oninput="this.nextElementSibling.textContent=this.value"><span class="val">255</span></div>
+        <canvas id="histogram-canvas" width="256" height="100"></canvas>
+      `;
+      break;
+    case 'color-balance':
+      title='Color Balance';
+      bodyHtml=`
+        <div class="adj-row"><label>Shadows R</label><input type="range" id="adj-sh-r" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Shadows G</label><input type="range" id="adj-sh-g" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Shadows B</label><input type="range" id="adj-sh-b" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Mid R</label><input type="range" id="adj-md-r" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Mid G</label><input type="range" id="adj-md-g" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Mid B</label><input type="range" id="adj-md-b" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Hi R</label><input type="range" id="adj-hl-r" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Hi G</label><input type="range" id="adj-hl-g" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+        <div class="adj-row"><label>Hi B</label><input type="range" id="adj-hl-b" min="-100" max="100" value="0" oninput="this.nextElementSibling.textContent=this.value"><span class="val">0</span></div>
+      `;
+      break;
+    case 'black-white':
+      title='Black & White';
+      bodyHtml=`
+        <div class="adj-row"><label>Red</label><input type="range" id="adj-bw-r" min="0" max="200" value="100" oninput="this.nextElementSibling.textContent=this.value"><span class="val">100</span></div>
+        <div class="adj-row"><label>Green</label><input type="range" id="adj-bw-g" min="0" max="200" value="50" oninput="this.nextElementSibling.textContent=this.value"><span class="val">50</span></div>
+        <div class="adj-row"><label>Blue</label><input type="range" id="adj-bw-b" min="0" max="200" value="20" oninput="this.nextElementSibling.textContent=this.value"><span class="val">20</span></div>
+      `;
+      break;
+    case 'curves':
+      title='Curves';
+      bodyHtml=`
+        <canvas id="curves-canvas" width="256" height="256"></canvas>
+        <div style="text-align:center;margin-top:8px">
+          <select id="curves-channel" style="background:#333;color:#ccc;border:1px solid #555;padding:3px 8px">
+            <option value="rgb">RGB</option><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option>
+          </select>
+        </div>
+      `;
+      break;
+  }
+
+  const overlay=document.createElement('div');
+  overlay.className='modal-overlay';
+  overlay.onclick=(e)=>{if(e.target===overlay)overlay.remove();};
+  const modal=document.createElement('div');
+  modal.className='modal';
+  modal.innerHTML=`<div class="modal-title">${title}<button class="close-btn" onclick="this.closest('.modal-overlay').remove()">✕</button></div><div class="modal-body">${bodyHtml}</div><div class="modal-footer"><button class="btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancel</button><button class="btn-primary" id="adj-apply">Apply</button></div>`;
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  if(type==='levels'){
+    drawLevelsHistogram();
+  }
+  if(type==='curves'){
+    initCurvesEditor();
+  }
+
+  document.getElementById('adj-apply').onclick=()=>{
+    let params={};
+    switch(type){
+      case 'brightness-contrast':
+        params.brightness=+document.getElementById('adj-brightness').value;
+        params.contrast=+document.getElementById('adj-contrast').value;
+        break;
+      case 'hsl':
+        params.hue=+document.getElementById('adj-hue').value;
+        params.saturation=+document.getElementById('adj-sat').value;
+        params.lightness=+document.getElementById('adj-light').value;
+        break;
+      case 'levels':
+        params.black=+document.getElementById('adj-black').value;
+        params.gamma=+document.getElementById('adj-gamma').value;
+        params.white=+document.getElementById('adj-white').value;
+        break;
+      case 'color-balance':
+        params.shadows=[+document.getElementById('adj-sh-r').value,+document.getElementById('adj-sh-g').value,+document.getElementById('adj-sh-b').value];
+        params.midtones=[+document.getElementById('adj-md-r').value,+document.getElementById('adj-md-g').value,+document.getElementById('adj-md-b').value];
+        params.highlights=[+document.getElementById('adj-hl-r').value,+document.getElementById('adj-hl-g').value,+document.getElementById('adj-hl-b').value];
+        break;
+      case 'black-white':
+        params.channels={r:+document.getElementById('adj-bw-r').value/100,g:+document.getElementById('adj-bw-g').value/100,b:+document.getElementById('adj-bw-b').value/100};
+        break;
+      case 'curves':
+        params={type:'curves'};
+        break;
+    }
+    applyAdjustment(type,params);
+    overlay.remove();
+  };
+}
+
+function drawLevelsHistogram(){
+  const canvas=document.getElementById('histogram-canvas');
+  if(!canvas||activeLayerIdx<0)return;
+  const ctx=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
+  ctx.fillStyle='#111';ctx.fillRect(0,0,w,h);
+
+  const imgData=layers[activeLayerIdx].ctx.getImageData(0,0,doc.width,doc.height);
+  const hist=new Array(256).fill(0);
+  for(let i=0;i<imgData.data.length;i+=4){
+    hist[imgData.data[i]]++;
+    hist[imgData.data[i+1]]++;
+    hist[imgData.data[i+2]]++;
+  }
+  const max=Math.max(...hist);
+  ctx.strokeStyle='#4a9eff';
+  ctx.beginPath();
+  for(let i=0;i<256;i++){
+    const x=i,y=h-(hist[i]/max)*h;
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+}
+
+function initCurvesEditor(){
+  const canvas=document.getElementById('curves-canvas');
+  if(!canvas)return;
+  const ctx=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
+
+  function drawCurves(){
+    ctx.fillStyle='#111';ctx.fillRect(0,0,w,h);
+    // Grid
+    ctx.strokeStyle='#333';
+    for(let i=0;i<=4;i++){
+      ctx.beginPath();ctx.moveTo(i*w/4,0);ctx.lineTo(i*w/4,h);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(0,i*h/4);ctx.lineTo(w,i*h/4);ctx.stroke();
+    }
+    // Diagonal
+    ctx.strokeStyle='#4a9eff';
+    ctx.beginPath();ctx.moveTo(0,h);ctx.lineTo(w,0);ctx.stroke();
+  }
+  drawCurves();
+}
+
+// ==================== PROGRESS ====================
+function showProgress(text){
+  const el=document.getElementById('progress-bar');
+  el.style.display='block';
+  document.getElementById('progress-text').textContent=text;
+  document.getElementById('progress-fill').style.width='0%';
+}
+function hideProgress(){
+  document.getElementById('progress-bar').style.display='none';
+}
+
+// ==================== PANEL TOGGLE ====================
+function togglePanel(header){
+  const body=header.nextElementSibling;
+  body.classList.toggle('collapsed');
+  header.querySelector('span').textContent=body.classList.contains('collapsed')?'▶':'▼';
+}
+
+// ==================== FIT TO SCREEN ====================
+function fitToScreen(){
+  const areaW=canvasArea.clientWidth, areaH=canvasArea.clientHeight;
+  if(doc.width===0)return;
+  const scaleX=areaW/doc.width, scaleY=areaH/doc.height;
+  zoom=Math.min(scaleX,scaleY)*0.9;
+  panX=0;panY=0;
+  requestRender();
+}
+
+// ==================== KEYBOARD SHORTCUTS ====================
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT')return;
+
+  if(e.code==='Space'){spaceDown=true;canvasArea.style.cursor='grab';e.preventDefault();return;}
+
+  if(e.ctrlKey||e.metaKey){
+    switch(e.key.toLowerCase()){
+      case 'z':e.preventDefault();if(historyIndex>0)restoreHistory(historyIndex-1);return;
+      case 'y':e.preventDefault();if(historyIndex<history.length-1)restoreHistory(historyIndex+1);return;
+      case 's':e.preventDefault();showExportDialog();return;
+      case 'o':e.preventDefault();openFileDialog();return;
+      case 'd':e.preventDefault();selection=null;requestRender();return;
+      case 'a':e.preventDefault();selection={x:0,y:0,w:doc.width,h:doc.height};requestRender();return;
+      case '0':e.preventDefault();fitToScreen();return;
+      case '1':e.preventDefault();zoom=1;panX=0;panY=0;requestRender();return;
+    }
+  }
+
+  const tool=TOOLS.find(t=>t.key.toLowerCase()===e.key.toLowerCase());
+  if(tool){setTool(tool.id);return;}
+
+  if(e.key==='Delete'||e.key==='Backspace'){
+    if(selection&&activeLayerIdx>=0){
+      const l=layers[activeLayerIdx];
+      if(!l.locked){
+        l.ctx.save();
+        l.ctx.beginPath();
+        l.ctx.rect(selection.x,selection.y,selection.w,selection.h);
+        l.ctx.clip();
+        l.ctx.clearRect(0,0,doc.width,doc.height);
+        l.ctx.restore();
+        requestRender();
+        pushHistory('Delete Selection');
+      }
+    }
+  }
+});
+
+document.addEventListener('keyup',e=>{
+  if(e.code==='Space'){spaceDown=false;canvasArea.style.cursor='';e.preventDefault();}
+});
+
+// ==================== DRAG AND DROP ====================
+canvasArea.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});
+canvasArea.addEventListener('drop',e=>{
+  e.preventDefault();
+  const file=e.dataTransfer.files[0];
+  if(!file||!file.type.startsWith('image/'))return;
+  const img=new Image();
+  img.onload=()=>{
+    loadDocument(img.width,img.height);
+    layers=[createLayer('Background',doc.width,doc.height)];
+    layers[0].ctx.drawImage(img,0,0);
+    activeLayerIdx=0;
+    renderLayersList();
+    fitToScreen();
+    requestRender();
+    pushHistory('Open Image (Drop)');
+    URL.revokeObjectURL(img.src);
+  };
+  img.src=URL.createObjectURL(file);
+});
+
+// ==================== WINDOW RESIZE ====================
+window.addEventListener('resize',()=>requestRender());
+
+// ==================== INIT ====================
+function init(){
+  initMenuBar();
+  initToolbar();
+  initLayersControls();
+  generateDemoImage();
+  renderLayersList();
+  fitToScreen();
+  pushHistory('Initial');
+  setTool('move');
+}
+
+init();
+</script>
+</body>
+</html>

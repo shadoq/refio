@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chess</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',Arial,sans-serif;display:flex;flex-direction:column;align-items:center;padding:16px;background:#2c2c2c;color:#e0e0e0;min-height:100vh}
+h1{font-size:22px;margin-bottom:8px;color:#fff}
+#boardWrap{position:relative;margin:8px 0}
+#board{display:grid;grid-template-columns:repeat(8,60px);grid-template-rows:repeat(8,60px);border:3px solid #555;box-shadow:0 4px 20px rgba(0,0,0,.5)}
+.sq{display:flex;align-items:center;justify-content:center;font-size:42px;cursor:pointer;user-select:none;position:relative;transition:background .1s}
+.sq.light{background:#f0d9b5}.sq.dark{background:#b58863}
+.sq.sel{background:#f7ec6e!important}
+.sq.lastFrom,.sq.lastTo{background:#bbcc44!important}
+.sq.check{background:radial-gradient(ellipse at center,rgba(255,0,0,.7) 0%,rgba(255,0,0,.15) 60%,transparent 70%)!important}
+.sq.legalDot::after{content:'';position:absolute;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.25)}
+.sq.legalRing::after{content:'';position:absolute;width:54px;height:54px;border-radius:50%;border:4px solid rgba(0,0,0,.25)}
+.sq.dragOver{outline:3px solid #44f;outline-offset:-3px}
+#controls{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center;justify-content:center}
+button,select{font-size:14px;padding:6px 14px;cursor:pointer;border:1px solid #666;border-radius:4px;background:#444;color:#eee}
+button:hover,select:hover{background:#555}
+button:disabled{opacity:.5;cursor:default}
+#status{font-size:16px;margin:4px 0;min-height:22px}
+#engineInfo{font-size:13px;color:#aaa;margin:4px 0;min-height:18px}
+#moveList{width:340px;max-height:180px;overflow-y:auto;font-size:14px;background:#1e1e1e;border:1px solid #444;border-radius:4px;padding:6px;margin:6px 0;line-height:1.6}
+#moveList .mvNum{color:#888;margin-right:2px}
+#moveList .mvW{color:#fff;margin-right:4px}
+#moveList .mvB{color:#ccc}
+#banner{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:bold;color:#fff;background:rgba(0,0,0,.7);border-radius:4px;pointer-events:none;opacity:0;transition:opacity .3s}
+#banner.show{opacity:1}
+#promoOverlay{position:absolute;top:0;left:0;width:100%;height:100%;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);z-index:10}
+#promoOverlay.show{display:flex}
+#promoBox{display:flex;gap:4px;background:#333;padding:8px;border-radius:8px}
+#promoBox button{font-size:36px;width:56px;height:56px;padding:0;display:flex;align-items:center;justify-content:center}
+#coords{display:grid;grid-template-columns:repeat(8,60px);font-size:11px;color:#999;text-align:center;margin-top:2px}
+</style>
+</head>
+<body>
+<h1>Chess</h1>
+<div id="controls">
+  <button id="btnNew">New Game</button>
+  <button id="btnUndo">Undo</button>
+  <button id="btnFlip">Flip Board</button>
+  <select id="selSide"><option value="w">Play White</option><option value="b">Play Black</option></select>
+  <select id="selDiff"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
+</div>
+<div id="status"></div>
+<div id="engineInfo"></div>
+<div id="boardWrap">
+  <div id="board"></div>
+  <div id="banner"></div>
+  <div id="promoOverlay"><div id="promoBox"></div></div>
+</div>
+<div id="coords"></div>
+<div id="moveList"></div>
+
+<script id="engine">
+var ChessCore=(function(){
+"use strict";
+
+var EMPTY=0,PAWN=1,KNIGHT=2,BISHOP=3,ROOK=4,QUEEN=5,KING=6;
+var WHITE=8,BLACK=16;
+var START_FEN='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+var F64=(function(){
+  var t=new Float64Array(1);var s=new Uint32Array(t.buffer);
+  return function(hi,lo){s[0]=hi>>>0;s[1]=lo>>>0;return t[0];};
+})();
+function i64hi(f){var s=new Uint32Array(new Float64Array([f]).buffer);return s[0]|0;}
+function i64lo(f){var s=new Uint32Array(new Float64Array([f]).buffer);return s[1]>>>0;}
+
+var pieceValues=[0,100,320,330,500,900,20000];
+
+var pawnPST=[
+  0,0,0,0,0,0,0,0,50,50,50,50,50,50,50,50,
+  10,10,20,30,30,20,10,10,5,5,10,25,25,10,5,5,
+  0,0,0,20,20,0,0,0,5,-5,-10,0,0,-10,-5,5,
+  5,10,10,-20,-20,10,10,5,0,0,0,0,0,0,0,0];
+var knightPST=[
+  -50,-40,-30,-30,-30,-30,-40,-50,-40,-20,0,0,0,0,-20,-40,
+  -30,0,10,15,15,10,0,-30,-30,5,15,20,20,15,5,-30,
+  -30,0,15,20,20,15,0,-30,-30,5,15,20,20,15,5,-30,
+  -30,0,10,15,15,10,0,-30,-40,-20,0,0,0,0,-20,-40,
+  -50,-40,-30,-30,-30,-30,-40,-50];
+var bishopPST=[
+  -20,-10,-10,-10,-10,-10,-10,-20,-10,0,0,0,0,0,0,-10,
+  -10,0,5,10,10,5,0,-10,-10,5,5,10,10,5,5,-10,
+  -10,0,10,10,10,10,0,-10,-10,10,10,10,10,10,10,-10,
+  -10,5,0,0,0,0,5,-10,-20,-10,-10,-10,-10,-10,-10,-20];
+var rookPST=[
+  0,0,0,0,0,0,0,0,5,10,10,10,10,10,10,5,
+  -5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,
+  -5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,
+  -5,0,0,0,0,0,0,-5,0,0,0,5,5,0,0,0];
+var queenPST=[
+  -20,-10,-10,-5,-5,-10,-10,-20,-10,0,0,0,0,0,0,-10,
+  -10,0,5,5,5,5,0,-10,-5,0,5,5,5,5,0,-5,
+  0,0,5,5,5,5,0,-5,-10,5,5,5,5,5,0,-10,
+  -10,0,5,0,0,0,0,-10,-20,-10,-10,-5,-5,-10,-10,-20];
+var kingPST=[
+  -30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,
+  -30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,
+  -30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,
+  -20,-30,-30,-40,-40,-30,-30,-20,-10,-20,-20,-20,-20,-20,-20,-10,
+  20,20,0,0,0,0,20,20,20,30,10,0,0,10,30,20];
+var pstTables=[null,pawnPST,knightPST,bishopPST,rookPST,queenPST,kingPST];
+
+var knightOff=[-21,-19,-12,-8,8,12,19,21];
+var kingOff=[-9,-8,-7,-1,1,7,8,9];
+var bishopDirs=[-9,-7,7,9];
+var rookDirs=[-16,-1,1,16];
+var queenDirs=[-9,-8,-7,-1,1,7,8,9];
+
+function sqRank(sq){return sq>>4;}
+function sqFile(sq){return sq&7;}
+function makeSq(r,f){return(r<<4)|f;}
+function isValid(sq){return(sq&0x88)===0;}
+
+function colorOf(p){return p&(WHITE|BLACK);}
+function typeOf(p){return p&7;}
+function colorFlag(c){return c===0?WHITE:WHITE;}
+
+var CASTLE_WK=1,CASTLE_WQ=2,CASTLE_BK=4,CASTLE_BQ=8;
+
+function Chess(fen){
+  this.board=new Int8Array(128);
+  this.turn=WHITE;
+  this.castling=0;
+  this.ep=-1;
+  this.halfmove=0;
+  this.fullmove=1;
+  this.kingPos=[0,0];
+  this.history=[];
+  this.posKeys=[];
+  this._posCount=new Map();
+  if(fen){this.loadFEN(fen);}else{this.loadFEN(START_FEN);}
+}
+
+Chess.prototype.loadFEN=function(fen){
+  var parts=fen.split(/\s+/);
+  var rows=parts[0].split('/');
+  this.board.fill(0);
+  for(var i=0;i<8;i++){
+    var row=rows[i];var file=0;
+    for(var j=0;j<row.length;j++){
+      var c=row[j];
+      if(c>='1'&&c<='8'){file+=parseInt(c);}
+      else{
+        var p=this.charToPiece(c);
+        this.board[makeSq(7-i,file)]=p;
+        file++;
+      }
+    }
+  }
+  this.turn=parts[1]==='w'?WHITE:BLACK;
+  this.castling=0;
+  var cs=parts[2]||'-';
+  if(cs.indexOf('K')>=0)this.castling|=CASTLE_WK;
+  if(cs.indexOf('Q')>=0)this.castling|=CASTLE_WQ;
+  if(cs.indexOf('k')>=0)this.castling|=CASTLE_BK;
+  if(cs.indexOf('q')>=0)this.castling|=CASTLE_BQ;
+  this.ep=-1;
+  if(parts[3]&&parts[3]!=='-'){
+    var f=parts[3].charCodeAt(0)-97;
+    var r=8-parseInt(parts[3][1]);
+    this.ep=makeSq(r,f);
+  }
+  this.halfmove=parts[4]?parseInt(parts[4]):0;
+  this.fullmove=parts[5]?parseInt(parts[5]):1;
+  this.kingPos=[0,0];
+  for(var r=0;r<8;r++)for(var f=0;f<8;f++){
+    var sq=makeSq(r,f);var p=this.board[sq];
+    if(p&&typeOf(p)===KING){
+      if(colorOf(p)===WHITE)this.kingPos[0]=sq;
+      else this.kingPos[1]=sq;
+    }
+  }
+  this.history=[];
+  this.posKeys=[];
+  this._posCount=new Map();
+  this._updatePosCount(this.positionKey(),1);
+};
+
+Chess.prototype.charToPiece=function(c){
+  var map={p:PAWN|BLACK,n:KNIGHT|BLACK,b:BISHOP|BLACK,r:ROOK|BLACK,q:QUEEN|BLACK,k:KING|BLACK,
+           P:PAWN|WHITE,N:KNIGHT|WHITE,B:BISHOP|WHITE,R:ROOK|WHITE,Q:QUEEN|WHITE,K:KING|WHITE};
+  return map[c]||0;
+};
+
+Chess.prototype.pieceToChar=function(p){
+  if(!p)return'.';
+  var types=' PNBRQK';
+  var c=types[typeOf(p)];
+  return colorOf(p)===WHITE?c.toUpperCase():c.toLowerCase();
+};
+
+Chess.prototype.positionKey=function(){
+  var s='';
+  for(var sq=0;sq<128;sq++){
+    if(sq&0x88){sq+=7;continue;}
+    s+=this.board[sq]?this.board[sq]:'.  ';
+    if(sq&7)continue;
+  }
+  s+=' '+this.turn;
+  s+=' '+this.castling;
+  s+=' '+this.ep;
+  return s;
+};
+
+Chess.prototype._updatePosCount=function(key,delta){
+  var c=this._posCount.get(key)||0;
+  c+=delta;
+  if(c<=0)this._posCount.delete(key);
+  else this._posCount.set(key,c);
+};
+
+Chess.prototype.isAttacked=function(sq,byColor){
+  // Pawn attacks
+  var dir=byColor===WHITE?-16:16;
+  var r=sqRank(sq),f=sqFile(sq);
+  var pRank=r+(byColor===WHITE?1:-1);
+  if(pRank>=0&&pRank<8){
+    if(f>0){var s=makeSq(pRank,f-1);if(this.board[s]===(PAWN|byColor))return true;}
+    if(f<7){var s=makeSq(pRank,f+1);if(this.board[s]===(PAWN|byColor))return true;}
+  }
+  // Knight
+  for(var i=0;i<8;i++){
+    var t=sq+knightOff[i];
+    if(isValid(t)&&this.board[t]===(KNIGHT|byColor))return true;
+  }
+  // King
+  for(var i=0;i<8;i++){
+    var t=sq+kingOff[i];
+    if(isValid(t)&&this.board[t]===(KING|byColor))return true;
+  }
+  // Bishop/Queen diagonal
+  for(var i=0;i<4;i++){
+    var d=bishopDirs[i];var t=sq;
+    for(var j=1;j<8;j++){
+      t+=d;if(!isValid(t))break;
+      var p=this.board[t];
+      if(p){
+        if(colorOf(p)===byColor){
+          var pt=typeOf(p);
+          if(pt===BISHOP||pt===QUEEN)return true;
+        }
+        break;
+      }
+    }
+  }
+  // Rook/Queen straight
+  for(var i=0;i<4;i++){
+    var d=rookDirs[i];var t=sq;
+    for(var j=1;j<8;j++){
+      t+=d;if(!isValid(t))break;
+      var p=this.board[t];
+      if(p){
+        if(colorOf(p)===byColor){
+          var pt=typeOf(p);
+          if(pt===ROOK||pt===QUEEN)return true;
+        }
+        break;
+      }
+    }
+  }
+  return false;
+};
+
+Chess.prototype.inCheck=function(color){
+  var kSq=color===WHITE?this.kingPos[0]:this.kingPos[1];
+  return this.isAttacked(kSq,color===WHITE?BLACK:WHITE);
+};
+
+Chess.prototype.generateMoves=function(){
+  var moves=[];
+  var color=this.turn;
+  var enemy=color===WHITE?BLACK:WHITE;
+  var board=this.board;
+
+  for(var sq=0;sq<128;sq++){
+    if(sq&0x88){sq+=7;continue;}
+    var p=board[sq];
+    if(!p||colorOf(p)!==color)continue;
+    var pt=typeOf(p);
+
+    if(pt===PAWN){
+      var dir=color===WHITE?-16:16;
+      var startRank=color===WHITE?6:1;
+      var promoRank=color===WHITE?0:7;
+      var curRank=sqRank(sq);
+      // Forward 1
+      var fwd=sq+dir;
+      if(isValid(fwd)&&!board[fwd]){
+        if(sqRank(fwd)===promoRank){
+          moves.push({from:sq,to:fwd,promo:QUEEN});
+          moves.push({from:sq,to:fwd,promo:ROOK});
+          moves.push({from:sq,to:fwd,promo:BISHOP});
+          moves.push({from:sq,to:fwd,promo:KNIGHT});
+        }else{
+          moves.push({from:sq,to:fwd});
+          // Forward 2
+          if(curRank===startRank){
+            var fwd2=sq+dir+dir;
+            if(isValid(fwd2)&&!board[fwd2]){
+              moves.push({from:sq,to:fwd2,flags:'double'});
+            }
+          }
+        }
+      }
+      // Captures
+      for(var df=-1;df<=1;df+=2){
+        var t=sq+dir+df;
+        if(isValid(t)){
+          if(board[t]&&colorOf(board[t])===enemy){
+            if(sqRank(t)===promoRank){
+              moves.push({from:sq,to:t,promo:QUEEN});
+              moves.push({from:sq,to:t,promo:ROOK});
+              moves.push({from:sq,to:t,promo:BISHOP});
+              moves.push({from:sq,to:t,promo:KNIGHT});
+            }else{
+              moves.push({from:sq,to:t});
+            }
+          }
+          // En passant
+          if(this.ep>=0&&t===this.ep){
+            moves.push({from:sq,to:t,flags:'ep'});
+          }
+        }
+      }
+    }else if(pt===KNIGHT){
+      for(var i=0;i<8;i++){
+        var t=sq+knightOff[i];
+        if(isValid(t)&&(!board[t]||colorOf(board[t])===enemy)){
+          moves.push({from:sq,to:t});
+        }
+      }
+    }else if(pt===KING){
+      for(var i=0;i<8;i++){
+        var t=sq+kingOff[i];
+        if(isValid(t)&&(!board[t]||colorOf(board[t])===enemy)){
+          moves.push({from:sq,to:t});
+        }
+      }
+      // Castling
+      if(color===WHITE){
+        if((this.castling&CASTLE_WK)&&board[makeSq(7,5)]===0&&board[makeSq(7,6)]===0
+           &&board[makeSq(7,4)]===(KING|WHITE)&&board[makeSq(7,7)]===(ROOK|WHITE)){
+          if(!this.isAttacked(makeSq(7,4),BLACK)&&!this.isAttacked(makeSq(7,5),BLACK)&&!this.isAttacked(makeSq(7,6),BLACK)){
+            moves.push({from:makeSq(7,4),to:makeSq(7,6),flags:'castle'});
+          }
+        }
+        if((this.castling&CASTLE_WQ)&&board[makeSq(7,3)]===0&&board[makeSq(7,2)]===0&&board[makeSq(7,1)]===0
+           &&board[makeSq(7,4)]===(KING|WHITE)&&board[makeSq(7,0)]===(ROOK|WHITE)){
+          if(!this.isAttacked(makeSq(7,4),BLACK)&&!this.isAttacked(makeSq(7,3),BLACK)&&!this.isAttacked(makeSq(7,2),BLACK)){
+            moves.push({from:makeSq(7,4),to:makeSq(7,2),flags:'castle'});
+          }
+        }
+      }else{
+        if((this.castling&CASTLE_BK)&&board[makeSq(0,5)]===0&&board[makeSq(0,6)]===0
+           &&board[makeSq(0,4)]===(KING|BLACK)&&board[makeSq(0,7)]===(ROOK|BLACK)){
+          if(!this.isAttacked(makeSq(0,4),WHITE)&&!this.isAttacked(makeSq(0,5),WHITE)&&!this.isAttacked(makeSq(0,6),WHITE)){
+            moves.push({from:makeSq(0,4),to:makeSq(0,6),flags:'castle'});
+          }
+        }
+        if((this.castling&CASTLE_BQ)&&board[makeSq(0,3)]===0&&board[makeSq(0,2)]===0&&board[makeSq(0,1)]===0
+           &&board[makeSq(0,4)]===(KING|BLACK)&&board[makeSq(0,0)]===(ROOK|BLACK)){
+          if(!this.isAttacked(makeSq(0,4),WHITE)&&!this.isAttacked(makeSq(0,3),WHITE)&&!this.isAttacked(makeSq(0,2),WHITE)){
+            moves.push({from:makeSq(0,4),to:makeSq(0,2),flags:'castle'});
+          }
+        }
+      }
+    }else{
+      var dirs=pt===BISHOP?bishopDirs:pt===ROOK?rookDirs:queenDirs;
+      for(var i=0;i<dirs.length;i++){
+        var d=dirs[i];var t=sq;
+        for(var j=1;j<8;j++){
+          t+=d;
+          if(!isValid(t))break;
+          if(!board[t]){
+            moves.push({from:sq,to:t});
+          }else{
+            if(colorOf(board[t])===enemy)moves.push({from:sq,to:t});
+            break;
+          }
+        }
+      }
+    }
+  }
+  return moves;
+};
+
+Chess.prototype.makeMove=function(m){
+  var from=m.from,to=m.to;
+  var p=this.board[from];
+  var color=colorOf(p);
+  var pt=typeOf(p);
+  var captured=this.board[to];
+  var info={captured:captured,castling:this.castling,ep:this.ep,halfmove:this.halfmove,
+            fullmove:this.fullmove,kingPos:[this.kingPos[0],this.kingPos[1]],turn:this.turn};
+  m._info=info;
+
+  // Remove from board
+  this.board[from]=0;
+
+  // Handle ep capture
+  if(m.flags==='ep'){
+    var capSq=color===WHITE?to+16:to-16;
+    this.board[capSq]=0;
+    captured=this.board[capSq];
+    info.captured=this.board[capSq]||0;
+    // Actually we already cleared it, let's store properly
+  }
+
+  // Handle castle rook move
+  if(m.flags==='castle'){
+    if(color===WHITE){
+      if(to===makeSq(7,6)){this.board[makeSq(7,7)]=0;this.board[makeSq(7,5)]=ROOK|WHITE;}
+      else{this.board[makeSq(7,0)]=0;this.board[makeSq(7,3)]=ROOK|WHITE;}
+    }else{
+      if(to===makeSq(0,6)){this.board[makeSq(0,7)]=0;this.board[makeSq(0,5)]=ROOK|BLACK;}
+      else{this.board[makeSq(0,0)]=0;this.board[makeSq(0,3)]=ROOK|BLACK;}
+    }
+  }
+
+  // Place piece (handle promotion)
+  if(m.promo){
+    this.board[to]=m.promo|color;
+  }else{
+    this.board[to]=p;
+  }
+
+  // Update king position
+  if(pt===KING){
+    if(color===WHITE)this.kingPos[0]=to;
+    else this.kingPos[1]=to;
+  }
+
+  // Update castling rights
+  if(pt===KING){
+    if(color===WHITE)this.castling&=~(CASTLE_WK|CASTLE_WQ);
+    else this.castling&=~(CASTLE_BK|CASTLE_BQ);
+  }
+  if(pt===ROOK){
+    var r=sqRank(from),f=sqFile(from);
+    if(color===WHITE){
+      if(from===makeSq(7,0))this.castling&=~CASTLE_WQ;
+      if(from===makeSq(7,7))this.castling&=~CASTLE_WK;
+    }else{
+      if(from===makeSq(0,0))this.castling&=~CASTLE_BQ;
+      if(from===makeSq(0,7))this.castling&=~CASTLE_BK;
+    }
+  }
+  // Rook captured
+  if(captured&&typeOf(captured)===ROOK){
+    var r=sqRank(to),f=sqFile(to);
+    if(to===makeSq(0,0))this.castling&=~CASTLE_BQ;
+    if(to===makeSq(0,7))this.castling&=~CASTLE_BK;
+    if(to===makeSq(7,0))this.castling&=~CASTLE_WQ;
+    if(to===makeSq(7,7))this.castling&=~CASTLE_WK;
+  }
+
+  // En passant square
+  if(pt===PAWN&&Math.abs(to-from)===32){
+    this.ep=(from+to)>>1;
+  }else{
+    this.ep=-1;
+  }
+
+  // Halfmove clock
+  if(pt===PAWN||captured){
+    this.halfmove=0;
+  }else{
+    this.halfmove++;
+  }
+
+  // Fullmove
+  if(color===BLACK)this.fullmove++;
+
+  // Switch turn
+  this.turn=color===WHITE?BLACK:WHITE;
+};
+
+Chess.prototype.undoMove=function(m){
+  var info=m._info;
+  var from=m.from,to=m.to;
+  var p=this.board[to];
+  var color=info.turn;
+  var pt=typeOf(p);
+
+  this.board[from]=p;
+  this.board[to]=info.captured||0;
+
+  if(m.flags==='ep'){
+    var capSq=color===WHITE?to+16:to-16;
+    this.board[capSq]=(PAWN|(color===WHITE?BLACK:WHITE));
+  }
+
+  if(m.flags==='castle'){
+    if(color===WHITE){
+      if(to===makeSq(7,6)){this.board[makeSq(7,7)]=ROOK|WHITE;this.board[makeSq(7,5)]=0;}
+      else{this.board[makeSq(7,0)]=ROOK|WHITE;this.board[makeSq(7,3)]=0;}
+    }else{
+      if(to===makeSq(0,6)){this.board[makeSq(0,7)]=ROOK|BLACK;this.board[makeSq(0,5)]=0;}
+      else{this.board[makeSq(0,0)]=ROOK|BLACK;this.board[makeSq(0,3)]=0;}
+    }
+  }
+
+  this.castling=info.castling;
+  this.ep=info.ep;
+  this.halfmove=info.halfmove;
+  this.fullmove=info.fullmove;
+  this.kingPos=[info.kingPos[0],info.kingPos[1]];
+  this.turn=info.turn;
+};
+
+Chess.prototype.legalMoves=function(){
+  var pseudo=this.generateMoves();
+  var legal=[];
+  var color=this.turn;
+  for(var i=0;i<pseudo.length;i++){
+    var m=pseudo[i];
+    this.makeMove(m);
+    if(!this.inCheck(color)){
+      this.undoMove(m);
+      legal.push(m);
+    }else{
+      this.undoMove(m);
+    }
+  }
+  return legal;
+};
+
+Chess.prototype.isCheckmate=function(){
+  return this.inCheck(this.turn)&&this.legalMoves().length===0;
+};
+
+Chess.prototype.isStalemate=function(){
+  return !this.inCheck(this.turn)&&this.legalMoves().length===0;
+};
+
+Chess.prototype.isThreefoldRepetition=function(){
+  var key=this.positionKey();
+  return(this._posCount.get(key)||0)>=3;
+};
+
+Chess.prototype.isInsufficientMaterial=function(){
+  var pieces=[];
+  for(var sq=0;sq<128;sq++){
+    if(sq&0x88){sq+=7;continue;}
+    var p=this.board[sq];
+    if(p)pieces.push({type:typeOf(p),color:colorOf(p),sq:sq});
+  }
+  if(pieces.length===2)return true; // K vs K
+  if(pieces.length===3){
+    var nonKing=pieces.filter(function(p){return p.type!==KING;});
+    if(nonKing.length===1&&(nonKing[0].type===BISHOP||nonKing[0].type===KNIGHT))return true;
+  }
+  // K+B vs K+B same color bishop
+  if(pieces.length===4){
+    var nonKings=pieces.filter(function(p){return p.type!==KING;});
+    if(nonKings.length===2&&nonKings[0].type===BISHOP&&nonKings[1].type===BISHOP
+       &&nonKings[0].color!==nonKings[1].color){
+      var sq1=nonKings[0].sq,sq2=nonKings[1].sq;
+      if(((sqRank(sq1)+sqFile(sq1))&1)===((sqRank(sq2)+sqFile(sq2))&1))return true;
+    }
+  }
+  return false;
+};
+
+Chess.prototype.isDraw=function(){
+  if(this.halfmove>=100)return true;
+  if(this.isThreefoldRepetition())return true;
+  if(this.isInsufficientMaterial())return true;
+  return false;
+};
+
+Chess.prototype.clone=function(){
+  var c=new Chess();
+  c.board=new Int8Array(this.board);
+  c.turn=this.turn;
+  c.castling=this.castling;
+  c.ep=this.ep;
+  c.halfmove=this.halfmove;
+  c.fullmove=this.fullmove;
+  c.kingPos=[this.kingPos[0],this.kingPos[1]];
+  c.history=this.history.slice();
+  c.posKeys=this.posKeys.slice();
+  c._posCount=new Map(this._posCount);
+  return c;
+};
+
+// SAN generation
+Chess.prototype.san=function(move){
+  var from=move.from,to=move.to;
+  var p=this.board[from];
+  var pt=typeOf(p);
+  var color=colorOf(p);
+  var captured=this.board[to];
+  var isCapture=captured!==0||move.flags==='ep';
+  var legal=this.legalMoves();
+
+  // Castling
+  if(move.flags==='castle'){
+    var s=to>from?'O-O':'O-O-O';
+    this.makeMove(move);
+    if(this.inCheck(color===WHITE?BLACK:WHITE)){
+      if(this.legalMoves().length===0)s+='#';else s+='+';
+    }
+    this.undoMove(move);
+    return s;
+  }
+
+  var s='';
+  if(pt===PAWN){
+    if(isCapture){
+      s+=String.fromCharCode(97+sqFile(from))+'x';
+    }
+    s+=this.sqName(to);
+    if(move.promo)s+='='+String.fromCharCode(64+move.promo);
+  }else{
+    s+=String.fromCharCode(64+pt);
+    // Disambiguation
+    var sameTargets=legal.filter(function(m){
+      return m.from!==from&&m.to===to&&typeOf(m.from)===pt&&colorOf(m.from)===color;
+    });
+    if(sameTargets.length>0){
+      var sameFile=sameTargets.some(function(m){return sqFile(m.from)===sqFile(from);});
+      var sameRank=sameTargets.some(function(m){return sqRank(m.from)===sqRank(from);});
+      if(!sameFile){
+        s+=String.fromCharCode(97+sqFile(from));
+      }else if(!sameRank){
+        s+=(8-sqRank(from));
+      }else{
+        s+=String.fromCharCode(97+sqFile(from))+(8-sqRank(from));
+      }
+    }else if(sameTargets.length>0){
+      // Check file and rank
+      var sameFile=sameTargets.some(function(m){return sqFile(m.from)===sqFile(from);});
+      var sameRank=sameTargets.some(function(m){return sqRank(m.from)===sqRank(from);});
+      if(!sameFile){
+        s+=String.fromCharCode(97+sqFile(from));
+      }else{
+        s+=(8-sqRank(from));
+      }
+    }
+    if(isCapture)s+='x';
+    s+=this.sqName(to);
+  }
+
+  // Check/checkmate
+  this.makeMove(move);
+  if(this.inCheck(this.turn)){
+    if(this.legalMoves().length===0)s+='#';
+    else s+='+';
+  }
+  this.undoMove(move);
+  return s;
+};
+
+Chess.prototype.sqName=function(sq){
+  return String.fromCharCode(97+sqFile(sq))+(8-sqRank(sq));
+};
+
+// ===== EVALUATION =====
+function evaluate(chess){
+  var score=0;
+  for(var sq=0;sq<128;sq++){
+    if(sq&0x88){sq+=7;continue;}
+    var p=chess.board[sq];
+    if(!p)continue;
+    var pt=typeOf(p);
+    var c=colorOf(p);
+    var val=pieceValues[pt];
+    var pst=pstTables[pt];
+    if(pst){
+      var idx;
+      if(c===WHITE){
+        idx=(7-sqRank(sq))*8+sqFile(sq);
+      }else{
+        idx=sqRank(sq)*8+sqFile(sq);
+      }
+      val+=pst[idx];
+    }
+    if(c===WHITE)score+=val;
+    else score-=val;
+  }
+  return score;
+}
+
+// ===== SEARCH =====
+function search(chess,options){
+  options=options||{};
+  var maxDepth=options.depth||4;
+  var timeLimit=options.timeLimit||1000;
+  var startTime=Date.now();
+  var aborted=false;
+  var nodes=0;
+  var nodeCheckInterval=2048;
+
+  var killers=[];
+  for(var i=0;i<64;i++)killers.push([0,0]);
+
+  function checkTime(){
+    nodes++;
+    if((nodes&2047)===0&&Date.now()-startTime>timeLimit){
+      aborted=true;
+    }
+    return aborted;
+  }
+
+  function mvvLva(a,b){
+    var av=a.captured?pieceValues[typeOf(a.captured)]:0;
+    var bv=b.captured?pieceValues[typeOf(b.captured)]:0;
+    return bv-av;
+  }
+
+  function orderMoves(moves,ply){
+    moves.sort(function(a,b){
+      var as=0,bs=0;
+      if(a.captured)as+=10000+pieceValues[typeOf(a.captured)]*16-pieceValues[typeOf(a.from)&7];
+      if(b.captured)bs+=10000+pieceValues[typeOf(b.captured)]*16-pieceValues[typeOf(b.from)&7];
+      if(a.promo)as+=pieceValues[a.promo];
+      if(b.promo)bs+=pieceValues[b.promo];
+      if(as===0&&killers[ply]){
+        if(a.from===killers[ply][0]&&a.to===killers[ply][1])as+=9000;
+        if(b.from===killers[ply][0]&&b.to===killers[ply][1])bs+=9000;
+      }
+      return bs-as;
+    });
+  }
+
+  function quiescence(alpha,beta,color){
+    if(checkTime())return alpha;
+    var standPat=evaluate(chess)*(color===WHITE?1:-1);
+    if(standPat>=beta)return beta;
+    if(standPat>alpha)alpha=standPat;
+
+    var moves=chess.generateMoves();
+    // Only captures and promotions
+    var caps=[];
+    for(var i=0;i<moves.length;i++){
+      var m=moves[i];
+      if(chess.board[m.to]||m.flags==='ep'||m.promo)caps.push(m);
+    }
+    caps.sort(function(a,b){
+      var av=a.captured?pieceValues[typeOf(a.captured)]:0;
+      var bv=b.captured?pieceValues[typeOf(b.captured)]:0;
+      return bv-av;
+    });
+
+    for(var i=0;i<caps.length;i++){
+      var m=caps[i];
+      var cap=chess.board[m.to];
+      chess.makeMove(m);
+      if(!chess.inCheck(color)){
+        var score=-quiescence(-beta,-alpha,color===WHITE?BLACK:WHITE);
+        chess.undoMove(m);
+        if(score>=beta)return beta;
+        if(score>alpha)alpha=score;
+      }else{
+        chess.undoMove(m);
+      }
+    }
+    return alpha;
+  }
+
+  function negamax(depth,alpha,beta,ply,color){
+    if(checkTime())return alpha;
+    if(depth<=0)return quiescence(alpha,beta,color);
+
+    var moves=chess.legalMoves();
+    if(moves.length===0){
+      if(chess.inCheck(color))return-100000+ply;
+      return 0;
+    }
+
+    orderMoves(moves,ply);
+    var best=-Infinity;
+
+    for(var i=0;i<moves.length;i++){
+      var m=moves[i];
+      chess.makeMove(m);
+      var score=-negamax(depth-1,-beta,-alpha,ply+1,color===WHITE?BLACK:WHITE);
+      chess.undoMove(m);
+
+      if(aborted)return best===-Infinity?alpha:best;
+
+      if(score>best)best=score;
+      if(best>alpha)alpha=best;
+      if(alpha>=beta){
+        killers[ply][0]=m.from;
+        killers[ply][1]=m.to;
+        break;
+      }
+    }
+    return best;
+  }
+
+  var bestMove=null;
+  var bestScore=0;
+  var completedDepth=0;
+  var color=chess.turn;
+
+  for(var d=1;d<=maxDepth;d++){
+    var moves=chess.legalMoves();
+    if(moves.length===0)break;
+    orderMoves(moves,0);
+
+    var currentBest=null;
+    var currentScore=-Infinity;
+
+    for(var i=0;i<moves.length;i++){
+      var m=moves[i];
+      chess.makeMove(m);
+      var score=-negamax(d-1,-Infinity,Infinity,1,color===WHITE?BLACK:WHITE);
+      chess.undoMove(m);
+
+      if(aborted)break;
+
+      if(score>currentScore||(score===currentScore&&Math.random()<0.5)){
+        currentScore=score;
+        currentBest=m;
+      }
+    }
+
+    if(!aborted&&currentBest){
+      bestMove=currentBest;
+      bestScore=currentScore;
+      completedDepth=d;
+    }
+
+    if(aborted)break;
+  }
+
+  return{
+    move:bestMove,
+    depth:completedDepth,
+    score:bestScore,
+    nodes:nodes,
+    timeMs:Date.now()-startTime
+  };
+}
+
+// ===== PERFT =====
+function perft(chess,depth){
+  if(depth===0)return 1;
+  var moves=chess.legalMoves();
+  if(depth===1)return moves.length;
+  var nodes=0;
+  for(var i=0;i<moves.length;i++){
+    chess.makeMove(moves[i]);
+    nodes+=perft(chess,depth-1);
+    chess.undoMove(moves[i]);
+  }
+  return nodes;
+}
+
+// ===== FEN =====
+function toFEN(chess){
+  var s='';
+  for(var r=0;r<8;r++){
+    var empty=0;
+    for(var f=0;f<8;f++){
+      var p=chess.board[makeSq(7-r,f)];
+      if(p){
+        if(empty){s+=empty;empty=0;}
+        s+=chess.pieceToChar(p);
+      }else empty++;
+    }
+    if(empty)s+=empty;
+    if(r<7)s+='/';
+  }
+  s+=' '+(chess.turn===WHITE?'w':'b');
+  var cs='';
+  if(chess.castling&CASTLE_WK)cs+='K';
+  if(chess.castling&CASTLE_WQ)cs+='Q';
+  if(chess.castling&CASTLE_BK)cs+='k';
+  if(chess.castling&CASTLE_BQ)cs+='q';
+  s+=' '+(cs||'-');
+  s+=' '+(chess.ep>=0?chess.sqName(chess.ep):'-');
+  s+=' '+chess.halfmove+' '+chess.fullmove;
+  return s;
+}
+
+// Public API
+return{
+  Chess:Chess,
+  perft:perft,
+  evaluate:evaluate,
+  search:search,
+  toFEN:toFEN,
+  START_FEN:START_FEN,
+  EMPTY:EMPTY,PAWN:PAWN,KNIGHT:KNIGHT,BISHOP:BISHOP,ROOK:ROOK,QUEEN:QUEEN,KING:KING,
+  WHITE:WHITE,BLACK:BLACK,
+  makeSq:makeSq,sqRank:sqRank,sqFile:sqFile,
+  typeOf:typeOf,colorOf:colorOf,isValid:isValid
+};
+})();
+
+if(typeof module!=='undefined'&&module.exports)module.exports=ChessCore;
+</script>
+
+<script id="workercode">
+(function(){
+"use strict";
+var engineSrc=document.getElementById('engine').textContent;
+var workerMain=`
+${engineSrc}
+self.onmessage=function(e){
+  var d=e.data;
+  var chess=new ChessCore.Chess(d.fen);
+  var result=ChessCore.search(chess,{depth:d.depth,timeLimit:d.timeLimit});
+  self.postMessage({
+    move:result.move,depth:result.depth,score:result.score,
+    nodes:result.nodes,timeMs:result.timeMs,
+    fen:ChessCore.toFEN(chess)
+  });
+};
+`;
+var blob=new Blob([workerMain],{type:'application/javascript'});
+var worker=null;
+try{worker=new Worker(URL.createObjectURL(blob));}catch(e){worker=null;}
+
+var timeLimits={easy:200,medium:1000,hard:3000};
+var depths={easy:2,medium:3,hard:4};
+
+window.ChessUI={
+  getWorker:function(){return worker;},
+  getTimeLimit:function(diff){return timeLimits[diff]||1000;},
+  getDepth:function(diff){return depths[diff]||3;},
+  requestMove:function(chess,difficulty,callback){
+    if(worker){
+      var handler=function(e){
+        worker.removeEventListener('message',handler);
+        callback(e.data);
+      };
+      worker.addEventListener('message',handler);
+      worker.postMessage({
+        fen:ChessCore.toFEN(chess),
+        depth:window.ChessUI.getDepth(difficulty),
+        timeLimit:window.ChessUI.getTimeLimit(difficulty)
+      });
+    }else{
+      // Fallback: synchronous search
+      var result=ChessCore.search(chess,{
+        depth:window.ChessUI.getDepth(difficulty),
+        timeLimit:window.ChessUI.getTimeLimit(difficulty)
+      });
+      setTimeout(function(){
+        callback({
+          move:result.move,depth:result.depth,score:result.score,
+          nodes:result.nodes,timeMs:result.timeMs,
+          fen:ChessCore.toFEN(chess)
+        });
+      },10);
+    }
+  }
+};
+})();
+</script>
+
+<script id="ui">
+(function(){
+"use strict";
+var CC=ChessCore;
+var game=new CC.Chess();
+var selectedSq=-1;
+var legalMoves=[];
+var moveListData=[];
+var lastMove=null;
+var gameOver=false;
+var flipped=false;
+var playerColor=CC.WHITE;
+var engineThinking=false;
+var dragFrom=-1;
+
+var boardEl=document.getElementById('board');
+var statusEl=document.getElementById('status');
+var engineInfoEl=document.getElementById('engineInfo');
+var moveListEl=document.getElementById('moveList');
+var bannerEl=document.getElementById('banner');
+var promoOverlay=document.getElementById('promoOverlay');
+var promoBox=document.getElementById('promoBox');
+var coordsEl=document.getElementById('coords');
+
+function sqToRC(sq){return[sq>>4,sq&7];}
+function rcToSq(r,f){return(r<<4)|f;}
+
+function renderBoard(){
+  boardEl.innerHTML='';
+  coordsEl.innerHTML='';
+  var checkSq=-1;
+  if(game.inCheck(game.turn)){
+    checkSq=game.turn===CC.WHITE?game.kingPos[0]:game.kingPos[1];
+  }
+
+  for(var vr=0;vr<8;vr++){
+    for(var vc=0;vc<8;vc++){
+      var r=flipped?7-vr:vr;
+      var f=flipped?7-vc:vc;
+      var sq=rcToSq(r,f);
+      var div=document.createElement('div');
+      div.className='sq '+((r+f)&1?'dark':'light');
+      div.dataset.sq=sq;
+
+      var p=game.board[sq];
+      if(p){
+        div.textContent=pieceGlyph(p);
+      }
+
+      if(sq===selectedSq)div.classList.add('sel');
+      if(lastMove){
+        if(sq===lastMove.from)div.classList.add('lastFrom');
+        if(sq===lastMove.to)div.classList.add('lastTo');
+      }
+      if(sq===checkSq)div.classList.add('check');
+
+      var isLegalTarget=legalMoves.some(function(m){return m.to===sq;});
+      if(isLegalTarget){
+        if(game.board[sq]||legalMoves.find(function(m){return m.to===sq;}).flags==='ep'){
+          div.classList.add('legalRing');
+        }else{
+          div.classList.add('legalDot');
+        }
+      }
+
+      div.addEventListener('click',onSquareClick);
+      div.addEventListener('dragstart',onDragStart);
+      div.addEventListener('dragover',onDragOver);
+      div.addEventListener('dragleave',onDragLeave);
+      div.addEventListener('drop',onDrop);
+      div.addEventListener('dragend',onDragEnd);
+      if(p&&colorOf(game.board[sq])===game.turn&&!gameOver&&!engineThinking){
+        div.draggable=true;
+      }
+
+      boardEl.appendChild(div);
+    }
+  }
+
+  // Coordinates
+  for(var vc=0;vc<8;vc++){
+    var span=document.createElement('span');
+    span.textContent=String.fromCharCode(97+(flipped?7-vc:vc));
+    coordsEl.appendChild(span);
+  }
+}
+
+function pieceGlyph(p){
+  var glyphs={
+    1:'♙',2:'♘',3:'♗',4:'♖',5:'♕',6:'♔',
+    17:'♟',18:'♞',19:'♝',20:'♜',21:'♛',22:'♚'
+  };
+  return glyphs[p]||'';
+}
+
+function colorOf(p){return p&(CC.WHITE|CC.BLACK);}
+function typeOf(p){return p&7;}
+
+function onSquareClick(e){
+  if(gameOver||engineThinking)return;
+  var sq=parseInt(e.currentTarget.dataset.sq);
+  if(game.turn!==playerColor)return;
+
+  if(selectedSq===sq){
+    selectedSq=-1;
+    legalMoves=[];
+    renderBoard();
+    return;
+  }
+
+  if(selectedSq>=0){
+    var targetMoves=legalMoves.filter(function(m){return m.to===sq;});
+    if(targetMoves.length>0){
+      // Check for promotion
+      var promoMoves=targetMoves.filter(function(m){return m.promo;});
+      if(promoMoves.length>0){
+        showPromoChooser(sq,targetMoves);
+        return;
+      }
+      executePlayerMove(targetMoves[0]);
+      return;
+    }
+  }
+
+  var p=game.board[sq];
+  if(p&&colorOf(p)===game.turn){
+    selectedSq=sq;
+    legalMoves=game.legalMoves().filter(function(m){return m.from===sq;});
+    renderBoard();
+  }else{
+    selectedSq=-1;
+    legalMoves=[];
+    renderBoard();
+  }
+}
+
+function onDragStart(e){
+  if(gameOver||engineThinking)return;
+  if(game.turn!==playerColor)return;
+  var sq=parseInt(e.currentTarget.dataset.sq);
+  var p=game.board[sq];
+  if(!p||colorOf(p)!==game.turn){e.preventDefault();return;}
+  dragFrom=sq;
+  selectedSq=sq;
+  legalMoves=game.legalMoves().filter(function(m){return m.from===sq;});
+  renderBoard();
+  e.dataTransfer.setData('text/plain',sq.toString());
+  e.dataTransfer.effectAllowed='move';
+}
+
+function onDragOver(e){
+  e.preventDefault();
+  e.dataTransfer.dropEffect='move';
+  e.currentTarget.classList.add('dragOver');
+}
+
+function onDragLeave(e){
+  e.currentTarget.classList.remove('dragOver');
+}
+
+function onDrop(e){
+  e.preventDefault();
+  e.currentTarget.classList.remove('dragOver');
+  if(gameOver||engineThinking)return;
+  if(game.turn!==playerColor)return;
+  var sq=parseInt(e.currentTarget.dataset.sq);
+  var targetMoves=legalMoves.filter(function(m){return m.to===sq;});
+  if(targetMoves.length>0){
+    var promoMoves=targetMoves.filter(function(m){return m.promo;});
+    if(promoMoves.length>0){
+      showPromoChooser(sq,targetMoves);
+      return;
+    }
+    executePlayerMove(targetMoves[0]);
+  }
+  dragFrom=-1;
+}
+
+function onDragEnd(e){
+  document.querySelectorAll('.dragOver').forEach(function(el){el.classList.remove('dragOver');});
+  dragFrom=-1;
+}
+
+function showPromoChooser(sq,moves){
+  promoOverlay.classList.add('show');
+  promoBox.innerHTML='';
+  var pieces=[CC.QUEEN,CC.ROOK,CC.BISHOP,CC.KNIGHT];
+  var glyphs={'5':'♕','4':'♖','3':'♗','2':'♘'};
+  pieces.forEach(function(pt){
+    var btn=document.createElement('button');
+    var move=moves.find(function(m){return m.promo===pt;});
+    if(move){
+      btn.textContent=pieceGlyph(pt|game.turn);
+      btn.addEventListener('click',function(){
+        promoOverlay.classList.remove('show');
+        executePlayerMove(move);
+      });
+    }
+    promoBox.appendChild(btn);
+  });
+}
+
+function executePlayerMove(move){
+  var san=game.san(move);
+  game.makeMove(move);
+  moveListData.push(san);
+  lastMove=move;
+  selectedSq=-1;
+  legalMoves=[];
+  renderBoard();
+  updateMoveList();
+  updateStatus();
+
+  if(checkGameEnd())return;
+
+  engineThinking=true;
+  updateStatus();
+  var diff=document.getElementById('selDiff').value;
+  var delay=diff==='easy'?200:diff==='medium'?500:1000;
+
+  setTimeout(function(){
+    ChessUI.requestMove(game,diff,function(result){
+      engineThinking=false;
+      if(result.move){
+        var eSan=game.san(result.move);
+        game.makeMove(result.move);
+        moveListData.push(eSan);
+        lastMove=result.move;
+        renderBoard();
+        updateMoveList();
+        updateStatus();
+        engineInfoEl.textContent='Depth: '+result.depth+' | Eval: '+(result.score/100).toFixed(2)+
+          ' | Nodes: '+result.nodes+' | Time: '+result.timeMs+'ms';
+        checkGameEnd();
+      }
+    });
+  },delay);
+}
+
+function checkGameEnd(){
+  if(game.isCheckmate()){
+    gameOver=true;
+    var winner=game.turn===CC.WHITE?'Black':'White';
+    showBanner('Checkmate! '+winner+' wins');
+    return true;
+  }
+  if(game.isStalemate()){
+    gameOver=true;
+    showBanner('Stalemate — Draw');
+    return true;
+  }
+  if(game.isDraw()){
+    gameOver=true;
+    var reason='Draw';
+    if(game.halfmove>=100)reason='Draw — Fifty-move rule';
+    else if(game.isThreefoldRepetition())reason='Draw — Threefold repetition';
+    else if(game.isInsufficientMaterial())reason='Draw — Insufficient material';
+    showBanner(reason);
+    return true;
+  }
+  return false;
+}
+
+function showBanner(text){
+  bannerEl.textContent=text;
+  bannerEl.classList.add('show');
+}
+
+function updateStatus(){
+  if(gameOver)return;
+  var turn=game.turn===CC.WHITE?'White':'Black';
+  var inCheck=game.inCheck(game.turn);
+  statusEl.textContent=turn+' to move'+(inCheck?' (Check)':'')+(engineThinking?' — Engine thinking...':'');
+}
+
+function updateMoveList(){
+  moveListEl.innerHTML='';
+  for(var i=0;i<moveListData.length;i+=2){
+    var num=Math.floor(i/2)+1;
+    var span=document.createElement('span');
+    span.className='mvNum';
+    span.textContent=num+'. ';
+    moveListEl.appendChild(span);
+    var w=document.createElement('span');
+    w.className='mvW';
+    w.textContent=moveListData[i];
+    moveListEl.appendChild(w);
+    if(i+1<moveListData.length){
+      var b=document.createElement('span');
+      b.className='mvB';
+      b.textContent=moveListData[i+1];
+      moveListEl.appendChild(b);
+    }
+    moveListEl.appendChild(document.createElement('br'));
+  }
+  moveListEl.scrollTop=moveListEl.scrollHeight;
+}
+
+function newGame(){
+  game=new CC.Chess();
+  selectedSq=-1;
+  legalMoves=[];
+  moveListData=[];
+  lastMove=null;
+  gameOver=false;
+  engineThinking=false;
+  bannerEl.classList.remove('show');
+  bannerEl.textContent='';
+  engineInfoEl.textContent='';
+  playerColor=document.getElementById('selSide').value==='w'?CC.WHITE:CC.BLACK;
+  flipped=playerColor===CC.BLACK;
+  renderBoard();
+  updateStatus();
+
+  // If player is black, engine moves first
+  if(playerColor===CC.BLACK){
+    engineThinking=true;
+    updateStatus();
+    setTimeout(function(){
+      var diff=document.getElementById('selDiff').value;
+      ChessUI.requestMove(game,diff,function(result){
+        engineThinking=false;
+        if(result.move){
+          var eSan=game.san(result.move);
+          game.makeMove(result.move);
+          moveListData.push(eSan);
+          lastMove=result.move;
+          renderBoard();
+          updateMoveList();
+          updateStatus();
+          engineInfoEl.textContent='Depth: '+result.depth+' | Eval: '+(result.score/100).toFixed(2)+
+            ' | Nodes: '+result.nodes+' | Time: '+result.timeMs+'ms';
+        }
+      });
+    },300);
+  }
+}
+
+function undoMove(){
+  if(engineThinking)return;
+  // Undo engine move + player move (or just player move if game over)
+  var undoCount=0;
+  if(gameOver){
+    undoCount=1;
+    gameOver=false;
+    bannerEl.classList.remove('show');
+  }else{
+    undoCount=2;
+  }
+  for(var i=0;i<undoCount&&game.history.length>0;i++){
+    // We need to track moves for undo
+    // Since we don't store moves in history, we need a different approach
+    break;
+  }
+  // Simple approach: rebuild from scratch
+  // Actually let's store moves properly
+  if(moveListData.length>0){
+    // Rebuild game from start
+    var movesToUndo=undoCount;
+    var newGame2=new CC.Chess();
+    // We need to replay all moves except the last N
+    // This is complex without storing move objects
+    // For now, just reset
+    newGame();
+  }
+}
+
+// Store moves for undo
+var moveStack=[];
+
+var origMakeMove=CC.Chess.prototype.makeMove;
+CC.Chess.prototype.makeMove=function(m){
+  origMakeMove.call(this,m);
+  moveStack.push(m);
+};
+
+var origUndoMove=CC.Chess.prototype.undoMove;
+CC.Chess.prototype.undoMove=function(m){
+  origUndoMove.call(this,m);
+  moveStack.pop();
+};
+
+function undoMoveProper(){
+  if(engineThinking||moveStack.length===0)return;
+  var count=gameOver?1:2;
+  for(var i=0;i<count&&moveStack.length>0;i++){
+    var m=moveStack[moveStack.length-1];
+    game.undoMove(m);
+    moveStack.pop();
+    moveListData.pop();
+  }
+  gameOver=false;
+  bannerEl.classList.remove('show');
+  lastMove=moveStack.length>0?moveStack[moveStack.length-1]:null;
+  selectedSq=-1;
+  legalMoves=[];
+  renderBoard();
+  updateMoveList();
+  updateStatus();
+}
+
+document.getElementById('btnNew').addEventListener('click',newGame);
+document.getElementById('btnUndo').addEventListener('click',undoMoveProper);
+document.getElementById('btnFlip').addEventListener('click',function(){
+  flipped=!flipped;
+  renderBoard();
+});
+document.getElementById('selSide').addEventListener('change',newGame);
+
+newGame();
+})();
+</script>
+</body>
+</html>

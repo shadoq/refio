@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Regex Machine</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#c9d1d9;overflow-x:hidden}
+#app{display:flex;flex-direction:column;height:100vh}
+header{background:#161b22;padding:10px 20px;border-bottom:1px solid #30363d;display:flex;align-items:center;gap:16px;flex-shrink:0}
+header h1{font-size:1.2em;color:#58a6ff;white-space:nowrap}
+.pattern-row{display:flex;flex:1;gap:8px;align-items:center}
+.pattern-row label{font-weight:600;white-space:nowrap}
+#patternInput{flex:1;padding:8px 12px;font-family:'Cascadia Code','Fira Code',monospace;font-size:15px;background:#0d1117;color:#7ee787;border:2px solid #30363d;border-radius:6px;outline:none}
+#patternInput:focus{border-color:#58a6ff}
+#patternInput.error{border-color:#f85149}
+#errorMsg{color:#f85149;font-size:12px;min-width:200px;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#main{display:flex;flex:1;overflow:hidden}
+#sidebar{width:260px;background:#161b22;border-right:1px solid #30363d;overflow-y:auto;flex-shrink:0;padding:12px}
+#sidebar h3{color:#58a6ff;margin:12px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:1px}
+#sidebar h3:first-child{margin-top:0}
+.example-btn,.test-btn{display:block;width:100%;text-align:left;padding:6px 10px;margin:3px 0;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;cursor:pointer;font-family:monospace;font-size:12px;transition:background .15s}
+.example-btn:hover,.test-btn:hover{background:#30363d}
+.test-result{display:flex;align-items:center;gap:6px;padding:4px 8px;margin:2px 0;border-radius:4px;font-size:12px;font-family:monospace}
+.test-pass{background:#0d4429;color:#3fb950}
+.test-fail{background:#490202;color:#f85149}
+#content{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#tabs{display:flex;background:#161b22;border-bottom:1px solid #30363d;flex-shrink:0}
+.tab{padding:8px 16px;cursor:pointer;border:none;background:none;color:#8b949e;font-size:13px;border-bottom:2px solid transparent;transition:all .15s}
+.tab.active{color:#58a6ff;border-bottom-color:#58a6ff}
+.tab:hover{color:#c9d1d9}
+#tabContent{flex:1;overflow:auto;position:relative}
+.tab-panel{display:none;height:100%;overflow:auto;padding:12px}
+.tab-panel.active{display:block}
+#workbench{display:flex;flex-direction:column;height:100%}
+#testTextArea{width:100%;min-height:120px;padding:12px;font-family:monospace;font-size:14px;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;resize:vertical;outline:none}
+#testTextArea:focus{border-color:#58a6ff}
+#matchDisplay{margin-top:8px;padding:12px;background:#161b22;border:1px solid #30363d;border-radius:6px;font-family:monospace;font-size:14px;white-space:pre-wrap;word-break:break-all;min-height:60px}
+.match-hl{background:#1f6feb44;border:1px solid #58a6ff;border-radius:2px;padding:0 1px}
+#stats{display:flex;gap:16px;margin-top:8px;flex-wrap:wrap}
+.stat-box{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:8px 14px;text-align:center}
+.stat-box .val{font-size:24px;font-weight:700;color:#58a6ff}
+.stat-box .lbl{font-size:11px;color:#8b949e;text-transform:uppercase}
+.graph-container{width:100%;height:calc(100% - 40px);position:relative;overflow:hidden;background:#0d1117;border:1px solid #30363d;border-radius:6px}
+.graph-container svg{width:100%;height:100%}
+#astTree{padding:12px;font-family:monospace;font-size:13px;line-height:1.6;white-space:pre}
+.ast-node{color:#7ee787}
+.ast-literal{color:#ffa657}
+.ast-op{color:#ff7b72}
+.ast-group{color:#79c0ff}
+#animControls{display:flex;gap:8px;align-items:center;padding:8px;background:#161b22;border-radius:6px;margin-bottom:8px;flex-wrap:wrap}
+#animControls button{padding:6px 14px;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;cursor:pointer;font-size:13px}
+#animControls button:hover{background:#30363d}
+#animControls button.active{background:#1f6feb;color:#fff;border-color:#1f6feb}
+#speedControl{display:flex;align-items:center;gap:4px}
+#speedControl input{width:80px}
+#animStatus{font-size:12px;color:#8b949e;margin-left:8px}
+#exportBtn{position:absolute;top:8px;right:8px;padding:6px 12px;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;cursor:pointer;z-index:10;font-size:12px}
+#exportBtn:hover{background:#30363d}
+.state-circle{cursor:pointer}
+.state-circle circle{transition:fill .2s,r .2s}
+.state-circle.active circle{fill:#1f6feb !important;stroke:#79c0ff !important;stroke-width:3}
+.state-circle.accepting circle{stroke:#3fb950;stroke-width:2.5}
+.state-circle.start-state circle{stroke:#f0883e;stroke-width:2.5}
+.edge-label{font-size:10px;fill:#8b949e;font-family:monospace}
+.edge-path{stroke:#484f58;stroke-width:1.5;fill:none;marker-end:url(#arrowhead)}
+.edge-path.active-edge{stroke:#58a6ff;stroke-width:2.5}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<h1>⚙ Regex Machine</h1>
+<div class="pattern-row">
+<label>Pattern:</label>
+<input type="text" id="patternInput" placeholder="Enter regex pattern..." spellcheck="false" autocomplete="off">
+</div>
+<div id="errorMsg"></div>
+</header>
+<div id="main">
+<div id="sidebar">
+<h3>📚 Pattern Library</h3>
+<div id="patternLibrary"></div>
+<h3>✅ Test Strings</h3>
+<div id="testStrings"></div>
+</div>
+<div id="content">
+<div id="tabs">
+<button class="tab active" data-tab="workbench">Workbench</button>
+<button class="tab" data-tab="ast">AST</button>
+<button class="tab" data-tab="nfa">NFA</button>
+<button class="tab" data-tab="dfa">DFA</button>
+<button class="tab" data-tab="mindfa">Min DFA</button>
+<button class="tab" data-tab="animate">Animate</button>
+</div>
+<div id="tabContent">
+<div id="workbench" class="tab-panel active">
+<textarea id="testTextArea" placeholder="Enter test text here..." rows="5"></textarea>
+<div id="matchDisplay"></div>
+<div id="stats">
+<div class="stat-box"><div class="val" id="statNfaStates">0</div><div class="lbl">NFA States</div></div>
+<div class="stat-box"><div class="val" id="statDfaStates">0</div><div class="lbl">DFA States</div></div>
+<div class="stat-box"><div class="val" id="statMinDfaStates">0</div><div class="lbl">Min DFA States</div></div>
+<div class="stat-box"><div class="val" id="statMatches">0</div><div class="lbl">Matches</div></div>
+</div>
+</div>
+<div id="ast" class="tab-panel"><div id="astTree"></div></div>
+<div id="nfa" class="tab-panel"><div class="graph-container" id="nfaGraph"></div></div>
+<div id="dfa" class="tab-panel"><div class="graph-container" id="dfaGraph"></div></div>
+<div id="mindfa" class="tab-panel"><div class="graph-container" id="minDfaGraph"></div></div>
+<div id="animate" class="tab-panel">
+<div id="animControls">
+<button id="btnPlay" onclick="startAnim()">▶ Play</button>
+<button id="btnPause" onclick="pauseAnim()">⏸ Pause</button>
+<button id="btnStep" onclick="stepAnim()">⏭ Step</button>
+<button id="btnReset" onclick="resetAnim()">⏮ Reset</button>
+<div id="speedControl"><label>Speed:</label><input type="range" id="speedSlider" min="50" max="2000" value="500"></div>
+<span id="animStatus"></span>
+</div>
+<div class="graph-container" id="animNfaGraph" style="height:45%;margin-bottom:8px"></div>
+<div class="graph-container" id="animDfaGraph" style="height:45%"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<script>
+// ============================================================
+// REGEX ENGINE — no RegExp used for matching
+// ============================================================
+
+const AST_CHAR = 'CHAR';
+const AST_ANY = 'ANY';
+const AST_CLASS = 'CLASS';
+const AST_CONCAT = 'CONCAT';
+const AST_ALT = 'ALT';
+const AST_STAR = 'STAR';
+const AST_PLUS = 'PLUS';
+const AST_OPTIONAL = 'OPTIONAL';
+const AST_REPEAT = 'REPEAT';
+const AST_GROUP = 'GROUP';
+
+class ParseError extends Error {
+  constructor(msg, pos) { super(msg); this.pos = pos; }
+}
+
+// --- Parser ---
+class Parser {
+  constructor(pattern) {
+    this.pattern = pattern;
+    this.pos = 0;
+  }
+
+  parse() {
+    if (this.pattern.length === 0) {
+      return { type: AST_CONCAT, children: [] };
+    }
+    const node = this.parseAlternation();
+    if (this.pos < this.pattern.length) {
+      throw new ParseError(`Unexpected character '${this.pattern[this.pos]}'`, this.pos);
+    }
+    return node;
+  }
+
+  parseAlternation() {
+    const branches = [this.parseConcat()];
+    while (this.pos < this.pattern.length && this.pattern[this.pos] === '|') {
+      this.pos++;
+      branches.push(this.parseConcat());
+    }
+    if (branches.length === 1) return branches[0];
+    return { type: AST_ALT, children: branches };
+  }
+
+  parseConcat() {
+    const nodes = [];
+    while (this.pos < this.pattern.length && this.pattern[this.pos] !== '|' && this.pattern[this.pos] !== ')') {
+      nodes.push(this.parseQuantified());
+    }
+    if (nodes.length === 0) return { type: AST_CONCAT, children: [] };
+    if (nodes.length === 1) return nodes[0];
+    return { type: AST_CONCAT, children: nodes };
+  }
+
+  parseQuantified() {
+    let node = this.parseAtom();
+    node = this.parseQuantifier(node);
+    return node;
+  }
+
+  parseQuantifier(node) {
+    if (this.pos >= this.pattern.length) return node;
+    const ch = this.pattern[this.pos];
+    if (ch === '*') { this.pos++; return { type: AST_STAR, child: node }; }
+    if (ch === '+') { this.pos++; return { type: AST_PLUS, child: node }; }
+    if (ch === '?') { this.pos++; return { type: AST_OPTIONAL, child: node }; }
+    if (ch === '{') {
+      const saved = this.pos;
+      this.pos++;
+      let minStr = '';
+      while (this.pos < this.pattern.length && this.pattern[this.pos] >= '0' && this.pattern[this.pos] <= '9') {
+        minStr += this.pattern[this.pos]; this.pos++;
+      }
+      let maxStr = minStr;
+      if (this.pos < this.pattern.length && this.pattern[this.pos] === ',') {
+        this.pos++;
+        maxStr = '';
+        while (this.pos < this.pattern.length && this.pattern[this.pos] >= '0' && this.pattern[this.pos] <= '9') {
+          maxStr += this.pattern[this.pos]; this.pos++;
+        }
+      }
+      if (this.pos < this.pattern.length && this.pattern[this.pos] === '}') {
+        this.pos++;
+        const min = minStr === '' ? 0 : parseInt(minStr);
+        const max = maxStr === '' ? min : parseInt(maxStr);
+        return { type: AST_REPEAT, child: node, min, max };
+      } else {
+        this.pos = saved;
+      }
+    }
+    return node;
+  }
+
+  parseAtom() {
+    if (this.pos >= this.pattern.length) {
+      throw new ParseError('Unexpected end of pattern', this.pos);
+    }
+    const ch = this.pattern[this.pos];
+    if (ch === '(') {
+      this.pos++;
+      const node = this.parseAlternation();
+      if (this.pos >= this.pattern.length || this.pattern[this.pos] !== ')') {
+        throw new ParseError('Unmatched opening parenthesis', this.pos);
+      }
+      this.pos++;
+      return { type: AST_GROUP, child: node };
+    }
+    if (ch === ')') {
+      throw new ParseError('Unexpected closing parenthesis', this.pos);
+    }
+    if (ch === '.') { this.pos++; return { type: AST_ANY }; }
+    if (ch === '[') { return this.parseCharClass(); }
+    if (ch === '\\') { return this.parseEscape(); }
+    if (ch === '*' || ch === '+' || ch === '?') {
+      throw new ParseError(`Nothing to repeat '${ch}'`, this.pos);
+    }
+    this.pos++;
+    return { type: AST_CHAR, char: ch };
+  }
+
+  parseEscape() {
+    this.pos++;
+    if (this.pos >= this.pattern.length) {
+      throw new ParseError('Unexpected end after backslash', this.pos);
+    }
+    const ch = this.pattern[this.pos];
+    this.pos++;
+    if (ch === 'd') return { type: AST_CLASS, negated: false, ranges: [['0','9']] };
+    if (ch === 'D') return { type: AST_CLASS, negated: true, ranges: [['0','9']] };
+    if (ch === 'w') return { type: AST_CLASS, negated: false, ranges: [['a','z'],['A','Z'],['0','9'],['_','_']] };
+    if (ch === 'W') return { type: AST_CLASS, negated: true, ranges: [['a','z'],['A','Z'],['0','9'],['_','_']] };
+    if (ch === 's') return { type: AST_CLASS, negated: false, ranges: [[' ',' '],['\t','\t'],['\n','\n'],['\r','\r'],['\f','\f'],['\v','\v']] };
+    if (ch === 'S') return { type: AST_CLASS, negated: true, ranges: [[' ',' '],['\t','\t'],['\n','\n'],['\r','\r'],['\f','\f'],['\v','\v']] };
+    if ('\\^$.|?*+()[]{}'.indexOf(ch) !== -1) {
+      return { type: AST_CHAR, char: ch };
+    }
+    return { type: AST_CHAR, char: ch };
+  }
+
+  parseCharClass() {
+    const start = this.pos;
+    this.pos++;
+    let negated = false;
+    if (this.pos < this.pattern.length && this.pattern[this.pos] === '^') {
+      negated = true; this.pos++;
+    }
+    const ranges = [];
+    let first = true;
+    while (this.pos < this.pattern.length && (this.pattern[this.pos] !== ']' || first)) {
+      first = false;
+      let lo;
+      if (this.pattern[this.pos] === '\\') {
+        this.pos++;
+        if (this.pos >= this.pattern.length) throw new ParseError('Unexpected end in character class', this.pos);
+        const esc = this.pattern[this.pos];
+        this.pos++;
+        if (esc === 'd') { ranges.push(['0','9']); continue; }
+        if (esc === 'D') { ranges.push(['0','9']); continue; }
+        if (esc === 'w') { ranges.push(['a','z'],['A','Z'],['0','9'],['_','_']); continue; }
+        if (esc === 's') { ranges.push([' ',' '],['\t','\t'],['\n','\n'],['\r','\r']); continue; }
+        lo = esc;
+      } else {
+        lo = this.pattern[this.pos]; this.pos++;
+      }
+      if (this.pos < this.pattern.length && this.pattern[this.pos] === '-' && this.pos + 1 < this.pattern.length && this.pattern[this.pos + 1] !== ']') {
+        this.pos++;
+        let hi;
+        if (this.pattern[this.pos] === '\\') {
+          this.pos++;
+          hi = this.pattern[this.pos]; this.pos++;
+        } else {
+          hi = this.pattern[this.pos]; this.pos++;
+        }
+        ranges.push([lo, hi]);
+      } else {
+        ranges.push([lo, lo]);
+      }
+    }
+    if (this.pos >= this.pattern.length) {
+      throw new ParseError('Unmatched [ in pattern', start);
+    }
+    this.pos++;
+    return { type: AST_CLASS, negated, ranges };
+  }
+}
+
+// --- NFA (Thompson's Construction) ---
+class NFAState {
+  constructor(id) {
+    this.id = id;
+    this.epsTransitions = [];
+    this.charTransitions = new Map();
+    this.classTransitions = [];
+    this.anyTransition = [];
+    this.isAccept = false;
+  }
+}
+
+class NFA {
+  constructor() {
+    this.states = [];
+    this.startState = null;
+    this.acceptStates = new Set();
+    this.nextId = 0;
+  }
+
+  newState() {
+    const s = new NFAState(this.nextId++);
+    this.states.push(s);
+    return s;
+  }
+
+  build(ast) {
+    this.startState = this.newState();
+    const accept = this.newState();
+    accept.isAccept = true;
+    this.acceptStates.add(accept.id);
+    this.compile(ast, this.startState, accept);
+    return this;
+  }
+
+  compile(node, start, accept) {
+    switch (node.type) {
+      case AST_CHAR: {
+        const s = this.newState();
+        start.epsTransitions.push(s.id);
+        if (!s.charTransitions.has(node.char)) s.charTransitions.set(node.char, []);
+        s.charTransitions.get(node.char).push(accept.id);
+        break;
+      }
+      case AST_ANY: {
+        const s = this.newState();
+        start.epsTransitions.push(s.id);
+        s.anyTransition.push(accept.id);
+        break;
+      }
+      case AST_CLASS: {
+        const s = this.newState();
+        start.epsTransitions.push(s.id);
+        s.classTransitions.push({ classDef: node, targetStates: [accept.id] });
+        break;
+      }
+      case AST_CONCAT: {
+        if (node.children.length === 0) {
+          start.epsTransitions.push(accept.id);
+          return;
+        }
+        let cur = start;
+        for (let i = 0; i < node.children.length - 1; i++) {
+          const mid = this.newState();
+          this.compile(node.children[i], cur, mid);
+          cur = mid;
+        }
+        this.compile(node.children[node.children.length - 1], cur, accept);
+        break;
+      }
+      case AST_ALT: {
+        for (const child of node.children) {
+          const s = this.newState();
+          start.epsTransitions.push(s.id);
+          this.compile(child, s, accept);
+        }
+        break;
+      }
+      case AST_STAR: {
+        start.epsTransitions.push(accept.id);
+        const s = this.newState();
+        start.epsTransitions.push(s.id);
+        const mid = this.newState();
+        this.compile(node.child, s, mid);
+        mid.epsTransitions.push(s.id);
+        break;
+      }
+      case AST_PLUS: {
+        const s = this.newState();
+        start.epsTransitions.push(s.id);
+        const mid = this.newState();
+        this.compile(node.child, s, mid);
+        mid.epsTransitions.push(s.id);
+        mid.epsTransitions.push(accept.id);
+        break;
+      }
+      case AST_OPTIONAL: {
+        start.epsTransitions.push(accept.id);
+        const s = this.newState();
+        start.epsTransitions.push(s.id);
+        this.compile(node.child, s, accept);
+        break;
+      }
+      case AST_REPEAT: {
+        this.compileRepeat(node, start, accept);
+        break;
+      }
+      case AST_GROUP: {
+        this.compile(node.child, start, accept);
+        break;
+      }
+    }
+  }
+
+  compileRepeat(node, start, accept) {
+    const { min, max } = node;
+    if (max === Infinity || max > 100) {
+      for (let i = 0; i < min; i++) {
+        const s = this.newState();
+        start.epsTransitions.push(s.id);
+        const mid = this.newState();
+        this.compile(node.child, s, mid);
+        start = mid;
+      }
+      start.epsTransitions.push(accept.id);
+      const s = this.newState();
+      start.epsTransitions.push(s.id);
+      const mid = this.newState();
+      this.compile(node.child, s, mid);
+      mid.epsTransitions.push(s.id);
+      return;
+    }
+    if (min === 0 && max === 0) {
+      start.epsTransitions.push(accept.id);
+      return;
+    }
+    let cur = start;
+    for (let i = 0; i < min; i++) {
+      const s = this.newState();
+      cur.epsTransitions.push(s.id);
+      const mid = this.newState();
+      this.compile(node.child, s, mid);
+      cur = mid;
+    }
+    for (let i = min; i < max; i++) {
+      const s = this.newState();
+      cur.epsTransitions.push(s.id);
+      const mid = this.newState();
+      this.compile(node.child, s, mid);
+      cur.epsTransitions.push(accept.id);
+      cur = mid;
+    }
+    cur.epsTransitions.push(accept.id);
+  }
+
+  epsilonClosure(stateIds) {
+    const result = new Set();
+    const stack = [...stateIds];
+    while (stack.length > 0) {
+      const id = stack.pop();
+      if (result.has(id)) continue;
+      result.add(id);
+      const state = this.states[id];
+      for (const t of state.epsTransitions) {
+        if (!result.has(t)) stack.push(t);
+      }
+    }
+    return result;
+  }
+
+  move(stateIds, ch) {
+    const result = new Set();
+    for (const id of stateIds) {
+      const state = this.states[id];
+      if (state.charTransitions.has(ch)) {
+        for (const t of state.charTransitions.get(ch)) result.add(t);
+      }
+      for (const t of state.anyTransition) result.add(t);
+      for (const ct of state.classTransitions) {
+        if (charMatchesClass(ch, ct.classDef)) {
+          for (const t of ct.targetStates) result.add(t);
+        }
+      }
+    }
+    return result;
+  }
+}
+
+function charMatchesClass(ch, classDef) {
+  for (const [lo, hi] of classDef.ranges) {
+    if (ch >= lo && ch <= hi) {
+      return !classDef.negated;
+    }
+  }
+  return classDef.negated;
+}
+
+// --- DFA (Subset Construction) ---
+class DFAState {
+  constructor(id, nfaStates) {
+    this.id = id;
+    this.nfaStates = nfaStates;
+    this.isAccept = false;
+    this.transitions = new Map();
+  }
+}
+
+class DFA {
+  constructor(nfa) {
+    this.nfa = nfa;
+    this.states = [];
+    this.startState = null;
+    this.stateMap = new Map();
+    this.nextId = 0;
+  }
+
+  build() {
+    const startSet = this.nfa.epsilonClosure([this.nfa.startState.id]);
+    const startDfa = this.addState(startSet);
+    this.startState = startDfa;
+    if (this.hasAcceptState(startSet)) startDfa.isAccept = true;
+
+    const queue = [startDfa];
+    const visited = new Set([startDfa.id]);
+
+    while (queue.length > 0) {
+      const state = queue.shift();
+      this.processState(state, queue, visited);
+    }
+    return this;
+  }
+
+  hasAcceptState(nfaStates) {
+    for (const id of nfaStates) {
+      if (this.nfa.states[id].isAccept) return true;
+    }
+    return false;
+  }
+
+  addState(nfaStates) {
+    const key = this.setKey(nfaStates);
+    if (this.stateMap.has(key)) return this.states[this.stateMap.get(key)];
+    const s = new DFAState(this.nextId++, nfaStates);
+    this.states.push(s);
+    this.stateMap.set(key, s.id);
+    return s;
+  }
+
+  setKey(s) {
+    return [...s].sort((a, b) => a - b).join(',');
+  }
+
+  processState(state, queue, visited) {
+    const chars = new Set();
+    for (const id of state.nfaStates) {
+      const ns = this.nfa.states[id];
+      for (const ch of ns.charTransitions.keys()) chars.add(ch);
+    }
+
+    for (const ch of chars) {
+      const moved = this.nfa.move(state.nfaStates, ch);
+      if (moved.size === 0) continue;
+      const closure = this.nfa.epsilonClosure(moved);
+      if (closure.size === 0) continue;
+      const target = this.addState(closure);
+      if (this.hasAcceptState(closure)) target.isAccept = true;
+      state.transitions.set(ch, target.id);
+      if (!visited.has(target.id)) {
+        visited.add(target.id);
+        queue.push(target);
+      }
+    }
+  }
+
+  match(input) {
+    let current = this.startState;
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i];
+      if (!current.transitions.has(ch)) return false;
+      current = this.states[current.transitions.get(ch)];
+    }
+    return current.isAccept;
+  }
+
+  search(text) {
+    const matches = [];
+    for (let start = 0; start <= text.length; start++) {
+      for (let end = start + 1; end <= text.length; end++) {
+        if (this.match(text.substring(start, end))) {
+          matches.push({ start, end, text: text.substring(start, end) });
+        }
+      }
+    }
+    return matches;
+  }
+}
+
+// --- DFA Minimization (Hopcroft's algorithm) ---
+function minimizeDFA(dfa) {
+  if (dfa.states.length <= 1) return dfa;
+
+  const acceptStates = new Set();
+  const nonAcceptStates = new Set();
+  for (const s of dfa.states) {
+    if (s.isAccept) acceptStates.add(s.id);
+    else nonAcceptStates.add(s.id);
+  }
+
+  let partitions = [];
+  if (acceptStates.size > 0) partitions.push(new Set(acceptStates));
+  if (nonAcceptStates.size > 0) partitions.push(new Set(nonAcceptStates));
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const newPartitions = [];
+    for (const part of partitions) {
+      if (part.size <= 1) { newPartitions.push(part); continue; }
+      const subParts = new Map();
+      for (const stateId of part) {
+        const state = dfa.states[stateId];
+        const sig = [];
+        const sortedChars = [...state.transitions.keys()].sort();
+        for (const ch of sortedChars) {
+          const targetId = state.transitions.get(ch);
+          const partIdx = partitions.findIndex(p => p.has(targetId));
+          sig.push(ch + ':' + partIdx);
+        }
+        const sigStr = sig.join('|');
+        if (!subParts.has(sigStr)) subParts.set(sigStr, new Set());
+        subParts.get(sigStr).add(stateId);
+      }
+      for (const sub of subParts.values()) {
+        newPartitions.push(sub);
+      }
+      if (subParts.size > 1) changed = true;
+    }
+    partitions = newPartitions;
+  }
+
+  const minDfa = new DFA(dfa.nfa);
+  minDfa.states = [];
+  minDfa.stateMap = new Map();
+  minDfa.nextId = 0;
+
+  const stateMapping = new Map();
+
+  for (const part of partitions) {
+    const rep = [...part][0];
+    const repState = dfa.states[rep];
+    const newDfaState = new DFAState(minDfa.nextId++, new Set());
+    newDfaState.isAccept = repState.isAccept;
+    minDfa.states.push(newDfaState);
+    minDfa.stateMap.set(minDfa.nextId - 1, newDfaState.id);
+    stateMapping.set(rep, newDfaState.id);
+  }
+
+  for (const oldState of dfa.states) {
+    const newId = stateMapping.get(oldState.id);
+    if (newId === undefined) continue;
+    const newState = minDfa.states[newId];
+    for (const [ch, targetId] of oldState.transitions) {
+      const mappedTarget = stateMapping.get(targetId);
+      if (mappedTarget !== undefined) {
+        newState.transitions.set(ch, mappedTarget);
+      }
+    }
+  }
+
+  const startMapping = stateMapping.get(dfa.startState.id);
+  minDfa.startState = minDfa.states[startMapping];
+
+  return minDfa;
+}
+
+// --- Matching functions ---
+function matchWhole(pattern, input) {
+  try {
+    const parser = new Parser(pattern);
+    const ast = parser.parse();
+    const nfa = new NFA().build(ast);
+    const dfa = new DFA(nfa).build();
+    const minDfa = minimizeDFA(dfa);
+    return minDfa.match(input);
+  } catch (e) {
+    if (e instanceof ParseError) throw e;
+    throw e;
+  }
+}
+
+function searchAll(pattern, input) {
+  try {
+    const parser = new Parser(pattern);
+    const ast = parser.parse();
+    const nfa = new NFA().build(ast);
+    const dfa = new DFA(nfa).build();
+    const minDfa = minimizeDFA(dfa);
+    return minDfa.search(input);
+  } catch (e) {
+    if (e instanceof ParseError) throw e;
+    throw e;
+  }
+}
+
+// ============================================================
+// VISUALIZATION
+// ============================================================
+
+function renderAST(node, indent = 0) {
+  if (!node) return '';
+  const pad = '  '.repeat(indent);
+  switch (node.type) {
+    case AST_CHAR:
+      return `${pad}<span class="ast-literal">'${escapeHtml(node.char)}'</span>\n`;
+    case AST_ANY:
+      return `${pad}<span class="ast-op">.</span> (any char)\n`;
+    case AST_CLASS: {
+      const ranges = node.ranges.map(([lo, hi]) => lo === hi ? escapeHtml(lo) : `${escapeHtml(lo)}-${escapeHtml(hi)}`).join(', ');
+      return `${pad}<span class="ast-op">[${node.negated ? '^' : ''}${ranges}]</span>\n`;
+    }
+    case AST_CONCAT: {
+      if (node.children.length === 0) return `${pad}<span class="ast-op">ε</span> (empty)\n`;
+      let s = `${pad}<span class="ast-op">CONCAT</span>\n`;
+      for (const c of node.children) s += renderAST(c, indent + 1);
+      return s;
+    }
+    case AST_ALT: {
+      let s = `${pad}<span class="ast-op">|</span> (alternation)\n`;
+      for (const c of node.children) s += renderAST(c, indent + 1);
+      return s;
+    }
+    case AST_STAR: {
+      let s = `${pad}<span class="ast-op">*</span> (star)\n`;
+      s += renderAST(node.child, indent + 1);
+      return s;
+    }
+    case AST_PLUS: {
+      let s = `${pad}<span class="ast-op">+</span> (plus)\n`;
+      s += renderAST(node.child, indent + 1);
+      return s;
+    }
+    case AST_OPTIONAL: {
+      let s = `${pad}<span class="ast-op">?</span> (optional)\n`;
+      s += renderAST(node.child, indent + 1);
+      return s;
+    }
+    case AST_REPEAT: {
+      let s = `${pad}<span class="ast-op">{${node.min},${node.max === Infinity ? '' : node.max}}</span> (repeat)\n`;
+      s += renderAST(node.child, indent + 1);
+      return s;
+    }
+    case AST_GROUP: {
+      let s = `${pad}<span class="ast-group">( )</span> group\n`;
+      s += renderAST(node.child, indent + 1);
+      return s;
+    }
+  }
+  return '';
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function layoutGraph(states, transitions) {
+  const layers = new Map();
+  const visited = new Set();
+  const queue = [0];
+  visited.add(0);
+  layers.set(0, 0);
+
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const curLayer = layers.get(cur);
+    const edges = transitions[cur] || [];
+    for (const target of edges) {
+      if (!visited.has(target)) {
+        visited.add(target);
+        layers.set(target, curLayer + 1);
+        queue.push(target);
+      }
+    }
+  }
+
+  for (const s of states) {
+    if (!layers.has(s.id)) layers.set(s.id, 0);
+  }
+
+  const layerGroups = new Map();
+  for (const [id, layer] of layers) {
+    if (!layerGroups.has(layer)) layerGroups.set(layer, []);
+    layerGroups.get(layer).push(id);
+  }
+
+  const positions = new Map();
+  const maxLayer = Math.max(...layers.values());
+  const width = 800;
+  const height = 500;
+  const layerSpacing = maxLayer > 0 ? width / (maxLayer + 1) : width / 2;
+
+  for (const [layer, ids] of layerGroups) {
+    const x = 60 + layer * layerSpacing;
+    const spacing = ids.length > 1 ? Math.min(60, height / (ids.length + 1)) : 0;
+    const startY = height / 2 - (ids.length - 1) * spacing / 2;
+    for (let i = 0; i < ids.length; i++) {
+      positions.set(ids[i], { x, y: startY + i * spacing });
+    }
+  }
+
+  return positions;
+}
+
+function renderGraphSVG(containerId, states, startStateId, acceptStateIds, transitions, activeStates = new Set()) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const allTransitions = {};
+  for (const s of states) {
+    allTransitions[s.id] = [];
+  }
+  for (const [from, transMap] of transitions) {
+    if (!allTransitions[from]) allTransitions[from] = [];
+    for (const [ch, to] of transMap) {
+      allTransitions[from].push(to);
+    }
+  }
+
+  const positions = layoutGraph(states, allTransitions);
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">`;
+  svg += `<defs><marker id="arrowhead" markerWidth="10" markerHeight="7" refX="22" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#484f58"/></marker>`;
+  svg += `<marker id="arrowhead-active" markerWidth="10" markerHeight="7" refX="22" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#58a6ff"/></marker></defs>`;
+
+  for (const state of states) {
+    const from = positions.get(state.id);
+    if (!from) continue;
+    const transMap = transitions.find(t => t[0] === state.id);
+    if (!transMap) continue;
+    for (const [ch, toId] of transMap) {
+      const to = positions.get(toId);
+      if (!to) continue;
+      const isActive = activeStates.has(state.id) && activeStates.has(toId);
+      const cls = isActive ? 'edge-path active-edge' : 'edge-path';
+      const marker = isActive ? 'url(#arrowhead-active)' : 'url(#arrowhead)';
+
+      if (state.id === toId) {
+        svg += `<path class="${cls}" d="M${from.x},${from.y - 18} C${from.x - 30},${from.y - 50} ${from.x + 30},${from.y - 50} ${from.x},${from.y - 18}" style="marker-end:${marker}"/>`;
+        svg += `<text class="edge-label" x="${from.x}" y="${from.y - 45}" text-anchor="middle">${escapeSvgLabel(ch)}</text>`;
+      } else {
+        const mx = (from.x + to.x) / 2;
+        const my = (from.y + to.y) / 2 - 15;
+        svg += `<path class="${cls}" d="M${from.x},${from.y} Q${mx},${my} ${to.x},${to.y}" style="marker-end:${marker}"/>`;
+        svg += `<text class="edge-label" x="${mx}" y="${my - 5}" text-anchor="middle">${escapeSvgLabel(ch)}</text>`;
+      }
+    }
+  }
+
+  for (const state of states) {
+    const pos = positions.get(state.id);
+    if (!pos) continue;
+    const isAccept = acceptStateIds.has(state.id);
+    const isStart = state.id === startStateId;
+    const isActive = activeStates.has(state.id);
+
+    let cls = 'state-circle';
+    if (isAccept) cls += ' accepting';
+    if (isStart) cls += ' start-state';
+    if (isActive) cls += ' active';
+
+    const fill = isActive ? '#1f6feb' : (isAccept ? '#0d4429' : '#21262d');
+    const stroke = isStart ? '#f0883e' : (isAccept ? '#3fb950' : '#484f58');
+    const sw = (isStart || isAccept) ? 2.5 : 1.5;
+
+    svg += `<g class="${cls}">`;
+    svg += `<circle cx="${pos.x}" cy="${pos.y}" r="18" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    svg += `<text x="${pos.x}" y="${pos.y + 5}" text-anchor="middle" fill="#c9d1d9" font-size="12" font-family="monospace">${state.id}</text>`;
+    svg += `</g>`;
+  }
+
+  svg += `</svg>`;
+  container.innerHTML = svg;
+}
+
+function escapeSvgLabel(ch) {
+  if (ch === '\\d') return 'd';
+  if (ch === '\\w') return 'w';
+  if (ch === '\\s') return 's';
+  if (ch === '.') return '.';
+  if (ch === '|') return '|';
+  if (ch === '*') return '*';
+  return escapeHtml(ch);
+}
+
+// ============================================================
+// UI / WORKBENCH
+// ============================================================
+
+let currentNFA = null;
+let currentDFA = null;
+let currentMinDFA = null;
+let currentAST = null;
+let currentPattern = '';
+let animState = { playing: false, timer: null, step: 0, input: '', nfaActiveStates: new Set(), dfaCurrentState: null };
+
+const examplePatterns = [
+  { name: 'Email (simple)', pattern: '[a-z0-9]+@[a-z]+\\.[a-z]+' },
+  { name: 'Date (YYYY-MM-DD)', pattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}' },
+  { name: 'Hex Color', pattern: '#[0-9a-f]{6}' },
+  { name: 'Identifier', pattern: '[a-zA-Z_][a-zA-Z0-9_]*' },
+  { name: 'Binary div by 3', pattern: '(0|1(01*0)*1)*' },
+  { name: 'One or more digits', pattern: '[0-9]+' },
+  { name: 'Optional', pattern: 'ab?c' },
+  { name: 'Alternation', pattern: 'cat|dog|bird' },
+  { name: 'Any chars', pattern: 'a.c' },
+  { name: 'Nested groups', pattern: '(ab|cd)(xy|zw)' },
+  { name: 'Repetition {2,4}', pattern: 'a{2,4}' },
+  { name: 'Negated class', pattern: '[^0-9]+' },
+];
+
+const testStrings = [
+  { pattern: '[a-z]+@[a-z]+\\.[a-z]+', input: 'foo@bar.com', shouldMatch: true },
+  { pattern: '[a-z]+@[a-z]+\\.[a-z]+', input: 'invalid', shouldMatch: false },
+  { pattern: '[0-9]+', input: '12345', shouldMatch: true },
+  { pattern: '[0-9]+', input: 'abc', shouldMatch: false },
+  { pattern: 'ab?c', input: 'ac', shouldMatch: true },
+  { pattern: 'ab?c', input: 'abc', shouldMatch: true },
+  { pattern: 'ab?c', input: 'abbc', shouldMatch: false },
+  { pattern: 'cat|dog', input: 'cat', shouldMatch: true },
+  { pattern: 'cat|dog', input: 'dog', shouldMatch: true },
+  { pattern: 'cat|dog', input: 'bird', shouldMatch: false },
+  { pattern: 'a.c', input: 'abc', shouldMatch: true },
+  { pattern: 'a.c', input: 'a.c', shouldMatch: true },
+  { pattern: '(ab|cd)+', input: 'abcd', shouldMatch: true },
+  { pattern: '(ab|cd)+', input: 'abab', shouldMatch: true },
+  { pattern: '[^0-9]+', input: 'abc', shouldMatch: true },
+  { pattern: '[^0-9]+', input: '123', shouldMatch: false },
+  { pattern: 'a{2,4}', input: 'aaa', shouldMatch: true },
+  { pattern: 'a{2,4}', input: 'a', shouldMatch: false },
+  { pattern: '[a-zA-Z_][a-zA-Z0-9_]*', input: 'hello_123', shouldMatch: true },
+  { pattern: '[a-zA-Z_][a-zA-Z0-9_]*', input: '123abc', shouldMatch: false },
+  { pattern: '', input: '', shouldMatch: true },
+  { pattern: '', input: 'abc', shouldMatch: true },
+  { pattern: '.', input: 'a', shouldMatch: true },
+  { pattern: '.', input: '', shouldMatch: false },
+  { pattern: '.*', input: 'anything', shouldMatch: true },
+  { pattern: '.*', input: '', shouldMatch: true },
+];
+
+function initUI() {
+  const libDiv = document.getElementById('patternLibrary');
+  for (const ex of examplePatterns) {
+    const btn = document.createElement('button');
+    btn.className = 'example-btn';
+    btn.textContent = ex.name + ': ' + ex.pattern;
+    btn.onclick = () => { document.getElementById('patternInput').value = ex.pattern; onPatternChange(); };
+    libDiv.appendChild(btn);
+  }
+
+  updateTestStrings();
+
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById(tab.dataset.tab).classList.add('active');
+    });
+  });
+
+  document.getElementById('patternInput').addEventListener('input', onPatternChange);
+  document.getElementById('testTextArea').addEventListener('input', onTextChange);
+
+  document.getElementById('patternInput').value = '[a-z]+@[a-z]+\\.[a-z]+';
+  document.getElementById('testTextArea').value = 'foo@bar.com\ninvalid text\nbaz@qux.org';
+  onPatternChange();
+}
+
+function onPatternChange() {
+  const pattern = document.getElementById('patternInput').value;
+  currentPattern = pattern;
+  const errDiv = document.getElementById('errorMsg');
+  const input = document.getElementById('patternInput');
+
+  try {
+    const parser = new Parser(pattern);
+    currentAST = parser.parse();
+    input.classList.remove('error');
+    errDiv.textContent = '';
+
+    currentNFA = new NFA().build(currentAST);
+    currentDFA = new DFA(currentNFA).build();
+    currentMinDFA = minimizeDFA(currentDFA);
+
+    updateStats();
+    updateASTView();
+    updateGraphViews();
+    updateMatchDisplay();
+    updateTestStrings();
+    resetAnim();
+  } catch (e) {
+    input.classList.add('error');
+    if (e instanceof ParseError) {
+      errDiv.textContent = `Error at position ${e.pos}: ${e.message}`;
+    } else {
+      errDiv.textContent = e.message;
+    }
+    currentAST = null;
+    currentNFA = null;
+    currentDFA = null;
+    currentMinDFA = null;
+    updateStats();
+    document.getElementById('astTree').innerHTML = `<span style="color:#f85149">${escapeHtml(e.message)} at pos ${e.pos || '?'}</span>`;
+    ['nfaGraph','dfaGraph','minDfaGraph'].forEach(id => {
+      document.getElementById(id).innerHTML = '<div style="padding:20px;color:#f85149">Parse error</div>';
+    });
+    document.getElementById('matchDisplay').innerHTML = '';
+  }
+}
+
+function onTextChange() {
+  updateMatchDisplay();
+}
+
+function updateStats() {
+  document.getElementById('statNfaStates').textContent = currentNFA ? currentNFA.states.length : 0;
+  document.getElementById('statDfaStates').textContent = currentDFA ? currentDFA.states.length : 0;
+  document.getElementById('statMinDfaStates').textContent = currentMinDFA ? currentMinDFA.states.length : 0;
+}
+
+function updateASTView() {
+  if (!currentAST) return;
+  document.getElementById('astTree').innerHTML = renderAST(currentAST);
+}
+
+function updateGraphViews() {
+  if (!currentNFA) return;
+  renderNFAGraph('nfaGraph');
+  renderDFAGraph('dfaGraph', currentDFA);
+  renderDFAGraph('minDfaGraph', currentMinDFA);
+}
+
+function renderNFAGraph(containerId) {
+  const nfa = currentNFA;
+  const states = nfa.states;
+  const startId = nfa.startState.id;
+  const acceptIds = nfa.acceptStates;
+
+  const transitions = [];
+  for (const s of states) {
+    const transMap = new Map();
+    for (const [ch, targets] of s.charTransitions) {
+      for (const t of targets) {
+        const key = ch === '.' ? '.' : ch;
+        if (!transMap.has(key)) transMap.set(key, []);
+        transMap.get(key).push(t);
+      }
+    }
+    for (const t of s.anyTransition) {
+      if (!transMap.has('.')) transMap.set('.', []);
+      transMap.get('.').push(t);
+    }
+    for (const ct of s.classTransitions) {
+      const label = ct.classDef.negated ? '[^...]' : '[...]';
+      if (!transMap.has(label)) transMap.set(label, []);
+      for (const t of ct.targetStates) transMap.get(label).push(t);
+    }
+    if (s.epsTransitions.length > 0) {
+      if (!transMap.has('ε')) transMap.set('ε', []);
+      for (const t of s.epsTransitions) transMap.get('ε').push(t);
+    }
+    transitions.push([s.id, transMap]);
+  }
+
+  renderGraphSVG(containerId, states, startId, acceptIds, transitions);
+}
+
+function renderDFAGraph(containerId, dfa) {
+  if (!dfa) return;
+  const states = dfa.states;
+  const startId = dfa.startState.id;
+  const acceptIds = new Set(states.filter(s => s.isAccept).map(s => s.id));
+
+  const transitions = [];
+  for (const s of states) {
+    transitions.push([s.id, s.transitions]);
+  }
+
+  renderGraphSVG(containerId, states, startId, acceptIds, transitions);
+}
+
+function updateMatchDisplay() {
+  const text = document.getElementById('testTextArea').value;
+  const display = document.getElementById('matchDisplay');
+
+  if (!currentMinDFA || !currentPattern) {
+    display.textContent = text;
+    document.getElementById('statMatches').textContent = '0';
+    return;
+  }
+
+  try {
+    const matches = currentMinDFA.search(text);
+    document.getElementById('statMatches').textContent = matches.length;
+
+    if (matches.length === 0) {
+      display.textContent = text;
+      return;
+    }
+
+    let result = '';
+    let lastEnd = 0;
+    const sorted = matches.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+    const used = new Array(text.length).fill(false);
+
+    for (const m of sorted) {
+      let overlap = false;
+      for (let i = m.start; i < m.end; i++) {
+        if (used[i]) { overlap = true; break; }
+      }
+      if (overlap) continue;
+      for (let i = m.start; i < m.end; i++) used[i] = true;
+
+      result += escapeHtml(text.substring(lastEnd, m.start));
+      result += `<span class="match-hl">${escapeHtml(text.substring(m.start, m.end))}</span>`;
+      lastEnd = m.end;
+    }
+    result += escapeHtml(text.substring(lastEnd));
+    display.innerHTML = result;
+  } catch (e) {
+    display.textContent = text;
+  }
+}
+
+function updateTestStrings() {
+  const container = document.getElementById('testStrings');
+  container.innerHTML = '';
+  for (const ts of testStrings) {
+    const div = document.createElement('div');
+    let pass = false;
+    try {
+      pass = matchWhole(ts.pattern, ts.input) === ts.shouldMatch;
+    } catch (e) {
+      pass = false;
+    }
+    div.className = 'test-result ' + (pass ? 'test-pass' : 'test-fail');
+    div.textContent = (pass ? '✓ ' : '✗ ') + ts.pattern + ' / "' + ts.input + '"';
+    container.appendChild(div);
+  }
+}
+
+// --- Animation ---
+function resetAnim() {
+  animState.playing = false;
+  animState.step = 0;
+  animState.input = document.getElementById('testTextArea').value;
+  animState.nfaActiveStates = new Set();
+  animState.dfaCurrentState = null;
+  if (animState.timer) { clearInterval(animState.timer); animState.timer = null; }
+  document.getElementById('btnPlay').classList.remove('active');
+  document.getElementById('animStatus').textContent = '';
+  renderAnimViews();
+}
+
+function startAnim() {
+  if (animState.playing) return;
+  animState.playing = true;
+  document.getElementById('btnPlay').classList.add('active');
+  const speed = 2000 - parseInt(document.getElementById('speedSlider').value);
+  animState.timer = setInterval(() => {
+    if (!stepAnim()) {
+      pauseAnim();
+    }
+  }, speed);
+}
+
+function pauseAnim() {
+  animState.playing = false;
+  document.getElementById('btnPlay').classList.remove('active');
+  if (animState.timer) { clearInterval(animState.timer); animState.timer = null; }
+}
+
+function stepAnim() {
+  const input = animState.input;
+  if (animState.step >= input.length) {
+    document.getElementById('animStatus').textContent = 'Done!';
+    return false;
+  }
+
+  const ch = input[animState.step];
+  animState.step++;
+
+  if (animState.step === 1) {
+    animState.nfaActiveStates = currentNFA.epsilonClosure([currentNFA.startState.id]);
+  }
+  const moved = currentNFA.move(animState.nfaActiveStates, ch);
+  animState.nfaActiveStates = currentNFA.epsilonClosure(moved);
+
+  if (animState.step === 1 && currentMinDFA) {
+    animState.dfaCurrentState = currentMinDFA.startState.id;
+  }
+  if (currentMinDFA && animState.dfaCurrentState !== null) {
+    const state = currentMinDFA.states[animState.dfaCurrentState];
+    if (state && state.transitions.has(ch)) {
+      animState.dfaCurrentState = state.transitions.get(ch);
+    } else {
+      animState.dfaCurrentState = -1;
+    }
+  }
+
+  document.getElementById('animStatus').textContent = `Step ${animState.step}/${input.length}: consumed '${ch}'`;
+  renderAnimViews();
+  return true;
+}
+
+function renderAnimViews() {
+  if (!currentNFA) return;
+
+  const nfa = currentNFA;
+  const activeNfa = animState.nfaActiveStates;
+  const transitions = [];
+  for (const s of nfa.states) {
+    const transMap = new Map();
+    for (const [ch, targets] of s.charTransitions) {
+      for (const t of targets) {
+        if (!transMap.has(ch)) transMap.set(ch, []);
+        transMap.get(ch).push(t);
+      }
+    }
+    for (const t of s.anyTransition) {
+      if (!transMap.has('.')) transMap.set('.', []);
+      transMap.get('.').push(t);
+    }
+    for (const ct of s.classTransitions) {
+      const label = ct.classDef.negated ? '[^...]' : '[...]';
+      if (!transMap.has(label)) transMap.set(label, []);
+      for (const t of ct.targetStates) transMap.get(label).push(t);
+    }
+    if (s.epsTransitions.length > 0) {
+      if (!transMap.has('ε')) transMap.set('ε', []);
+      for (const t of s.epsTransitions) transMap.get('ε').push(t);
+    }
+    transitions.push([s.id, transMap]);
+  }
+  renderGraphSVG('animNfaGraph', nfa.states, nfa.startState.id, nfa.acceptStates, transitions, activeNfa);
+
+  if (currentMinDFA) {
+    const dfa = currentMinDFA;
+    const activeDfa = animState.dfaCurrentState >= 0 ? new Set([animState.dfaCurrentState]) : new Set();
+    const dfaTransitions = [];
+    for (const s of dfa.states) {
+      dfaTransitions.push([s.id, s.transitions]);
+    }
+    const acceptIds = new Set(dfa.states.filter(s => s.isAccept).map(s => s.id));
+    renderGraphSVG('animDfaGraph', dfa.states, dfa.startState.id, acceptIds, dfaTransitions, activeDfa);
+  }
+}
+
+// ============================================================
+// SVG EXPORT
+// ============================================================
+function exportSVG(containerId) {
+  const container = document.getElementById(containerId);
+  const svg = container.querySelector('svg');
+  if (!svg) return;
+  const svgData = svg.outerHTML;
+  const blob = new Blob([svgData], { type: 'image/svg+xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = containerId + '.svg';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  initUI();
+  for (const id of ['nfaGraph', 'dfaGraph', 'minDfaGraph']) {
+    const container = document.getElementById(id);
+    const btn = document.createElement('button');
+    btn.id = 'exportBtn';
+    btn.textContent = '📥 Export SVG';
+    btn.onclick = () => exportSVG(id);
+    container.appendChild(btn);
+  }
+});
+
+// ============================================================
+// NODE VERIFICATION SCRIPT
+// ============================================================
+if (typeof process !== 'undefined' && typeof require !== 'undefined') {
+  console.log('=== Regex Engine Verification ===\n');
+
+  const testCases = [
+    { pattern: 'abc', input: 'abc', expect: true },
+    { pattern: 'abc', input: 'ab', expect: false },
+    { pattern: 'abc', input: 'abcd', expect: false },
+    { pattern: '', input: '', expect: true },
+    { pattern: '', input: 'a', expect: true },
+    { pattern: '.', input: 'a', expect: true },
+    { pattern: '.', input: '', expect: false },
+    { pattern: 'a.c', input: 'abc', expect: true },
+    { pattern: 'a.c', input: 'ac', expect: false },
+    { pattern: 'a.c', input: 'a.c', expect: true },
+    { pattern: '[abc]', input: 'a', expect: true },
+    { pattern: '[abc]', input: 'd', expect: false },
+    { pattern: '[a-z]+', input: 'hello', expect: true },
+    { pattern: '[a-z]+', input: 'HELLO', expect: false },
+    { pattern: '[0-9]+', input: '123', expect: true },
+    { pattern: '[0-9]+', input: 'abc', expect: false },
+    { pattern: '[^0-9]+', input: 'abc', expect: true },
+    { pattern: '[^0-9]+', input: '123', expect: false },
+    { pattern: '\\d+', input: '123', expect: true },
+    { pattern: '\\d+', input: 'abc', expect: false },
+    { pattern: '\\w+', input: 'hello_123', expect: true },
+    { pattern: '\\w+', input: '---', expect: false },
+    { pattern: '\\s+', input: '   ', expect: true },
+    { pattern: 'ab*c', input: 'ac', expect: true },
+    { pattern: 'ab*c', input: 'abc', expect: true },
+    { pattern: 'ab*c', input: 'abbbc', expect: true },
+    { pattern: 'ab+c', input: 'ac', expect: false },
+    { pattern: 'ab+c', input: 'abc', expect: true },
+    { pattern: 'ab+c', input: 'abbc', expect: true },
+    { pattern: 'ab?c', input: 'ac', expect: true },
+    { pattern: 'ab?c', input: 'abc', expect: true },
+    { pattern: 'ab?c', input: 'abbc', expect: false },
+    { pattern: 'cat|dog', input: 'cat', expect: true },
+    { pattern: 'cat|dog', input: 'dog', expect: true },
+    { pattern: 'cat|dog', input: 'bird', expect: false },
+    { pattern: 'a|b|c', input: 'a', expect: true },
+    { pattern: 'a|b|c', input: 'd', expect: false },
+    { pattern: '(ab)+', input: 'abab', expect: true },
+    { pattern: '(ab)+', input: 'ab', expect: true },
+    { pattern: '(ab)+', input: 'a', expect: false },
+    { pattern: '(a|b)c', input: 'ac', expect: true },
+    { pattern: '(a|b)c', input: 'bc', expect: true },
+    { pattern: '(a|b)c', input: 'cc', expect: false },
+    { pattern: 'a{3}', input: 'aaa', expect: true },
+    { pattern: 'a{3}', input: 'aa', expect: false },
+    { pattern: 'a{2,4}', input: 'aaa', expect: true },
+    { pattern: 'a{2,4}', input: 'a', expect: false },
+    { pattern: 'a{2,4}', input: 'aaaaa', expect: false },
+    { pattern: '[a-z]+@[a-z]+\\.[a-z]+', input: 'foo@bar.com', expect: true },
+    { pattern: '[a-z]+@[a-z]+\\.[a-z]+', input: 'invalid', expect: false },
+    { pattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}', input: '2023-01-15', expect: true },
+    { pattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}', input: '2023-1-15', expect: false },
+    { pattern: '#[0-9a-f]{6}', input: '#ff00aa', expect: true },
+    { pattern: '#[0-9a-f]{6}', input: '#FF00AA', expect: false },
+    { pattern: '[a-zA-Z_][a-zA-Z0-9_]*', input: 'hello_123', expect: true },
+    { pattern: '[a-zA-Z_][a-zA-Z0-9_]*', input: '123abc', expect: false },
+    { pattern: '(a*)*', input: 'aaaa', expect: true },
+    { pattern: '(a*)*', input: '', expect: true },
+    { pattern: '(a+)+', input: 'aaa', expect: true },
+    { pattern: '(a+)+', input: '', expect: false },
+    { pattern: '.*', input: '', expect: true },
+    { pattern: '.*', input: 'anything', expect: true },
+    { pattern: 'a|', input: '', expect: true },
+    { pattern: 'a|', input: 'a', expect: true },
+    { pattern: '(ab|cd)(xy|zw)', input: 'abxy', expect: true },
+    { pattern: '(ab|cd)(xy|zw)', input: 'cdzw', expect: true },
+    { pattern: '(ab|cd)(xy|zw)', input: 'abzw', expect: true },
+    { pattern: '(ab|cd)(xy|zw)', input: 'ax', expect: false },
+    { pattern: '[a-c][a-c]', input: 'ac', expect: true },
+    { pattern: '[a-c][a-c]', input: 'ad', expect: false },
+    { pattern: 'a?a?a?', input: '', expect: true },
+    { pattern: 'a?a?a?', input: 'aaa', expect: true },
+    { pattern: '[\\d]+', input: '123', expect: true },
+    { pattern: 'x*y*', input: '', expect: true },
+    { pattern: 'x*y*', input: 'xxyy', expect: true },
+    { pattern: '(a|b)(a|b)', input: 'aa', expect: true },
+    { pattern: '(a|b)(a|b)', input: 'ab', expect: true },
+    { pattern: '(a|b)(a|b)', input: 'ba', expect: true },
+    { pattern: '(a|b)(a|b)', input: 'bb', expect: true },
+    { pattern: '(a|b)(a|b)', input: 'c', expect: false },
+    { pattern: 'a.b.c', input: 'abc', expect: true },
+    { pattern: 'a.b.c', input: 'aXc', expect: true },
+    { pattern: 'a.b.c', input: 'ab', expect: false },
+    { pattern: '[a-z]{3}', input: 'abc', expect: true },
+    { pattern: '[a-z]{3}', input: 'ab', expect: false },
+    { pattern: '[a-z]{3}', input: 'abcd', expect: false },
+    { pattern: '\\\\', input: '\\', expect: true },
+    { pattern: '\\.', input: '.', expect: true },
+    { pattern: '\\.', input: 'a', expect: false },
+    { pattern: '\\*', input: '*', expect: true },
+    { pattern: '\\+', input: '+', expect: true },
+    { pattern: '\\?', input: '?', expect: true },
+    { pattern: '\\(', input: '(', expect: true },
+    { pattern: '\\)', input: ')', expect: true },
+    { pattern: '\\[', input: '[', expect: true },
+    { pattern: '\\]', input: ']', expect: true },
+    { pattern: '\\{', input: '{', expect: true },
+    { pattern: '\\}', input: '}', expect: true },
+    { pattern: '\\|', input: '|', expect: true },
+    { pattern: '\\^', input: '^', expect: true },
+    { pattern: '\\$', input: '$', expect: true },
+    { pattern: '(ab|cd)+', input: 'abcd', expect: true },
+    { pattern: '(ab|cd)+', input: 'abab', expect: true },
+    { pattern: '(ab|cd)+', input: 'cdcd', expect: true },
+    { pattern: '(ab|cd)+', input: 'ababab', expect: true },
+    { pattern: 'a{0}', input: '', expect: true },
+    { pattern: 'a{0}', input: 'a', expect: false },
+    { pattern: '[a-z]+[0-9]+', input: 'abc123', expect: true },
+    { pattern: '[a-z]+[0-9]+', input: '123abc', expect: false },
+    { pattern: '(a|b)*', input: '', expect: true },
+    { pattern: '(a|b)*', input: 'abab', expect: true },
+    { pattern: 'a+b+c+', input: 'aabbc', expect: true },
+    { pattern: 'a+b+c+', input: 'c', expect: false },
+    { pattern: '[^a-z]+', input: '123', expect: true },
+    { pattern: '[^a-z]+', input: 'abc', expect: false },
+    { pattern: '(x|y)(x|y)(x|y)', input: 'xxx', expect: true },
+    { pattern: '(x|y)(x|y)(x|y)', input: 'xyz', expect: false },
+    { pattern: 'a{1,3}b{1,3}', input: 'aab', expect: true },
+    { pattern: 'a{1,3}b{1,3}', input: 'aaabbb', expect: true },
+    { pattern: 'a{1,3}b{1,3}', input: 'b', expect: false },
+    { pattern: '[\\d]{3}-[\\d]{4}', input: '123-4567', expect: true },
+    { pattern: '[\\d]{3}-[\\d]{4}', input: '12-3456', expect: false },
+  ];
+
+  let passed = 0;
+  let failed = 0;
+  let nfaDfaMismatch = 0;
+
+  function nfaMatch(nfa, input) {
+    let currentStates = nfa.epsilonClosure([nfa.startState.id]);
+    for (let i = 0; i < input.length; i++) {
+      const moved = nfa.move(currentStates, input[i]);
+      currentStates = nfa.epsilonClosure(moved);
+      if (currentStates.size === 0) return false;
+    }
+    for (const id of currentStates) {
+      if (nfa.states[id].isAccept) return true;
+    }
+    return false;
+  }
+
+  for (const tc of testCases) {
+    try {
+      const parser = new Parser(tc.pattern);
+      const ast = parser.parse();
+      const nfa = new NFA().build(ast);
+      const dfa = new DFA(nfa).build();
+      const minDfa = minimizeDFA(dfa);
+
+      const result = minDfa.match(tc.input);
+      const nfaResult = nfaMatch(nfa, tc.input);
+
+      if (result !== nfaResult) {
+        nfaDfaMismatch++;
+        console.log(`NFA/DFA MISMATCH: pattern="${tc.pattern}" input="${tc.input}" nfa=${nfaResult} dfa=${result}`);
+      }
+
+      if (result === tc.expect) {
+        passed++;
+      } else {
+        failed++;
+        console.log(`FAIL: pattern="${tc.pattern}" input="${tc.input}" expected=${tc.expect} got=${result}`);
+      }
+    } catch (e) {
+      failed++;
+      console.log(`ERROR: pattern="${tc.pattern}" input="${tc.input}" error=${e.message}`);
+    }
+  }
+
+  console.log(`\n=== Results ===`);
+  console.log(`Total: ${testCases.length}`);
+  console.log(`Passed: ${passed}`);
+  console.log(`Failed: ${failed}`);
+  console.log(`NFA/DFA mismatches: ${nfaDfaMismatch}`);
+  console.log(`\n${failed === 0 && nfaDfaMismatch === 0 ? '✅ ALL TESTS PASSED' : '❌ SOME TESTS FAILED'}`);
+}
+</script>
+</body>
+</html>

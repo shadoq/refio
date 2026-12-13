@@ -1,0 +1,1423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wildlife Reveal Quiz</title>
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  color: #eee;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+.container {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+header {
+  text-align: center;
+  padding: 20px 0;
+}
+
+h1 {
+  font-size: 2.5rem;
+  background: linear-gradient(90deg, #00d4ff, #7b2ff7);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  margin-bottom: 10px;
+}
+
+.subtitle {
+  color: #888;
+  font-size: 1rem;
+}
+
+.screen {
+  display: none;
+  animation: fadeIn 0.4s ease;
+}
+
+.screen.active {
+  display: block;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.menu-grid {
+  display: grid;
+  gap: 15px;
+  margin-top: 30px;
+}
+
+.btn {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border: none;
+  padding: 18px 30px;
+  font-size: 1.1rem;
+  color: white;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  font-weight: 600;
+}
+
+.btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
+}
+
+.btn:active {
+  transform: translateY(0);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: linear-gradient(135deg, #2d3748 0%, #4a5568 100%);
+}
+
+.settings-panel {
+  background: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 20px 0;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.setting-row:last-child {
+  border-bottom: none;
+}
+
+.setting-label {
+  font-weight: 500;
+}
+
+select, input[type="text"] {
+  background: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.2);
+  color: #fff;
+  padding: 10px 15px;
+  border-radius: 8px;
+  font-size: 1rem;
+}
+
+select:focus, input[type="text"]:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.game-area {
+  margin-top: 20px;
+}
+
+.reveal-container {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4/3;
+  background: #0d0d1a;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+
+#revealCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.question-text {
+  font-size: 1.3rem;
+  text-align: center;
+  margin-bottom: 20px;
+  color: #fff;
+}
+
+.answer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.answer-btn {
+  background: rgba(255,255,255,0.1);
+  border: 2px solid rgba(255,255,255,0.2);
+  padding: 16px;
+  font-size: 1rem;
+  color: #fff;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: left;
+}
+
+.answer-btn:hover:not(:disabled) {
+  background: rgba(102, 126, 234, 0.3);
+  border-color: #667eea;
+}
+
+.answer-btn.correct {
+  background: rgba(34, 197, 94, 0.3);
+  border-color: #22c55e;
+}
+
+.answer-btn.wrong {
+  background: rgba(239, 68, 68, 0.3);
+  border-color: #ef4444;
+}
+
+.answer-btn:disabled {
+  cursor: not-allowed;
+}
+
+.expert-input {
+  width: 100%;
+  padding: 16px;
+  font-size: 1.1rem;
+  margin-bottom: 15px;
+}
+
+.game-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 15px;
+  background: rgba(255,255,255,0.05);
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+.info-item {
+  text-align: center;
+}
+
+.info-value {
+  font-size: 1.5rem;
+  font-weight: bold;
+  color: #00d4ff;
+}
+
+.info-label {
+  font-size: 0.85rem;
+  color: #888;
+  margin-top: 4px;
+}
+
+.lives {
+  display: flex;
+  gap: 8px;
+}
+
+.life {
+  font-size: 1.5rem;
+}
+
+.result-screen {
+  text-align: center;
+}
+
+.final-score {
+  font-size: 3rem;
+  font-weight: bold;
+  color: #00d4ff;
+  margin: 20px 0;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 15px;
+  margin: 30px 0;
+}
+
+.stat-box {
+  background: rgba(255,255,255,0.05);
+  padding: 20px;
+  border-radius: 10px;
+}
+
+.stat-value {
+  font-size: 2rem;
+  font-weight: bold;
+  color: #7b2ff7;
+}
+
+.stat-label {
+  font-size: 0.9rem;
+  color: #888;
+  margin-top: 8px;
+}
+
+.animal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 15px;
+  margin: 30px 0;
+}
+
+.animal-card {
+  background: rgba(255,255,255,0.05);
+  border-radius: 10px;
+  padding: 15px;
+  text-align: center;
+}
+
+.animal-card img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+
+.animal-name {
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+
+.animal-result {
+  font-size: 1.5rem;
+}
+
+.credits-section {
+  background: rgba(255,255,255,0.03);
+  border-radius: 12px;
+  padding: 20px;
+  margin-top: 30px;
+}
+
+.credits-section h3 {
+  margin-bottom: 15px;
+  color: #00d4ff;
+}
+
+.credit-item {
+  font-size: 0.85rem;
+  color: #aaa;
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+
+.credit-item a {
+  color: #667eea;
+  text-decoration: none;
+}
+
+.credit-item a:hover {
+  text-decoration: underline;
+}
+
+.round-reveal {
+  background: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+}
+
+.round-reveal img {
+  width: 100%;
+  max-height: 400px;
+  object-fit: contain;
+  border-radius: 8px;
+  margin-bottom: 15px;
+}
+
+.animal-facts {
+  text-align: left;
+  line-height: 1.8;
+}
+
+.animal-facts dt {
+  font-weight: 600;
+  color: #00d4ff;
+  margin-top: 12px;
+}
+
+.animal-facts dd {
+  margin-left: 0;
+  color: #ccc;
+}
+
+.leaderboard {
+  background: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 30px 0;
+}
+
+.leaderboard h3 {
+  margin-bottom: 15px;
+  color: #7b2ff7;
+}
+
+.leaderboard-entry {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.leaderboard-entry:last-child {
+  border-bottom: none;
+}
+
+.rank {
+  font-weight: bold;
+  color: #00d4ff;
+  min-width: 40px;
+}
+
+.name {
+  flex: 1;
+  margin: 0 15px;
+}
+
+.score {
+  font-weight: 600;
+  color: #7b2ff7;
+}
+
+.placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #2d3748 0%, #4a5568 100%);
+  color: #888;
+  font-size: 1.2rem;
+}
+
+.confetti-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+@media (max-width: 600px) {
+  h1 {
+    font-size: 1.8rem;
+  }
+  
+  .answer-grid {
+    grid-template-columns: 1fr;
+  }
+  
+  .game-info {
+    flex-direction: column;
+    gap: 15px;
+  }
+  
+  .animal-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🦁 Wildlife Reveal</h1>
+    <p class="subtitle">Can you identify the animal before time runs out?</p>
+  </header>
+
+  <!-- Menu Screen -->
+  <div id="menuScreen" class="screen active">
+    <div class="menu-grid">
+      <button class="btn" onclick="game.startGame()">Start Game</button>
+      <button class="btn btn-secondary" onclick="game.showFieldGuide()">Field Guide</button>
+      <button class="btn btn-secondary" onclick="game.showLeaderboard()">Leaderboard</button>
+      <button class="btn btn-secondary" onclick="game.showSettings()">Settings</button>
+    </div>
+    
+    <div class="credits-section">
+      <h3>Image Credits</h3>
+      <div id="creditsList"></div>
+    </div>
+  </div>
+
+  <!-- Settings Screen -->
+  <div id="settingsScreen" class="screen">
+    <h2>Settings</h2>
+    <div class="settings-panel">
+      <div class="setting-row">
+        <span class="setting-label">Game Mode</span>
+        <select id="gameMode">
+          <option value="classic">Classic (Multiple Choice)</option>
+          <option value="expert">Expert (Type Answer)</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Reveal Effect</span>
+        <select id="revealEffect">
+          <option value="random">Random</option>
+          <option value="zoom">Extreme Zoom</option>
+          <option value="pixelate">Pixelation</option>
+          <option value="tiles">Tiles Flip</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Sound Effects</span>
+        <select id="soundEnabled">
+          <option value="true">On</option>
+          <option value="false">Off</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn" onclick="game.showMenu()">Back to Menu</button>
+  </div>
+
+  <!-- Game Screen -->
+  <div id="gameScreen" class="screen">
+    <div class="game-info">
+      <div class="info-item">
+        <div class="info-value" id="scoreDisplay">0</div>
+        <div class="info-label">Score</div>
+      </div>
+      <div class="info-item">
+        <div class="info-value" id="roundDisplay">1/10</div>
+        <div class="info-label">Round</div>
+      </div>
+      <div class="info-item">
+        <div class="info-value">
+          <span class="life" id="life1">❤️</span>
+          <span class="life" id="life2">❤️</span>
+          <span class="life" id="life3">❤️</span>
+        </div>
+        <div class="info-label">Lives</div>
+      </div>
+      <div class="info-item">
+        <div class="info-value" id="streakDisplay">0</div>
+        <div class="info-label">Streak</div>
+      </div>
+    </div>
+
+    <div class="reveal-container">
+      <canvas id="revealCanvas"></canvas>
+    </div>
+
+    <div class="question-text" id="questionText">What animal is this?</div>
+
+    <div id="answerArea" class="answer-grid"></div>
+
+    <button class="btn" id="nextBtn" onclick="game.nextRound()" style="display:none;">Next Round</button>
+  </div>
+
+  <!-- Round Result Screen -->
+  <div id="roundResultScreen" class="screen">
+    <div class="round-reveal">
+      <img id="resultImage" src="" alt="" style="display:none;">
+      <div id="imagePlaceholder" class="placeholder" style="display:none;"></div>
+      <h2 id="resultAnimalName" style="margin-bottom: 15px;"></h2>
+      <dl class="animal-facts" id="animalFacts"></dl>
+    </div>
+    <div class="credits-section">
+      <h3>Photo Credit</h3>
+      <div id="roundCredit"></div>
+    </div>
+    <button class="btn" onclick="game.nextRound()">Continue</button>
+  </div>
+
+  <!-- End Screen -->
+  <div id="endScreen" class="screen">
+    <div class="result-screen">
+      <h2>Game Over!</h2>
+      <div class="final-score" id="finalScore">0</div>
+      
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-value" id="finalAccuracy">0%</div>
+          <div class="stat-label">Accuracy</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="finalStreak">0</div>
+          <div class="stat-label">Best Streak</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="finalCorrect">0</div>
+          <div class="stat-label">Correct</div>
+        </div>
+      </div>
+
+      <h3 style="margin: 30px 0 15px;">Your Answers</h3>
+      <div class="animal-grid" id="answerGrid"></div>
+
+      <button class="btn" onclick="game.showMenu()">Back to Menu</button>
+      <button class="btn btn-secondary" onclick="game.startGame()">Play Again</button>
+    </div>
+  </div>
+
+  <!-- Field Guide Screen -->
+  <div id="fieldGuideScreen" class="screen">
+    <h2>Field Guide</h2>
+    <div class="animal-grid" id="fieldGuideGrid"></div>
+    <button class="btn" onclick="game.showMenu()">Back to Menu</button>
+  </div>
+
+  <!-- Leaderboard Screen -->
+  <div id="leaderboardScreen" class="screen">
+    <h2>Top 10 Scores</h2>
+    <div class="leaderboard" id="leaderboardList"></div>
+    <button class="btn" onclick="game.showMenu()">Back to Menu</button>
+  </div>
+</div>
+
+<canvas class="confetti-canvas" id="confettiCanvas"></canvas>
+
+<script>
+const ANIMALS = [
+  {
+    name: "red fox",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Alaska_Red_Fox_%28Vulpes_vulpes%29.jpg/1280px-Alaska_Red_Fox_%28Vulpes_vulpes%29.jpg",
+    author: "Gregory \"Slobirdr\" Smith",
+    license: "CC BY-SA 2.0",
+    source: "https://commons.wikimedia.org/wiki/File:Alaska_Red_Fox_(Vulpes_vulpes).jpg",
+    scientific: "Vulpes vulpes",
+    habitat: "Forests, grasslands, deserts, mountains, and urban areas worldwide",
+    diet: "Omnivore - small mammals, birds, insects, fruits, and carrion",
+    fact: "Red foxes are one of the most widespread carnivores on Earth, found on every continent except Antarctica. They can hear prey moving under snow and leap to catch them."
+  },
+  {
+    name: "snow leopard",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Panthera_uncia_-_Zoo_Karlsruhe.jpg/1280px-Panthera_uncia_-_Zoo_Karlsruhe.jpg",
+    author: "H. Zell",
+    license: "CC BY-SA 3.0",
+    source: "https://commons.wikimedia.org/wiki/File:Panthera_uncia_-_Zoo_Karlsruhe.jpg",
+    scientific: "Panthera uncia",
+    habitat: "High mountains of Central Asia, typically 3,000-4,500m elevation",
+    diet: "Carnivore - blue sheep, ibex, marmots, and hare",
+    fact: "Snow leopards cannot roar due to their incomplete larynx. They use their long thick tail for balance and as a warm wrap in freezing temperatures."
+  },
+  {
+    name: "European bison",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/Bison_bonasus_bonasus.jpg/1280px-Bison_bonasus_bonasus.jpg",
+    author: "Michael Gäbler",
+    license: "CC BY-SA 3.0",
+    source: "https://commons.wikimedia.org/wiki/File:Bison_bonasus_bonasus.jpg",
+    scientific: "Bison bonasus",
+    habitat: "Temperate deciduous forests of Europe",
+    diet: "Herbivore - grasses, herbs, shrubs, and tree bark",
+    fact: "European bison are Europe's largest terrestrial mammal. They were hunted to extinction in the wild by the early 1920s but conservation efforts saved them from extinction."
+  },
+  {
+    name: "Atlantic puffin",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/02_Atlantic_puffin_on_Treshnish_Isles_by_Romaniviatores.jpg/1280px-02_Atlantic_puffin_on_Treshnish_Isles_by_Romaniviatores.jpg",
+    author: "Romaniviatores",
+    license: "CC BY-SA 4.0",
+    source: "https://commons.wikimedia.org/wiki/File:02_Atlantic_puffin_on_Treshnish_Isles_by_Romaniviatores.jpg",
+    scientific: "Fratercula arctica",
+    habitat: "North Atlantic islands and coastal cliffs",
+    diet: "Small fish, especially sand eels, and squid",
+    fact: "Atlantic puffins can catch up to 60 small fish in one dive and carry them crosswise in their beaks, which has special ridges to keep prey from slipping."
+  },
+  {
+    name: "giraffe",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Giraffa_camelopardalis_%28Girafe%29_-_382.jpg/1280px-Giraffa_camelopardalis_%28Girafe%29_-_382.jpg",
+    author: "William Crochot (Medium69)",
+    license: "CC BY-SA 4.0",
+    source: "https://commons.wikimedia.org/wiki/File:Giraffa_camelopardalis_(Girafe)_-_382.jpg",
+    scientific: "Giraffa camelopardalis",
+    habitat: "African savannas and open woodlands",
+    diet: "Herbivore - primarily acacia leaves, but also other trees and shrubs",
+    fact: "Giraffes have the same number of neck vertebrae as humans - just seven, but each is extremely elongated. Their tongues can be 45cm long to strip leaves from thorny acacia trees."
+  },
+  {
+    name: "axolotl",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/6_maja_06_r._ZOO_204.jpg/1280px-6_maja_06_r._ZOO_204.jpg",
+    author: "Monika Korzeniec",
+    license: "CC BY-SA 3.0",
+    source: "https://commons.wikimedia.org/wiki/File:6_maja_06_r._ZOO_204.jpg",
+    scientific: "Ambystoma mexicanum",
+    habitat: "Only found in the lakes complex of Xochimilco near Mexico City",
+    diet: "Carnivore - worms, insect larvae, small fish, and crustaceans",
+    fact: "Axolotls are neotenic, meaning they retain juvenile features like external gills throughout adulthood. They can regenerate entire limbs, spinal cord, heart, and even parts of their brain."
+  },
+  {
+    name: "mandarin duck",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/Aix_galericulata_%28Male%29%2C_Richmond_Park%2C_UK_-_May_2013.jpg/1280px-Aix_galericulata_%28Male%29%2C_Richmond_Park%2C_UK_-_May_2013.jpg",
+    author: "Diliff",
+    license: "CC BY 3.0",
+    source: "https://commons.wikimedia.org/wiki/File:Aix_galericulata_(Male),_Richmond_Park,_UK_-_May_2013.jpg",
+    scientific: "Aix galericulata",
+    habitat: "Forested ponds and slow-flowing rivers in East Asia",
+    diet: "Omnivore - seeds, berries, insects, small fish, and amphibians",
+    fact: "Mandarin ducks are highly ornamental waterfowl. The male's elaborate plumage includes 'sail' feathers that stand erect during courtship displays."
+  },
+  {
+    name: "Eurasian lynx",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Portrait_of_a_Carpathian_Lynx.jpg/1280px-Portrait_of_a_Carpathian_Lynx.jpg",
+    author: "Wilfredo Rodríguez (Wilfredor)",
+    license: "CC0",
+    source: "https://commons.wikimedia.org/wiki/File:Portrait_of_a_Carpathian_Lynx.jpg",
+    scientific: "Lynx lynx",
+    habitat: "Boreal forests and montane areas of Eurasia",
+    diet: "Carnivore - hare, roe deer, marmot, and young deer",
+    fact: "Eurasian lynx have large padded paws that act like snowshoes, allowing them to move silently through deep snow to ambush prey."
+  },
+  {
+    name: "red panda",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a7/Ailurus_fulgens_%28Panda_roux%29_-_128.jpg/1280px-Ailurus_fulgens_%28Panda_roux%29_-_128.jpg",
+    author: "William Crochot (Medium69)",
+    license: "CC BY-SA 4.0",
+    source: "https://commons.wikimedia.org/wiki/File:Ailurus_fulgens_(Panda_roux)_-_128.jpg",
+    scientific: "Ailurus fulgens",
+    habitat: "Temperate forests of the eastern Himalayas and southwestern China",
+    diet: "Herbivore - primarily bamboo leaves, but also berries, eggs, and insects",
+    fact: "Red pandas are the only living members of their family Ailuridae. They use their long bushy tail to communicate and as a warm cover when sleeping in trees."
+  },
+  {
+    name: "koala",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/05/Koala_%28Phascolarctos_cinereus%29%2C_S%C3%ADdney%2C_Australia18.JPG/1280px-Koala_%28Phascolarctos_cinereus%29%2C_S%C3%ADdney%2C_Australia18.JPG",
+    author: "Diego Delso",
+    license: "CC BY 3.0",
+    source: "https://commons.wikimedia.org/wiki/File:Koala_(Phascolarctos_cinereus),_S%C3%ADdney,_Australia18.JPG",
+    scientific: "Phascolarctos cinereus",
+    habitat: "Eucalyptus forests and woodlands of eastern Australia",
+    diet: "Herbivore - eucalyptus leaves, which are toxic to most other animals",
+    fact: "Koalas sleep 18-22 hours per day to conserve energy from their low-nutrient eucalyptus diet. Their fingerprints are remarkably similar to human fingerprints."
+  },
+  {
+    name: "Bengal tiger",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/Bengal_tiger_%28Panthera_tigris_tigris%29_female_3.jpg/1280px-Bengal_tiger_%28Panthera_tigris_tigris%29_female_3.jpg",
+    author: "Charles J. Sharp",
+    license: "CC BY-SA 4.0",
+    source: "https://commons.wikimedia.org/wiki/File:Bengal_tiger_(Panthera_tigris_tigris)_female_3.jpg",
+    scientific: "Panthera tigris tigris",
+    habitat: "Tropical and subtropical forests of the Indian subcontinent",
+    diet: "Carnivore - deer, wild boar, water buffalo, and primates",
+    fact: "Bengal tigers have distinctive stripe patterns that are unique to each individual, like human fingerprints. They are excellent swimmers and often enjoy bathing to cool off."
+  },
+  {
+    name: "strawberry poison dart frog",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Oophaga_pumilio_33426838.jpg/1280px-Oophaga_pumilio_33426838.jpg",
+    author: "Lara Maleen Beckmann",
+    license: "CC BY 4.0",
+    source: "https://commons.wikimedia.org/wiki/File:Oophaga_pumilio_33426838.jpg",
+    scientific: "Oophaga pumilio",
+    habitat: "Tropical rainforests of Central America",
+    diet: "Insectivore - ants, mites, and other small arthropods",
+    fact: "Strawberry poison dart frogs secrete batrachotoxin through their skin, which is derived from their diet of poison ants and mites. In captivity, they lose their toxicity."
+  },
+  {
+    name: "barn owl",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5f/Kerkuil_Andr%C3%A9.JPG/1280px-Kerkuil_Andr%C3%A9.JPG",
+    author: "André Eijkenaar",
+    license: "CC BY 3.0 nl",
+    source: "https://commons.wikimedia.org/wiki/File:Kerkuil_Andr%C3%A9.JPG",
+    scientific: "Tyto alba",
+    habitat: "Open country, farmland, and barns worldwide",
+    diet: "Carnivore - small mammals, especially mice and voles",
+    fact: "Barn owls can fly silently due to specialized feather structure that breaks up air turbulence. They can hear prey in complete darkness and plunge dive feet-first into vegetation."
+  },
+  {
+    name: "common octopus",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Octopus_vulgaris_03.jpg/1280px-Octopus_vulgaris_03.jpg",
+    author: "H. Zell",
+    license: "CC BY-SA 3.0",
+    source: "https://commons.wikimedia.org/wiki/File:Octopus_vulgaris_03.jpg",
+    scientific: "Octopus vulgaris",
+    habitat: "Rocky bottom habitats in temperate and tropical seas",
+    diet: "Carnivore - crabs, clams, and other mollusks",
+    fact: "Common octopuses have three hearts and blue blood. Two-thirds of their neurons are in their arms, allowing each arm to act with a degree of independence."
+  },
+  {
+    name: "chameleon",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Oustalet%27s_chameleon_%28Furcifer_oustaleti%29_juvenile_Montagne_d%E2%80%99Ambre.jpg/1280px-Oustalet%27s_chameleon_%28Furcifer_oustaleti%29_juvenile_Montagne_d%E2%80%99Ambre.jpg",
+    author: "Charles J. Sharp",
+    license: "CC BY-SA 4.0",
+    source: "https://commons.wikimedia.org/wiki/File:Oustalet%27s_chameleon_(Furcifer_oustaleti)_juvenile_Montagne_d%E2%80%99Ambre.jpg",
+    scientific: "Furcifer oustaleti",
+    habitat: "Dry forests of Madagascar",
+    diet: "Carnivore - insects, other reptiles, and small vertebrates",
+    fact: "Oustalet's chameleon is the largest chameleon species, reaching 68cm in length. Their eyes can move independently and focus on two different things simultaneously."
+  },
+  {
+    name: "polar bear",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Polar_bear_%28Ursus_maritimus%29_in_Krossfjord%2C_Svalbard.jpg/1280px-Polar_bear_%28Ursus_maritimus%29_in_Krossfjord%2C_Svalbard.jpg",
+    author: "AWeith",
+    license: "CC BY-SA 4.0",
+    source: "https://commons.wikimedia.org/wiki/File:Polar_bear_(Ursus_maritimus)_in_Krossfjord,_Svalbard.jpg",
+    scientific: "Ursus maritimus",
+    habitat: "Arctic sea ice and coastal areas",
+    diet: "Carnivore - primarily ringed seals, but also walruses and whales",
+    fact: "Polar bears have black skin under their white fur to absorb heat. Their fur is actually transparent, not white, and appears white due to light scattering."
+  }
+];
+
+class WildlifeGame {
+  constructor() {
+    this.currentRound = 0;
+    this.score = 0;
+    this.lives = 3;
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.correctAnswers = 0;
+    this.totalAnswers = 0;
+    this.roundAnimals = [];
+    this.playerAnswers = [];
+    this.gameMode = 'classic';
+    this.revealEffect = 'random';
+    this.soundEnabled = true;
+    this.audioContext = null;
+    this.revealAnimation = null;
+    this.currentAnimal = null;
+    this.roundStartTime = 0;
+    this.revealComplete = false;
+    this.confettiParticles = [];
+    
+    this.init();
+  }
+
+  init() {
+    this.loadSettings();
+    this.renderCredits();
+    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  }
+
+  loadSettings() {
+    this.gameMode = localStorage.getItem('gameMode') || 'classic';
+    this.revealEffect = localStorage.getItem('revealEffect') || 'random';
+    this.soundEnabled = localStorage.getItem('soundEnabled') !== 'false';
+    
+    document.getElementById('gameMode').value = this.gameMode;
+    document.getElementById('revealEffect').value = this.revealEffect;
+    document.getElementById('soundEnabled').value = this.soundEnabled.toString();
+    
+    document.getElementById('gameMode').addEventListener('change', (e) => {
+      this.gameMode = e.target.value;
+      localStorage.setItem('gameMode', this.gameMode);
+    });
+    
+    document.getElementById('revealEffect').addEventListener('change', (e) => {
+      this.revealEffect = e.target.value;
+      localStorage.setItem('revealEffect', this.revealEffect);
+    });
+    
+    document.getElementById('soundEnabled').addEventListener('change', (e) => {
+      this.soundEnabled = e.target.value === 'true';
+      localStorage.setItem('soundEnabled', this.soundEnabled.toString());
+    });
+  }
+
+  renderCredits() {
+    const creditsList = document.getElementById('creditsList');
+    creditsList.innerHTML = ANIMALS.map(a => `
+      <div class="credit-item">
+        <strong>${a.name}</strong> by ${a.author} | 
+        <a href="${a.source}" target="_blank" rel="noopener">${a.license}</a>
+      </div>
+    `).join('');
+  }
+
+  showScreen(screenId) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(screenId).classList.add('active');
+  }
+
+  showMenu() {
+    this.showScreen('menuScreen');
+  }
+
+  showSettings() {
+    this.showScreen('settingsScreen');
+  }
+
+  showFieldGuide() {
+    const grid = document.getElementById('fieldGuideGrid');
+    grid.innerHTML = ANIMALS.map(a => `
+      <div class="animal-card">
+        <img src="${a.url}" alt="${a.name}" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+        <div class="placeholder" style="display:none;">${a.name}</div>
+        <div class="animal-name">${a.name}</div>
+        <div style="font-size: 0.85rem; color: #888;">${a.scientific}</div>
+        <div style="font-size: 0.8rem; color: #666; margin-top: 8px;">
+          <div><strong>Habitat:</strong> ${a.habitat}</div>
+          <div><strong>Diet:</strong> ${a.diet}</div>
+          <div style="margin-top: 5px;"><strong>Fact:</strong> ${a.fact}</div>
+        </div>
+      </div>
+    `).join('');
+    this.showScreen('fieldGuideScreen');
+  }
+
+  showLeaderboard() {
+    const scores = this.getLeaderboard();
+    const list = document.getElementById('leaderboardList');
+    
+    if (scores.length === 0) {
+      list.innerHTML = '<p style="color: #888;">No scores yet. Play a game!</p>';
+    } else {
+      list.innerHTML = scores.map((entry, i) => `
+        <div class="leaderboard-entry">
+          <span class="rank">#${i + 1}</span>
+          <span class="name">${entry.name}</span>
+          <span class="score">${entry.score} pts</span>
+        </div>
+      `).join('');
+    }
+    
+    this.showScreen('leaderboardScreen');
+  }
+
+  getLeaderboard() {
+    const scores = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+    return scores.sort((a, b) => b.score - a.score).slice(0, 10);
+  }
+
+  saveScore(score) {
+    const name = prompt('Enter your name for the leaderboard:') || 'Anonymous';
+    const scores = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+    scores.push({ name, score, date: Date.now() });
+    scores.sort((a, b) => b.score - a.score);
+    localStorage.setItem('leaderboard', JSON.stringify(scores.slice(0, 10)));
+  }
+
+  startGame() {
+    this.currentRound = 0;
+    this.score = 0;
+    this.lives = 3;
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.correctAnswers = 0;
+    this.totalAnswers = 0;
+    this.playerAnswers = [];
+    
+    // Select 10 random animals
+    const shuffled = [...ANIMALS].sort(() => Math.random() - 0.5);
+    this.roundAnimals = shuffled.slice(0, 10);
+    
+    this.showScreen('gameScreen');
+    this.updateGameInfo();
+    this.startRound();
+  }
+
+  updateGameInfo() {
+    document.getElementById('scoreDisplay').textContent = this.score;
+    document.getElementById('roundDisplay').textContent = `${this.currentRound + 1}/10`;
+    document.getElementById('streakDisplay').textContent = this.streak;
+    
+    for (let i = 1; i <= 3; i++) {
+      const lifeEl = document.getElementById(`life${i}`);
+      lifeEl.textContent = i <= this.lives ? '❤️' : '🖤';
+    }
+  }
+
+  startRound() {
+    this.currentAnimal = this.roundAnimals[this.currentRound];
+    this.roundStartTime = Date.now();
+    this.revealComplete = false;
+    document.getElementById('nextBtn').style.display = 'none';
+    
+    this.updateGameInfo();
+    
+    // Set up canvas
+    const canvas = document.getElementById('revealCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = canvas.parentElement;
+    canvas.width = container.clientWidth;
+    canvas.height = container.clientHeight;
+    
+    // Load image
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      this.startRevealEffect(img, ctx);
+    };
+    img.onerror = () => {
+      ctx.fillStyle = '#2d3748';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#888';
+      ctx.font = '20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.currentAnimal.name, canvas.width / 2, canvas.height / 2);
+    };
+    img.src = this.currentAnimal.url;
+    
+    // Set up answer area
+    this.setupAnswerArea();
+  }
+
+  setupAnswerArea() {
+    const answerArea = document.getElementById('answerArea');
+    answerArea.innerHTML = '';
+    
+    if (this.gameMode === 'classic') {
+      // Classic mode: 4 buttons
+      const correctAnswer = this.currentAnimal.name;
+      const wrongAnswers = ANIMALS
+        .filter(a => a.name !== correctAnswer)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 3)
+        .map(a => a.name);
+      
+      const allAnswers = [correctAnswer, ...wrongAnswers].sort(() => Math.random() - 0.5);
+      
+      allAnswers.forEach((answer, index) => {
+        const btn = document.createElement('button');
+        btn.className = 'answer-btn';
+        btn.textContent = `${index + 1}. ${answer}`;
+        btn.onclick = () => this.checkAnswer(answer, correctAnswer);
+        btn.dataset.answer = answer;
+        answerArea.appendChild(btn);
+      });
+      
+      // Keyboard support
+      this.keyHandler = (e) => {
+        if (e.key >= '1' && e.key <= '4') {
+          const index = parseInt(e.key) - 1;
+          const buttons = answerArea.querySelectorAll('.answer-btn');
+          if (buttons[index]) {
+            buttons[index].click();
+          }
+        }
+      };
+      document.addEventListener('keydown', this.keyHandler);
+      
+    } else {
+      // Expert mode: text input
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'expert-input';
+      input.placeholder = 'Type the animal name...';
+      input.autofocus = true;
+      
+      const submitBtn = document.createElement('button');
+      submitBtn.className = 'btn';
+      submitBtn.textContent = 'Submit';
+      submitBtn.onclick = () => this.checkAnswer(input.value.trim().toLowerCase(), this.currentAnimal.name);
+      
+      input.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+          submitBtn.click();
+        }
+      });
+      
+      answerArea.appendChild(input);
+      answerArea.appendChild(submitBtn);
+    }
+  }
+
+  startRevealEffect(img, ctx) {
+    const effects = ['zoom', 'pixelate', 'tiles'];
+    let effect = this.revealEffect;
+    
+    if (effect === 'random') {
+      effect = effects[Math.floor(Math.random() * effects.length)];
+    }
+    
+    const duration = 15000; // 15 seconds
+    const startTime = Date.now();
+    
+    const animate = () => {
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      
+      switch (effect) {
+        case 'zoom':
+          this.drawZoomEffect(img, ctx, progress);
+          break;
+        case 'pixelate':
+          this.drawPixelateEffect(img, ctx, progress);
+          break;
+        case 'tiles':
+          this.drawTilesEffect(img, ctx, progress);
+          break;
+      }
+      
+      // Sound effect for last 3 seconds
+      if (elapsed > duration - 3000 && elapsed <= duration) {
+        if (Math.floor(elapsed / 1000) !== Math.floor((elapsed - 16) / 1000)) {
+          this.playTickSound();
+        }
+      }
+      
+      if (progress < 1) {
+        this.revealAnimation = requestAnimationFrame(animate);
+      } else {
+        this.revealComplete = true;
+        this.playRevealCompleteSound();
+      }
+    };
+    
+    animate();
+  }
+
+  drawZoomEffect(img, ctx, progress) {
+    const scale = 0.1 + (progress * 0.9); // Start at 10%, end at 100%
+    const x = (img.width * scale) / 2;
+    const y = (img.height * scale) / 2;
+    
+    ctx.save();
+    ctx.translate(ctx.canvas.width / 2, ctx.canvas.height / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-ctx.canvas.width / 2, -ctx.canvas.height / 2);
+    ctx.drawImage(img, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  }
+
+  drawPixelateEffect(img, ctx, progress) {
+    const pixelSize = Math.max(1, Math.floor(50 * (1 - progress)));
+    
+    for (let y = 0; y < ctx.canvas.height; y += pixelSize) {
+      for (let x = 0; x < ctx.canvas.width; x += pixelSize) {
+        ctx.drawImage(
+          img,
+          x * img.width / ctx.canvas.width,
+          y * img.height / ctx.canvas.height,
+          pixelSize * img.width / ctx.canvas.width,
+          pixelSize * img.height / ctx.canvas.height,
+          x, y, pixelSize, pixelSize
+        );
+      }
+    }
+  }
+
+  drawTilesEffect(img, ctx, progress) {
+    const tileSize = 40;
+    const tilesX = Math.ceil(ctx.canvas.width / tileSize);
+    const tilesY = Math.ceil(ctx.canvas.height / tileSize);
+    const totalTiles = tilesX * tilesY;
+    const revealedTiles = Math.floor(progress * totalTiles);
+    
+    for (let i = 0; i < revealedTiles; i++) {
+      const x = (i % tilesX) * tileSize;
+      const y = Math.floor(i / tilesX) * tileSize;
+      
+      ctx.drawImage(
+        img,
+        x * img.width / ctx.canvas.width,
+        y * img.height / ctx.canvas.height,
+        tileSize * img.width / ctx.canvas.width,
+        tileSize * img.height / ctx.canvas.height,
+        x, y, tileSize, tileSize
+      );
+    }
+  }
+
+  checkAnswer(answer, correctAnswer) {
+    if (this.revealComplete || this.gameMode === 'expert') {
+      const isCorrect = answer === correctAnswer || 
+                        this.isAnswerClose(answer, correctAnswer);
+      
+      this.totalAnswers++;
+      
+      if (isCorrect) {
+        this.correctAnswers++;
+        this.streak++;
+        this.bestStreak = Math.max(this.bestStreak, this.streak);
+        
+        // Score based on speed
+        const timeTaken = Date.now() - this.roundStartTime;
+        const timeBonus = Math.max(0, 1000 - timeTaken);
+        const streakMultiplier = 1 + (this.streak - 1) * 0.1;
+        const points = Math.floor((100 + timeBonus) * streakMultiplier);
+        
+        this.score += points;
+        this.playCorrectSound();
+      } else {
+        this.lives--;
+        this.streak = 0;
+        this.playWrongSound();
+      }
+      
+      this.playerAnswers.push({
+        animal: correctAnswer,
+        correct: isCorrect
+      });
+      
+      this.updateGameInfo();
+      this.showRoundResult();
+    }
+  }
+
+  isAnswerClose(answer, correct) {
+    // Simple fuzzy matching for typos
+    const distance = this.levenshteinDistance(answer, correct);
+    return distance <= 2;
+  }
+
+  levenshteinDistance(a, b) {
+    const matrix = [];
+    
+    for (let i = 0; i <= b.length; i++) {
+      matrix[i] = [i];
+    }
+    
+    for (let j = 0; j <= a.length; j++) {
+      matrix[0][j] = j;
+    }
+    
+    for (let i = 1; i <= b.length; i++) {
+      for (let j = 1; j <= a.length; j++) {
+        if (b.charAt(i - 1) === a.charAt(j - 1)) {
+          matrix[i][j] = matrix[i - 1][j - 1];
+        } else {
+          matrix[i][j] = Math.min(
+            matrix[i - 1][j - 1] + 1,
+            matrix[i][j - 1] + 1,
+            matrix[i - 1][j] + 1
+          );
+        }
+      }
+    }
+    
+    return matrix[b.length][a.length];
+  }
+
+  showRoundResult() {
+    document.getElementById('nextBtn').style.display = 'none';
+    
+    const resultImage = document.getElementById('resultImage');
+    const placeholder = document.getElementById('imagePlaceholder');
+    const animalName = document.getElementById('resultAnimalName');
+    const facts = document.getElementById('animalFacts');
+    const credit = document.getElementById('roundCredit');
+    
+    resultImage.src = this.currentAnimal.url;
+    resultImage.alt = this.currentAnimal.name;
+    resultImage.style.display = 'block';
+    placeholder.style.display = 'none';
+    
+    animalName.textContent = this.currentAnimal.name;
+    
+    facts.innerHTML = `
+      <dt>Scientific Name</dt>
+      <dd>${this.currentAnimal.scientific}</dd>
+      <dt>Habitat</dt>
+      <dd>${this.currentAnimal.habitat}</dd>
+      <dt>Diet</dt>
+      <dd>${this.currentAnimal.diet}</dd>
+      <dt>Surprising Fact</dt>
+      <dd>${this.currentAnimal.fact}</dd>
+    `;
+    
+    credit.innerHTML = `
+      <div class="credit-item">
+        Photo by ${this.currentAnimal.author} | 
+        <a href="${this.currentAnimal.source}" target="_blank" rel="noopener">${this.currentAnimal.license}</a>
+      </div>
+    `;
+    
+    this.showScreen('roundResultScreen');
+    
+    // Check if game is over
+    if (this.lives <= 0 || this.currentRound >= 9) {
+      document.getElementById('nextBtn').style.display = 'block';
+    }
+  }
+
+  nextRound() {
+    document.removeEventListener('keydown', this.keyHandler);
+    
+    if (this.lives <= 0) {
+      this.endGame();
+      return;
+    }
+    
+    if (this.currentRound >= 9) {
+      this.endGame();
+      return;
+    }
+    
+    this.currentRound++;
+    this.startRound();
+  }
+
+  endGame() {
+    const accuracy = this.totalAnswers > 0 ? Math.round((this.correctAnswers / this.totalAnswers) * 100) : 0;
+    
+    document.getElementById('finalScore').textContent = this.score;
+    document.getElementById('finalAccuracy').textContent = accuracy + '%';
+    document.getElementById('finalStreak').textContent = this.bestStreak;
+    document.getElementById('finalCorrect').textContent = this.correctAnswers;
+    
+    // Show answer grid
+    const answerGrid = document.getElementById('answerGrid');
+    answerGrid.innerHTML = this.playerAnswers.map(pa => {
+      const animal = ANIMALS.find(a => a.name === pa.animal);
+      return `
+        <div class="animal-card">
+          <img src="${animal.url}" alt="${animal.name}" loading="lazy">
+          <div class="animal-name">${animal.name}</div>
+          <div class="animal-result">${pa.correct ? '✅' : '❌'}</div>
+        </div>
+      `;
+    }).join('');
+    
+    this.saveScore(this.score);
+    
+    // Confetti for perfect game
+    if (this.correctAnswers === this.totalAnswers && this.totalAnswers === 10) {
+      this.startConfetti();
+    }
+    
+    this.showScreen('endScreen');
+  }
+
+  playCorrectSound() {
+    if (!this.soundEnabled) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    oscillator.frequency.value = 523.25; // C5
+    oscillator.type = 'sine';
+    
+    gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.3);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.3);
+  }
+
+  playWrongSound() {
+    if (!this.soundEnabled) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    oscillator.frequency.value = 200;
+    oscillator.type = 'sawtooth';
+    
+    gainNode.gain.setValueAtTime(0.3, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.5);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.5);
+  }
+
+  playTickSound() {
+    if (!this.soundEnabled) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    oscillator.frequency.value = 800;
+    oscillator.type = 'square';
+    
+    gainNode.gain.setValueAtTime(0.1, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.05);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.05);
+  }
+
+  playRevealCompleteSound() {
+    if (!this.soundEnabled) return;
+    
+    const oscillator = this.audioContext.createOscillator();
+    const gainNode = this.audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioContext.destination);
+    
+    oscillator.frequency.setValueAtTime(440, this.audioContext.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(880, this.audioContext.currentTime + 0.2);
+    oscillator.type = 'sine';
+    
+    gainNode.gain.setValueAtTime(0.2, this.audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + 0.2);
+    
+    oscillator.start(this.audioContext.currentTime);
+    oscillator.stop(this.audioContext.currentTime + 0.2);
+  }
+
+  startConfetti() {
+    const canvas = document.getElementById('confettiCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    
+    const particles = [];
+    const colors = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff'];
+    
+    for (let i = 0; i < 100; i++) {
+      particles.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height - canvas.height,
+        w: Math.random() * 10 + 5,
+        h: Math.random() * 10 + 5,
+        vx: (Math.random() - 0.5) * 4,
+        vy: Math.random() * 3 + 2,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        rotation: Math.random() * 360,
+        rotationSpeed: (Math.random() - 0.5) * 10
+      });
+    }
+    
+    const animate = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      particles.forEach(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rotation += p.rotationSpeed;
+        
+        if (p.y > canvas.height) {
+          p.y = -10;
+          p.x = Math.random() * canvas.width;
+        }
+        
+        ctx.save();
+        ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
+        ctx.rotate(p.rotation * Math.PI / 180);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      
+      requestAnimationFrame(animate);
+    };
+    
+    animate();
+  }
+}
+
+// Initialize game when page loads
+window.addEventListener('load', () => {
+  window.game = new WildlifeGame();
+});
+</script>
+</body>
+</html>

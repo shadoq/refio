@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sorting Symphony</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#1a1a2e;--surface:#16213e;--surface2:#0f3460;--text:#e0e0e0;--text2:#a0a0b8;
+  --accent:#e94560;--blue:#4a7fb5;--yellow:#f0c040;--red:#e04040;--green:#2ecc71;
+  --bar-gap:1px;--radius:6px;
+}
+html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text)}
+#app{display:flex;height:100%;width:100%}
+#sidebar{width:280px;min-width:240px;background:var(--surface);padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;border-right:1px solid #333}
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+h1{font-size:1.3em;text-align:center;color:var(--accent);margin-bottom:4px;letter-spacing:1px}
+.ctrl-group{background:var(--surface2);border-radius:var(--radius);padding:10px;display:flex;flex-direction:column;gap:6px}
+.ctrl-group label{font-size:.82em;color:var(--text2)}
+.ctrl-group select,.ctrl-group input[type=range]{width:100%;accent-color:var(--accent)}
+.ctrl-group select{background:var(--surface);color:var(--text);border:1px solid #444;border-radius:4px;padding:4px 6px;font-size:.9em}
+.btn-row{display:flex;gap:6px;flex-wrap:wrap}
+button{background:var(--surface2);color:var(--text);border:1px solid #555;border-radius:4px;padding:6px 12px;cursor:pointer;font-size:.85em;transition:background .15s}
+button:hover{background:var(--accent);color:#fff}
+button.active{background:var(--accent);color:#fff}
+#info-bar{background:var(--surface);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.82em;border-bottom:1px solid #333;min-height:36px;align-items:center}
+#info-bar .algo-name{font-weight:700;color:var(--accent);font-size:1.05em}
+#info-bar .complexity{color:var(--text2)}
+#counters{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.78em;color:var(--text2);padding:4px 12px;background:var(--surface);border-bottom:1px solid #222}
+#counters span{white-space:nowrap}
+#counters .val{color:var(--text);font-weight:600}
+#bars-container{flex:1;display:flex;align-items:flex-end;padding:0 4px 4px;gap:var(--bar-gap);overflow:hidden;position:relative}
+#bars-container .bar{flex:1;min-width:0;background:var(--blue);transition:background .08s;border-radius:1px 1px 0 0}
+#bars-container .bar.compare{background:var(--yellow)}
+#bars-container .bar.swap{background:var(--red)}
+#bars-container .bar.sorted{background:var(--green)}
+#hint-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:10;pointer-events:none}
+#hint-overlay span{font-size:1.6em;color:#fff;text-shadow:0 0 20px var(--accent);animation:pulse 1.5s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.6;transform:scale(1)}50%{opacity:1;transform:scale(1.05)}}
+#race-grid{flex:1;display:none;flex-wrap:wrap;overflow-y:auto;padding:4px;gap:4px}
+#race-grid.active{display:flex}
+#single-view{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#single-view.hidden{display:none}
+.race-panel{flex:1 1 calc(25% - 4px);min-width:200px;min-height:180px;background:var(--surface);border-radius:var(--radius);display:flex;flex-direction:column;overflow:hidden;border:1px solid #333}
+.race-panel .rp-header{padding:4px 8px;font-size:.75em;background:var(--surface2);display:flex;justify-content:space-between;align-items:center}
+.race-panel .rp-header .rp-name{font-weight:700;color:var(--accent)}
+.race-panel .rp-header .rp-place{color:var(--green);font-weight:700}
+.race-panel .rp-counters{padding:2px 8px;font-size:.68em;color:var(--text2);display:flex;flex-wrap:wrap;gap:2px 10px}
+.race-panel .rp-bars{flex:1;display:flex;align-items:flex-end;gap:0;padding:0 2px 2px}
+.race-panel .rp-bars .bar{flex:1;min-width:0;background:var(--blue);border-radius:1px 1px 0 0}
+.race-panel .rp-bars .bar.compare{background:var(--yellow)}
+.race-panel .rp-bars .bar.swap{background:var(--red)}
+.race-panel .rp-bars .bar.sorted{background:var(--green)}
+#ranking-table{display:none;width:100%;border-collapse:collapse;font-size:.8em;margin-top:4px}
+#ranking-table.active{display:table}
+#ranking-table th,#ranking-table td{padding:4px 8px;border:1px solid #444;text-align:left}
+#ranking-table th{background:var(--surface2)}
+#ranking-table td{background:var(--surface)}
+.vol-row{display:flex;align-items:center;gap:6px}
+.vol-row input{flex:1}
+.vol-row button{font-size:1.1em;padding:4px 8px;min-width:32px}
+@media(max-width:720px){
+  #app{flex-direction:column}
+  #sidebar{width:100%;min-width:0;flex-direction:row;flex-wrap:wrap;gap:6px;padding:8px;border-right:none;border-bottom:1px solid #333;max-height:40vh;overflow-y:auto}
+  #sidebar h1{width:100%}
+  .ctrl-group{flex:1 1 140px;min-width:120px}
+  .race-panel{flex:1 1 calc(50% - 4px);min-width:160px}
+}
+@media(max-width:400px){
+  .race-panel{flex:1 1 100%;min-width:0}
+  #sidebar{padding:4px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="sidebar">
+<h1>🎵 Sorting Symphony</h1>
+<div class="ctrl-group">
+<label>Algorithm</label>
+<select id="algo-select"></select>
+</div>
+<div class="ctrl-group">
+<label>Quick Sort Pivot</label>
+<select id="pivot-select">
+<option value="last">Last Element</option>
+<option value="random">Random</option>
+<option value="median3">Median of Three</option>
+</select>
+</div>
+<div class="ctrl-group">
+<label>Array Size: <span id="size-val">96</span></label>
+<input type="range" id="size-slider" min="16" max="512" value="96">
+</div>
+<div class="ctrl-group">
+<label>Shape</label>
+<select id="shape-select">
+<option value="random">Random</option>
+<option value="nearly">Nearly Sorted (5% displaced)</option>
+<option value="reversed">Reversed</option>
+<option value="few-unique">Few Unique (5 values)</option>
+</select>
+</div>
+<div class="btn-row">
+<button id="btn-shuffle">🔀 Shuffle</button>
+<button id="btn-start">▶ Start</button>
+<button id="btn-step">⏭ Step</button>
+<button id="btn-reset">↺ Reset</button>
+</div>
+<div class="btn-row">
+<button id="btn-race">🏁 Race View</button>
+<button id="btn-mute">🔊</button>
+</div>
+<div class="ctrl-group">
+<label>Speed: <span id="speed-val">60</span> ops/sec</label>
+<input type="range" id="speed-slider" min="1" max="2000" value="60">
+</div>
+<div class="ctrl-group vol-row">
+<label>Vol</label>
+<input type="range" id="vol-slider" min="0" max="100" value="50">
+</div>
+</div>
+<div id="main">
+<div id="single-view">
+<div id="info-bar">
+<span class="algo-name" id="algo-name"></span>
+<span class="complexity" id="algo-complexity"></span>
+</div>
+<div id="counters"></div>
+<div id="bars-container"></div>
+<div id="hint-overlay"><span>Press Space to start</span></div>
+</div>
+<div id="race-grid"></div>
+<div id="ranking-wrap" style="padding:4px 8px;overflow-y:auto;max-height:30vh;display:none">
+<table id="ranking-table">
+<thead><tr><th>Place</th><th>Algorithm</th><th>Steps</th><th>Comparisons</th></tr></thead>
+<tbody id="ranking-body"></tbody>
+</table>
+</div>
+</div>
+</div>
+<script>
+(function(){
+"use strict";
+
+/* ── Algorithm metadata ── */
+const ALGOS = [
+  {id:'bubble',name:'Bubble Sort',complexity:'Best O(n) · Avg O(n²) · Worst O(n²) · Mem O(1)'},
+  {id:'insertion',name:'Insertion Sort',complexity:'Best O(n) · Avg O(n²) · Worst O(n²) · Mem O(1)'},
+  {id:'selection',name:'Selection Sort',complexity:'Best O(n²) · Avg O(n²) · Worst O(n²) · Mem O(1)'},
+  {id:'merge',name:'Merge Sort',complexity:'Best O(n log n) · Avg O(n log n) · Worst O(n log n) · Mem O(n)'},
+  {id:'quick',name:'Quick Sort',complexity:'Best O(n log n) · Avg O(n log n) · Worst O(n²) · Mem O(log n)'},
+  {id:'heap',name:'Heap Sort',complexity:'Best O(n log n) · Avg O(n log n) · Worst O(n log n) · Mem O(1)'},
+  {id:'shell',name:'Shell Sort',complexity:'Best O(n log n) · Avg O(n^1.25) · Worst O(n²) · Mem O(1)'},
+  {id:'radix',name:'Radix Sort (LSD)',complexity:'Best O(dn) · Avg O(dn) · Worst O(dn) · Mem O(n+b)'}
+];
+
+/* ── Sorting algorithms as generators ── */
+function* bubbleSort(a){
+  const n=a.length;
+  for(let i=0;i<n-1;i++){
+    let swapped=false;
+    for(let j=0;j<n-1-i;j++){
+      yield{type:'compare',indices:[j,j+1]};
+      if(a[j]>a[j+1]){
+        [a[j],a[j+1]]=[a[j+1],a[j]];
+        swapped=true;
+        yield{type:'swap',indices:[j,j+1]};
+      }
+    }
+    if(!swapped)break;
+  }
+}
+
+function* insertionSort(a){
+  const n=a.length;
+  for(let i=1;i<n;i++){
+    let key=a[i],j=i-1;
+    while(j>=0){
+      yield{type:'compare',indices:[j,j+1]};
+      if(a[j]>key){
+        a[j+1]=a[j];
+        yield{type:'swap',indices:[j+1]};
+        j--;
+      }else break;
+    }
+    a[j+1]=key;
+    yield{type:'write',indices:[j+1]};
+  }
+}
+
+function* selectionSort(a){
+  const n=a.length;
+  for(let i=0;i<n-1;i++){
+    let minIdx=i;
+    for(let j=i+1;j<n;j++){
+      yield{type:'compare',indices:[minIdx,j]};
+      if(a[j]<a[minIdx]) minIdx=j;
+    }
+    if(minIdx!==i){
+      [a[i],a[minIdx]]=[a[minIdx],a[i]];
+      yield{type:'swap',indices:[i,minIdx]};
+    }
+  }
+}
+
+function* mergeSort(a){
+  const aux=new Array(a.length);
+  yield* mergeSortHelper(a,aux,0,a.length-1);
+}
+function* mergeSortHelper(a,aux,lo,hi){
+  if(lo>=hi)return;
+  const mid=(lo+hi)>>1;
+  yield* mergeSortHelper(a,aux,lo,mid);
+  yield* mergeSortHelper(a,aux,mid+1,hi);
+  yield* merge(a,aux,lo,mid,hi);
+}
+function* merge(a,aux,lo,mid,hi){
+  for(let i=lo;i<=hi;i++) aux[i]=a[i];
+  let i=lo,j=mid+1,k=lo;
+  while(i<=mid&&j<=hi){
+    yield{type:'compare',indices:[i,j]};
+    if(aux[i]<=aux[j]){a[k]=aux[i];i++;}
+    else{a[k]=aux[j];j++;}
+    yield{type:'write',indices:[k]};
+    k++;
+  }
+  while(i<=mid){a[k]=aux[i];yield{type:'write',indices:[k]};i++;k++;}
+  while(j<=hi){a[k]=aux[j];yield{type:'write',indices:[k]};j++;k++;}
+}
+
+function* quickSort(a,pivotMode){
+  yield* quickSortHelper(a,0,a.length-1,pivotMode);
+}
+function* quickSortHelper(a,lo,hi,pivotMode){
+  if(lo>=hi)return;
+  let pi=yield* partition(a,lo,hi,pivotMode);
+  yield* quickSortHelper(a,lo,pi-1,pivotMode);
+  yield* quickSortHelper(a,pi+1,hi,pivotMode);
+}
+function* partition(a,lo,hi,pivotMode){
+  let pivotIdx;
+  if(pivotMode==='last'){
+    pivotIdx=hi;
+  }else if(pivotMode==='random'){
+    pivotIdx=lo+Math.floor(Math.random()*(hi-lo+1));
+    [a[pivotIdx],a[hi]]=[a[hi],a[pivotIdx]];
+    yield{type:'swap',indices:[pivotIdx,hi]};
+    pivotIdx=hi;
+  }else{
+    const mid=(lo+hi)>>1;
+    if(a[lo]>a[mid]){[a[lo],a[mid]]=[a[mid],a[lo]];yield{type:'swap',indices:[lo,mid]};}
+    if(a[lo]>a[hi]){[a[lo],a[hi]]=[a[hi],a[lo]];yield{type:'swap',indices:[lo,hi]};}
+    if(a[mid]>a[hi]){[a[mid],a[hi]]=[a[hi],a[mid]];yield{type:'swap',indices:[mid,hi]};}
+    [a[mid],a[hi]]=[a[hi],a[mid]];
+    yield{type:'swap',indices:[mid,hi]};
+    pivotIdx=hi;
+  }
+  const pivot=a[pivotIdx];
+  let i=lo;
+  for(let j=lo;j<hi;j++){
+    yield{type:'compare',indices:[j,pivotIdx]};
+    if(a[j]<=pivot){
+      if(j!==i){[a[i],a[j]]=[a[j],a[i]];yield{type:'swap',indices:[i,j]};}
+      i++;
+    }
+  }
+  [a[i],a[pivotIdx]]=[a[pivotIdx],a[i]];
+  yield{type:'swap',indices:[i,pivotIdx]};
+  return i;
+}
+
+function* heapSort(a){
+  const n=a.length;
+  for(let i=Math.floor(n/2)-1;i>=0;i--){
+    yield* siftDown(a,n,i);
+  }
+  for(let i=n-1;i>0;i--){
+    [a[0],a[i]]=[a[i],a[0]];
+    yield{type:'swap',indices:[0,i]};
+    yield* siftDown(a,i,0);
+  }
+}
+function* siftDown(a,n,i){
+  while(true){
+    let largest=i,l=2*i+1,r=2*i+2;
+    if(l<n){
+      yield{type:'compare',indices:[l,r<n?r:l]};
+      if(a[l]>a[largest])largest=l;
+    }
+    if(r<n){
+      yield{type:'compare',indices:[r,largest]};
+      if(a[r]>a[largest])largest=r;
+    }
+    if(largest===i)break;
+    [a[i],a[largest]]=[a[largest],a[i]];
+    yield{type:'swap',indices:[i,largest]};
+    i=largest;
+  }
+}
+
+function* shellSort(a){
+  const ciura=[701,313,132,57,23,10,4,1];
+  const n=a.length;
+  let gaps=ciura.filter(g=>g<n);
+  if(gaps[gaps.length-1]!==1)gaps.push(1);
+  for(const gap of gaps){
+    for(let i=gap;i<n;i++){
+      let temp=a[i],j=i;
+      while(j>=gap){
+        yield{type:'compare',indices:[j-gap,j]};
+        if(a[j-gap]>temp){a[j]=a[j-gap];yield{type:'swap',indices:[j]};j-=gap;}
+        else break;
+      }
+      a[j]=temp;
+      yield{type:'write',indices:[j]};
+    }
+  }
+}
+
+function* radixSort(a){
+  const n=a.length;
+  if(n===0)return;
+  let maxVal=Math.max(...a);
+  let exp=1;
+  let pass=0;
+  while(true){
+    const buckets=Array.from({length:10},()=>[]);
+    for(let i=0;i<n;i++){
+      const digit=Math.floor(a[i]/exp)%10;
+      yield{type:'compare',indices:[i,i]};
+      buckets[digit].push({val:a[i],origIdx:i});
+    }
+    let idx=0;
+    for(let d=0;d<10;d++){
+      for(const item of buckets[d]){
+        a[idx]=item.val;
+        yield{type:'write',indices:[idx]};
+        idx++;
+      }
+    }
+    pass++;
+    maxVal=Math.floor(maxVal/exp);
+    if(maxVal===0)break;
+    exp*=10;
+  }
+}
+
+function getGenerator(id,arr,pivotMode){
+  switch(id){
+    case'bubble':return bubbleSort(arr);
+    case'insertion':return insertionSort(arr);
+    case'selection':return selectionSort(arr);
+    case'merge':return mergeSort(arr);
+    case'quick':return quickSort(arr,pivotMode||'last');
+    case'heap':return heapSort(arr);
+    case'shell':return shellSort(arr);
+    case'radix':return radixSort(arr);
+  }
+}
+
+/* ── Audio engine ── */
+let audioCtx=null,muted=false,volume=0.5;
+let toneCount=0,toneResetTimer=0;
+function ensureAudio(){
+  if(!audioCtx){audioCtx=new(window.AudioContext||window.webkitAudioContext)();}
+  if(audioCtx.state==='suspended')audioCtx.resume();
+}
+function playTone(value,maxVal){
+  if(muted||volume<=0)return;
+  toneCount++;
+  if(toneCount>80)return;
+  const freq=200+(value/maxVal)*1000;
+  const osc=audioCtx.createOscillator();
+  const gain=audioCtx.createGain();
+  osc.type='sine';
+  osc.frequency.setValueAtTime(freq,audioCtx.currentTime);
+  gain.gain.setValueAtTime(0,audioCtx.currentTime);
+  gain.gain.linearRampToValueAtTime(volume*0.3,audioCtx.currentTime+0.01);
+  gain.gain.linearRampToValueAtTime(0,audioCtx.currentTime+0.06);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(audioCtx.currentTime);
+  osc.stop(audioCtx.currentTime+0.08);
+}
+function playSweep(arr){
+  if(muted||volume<=0)return;
+  const maxVal=Math.max(...arr);
+  const step=Math.max(1,Math.floor(arr.length/60));
+  let i=0;
+  function next(){
+    if(i>=arr.length)return;
+    playTone(arr[i],maxVal);
+    i+=step;
+    setTimeout(next,30);
+  }
+  next();
+}
+setInterval(()=>{toneCount=0;},200);
+
+/* ── Data generation ── */
+function generateData(size,shape){
+  const a=[];
+  if(shape==='random'){
+    for(let i=0;i<size;i++)a.push(Math.floor(Math.random()*size)+1);
+  }else if(shape==='nearly'){
+    for(let i=1;i<=size;i++)a.push(i);
+    const displaced=Math.max(1,Math.floor(size*0.05));
+    for(let d=0;d<displaced;d++){
+      const i=Math.floor(Math.random()*size),j=Math.floor(Math.random()*size);
+      [a[i],a[j]]=[a[j],a[i]];
+    }
+  }else if(shape==='reversed'){
+    for(let i=size;i>=1;i--)a.push(i);
+  }else if(shape==='few-unique'){
+    const vals=[1,Math.floor(size*0.25),Math.floor(size*0.5),Math.floor(size*0.75),size];
+    for(let i=0;i<size;i++)a.push(vals[Math.floor(Math.random()*vals.length)]);
+  }
+  return a;
+}
+
+/* ── State ── */
+let data=[];
+let size=96,shape='random';
+let pivotMode='last';
+let running=false,finished=false;
+let speed=60;
+let accumulator=0,lastTime=0;
+let currentGen=null;
+let counters={comparisons:0,swaps:0,writes:0,reads:0,steps:0};
+let startTime=0,elapsed=0;
+let hintVisible=true;
+let raceMode=false;
+let raceFinished={};
+let raceOrder=[];
+let raceCounters={};
+let raceGens={};
+let raceData={};
+let raceBarEls={};
+let raceFinishedCount=0;
+let singleAlgoId='quick';
+let singleBarEls=[];
+let dirty=true;
+let sortedSuffix=0;
+
+/* ── DOM refs ── */
+const $=id=>document.getElementById(id);
+const algoSelect=$('algo-select');
+const pivotSelect=$('pivot-select');
+const sizeSlider=$('size-slider');
+const sizeVal=$('size-val');
+const shapeSelect=$('shape-select');
+const btnShuffle=$('btn-shuffle');
+const btnStart=$('btn-start');
+const btnStep=$('btn-step');
+const btnReset=$('btn-reset');
+const btnRace=$('btn-race');
+const btnMute=$('btn-mute');
+const speedSlider=$('speed-slider');
+const speedVal=$('speed-val');
+const volSlider=$('vol-slider');
+const infoBar=$('info-bar');
+const algoNameEl=$('algo-name');
+const algoComplexityEl=$('algo-complexity');
+const countersEl=$('counters');
+const barsContainer=$('bars-container');
+const hintOverlay=$('hint-overlay');
+const singleView=$('single-view');
+const raceGrid=$('race-grid');
+const rankingTable=$('ranking-table');
+const rankingBody=$('ranking-body');
+const rankingWrap=$('ranking-wrap');
+
+/* ── Init algorithm selector ── */
+ALGOS.forEach(a=>{
+  const opt=document.createElement('option');
+  opt.value=a.id;opt.textContent=a.name;
+  algoSelect.appendChild(opt);
+});
+algoSelect.value='quick';
+
+/* ── Build single-view bars ── */
+function buildBars(){
+  barsContainer.innerHTML='';
+  singleBarEls=[];
+  for(let i=0;i<data.length;i++){
+    const d=document.createElement('div');
+    d.className='bar';
+    barsContainer.appendChild(d);
+    singleBarEls.push(d);
+  }
+  dirty=true;
+}
+
+/* ── Build race panels ── */
+function buildRacePanels(){
+  raceGrid.innerHTML='';
+  raceFinished={};raceOrder=[];raceCounters={};raceGens={};raceData={};raceBarEls={};raceFinishedCount=0;
+  rankingBody.innerHTML='';
+  rankingTable.classList.remove('active');
+  rankingWrap.style.display='none';
+  ALGOS.forEach(algo=>{
+    const panel=document.createElement('div');
+    panel.className='race-panel';
+    panel.id='race-panel-'+algo.id;
+    const header=document.createElement('div');
+    header.className='rp-header';
+    header.innerHTML=`<span class="rp-name">${algo.name}</span><span class="rp-place" id="rp-place-${algo.id}"></span>`;
+    panel.appendChild(header);
+    const ctr=document.createElement('div');
+    ctr.className='rp-counters';
+    ctr.id='rp-ctr-'+algo.id;
+    ctr.textContent='cmp:0 sw:0 wr:0 steps:0';
+    panel.appendChild(ctr);
+    const barsDiv=document.createElement('div');
+    barsDiv.className='rp-bars';
+    barsDiv.id='rp-bars-'+algo.id;
+    panel.appendChild(barsDiv);
+    raceGrid.appendChild(panel);
+    raceData[algo.id]=data.slice();
+    raceCounters[algo.id]={comparisons:0,swaps:0,writes:0,steps:0};
+    raceGens[algo.id]=getGenerator(algo.id,raceData[algo.id],pivotMode);
+    raceBarEls[algo.id]=[];
+    for(let i=0;i<data.length;i++){
+      const b=document.createElement('div');
+      b.className='bar';
+      barsDiv.appendChild(b);
+      raceBarEls[algo.id].push(b);
+    }
+  });
+}
+
+/* ── Render bars ── */
+function renderBars(arr,els,highlightSet,swapSet){
+  const maxVal=Math.max(...arr,1);
+  for(let i=0;i<arr.length;i++){
+    const pct=(arr[i]/maxVal)*100;
+    els[i].style.height=pct+'%';
+    let cls='bar';
+    if(highlightSet&&highlightSet.has(i))cls+=' compare';
+    if(swapSet&&swapSet.has(i))cls+=' swap';
+    if(i<sortedSuffix)cls+=' sorted';
+    els[i].className=cls;
+  }
+}
+
+function renderRaceBars(algoId,highlightSet,swapSet){
+  const arr=raceData[algoId];
+  const els=raceBarEls[algoId];
+  const maxVal=Math.max(...arr,1);
+  for(let i=0;i<arr.length;i++){
+    const pct=(arr[i]/maxVal)*100;
+    els[i].style.height=pct+'%';
+    let cls='bar';
+    if(highlightSet&&highlightSet.has(i))cls+=' compare';
+    if(swapSet&&swapSet.has(i))cls+=' swap';
+    els[i].className=cls;
+  }
+}
+
+/* ── Update counters display ── */
+function updateCounters(){
+  if(raceMode){
+    ALGOS.forEach(algo=>{
+      const c=raceCounters[algo.id];
+      const el=$('rp-ctr-'+algo.id);
+      if(el)el.textContent=`cmp:${c.comparisons} sw:${c.swaps} wr:${c.writes} steps:${c.steps}`;
+    });
+  }else{
+    countersEl.innerHTML=
+      `<span>Comparisons: <span class="val">${counters.comparisons}</span></span>`+
+      `<span>Swaps: <span class="val">${counters.swaps}</span></span>`+
+      `<span>Writes: <span class="val">${counters.writes}</span></span>`+
+      `<span>Reads: <span class="val">${counters.reads}</span></span>`+
+      `<span>Steps: <span class="val">${counters.steps}</span></span>`+
+      `<span>Time: <span class="val">${elapsed.toFixed(2)}s</span></span>`;
+  }
+}
+
+/* ── Update info bar ── */
+function updateInfoBar(){
+  const algo=ALGOS.find(a=>a.id===singleAlgoId);
+  algoNameEl.textContent=algo.name;
+  algoComplexityEl.textContent=algo.complexity;
+}
+
+/* ── Process one operation ── */
+function processOp(op){
+  counters.steps++;
+  if(op.type==='compare'){
+    counters.comparisons++;
+    counters.reads+=op.indices.length;
+    playTone(data[op.indices[0]],Math.max(...data));
+  }else if(op.type==='swap'){
+    counters.swaps++;
+    counters.reads+=op.indices.length;
+    playTone(data[op.indices[0]],Math.max(...data));
+  }else if(op.type==='write'){
+    counters.writes++;
+    counters.reads+=op.indices.length;
+    playTone(data[op.indices[0]],Math.max(...data));
+  }
+}
+
+/* ── Highlight tracking ── */
+let currentCompareSet=new Set();
+let currentSwapSet=new Set();
+
+function applyHighlight(op){
+  currentCompareSet.clear();
+  currentSwapSet.clear();
+  if(op.type==='compare'){
+    op.indices.forEach(i=>currentCompareSet.add(i));
+  }else if(op.type==='swap'||op.type==='write'){
+    op.indices.forEach(i=>currentSwapSet.add(i));
+  }
+}
+
+/* ── Main animation loop ── */
+function tick(timestamp){
+  if(!lastTime)lastTime=timestamp;
+  const dt=(timestamp-lastTime)/1000;
+  lastTime=timestamp;
+
+  if(running){
+    elapsed+=dt;
+    accumulator+=dt*speed;
+    let opsThisFrame=Math.floor(accumulator);
+    accumulator-=opsThisFrame;
+    if(opsThisFrame>speed)opsThisFrame=speed;
+
+    if(!raceMode){
+      for(let i=0;i<opsThisFrame;i++){
+        if(!currentGen){finishSort();return requestAnimationFrame(tick);}
+        const result=currentGen.next();
+        if(result.done){finishSort();return requestAnimationFrame(tick);}
+        processOp(result.value);
+        applyHighlight(result.value);
+        dirty=true;
+      }
+    }else{
+      let allDone=true;
+      for(const algo of ALGOS){
+        if(raceFinished[algo.id])continue;
+        allDone=false;
+        const gen=raceGens[algo.id];
+        let ops=Math.max(1,Math.floor(opsThisFrame/ALGOS.length));
+        for(let i=0;i<ops;i++){
+          const result=gen.next();
+          if(result.done){
+            raceFinished[algo.id]=true;
+            raceFinishedCount++;
+            raceOrder.push(algo.id);
+            updateRanking();
+            break;
+          }
+          const op=result.value;
+          raceCounters[algo.id].steps++;
+          if(op.type==='compare')raceCounters[algo.id].comparisons++;
+          else if(op.type==='swap')raceCounters[algo.id].swaps++;
+          else if(op.type==='write')raceCounters[algo.id].writes++;
+          const cs=new Set(),ss=new Set();
+          if(op.type==='compare')op.indices.forEach(x=>cs.add(x));
+          else op.indices.forEach(x=>ss.add(x));
+          renderRaceBars(algo.id,cs,ss);
+        }
+      }
+      if(allDone){running=false;btnStart.textContent='▶ Start';}
+    }
+  }
+
+  if(!raceMode&&dirty){
+    renderBars(data,singleBarEls,currentCompareSet,currentSwapSet);
+    dirty=false;
+  }
+  updateCounters();
+  requestAnimationFrame(tick);
+}
+
+function finishSort(){
+  running=false;
+  finished=true;
+  btnStart.textContent='▶ Start';
+  sortedSuffix=data.length;
+  dirty=true;
+  playSweep(data);
+  setTimeout(()=>{
+    renderBars(data,singleBarEls,null,null);
+  },50);
+}
+
+/* ── Reset ── */
+function resetAll(){
+  running=false;finished=false;
+  btnStart.textContent='▶ Start';
+  counters={comparisons:0,swaps:0,writes:0,reads:0,steps:0};
+  elapsed=0;accumulator=0;lastTime=0;
+  sortedSuffix=0;
+  currentCompareSet.clear();currentSwapSet.clear();
+  data=generateData(size,shape);
+  currentGen=getGenerator(singleAlgoId,data.slice(),pivotMode);
+  // Re-create generator on fresh clone
+  const workCopy=data.slice();
+  currentGen=getGenerator(singleAlgoId,workCopy,pivotMode);
+  // We need to track the working copy
+  workingArray=workCopy;
+  buildBars();
+  dirty=true;
+  updateCounters();
+  if(raceMode){
+    buildRacePanels();
+  }
+}
+
+let workingArray=[];
+
+/* ── Override processOp to use workingArray for sound ── */
+const origProcessOp=processOp;
+processOp=function(op){
+  counters.steps++;
+  if(op.type==='compare'){
+    counters.comparisons++;
+    counters.reads+=op.indices.length;
+    if(workingArray.length>0)playTone(workingArray[op.indices[0]],Math.max(...workingArray));
+  }else if(op.type==='swap'){
+    counters.swaps++;
+    counters.reads+=op.indices.length;
+    if(workingArray.length>0)playTone(workingArray[op.indices[0]],Math.max(...workingArray));
+  }else if(op.type==='write'){
+    counters.writes++;
+    counters.reads+=op.indices.length;
+    if(workingArray.length>0)playTone(workingArray[op.indices[0]],Math.max(...workingArray));
+  }
+};
+
+/* ── Fix tick to use workingArray ── */
+function tickFixed(timestamp){
+  if(!lastTime)lastTime=timestamp;
+  const dt=(timestamp-lastTime)/1000;
+  lastTime=timestamp;
+
+  if(running){
+    elapsed+=dt;
+    accumulator+=dt*speed;
+    let opsThisFrame=Math.floor(accumulator);
+    accumulator-=opsThisFrame;
+    if(opsThisFrame>speed)opsThisFrame=speed;
+
+    if(!raceMode){
+      for(let i=0;i<opsThisFrame;i++){
+        if(!currentGen){finishSort();return requestAnimationFrame(tickFixed);}
+        const result=currentGen.next();
+        if(result.done){finishSort();return requestAnimationFrame(tickFixed);}
+        processOp(result.value);
+        applyHighlight(result.value);
+        dirty=true;
+      }
+    }else{
+      let allDone=true;
+      for(const algo of ALGOS){
+        if(raceFinished[algo.id])continue;
+        allDone=false;
+        const gen=raceGens[algo.id];
+        let ops=Math.max(1,Math.floor(opsThisFrame/ALGOS.length));
+        for(let i=0;i<ops;i++){
+          const result=gen.next();
+          if(result.done){
+            raceFinished[algo.id]=true;
+            raceFinishedCount++;
+            raceOrder.push(algo.id);
+            updateRanking();
+            break;
+          }
+          const op=result.value;
+          raceCounters[algo.id].steps++;
+          if(op.type==='compare')raceCounters[algo.id].comparisons++;
+          else if(op.type==='swap')raceCounters[algo.id].swaps++;
+          else if(op.type==='write')raceCounters[algo.id].writes++;
+          const cs=new Set(),ss=new Set();
+          if(op.type==='compare')op.indices.forEach(x=>cs.add(x));
+          else op.indices.forEach(x=>ss.add(x));
+          renderRaceBars(algo.id,cs,ss);
+        }
+      }
+      if(allDone){running=false;btnStart.textContent='▶ Start';}
+    }
+  }
+
+  if(!raceMode&&dirty){
+    renderBars(workingArray,singleBarEls,currentCompareSet,currentSwapSet);
+    dirty=false;
+  }
+  updateCounters();
+  requestAnimationFrame(tickFixed);
+}
+
+function updateRanking(){
+  rankingTable.classList.add('active');
+  rankingWrap.style.display='block';
+  rankingBody.innerHTML='';
+  raceOrder.forEach((algoId,idx)=>{
+    const algo=ALGOS.find(a=>a.id===algoId);
+    const c=raceCounters[algoId];
+    const tr=document.createElement('tr');
+    const place=idx+1;
+    const placeStr=place===1?'1st':place===2?'2nd':place===3?'3rd':place+'th';
+    tr.innerHTML=`<td>${placeStr}</td><td>${algo.name}</td><td>${c.steps}</td><td>${c.comparisons}</td>`;
+    rankingBody.appendChild(tr);
+    const placeEl=$('rp-place-'+algoId);
+    if(placeEl)placeEl.textContent=placeStr;
+  });
+}
+
+/* ── Event handlers ── */
+function toggleStart(){
+  ensureAudio();
+  if(hintVisible){hintVisible=false;hintOverlay.style.display='none';}
+  if(finished)resetAll();
+  running=!running;
+  btnStart.textContent=running?'⏸ Pause':'▶ Start';
+  if(running)lastTime=0;
+}
+
+function stepOne(){
+  ensureAudio();
+  if(hintVisible){hintVisible=false;hintOverlay.style.display='none';}
+  if(finished)return;
+  if(!currentGen)return;
+  const result=currentGen.next();
+  if(result.done){finishSort();return;}
+  processOp(result.value);
+  applyHighlight(result.value);
+  dirty=true;
+  renderBars(workingArray,singleBarEls,currentCompareSet,currentSwapSet);
+  updateCounters();
+}
+
+algoSelect.addEventListener('change',()=>{singleAlgoId=algoSelect.value;updateInfoBar();resetAll();});
+pivotSelect.addEventListener('change',()=>{pivotMode=pivotSelect.value;resetAll();});
+sizeSlider.addEventListener('input',()=>{size=+sizeSlider.value;sizeVal.textContent=size;resetAll();});
+shapeSelect.addEventListener('change',()=>{shape=shapeSelect.value;resetAll();});
+btnShuffle.addEventListener('click',()=>{resetAll();});
+btnStart.addEventListener('click',toggleStart);
+btnStep.addEventListener('click',stepOne);
+btnReset.addEventListener('click',()=>{resetAll();});
+speedSlider.addEventListener('input',()=>{speed=+speedSlider.value;speedVal.textContent=speed;});
+volSlider.addEventListener('input',()=>{volume=+volSlider.value/100;});
+btnMute.addEventListener('click',()=>{muted=!muted;btnMute.textContent=muted?'🔇':'🔊';});
+
+btnRace.addEventListener('click',()=>{
+  raceMode=!raceMode;
+  if(raceMode){
+    singleView.classList.add('hidden');
+    raceGrid.classList.add('active');
+    btnRace.textContent='📊 Single View';
+    buildRacePanels();
+  }else{
+    singleView.classList.remove('hidden');
+    raceGrid.classList.remove('active');
+    btnRace.textContent='🏁 Race View';
+    rankingWrap.style.display='none';
+    rankingTable.classList.remove('active');
+  }
+  resetAll();
+});
+
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.target.tagName==='TEXTAREA')return;
+  if(e.code==='Space'){e.preventDefault();toggleStart();}
+  else if(e.code==='ArrowRight'){e.preventDefault();stepOne();}
+  else if(e.code==='KeyR'){e.preventDefault();resetAll();}
+  else if(e.code==='KeyM'){e.preventDefault();muted=!muted;btnMute.textContent=muted?'🔇':'🔊';}
+});
+
+/* ── Boot ── */
+updateInfoBar();
+resetAll();
+requestAnimationFrame(tickFixed);
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pathfinding & Maze Lab</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1a1a2e;--panel:#16213e;--border:#0f3460;--text:#e0e0e0;--wall:#4a4a4a;--mud:#6d4c41;--water:#1565c0;--frontier:#81d4fa;--visited:#1a237e;--start:#4caf50;--goal:#f44336;--path:#ffd600;--current:#ff9800}
+html,body{height:100%;overflow:hidden}
+body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column}
+header{padding:6px 12px;background:var(--panel);border-bottom:2px solid var(--border);display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.cg{display:flex;flex-direction:column;gap:2px;font-size:.78em}
+.cg label{color:#888;font-size:.85em}
+select,button{background:#2a2a4a;color:#e0e0e0;border:1px solid #444;padding:4px 8px;border-radius:3px;cursor:pointer;font-size:1em}
+select:focus,button:focus{outline:2px solid #5c6bc0;outline-offset:1px}
+button:hover{background:#3a3a5a}
+button:active{background:#4a4a6a}
+input[type=range]{width:100px;vertical-align:middle}
+input[type=checkbox]{accent-color:#5c6bc0}
+#main{display:flex;flex:1;overflow:hidden}
+#canvas-wrap{flex:1;display:flex;justify-content:center;align-items:center;background:#0d0d1a;position:relative;overflow:hidden}
+canvas{display:block}
+#sidebar{width:220px;min-width:180px;background:var(--panel);border-left:2px solid var(--border);padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;font-size:.85em}
+#sidebar h3{font-size:1em;color:#aaa;border-bottom:1px solid var(--border);padding-bottom:4px;margin-bottom:4px}
+.leg-item{display:flex;align-items:center;gap:8px;margin:2px 0}
+.leg-box{width:14px;height:14px;border:1px solid #000;flex-shrink:0}
+#stats{font-family:'Courier New',monospace;font-size:.9em;background:#0d0d1a;padding:8px;border-radius:4px;line-height:1.6}
+#no-path{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--goal);color:#fff;padding:12px 24px;border-radius:6px;font-weight:bold;font-size:1.2em;display:none;z-index:50;pointer-events:none}
+@keyframes flash{0%,100%{opacity:0}50%{opacity:1}}
+.flash-anim{animation:flash .6s ease}
+#race-overlay{display:none;position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(10,10,26,.95);z-index:100;padding:10px;overflow:auto}
+#race-overlay.active{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:8px}
+.race-panel{display:flex;flex-direction:column;align-items:center;gap:3px;background:var(--panel);padding:6px;border-radius:4px;border:1px solid var(--border)}
+.race-panel h4{font-size:.8em;color:#aaa}
+.race-panel .rstats{font-size:.7em;color:#888;font-family:monospace;white-space:pre-line;text-align:center}
+#race-close{position:absolute;top:8px;right:12px;z-index:101;font-size:1.1em;padding:4px 12px}
+#race-table-wrap{width:100%;max-width:600px;margin-top:8px}
+#race-table-wrap table{width:100%;border-collapse:collapse;font-size:.75em}
+#race-table-wrap th,#race-table-wrap td{border:1px solid var(--border);padding:3px 6px;text-align:center}
+#race-table-wrap th{background:var(--border)}
+.optimal-row{background:#1b5e20 !important}
+@media(max-width:700px){.race-panel canvas{width:140px!important;height:84px!important}}
+</style>
+</head>
+<body>
+<header>
+<div class="cg"><label for="sel-size">Grid Size</label><select id="sel-size"><option value="30x18">Small 30×18</option><option value="50x30" selected>Medium 50×30</option><option value="80x48">Large 80×48</option></select></div>
+<div class="cg"><label for="sel-maze">Maze Generator</label><select id="sel-maze"><option value="backtracker">Recursive Backtracker</option><option value="prim">Randomized Prim</option><option value="division">Recursive Division</option><option value="terrain">Random Terrain</option></select></div>
+<div class="cg"><label for="sel-algo">Algorithm</label><select id="sel-algo"><option value="bfs">BFS</option><option value="dijkstra">Dijkstra</option><option value="greedy">Greedy Best-First</option><option value="astar" selected>A*</option></select></div>
+<div class="cg"><label for="sel-heur">Heuristic</label><select id="sel-heur"><option value="manhattan" selected>Manhattan</option><option value="euclidean">Euclidean</option><option value="octile">Octile</option><option value="zero">Zero</option></select></div>
+<div class="cg"><label for="rng-speed">Speed <span id="speed-val">60</span>/s</label><input type="range" id="rng-speed" min="1" max="500" value="60"></div>
+<div class="cg"><label><input type="checkbox" id="chk-instant"> Instant</label></div>
+<div class="cg"><label><input type="checkbox" id="chk-diag"> Diagonal</label></div>
+<div class="cg" style="flex-direction:row;gap:4px;align-items:flex-end">
+<button id="btn-run" title="Enter">▶ Run</button>
+<button id="btn-step" title="→">⏭ Step</button>
+<button id="btn-pause" title="Space">⏸ Pause</button>
+<button id="btn-clear" title="C">Clear Path</button>
+<button id="btn-clearall" title="X">Clear All</button>
+<button id="btn-race">🏁 Race</button>
+</div>
+<div class="cg"><label for="sel-preset">Presets</label><select id="sel-preset"><option value="empty">Empty</option><option value="maze">Maze</option><option value="mudvalley">Mud Valley</option><option value="spiral">Spiral</option></select></div>
+</header>
+<div id="main">
+<div id="canvas-wrap">
+<canvas id="cv"></canvas>
+<div id="no-path">No path found</div>
+<div id="race-overlay"><button id="race-close">✕ Close</button></div>
+</div>
+<aside id="sidebar">
+<div><h3>Legend</h3>
+<div class="leg-item"><div class="leg-box" style="background:var(--start)"></div> Start (drag to move)</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--goal)"></div> Goal (drag to move)</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--wall)"></div> Wall (left-drag)</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--mud)"></div> Mud — cost 5 (Shift+drag)</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--water)"></div> Water — cost 10 (Ctrl+drag)</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--frontier)"></div> Frontier / Open</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--visited)"></div> Visited / Closed</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--path)"></div> Path</div>
+<div class="leg-item"><div class="leg-box" style="background:var(--current)"></div> Current node</div>
+</div>
+<div><h3>Statistics</h3><div id="stats">Nodes visited: —<br>Path steps: —<br>Path cost: —<br>Max frontier: —<br>Time: —</div></div>
+</aside>
+</div>
+<script>
+// ============================================================
+// Seeded PRNG (mulberry32)
+// ============================================================
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let rng=mulberry32(42);
+function resetRng(){rng=mulberry32(42)}
+
+// ============================================================
+// Constants
+// ============================================================
+const EMPTY=0,WALL=1,MUD=2,WATER=3;
+const COST={[EMPTY]:1,[WALL]:Infinity,[MUD]:5,[WATER]:10};
+const DIRS4=[{dx:0,dy:-1},{dx:0,dy:1},{dx:-1,dy:0},{dx:1,dy:0}];
+const DIRS8=[{dx:0,dy:-1},{dx:0,dy:1},{dx:-1,dy:0},{dx:1,dy:0},{dx:-1,dy:-1},{dx:1,dy:-1},{dx:-1,dy:1},{dx:1,dy:1}];
+
+// ============================================================
+// Global State
+// ============================================================
+let cols=50,rows=30,cellSize=15;
+let grid=[];
+let startNode={x:5,y:15},goalNode={x:45,y:15};
+let isRunning=false,isPaused=false,isStepping=false;
+let animFrameId=null;
+let lastTickTime=0;
+let searchState=null; // current Searcher
+let pathSet=null; // Set of "x,y" for path cells
+let currentCell=null; // {x,y} of current node being explored
+let visitTimestamps=[]; // 2D array of timestamps for fade
+let noPathTimer=null;
+
+// DOM refs
+const cv=document.getElementById('cv');
+const ctx=cv.getContext('2d');
+const selSize=document.getElementById('sel-size');
+const selMaze=document.getElementById('sel-maze');
+const selAlgo=document.getElementById('sel-algo');
+const selHeur=document.getElementById('sel-heur');
+const rngSpeed=document.getElementById('rng-speed');
+const speedVal=document.getElementById('speed-val');
+const chkInstant=document.getElementById('chk-instant');
+const chkDiag=document.getElementById('chk-diag');
+const statsDiv=document.getElementById('stats');
+const noPathDiv=document.getElementById('no-path');
+const raceOverlay=document.getElementById('race-overlay');
+
+// ============================================================
+// Grid Initialization
+// ============================================================
+function initGrid(){
+    const parts=selSize.value.split('x').map(Number);
+    cols=parts[0]; rows=parts[1];
+    startNode={x:Math.min(startNode.x,cols-1),y:Math.min(startNode.y,rows-1)};
+    goalNode={x:Math.min(goalNode.x,cols-1),y:Math.min(goalNode.y,rows-1)};
+    grid=[];
+    visitTimestamps=[];
+    for(let y=0;y<rows;y++){
+        grid[y]=[];
+        visitTimestamps[y]=[];
+        for(let x=0;x<cols;x++){grid[y][x]=EMPTY;visitTimestamps[y][x]=0;}
+    }
+    pathSet=null; currentCell=null;
+    resizeCanvas();
+    generateMaze(selMaze.value);
+}
+
+function resizeCanvas(){
+    const wrap=document.getElementById('canvas-wrap');
+    const maxW=wrap.clientWidth-20, maxH=wrap.clientHeight-20;
+    cellSize=Math.max(2,Math.floor(Math.min(maxW/cols,maxH/rows)));
+    cv.width=cols*cellSize; cv.height=rows*cellSize;
+    draw();
+}
+
+// ============================================================
+// Drawing
+// ============================================================
+function draw(){
+    ctx.clearRect(0,0,cv.width,cv.height);
+    const now=performance.now();
+    for(let y=0;y<rows;y++){
+        for(let x=0;x<cols;x++){
+            let color='#0a0a14';
+            const t=grid[y][x];
+            if(t===WALL)color='#4a4a4a';
+            else if(t===MUD)color='#6d4c41';
+            else if(t===WATER)color='#1565c0';
+            // Search overlay
+            const ts=visitTimestamps[y][x];
+            if(ts>0){
+                const age=(now-ts)/4000;
+                if(age<1){
+                    const alpha=1-age;
+                    if(t===EMPTY||t===MUD||t===WATER){
+                        const base=t===WATER?[21,101,192]:t===MUD?[109,76,65]:[26,35,126];
+                        color=`rgba(${Math.round(base[0]*alpha)},${Math.round(base[1]*alpha)},${Math.round(base[2]*alpha)},${alpha})`;
+                    }
+                }
+            }
+            // Frontier
+            if(searchState&&searchState.inFrontier[y][x]&&t!==WALL){
+                color='#81d4fa';
+            }
+            // Path
+            if(pathSet&&pathSet.has(x+','+y)){
+                color='#ffd600';
+            }
+            // Current
+            if(currentCell&&currentCell.x===x&&currentCell.y===y){
+                color='#ff9800';
+            }
+            // Start
+            if(x===startNode.x&&y===startNode.y)color='#4caf50';
+            // Goal
+            if(x===goalNode.x&&y===goalNode.y)color='#f44336';
+
+            ctx.fillStyle=color;
+            ctx.fillRect(x*cellSize,y*cellSize,cellSize-1,cellSize-1);
+        }
+    }
+    // Draw path as smooth line
+    if(pathSet&&pathSet.size>1){
+        const pts=[];
+        let cur=startNode;
+        const pathArr=[];
+        // Reconstruct path from goal
+        if(searchState&&searchState.g[goalNode.y][goalNode.x]<Infinity){
+            let node=goalNode;
+            while(node){
+                pathArr.unshift({x:node.x,y:node.y});
+                if(node.x===startNode.x&&node.y===startNode.y)break;
+                node=searchState.parent[node.y][node.x];
+            }
+        }
+        if(pathArr.length>1){
+            ctx.strokeStyle='#ffd600';
+            ctx.lineWidth=Math.max(2,cellSize*0.3);
+            ctx.lineCap='round';
+            ctx.lineJoin='round';
+            ctx.beginPath();
+            ctx.moveTo(pathArr[0].x*cellSize+cellSize/2,pathArr[0].y*cellSize+cellSize/2);
+            for(let i=1;i<pathArr.length;i++){
+                const px=pathArr[i].x*cellSize+cellSize/2;
+                const py=pathArr[i].y*cellSize+cellSize/2;
+                if(i<pathArr.length-1){
+                    const nx=pathArr[i+1].x*cellSize+cellSize/2;
+                    const ny=pathArr[i+1].y*cellSize+cellSize/2;
+                    const cpx=px,cpy=py;
+                    ctx.quadraticCurveTo(cpx,cpy,(px+nx)/2,(py+ny)/2);
+                } else {
+                    ctx.lineTo(px,py);
+                }
+            }
+            ctx.stroke();
+        }
+    }
+}
+
+// ============================================================
+// Mouse Interaction
+// ============================================================
+let mouseDown=false,mouseButton=0,dragTarget=null; // 'start','goal',null
+
+function getCellFromEvent(e){
+    const r=cv.getBoundingClientRect();
+    const x=Math.floor((e.clientX-r.left)/cellSize);
+    const y=Math.floor((e.clientY-r.top)/cellSize);
+    return{x:Math.max(0,Math.min(cols-1,x)),y:Math.max(0,Math.min(rows-1,y))};
+}
+
+cv.addEventListener('mousedown',e=>{
+    e.preventDefault();
+    mouseDown=true;mouseButton=e.button;
+    const c=getCellFromEvent(e);
+    // Check if clicking start or goal
+    if(c.x===startNode.x&&c.y===startNode.y){dragTarget='start';return;}
+    if(c.x===goalNode.x&&c.y===goalNode.y){dragTarget='goal';return;}
+    dragTarget=null;
+    paintCell(c,e);
+});
+
+cv.addEventListener('mousemove',e=>{
+    if(!mouseDown)return;
+    const c=getCellFromEvent(e);
+    if(dragTarget==='start'){
+        startNode={x:c.x,y:c.y};
+        clearSearch();draw();return;
+    }
+    if(dragTarget==='goal'){
+        goalNode={x:c.x,y:c.y};
+        clearSearch();draw();return;
+    }
+    paintCell(c,e);
+});
+
+window.addEventListener('mouseup',()=>{mouseDown=false;dragTarget=null;});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+
+function paintCell(c,e){
+    if(c.x===startNode.x&&c.y===startNode.y)return;
+    if(c.x===goalNode.x&&c.y===goalNode.y)return;
+    if(e.button===2){grid[c.y][c.x]=EMPTY;}
+    else if(e.shiftKey){grid[c.y][c.x]=MUD;}
+    else if(e.ctrlKey){grid[c.y][c.x]=WATER;}
+    else{grid[c.y][c.x]=WALL;}
+    clearSearch();draw();
+}
+
+// ============================================================
+// Maze Generators
+// ============================================================
+function generateMaze(type){
+    resetRng();
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){grid[y][x]=EMPTY;visitTimestamps[y][x]=0;}
+    clearSearch();
+    if(type==='backtracker')genBacktracker();
+    else if(type==='prim')genPrim();
+    else if(type==='division')genDivision();
+    else if(type==='terrain')genTerrain();
+    draw();
+}
+
+function genBacktracker(){
+    // Fill all walls, carve on odd cells
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)grid[y][x]=WALL;
+    const visited=Array.from({length:rows},()=>Array(cols).fill(false));
+    const stack=[];
+    const sx=1,sy=1;
+    grid[sy][sx]=EMPTY;visited[sy][sx]=true;
+    stack.push({x:sx,y:sy});
+    while(stack.length>0){
+        const cur=stack[stack.length-1];
+        const neighbors=[];
+        for(const d of [{dx:0,dy:-2},{dx:0,dy:2},{dx:-2,dy:0},{dx:2,dy:0}]){
+            const nx=cur.x+d.dx,ny=cur.y+d.dy;
+            if(nx>=0&&nx<cols&&ny>=0&&ny<rows&&!visited[ny][nx])neighbors.push({x:nx,y:ny});
+        }
+        if(neighbors.length>0){
+            const idx=Math.floor(rng()*neighbors.length);
+            const next=neighbors[idx];
+            const mx=cur.x+(next.x-cur.x)/2, my=cur.y+(next.y-cur.y)/2;
+            grid[my][mx]=EMPTY;grid[next.y][next.x]=EMPTY;
+            visited[next.y][next.x]=true;
+            stack.push(next);
+        }else{stack.pop();}
+    }
+    // Ensure start and goal are open
+    grid[startNode.y][startNode.x]=EMPTY;
+    grid[goalNode.y][goalNode.x]=EMPTY;
+}
+
+function genPrim(){
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)grid[y][x]=WALL;
+    const visited=Array.from({length:rows},()=>Array(cols).fill(false));
+    const frontier=[];
+    const sx=1,sy=1;
+    grid[sy][sx]=EMPTY;visited[sy][sx]=true;
+    addPrimFrontier(sx,sy,frontier,visited);
+    while(frontier.length>0){
+        const idx=Math.floor(rng()*frontier.length);
+        const cur=frontier.splice(idx,1)[0];
+        if(!visited[cur.y][cur.x]){
+            visited[cur.y][cur.x]=true;
+            grid[cur.y][cur.x]=EMPTY;
+            // Connect to a visited neighbor
+            const vNeighbors=[];
+            for(const d of DIRS4){
+                const nx=cur.x+d.dx,ny=cur.y+d.dy;
+                if(nx>=0&&nx<cols&&ny>=0&&ny<rows&&visited[ny][nx])vNeighbors.push({x:nx,y:ny});
+            }
+            if(vNeighbors.length>0){
+                const vn=vNeighbors[Math.floor(rng()*vNeighbors.length)];
+                const mx=(cur.x+vn.x)/2,my=(cur.y+vn.y)/2;
+                grid[Math.round(my)][Math.round(mx)]=EMPTY;
+            }
+            addPrimFrontier(cur.x,cur.y,frontier,visited);
+        }
+    }
+    grid[startNode.y][startNode.x]=EMPTY;
+    grid[goalNode.y][goalNode.x]=EMPTY;
+}
+
+function addPrimFrontier(x,y,frontier,visited){
+    for(const d of DIRS4){
+        const nx=x+d.dx,ny=y+d.dy;
+        if(nx>=0&&nx<cols&&ny>=0&&ny<rows&&!visited[ny][nx])frontier.push({x:nx,y:ny});
+    }
+}
+
+function genDivision(){
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)grid[y][x]=EMPTY;
+    // Fill borders
+    for(let x=0;x<cols;x++){grid[0][x]=WALL;grid[rows-1][x]=WALL;}
+    for(let y=0;y<rows;y++){grid[y][0]=WALL;grid[y][cols-1]=WALL;}
+    divideRegion(1,1,cols-2,rows-2);
+    grid[startNode.y][startNode.x]=EMPTY;
+    grid[goalNode.y][goalNode.x]=EMPTY;
+}
+
+function divideRegion(x,y,w,h){
+    if(w<2||h<2)return;
+    const horizontal=h>w||(h===w&&rng()<0.5);
+    if(horizontal){
+        const wallRow=y+1+Math.floor(rng()*(h-1));
+        const gap=x+Math.floor(rng()*w);
+        for(let i=x;i<x+w;i++)if(i!==gap)grid[wallRow][i]=WALL;
+        divideRegion(x,y,w,wallRow-y);
+        divideRegion(x,wallRow+1,w,y+h-wallRow-1);
+    }else{
+        const wallCol=x+1+Math.floor(rng()*(w-1));
+        const gap=y+Math.floor(rng()*h);
+        for(let i=y;i<y+h;i++)if(i!==gap)grid[i][wallCol]=WALL;
+        divideRegion(x,y,wallCol-x,h);
+        divideRegion(wallCol+1,y,x+w-wallCol-1,h);
+    }
+}
+
+function genTerrain(){
+    // Value noise for patches
+    const noiseScale=8;
+    const noiseGrid=[];
+    const nw=Math.ceil(cols/noiseScale)+2,nh=Math.ceil(rows/noiseScale)+2;
+    for(let i=0;i<nh;i++){noiseGrid[i]=[];for(let j=0;j<nw;j++)noiseGrid[i][j]=rng();}
+    for(let y=0;y<rows;y++){
+        for(let x=0;x<cols;x++){
+            const gx=x/noiseScale,gy=y/noiseScale;
+            const ix=Math.floor(gx),iy=Math.floor(gy);
+            const fx=gx-ix,fy=gy-iy;
+            // Bilinear interpolation
+            const v00=noiseGrid[iy][ix],v10=noiseGrid[iy][ix+1];
+            const v01=noiseGrid[iy+1][ix],v11=noiseGrid[iy+1][ix+1];
+            const v0=v00+(v10-v00)*fx, v1=v01+(v11-v01)*fx;
+            const v=v0+(v1-v0)*fy;
+            if(v<0.35)grid[y][x]=WALL;
+            else if(v<0.45)grid[y][x]=MUD;
+            else if(v<0.5)grid[y][x]=WATER;
+            else grid[y][x]=EMPTY;
+        }
+    }
+    grid[startNode.y][startNode.x]=EMPTY;
+    grid[goalNode.y][goalNode.x]=EMPTY;
+}
+
+// ============================================================
+// Presets
+// ============================================================
+function applyPreset(val){
+    resetRng();
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){grid[y][x]=EMPTY;visitTimestamps[y][x]=0;}
+    clearSearch();
+    if(val==='maze'){genBacktracker();}
+    else if(val==='mudvalley'){
+        const midY=Math.floor(rows/2);
+        for(let x=0;x<cols;x++){
+            grid[midY][x]=MUD;
+            if(midY>0)grid[midY-1][x]=MUD;
+            if(midY<rows-1)grid[midY+1][x]=MUD;
+        }
+        for(let i=0;i<Math.floor(cols*0.1);i++){
+            const wx=Math.floor(rng()*cols),wy=Math.floor(rng()*rows);
+            grid[wy][wx]=WATER;
+        }
+    }
+    else if(val==='spiral'){
+        for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)grid[y][x]=WALL;
+        // Carve spiral
+        let x=1,y=1,dir=0;
+        const steps=[{dx:1,dy:0},{dx:0,dy:1},{dx:-1,dy:0},{dx:0,dy:-1}];
+        let len=1,turn=0;
+        while(x>=0&&x<cols&&y>=0&&y<rows){
+            grid[y][x]=EMPTY;
+            for(let i=0;i<len;i++){
+                x+=steps[dir].dx;y+=steps[dir].dy;
+                if(x>=0&&x<cols&&y>=0&&y<rows)grid[y][x]=EMPTY;
+            }
+            dir=(dir+1)%4;turn++;
+            if(turn%2===0)len++;
+            if(x<0||x>=cols||y<0||y>=rows)break;
+        }
+    }
+    grid[startNode.y][startNode.x]=EMPTY;
+    grid[goalNode.y][goalNode.x]=EMPTY;
+    draw();
+}
+
+// ============================================================
+// Searcher Class
+// ============================================================
+class Searcher{
+    constructor(algo,heuristic,allowDiag,gridRef,cols,rows,start,goal){
+        this.algo=algo;
+        this.heuristic=heuristic;
+        this.allowDiag=allowDiag;
+        this.grid=gridRef;
+        this.cols=cols;this.rows=rows;
+        this.start=start;this.goal=goal;
+        this.g=Array.from({length:rows},()=>Array(cols).fill(Infinity));
+        this.parent=Array.from({length:rows},()=>Array(cols).fill(null));
+        this.inFrontier=Array.from({length:rows},()=>Array(cols).fill(false));
+        this.closed=Array.from({length:rows},()=>Array(cols).fill(false));
+        this.openSet=[]; // array of {x,y,f,h,g,insertion}
+        this.openMap=new Map(); // "x,y" -> index in openSet
+        this.insertionCounter=0;
+        this.nodesVisited=0;
+        this.maxFrontier=0;
+        this.startTime=0;
+        this.endTime=0;
+        this.finished=false;
+        this.foundPath=false;
+        this.currentNode=null;
+    }
+
+    getH(x,y){
+        const dx=Math.abs(x-this.goal.x),dy=Math.abs(y-this.goal.y);
+        if(this.heuristic==='manhattan')return dx+dy;
+        if(this.heuristic==='euclidean')return Math.sqrt(dx*dx+dy*dy);
+        if(this.heuristic==='octile'){const D=1,D2=Math.SQRT2;return D*(dx+dy)+(D2-2*D)*Math.min(dx,dy);}
+        return 0;
+    }
+
+    getTerrainCost(x,y){
+        if(this.algo==='bfs')return 1;
+        const t=this.grid[y][x];
+        return t===WALL?Infinity:t===MUD?5:t===WATER?10:1;
+    }
+
+    getNeighbors(x,y){
+        const result=[];
+        const dirs=this.allowDiag?DIRS8:DIRS4;
+        for(const d of dirs){
+            const nx=x+d.dx,ny=y+d.dy;
+            if(nx<0||nx>=this.cols||ny<0||ny>=this.rows)continue;
+            if(this.grid[ny][nx]===WALL)continue;
+            // Corner cutting check for diagonals
+            if(d.dx!==0&&d.dy!==0){
+                if(this.grid[y][x+d.dx]===WALL||this.grid[y+d.dy][x]===WALL)continue;
+            }
+            const cost=this.getTerrainCost(nx,ny);
+            result.push({x:nx,y:ny,cost});
+        }
+        return result;
+    }
+
+    pushOpen(x,y,f,h,g){
+        const key=x+','+y;
+        const existing=this.openMap.get(key);
+        if(existing!==undefined){
+            // Update existing entry if better
+            const entry=this.openSet[existing];
+            if(f<entry.f){
+                entry.f=f;entry.h=h;entry.g=g;
+            }
+            return;
+        }
+        const entry={x,y,f,h,g,insertion:this.insertionCounter++};
+        this.openMap.set(key,this.openSet.length);
+        this.openSet.push(entry);
+        this.inFrontier[y][x]=true;
+    }
+
+    popMin(){
+        if(this.openSet.length===0)return null;
+        let bestIdx=0;
+        for(let i=1;i<this.openSet.length;i++){
+            const a=this.openSet[i],b=this.openSet[bestIdx];
+            if(a.f<b.f||(a.f===b.f&&a.insertion<b.insertion))bestIdx=i;
+        }
+        const entry=this.openSet.splice(bestIdx,1)[0];
+        this.openMap.delete(entry.x+','+entry.y);
+        // Fix indices in map
+        for(let i=bestIdx;i<this.openSet.length;i++){
+            this.openMap.set(this.openSet[i].x+','+this.openSet[i].y,i);
+        }
+        return entry;
+    }
+
+    step(){
+        if(this.finished)return false;
+        if(this.openSet.length===0){
+            this.finished=true;this.foundPath=false;this.endTime=performance.now();
+            return false;
+        }
+        this.maxFrontier=Math.max(this.maxFrontier,this.openSet.length);
+        const entry=this.popMin();
+        if(!entry)return false;
+        const{x,y}=entry;
+        this.inFrontier[y][x]=false;
+        if(this.closed[y][x])return true; // already processed
+        this.closed[y][x]=true;
+        this.g[y][x]=entry.g;
+        this.nodesVisited++;
+        this.currentNode={x,y};
+        visitTimestamps[y][x]=performance.now();
+
+        if(x===this.goal.x&&y===this.goal.y){
+            this.finished=true;this.foundPath=true;this.endTime=performance.now();
+            return false;
+        }
+
+        const neighbors=this.getNeighbors(x,y);
+        for(const n of neighbors){
+            if(this.closed[n.y][n.x])continue;
+            const tentativeG=entry.g+n.cost;
+            const existing=this.openMap.get(n.x+','+n.y);
+            if(existing===undefined||tentativeG<this.g[n.y][n.x]){
+                this.g[n.y][n.x]=tentativeG;
+                this.parent[n.y][n.x]={x,y};
+                const h=this.getH(n.x,n.y);
+                let f;
+                if(this.algo==='bfs'){f=0;}
+                else if(this.algo==='greedy'){f=h;}
+                else{f=tentativeG+h;}
+                this.pushOpen(n.x,n.y,f,h,tentativeG);
+            }
+        }
+        return true;
+    }
+
+    getStats(){
+        const time=this.endTime-this.startTime;
+        const pathCost=this.foundPath?this.g[this.goal.y][this.goal.x]:Infinity;
+        let pathSteps=0;
+        if(this.foundPath){
+            let cur={x:this.goal.x,y:this.goal.y};
+            while(cur){pathSteps++;cur=this.parent[cur.y][cur.x];}
+            pathSteps--; // don't count start
+        }
+        return{nodesVisited:this.nodesVisited,pathSteps,pathCost,maxFrontier:this.maxFrontier,time};
+    }
+}
+
+// ============================================================
+// Search Control
+// ============================================================
+function clearSearch(){
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){visitTimestamps[y][x]=0;}
+    pathSet=null;currentCell=null;searchState=null;
+    statsDiv.innerHTML='Nodes visited: —<br>Path steps: —<br>Path cost: —<br>Max frontier: —<br>Time: —';
+    noPathDiv.style.display='none';
+    if(animFrameId){cancelAnimationFrame(animFrameId);animFrameId=null;}
+    isRunning=false;isPaused=false;isStepping=false;
+}
+
+function startSearch(){
+    clearSearch();
+    resetRng();
+    const algo=selAlgo.value;
+    const heur=algo==='astar'?selHeur.value:'zero';
+    const allowDiag=chkDiag.checked;
+    searchState=new Searcher(algo,heur,allowDiag,grid,cols,rows,startNode,goalNode);
+    searchState.startTime=performance.now();
+    isRunning=true;isPaused=false;isStepping=false;
+    lastTickTime=performance.now();
+    animFrameId=requestAnimationFrame(searchLoop);
+}
+
+function searchLoop(){
+    if(!isRunning||isPaused){animFrameId=null;return;}
+    const speed=parseInt(rngSpeed.value);
+    const interval=1000/speed;
+    const now=performance.now();
+    let stepsThisFrame=1;
+    if(speed>60)stepsThisFrame=Math.min(Math.ceil(speed/60),50);
+
+    if(chkInstant.checked){
+        while(searchState&&!searchState.finished){
+            if(!searchState.step())break;
+        }
+        finishSearch();
+        return;
+    }
+
+    if(now-lastTickTime>=interval){
+        for(let i=0;i<stepsThisFrame;i++){
+            if(!searchState||searchState.finished){finishSearch();return;}
+            searchState.step();
+        }
+        lastTickTime=now;
+        draw();
+    }
+    animFrameId=requestAnimationFrame(searchLoop);
+}
+
+function finishSearch(){
+    isRunning=false;
+    currentCell=null;
+    if(searchState&&searchState.foundPath){
+        pathSet=new Set();
+        let cur={x:goalNode.x,y:goalNode.y};
+        while(cur){
+            pathSet.add(cur.x+','+cur.y);
+            cur=searchState.parent[cur.y][cur.x];
+        }
+        noPathDiv.style.display='none';
+    }else{
+        pathSet=null;
+        noPathDiv.style.display='block';
+        noPathDiv.classList.add('flash-anim');
+        setTimeout(()=>noPathDiv.classList.remove('flash-anim'),600);
+        if(noPathTimer)clearTimeout(noPathTimer);
+        noPathTimer=setTimeout(()=>{noPathDiv.style.display='none';},2000);
+    }
+    updateStats();
+    draw();
+}
+
+function stepOnce(){
+    if(!searchState){startSearch();isPaused=true;isRunning=false;}
+    if(searchState&&!searchState.finished){
+        searchState.step();
+        if(searchState.finished)finishSearch();
+        else draw();
+    }
+}
+
+function updateStats(){
+    if(!searchState)return;
+    const s=searchState.getStats();
+    statsDiv.innerHTML=`Nodes visited: ${s.nodesVisited}<br>Path steps: ${s.pathSteps}<br>Path cost: ${s.pathCost===Infinity?'∞':s.pathCost}<br>Max frontier: ${s.maxFrontier}<br>Time: ${s.time.toFixed(2)}ms`;
+}
+
+// ============================================================
+// Race Mode
+// ============================================================
+function startRace(){
+    raceOverlay.classList.add('active');
+    raceOverlay.innerHTML='<button id="race-close">✕ Close</button>';
+    const closeBtn=document.getElementById('race-close');
+    closeBtn.addEventListener('click',()=>{raceOverlay.classList.remove('active');raceOverlay.innerHTML='<button id="race-close">✕ Close</button>';document.getElementById('race-close').addEventListener('click',()=>{raceOverlay.classList.remove('active');raceOverlay.innerHTML='<button id="race-close">✕ Close</button>';});});
+
+    const algos=[
+        {name:'BFS',algo:'bfs',heur:'zero'},
+        {name:'Dijkstra',algo:'dijkstra',heur:'zero'},
+        {name:'Greedy',algo:'greedy',heur:'manhattan'},
+        {name:'A* Manhattan',algo:'astar',heur:'manhattan'}
+    ];
+
+    const raceGrid=grid.map(r=>r.slice());
+    const raceVisitTs=Array.from({length:rows},()=>Array(cols).fill(0));
+    const searchers=[];
+    const panels=[];
+
+    for(let i=0;i<algos.length;i++){
+        const panel=document.createElement('div');panel.className='race-panel';
+        const h4=document.createElement('h4');h4.textContent=algos[i].name;
+        const rc=document.createElement('canvas');
+        const rctx=rc.getContext('2d');
+        const statsEl=document.createElement('div');statsEl.className='rstats';statsEl.textContent='Running...';
+        panel.appendChild(h4);panel.appendChild(rc);panel.appendChild(statsEl);
+        raceOverlay.appendChild(panel);
+        panels.push({canvas:rc,ctx:rctx,stats:statsEl,searcher:null,done:false});
+
+        // Size canvas
+        const panelW=Math.min(300,Math.floor((window.innerWidth-250)/2-20));
+        const cs=Math.max(2,Math.floor(Math.min(panelW/cols,(200)/rows)));
+        rc.width=cols*cs;rc.height=rows*cs;
+        rc.style.width=cols*cs+'px';rc.style.height=rows*cs+'px';
+
+        const s=new Searcher(algos[i].algo,algos[i].heur,chkDiag.checked,raceGrid,cols,rows,startNode,goalNode);
+        s.startTime=performance.now();
+        searchers.push(s);
+        panels[i].searcher=s;
+    }
+
+    let raceDone=false;
+    function raceLoop(){
+        if(raceDone)return;
+        const speed=parseInt(rngSpeed.value);
+        const interval=1000/speed;
+        const now=performance.now();
+        let allDone=true;
+
+        for(let i=0;i<searchers.length;i++){
+            const s=searchers[i];
+            if(!s.finished){
+                allDone=false;
+                if(chkInstant.checked){
+                    while(!s.finished)s.step();
+                }else{
+                    s.step();
+                }
+            }
+            // Draw race canvas
+            const p=panels[i];
+            const cs2=p.canvas.width/cols;
+            p.ctx.clearRect(0,0,p.canvas.width,p.canvas.height);
+            for(let y=0;y<rows;y++){
+                for(let x=0;x<cols;x++){
+                    let color='#0a0a14';
+                    const t=raceGrid[y][x];
+                    if(t===WALL)color='#4a4a4a';
+                    else if(t===MUD)color='#6d4c41';
+                    else if(t===WATER)color='#1565c0';
+                    if(s.inFrontier[y][x]&&t!==WALL)color='#81d4fa';
+                    if(s.closed[y][x])color='#1a237e';
+                    if(x===startNode.x&&y===startNode.y)color='#4caf50';
+                    if(x===goalNode.x&&y===goalNode.y)color='#f44336';
+                    p.ctx.fillStyle=color;
+                    p.ctx.fillRect(x*cs2,y*cs2,cs2-1,cs2-1);
+                }
+            }
+            // Draw path
+            if(s.finished&&s.foundPath){
+                p.ctx.strokeStyle='#ffd600';
+                p.ctx.lineWidth=Math.max(2,cs2*0.3);
+                p.ctx.beginPath();
+                let cur={x:goalNode.x,y:goalNode.y};
+                let first=true;
+                while(cur){
+                    const px=cur.x*cs2+cs2/2,py=cur.y*cs2+cs2/2;
+                    if(first){p.ctx.moveTo(px,py);first=false;}
+                    else p.ctx.lineTo(px,py);
+                    cur=s.parent[cur.y][cur.x];
+                }
+                p.ctx.stroke();
+            }
+            if(s.finished){
+                const st=s.getStats();
+                p.stats.textContent=`Nodes: ${st.nodesVisited}\nSteps: ${st.pathSteps}\nCost: ${st.pathCost===Infinity?'∞':st.pathCost}\nTime: ${st.time.toFixed(1)}ms`;
+            }
+        }
+
+        if(allDone){
+            raceDone=true;
+            showRaceSummary(searchers,algos);
+            return;
+        }
+        requestAnimationFrame(raceLoop);
+    }
+    requestAnimationFrame(raceLoop);
+}
+
+function showRaceSummary(searchers,algos){
+    const wrap=document.createElement('div');wrap.id='race-table-wrap';
+    let html='<table><thead><tr><th>Algorithm</th><th>Nodes</th><th>Path Steps</th><th>Cost</th><th>Time</th></tr></thead><tbody>';
+    const results=searchers.map((s,i)=>{
+        const st=s.getStats();
+        return{name:algos[i].name,...st};
+    });
+    const minCost=Math.min(...results.filter(r=>r.pathCost<Infinity).map(r=>r.pathCost));
+    for(const r of results){
+        const isOpt=r.pathCost===minCost&&r.pathCost<Infinity;
+        html+=`<tr class="${isOpt?'optimal-row':''}"><td>${r.name}</td><td>${r.nodesVisited}</td><td>${r.pathSteps}</td><td>${r.pathCost===Infinity?'∞':r.pathCost}</td><td>${r.time.toFixed(1)}ms</td></tr>`;
+    }
+    html+='</tbody></table>';
+    wrap.innerHTML=html;
+    raceOverlay.appendChild(wrap);
+}
+
+// ============================================================
+// Keyboard Shortcuts
+// ============================================================
+window.addEventListener('keydown',e=>{
+    if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+    if(e.key==='Enter'){e.preventDefault();startSearch();}
+    if(e.key==='ArrowRight'){e.preventDefault();stepOnce();}
+    if(e.key===' '){e.preventDefault();if(isRunning){isPaused=!isPaused;if(!isPaused){lastTickTime=performance.now();animFrameId=requestAnimationFrame(searchLoop);}}}
+    if(e.key.toLowerCase()==='c'){e.preventDefault();clearSearch();draw();}
+    if(e.key.toLowerCase()==='x'){e.preventDefault();for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){grid[y][x]=EMPTY;visitTimestamps[y][x]=0;}clearSearch();draw();}
+});
+
+// ============================================================
+// Button Handlers
+// ============================================================
+document.getElementById('btn-run').addEventListener('click',startSearch);
+document.getElementById('btn-step').addEventListener('click',stepOnce);
+document.getElementById('btn-pause').addEventListener('click',()=>{if(isRunning){isPaused=!isPaused;if(!isPaused){lastTickTime=performance.now();animFrameId=requestAnimationFrame(searchLoop);}}});
+document.getElementById('btn-clear').addEventListener('click',()=>{clearSearch();draw();});
+document.getElementById('btn-clearall').addEventListener('click',()=>{for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){grid[y][x]=EMPTY;visitTimestamps[y][x]=0;}clearSearch();draw();});
+document.getElementById('btn-race').addEventListener('click',startRace);
+
+rngSpeed.addEventListener('input',()=>{speedVal.textContent=rngSpeed.value;});
+selSize.addEventListener('change',initGrid);
+selMaze.addEventListener('change',()=>generateMaze(selMaze.value));
+document.getElementById('sel-preset').addEventListener('change',e=>applyPreset(e.target.value));
+
+window.addEventListener('resize',resizeCanvas);
+
+// ============================================================
+// Initial Load: generate maze, run A* instantly
+// ============================================================
+initGrid();
+chkInstant.checked=true;
+startSearch();
+chkInstant.checked=false;
+</script>
+</body>
+</html>

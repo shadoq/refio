@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorting Symphony</title>
+<style>
+  :root{
+    --bg:#10141b; --panel:#171d27; --panel2:#1e2634; --line:#2b3546;
+    --text:#e6ecf5; --muted:#93a1b5; --accent:#4a90d9;
+    --c-default:#4a90d9; --c-cmp:#f5c842; --c-swap:#e74c3c; --c-done:#2ecc71;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh;
+  }
+  header{
+    padding:10px 14px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#1b2331,#141a24);
+    display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;
+  }
+  header h1{font-size:19px;margin:0;letter-spacing:.4px}
+  header .tag{color:var(--muted);font-size:12px}
+  .app{display:flex;align-items:stretch;gap:0;min-height:calc(100vh - 46px)}
+  aside{
+    width:270px;flex:0 0 270px;background:var(--panel);border-right:1px solid var(--line);
+    padding:12px;overflow-y:auto;max-height:calc(100vh - 46px);
+  }
+  main{flex:1 1 auto;min-width:0;padding:12px;display:flex;flex-direction:column;gap:10px}
+  fieldset{
+    border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:9px 10px 11px;
+    background:var(--panel2);
+  }
+  legend{padding:0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted)}
+  label{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
+  select,input[type=range],button{
+    width:100%;font:inherit;color:var(--text);background:#0f141c;border:1px solid var(--line);
+    border-radius:6px;padding:6px 8px;
+  }
+  input[type=range]{padding:0;height:26px;accent-color:var(--accent);cursor:pointer}
+  button{cursor:pointer;background:#22304a;border-color:#31456b;font-weight:600}
+  button:hover{background:#2a3b5c}
+  button:active{transform:translateY(1px)}
+  button[aria-pressed="true"]{background:#2f6b46;border-color:#3d8a5c}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .row{display:flex;gap:6px;margin-top:8px}
+  .row>*{flex:1 1 0;min-width:0}
+  .val{float:right;color:var(--text);font-variant-numeric:tabular-nums}
+  .hint{color:var(--muted);font-size:11.5px;margin-top:8px}
+  .info{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+  .info h2{margin:0 0 2px;font-size:16px}
+  .info .desc{color:var(--muted);font-size:12.5px;margin:0 0 6px}
+  .cx{display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px}
+  .cx span{background:#0f141c;border:1px solid var(--line);border-radius:20px;padding:2px 9px;color:var(--muted)}
+  .cx b{color:var(--text);font-weight:600}
+  .counters{display:flex;flex-wrap:wrap;gap:6px}
+  .counters div{
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 9px;
+    min-width:78px;flex:0 1 auto;
+  }
+  .counters .k{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+  .counters .v{font-size:15px;font-variant-numeric:tabular-nums;font-weight:700}
+  .stage{position:relative;flex:1 1 auto;min-height:260px;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .overlay{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    pointer-events:none;font-size:15px;color:var(--muted);text-align:center;padding:10px;
+  }
+  .overlay.hidden{display:none}
+  .overlay .box{background:rgba(10,14,20,.82);border:1px solid var(--line);border-radius:10px;padding:10px 16px}
+  .racegrid{display:grid;grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(4,1fr);
+    gap:8px;flex:1 1 auto;min-height:0}
+  .racegrid.hidden{display:none}
+  .cell{background:var(--panel);border:1px solid var(--line);border-radius:8px;
+    display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .cell .cap{display:flex;justify-content:space-between;gap:6px;padding:3px 7px;font-size:11px;
+    border-bottom:1px solid var(--line);background:var(--panel2)}
+  .cell .cap .nm{font-weight:700}
+  .cell .cap .st{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cell .cv{flex:1 1 auto;min-height:0}
+  .cell.done{border-color:#3d8a5c}
+  .cell .place{color:var(--c-done);font-weight:700}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  table.rank{width:100%;border-collapse:collapse;font-size:12px}
+  table.rank th,table.rank td{border:1px solid var(--line);padding:3px 6px;text-align:right}
+  table.rank th:first-child,table.rank td:first-child{text-align:left}
+  table.rank th{color:var(--muted);font-weight:600;background:var(--panel2)}
+  .rankwrap{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+  .rankwrap.hidden{display:none}
+  .rankwrap h3{margin:0 0 6px;font-size:13px}
+  @media (max-width:760px){
+    .app{flex-direction:column}
+    aside{width:auto;flex:0 0 auto;max-height:none;border-right:none;border-bottom:1px solid var(--line);
+      display:flex;flex-wrap:wrap;gap:0 10px;align-items:flex-start}
+    aside fieldset{flex:1 1 210px;min-width:190px}
+    main{padding:10px}
+    .stage{min-height:220px}
+  }
+  @media (max-width:420px){
+    aside fieldset{flex:1 1 100%}
+    .racegrid{grid-template-columns:1fr;grid-template-rows:repeat(8,minmax(90px,1fr))}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sorting Symphony</h1>
+  <span class="tag">eight algorithms, one dataset, seen and heard</span>
+</header>
+
+<div class="app">
+  <aside>
+    <fieldset>
+      <legend>Algorithm</legend>
+      <label for="algo">Sorting algorithm</label>
+      <select id="algo">
+        <option value="bubble">Bubble sort</option>
+        <option value="insertion">Insertion sort</option>
+        <option value="selection">Selection sort</option>
+        <option value="merge">Merge sort (top-down)</option>
+        <option value="quick" selected>Quick sort</option>
+        <option value="heap">Heap sort</option>
+        <option value="shell">Shell sort (Ciura gaps)</option>
+        <option value="radix">Radix sort (LSD, base 10)</option>
+      </select>
+      <div id="pivotWrap">
+        <label for="pivot">Quick sort pivot</label>
+        <select id="pivot">
+          <option value="last">Last element</option>
+          <option value="random">Random</option>
+          <option value="median3">Median of three</option>
+        </select>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Data</legend>
+      <label for="size">Size <span class="val" id="sizeVal">96</span></label>
+      <input type="range" id="size" min="16" max="512" step="1" value="96">
+      <label for="shape">Shape</label>
+      <select id="shape">
+        <option value="random" selected>Random</option>
+        <option value="nearly">Nearly sorted (5% displaced)</option>
+        <option value="reversed">Reversed</option>
+        <option value="few">Few unique (5 distinct)</option>
+      </select>
+      <div class="row"><button id="shuffle" type="button">Shuffle</button></div>
+      <p class="hint">Same data is fed to every algorithm in race mode.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Playback</legend>
+      <div class="row">
+        <button id="start" type="button">Start</button>
+        <button id="pause" type="button" disabled>Pause</button>
+      </div>
+      <div class="row">
+        <button id="step" type="button">Step</button>
+        <button id="reset" type="button">Reset</button>
+      </div>
+      <label for="speed">Speed <span class="val" id="speedVal">200</span> ops/s</label>
+      <input type="range" id="speed" min="1" max="2000" step="1" value="200">
+      <div class="row">
+        <button id="race" type="button" aria-pressed="false">Race mode</button>
+      </div>
+      <p class="hint">Space start/pause · → step · R reset · M mute</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Sound</legend>
+      <label for="volume">Volume <span class="val" id="volumeVal">40%</span></label>
+      <input type="range" id="volume" min="0" max="100" step="1" value="40">
+      <div class="row"><button id="mute" type="button" aria-pressed="false">Mute</button></div>
+      <p class="hint">Audio starts on your first click or key press.</p>
+    </fieldset>
+  </aside>
+
+  <main>
+    <div class="info">
+      <h2 id="algoName">Quick sort</h2>
+      <p class="desc" id="algoDesc"></p>
+      <div class="cx" id="algoCx"></div>
+    </div>
+
+    <div class="counters" id="counters">
+      <div><span class="k">Comparisons</span><span class="v" id="cCmp">0</span></div>
+      <div><span class="k">Swaps</span><span class="v" id="cSwap">0</span></div>
+      <div><span class="k">Writes</span><span class="v" id="cWrite">0</span></div>
+      <div><span class="k">Accesses</span><span class="v" id="cAcc">0</span></div>
+      <div><span class="k">Steps</span><span class="v" id="cStep">0</span></div>
+      <div><span class="k">Elapsed</span><span class="v" id="cTime">0.00 s</span></div>
+    </div>
+
+    <div class="stage" id="stage">
+      <canvas id="canvas"></canvas>
+      <div class="overlay" id="overlay"><div class="box">Press Space to start</div></div>
+    </div>
+
+    <div class="racegrid hidden" id="racegrid"></div>
+
+    <div class="rankwrap hidden" id="rankwrap">
+      <h3>Final ranking</h3>
+      <table class="rank" id="ranktable">
+        <thead><tr><th>Place</th><th>Algorithm</th><th>Steps</th><th>Comparisons</th><th>Swaps</th><th>Writes</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="legend">
+      <span><i style="background:var(--c-default)"></i>untouched</span>
+      <span><i style="background:var(--c-cmp)"></i>compared</span>
+      <span><i style="background:var(--c-swap)"></i>swapped / written</span>
+      <span><i style="background:var(--c-done)"></i>final position</span>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ *
+ *  Sorting Symphony — single file, no dependencies.
+ *  Every algorithm is recorded into an operation list first, then the
+ *  animation replays that list. Array.prototype.sort is never used.
+ * ------------------------------------------------------------------ */
+
+/* ============================ utilities ============================ */
+const $ = id => document.getElementById(id);
+
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+let seed = (Date.now() ^ 0x9e3779b9) >>> 0;
+let rng = mulberry32(seed);
+
+function makeData(n, shape){
+  const a = new Array(n);
+  if (shape === "reversed"){
+    for (let i = 0; i < n; i++) a[i] = n - i;
+    return a;
+  }
+  if (shape === "nearly"){
+    for (let i = 0; i < n; i++) a[i] = i + 1;
+    const k = Math.max(1, Math.round(n * 0.05));
+    for (let t = 0; t < k; t++){
+      const i = Math.floor(rng() * n);
+      const j = Math.floor(rng() * n);
+      const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+  if (shape === "few"){
+    const vals = [3, 27, 58, 74, 99];
+    for (let i = 0; i < n; i++) a[i] = vals[Math.floor(rng() * vals.length)];
+    return a;
+  }
+  for (let i = 0; i < n; i++) a[i] = Math.floor(rng() * 100) + 1;
+  return a;
+}
+
+/* ====================== operation recording ======================== */
+/* op types: compare(i,j) | swap(i,j) | write(i,value) | access(i)
+             | note(text) | done(indices)                            */
+
+function recBubble(a){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const swp = (i,j)=>ops.push({type:"swap",i,j});
+  const wrt = (i,v)=>ops.push({type:"write",i,value:v});
+  const note= t =>ops.push({type:"note",text:t});
+  for (let end = n - 1; end > 0; end--){
+    note("pass " + (n - end) + ": bubble largest to index " + end);
+    let swapped = false;
+    for (let i = 0; i < end; i++){
+      cmp(i, i+1);
+      if (a[i] > a[i+1]){ swp(i, i+1); const t=a[i]; a[i]=a[i+1]; a[i+1]=t; swapped = true; }
+    }
+    ops.push({type:"done", indices: range(end, n-1)});
+    if (!swapped){ note("no swaps in this pass — array is sorted, early exit"); break; }
+  }
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function recInsertion(a){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const wrt = (i,v)=>ops.push({type:"write",i,value:v});
+  const acc = i =>ops.push({type:"access",i});
+  const note= t =>ops.push({type:"note",text:t});
+  for (let i = 1; i < n; i++){
+    note("insert " + a[i] + " into the sorted prefix");
+    const key = a[i];
+    let j = i - 1;
+    while (j >= 0){
+      cmp(j, j+1);
+      if (a[j] > key){ acc(j); wrt(j+1, a[j]); a[j+1] = a[j]; j--; }
+      else break;
+    }
+    wrt(j+1, key); a[j+1] = key;
+  }
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function recSelection(a){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const swp = (i,j)=>ops.push({type:"swap",i,j});
+  const note= t =>ops.push({type:"note",text:t});
+  for (let i = 0; i < n - 1; i++){
+    let min = i;
+    note("find minimum of [" + i + ".." + (n-1) + "]");
+    for (let j = i + 1; j < n; j++){
+      cmp(j, min);
+      if (a[j] < a[min]) min = j;
+    }
+    if (min !== i){ swp(i, min); const t=a[i]; a[i]=a[min]; a[min]=t; }
+    ops.push({type:"done", indices:[i]});
+  }
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function recMerge(a){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const wrt = (i,v)=>ops.push({type:"write",i,value:v});
+  const acc = i =>ops.push({type:"access",i});
+  const note= t =>ops.push({type:"note",text:t});
+  const aux = new Array(n);
+  function msort(lo, hi){
+    if (hi - lo < 1) return;
+    const mid = (lo + hi) >> 1;
+    msort(lo, mid);
+    msort(mid + 1, hi);
+    merge(lo, mid, hi);
+  }
+  function merge(lo, mid, hi){
+    note("merge [" + lo + ".." + mid + "] with [" + (mid+1) + ".." + hi + "]");
+    let i = lo, j = mid + 1, k = lo;
+    while (i <= mid && j <= hi){
+      cmp(i, j);
+      if (a[i] <= a[j]){ acc(i); aux[k++] = a[i++]; }
+      else { acc(j); aux[k++] = a[j++]; }
+    }
+    while (i <= mid){ acc(i); aux[k++] = a[i++]; }
+    while (j <= hi){ acc(j); aux[k++] = a[j++]; }
+    for (let t = lo; t <= hi; t++){ wrt(t, aux[t]); a[t] = aux[t]; }
+  }
+  msort(0, n - 1);
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function recQuick(a, pivotMode){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const swp = (i,j)=>ops.push({type:"swap",i,j});
+  const wrt = (i,v)=>ops.push({type:"write",i,value:v});
+  const note= t =>ops.push({type:"note",text:t});
+  const swap = (i,j)=>{ if(i===j) return; swp(i,j); const t=a[i]; a[i]=a[j]; a[j]=t; };
+  function pickPivot(lo, hi){
+    if (pivotMode === "last") return hi;
+    if (pivotMode === "random") return lo + Math.floor(Math.random() * (hi - lo + 1));
+    const mid = (lo + hi) >> 1;
+    cmp(lo, mid);
+    if (a[mid] < a[lo]) swap(lo, mid);
+    cmp(hi, mid);
+    if (a[hi] < a[mid]) swap(mid, hi);
+    cmp(lo, hi);
+    if (a[hi] < a[lo]) swap(lo, hi);
+    return mid;
+  }
+  function qsort(lo, hi){
+    if (lo > hi) return;
+    if (hi - lo < 12){
+      for (let i = lo + 1; i <= hi; i++){
+        const key = a[i];
+        let j = i - 1;
+        while (j >= lo){ cmp(j, j+1); if (a[j] > key){ wrt(j+1, a[j]); a[j+1] = a[j]; j--; } else break; }
+        wrt(j+1, key); a[j+1] = key;
+      }
+      return;
+    }
+    const p = pickPivot(lo, hi);
+    note("pivot " + a[p] + " at index " + p);
+    swap(p, hi);
+    let i = lo;
+    for (let j = lo; j < hi; j++){
+      cmp(j, hi);
+      if (a[j] < a[hi]){ swap(i, j); i++; }
+    }
+    swap(i, hi);
+    ops.push({type:"done", indices:[i]});
+    qsort(lo, i - 1);
+    qsort(i + 1, hi);
+  }
+  qsort(0, n - 1);
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function recHeap(a){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const swp = (i,j)=>ops.push({type:"swap",i,j});
+  const wrt = (i,v)=>ops.push({type:"write",i,value:v});
+  const note= t =>ops.push({type:"note",text:t});
+  const swap = (i,j)=>{ if(i===j) return; swp(i,j); const t=a[i]; a[i]=a[j]; a[j]=t; };
+  function sift(start, end){
+    let root = start;
+    while (true){
+      let child = 2 * root + 1;
+      if (child > end) return;
+      if (child < end){ cmp(child, child+1); if (a[child] < a[child+1]) child++; }
+      cmp(root, child);
+      if (a[root] >= a[child]) return;
+      swap(root, child);
+      root = child;
+    }
+  }
+  note("build max-heap");
+  for (let i = (n >> 1) - 1; i >= 0; i--) sift(i, n - 1);
+  note("extract the maximum repeatedly");
+  for (let end = n - 1; end > 0; end--){
+    swap(0, end);
+    ops.push({type:"done", indices:[end]});
+    sift(0, end - 1);
+  }
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function recShell(a){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const wrt = (i,v)=>ops.push({type:"write",i,value:v});
+  const note= t =>ops.push({type:"note",text:t});
+  const Ciura = [701, 301, 132, 57, 23, 10, 4, 1];
+  let gaps = Ciura.filter(g => g < n);
+  if (gaps[gaps.length - 1] !== 1) gaps.push(1);
+  for (const gap of gaps){
+    note("gap sequence: gap = " + gap);
+    for (let i = gap; i < n; i++){
+      const tmp = a[i];
+      let j = i;
+      while (j >= gap){
+        cmp(j - gap, j);
+        if (a[j - gap] > tmp){ wrt(j, a[j - gap]); a[j] = a[j - gap]; j -= gap; }
+        else break;
+      }
+      wrt(j, tmp); a[j] = tmp;
+    }
+  }
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function recRadix(a){
+  const ops = [], n = a.length;
+  const cmp = (i,j)=>ops.push({type:"compare",i,j});
+  const wrt = (i,v)=>ops.push({type:"write",i,value:v});
+  const acc = i =>ops.push({type:"access",i});
+  const note= t =>ops.push({type:"note",text:t});
+  const aux = new Array(n);
+  let maxVal = 0;
+  for (let i = 0; i < n; i++) if (a[i] > maxVal) maxVal = a[i];
+  let exp = 1, pass = 0;
+  while (Math.floor(maxVal / exp) > 0){
+    pass++;
+    note("pass " + pass + ": distribute by digit " + exp);
+    const buckets = new Array(10).fill(0);
+    for (let i = 0; i < n; i++){
+      const d = Math.floor(a[i] / exp) % 10;
+      acc(i);
+      buckets[d]++;
+    }
+    let run = 0;
+    for (let d = 0; d < 10; d++){ const c = buckets[d]; buckets[d] = run; run += c; }
+    for (let i = 0; i < n; i++){
+      const v = a[i];
+      const d = Math.floor(v / exp) % 10;
+      const pos = buckets[d]++;
+      acc(i);
+      aux[pos] = v;
+    }
+    for (let i = 0; i < n; i++){ wrt(i, aux[i]); a[i] = aux[i]; }
+    exp *= 10;
+  }
+  ops.push({type:"done", indices: range(0, n-1)});
+  return ops;
+}
+
+function range(lo, hi){
+  const out = [];
+  for (let i = lo; i <= hi; i++) out.push(i);
+  return out;
+}
+
+/* ========================= algorithm info ========================== */
+const ALGOS = {
+  bubble: {
+    name: "Bubble sort",
+    desc: "Repeatedly walks the array swapping neighbours; stops early when a pass makes no swap.",
+    cx: ["Best O(n)", "Average O(n²)", "Worst O(n²)", "Memory O(1)"],
+    run: a => recBubble(a)
+  },
+  insertion: {
+    name: "Insertion sort",
+    desc: "Takes each element and slides it back into the sorted prefix — excellent on nearly sorted data.",
+    cx: ["Best O(n)", "Average O(n²)", "Worst O(n²)", "Memory O(1)"],
+    run: a => recInsertion(a)
+  },
+  selection: {
+    name: "Selection sort",
+    desc: "Scans the unsorted tail for the minimum and swaps it into place; fewest swaps of the simple sorts.",
+    cx: ["Best O(n²)", "Average O(n²)", "Worst O(n²)", "Memory O(1)"],
+    run: a => recSelection(a)
+  },
+  merge: {
+    name: "Merge sort",
+    desc: "Top-down divide and conquer: split, recurse, then merge two runs back into the main array.",
+    cx: ["Best O(n log n)", "Average O(n log n)", "Worst O(n log n)", "Memory O(n)"],
+    run: a => recMerge(a)
+  },
+  quick: {
+    name: "Quick sort",
+    desc: "Lomuto partition around a chosen pivot; small partitions fall back to insertion sort.",
+    cx: ["Best O(n log n)", "Average O(n log n)", "Worst O(n²)", "Memory O(log n)"],
+    run: a => recQuick(a, $("pivot").value)
+  },
+  heap: {
+    name: "Heap sort",
+    desc: "Build a max-heap in place, then repeatedly move the root to the end and sift down.",
+    cx: ["Best O(n log n)", "Average O(n log n)", "Worst O(n log n)", "Memory O(1)"],
+    run: a => recHeap(a)
+  },
+  shell: {
+    name: "Shell sort",
+    desc: "Insertion sort across shrinking gaps, using the Ciura gap sequence.",
+    cx: ["Best O(n log n)", "Average ~O(n^1.25)", "Worst O(n²)", "Memory O(1)"],
+    run: a => recShell(a)
+  },
+  radix: {
+    name: "Radix sort (LSD)",
+    desc: "Counting-sort pass per decimal digit, least significant first; no comparisons between keys.",
+    cx: ["Best O(d·(n+b))", "Average O(d·(n+b))", "Worst O(d·(n+b))", "Memory O(n+b)"],
+    run: a => recRadix(a)
+  }
+};
+
+/* ============================ audio ================================ */
+const Sound = {
+  ctx: null, master: null, muted: false, volume: 0.4, last: 0,
+  init(){
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : this.volume;
+      this.master.connect(this.ctx.destination);
+    } catch(e){ this.ctx = null; }
+  },
+  resume(){
+    this.init();
+    if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+  },
+  setVolume(v){
+    this.volume = v;
+    if (this.master) this.master.gain.value = this.muted ? 0 : v;
+  },
+  setMuted(m){
+    this.muted = m;
+    if (this.master) this.master.gain.value = m ? 0 : this.volume;
+  },
+  /* value 0..1 -> 200..1200 Hz, soft attack/decay envelope */
+  tone(norm, dur){
+    if (!this.ctx || this.muted || this.volume <= 0) return;
+    const now = this.ctx.currentTime;
+    if (now - this.last < 0.004) return;
+    this.last = now;
+    const t = Math.max(0, Math.min(1, norm));
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(200 + t * 1000, now);
+    const d = dur || 0.09;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.28, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + d);
+    osc.connect(g); g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + d + 0.02);
+  }
+};
+
+/* ========================= visualisation =========================== */
+const COLORS = {
+  def: "#4a90d9", cmp: "#f5c842", swap: "#e74c3c", done: "#2ecc71"
+};
+
+class Panel {
+  constructor(canvas, opts){
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.opts = opts || {};
+    this.data = [];
+    this.states = [];
+    this.done = new Set();
+    this.w = 0; this.h = 0;
+    this.resize();
+  }
+  resize(){
+    const r = this.canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(r.width));
+    const h = Math.max(1, Math.round(r.height));
+    if (w === this.w && h === this.h) return;
+    this.w = w; this.h = h;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.draw();
+  }
+  setData(arr){
+    this.data = arr;
+    this.states = new Array(arr.length).fill(0);
+    this.done = new Set();
+    this.draw();
+  }
+  mark(i, code){ if (i >= 0 && i < this.states.length) this.states[i] = code; }
+  markDone(indices){ for (const i of indices){ this.done.add(i); this.states[i] = 3; } }
+  draw(){
+    const ctx = this.ctx, w = this.w, h = this.h, n = this.data.length;
+    ctx.clearRect(0, 0, w, h);
+    if (!n) return;
+    let max = 1;
+    for (let i = 0; i < n; i++) if (this.data[i] > max) max = this.data[i];
+    const gap = n > 200 ? 0 : 1;
+    const bw = Math.max(1, (w - gap * (n - 1)) / n);
+    for (let i = 0; i < n; i++){
+      const bh = Math.max(1, Math.round(this.data[i] / max * (h - 2)));
+      const x = i * (bw + gap);
+      const s = this.states[i];
+      ctx.fillStyle = s === 1 ? COLORS.cmp : s === 2 ? COLORS.swap : s === 3 ? COLORS.done : COLORS.def;
+      ctx.fillRect(x, h - bh, Math.max(1, bw - (bw > 2 ? 1 : 0)), bh);
+    }
+  }
+}
+
+/* ========================= runner / state ========================== */
+const state = {
+  data: [],
+  ops: [],
+  pc: 0,
+  running: false,
+  finished: false,
+  startTime: 0,
+  elapsed: 0,
+  counts: {cmp:0, swap:0, write:0, acc:0},
+  race: false,
+  racers: [],
+  order: [],
+  sweep: null
+};
+
+const panels = {};
+const raceCells = {};
+
+function buildRaceCells(){
+  const grid = $("racegrid");
+  grid.innerHTML = "";
+  const keys = Object.keys(ALGOS);
+  for (const k of keys){
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    cell.innerHTML = '<div class="cap"><span class="nm"></span><span class="st"></span></div><div class="cv"></div>';
+    const cv = document.createElement("canvas");
+    cell.querySelector(".cv").appendChild(cv);
+    grid.appendChild(cell);
+    raceCells[k] = {cell, canvas: cv, panel: null, ops: [], pc: 0, counts:{cmp:0,swap:0,write:0,acc:0},
+                    finished:false, steps:0, place:0};
+  }
+}
+
+function initPanels(){
+  panels.single = new Panel($("canvas"));
+  for (const k of Object.keys(raceCells)){
+    raceCells[k].panel = new Panel(raceCells[k].canvas);
+  }
+}
+
+function currentAlgo(){ return $("algo").value; }
+
+function prepareSingle(){
+  const key = currentAlgo();
+  const info = ALGOS[key];
+  $("algoName").textContent = info.name;
+  $("algoDesc").textContent = info.desc;
+  $("algoCx").innerHTML = info.cx.map(c => {
+    const parts = c.split(" ");
+    return "<span>" + parts[0] + " <b>" + parts.slice(1).join(" ") + "</b></span>";
+  }).join("");
+  const work = state.data.slice();
+  state.ops = info.run(work);
+  resetPlayback();
+}
+
+function resetPlayback(){
+  state.pc = 0;
+  state.running = false;
+  state.finished = false;
+  state.elapsed = 0;
+  state.startTime = 0;
+  state.counts = {cmp:0, swap:0, write:0, acc:0};
+  state.sweep = null;
+  panels.single.setData(state.data);
+  updateButtons();
+  updateCounters();
+  showOverlay("Press Space to start");
+}
+
+function resetRace(){
+  const keys = Object.keys(ALGOS);
+  for (const k of keys){
+    const r = raceCells[k];
+    r.ops = ALGOS[k].run(state.data.slice());
+    r.pc = 0;
+    r.counts = {cmp:0, swap:0, write:0, acc:0};
+    r.finished = false;
+    r.steps = 0;
+    r.place = 0;
+    r.panel.setData(state.data);
+    r.cell.classList.remove("done");
+    r.cell.querySelector(".st").textContent = "0 / " + r.ops.length;
+  }
+  state.order = [];
+  state.running = false;
+  state.finished = false;
+  state.elapsed = 0;
+  state.startTime = 0;
+  $("rankwrap").classList.add("hidden");
+  $("ranktable").querySelector("tbody").innerHTML = "";
+  updateButtons();
+  updateCounters();
+  showOverlay("Press Space to race all eight");
+}
+
+function showOverlay(text){
+  const o = $("overlay");
+  if (!text){ o.classList.add("hidden"); return; }
+  o.classList.remove("hidden");
+  o.firstElementChild.textContent = text;
+}
+
+function updateButtons(){
+  $("start").disabled = state.running;
+  $("pause").disabled = !state.running;
+  $("step").disabled = state.running;
+}
+
+function updateCounters(){
+  if (state.race){
+    let total = 0, cmp = 0, sw = 0, wr = 0, ac = 0;
+    for (const k of Object.keys(raceCells)){
+      const r = raceCells[k];
+      total += r.steps; cmp += r.counts.cmp; sw += r.counts.swap; wr += r.counts.write; ac += r.counts.acc;
+    }
+    $("cCmp").textContent = cmp;
+    $("cSwap").textContent = sw;
+    $("cWrite").textContent = wr;
+    $("cAcc").textContent = ac;
+    $("cStep").textContent = total;
+  } else {
+    $("cCmp").textContent = state.counts.cmp;
+    $("cSwap").textContent = state.counts.swap;
+    $("cWrite").textContent = state.counts.write;
+    $("cAcc").textContent = state.counts.acc;
+    $("cStep").textContent = state.pc;
+  }
+  $("cTime").textContent = (state.elapsed / 1000).toFixed(2) + " s";
+}
+
+/* ---------------------- applying one operation -------------------- */
+function applyOp(panel, op, counts){
+  switch (op.type){
+    case "compare":
+      counts.cmp++;
+      panel.mark(op.i, 1); panel.mark(op.j, 1);
+      Sound.tone(normVal(panel.data[op.i]));
+      break;
+    case "swap":
+      counts.swap++;
+      {
+        const d = panel.data;
+        const t = d[op.i]; d[op.i] = d[op.j]; d[op.j] = t;
+        panel.mark(op.i, 2); panel.mark(op.j, 2);
+        Sound.tone(normVal(d[op.i]));
+      }
+      break;
+    case "write":
+      counts.write++;
+      panel.data[op.i] = op.value;
+      panel.mark(op.i, 2);
+      Sound.tone(normVal(op.value));
+      break;
+    case "swap":
+      counts.swap++;
+      { const d=panel.data; const t=d[op.i]; d[op.i]=d[op.j]; d[op.j]=t;
+        panel.mark(op.i,2); panel.mark(op.j,2); Sound.tone(normVal(d[op.i])); }
+      break;
+    case "access":
+      counts.acc++;
+      panel.mark(op.i, 1);
+      break;
+    case "done":
+      panel.markDone(op.indices);
+      break;
+    case "note":
+      break;
+  }
+}
+
+function normVal(v){
+  let max = 1;
+  for (let i = 0; i < state.data.length; i++) if (state.data[i] > max) max = state.data[i];
+  return v / max;
+}
+
+function decayStates(panel){
+  const s = panel.states;
+  for (let i = 0; i < s.length; i++) if (s[i] === 1 || s[i] === 2) s[i] = 0;
+}
+
+/* --------------------------- main loop ----------------------------- */
+let lastFrame = performance.now();
+let acc = 0;
+
+function frame(now){
+  const dt = Math.min(200, now - lastFrame);
+  lastFrame = now;
+  if (state.running){
+    if (!state.startTime) state.startTime = now;
+    state.elapsed += dt;
+    const rate = +$("speed").value;
+    acc += rate * dt / 1000;
+    let budget = Math.floor(acc);
+    acc -= budget;
+    if (state.race) stepRace(budget); else stepSingle(budget);
+    updateCounters();
+  }
+  drawAll();
+  requestAnimationFrame(frame);
+}
+
+function stepSingle(budget){
+  const panel = panels.single;
+  let done = 0;
+  while (done < budget && state.pc < state.ops.length){
+    const op = state.ops[state.pc++];
+    applyOp(panel, op, state.counts);
+    done++;
+  }
+  decayStates(panel);
+  if (state.pc >= state.ops.length && !state.finished){
+    state.finished = true;
+    state.running = false;
+    startSweep();
+    updateButtons();
+    showOverlay("Sorted — " + state.counts.cmp + " comparisons, " + state.counts.swap + " swaps");
+  }
+}
+
+function stepRace(budget){
+  let done = 0;
+  while (done < budget){
+    let progressed = false;
+    for (const k of Object.keys(raceCells)){
+      const r = raceCells[k];
+      if (r.finished) continue;
+      if (r.pc >= r.ops.length){ finishRacer(k); progressed = true; continue; }
+      const op = r.ops[r.pc++];
+      applyOp(r.panel, op, r.counts);
+      r.steps = r.pc;
+      progressed = true;
+      done++;
+    }
+    if (!progressed) break;
+  }
+  for (const k of Object.keys(raceCells)) decayStates(raceCells[k].panel);
+  let allDone = true;
+  for (const k of Object.keys(raceCells)) if (!raceCells[k].finished){ allDone = false; break; }
+  if (allDone && !state.finished){
+    state.finished = true;
+    state.running = false;
+    showRanking();
+    showOverlay("Race complete");
+    updateButtons();
+  }
+}
+
+function finishRacer(k){
+  const r = raceCells[k];
+  if (r.finished) return;
+  r.finished = true;
+  r.place = state.order.length + 1;
+  state.order.push(k);
+  r.panel.markDone(range(0, r.panel.data.length - 1));
+  r.cell.classList.add("done");
+  r.cell.querySelector(".st").innerHTML =
+    '<span class="place">' + ordinal(r.place) + "</span> · " + r.steps + " steps";
+  Sound.tone(0.2 + 0.8 * (state.order.length / 8), 0.18);
+}
+
+function ordinal(n){
+  const s = ["th","st","nd","rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+function showRanking(){
+  const tbody = $("ranktable").querySelector("tbody");
+  tbody.innerHTML = "";
+  for (const k of state.order){
+    const r = raceCells[k];
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + ordinal(r.place) + "</td><td>" + ALGOS[k].name + "</td><td>" +
+      r.steps + "</td><td>" + r.counts.cmp + "</td><td>" + r.counts.swap + "</td><td>" + r.counts.write + "</td>";
+    tbody.appendChild(tr);
+  }
+  $("rankwrap").classList.remove("hidden");
+}
+
+/* ------------------------- final sweep ----------------------------- */
+function startSweep(){
+  const n = panels.single.data.length;
+  state.sweep = {i: 0, t: performance.now()};
+  const stepMs = Math.max(4, Math.min(60, 1200 / Math.max(1, n)));
+  sweepTick(stepMs);
+}
+
+function sweepTick(stepMs){
+  const s = state.sweep;
+  if (!s) return;
+  const panel = panels.single;
+  const n = panel.data.length;
+  if (s.i >= n){ state.sweep = null; return; }
+  panel.mark(s.i, 3);
+  Sound.tone(s.i / Math.max(1, n - 1), 0.12);
+  s.i++;
+  setTimeout(() => sweepTick(stepMs), stepMs);
+}
+
+function drawAll(){
+  panels.single.resize();
+  panels.single.draw();
+  if (state.race){
+    for (const k of Object.keys(raceCells)){
+      raceCells[k].panel.resize();
+      raceCells[k].panel.draw();
+    }
+  }
+}
+
+/* ============================ controls ============================= */
+function regenerate(){
+  state.data = makeData(+$("size").value, $("shape").value);
+  $("sizeVal").textContent = $("size").value;
+  if (state.race) resetRace(); else prepareSingle();
+}
+
+function setRace(on){
+  state.race = on;
+  $("race").setAttribute("aria-pressed", on ? "true" : "false");
+  $("stage").style.display = on ? "none" : "";
+  $("racegrid").classList.toggle("hidden", !on);
+  $("algo").disabled = on;
+  $("pivot").disabled = on;
+  if (on){ resetRace(); }
+  else { prepareSingle(); }
+  requestAnimationFrame(drawAll);
+}
+
+function toggleRun(){
+  Sound.resume();
+  if (state.finished){
+    if (state.race) resetRace(); else prepareSingle();
+  }
+  state.running = !state.running;
+  if (state.running){
+    state.startTime = 0;
+    showOverlay("");
+  } else {
+    showOverlay("Paused");
+  }
+  updateButtons();
+}
+
+function stepOnce(){
+  Sound.resume();
+  if (state.running) return;
+  if (state.finished){
+    if (state.race) resetRace(); else prepareSingle();
+  }
+  if (state.race) stepRace(1); else stepSingle(1);
+  updateCounters();
+  updateButtons();
+  if ((state.race && state.finished) || (!state.race && state.finished)){
+    if (state.race) showRanking();
+    else showOverlay("Sorted");
+  }
+}
+
+function doReset(){
+  Sound.resume();
+  if (state.race) resetRace(); else prepareSingle();
+  updateCounters();
+}
+
+function toggleMute(){
+  Sound.resume();
+  Sound.setMuted(!Sound.muted);
+  $("mute").setAttribute("aria-pressed", Sound.muted ? "true" : "false");
+  $("mute").textContent = Sound.muted ? "Unmute" : "Mute";
+}
+
+/* ============================ wiring =============================== */
+function wire(){
+  $("algo").addEventListener("change", () => {
+    $("pivotWrap").style.display = $("algo").value === "quick" ? "" : "none";
+    if (!state.race) prepareSingle();
+  });
+  $("pivot").addEventListener("change", () => { if (!state.race) prepareSingle(); });
+  $("size").addEventListener("input", () => { $("sizeVal").textContent = $("size").value; });
+  $("size").addEventListener("change", regenerate);
+  $("shape").addEventListener("change", regenerate);
+  $("shuffle").addEventListener("click", () => { seed = (Math.random() * 0xffffffff) >>> 0; rng = mulberry32(seed); regenerate(); });
+  $("start").addEventListener("click", toggleRun);
+  $("pause").addEventListener("click", toggleRun);
+  $("step").addEventListener("click", stepOnce);
+  $("reset").addEventListener("click", doReset);
+  $("speed").addEventListener("input", () => { $("speedVal").textContent = $("speed").value; });
+  $("race").addEventListener("click", () => setRace(!state.race));
+  $("volume").addEventListener("input", () => {
+    $("volumeVal").textContent = $("volume").value + "%";
+    Sound.resume();
+    Sound.setVolume(+$("volume").value / 100);
+  });
+  $("mute").addEventListener("click", toggleMute);
+
+  document.addEventListener("keydown", e => {
+    const tag = (e.target && e.target.tagName || "").toLowerCase();
+    if (tag === "input" && e.target.type !== "range") return;
+    if (e.code === "Space"){ e.preventDefault(); toggleRun(); }
+    else if (e.key === "ArrowRight"){ e.preventDefault(); stepOnce(); }
+    else if (e.key === "r" || e.key === "R"){ doReset(); }
+    else if (e.key === "m" || e.key === "M"){ toggleMute(); }
+  });
+
+  window.addEventListener("resize", drawAll);
+  if (window.ResizeObserver){
+    const ro = new ResizeObserver(drawAll);
+    ro.observe($("stage"));
+    ro.observe($("racegrid"));
+  }
+  document.addEventListener("pointerdown", () => Sound.resume(), {once: true});
+}
+
+function boot(){
+  buildRaceCells();
+  initPanels();
+  wire();
+  $("pivotWrap").style.display = currentAlgo() === "quick" ? "" : "none";
+  $("speedVal").textContent = $("speed").value;
+  $("volumeVal").textContent = $("volume").value + "%";
+  state.data = makeData(+$("size").value, $("shape").value);
+  prepareSingle();
+  updateCounters();
+  requestAnimationFrame(frame);
+}
+
+boot();
+</script>
+</body>
+</html>

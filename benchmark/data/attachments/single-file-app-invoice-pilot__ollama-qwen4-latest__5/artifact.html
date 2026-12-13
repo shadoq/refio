@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>INVOICE PILOT</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --primary: #4f46e5; --primary-dark: #3730a3; --primary-light: #e0e7ff;
+  --success: #059669; --success-light: #d1fae5;
+  --warning: #d97706; --warning-light: #fef3c7;
+  --danger: #dc2626; --danger-light: #fee2e2;
+  --gray-50: #f9fafb; --gray-100: #f3f4f6; --gray-200: #e5e7eb; --gray-300: #d1d5db;
+  --gray-400: #9ca3af; --gray-500: #6b7280; --gray-600: #4b5563; --gray-700: #374151;
+  --gray-800: #1f2937; --gray-900: #111827;
+  --radius: 8px; --shadow: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05);
+}
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--gray-50); color: var(--gray-800); line-height: 1.6; min-height: 100vh; }
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Layout */
+.app-container { display: flex; min-height: 100vh; }
+.sidebar { width: 240px; background: var(--gray-900); color: #fff; padding: 0; position: fixed; top: 0; left: 0; bottom: 0; overflow-y: auto; z-index: 100; display: flex; flex-direction: column; }
+.sidebar-logo { padding: 24px 20px; font-size: 1.25rem; font-weight: 800; letter-spacing: 1px; border-bottom: 1px solid var(--gray-700); color: #fff; }
+.sidebar-logo span { color: #818cf8; }
+.sidebar-nav { flex: 1; padding: 12px 0; }
+.sidebar-nav a { display: flex; align-items: center; gap: 10px; padding: 10px 20px; color: var(--gray-300); font-size: 0.9rem; transition: all 0.15s; border-left: 3px solid transparent; }
+.sidebar-nav a:hover, .sidebar-nav a.active { background: var(--gray-800); color: #fff; border-left-color: var(--primary); text-decoration: none; }
+.sidebar-nav a .icon { font-size: 1.1rem; width: 24px; text-align: center; }
+.main-content { flex: 1; margin-left: 240px; padding: 24px 32px; max-width: 1200px; }
+.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px; }
+.page-header h1 { font-size: 1.75rem; font-weight: 700; color: var(--gray-900); }
+
+/* Cards */
+.card { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; margin-bottom: 16px; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.stat-card { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.stat-card .stat-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--gray-500); margin-bottom: 4px; }
+.stat-card .stat-value { font-size: 1.75rem; font-weight: 700; color: var(--gray-900); }
+.stat-card.danger .stat-value { color: var(--danger); }
+.stat-card.success .stat-value { color: var(--success); }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: var(--radius); font-size: 0.875rem; font-weight: 500; border: none; cursor: pointer; transition: all 0.15s; text-decoration: none; }
+.btn:hover { text-decoration: none; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-dark); }
+.btn-success { background: var(--success); color: #fff; }
+.btn-success:hover { background: #047857; }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { background: #b91c1c; }
+.btn-secondary { background: var(--gray-200); color: var(--gray-700); }
+.btn-secondary:hover { background: var(--gray-300); }
+.btn-sm { padding: 5px 10px; font-size: 0.8rem; }
+.btn-outline { background: transparent; border: 1px solid var(--gray-300); color: var(--gray-700); }
+.btn-outline:hover { background: var(--gray-100); }
+
+/* Forms */
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--gray-700); margin-bottom: 4px; }
+.form-group input, .form-group select, .form-group textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--gray-300); border-radius: var(--radius); font-size: 0.9rem; transition: border-color 0.15s; background: #fff; }
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,0.1); }
+.form-group .error-msg { color: var(--danger); font-size: 0.8rem; margin-top: 2px; }
+.form-group input.invalid, .form-group select.invalid { border-color: var(--danger); }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+table th { text-align: left; padding: 10px 12px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--gray-500); border-bottom: 2px solid var(--gray-200); }
+table td { padding: 10px 12px; border-bottom: 1px solid var(--gray-100); font-size: 0.9rem; }
+table tr:hover td { background: var(--gray-50); }
+table .actions { white-space: nowrap; }
+table .actions .btn { margin-right: 4px; }
+
+/* Badges */
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+.badge-draft { background: var(--gray-200); color: var(--gray-600); }
+.badge-sent { background: #dbeafe; color: #1d4ed8; }
+.badge-paid { background: var(--success-light); color: #065f46; }
+.badge-overdue { background: var(--danger-light); color: #991b1b; }
+
+/* Toast */
+.toast-container { position: fixed; top: 16px; right: 16px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+.toast { padding: 12px 20px; border-radius: var(--radius); color: #fff; font-size: 0.9rem; box-shadow: var(--shadow-lg); animation: slideIn 0.3s ease; min-width: 250px; }
+.toast-success { background: var(--success); }
+.toast-error { background: var(--danger); }
+.toast-info { background: var(--primary); }
+@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+/* Modal */
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.modal { background: #fff; border-radius: var(--radius); padding: 24px; max-width: 420px; width: 90%; box-shadow: var(--shadow-lg); }
+.modal h3 { margin-bottom: 12px; }
+.modal p { margin-bottom: 20px; color: var(--gray-600); }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Invoice Builder */
+.line-items-table { width: 100%; margin: 16px 0; }
+.line-items-table th { font-size: 0.75rem; }
+.line-items-table td { vertical-align: middle; }
+.line-items-table input { width: 100%; padding: 6px 8px; border: 1px solid var(--gray-300); border-radius: 4px; font-size: 0.85rem; }
+.line-items-table input:focus { outline: none; border-color: var(--primary); }
+.totals-section { display: flex; justify-content: flex-end; margin-top: 16px; }
+.totals-box { min-width: 300px; }
+.totals-box .total-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 0.9rem; }
+.totals-box .total-row.grand { font-size: 1.1rem; font-weight: 700; border-top: 2px solid var(--gray-300); padding-top: 8px; margin-top: 4px; }
+
+/* Search / Filters */
+.filters-bar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+.filters-bar input, .filters-bar select { padding: 8px 12px; border: 1px solid var(--gray-300); border-radius: var(--radius); font-size: 0.875rem; }
+.filters-bar input { min-width: 200px; }
+
+/* Print */
+@media print {
+  .sidebar, .toast-container, .no-print, .page-header .btn, .filters-bar { display: none !important; }
+  .main-content { margin-left: 0 !important; padding: 0 !important; max-width: 100% !important; }
+  body { background: #fff; }
+  .card { box-shadow: none; border: none; }
+  .print-invoice { padding: 40px; }
+  .print-invoice h1 { font-size: 2rem; }
+  .print-header { display: flex; justify-content: space-between; margin-bottom: 40px; }
+  .print-header .company-info h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  .print-header .invoice-info { text-align: right; }
+  .print-header .invoice-info h2 { font-size: 2rem; color: var(--gray-400); }
+  .print-client-info { margin-bottom: 30px; }
+  .print-client-info h3 { font-size: 0.8rem; text-transform: uppercase; color: var(--gray-500); margin-bottom: 4px; }
+  .print-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+  .print-table th { border-bottom: 2px solid #000; padding: 8px; text-align: left; font-size: 0.8rem; }
+  .print-table td { padding: 8px; border-bottom: 1px solid #ddd; font-size: 0.85rem; }
+  .print-totals { display: flex; justify-content: flex-end; }
+  .print-totals table { min-width: 250px; }
+  .print-totals td { padding: 4px 8px; text-align: right; }
+  .print-totals td:first-child { text-align: left; }
+  .print-notes { margin-top: 30px; padding-top: 20px; border-top: 1px solid #ddd; font-size: 0.85rem; color: var(--gray-600); }
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .sidebar { width: 100%; position: relative; flex-direction: row; flex-wrap: wrap; }
+  .sidebar-logo { width: 100%; }
+  .sidebar-nav { display: flex; padding: 0; width: 100%; overflow-x: auto; }
+  .sidebar-nav a { border-left: none; border-bottom: 3px solid transparent; white-space: nowrap; padding: 10px 14px; }
+  .sidebar-nav a.active { border-bottom-color: var(--primary); border-left: none; }
+  .main-content { margin-left: 0; padding: 16px; }
+  .app-container { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+<div class="app-container" id="app"></div>
+<div class="toast-container" id="toast-container"></div>
+<div id="modal-root"></div>
+
+<script>
+// ==================== STORE ====================
+const Store = {
+  _data: { clients: [], invoices: [], settings: {} },
+  init() {
+    const raw = localStorage.getItem('invoice_pilot_data');
+    if (raw) {
+      this._data = JSON.parse(raw);
+    } else {
+      this._data = this._seedData();
+      this._save();
+    }
+  },
+  _save() {
+    localStorage.setItem('invoice_pilot_data', JSON.stringify(this._data));
+  },
+  get clients() { return this._data.clients; },
+  get invoices() { return this._data.invoices; },
+  get settings() { return this._data.settings; },
+  set clients(v) { this._data.clients = v; this._save(); },
+  set invoices(v) { this._data.invoices = v; this._save(); },
+
+  // Clients
+  getClient(id) { return this._data.clients.find(c => c.id === id); },
+  addClient(client) { client.id = genId(); this._data.clients.push(client); this._save(); return client; },
+  updateClient(id, data) { const idx = this._data.clients.findIndex(c => c.id === id); if (idx > -1) { Object.assign(this._data.clients[idx], data); this._save(); } },
+  deleteClient(id) { this._data.clients = this._data.clients.filter(c => c.id !== id); this._save(); },
+
+  // Invoices
+  getInvoice(id) { return this._data.invoices.find(i => i.id === id); },
+  addInvoice(inv) { inv.id = genId(); this._data.invoices.push(inv); this._save(); return inv; },
+  updateInvoice(id, data) { const idx = this._data.invoices.findIndex(i => i.id === id); if (idx > -1) { Object.assign(this._data.invoices[idx], data); this._save(); } },
+  deleteInvoice(id) { this._data.invoices = this._data.invoices.filter(i => i.id !== id); this._save(); },
+
+  // Import/Export
+  exportJSON() { return JSON.stringify(this._data, null, 2); },
+  importJSON(json) {
+    try {
+      const data = JSON.parse(json);
+      if (data.clients && data.invoices) {
+        this._data = data;
+        this._save();
+        return true;
+      }
+    } catch(e) {}
+    return false;
+  },
+
+  _seedData() {
+    const c1 = { id: genId(), name: 'Acme Corp', email: 'billing@acme.com', address: '123 Business Ave, New York, NY 10001', taxId: 'US-12345678', notes: 'Key account' };
+    const c2 = { id: genId(), name: 'Globex Inc', email: 'accounts@globex.io', address: '456 Tech Blvd, San Francisco, CA 94102', taxId: 'US-87654321', notes: '' };
+    const c3 = { id: genId(), name: 'Initech LLC', email: 'ap@initech.com', address: '789 Oak St, Chicago, IL 60601', taxId: 'US-11223344', notes: 'Net 30 terms' };
+
+    const today = new Date();
+    const past = new Date(today); past.setDate(past.getDate() - 15);
+    const future = new Date(today); future.setDate(future.getDate() + 15);
+
+    const inv1 = { id: genId(), clientId: c1.id, number: 'INV-001', date: past.toISOString().slice(0,10), dueDate: past.toISOString().slice(0,10), status: 'paid', notes: 'Thank you for your business!', items: [
+      { desc: 'Consulting Services', qty: 10, unitPrice: 150, vatRate: 20, discount: 0 },
+      { desc: 'Software License', qty: 1, unitPrice: 500, vatRate: 20, discount: 10 }
+    ]};
+    const inv2 = { id: genId(), clientId: c2.id, number: 'INV-002', date: today.toISOString().slice(0,10), dueDate: future.toISOString().slice(0,10), status: 'draft', notes: '', items: [
+      { desc: 'Web Development', qty: 40, unitPrice: 95, vatRate: 20, discount: 0 },
+      { desc: 'SEO Package', qty: 1, unitPrice: 1200, vatRate: 20, discount: 5 }
+    ]};
+    const inv3 = { id: genId(), clientId: c3.id, number: 'INV-003', date: past.toISOString().slice(0,10), dueDate: past.toISOString().slice(0,10), status: 'sent', notes: 'Payment overdue', items: [
+      { desc: 'Monthly Retainer', qty: 1, unitPrice: 2500, vatRate: 20, discount: 0 }
+    ]};
+
+    return { clients: [c1, c2, c3], invoices: [inv1, inv2, inv3], settings: {} };
+  }
+};
+
+// ==================== HELPERS ====================
+function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function fmtCurrency(n) { return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n); }
+function fmtDate(d) { if (!d) return ''; const dt = new Date(d + 'T00:00:00'); return dt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }
+function todayStr() { return new Date().toISOString().slice(0,10); }
+
+function computeInvoiceTotals(inv) {
+  let net = 0, vatTotal = 0;
+  (inv.items || []).forEach(item => {
+    const lineNet = item.qty * item.unitPrice * (1 - (item.discount || 0) / 100);
+    net += lineNet;
+    vatTotal += lineNet * (item.vatRate || 0) / 100;
+  });
+  return { net, vatTotal, gross: net + vatTotal };
+}
+
+function getEffectiveStatus(inv) {
+  if (inv.status === 'sent' && inv.dueDate && inv.dueDate < todayStr()) return 'overdue';
+  return inv.status || 'draft';
+}
+
+function escHTML(str) { const d = document.createElement('div'); d.textContent = str; return d.innerHTML; }
+
+// ==================== TOAST ====================
+function showToast(msg, type = 'success') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(() => el.remove(), 300); }, 3000);
+}
+
+// ==================== CONFIRM DIALOG ====================
+function showConfirm(msg, onConfirm) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `<div class="modal-overlay" id="confirm-overlay"><div class="modal"><h3>Confirm</h3><p>${escHTML(msg)}</p><div class="modal-actions"><button class="btn btn-secondary" id="confirm-cancel">Cancel</button><button class="btn btn-danger" id="confirm-ok">Delete</button></div></div></div>`;
+  document.getElementById('confirm-cancel').onclick = () => { root.innerHTML = ''; };
+  document.getElementById('confirm-ok').onclick = () => { root.innerHTML = ''; onConfirm(); };
+}
+
+// ==================== ROUTER ====================
+function navigate(hash) { window.location.hash = hash; }
+
+function getRoute() {
+  const hash = window.location.hash || '#/dashboard';
+  const parts = hash.slice(1).split('/'); // e.g. ['client', 'abc']
+  return { path: parts[0] || 'dashboard', param: parts[1] || null };
+}
+
+function render() {
+  const route = getRoute();
+  const app = document.getElementById('app');
+  let content = '';
+
+  // Sidebar
+  const navItems = [
+    { hash: '#/dashboard', label: 'Dashboard', icon: '📊' },
+    { hash: '#/clients', label: 'Clients', icon: '👥' },
+    { hash: '#/invoices', label: 'Invoices', icon: '📄' },
+    { hash: '#/settings', label: 'Settings', icon: '⚙️' },
+  ];
+  const currentHash = window.location.hash || '#/dashboard';
+  let navHTML = navItems.map(n => `<a href="${n.hash}" class="${currentHash.startsWith(n.hash) ? 'active' : ''}"><span class="icon">${n.icon}</span>${n.label}</a>`).join('');
+
+  let pageContent = '';
+  switch(route.path) {
+    case 'dashboard': pageContent = renderDashboard(); break;
+    case 'clients': pageContent = route.param ? renderClientDetail(route.param) : renderClientsList(); break;
+    case 'invoices': pageContent = route.param ? renderInvoiceDetail(route.param) : renderInvoicesList(); break;
+    case 'invoice': pageContent = route.param === 'new' ? renderInvoiceForm(null) : renderInvoiceForm(route.param); break;
+    case 'settings': pageContent = renderSettings(); break;
+    default: pageContent = renderDashboard();
+  }
+
+  app.innerHTML = `
+    <nav class="sidebar no-print">
+      <div class="sidebar-logo">INVOICE <span>PILOT</span></div>
+      <div class="sidebar-nav">${navHTML}</div>
+    </nav>
+    <main class="main-content">${pageContent}</main>
+  `;
+
+  // Attach event listeners after render
+  attachPageEvents(route);
+}
+
+window.addEventListener('hashchange', render);
+window.addEventListener('DOMContentLoaded', () => { Store.init(); render(); });
+
+// ==================== PAGES ====================
+
+// --- Dashboard ---
+function renderDashboard() {
+  const clients = Store.clients;
+  const invoices = Store.invoices;
+  const overdue = invoices.filter(i => getEffectiveStatus(i) === 'overdue');
+  const paid = invoices.filter(i => i.status === 'paid');
+  const totalRevenue = paid.reduce((s, i) => s + computeInvoiceTotals(i).gross, 0);
+  const overdueAmount = overdue.reduce((s, i) => s + computeInvoiceTotals(i).gross, 0);
+  const draft = invoices.filter(i => i.status === 'draft');
+
+  return `
+    <div class="page-header"><h1>Dashboard</h1><a href="#/invoice/new" class="btn btn-primary no-print">+ New Invoice</a></div>
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-label">Total Clients</div><div class="stat-value">${clients.length}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Invoices</div><div class="stat-value">${invoices.length}</div></div>
+      <div class="stat-card success"><div class="stat-label">Revenue (Paid)</div><div class="stat-value">${fmtCurrency(totalRevenue)}</div></div>
+      <div class="stat-card danger"><div class="stat-label">Overdue Amount</div><div class="stat-value">${fmtCurrency(overdueAmount)}</div></div>
+      <div class="stat-card"><div class="stat-label">Draft Invoices</div><div class="stat-value">${draft.length}</div></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:12px;">Recent Invoices</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Number</th><th>Client</th><th>Date</th><th>Status</th><th>Total</th></tr></thead>
+        <tbody>${invoices.slice(-5).reverse().map(inv => {
+          const client = Store.getClient(inv.clientId);
+          const totals = computeInvoiceTotals(inv);
+          const status = getEffectiveStatus(inv);
+          return `<tr>
+            <td><a href="#/invoice/${inv.id}">${escHTML(inv.number)}</a></td>
+            <td>${client ? escHTML(client.name) : '—'}</td>
+            <td>${fmtDate(inv.date)}</td>
+            <td><span class="badge badge-${status}">${status}</span></td>
+            <td>${fmtCurrency(totals.gross)}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+    </div>`;
+}
+
+// --- Clients List ---
+function renderClientsList() {
+  const clients = Store.clients;
+  return `
+    <div class="page-header"><h1>Clients</h1><button class="btn btn-primary no-print" id="btn-add-client">+ Add Client</button></div>
+    <div class="filters-bar no-print"><input type="text" id="client-search" placeholder="Search clients..."></div>
+    <div class="card"><div class="table-wrap"><table id="clients-table">
+      <thead><tr><th>Name</th><th>Email</th><th>Tax ID</th><th>Actions</th></tr></thead>
+      <tbody>${clients.map(c => `<tr data-name="${escHTML(c.name.toLowerCase())}">
+        <td><a href="#/client/${c.id}">${escHTML(c.name)}</a></td>
+        <td>${escHTML(c.email)}</td>
+        <td>${escHTML(c.taxId || '')}</td>
+        <td class="actions"><button class="btn btn-sm btn-outline btn-edit-client" data-id="${c.id}">Edit</button><button class="btn btn-sm btn-danger btn-del-client" data-id="${c.id}">Delete</button></td>
+      </tr>`).join('')}</tbody>
+    </table></div></div>
+    <div id="client-form-modal"></div>`;
+}
+
+// --- Client Detail ---
+function renderClientDetail(id) {
+  const client = Store.getClient(id);
+  if (!client) return '<div class="card"><p>Client not found.</p><a href="#/clients">Back to clients</a></div>';
+  const clientInvoices = Store.invoices.filter(i => i.clientId === id);
+  return `
+    <div class="page-header"><h1>${escHTML(client.name)}</h1><a href="#/clients" class="btn btn-secondary no-print">← Back</a></div>
+    <div class="card">
+      <div class="form-row">
+        <div><strong>Email:</strong> ${escHTML(client.email)}</div>
+        <div><strong>Tax ID:</strong> ${escHTML(client.taxId || '—')}</div>
+      </div>
+      <div style="margin-top:8px;"><strong>Address:</strong> ${escHTML(client.address || '—')}</div>
+      ${client.notes ? `<div style="margin-top:8px;"><strong>Notes:</strong> ${escHTML(client.notes)}</div>` : ''}
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:12px;">Invoices</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Number</th><th>Date</th><th>Status</th><th>Total</th></tr></thead>
+        <tbody>${clientInvoices.map(inv => {
+          const totals = computeInvoiceTotals(inv);
+          const status = getEffectiveStatus(inv);
+          return `<tr><td><a href="#/invoice/${inv.id}">${escHTML(inv.number)}</a></td><td>${fmtDate(inv.date)}</td><td><span class="badge badge-${status}">${status}</span></td><td>${fmtCurrency(totals.gross)}</td></tr>`;
+        }).join('')}</tbody>
+      </table></div>
+    </div>`;
+}
+
+// --- Invoices List ---
+function renderInvoicesList() {
+  const invoices = Store.invoices;
+  return `
+    <div class="page-header"><h1>Invoices</h1><a href="#/invoice/new" class="btn btn-primary no-print">+ New Invoice</a></div>
+    <div class="filters-bar no-print">
+      <input type="text" id="invoice-search" placeholder="Search invoices...">
+      <select id="filter-status"><option value="">All Statuses</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="paid">Paid</option><option value="overdue">Overdue</option></select>
+      <select id="filter-client"><option value="">All Clients</option>${Store.clients.map(c => `<option value="${c.id}">${escHTML(c.name)}</option>`).join('')}</select>
+    </div>
+    <div class="card"><div class="table-wrap"><table id="invoices-table">
+      <thead><tr><th>Number</th><th>Client</th><th>Date</th><th>Due</th><th>Status</th><th>Total</th><th>Actions</th></tr></thead>
+      <tbody>${invoices.map(inv => {
+        const client = Store.getClient(inv.clientId);
+        const totals = computeInvoiceTotals(inv);
+        const status = getEffectiveStatus(inv);
+        return `<tr data-status="${status}" data-client="${inv.clientId}" data-number="${escHTML(inv.number.toLowerCase())}">
+          <td><a href="#/invoice/${inv.id}">${escHTML(inv.number)}</a></td>
+          <td>${client ? escHTML(client.name) : '—'}</td>
+          <td>${fmtDate(inv.date)}</td>
+          <td>${fmtDate(inv.dueDate)}</td>
+          <td><span class="badge badge-${status}">${status}</span></td>
+          <td>${fmtCurrency(totals.gross)}</td>
+          <td class="actions"><button class="btn btn-sm btn-outline btn-edit-inv" data-id="${inv.id}">Edit</button><button class="btn btn-sm btn-danger btn-del-inv" data-id="${inv.id}">Delete</button></td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table></div></div>`;
+}
+
+// --- Invoice Form ---
+function renderInvoiceForm(id) {
+  const inv = id ? Store.getInvoice(id) : null;
+  const isNew = !inv;
+  const invoice = inv ? JSON.parse(JSON.stringify(inv)) : { clientId: '', number: 'INV-' + String(Store.invoices.length + 1).padStart(3, '0'), date: todayStr(), dueDate: '', status: 'draft', notes: '', items: [{ desc: '', qty: 1, unitPrice: 0, vatRate: 20, discount: 0 }] };
+
+  return `
+    <div class="page-header"><h1>${isNew ? 'New Invoice' : 'Edit Invoice ' + escHTML(invoice.number)}</h1><a href="#/invoices" class="btn btn-secondary no-print">← Back</a></div>
+    <div class="card" id="invoice-form-card">
+      <input type="hidden" id="inv-id" value="${inv ? inv.id : ''}">
+      <div class="form-row">
+        <div class="form-group"><label>Client</label><select id="inv-client"><option value="">— Select Client —</option>${Store.clients.map(c => `<option value="${c.id}" ${invoice.clientId === c.id ? 'selected' : ''}>${escHTML(c.name)}</option>`).join('')}</select><div class="error-msg" id="err-client"></div></div>
+        <div class="form-group"><label>Invoice Number</label><input type="text" id="inv-number" value="${escHTML(invoice.number)}"><div class="error-msg" id="err-number"></div></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Date</label><input type="date" id="inv-date" value="${invoice.date}"></div>
+        <div class="form-group"><label>Due Date</label><input type="date" id="inv-due" value="${invoice.dueDate}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Status</label><select id="inv-status"><option value="draft" ${invoice.status==='draft'?'selected':''}>Draft</option><option value="sent" ${invoice.status==='sent'?'selected':''}>Sent</option><option value="paid" ${invoice.status==='paid'?'selected':''}>Paid</option></select></div>
+        <div class="form-group"><label>Notes</label><input type="text" id="inv-notes" value="${escHTML(invoice.notes || '')}"></div>
+      </div>
+      <h3 style="margin:16px 0 8px;">Line Items</h3>
+      <div class="table-wrap"><table class="line-items-table" id="line-items-table">
+        <thead><tr><th style="width:35%">Description</th><th style="width:10%">Qty</th><th style="width:15%">Unit Price</th><th style="width:10%">VAT %</th><th style="width:10%">Disc %</th><th style="width:12%">Line Total</th><th style="width:8%"></th></tr></thead>
+        <tbody id="items-body">${invoice.items.map((item, i) => renderItemRow(item, i)).join('')}</tbody>
+      </table></div>
+      <button class="btn btn-sm btn-outline no-print" id="btn-add-item" type="button">+ Add Item</button>
+      <div class="totals-section"><div class="totals-box" id="totals-box"></div></div>
+      <div style="margin-top:20px; display:flex; gap:8px;" class="no-print">
+        <button class="btn btn-primary" id="btn-save-invoice">Save Invoice</button>
+        <a href="#/invoices" class="btn btn-secondary">Cancel</a>
+      </div>
+    </div>`;
+}
+
+function renderItemRow(item, idx) {
+  const lineTotal = item.qty * item.unitPrice * (1 - (item.discount || 0) / 100);
+  return `<tr data-idx="${idx}">
+    <td><input type="text" class="item-desc" value="${escHTML(item.desc || '')}" placeholder="Description"></td>
+    <td><input type="number" class="item-qty" value="${item.qty}" min="0" step="any"></td>
+    <td><input type="number" class="item-price" value="${item.unitPrice}" min="0" step="any"></td>
+    <td><input type="number" class="item-vat" value="${item.vatRate}" min="0" max="100" step="any"></td>
+    <td><input type="number" class="item-disc" value="${item.discount || 0}" min="0" max="100" step="any"></td>
+    <td class="line-total-cell">${fmtCurrency(lineTotal)}</td>
+    <td><button class="btn btn-sm btn-danger btn-remove-item" type="button">✕</button></td>
+  </tr>`;
+}
+
+// --- Invoice Detail / Print ---
+function renderInvoiceDetail(id) {
+  const inv = Store.getInvoice(id);
+  if (!inv) return '<div class="card"><p>Invoice not found.</p><a href="#/invoices">Back</a></div>';
+  const client = Store.getClient(inv.clientId);
+  const totals = computeInvoiceTotals(inv);
+  const status = getEffectiveStatus(inv);
+
+  return `
+    <div class="page-header no-print"><h1>Invoice ${escHTML(inv.number)}</h1><div><a href="#/invoice/${inv.id}" class="btn btn-outline" onclick="navigate('#/invoice/${inv.id}')">Edit</a> <button class="btn btn-primary" onclick="window.print()">Print / Save as PDF</button></div></div>
+    <div class="card print-invoice">
+      <div class="print-header">
+        <div class="company-info"><h1>INVOICE PILOT</h1><p>Your Company Inc.</p></div>
+        <div class="invoice-info"><h2>INVOICE</h2><p><strong>${escHTML(inv.number)}</strong></p><p>Date: ${fmtDate(inv.date)}</p><p>Due: ${fmtDate(inv.dueDate)}</p><p><span class="badge badge-${status}">${status}</span></p></div>
+      </div>
+      <div class="print-client-info">
+        <h3>Bill To</h3>
+        <p><strong>${client ? escHTML(client.name) : '—'}</strong></p>
+        ${client ? `<p>${escHTML(client.email)}</p><p>${escHTML(client.address || '')}</p>${client.taxId ? `<p>Tax ID: ${escHTML(client.taxId)}</p>` : ''}` : ''}
+      </div>
+      <table class="print-table">
+        <thead><tr><th>Description</th><th>Qty</th><th>Unit Price</th><th>VAT %</th><th>Disc %</th><th style="text-align:right">Total</th></tr></thead>
+        <tbody>${inv.items.map(item => {
+          const lt = item.qty * item.unitPrice * (1 - (item.discount || 0) / 100);
+          return `<tr><td>${escHTML(item.desc)}</td><td>${item.qty}</td><td>${fmtCurrency(item.unitPrice)}</td><td>${item.vatRate}%</td><td>${item.discount || 0}%</td><td style="text-align:right">${fmtCurrency(lt)}</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+      <div class="print-totals"><table>
+        <tr><td>Net Total</td><td>${fmtCurrency(totals.net)}</td></tr>
+        <tr><td>VAT Total</td><td>${fmtCurrency(totals.vatTotal)}</td></tr>
+        <tr style="font-weight:700;font-size:1.1em;"><td>Gross Total</td><td>${fmtCurrency(totals.gross)}</td></tr>
+      </table></div>
+      ${inv.notes ? `<div class="print-notes"><strong>Notes:</strong> ${escHTML(inv.notes)}</div>` : ''}
+    </div>`;
+}
+
+// --- Settings ---
+function renderSettings() {
+  return `
+    <div class="page-header"><h1>Settings</h1></div>
+    <div class="card">
+      <h3 style="margin-bottom:12px;">Data Management</h3>
+      <p style="margin-bottom:16px;color:var(--gray-600);">Export all data as JSON or import from a backup file.</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+        <button class="btn btn-primary" id="btn-export">Export JSON</button>
+        <label class="btn btn-outline" style="cursor:pointer;">Import JSON<input type="file" id="file-import" accept=".json" style="display:none;"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:12px;">Danger Zone</h3>
+      <button class="btn btn-danger" id="btn-reset-data">Reset All Data</button>
+    </div>`;
+}
+
+// ==================== EVENT ATTACHMENT ====================
+function attachPageEvents(route) {
+  const path = route.path;
+
+  if (path === 'clients' && !route.param) {
+    // Client search
+    const searchInput = document.getElementById('client-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        const q = searchInput.value.toLowerCase();
+        document.querySelectorAll('#clients-table tbody tr').forEach(tr => {
+          tr.style.display = tr.dataset.name.includes(q) ? '' : 'none';
+        });
+      });
+    }
+    // Add client
+    const addBtn = document.getElementById('btn-add-client');
+    if (addBtn) addBtn.addEventListener('click', () => showClientForm(null));
+    // Edit/Delete
+    document.querySelectorAll('.btn-edit-client').forEach(btn => btn.addEventListener('click', () => showClientForm(btn.dataset.id)));
+    document.querySelectorAll('.btn-del-client').forEach(btn => btn.addEventListener('click', () => {
+      showConfirm('Delete this client and all associated data?', () => {
+        Store.deleteClient(btn.dataset.id);
+        showToast('Client deleted', 'success');
+        render();
+      });
+    }));
+  }
+
+  if (path === 'invoices' && !route.param) {
+    // Invoice filters
+    const searchInput = document.getElementById('invoice-search');
+    const statusFilter = document.getElementById('filter-status');
+    const clientFilter = document.getElementById('filter-client');
+    function filterInvoices() {
+      const q = (searchInput?.value || '').toLowerCase();
+      const st = statusFilter?.value || '';
+      const cl = clientFilter?.value || '';
+      document.querySelectorAll('#invoices-table tbody tr').forEach(tr => {
+        const matchQ = !q || tr.dataset.number.includes(q);
+        const matchSt = !st || tr.dataset.status === st;
+        const matchCl = !cl || tr.dataset.client === cl;
+        tr.style.display = (matchQ && matchSt && matchCl) ? '' : 'none';
+      });
+    }
+    searchInput?.addEventListener('input', filterInvoices);
+    statusFilter?.addEventListener('change', filterInvoices);
+    clientFilter?.addEventListener('change', filterInvoices);
+    // Delete
+    document.querySelectorAll('.btn-del-inv').forEach(btn => btn.addEventListener('click', () => {
+      showConfirm('Delete this invoice?', () => {
+        Store.deleteInvoice(btn.dataset.id);
+        showToast('Invoice deleted', 'success');
+        render();
+      });
+    }));
+    document.querySelectorAll('.btn-edit-inv').forEach(btn => btn.addEventListener('click', () => navigate('#/invoice/' + btn.dataset.id)));
+  }
+
+  if (path === 'invoice') {
+    attachInvoiceFormEvents();
+  }
+
+  if (path === 'settings') {
+    const exportBtn = document.getElementById('btn-export');
+    if (exportBtn) exportBtn.addEventListener('click', () => {
+      const blob = new Blob([Store.exportJSON()], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'invoice_pilot_backup.json'; a.click();
+      URL.revokeObjectURL(url);
+      showToast('Data exported', 'success');
+    });
+    const fileImport = document.getElementById('file-import');
+    if (fileImport) fileImport.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (Store.importJSON(reader.result)) {
+          showToast('Data imported successfully', 'success');
+          render();
+        } else {
+          showToast('Invalid file format', 'error');
+        }
+      };
+      reader.readAsText(file);
+    });
+    const resetBtn = document.getElementById('btn-reset-data');
+    if (resetBtn) resetBtn.addEventListener('click', () => {
+      showConfirm('This will delete ALL data and re-seed demo data. Continue?', () => {
+        localStorage.removeItem('invoice_pilot_data');
+        Store.init();
+        showToast('Data reset', 'success');
+        render();
+      });
+    });
+  }
+}
+
+// ==================== INVOICE FORM EVENTS ====================
+function attachInvoiceFormEvents() {
+  const itemsBody = document.getElementById('items-body');
+  if (!itemsBody) return;
+
+  function recalcAll() {
+    let net = 0, vatTotal = 0;
+    itemsBody.querySelectorAll('tr').forEach(tr => {
+      const qty = parseFloat(tr.querySelector('.item-qty')?.value) || 0;
+      const price = parseFloat(tr.querySelector('.item-price')?.value) || 0;
+      const vat = parseFloat(tr.querySelector('.item-vat')?.value) || 0;
+      const disc = parseFloat(tr.querySelector('.item-disc')?.value) || 0;
+      const lineNet = qty * price * (1 - disc / 100);
+      net += lineNet;
+      vatTotal += lineNet * vat / 100;
+      const cell = tr.querySelector('.line-total-cell');
+      if (cell) cell.textContent = fmtCurrency(lineNet);
+    });
+    const totalsBox = document.getElementById('totals-box');
+    if (totalsBox) {
+      totalsBox.innerHTML = `
+        <div class="total-row"><span>Net Total</span><span>${fmtCurrency(net)}</span></div>
+        <div class="total-row"><span>VAT Total</span><span>${fmtCurrency(vatTotal)}</span></div>
+        <div class="total-row grand"><span>Gross Total</span><span>${fmtCurrency(net + vatTotal)}</span></div>`;
+    }
+  }
+
+  itemsBody.addEventListener('input', recalcAll);
+  recalcAll();
+
+  // Add item
+  document.getElementById('btn-add-item')?.addEventListener('click', () => {
+    const idx = itemsBody.querySelectorAll('tr').length;
+    const tr = document.createElement('tr');
+    tr.innerHTML = renderItemRow({ desc: '', qty: 1, unitPrice: 0, vatRate: 20, discount: 0 }, idx);
+    itemsBody.appendChild(tr);
+    recalcAll();
+  });
+
+  // Remove item
+  itemsBody.addEventListener('click', (e) => {
+    if (e.target.classList.contains('btn-remove-item')) {
+      e.target.closest('tr').remove();
+      recalcAll();
+    }
+  });
+
+  // Save
+  document.getElementById('btn-save-invoice')?.addEventListener('click', () => {
+    const id = document.getElementById('inv-id').value;
+    const clientId = document.getElementById('inv-client').value;
+    const number = document.getElementById('inv-number').value.trim();
+    const date = document.getElementById('inv-date').value;
+    const dueDate = document.getElementById('inv-due').value;
+    const status = document.getElementById('inv-status').value;
+    const notes = document.getElementById('inv-notes').value.trim();
+
+    // Validation
+    let valid = true;
+    document.querySelectorAll('.error-msg').forEach(el => el.textContent = '');
+    document.querySelectorAll('.invalid').forEach(el => el.classList.remove('invalid'));
+
+    if (!clientId) { document.getElementById('err-client').textContent = 'Client is required'; document.getElementById('inv-client').classList.add('invalid'); valid = false; }
+    if (!number) { document.getElementById('err-number').textContent = 'Invoice number is required'; document.getElementById('inv-number').classList.add('invalid'); valid = false; }
+    if (!valid) { showToast('Please fix validation errors', 'error'); return; }
+
+    const items = [];
+    itemsBody.querySelectorAll('tr').forEach(tr => {
+      const desc = tr.querySelector('.item-desc')?.value || '';
+      const qty = parseFloat(tr.querySelector('.item-qty')?.value) || 0;
+      const unitPrice = parseFloat(tr.querySelector('.item-price')?.value) || 0;
+      const vatRate = parseFloat(tr.querySelector('.item-vat')?.value) || 0;
+      const discount = parseFloat(tr.querySelector('.item-disc')?.value) || 0;
+      if (desc || qty || unitPrice) items.push({ desc, qty, unitPrice, vatRate, discount });
+    });
+
+    const invData = { clientId, number, date, dueDate, status, notes, items };
+
+    if (id) {
+      Store.updateInvoice(id, invData);
+      showToast('Invoice updated', 'success');
+    } else {
+      Store.addInvoice(invData);
+      showToast('Invoice created', 'success');
+    }
+    navigate('#/invoices');
+  });
+}
+
+// ==================== CLIENT FORM MODAL ====================
+function showClientForm(id) {
+  const client = id ? Store.getClient(id) : null;
+  const root = document.getElementById('client-form-modal') || document.getElementById('modal-root');
+  const title = client ? 'Edit Client' : 'New Client';
+  root.innerHTML = `
+    <div class="modal-overlay" id="client-modal-overlay">
+      <div class="modal" style="max-width:500px;">
+        <h3>${title}</h3>
+        <div class="form-group"><label>Name *</label><input type="text" id="cf-name" value="${client ? escHTML(client.name) : ''}"><div class="error-msg" id="cf-err-name"></div></div>
+        <div class="form-group"><label>Email *</label><input type="email" id="cf-email" value="${client ? escHTML(client.email) : ''}"><div class="error-msg" id="cf-err-email"></div></div>
+        <div class="form-group"><label>Address</label><input type="text" id="cf-address" value="${client ? escHTML(client.address || '') : ''}"></div>
+        <div class="form-group"><label>Tax ID</label><input type="text" id="cf-taxid" value="${client ? escHTML(client.taxId || '') : ''}"></div>
+        <div class="form-group"><label>Notes</label><textarea id="cf-notes" rows="2">${client ? escHTML(client.notes || '') : ''}</textarea></div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" id="cf-cancel">Cancel</button>
+          <button class="btn btn-primary" id="cf-save">Save</button>
+        </div>
+      </div>
+    </div>`;
+
+  document.getElementById('cf-cancel').onclick = () => { root.innerHTML = ''; };
+  document.getElementById('client-modal-overlay').onclick = (e) => { if (e.target === e.currentTarget) root.innerHTML = ''; };
+
+  document.getElementById('cf-save').onclick = () => {
+    const name = document.getElementById('cf-name').value.trim();
+    const email = document.getElementById('cf-email').value.trim();
+    const address = document.getElementById('cf-address').value.trim();
+    const taxId = document.getElementById('cf-taxid').value.trim();
+    const notes = document.getElementById('cf-notes').value.trim();
+
+    let valid = true;
+    document.getElementById('cf-err-name').textContent = '';
+    document.getElementById('cf-err-email').textContent = '';
+    document.getElementById('cf-name').classList.remove('invalid');
+    document.getElementById('cf-email').classList.remove('invalid');
+
+    if (!name) { document.getElementById('cf-err-name').textContent = 'Name is required'; document.getElementById('cf-name').classList.add('invalid'); valid = false; }
+    if (!email) { document.getElementById('cf-err-email').textContent = 'Email is required'; document.getElementById('cf-email').classList.add('invalid'); valid = false; }
+    else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { document.getElementById('cf-err-email').textContent = 'Invalid email format'; document.getElementById('cf-email').classList.add('invalid'); valid = false; }
+
+    if (!valid) return;
+
+    if (id) {
+      Store.updateClient(id, { name, email, address, taxId, notes });
+      showToast('Client updated', 'success');
+    } else {
+      Store.addClient({ name, email, address, taxId, notes });
+      showToast('Client created', 'success');
+    }
+    root.innerHTML = '';
+    render();
+  };
+}
+</script>
+</body>
+</html>

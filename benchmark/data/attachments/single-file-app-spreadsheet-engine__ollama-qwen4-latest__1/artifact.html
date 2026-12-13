@@ -1,0 +1,1193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spreadsheet with Formula Engine</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+      background: #f5f5f5;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      overflow: hidden;
+    }
+
+    .toolbar {
+      background: #f8f9fa;
+      border-bottom: 1px solid #ddd;
+      padding: 12px 20px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .toolbar button {
+      background: white;
+      border: 1px solid #ccc;
+      padding: 8px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.2s;
+    }
+
+    .toolbar button:hover {
+      background: #e9ecef;
+      border-color: #999;
+    }
+
+    .toolbar button:active {
+      transform: scale(0.98);
+    }
+
+    .formula-bar {
+      background: white;
+      border-bottom: 1px solid #ddd;
+      padding: 8px 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .cell-ref {
+      font-weight: bold;
+      min-width: 60px;
+      padding: 6px 10px;
+      background: #f8f9fa;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      text-align: center;
+    }
+
+    .formula-input {
+      flex: 1;
+      padding: 8px 12px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 14px;
+      font-family: 'Courier New', monospace;
+    }
+
+    .formula-input:focus {
+      outline: none;
+      border-color: #007bff;
+    }
+
+    .status-bar {
+      background: #e9ecef;
+      padding: 6px 20px;
+      font-size: 13px;
+      color: #666;
+      border-top: 1px solid #ddd;
+    }
+
+    .grid-container {
+      overflow: auto;
+      max-height: 600px;
+      position: relative;
+    }
+
+    table {
+      border-collapse: collapse;
+      table-layout: fixed;
+      width: max-content;
+    }
+
+    th {
+      background: #f8f9fa;
+      border: 1px solid #ddd;
+      padding: 8px;
+      font-weight: bold;
+      text-align: center;
+      font-size: 13px;
+      position: sticky;
+      z-index: 10;
+    }
+
+    th.col-header {
+      top: 0;
+      min-width: 100px;
+    }
+
+    th.row-header {
+      left: 0;
+      min-width: 50px;
+      width: 50px;
+    }
+
+    th.corner {
+      top: 0;
+      left: 0;
+      z-index: 20;
+      background: #e9ecef;
+    }
+
+    td {
+      border: 1px solid #ddd;
+      padding: 0;
+      height: 32px;
+      position: relative;
+    }
+
+    td.selected {
+      outline: 2px solid #007bff;
+      outline-offset: -2px;
+      z-index: 5;
+    }
+
+    td.in-range {
+      background: #e7f3ff;
+    }
+
+    td input {
+      width: 100%;
+      height: 100%;
+      border: none;
+      padding: 6px 8px;
+      font-size: 14px;
+      background: transparent;
+    }
+
+    td input:focus {
+      outline: none;
+    }
+
+    td .cell-content {
+      padding: 6px 8px;
+      font-size: 14px;
+      cursor: text;
+      min-height: 32px;
+      display: flex;
+      align-items: center;
+    }
+
+    td.error {
+      background: #fff3cd;
+      color: #856404;
+    }
+
+    .modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal.active {
+      display: flex;
+    }
+
+    .modal-content {
+      background: white;
+      border-radius: 8px;
+      padding: 24px;
+      max-width: 600px;
+      width: 90%;
+      max-height: 80vh;
+      overflow: auto;
+    }
+
+    .modal-header {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 16px;
+    }
+
+    .modal-body {
+      margin-bottom: 16px;
+    }
+
+    .modal-body textarea {
+      width: 100%;
+      min-height: 200px;
+      padding: 12px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      resize: vertical;
+    }
+
+    .modal-footer {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+
+    .modal-footer button {
+      padding: 8px 20px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .modal-footer button.primary {
+      background: #007bff;
+      color: white;
+      border-color: #007bff;
+    }
+
+    .modal-footer button:hover {
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="toolbar">
+      <button onclick="app.undo()" title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button onclick="app.redo()" title="Redo (Ctrl+Y)">↷ Redo</button>
+      <button onclick="app.copySelection()" title="Copy (Ctrl+C)">📋 Copy</button>
+      <button onclick="app.pasteSelection()" title="Paste (Ctrl+V)">📌 Paste</button>
+      <button onclick="app.clearSelection()" title="Delete">🗑️ Clear</button>
+      <button onclick="app.showImportDialog()">📥 Import CSV</button>
+      <button onclick="app.exportCSV()">📤 Export CSV</button>
+      <button onclick="app.resetSheet()">🔄 Reset</button>
+    </div>
+
+    <div class="formula-bar">
+      <div class="cell-ref" id="cellRef">A1</div>
+      <input type="text" class="formula-input" id="formulaInput" placeholder="Enter value or formula (start with =)">
+    </div>
+
+    <div class="grid-container" id="gridContainer">
+      <table id="grid"></table>
+    </div>
+
+    <div class="status-bar" id="statusBar">Ready</div>
+  </div>
+
+  <div class="modal" id="importModal">
+    <div class="modal-content">
+      <div class="modal-header">Import CSV Data</div>
+      <div class="modal-body">
+        <p style="margin-bottom: 12px; font-size: 14px; color: #666;">
+          Paste CSV data below. First row will be row 1, first column will be column A.
+        </p>
+        <textarea id="csvImportArea" placeholder="name,age,city&#10;Alice,30,NYC&#10;Bob,25,LA"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button onclick="app.hideImportDialog()">Cancel</button>
+        <button class="primary" onclick="app.importCSV()">Import</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Formula Engine
+    class FormulaEngine {
+      constructor(spreadsheet) {
+        this.spreadsheet = spreadsheet;
+        this.dependencies = new Map(); // cell -> Set of cells that depend on it
+        this.dependents = new Map();   // cell -> Set of cells it depends on
+      }
+
+      parseFormula(formula) {
+        // Remove leading =
+        const expr = formula.substring(1);
+        
+        // Tokenize and parse
+        try {
+          return this.parseExpression(expr);
+        } catch (e) {
+          throw new Error(`Parse error: ${e.message}`);
+        }
+      }
+
+      parseExpression(expr) {
+        let pos = 0;
+        
+        const skipWhitespace = () => {
+          while (pos < expr.length && /\s/.test(expr[pos])) pos++;
+        };
+
+        const parsePrimary = () => {
+          skipWhitespace();
+          
+          if (pos >= expr.length) {
+            throw new Error('Unexpected end of expression');
+          }
+
+          // Number
+          if (/[0-9.]/.test(expr[pos])) {
+            let num = '';
+            while (pos < expr.length && /[0-9.]/.test(expr[pos])) {
+              num += expr[pos++];
+            }
+            return { type: 'number', value: parseFloat(num) };
+          }
+
+          // String
+          if (expr[pos] === '"' || expr[pos] === "'") {
+            const quote = expr[pos++];
+            let str = '';
+            while (pos < expr.length && expr[pos] !== quote) {
+              str += expr[pos++];
+            }
+            if (pos >= expr.length) throw new Error('Unterminated string');
+            pos++; // skip closing quote
+            return { type: 'string', value: str };
+          }
+
+          // Parentheses
+          if (expr[pos] === '(') {
+            pos++; // skip (
+            const node = this.parseComparison();
+            skipWhitespace();
+            if (expr[pos] !== ')') throw new Error('Expected )');
+            pos++; // skip )
+            return node;
+          }
+
+          // Cell reference or range
+          if (/[A-Z]/i.test(expr[pos])) {
+            let ref = '';
+            while (pos < expr.length && /[A-Z0-9:]/i.test(expr[pos])) {
+              ref += expr[pos++];
+            }
+            
+            // Check for function call
+            skipWhitespace();
+            if (pos < expr.length && expr[pos] === '(') {
+              pos++; // skip (
+              const args = [];
+              skipWhitespace();
+              
+              if (expr[pos] !== ')') {
+                while (true) {
+                  args.push(this.parseComparison());
+                  skipWhitespace();
+                  if (expr[pos] === ',') {
+                    pos++;
+                    skipWhitespace();
+                  } else {
+                    break;
+                  }
+                }
+              }
+              
+              if (expr[pos] !== ')') throw new Error('Expected )');
+              pos++; // skip )
+              return { type: 'function', name: ref.toUpperCase(), args };
+            }
+            
+            // Range reference (contains :)
+            if (ref.includes(':')) {
+              return { type: 'range', ref: ref.toUpperCase() };
+            }
+            
+            // Single cell reference
+            return { type: 'cell', ref: ref.toUpperCase() };
+          }
+
+          throw new Error(`Unexpected character: ${expr[pos]}`);
+        };
+
+        const parsePower = () => {
+          let left = parsePrimary();
+          skipWhitespace();
+          
+          while (pos < expr.length && expr[pos] === '^') {
+            pos++;
+            const right = parsePrimary();
+            left = { type: 'binary', op: '^', left, right };
+            skipWhitespace();
+          }
+          
+          return left;
+        };
+
+        const parseTerm = () => {
+          let left = parsePower();
+          skipWhitespace();
+          
+          while (pos < expr.length && (expr[pos] === '*' || expr[pos] === '/')) {
+            const op = expr[pos++];
+            const right = parsePower();
+            left = { type: 'binary', op, left, right };
+            skipWhitespace();
+          }
+          
+          return left;
+        };
+
+        const parseAdditive = () => {
+          let left = parseTerm();
+          skipWhitespace();
+          
+          while (pos < expr.length && (expr[pos] === '+' || expr[pos] === '-')) {
+            const op = expr[pos++];
+            const right = parseTerm();
+            left = { type: 'binary', op, left, right };
+            skipWhitespace();
+          }
+          
+          return left;
+        };
+
+        const parseComparison = () => {
+          let left = parseAdditive();
+          skipWhitespace();
+          
+          while (pos < expr.length) {
+            let op = '';
+            if (expr.startsWith('<=', pos)) { op = '<='; pos += 2; }
+            else if (expr.startsWith('>=', pos)) { op = '>='; pos += 2; }
+            else if (expr.startsWith('==', pos)) { op = '=='; pos += 2; }
+            else if (expr.startsWith('!=', pos)) { op = '!='; pos += 2; }
+            else if (expr.startsWith('<', pos)) { op = '<'; pos++; }
+            else if (expr.startsWith('>', pos)) { op = '>'; pos++; }
+            else break;
+            
+            const right = parseAdditive();
+            left = { type: 'comparison', op, left, right };
+            skipWhitespace();
+          }
+          
+          return left;
+        };
+
+        return parseComparison();
+      }
+
+      evaluate(ast, cellRef) {
+        if (!ast) return 0;
+
+        switch (ast.type) {
+          case 'number':
+            return ast.value;
+          
+          case 'string':
+            return ast.value;
+          
+          case 'cell':
+            return this.spreadsheet.getCellRaw(ast.ref);
+          
+          case 'range':
+            return this.spreadsheet.getRange(ast.ref);
+          
+          case 'binary':
+            const left = this.evaluate(ast.left, cellRef);
+            const right = this.evaluate(ast.right, cellRef);
+            
+            if (typeof left === 'string' || typeof right === 'string') {
+              // String comparison or concatenation
+              if (ast.op === '+') return String(left) + String(right);
+              throw new Error('Cannot perform arithmetic on strings');
+            }
+            
+            switch (ast.op) {
+              case '+': return left + right;
+              case '-': return left - right;
+              case '*': return left * right;
+              case '/': 
+                if (right === 0) throw new Error('Division by zero');
+                return left / right;
+              case '^': return Math.pow(left, right);
+              default: throw new Error(`Unknown operator: ${ast.op}`);
+            }
+          
+          case 'comparison':
+            const leftVal = this.evaluate(ast.left, cellRef);
+            const rightVal = this.evaluate(ast.right, cellRef);
+            
+            switch (ast.op) {
+              case '==': return leftVal == rightVal;
+              case '!=': return leftVal != rightVal;
+              case '<': return leftVal < rightVal;
+              case '>': return leftVal > rightVal;
+              case '<=': return leftVal <= rightVal;
+              case '>=': return leftVal >= rightVal;
+              default: throw new Error(`Unknown comparison: ${ast.op}`);
+            }
+          
+          case 'function':
+            return this.evaluateFunction(ast, cellRef);
+          
+          default:
+            throw new Error(`Unknown AST node type: ${ast.type}`);
+        }
+      }
+
+      evaluateFunction(ast, cellRef) {
+        const funcName = ast.name;
+        const args = ast.args.map(arg => this.evaluate(arg, cellRef));
+        
+        switch (funcName) {
+          case 'SUM':
+            return args.reduce((sum, val) => {
+              if (Array.isArray(val)) {
+                return sum + val.filter(v => typeof v === 'number').reduce((a, b) => a + b, 0);
+              }
+              return sum + (typeof val === 'number' ? val : 0);
+            }, 0);
+          
+          case 'AVG':
+            const flatArgs = args.flat();
+            const numbers = flatArgs.filter(v => typeof v === 'number');
+            if (numbers.length === 0) return 0;
+            return numbers.reduce((a, b) => a + b, 0) / numbers.length;
+          
+          case 'MIN':
+            const minVals = args.flat().filter(v => typeof v === 'number');
+            return minVals.length > 0 ? Math.min(...minVals) : 0;
+          
+          case 'MAX':
+            const maxVals = args.flat().filter(v => typeof v === 'number');
+            return maxVals.length > 0 ? Math.max(...maxVals) : 0;
+          
+          case 'COUNT':
+            return args.flat().filter(v => typeof v === 'number').length;
+          
+          case 'IF':
+            if (args.length < 3) throw new Error('IF requires 3 arguments');
+            return args[0] ? args[1] : args[2];
+          
+          default:
+            throw new Error(`Unknown function: ${funcName}`);
+        }
+      }
+    }
+
+    // Spreadsheet Application
+    class Spreadsheet {
+      constructor() {
+        this.cols = 26; // A to Z
+        this.rows = 100;
+        this.cells = new Map(); // cellRef -> value
+        this.formulas = new Map(); // cellRef -> formula string
+        this.selectedCell = 'A1';
+        this.rangeStart = null;
+        this.rangeEnd = null;
+        this.editingCell = null;
+        
+        this.undoStack = [];
+        this.redoStack = [];
+        
+        this.engine = new FormulaEngine(this);
+        
+        this.init();
+      }
+
+      init() {
+        this.loadFromStorage();
+        this.buildGrid();
+        this.setupEventListeners();
+        this.recalculateAll();
+      }
+
+      buildGrid() {
+        const table = document.getElementById('grid');
+        table.innerHTML = '';
+        
+        // Header row
+        const headerRow = document.createElement('tr');
+        const corner = document.createElement('th');
+        corner.className = 'corner';
+        headerRow.appendChild(corner);
+        
+        for (let c = 0; c < this.cols; c++) {
+          const th = document.createElement('th');
+          th.className = 'col-header';
+          th.textContent = this.getColumnName(c);
+          headerRow.appendChild(th);
+        }
+        table.appendChild(headerRow);
+        
+        // Data rows
+        for (let r = 0; r < this.rows; r++) {
+          const tr = document.createElement('tr');
+          
+          // Row header
+          const rowHeader = document.createElement('th');
+          rowHeader.className = 'row-header';
+          rowHeader.textContent = r + 1;
+          tr.appendChild(rowHeader);
+          
+          // Cells
+          for (let c = 0; c < this.cols; c++) {
+            const td = document.createElement('td');
+            const cellRef = `${this.getColumnName(c)}${r + 1}`;
+            td.dataset.cell = cellRef;
+            
+            const content = document.createElement('div');
+            content.className = 'cell-content';
+            content.textContent = this.getDisplayValue(cellRef);
+            td.appendChild(content);
+            
+            tr.appendChild(td);
+          }
+          
+          table.appendChild(tr);
+        }
+        
+        this.updateSelection();
+      }
+
+      setupEventListeners() {
+        const table = document.getElementById('grid');
+        
+        table.addEventListener('click', (e) => {
+          const td = e.target.closest('td[data-cell]');
+          if (!td) return;
+          
+          const cellRef = td.dataset.cell;
+          this.selectCell(cellRef);
+        });
+        
+        table.addEventListener('dblclick', (e) => {
+          const td = e.target.closest('td[data-cell]');
+          if (!td) return;
+          
+          const cellRef = td.dataset.cell;
+          this.startEditing(cellRef);
+        });
+        
+        document.getElementById('formulaInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            this.commitEdit();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            this.cancelEdit();
+          }
+        });
+        
+        document.addEventListener('keydown', (e) => {
+          if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+            return;
+          }
+          
+          if (e.key === 'Delete') {
+            e.preventDefault();
+            this.clearSelection();
+          } else if (e.ctrlKey && e.key === 'z') {
+            e.preventDefault();
+            this.undo();
+          } else if (e.ctrlKey && e.key === 'y') {
+            e.preventDefault();
+            this.redo();
+          } else if (e.ctrlKey && e.key === 'c') {
+            e.preventDefault();
+            this.copySelection();
+          } else if (e.ctrlKey && e.key === 'v') {
+            e.preventDefault();
+            this.pasteSelection();
+          } else if (e.key.startsWith('Arrow')) {
+            e.preventDefault();
+            this.moveSelection(e.key, e.shiftKey);
+          } else if (e.key === 'Tab') {
+            e.preventDefault();
+            this.moveSelection('ArrowRight', false);
+          }
+        });
+      }
+
+      getColumnName(index) {
+        return String.fromCharCode(65 + index);
+      }
+
+      parseCellRef(ref) {
+        const match = ref.match(/^([A-Z]+)([0-9]+)$/);
+        if (!match) return null;
+        
+        const col = match[1].charCodeAt(0) - 65;
+        const row = parseInt(match[2]) - 1;
+        
+        if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) {
+          return null;
+        }
+        
+        return { col, row };
+      }
+
+      selectCell(cellRef) {
+        this.selectedCell = cellRef;
+        this.rangeStart = cellRef;
+        this.rangeEnd = cellRef;
+        this.updateSelection();
+        this.updateFormulaBar();
+      }
+
+      moveSelection(direction, extendRange) {
+        const pos = this.parseCellRef(this.selectedCell);
+        if (!pos) return;
+        
+        let { col, row } = pos;
+        
+        switch (direction) {
+          case 'ArrowUp': row = Math.max(0, row - 1); break;
+          case 'ArrowDown': row = Math.min(this.rows - 1, row + 1); break;
+          case 'ArrowLeft': col = Math.max(0, col - 1); break;
+          case 'ArrowRight': col = Math.min(this.cols - 1, col + 1); break;
+        }
+        
+        const newCellRef = `${this.getColumnName(col)}${row + 1}`;
+        
+        if (extendRange) {
+          this.rangeEnd = newCellRef;
+        } else {
+          this.selectedCell = newCellRef;
+          this.rangeStart = newCellRef;
+          this.rangeEnd = newCellRef;
+        }
+        
+        this.updateSelection();
+        this.updateFormulaBar();
+      }
+
+      updateSelection() {
+        const table = document.getElementById('grid');
+        const allCells = table.querySelectorAll('td[data-cell]');
+        
+        allCells.forEach(td => {
+          td.classList.remove('selected', 'in-range');
+        });
+        
+        if (!this.rangeStart || !this.rangeEnd) return;
+        
+        const start = this.parseCellRef(this.rangeStart);
+        const end = this.parseCellRef(this.rangeEnd);
+        
+        if (!start || !end) return;
+        
+        const minCol = Math.min(start.col, end.col);
+        const maxCol = Math.max(start.col, end.col);
+        const minRow = Math.min(start.row, end.row);
+        const maxRow = Math.max(start.row, end.row);
+        
+        allCells.forEach(td => {
+          const cellRef = td.dataset.cell;
+          const pos = this.parseCellRef(cellRef);
+          
+          if (!pos) return;
+          
+          if (pos.col >= minCol && pos.col <= maxCol && pos.row >= minRow && pos.row <= maxRow) {
+            td.classList.add('in-range');
+          }
+          
+          if (cellRef === this.selectedCell) {
+            td.classList.add('selected');
+          }
+        });
+      }
+
+      updateFormulaBar() {
+        document.getElementById('cellRef').textContent = this.selectedCell;
+        const value = this.cells.get(this.selectedCell) || '';
+        document.getElementById('formulaInput').value = value;
+      }
+
+      startEditing(cellRef) {
+        this.editingCell = cellRef;
+        this.selectCell(cellRef);
+        
+        const input = document.getElementById('formulaInput');
+        input.value = this.cells.get(cellRef) || '';
+        input.focus();
+      }
+
+      commitEdit() {
+        if (!this.editingCell) return;
+        
+        const oldValue = this.cells.get(this.editingCell) || '';
+        const newValue = document.getElementById('formulaInput').value;
+        
+        this.setCell(this.editingCell, newValue);
+        this.editingCell = null;
+        
+        this.updateFormulaBar();
+        this.refreshGrid();
+      }
+
+      cancelEdit() {
+        this.editingCell = null;
+        this.updateFormulaBar();
+      }
+
+      setCell(cellRef, value) {
+        this.pushUndo();
+        
+        if (value === '' || value === null) {
+          this.cells.delete(cellRef);
+          this.formulas.delete(cellRef);
+        } else if (typeof value === 'string' && value.startsWith('=')) {
+          this.cells.delete(cellRef);
+          this.formulas.set(cellRef, value);
+        } else {
+          this.cells.set(cellRef, value);
+          this.formulas.delete(cellRef);
+        }
+        
+        this.saveToStorage();
+        this.recalculateDependents(cellRef);
+      }
+
+      getCellRaw(cellRef) {
+        if (this.formulas.has(cellRef)) {
+          try {
+            const formula = this.formulas.get(cellRef);
+            const ast = this.engine.parseFormula(formula);
+            const result = this.engine.evaluate(ast, cellRef);
+            return result;
+          } catch (e) {
+            this.showStatus(`Error in ${cellRef}: ${e.message}`);
+            return `#ERROR`;
+          }
+        }
+        
+        return this.cells.get(cellRef) || '';
+      }
+
+      getRange(rangeRef) {
+        const parts = rangeRef.split(':');
+        if (parts.length !== 2) return [];
+        
+        const start = this.parseCellRef(parts[0]);
+        const end = this.parseCellRef(parts[1]);
+        
+        if (!start || !end) return [];
+        
+        const minCol = Math.min(start.col, end.col);
+        const maxCol = Math.max(start.col, end.col);
+        const minRow = Math.min(start.row, end.row);
+        const maxRow = Math.max(start.row, end.row);
+        
+        const values = [];
+        for (let r = minRow; r <= maxRow; r++) {
+          for (let c = minCol; c <= maxCol; c++) {
+            const cellRef = `${this.getColumnName(c)}${r + 1}`;
+            values.push(this.getCellRaw(cellRef));
+          }
+        }
+        
+        return values;
+      }
+
+      getDisplayValue(cellRef) {
+        const value = this.getCellRaw(cellRef);
+        return value === null || value === undefined ? '' : String(value);
+      }
+
+      recalculateAll() {
+        for (let r = 0; r < this.rows; r++) {
+          for (let c = 0; c < this.cols; c++) {
+            const cellRef = `${this.getColumnName(c)}${r + 1}`;
+            this.updateCellDisplay(cellRef);
+          }
+        }
+      }
+
+      recalculateDependents(cellRef) {
+        // Simple implementation: recalculate all formula cells
+        this.recalculateAll();
+      }
+
+      updateCellDisplay(cellRef) {
+        const td = document.querySelector(`td[data-cell="${cellRef}"]`);
+        if (!td) return;
+        
+        const content = td.querySelector('.cell-content');
+        const value = this.getDisplayValue(cellRef);
+        
+        content.textContent = value;
+        
+        if (value.includes('#ERROR') || value.includes('#DIV/0') || value.includes('#REF')) {
+          td.classList.add('error');
+        } else {
+          td.classList.remove('error');
+        }
+      }
+
+      refreshGrid() {
+        for (let r = 0; r < this.rows; r++) {
+          for (let c = 0; c < this.cols; c++) {
+            const cellRef = `${this.getColumnName(c)}${r + 1}`;
+            this.updateCellDisplay(cellRef);
+          }
+        }
+      }
+
+      pushUndo() {
+        this.undoStack.push({
+          cells: new Map(this.cells),
+          formulas: new Map(this.formulas)
+        });
+        this.redoStack = [];
+      }
+
+      undo() {
+        if (this.undoStack.length === 0) {
+          this.showStatus('Nothing to undo');
+          return;
+        }
+        
+        const state = this.undoStack.pop();
+        this.redoStack.push({
+          cells: new Map(this.cells),
+          formulas: new Map(this.formulas)
+        });
+        
+        this.cells = state.cells;
+        this.formulas = state.formulas;
+        
+        this.saveToStorage();
+        this.refreshGrid();
+        this.updateFormulaBar();
+        this.showStatus('Undo');
+      }
+
+      redo() {
+        if (this.redoStack.length === 0) {
+          this.showStatus('Nothing to redo');
+          return;
+        }
+        
+        const state = this.redoStack.pop();
+        this.undoStack.push({
+          cells: new Map(this.cells),
+          formulas: new Map(this.formulas)
+        });
+        
+        this.cells = state.cells;
+        this.formulas = state.formulas;
+        
+        this.saveToStorage();
+        this.refreshGrid();
+        this.updateFormulaBar();
+        this.showStatus('Redo');
+      }
+
+      copySelection() {
+        if (!this.rangeStart || !this.rangeEnd) return;
+        
+        const start = this.parseCellRef(this.rangeStart);
+        const end = this.parseCellRef(this.rangeEnd);
+        
+        if (!start || !end) return;
+        
+        const minCol = Math.min(start.col, end.col);
+        const maxCol = Math.max(start.col, end.col);
+        const minRow = Math.min(start.row, end.row);
+        const maxRow = Math.max(start.row, end.row);
+        
+        const lines = [];
+        for (let r = minRow; r <= maxRow; r++) {
+          const line = [];
+          for (let c = minCol; c <= maxCol; c++) {
+            const cellRef = `${this.getColumnName(c)}${r + 1}`;
+            line.push(this.getDisplayValue(cellRef));
+          }
+          lines.push(line.join(','));
+        }
+        
+        const text = lines.join('\n');
+        navigator.clipboard.writeText(text).then(() => {
+          this.showStatus('Copied to clipboard');
+        }).catch(() => {
+          this.showStatus('Copy failed');
+        });
+      }
+
+      pasteSelection() {
+        navigator.clipboard.readText().then(text => {
+          this.pushUndo();
+          
+          const lines = text.split('\n');
+          const start = this.parseCellRef(this.selectedCell);
+          
+          if (!start) return;
+          
+          lines.forEach((line, rowOffset) => {
+            const values = line.split(',');
+            values.forEach((value, colOffset) => {
+              const col = start.col + colOffset;
+              const row = start.row + rowOffset;
+              
+              if (col < this.cols && row < this.rows) {
+                const cellRef = `${this.getColumnName(col)}${row + 1}`;
+                this.setCell(cellRef, value.trim());
+              }
+            });
+          });
+          
+          this.refreshGrid();
+          this.showStatus('Pasted');
+        }).catch(() => {
+          this.showStatus('Paste failed');
+        });
+      }
+
+      clearSelection() {
+        if (!this.rangeStart || !this.rangeEnd) return;
+        
+        this.pushUndo();
+        
+        const start = this.parseCellRef(this.rangeStart);
+        const end = this.parseCellRef(this.rangeEnd);
+        
+        if (!start || !end) return;
+        
+        const minCol = Math.min(start.col, end.col);
+        const maxCol = Math.max(start.col, end.col);
+        const minRow = Math.min(start.row, end.row);
+        const maxRow = Math.max(start.row, end.row);
+        
+        for (let r = minRow; r <= maxRow; r++) {
+          for (let c = minCol; c <= maxCol; c++) {
+            const cellRef = `${this.getColumnName(c)}${r + 1}`;
+            this.cells.delete(cellRef);
+            this.formulas.delete(cellRef);
+          }
+        }
+        
+        this.saveToStorage();
+        this.refreshGrid();
+        this.showStatus('Cleared');
+      }
+
+      showImportDialog() {
+        document.getElementById('importModal').classList.add('active');
+        document.getElementById('csvImportArea').value = '';
+        document.getElementById('csvImportArea').focus();
+      }
+
+      hideImportDialog() {
+        document.getElementById('importModal').classList.remove('active');
+      }
+
+      importCSV() {
+        const text = document.getElementById('csvImportArea').value;
+        if (!text.trim()) {
+          this.showStatus('No data to import');
+          return;
+        }
+        
+        this.pushUndo();
+        
+        const lines = text.split('\n');
+        lines.forEach((line, row) => {
+          if (row >= this.rows) return;
+          
+          const values = line.split(',');
+          values.forEach((value, col) => {
+            if (col >= this.cols) return;
+            
+            const cellRef = `${this.getColumnName(col)}${row + 1}`;
+            this.cells.set(cellRef, value.trim());
+          });
+        });
+        
+        this.saveToStorage();
+        this.refreshGrid();
+        this.hideImportDialog();
+        this.showStatus('Imported CSV');
+      }
+
+      exportCSV() {
+        const lines = [];
+        
+        for (let r = 0; r < this.rows; r++) {
+          const line = [];
+          let hasContent = false;
+          
+          for (let c = 0; c < this.cols; c++) {
+            const cellRef = `${this.getColumnName(c)}${r + 1}`;
+            const value = this.getDisplayValue(cellRef);
+            line.push(value);
+            if (value !== '') hasContent = true;
+          }
+          
+          if (hasContent) {
+            lines.push(line.join(','));
+          }
+        }
+        
+        const csv = lines.join('\n');
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'spreadsheet.csv';
+        a.click();
+        
+        URL.revokeObjectURL(url);
+        this.showStatus('Exported CSV');
+      }
+
+      resetSheet() {
+        if (!confirm('Are you sure you want to reset the entire sheet?')) {
+          return;
+        }
+        
+        this.cells.clear();
+        this.formulas.clear();
+        this.undoStack = [];
+        this.redoStack = [];
+        
+        this.saveToStorage();
+        this.refreshGrid();
+        this.showStatus('Sheet reset');
+      }
+
+      saveToStorage() {
+        try {
+          const data = {
+            cells: Array.from(this.cells.entries()),
+            formulas: Array.from(this.formulas.entries())
+          };
+          localStorage.setItem('spreadsheet', JSON.stringify(data));
+        } catch (e) {
+          console.error('Failed to save to localStorage:', e);
+        }
+      }
+
+      loadFromStorage() {
+        try {
+          const data = localStorage.getItem('spreadsheet');
+          if (data) {
+            const parsed = JSON.parse(data);
+            this.cells = new Map(parsed.cells || []);
+            this.formulas = new Map(parsed.formulas || []);
+          }
+        } catch (e) {
+          console.error('Failed to load from localStorage:', e);
+        }
+      }
+
+      showStatus(message) {
+        document.getElementById('statusBar').textContent = message;
+        setTimeout(() => {
+          document.getElementById('statusBar').textContent = 'Ready';
+        }, 3000);
+      }
+    }
+
+    // Initialize app
+    const app = new Spreadsheet();
+  </script>
+</body>
+</html>

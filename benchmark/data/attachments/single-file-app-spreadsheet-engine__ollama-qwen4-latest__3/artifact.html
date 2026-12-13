@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spreadsheet</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Calibri,Arial,sans-serif;font-size:13px;display:flex;flex-direction:column;height:100vh;overflow:hidden;background:#f0f0f0}
+#toolbar{display:flex;gap:4px;padding:4px 8px;background:#e8e8e8;border-bottom:1px solid #bbb;align-items:center;flex-wrap:wrap}
+#toolbar button{padding:3px 10px;cursor:pointer;background:#fff;border:1px solid #aaa;border-radius:2px;font-size:12px}
+#toolbar button:hover{background:#e0e8f0}
+#toolbar button:active{background:#c8d8e8}
+#formula-bar{display:flex;align-items:center;padding:2px 8px;background:#fff;border-bottom:1px solid #ccc;gap:6px}
+#cell-ref{width:60px;text-align:center;padding:3px;border:1px solid #ccc;font-weight:bold;background:#f8f8f8;font-size:12px}
+#formula-input{flex:1;padding:3px 6px;border:1px solid #ccc;font-family:Consolas,monospace;font-size:13px;outline:none}
+#formula-input:focus{border-color:#4a90d9}
+#grid-container{flex:1;overflow:auto;position:relative;background:#fff}
+#sheet{border-collapse:collapse;table-layout:fixed}
+#sheet thead th{position:sticky;top:0;z-index:2;background:#e8e8e8;border:1px solid #bbb;padding:2px 4px;font-weight:normal;text-align:center;font-size:11px;min-width:80px;height:22px;cursor:pointer;user-select:none}
+#sheet thead th:hover{background:#d0d8e0}
+#sheet tbody th{position:sticky;left:0;z-index:1;background:#e8e8e8;border:1px solid #bbb;padding:2px 6px;font-weight:normal;text-align:right;font-size:11px;width:36px;min-width:36px;height:22px;cursor:pointer;user-select:none}
+#sheet tbody td{border:1px solid #d0d0d0;padding:0;height:22px;min-width:80px;max-width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:cell;user-select:none;position:relative;font-size:13px}
+#sheet tbody td.selected{outline:2px solid #1a73e8;outline-offset:-2px;z-index:1}
+#sheet tbody td.in-range{background:rgba(26,115,232,0.12)}
+#sheet tbody td.editing{padding:0;overflow:visible}
+#sheet tbody td .cell-error{color:#c00}
+#cell-editor{position:absolute;border:2px solid #1a73e8;padding:0 2px;font-family:Calibri,Arial,sans-serif;font-size:13px;outline:none;z-index:10;background:#fff;min-width:80px;height:24px;line-height:22px}
+#status-bar{padding:3px 8px;background:#e8e8e8;border-top:1px solid #bbb;font-size:11px;color:#444;min-height:22px;display:flex;justify-content:space-between;align-items:center}
+#status-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#status-selection{margin-left:16px;white-space:nowrap}
+#csv-dialog{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.4);z-index:100;justify-content:center;align-items:center}
+#csv-dialog.open{display:flex}
+#csv-dialog-inner{background:#fff;padding:16px;border-radius:4px;box-shadow:0 4px 20px rgba(0,0,0,0.3);width:500px;max-width:90vw}
+#csv-dialog-inner h3{margin-bottom:8px;font-size:14px}
+#csv-dialog-inner textarea{width:100%;height:200px;font-family:Consolas,monospace;font-size:12px;border:1px solid #ccc;padding:4px;resize:vertical}
+#csv-dialog-inner .btn-row{margin-top:8px;text-align:right}
+#csv-dialog-inner button{padding:4px 16px;margin-left:6px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="toolbar">
+<button id="btn-undo" title="Undo (Ctrl+Z)">↩ Undo</button>
+<button id="btn-redo" title="Redo (Ctrl+Y)">↪ Redo</button>
+<button id="btn-clear" title="Clear selection (Del)">✕ Clear</button>
+<button id="btn-csv-import" title="Import CSV">📥 Import CSV</button>
+<button id="btn-csv-export" title="Export CSV">📤 Export CSV</button>
+</div>
+<div id="formula-bar">
+<div id="cell-ref">A1</div>
+<input id="formula-input" type="text" spellcheck="false" autocomplete="off">
+</div>
+<div id="grid-container">
+<table id="sheet">
+<thead><tr id="header-row"></tr></thead>
+<tbody id="sheet-body"></tbody>
+</table>
+</div>
+<div id="status-bar">
+<span id="status-msg"></span>
+<span id="status-selection"></span>
+</div>
+<div id="csv-dialog">
+<div id="csv-dialog-inner">
+<h3>Import CSV</h3>
+<textarea id="csv-textarea" placeholder="Paste CSV data here..."></textarea>
+<div class="btn-row">
+<button id="csv-cancel">Cancel</button>
+<button id="csv-confirm">Import</button>
+</div>
+</div>
+</div>
+<script>
+(function(){
+const COLS=26,ROWS=100;
+const colLetters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+// ===== CELL STORAGE =====
+const cells={};
+function cellKey(r,c){return r*COLS+c}
+function getCell(r,c){const k=cellKey(r,c);if(!cells[k])cells[k]={r,c,raw:'',computed:''};return cells[k]}
+function getRaw(r,c){const cell=cells[cellKey(r,c)];return cell?cell.raw:''}
+function getComputed(r,c){const cell=cells[cellKey(r,c)];return cell?cell.computed:''}
+function colName(c){return colLetters[c]||''}
+function parseColName(s){let n=0;for(let i=0;i<s.length;i++){const v=s.charCodeAt(i)-65;if(v>=0&&v<26)n=n*26+v+1;else return-1}return n-1}
+function cellRef(r,c){return colName(c)+(r+1)}
+
+// ===== DEPENDENCY GRAPH =====
+const precedes=new Map();
+const dependents=new Map();
+function depKey(r,c){return r*COLS+c}
+function addEdge(fromR,fromC,toR,toC){
+const fk=depKey(fromR,fromC),tk=depKey(toR,toC);
+if(!precedes.has(tk))precedes.set(tk,new Set());
+precedes.get(tk).add(fk);
+if(!dependents.has(fk))dependents.set(fk,new Set());
+dependents.get(fk).add(tk);
+}
+function removeEdges(r,c){
+const k=depKey(r,c);
+const deps=precedes.get(k);
+if(deps){deps.forEach(tk=>{const ds=dependents.get(tk);if(ds)ds.delete(k)});precedes.delete(k)}
+const ds=dependents.get(k);
+if(ds){ds.forEach(tk=>{const ps=precedes.get(tk);if(ps)ps.delete(k)});dependents.delete(k)}
+}
+function getPrecedingCells(r,c){
+const k=depKey(r,c);
+const deps=precedes.get(k);
+if(!deps)return[];
+const result=[];
+deps.forEach(dk=>{result.push({r:Math.floor(dk/COLS),c:dk%COLS})});
+return result;
+}
+
+// ===== TOKENIZER =====
+function tokenize(str){
+const tokens=[];let i=0;
+while(i<str.length){
+if(str[i]===' '||str[i]==='\t'){i++;continue}
+if(str[i]==='"'){
+let s='',i2=i+1;
+while(i2<str.length&&str[i2]!=='"'){s+=str[i2];i2++}
+if(i2>=str.length)throw new Error('Unterminated string');
+tokens.push({type:'STRING',value:s});i=i2+1;continue
+}
+if(/[0-9]/.test(str[i])||(str[i]==='.'&&i+1<str.length&&/[0-9]/.test(str[i+1]))){
+let num='',hasDot=false;
+while(i<str.length&&(/[0-9]/.test(str[i])||(str[i]==='.'&&!hasDot))){if(str[i]==='.')hasDot=true;num+=str[i];i++}
+if(i<str.length&&/[eE]/.test(str[i])){
+num+=str[i];i++;
+if(i<str.length&&/[+-]/.test(str[i])){num+=str[i];i++}
+while(i<str.length&&/[0-9]/.test(str[i])){num+=str[i];i++}
+}
+tokens.push({type:'NUMBER',value:parseFloat(num)});continue
+}
+if(/[A-Za-z]/.test(str[i])){
+let name='';
+while(i<str.length&&/[A-Za-z0-9_]/.test(str[i])){name+=str[i];i++}
+const upper=name.toUpperCase();
+if(i<str.length&&str[i]==='('){
+tokens.push({type:'FUNC',value:upper});
+}else if(i<str.length&&str[i]===':'&&i+1<str.length&&/[A-Za-z]/.test(str[i+1])){
+tokens.push({type:'CELL',value:upper});
+}else{
+tokens.push({type:'CELL',value:upper});
+}
+continue
+}
+if(str[i]==='<'&&i+1<str.length&&str[i+1]==='>'){tokens.push({type:'OP',value:'<>'});i+=2;continue}
+if(str[i]==='<'&&i+1<str.length&&str[i+1]==='='){tokens.push({type:'OP',value:'<='});i+=2;continue}
+if(str[i]==='>'&&i+1<str.length&&str[i+1]==='='){tokens.push({type:'OP',value:'>='});i+=2;continue}
+if('<>='.includes(str[i])){tokens.push({type:'OP',value:str[i]});i++;continue}
+if('+-*/^'.includes(str[i])){tokens.push({type:'OP',value:str[i]});i++;continue}
+if(str[i]==='('){tokens.push({type:'LPAREN'});i++;continue}
+if(str[i]===')'){tokens.push({type:'RPAREN'});i++;continue}
+if(str[i]===','){tokens.push({type:'COMMA'});i++;continue}
+if(str[i]==='&'){tokens.push({type:'OP',value:'&'});i++;continue}
+throw new Error('Unexpected character: '+str[i])
+}
+return tokens;
+}
+
+// ===== PARSER (Recursive Descent) =====
+function parseFormula(str){
+const tokens=tokenize(str);
+let pos=0;
+function peek(){return pos<tokens.length?tokens[pos]:null}
+function consume(){return tokens[pos++]}
+function expect(type){const t=consume();if(!t||t.type!==type)throw new Error('Expected '+type);return t}
+
+function parseExpression(){return parseComparison()}
+
+function parseComparison(){
+let left=parseAddSub();
+while(peek()&&peek().type==='OP'&&['<','>','<=','>=','=','<>'].includes(peek().value)){
+const op=consume().value;
+const right=parseAddSub();
+left={type:'binop',op,left,right};
+}
+return left;
+}
+
+function parseAddSub(){
+let left=parseMulDiv();
+while(peek()&&peek().type==='OP'&&(peek().value==='+'||peek().value==='-'||peek().value==='&')){
+const op=consume().value;
+const right=parseMulDiv();
+left={type:'binop',op,left,right};
+}
+return left;
+}
+
+function parseMulDiv(){
+let left=parsePower();
+while(peek()&&peek().type==='OP'&&(peek().value==='*'||peek().value==='/')){
+const op=consume().value;
+const right=parsePower();
+left={type:'binop',op,left,right};
+}
+return left;
+}
+
+function parsePower(){
+let left=parseUnary();
+while(peek()&&peek().type==='OP'&&peek().value==='^'){
+consume();
+const right=parseUnary();
+left={type:'binop',op:'^',left,right};
+}
+return left;
+}
+
+function parseUnary(){
+if(peek()&&peek().type==='OP'&&peek().value==='-'){consume();const operand=parseUnary();return{type:'unary',op:'-',operand}}
+if(peek()&&peek().type==='OP'&&peek().value==='+'){consume();return parseUnary()}
+return parsePrimary();
+}
+
+function parsePrimary(){
+const t=peek();
+if(!t)throw new Error('Unexpected end of formula');
+if(t.type==='NUMBER'){consume();return{type:'number',value:t.value}}
+if(t.type==='STRING'){consume();return{type:'string',value:t.value}}
+if(t.type==='CELL'){
+consume();
+if(peek()&&peek().type==='OP'&&peek().value===':'){
+consume();
+const t2=consume();
+if(!t2||t2.type!=='CELL')throw new Error('Expected cell reference after :');
+return{type:'range',start:t.value,end:t2.value};
+}
+return{type:'cellref',ref:t.value};
+}
+if(t.type==='FUNC'){
+consume();
+expect('LPAREN');
+const args=[];
+if(peek()&&peek().type!=='RPAREN'){
+args.push(parseExpression());
+while(peek()&&peek().type==='COMMA'){consume();args.push(parseExpression())}
+}
+expect('RPAREN');
+return{type:'func',name:t.value,args};
+}
+if(t.type==='LPAREN'){
+consume();
+const expr=parseExpression();
+expect('RPAREN');
+return expr;
+}
+throw new Error('Unexpected token: '+JSON.stringify(t));
+}
+
+const result=parseExpression();
+if(pos<tokens.length)throw new Error('Unexpected token after expression');
+return result;
+}
+
+// ===== EVALUATOR =====
+function parseCellRef(refStr){
+const m=refStr.match(/^([A-Z]+)([0-9]+)$/);
+if(!m)return null;
+const c=parseColName(m[1]);
+const r=parseInt(m[2])-1;
+if(c<0||c>=COLS||r<0||r>=ROWS)return null;
+return{r,c};
+}
+
+function flattenRange(rangeAST){
+const start=parseCellRef(rangeAST.start);
+const end=parseCellRef(rangeAST.end);
+if(!start||!end)throw new Error('#REF');
+const values=[];
+const r1=Math.min(start.r,end.r),r2=Math.max(start.r,end.r);
+const c1=Math.min(start.c,end.c),c2=Math.max(start.c,end.c);
+for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++)values.push(getComputed(r,c));
+return values;
+}
+
+function toNumber(v){
+if(typeof v==='number')return v;
+if(v===''||v===null||v===undefined)return 0;
+if(typeof v==='string'){
+if(v.startsWith('#'))throw new Error(v);
+const n=parseFloat(v);
+if(!isNaN(n))return n;
+return 0;
+}
+if(typeof v==='boolean')return v?1:0;
+return 0;
+}
+
+function evalAST(ast){
+switch(ast.type){
+case 'number':return ast.value;
+case 'string':return ast.value;
+case 'cellref':{
+const pos=parseCellRef(ast.ref);
+if(!pos)throw new Error('#REF');
+const val=getComputed(pos.r,pos.c);
+if(typeof val==='string'&&val.startsWith('#'))throw new Error(val);
+return val===''?0:val;
+}
+case 'range':return flattenRange(ast);
+case 'unary':{
+const v=evalAST(ast.operand);
+if(Array.isArray(v))throw new Error('#ERROR');
+return -toNumber(v);
+}
+case 'binop':{
+if(ast.op==='&'){
+const l=evalAST(ast.left),r=evalAST(ast.right);
+const ls=Array.isArray(l)?l.join(','):String(l===''?0:l);
+const rs=Array.isArray(r)?r.join(','):String(r===''?0:r);
+return ls+rs;
+}
+const l=evalAST(ast.left),r=evalAST(ast.right);
+if(Array.isArray(l)||Array.isArray(r))throw new Error('#ERROR');
+const ln=toNumber(l),rn=toNumber(r);
+switch(ast.op){
+case '+':return ln+rn;
+case '-':return ln-rn;
+case '*':return ln*rn;
+case '/':if(rn===0)throw new Error('#DIV/0');return ln/rn;
+case '^':return Math.pow(ln,rn);
+case '<':return ln<rn?1:0;
+case '>':return ln>rn?1:0;
+case '<=':return ln<=rn?1:0;
+case '>=':return ln>=rn?1:0;
+case '=':return ln===rn?1:0;
+case '<>':return ln!==rn?1:0;
+default:throw new Error('#ERROR');
+}
+}
+case 'func':{
+const fname=ast.name;
+const evaluatedArgs=ast.args.map(a=>{
+if(a.type==='range')return flattenRange(a);
+const v=evalAST(a);
+return v;
+});
+const flatArgs=[];
+evaluatedArgs.forEach(a=>{if(Array.isArray(a))a.forEach(v=>flatArgs.push(v));else flatArgs.push(a)});
+const nums=flatArgs.filter(v=>typeof v==='number'||(typeof v==='string'&&v!==''&&!isNaN(parseFloat(v))&&v[0]!=='#')).map(v=>typeof v==='number'?v:parseFloat(v));
+switch(fname){
+case 'SUM':return nums.reduce((a,b)=>a+b,0);
+case 'AVG':return nums.length?nums.reduce((a,b)=>a+b,0)/nums.length:0;
+case 'MIN':return nums.length?Math.min(...nums):0;
+case 'MAX':return nums.length?Math.max(...nums):0;
+case 'COUNT':return nums.length;
+case 'IF':{
+const cond=evalAST(ast.args[0]);
+const condVal=Array.isArray(cond)?cond[0]:cond;
+if(toNumber(condVal)!==0)return evalAST(ast.args[1]);
+if(ast.args.length>2)return evalAST(ast.args[2]);
+return 0;
+}
+default:throw new Error('#ERROR: Unknown function '+fname);
+}
+}
+default:throw new Error('#ERROR');
+}
+}
+
+// ===== FORMULA ENGINE =====
+const recalcQueue=new Set();
+let recalcScheduled=false;
+let cycleCells=new Set();
+
+function scheduleRecalc(r,c){
+recalcQueue.add(depKey(r,c));
+if(!recalcScheduled){recalcScheduled=true;requestAnimationFrame(doRecalc)}
+}
+
+function doRecalc(){
+recalcScheduled=false;
+cycleCells.clear();
+const toProcess=new Set(recalcQueue);
+recalcQueue.clear();
+// Expand to all dependents transitively
+const expanded=new Set();
+const queue=[...toProcess];
+while(queue.length){
+const k=queue.shift();
+if(expanded.has(k))continue;
+expanded.add(k);
+const ds=dependents.get(k);
+if(ds){ds.forEach(dk=>{if(!expanded.has(dk)){queue.push(dk)}})}
+}
+// Topological sort of expanded set
+const sorted=topoSort(expanded);
+sorted.forEach(k=>{
+const r=Math.floor(k/COLS),c=k%COLS;
+evaluateCell(r,c);
+});
+updateDisplay();
+saveState();
+}
+
+function topoSort(keysSet){
+const visited=new Map();
+const result=[];
+const inStack=new Set();
+function dfs(k){
+if(visited.has(k))return;
+if(inStack.has(k)){
+// Cycle detected - mark all cells in the cycle
+cycleCells.add(k);
+// Mark all cells in the dependency chain
+const deps=precedes.get(k);
+if(deps)deps.forEach(dk=>cycleCells.add(dk));
+return;
+}
+inStack.add(k);
+const deps=precedes.get(k);
+if(deps){deps.forEach(dk=>{if(keysSet.has(dk))dfs(dk)})}
+inStack.delete(k);
+visited.set(k,true);
+result.push(k);
+}
+keysSet.forEach(k=>dfs(k));
+return result;
+}
+
+function evaluateCell(r,c){
+const cell=getCell(r,c);
+const raw=cell.raw;
+if(raw===''||raw===null||raw===undefined){cell.computed='';return}
+if(typeof raw==='string'&&raw.startsWith('=')){
+try{
+const ast=parseFormula(raw.substring(1));
+cell.computed=evalAST(ast);
+}catch(e){
+const msg=e.message||String(e);
+if(msg.includes('#CYCLE')){cell.computed='#CYCLE'}
+else if(msg.includes('#DIV/0')){cell.computed='#DIV/0'}
+else if(msg.includes('#REF')){cell.computed='#REF'}
+else{cell.computed='#ERROR'}
+setStatus(msg);
+}
+}else{
+// Literal value
+const s=String(raw);
+const n=parseFloat(s);
+if(s!==''&&!isNaN(n)&&s.match(/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/)){
+cell.computed=n;
+}else{
+cell.computed=s;
+}
+}
+}
+
+// ===== FORMULA DEPENDENCY EXTRACTION =====
+function extractDependencies(raw){
+const deps=[];
+if(typeof raw!=='string'||!raw.startsWith('='))return deps;
+try{
+const tokens=tokenize(raw.substring(1));
+for(let i=0;i<tokens.length;i++){
+if(tokens[i].type==='CELL'){
+const ref=tokens[i].value;
+const pos=parseCellRef(ref);
+if(pos)deps.push(pos);
+// Check for range
+if(i+2<tokens.length&&tokens[i+1].type==='OP'&&tokens[i+1].value===':'&&tokens[i+2].type==='CELL'){
+const pos2=parseCellRef(tokens[i+2].value);
+if(pos2){
+const r1=Math.min(pos.r,pos2.r),r2=Math.max(pos.r,pos2.r);
+const c1=Math.min(pos.c,pos2.c),c2=Math.max(pos.c,pos2.c);
+for(let rr=r1;rr<=r2;rr++)for(let cc=c1;cc<=c2;cc++)deps.push({r:rr,c:cc});
+i+=2;
+}
+}
+}
+}
+}catch(e){}
+return deps;
+}
+
+function updateCellDependencies(r,c){
+removeEdges(r,c);
+const raw=getRaw(r,c);
+const deps=extractDependencies(raw);
+deps.forEach(d=>addEdge(d.r,d.c,r,c));
+}
+
+// ===== SELECTION STATE =====
+let selR=0,selC=0;
+let anchorR=0,anchorC=0;
+let isEditing=false;
+let editR=-1,editC=-1;
+let editingBuffer='';
+
+// ===== UNDO/REDO =====
+const undoStack=[];
+const redoStack=[];
+const MAX_UNDO=200;
+
+function pushUndo(action){
+undoStack.push(action);
+if(undoStack.length>MAX_UNDO)undoStack.shift();
+redoStack.length=0;
+}
+
+function performUndo(){
+if(undoStack.length===0)return;
+const action=undoStack.pop();
+redoStack.push(action);
+action.undo();
+doRecalc();
+}
+
+function performRedo(){
+if(redoStack.length===0)return;
+const action=redoStack.pop();
+undoStack.push(action);
+action.redo();
+doRecalc();
+}
+
+// ===== CLIPBOARD =====
+let clipboardData=null;
+
+function copySelection(){
+const r1=Math.min(selR,anchorR),r2=Math.max(selR,anchorR);
+const c1=Math.min(selC,anchorC),c2=Math.max(selC,anchorC);
+const lines=[];
+for(let r=r1;r<=r2;r++){
+const row=[];
+for(let c=c1;c<=c2;c++){
+const raw=getRaw(r,c);
+row.push(raw===undefined||raw===null?'':String(raw));
+}
+lines.push(row.join('\t'));
+}
+clipboardData={r1,c1,lines};
+try{navigator.clipboard.writeText(lines.join('\n'))}catch(e){}
+setStatus('Copied '+(r2-r1+1)+' row(s) x '+(c2-c1+1)+' column(s)');
+}
+
+function pasteClipboard(targetR,targetC){
+if(!clipboardData)return;
+const action={undo:()=>{},redo:()=>{}};
+const oldValues=[];
+const newValues=[];
+clipboardData.lines.forEach((line,dr)=>{
+const cols=line.split('\t');
+cols.forEach((val,dc)=>{
+const r=targetR+dr,c=targetC+dc;
+if(r>=0&&r<ROWS&&c>=0&&c<COLS){
+oldValues.push({r,c,raw:getRaw(r,c)});
+// Adjust formula references on paste
+let newVal=val;
+if(typeof val==='string'&&val.startsWith('=')){
+newVal=adjustFormulaRefs(val,dr,dc);
+}
+newValues.push({r,c,raw:newVal});
+}
+});
+});
+action.undo=function(){
+oldValues.forEach(({r,c,raw})=>{
+setCellRaw(r,c,raw,true);
+});
+doRecalc();
+};
+action.redo=function(){
+newValues.forEach(({r,c,raw})=>{
+setCellRaw(r,c,raw,true);
+});
+doRecalc();
+};
+action.redo();
+pushUndo(action);
+}
+
+function adjustFormulaRefs(formula,dRow,dCol){
+// Adjust relative references by the offset from the copy origin
+return formula.replace(/([A-Z]+)(\d+)/g,(match,colStr,rowStr)=>{
+const c=parseColName(colStr);
+const r=parseInt(rowStr)-1;
+if(c<0)return match;
+const newC=c+dCol;
+const newR=r+dRow;
+if(newC<0||newC>=COLS||newR<0||newR>=ROWS)return'#REF';
+return colName(newC)+(newR+1);
+});
+}
+
+// ===== SET CELL VALUE =====
+function setCellRaw(r,c,raw,skipUndo){
+const cell=getCell(r,c);
+const oldRaw=cell.raw;
+cell.raw=raw;
+updateCellDependencies(r,c);
+if(!skipUndo&&oldRaw!==raw){
+const action={
+undo:()=>{setCellRawSkipRecalc(r,c,oldRaw);doRecalc()},
+redo:()=>{setCellRawSkipRecalc(r,c,raw);doRecalc()}
+};
+pushUndo(action);
+}
+scheduleRecalc(r,c);
+}
+
+function setCellRawSkipRecalc(r,c,raw){
+const cell=getCell(r,c);
+cell.raw=raw;
+updateCellDependencies(r,c);
+}
+
+// ===== CSV =====
+function importCSV(text){
+const lines=text.split(/\r?\n/).filter(l=>l.trim()!=='');
+const action={undo:()=>{},redo:()=>{}};
+const oldValues=[];
+const newValues=[];
+lines.forEach((line,dr)=>{
+const cols=parseCSVLine(line);
+cols.forEach((val,dc)=>{
+if(dr<ROWS&&dc<COLS){
+oldValues.push({r:dr,c:dc,raw:getRaw(dr,dc)});
+newValues.push({r:dr,c:dc,raw:val});
+}
+});
+});
+action.undo=function(){oldValues.forEach(({r,c,raw})=>setCellRawSkipRecalc(r,c,raw));doRecalc()};
+action.redo=function(){newValues.forEach(({r,c,raw})=>setCellRawSkipRecalc(r,c,raw));doRecalc()};
+action.redo();
+pushUndo(action);
+setStatus('Imported '+lines.length+' rows');
+}
+
+function parseCSVLine(line){
+const result=[];let current='';let inQuotes=false;
+for(let i=0;i<line.length;i++){
+const ch=line[i];
+if(inQuotes){
+if(ch==='"'){
+if(i+1<line.length&&line[i+1]==='"'){current+='"';i++}
+else inQuotes=false;
+}else current+=ch;
+}else{
+if(ch==='"'){inQuotes=true}
+else if(ch===','||ch===';'){result.push(current);current=''}
+else current+=ch;
+}
+}
+result.push(current);
+return result;
+}
+
+function exportCSV(){
+let csv='';
+for(let r=0;r<ROWS;r++){
+const row=[];
+for(let c=0;c<COLS;c++){
+const val=getComputed(r,c);
+const s=val===''||val===null||val===undefined?'':String(val);
+if(s.includes(',')||s.includes('"')||s.includes('\n')){
+row.push('"'+s.replace(/"/g,'""')+'"');
+}else row.push(s);
+}
+csv+=row.join(',')+'\n';
+}
+const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+const url=URL.createObjectURL(blob);
+const a=document.createElement('a');
+a.href=url;a.download='spreadsheet_export.csv';
+document.body.appendChild(a);a.click();document.body.removeChild(a);
+URL.revokeObjectURL(url);
+setStatus('CSV exported');
+}
+
+// ===== PERSISTENCE =====
+function saveState(){
+try{
+const data={};
+for(const k in cells){
+if(cells[k].raw!==''&&cells[k].raw!==null&&cells[k].raw!==undefined){
+data[k]=cells[k].raw;
+}
+}
+localStorage.setItem('spreadsheet_state',JSON.stringify(data));
+}catch(e){}
+}
+
+function loadState(){
+try{
+const saved=localStorage.getItem('spreadsheet_state');
+if(!saved)return;
+const data=JSON.parse(saved);
+for(const k in data){
+const idx=parseInt(k);
+const r=Math.floor(idx/COLS),c=idx%COLS;
+if(r>=0&&r<ROWS&&c>=0&&c<COLS){
+setCellRawSkipRecalc(r,c,data[k]);
+}
+}
+doRecalc();
+}catch(e){}
+}
+
+// ===== STATUS BAR =====
+function setStatus(msg){
+document.getElementById('status-msg').textContent=msg;
+}
+
+function updateStatusSelection(){
+const r1=Math.min(selR,anchorR),r2=Math.max(selR,anchorR);
+const c1=Math.min(selC,anchorC),c2=Math.max(selC,anchorC);
+if(r1===r2&&c1===c2){
+document.getElementById('status-selection').textContent=cellRef(selR,selC);
+}else{
+document.getElementById('status-selection').textContent=cellRef(r1,c1)+':'+cellRef(r2,c2);
+}
+}
+
+// ===== GRID RENDERING =====
+const tbody=document.getElementById('sheet-body');
+const headerRow=document.getElementById('header-row');
+const formulaInput=document.getElementById('formula-input');
+const cellRefDisplay=document.getElementById('cell-ref');
+const gridContainer=document.getElementById('grid-container');
+let tdElements=[];
+
+function buildGrid(){
+// Header row - corner cell
+const corner=document.createElement('th');
+corner.style.position='sticky';corner.style.left='0';corner.style.zIndex='3';
+headerRow.appendChild(corner);
+for(let c=0;c<COLS;c++){
+const th=document.createElement('th');
+th.textContent=colName(c);
+th.addEventListener('click',()=>{selectColumn(c)});
+headerRow.appendChild(th);
+}
+// Body rows
+for(let r=0;r<ROWS;r++){
+const tr=document.createElement('tr');
+const rowHeader=document.createElement('th');
+rowHeader.textContent=r+1;
+rowHeader.addEventListener('click',()=>{selectRow(r)});
+tr.appendChild(rowHeader);
+for(let c=0;c<COLS;c++){
+const td=document.createElement('td');
+td.dataset.r=r;td.dataset.c=c;
+td.addEventListener('mousedown',onCellMouseDown);
+td.addEventListener('mouseenter',onCellMouseEnter);
+td.addEventListener('dblclick',onCellDblClick);
+tr.appendChild(td);
+tdElements.push(td);
+}
+tbody.appendChild(tr);
+}
+}
+
+function getTD(r,c){return tdElements[r*COLS+c]}
+
+function updateDisplay(){
+for(let r=0;r<ROWS;r++){
+for(let c=0;c<COLS;c++){
+const td=getTD(r,c);
+const val=getComputed(r,c);
+const display=val===''||val===null||val===undefined?'':String(val);
+if(td.textContent!==display){
+td.textContent=display;
+}
+if(typeof val==='string'&&val.startsWith('#')){
+td.classList.add('cell-error');
+}else{
+td.classList.remove('cell-error');
+}
+}
+}
+updateSelectionDisplay();
+updateFormulaBar();
+updateStatusSelection();
+}
+
+function updateSelectionDisplay(){
+const r1=Math.min(selR,anchorR),r2=Math.max(selR,anchorR);
+const c1=Math.min(selC,anchorC),c2=Math.max(selC,anchorC);
+for(let r=r1;r<=r2;r++){
+for(let c=c1;c<=c2;c++){
+const td=getTD(r,c);
+if(r===selR&&c===selC){
+td.classList.add('selected');
+td.classList.remove('in-range');
+}else{
+td.classList.remove('selected');
+if(r1!==r2||c1!==c2)td.classList.add('in-range');
+else td.classList.remove('in-range');
+}
+}
+}
+// Clear old selections outside new range
+document.querySelectorAll('#sheet-body td.selected').forEach(td=>{
+const r=parseInt(td.dataset.r),c=parseInt(td.dataset.c);
+if(r!==selR||c!==selC){td.classList.remove('selected')}
+});
+document.querySelectorAll('#sheet-body td.in-range').forEach(td=>{
+const r=parseInt(td.dataset.r),c=parseInt(td.dataset.c);
+if(r<r1||r>r2||c<c1||c>c2){td.classList.remove('in-range')}
+});
+}
+
+function updateFormulaBar(){
+cellRefDisplay.textContent=cellRef(selR,selC);
+if(!isEditing){
+formulaInput.value=getRaw(selR,selC)||'';
+}
+}
+
+function selectColumn(c){
+selR=0;selC=c;anchorR=0;anchorC=c;
+updateSelectionDisplay();updateFormulaBar();
+}
+
+function selectRow(r){
+selR=r;selC=0;anchorR=r;anchorC=0;
+updateSelectionDisplay();updateFormulaBar();
+}
+
+// ===== CELL EDITING =====
+let editorInput=null;
+
+function startEditing(initialValue){
+if(isEditing)commitEdit();
+isEditing=true;
+editR=selR;editC=selC;
+editingBuffer=initialValue!==undefined?initialValue:(getRaw(selR,selC)||'');
+const td=getTD(selR,selC);
+td.classList.add('editing');
+td.textContent='';
+editorInput=document.createElement('input');
+editorInput.type='text';
+editorInput.id='cell-editor';
+editorInput.value=editingBuffer;
+editorInput.style.position='absolute';
+const tdRect=td.getBoundingClientRect();
+const containerRect=gridContainer.getBoundingClientRect();
+editorInput.style.left=(tdRect.left-containerRect.left+gridContainer.scrollLeft)+'px';
+editorInput.style.top=(tdRect.top-containerRect.top+gridContainer.scrollTop)+'px';
+editorInput.style.width=Math.max(tdRect.width,80)+'px';
+editorInput.style.height=tdRect.height+'px';
+gridContainer.appendChild(editorInput);
+editorInput.focus();
+editorInput.select();
+editorInput.addEventListener('keydown',onEditorKeyDown);
+editorInput.addEventListener('blur',onEditorBlur);
+formulaInput.value=editingBuffer;
+}
+
+function commitEdit(){
+if(!isEditing)return;
+isEditing=false;
+const td=getTD(editR,editC);
+td.classList.remove('editing');
+if(editorInput){
+editorInput.removeEventListener('keydown',onEditorKeyDown);
+editorInput.removeEventListener('blur',onEditorBlur);
+if(editorInput.parentNode)editorInput.parentNode.removeChild(editorInput);
+editorInput=null;
+}
+const newVal=formulaInput.value;
+const oldVal=getRaw(editR,editC);
+if(newVal!==oldVal){
+setCellRaw(editR,editC,newVal);
+doRecalc();
+}
+updateDisplay();
+}
+
+function cancelEdit(){
+if(!isEditing)return;
+isEditing=false;
+const td=getTD(editR,editC);
+td.classList.remove('editing');
+if(editorInput){
+editorInput.removeEventListener('keydown',onEditorKeyDown);
+editorInput.removeEventListener('blur',onEditorBlur);
+if(editorInput.parentNode)editorInput.parentNode.removeChild(editorInput);
+editorInput=null;
+}
+formulaInput.value=getRaw(editR,editC)||'';
+updateDisplay();
+}
+
+function onEditorKeyDown(e){
+e.stopPropagation();
+if(e.key==='Enter'){
+e.preventDefault();
+commitEdit();
+moveSelection(1,0);
+}else if(e.key==='Escape'){
+e.preventDefault();
+cancelEdit();
+}else if(e.key==='Tab'){
+e.preventDefault();
+commitEdit();
+moveSelection(0,1);
+}
+}
+
+function onEditorBlur(){
+if(isEditing){
+setTimeout(()=>{if(isEditing)commitEdit()},100);
+}
+}
+
+// ===== MOUSE HANDLERS =====
+function onCellMouseDown(e){
+const r=parseInt(this.dataset.r),c=parseInt(this.dataset.c);
+if(e.shiftKey){
+selR=r;selC=c;
+}else{
+selR=r;selC=c;anchorR=r;anchorC=c;
+}
+updateSelectionDisplay();updateFormulaBar();
+if(!isEditing){
+formulaInput.focus();
+}
+e.preventDefault();
+}
+
+function onCellMouseEnter(e){
+if(e.buttons===1){
+const r=parseInt(this.dataset.r),c=parseInt(this.dataset.c);
+selR=r;selC=c;
+updateSelectionDisplay();updateStatusSelection();
+}
+}
+
+function onCellDblClick(e){
+startEditing();
+}
+
+// ===== KEYBOARD NAVIGATION =====
+function moveSelection(dR,dC){
+if(isEditing)commitEdit();
+selR=Math.max(0,Math.min(ROWS-1,selR+dR));
+selC=Math.max(0,Math.min(COLS-1,selC+dC));
+anchorR=selR;anchorC=selC;
+updateSelectionDisplay();updateFormulaBar();
+scrollToSelection();
+}
+
+function scrollToSelection(){
+const td=getTD(selR,selC);
+if(!td)return;
+const tdRect=td.getBoundingClientRect();
+const containerRect=gridContainer.getBoundingClientRect();
+if(tdRect.top<containerRect.top+22){
+gridContainer.scrollTop-=containerRect.top+22-tdRect.top;
+}
+if(tdRect.bottom>containerRect.bottom){
+gridContainer.scrollTop+=tdRect.bottom-containerRect.bottom;
+}
+if(tdRect.left<containerRect.left+36){
+gridContainer.scrollLeft-=containerRect.left+36-tdRect.left;
+}
+if(tdRect.right>containerRect.right){
+gridContainer.scrollLeft+=tdRect.right-containerRect.right;
+}
+}
+
+function clearSelection(){
+if(isEditing)cancelEdit();
+const r1=Math.min(selR,anchorR),r2=Math.max(selR,anchorR);
+const c1=Math.min(selC,anchorC),c2=Math.max(selC,anchorC);
+const oldValues=[];
+const newValues=[];
+for(let r=r1;r<=r2;r++){
+for(let c=c1;c<=c2;c++){
+oldValues.push({r,c,raw:getRaw(r,c)});
+newValues.push({r,c,raw:''});
+}
+}
+if(oldValues.length===0)return;
+const action={
+undo:function(){oldValues.forEach(({r,c,raw})=>setCellRawSkipRecalc(r,c,raw));doRecalc()},
+redo:function(){newValues.forEach(({r,c,raw})=>setCellRawSkipRecalc(r,c,raw));doRecalc()}
+};
+action.redo();
+pushUndo(action);
+}
+
+document.addEventListener('keydown',function(e){
+// Ctrl shortcuts
+if(e.ctrlKey||e.metaKey){
+if(e.key==='z'||e.key==='Z'){
+e.preventDefault();
+if(e.shiftKey)performRedo();else performUndo();
+return;
+}
+if(e.key==='y'||e.key==='Y'){
+e.preventDefault();performRedo();return;
+}
+if(e.key==='c'||e.key==='C'){
+if(document.activeElement===formulaInput&&isEditing)return;
+e.preventDefault();copySelection();return;
+}
+if(e.key==='v'||e.key==='V'){
+if(document.activeElement===formulaInput&&isEditing)return;
+e.preventDefault();pasteClipboard(selR,selC);return;
+}
+if(e.key==='a'||e.key==='A'){
+e.preventDefault();
+selR=0;selC=0;anchorR=0;anchorC=0;
+updateSelectionDisplay();updateFormulaBar();
+return;
+}
+}
+if(isEditing)return;
+if(document.activeElement===formulaInput){
+if(e.key==='Enter'){
+e.preventDefault();
+commitEdit();
+moveSelection(1,0);
+formulaInput.blur();
+return;
+}
+if(e.key==='Escape'){
+e.preventDefault();
+cancelEdit();
+formulaInput.blur();
+return;
+}
+return;
+}
+// Navigation
+if(e.key==='ArrowUp'){e.preventDefault();if(e.shiftKey){selR=Math.max(0,selR-1);updateSelectionDisplay();updateStatusSelection();scrollToSelection()}else moveSelection(-1,0)}
+else if(e.key==='ArrowDown'){e.preventDefault();if(e.shiftKey){selR=Math.min(ROWS-1,selR+1);updateSelectionDisplay();updateStatusSelection();scrollToSelection()}else moveSelection(1,0)}
+else if(e.key==='ArrowLeft'){e.preventDefault();if(e.shiftKey){selC=Math.max(0,selC-1);updateSelectionDisplay();updateStatusSelection();scrollToSelection()}else moveSelection(0,-1)}
+else if(e.key==='ArrowRight'){e.preventDefault();if(e.shiftKey){selC=Math.min(COLS-1,selC+1);updateSelectionDisplay();updateStatusSelection();scrollToSelection()}else moveSelection(0,1)}
+else if(e.key==='Tab'){e.preventDefault();if(e.shiftKey)moveSelection(0,-1);else moveSelection(0,1)}
+else if(e.key==='Enter'){e.preventDefault();startEditing()}
+else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();clearSelection()}
+else if(e.key==='F2'){e.preventDefault();startEditing()}
+else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+e.preventDefault();
+startEditing(e.key);
+}
+});
+
+// Formula bar input events
+formulaInput.addEventListener('keydown',function(e){
+if(e.key==='Enter'){
+e.preventDefault();
+commitEdit();
+moveSelection(1,0);
+formulaInput.blur();
+}else if(e.key==='Escape'){
+e.preventDefault();
+cancelEdit();
+formulaInput.blur();
+}
+});
+
+formulaInput.addEventListener('focus',function(){
+if(!isEditing){
+const raw=getRaw(selR,selC);
+formulaInput.value=raw||'';
+}
+});
+
+// ===== BUTTON HANDLERS =====
+document.getElementById('btn-undo').addEventListener('click',performUndo);
+document.getElementById('btn-redo').addEventListener('click',performRedo);
+document.getElementById('btn-clear').addEventListener('click',clearSelection);
+document.getElementById('btn-csv-export').addEventListener('click',exportCSV);
+
+const csvDialog=document.getElementById('csv-dialog');
+document.getElementById('btn-csv-import').addEventListener('click',function(){
+document.getElementById('csv-textarea').value='';
+csvDialog.classList.add('open');
+document.getElementById('csv-textarea').focus();
+});
+document.getElementById('csv-cancel').addEventListener('click',function(){csvDialog.classList.remove('open')});
+document.getElementById('csv-confirm').addEventListener('click',function(){
+const text=document.getElementById('csv-textarea').value;
+if(text.trim()){importCSV(text)}
+csvDialog.classList.remove('open');
+});
+
+// ===== INIT =====
+buildGrid();
+loadState();
+updateDisplay();
+setStatus('Ready');
+formulaInput.focus();
+
+})();
+</script>
+</body>
+</html>

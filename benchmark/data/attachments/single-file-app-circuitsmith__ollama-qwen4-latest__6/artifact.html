@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CircuitSmith - Digital Logic Simulator</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;background:#1e1e1e;color:#e0e0e0;font-size:13px}
+#app{display:flex;flex-direction:column;width:100%;height:100%}
+#toolbar{display:flex;align-items:center;gap:4px;padding:4px 8px;background:#2d2d2d;border-bottom:1px solid #444;flex-shrink:0;flex-wrap:wrap}
+#toolbar button,#toolbar select{padding:4px 10px;background:#3a3a3a;color:#e0e0e0;border:1px solid #555;border-radius:3px;cursor:pointer;font-size:12px}
+#toolbar button:hover,#toolbar select:hover{background:#4a4a4a}
+#toolbar button.active{background:#0a6eaa;border-color:#0a8ecc}
+#toolbar .sep{width:1px;height:24px;background:#555;margin:0 4px}
+#main{display:flex;flex:1;overflow:hidden}
+#palette{width:160px;background:#2d2d2d;border-right:1px solid #444;overflow-y:auto;flex-shrink:0;padding:4px}
+#palette h3{padding:6px 4px 2px;font-size:11px;color:#999;text-transform:uppercase;letter-spacing:1px}
+.palette-item{padding:5px 8px;margin:1px 0;cursor:pointer;border-radius:3px;font-size:12px;user-select:none}
+.palette-item:hover{background:#3a3a3a}
+.palette-item.cat-input{border-left:3px solid #4a90d9}
+.palette-item.cat-gate{border-left:3px solid #9b59b6}
+.palette-item.cat-seq{border-left:3px solid #e67e22}
+.palette-item.cat-output{border-left:3px solid #2ecc71}
+.palette-item.cat-display{border-left:3px solid #f1c40f}
+#canvas-wrap{flex:1;position:relative;overflow:hidden;background:#1a1a2e}
+#editor{display:block;width:100%;height:100%}
+#inspector{width:220px;background:#2d2d2d;border-left:1px solid #444;overflow-y:auto;flex-shrink:0;padding:8px}
+#inspector h3{font-size:12px;color:#999;margin-bottom:6px;text-transform:uppercase}
+.insp-row{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:12px}
+.insp-row label{min-width:60px;color:#aaa}
+.insp-row input,.insp-row select{flex:1;padding:3px 6px;background:#3a3a3a;color:#e0e0e0;border:1px solid #555;border-radius:2px;font-size:12px}
+#statusbar{display:flex;align-items:center;gap:16px;padding:3px 8px;background:#2d2d2d;border-top:1px solid #444;font-size:11px;flex-shrink:0;min-height:24px}
+#statusbar .sb-item{color:#999}
+#statusbar .sb-val{color:#e0e0e0}
+#timing-panel{height:0;overflow:hidden;background:#252525;border-top:1px solid #444;transition:height .2s}
+#timing-panel.open{height:180px}
+#timing-canvas{display:block;width:100%;height:100%}
+.modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:1000}
+.modal{background:#2d2d2d;border:1px solid #555;border-radius:6px;padding:16px;max-width:600px;max-height:80vh;overflow:auto;min-width:300px}
+.modal h2{font-size:14px;margin-bottom:10px}
+.modal table{border-collapse:collapse;width:100%;font-size:12px}
+.modal th,.modal td{padding:4px 8px;border:1px solid #444;text-align:center}
+.modal th{background:#3a3a3a}
+.modal button{margin-top:10px;padding:4px 16px;background:#3a3a3a;color:#e0e0e0;border:1px solid #555;border-radius:3px;cursor:pointer}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="toolbar">
+<button id="btn-run" title="Run/Pause (Space)">▶ Run</button>
+<button id="btn-step" title="Step">⏭ Step</button>
+<button id="btn-reset" title="Reset Simulation">↺ Reset</button>
+<div class="sep"></div>
+<button id="btn-save" title="Save to localStorage">💾 Save</button>
+<select id="sel-load" title="Load saved circuit"><option value="">-- Load --</option></select>
+<button id="btn-export" title="Export JSON">⬇ Export</button>
+<button id="btn-import" title="Import JSON">⬆ Import</button>
+<input type="file" id="file-import" accept=".json" class="hidden">
+<div class="sep"></div>
+<button id="btn-clear" title="Clear all">✕ Clear</button>
+<select id="sel-examples" title="Load example circuit">
+<option value="">📂 Examples</option>
+<option value="halfadder">Half Adder</option>
+<option value="4bitadder">4-bit Adder</option>
+<option value="counter">Binary Counter</option>
+</select>
+<div class="sep"></div>
+<button id="btn-truth" title="Truth Table">📊 Truth Table</button>
+<button id="btn-timing" title="Toggle Timing Diagram">📈 Timing</button>
+<button id="btn-validate" title="Validate Circuit">✓ Validate</button>
+<div class="sep"></div>
+<span id="tb-info" style="color:#999;font-size:11px"></span>
+</div>
+<div id="main">
+<div id="palette">
+<h3>Inputs</h3>
+<div class="palette-item cat-input" data-type="switch">⏻ Switch</div>
+<div class="palette-item cat-input" data-type="button">⊙ Button</div>
+<div class="palette-item cat-input" data-type="clock">⏲ Clock</div>
+<div class="palette-item cat-input" data-type="constant">⊘ Constant</div>
+<h3>Logic Gates</h3>
+<div class="palette-item cat-gate" data-type="NOT">NOT</div>
+<div class="palette-item cat-gate" data-type="AND">AND</div>
+<div class="palette-item cat-gate" data-type="NAND">NAND</div>
+<div class="palette-item cat-gate" data-type="OR">OR</div>
+<div class="palette-item cat-gate" data-type="NOR">NOR</div>
+<div class="palette-item cat-gate" data-type="XOR">XOR</div>
+<div class="palette-item cat-gate" data-type="XNOR">XNOR</div>
+<div class="palette-item cat-gate" data-type="tristate">Tri-state</div>
+<div class="palette-item cat-gate" data-type="mux">MUX 2:1</div>
+<div class="palette-item cat-gate" data-type="demux">DEMUX 1:2</div>
+<h3>Arithmetic</h3>
+<div class="palette-item cat-gate" data-type="halfadder">Half Adder</div>
+<div class="palette-item cat-gate" data-type="fulladder">Full Adder</div>
+<h3>Sequential</h3>
+<div class="palette-item cat-seq" data-type="dff">D Flip-Flop</div>
+<div class="palette-item cat-seq" data-type="jkff">JK Flip-Flop</div>
+<div class="palette-item cat-seq" data-type="register">Register 4-bit</div>
+<div class="palette-item cat-seq" data-type="counter">Counter 4-bit</div>
+<h3>Output</h3>
+<div class="palette-item cat-output" data-type="led">LED</div>
+<div class="palette-item cat-display" data-type="sevenseg">7-Segment</div>
+</div>
+<div id="canvas-wrap">
+<canvas id="editor"></canvas>
+</div>
+<div id="inspector">
+<h3>Inspector</h3>
+<div id="insp-content"><em style="color:#666">Select a component</em></div>
+</div>
+</div>
+<div id="timing-panel"><canvas id="timing-canvas"></canvas></div>
+<div id="statusbar">
+<span class="sb-item">State: <span class="sb-val" id="sb-state">Stopped</span></span>
+<span class="sb-item">Tick: <span class="sb-val" id="sb-tick">0</span></span>
+<span class="sb-item">Components: <span class="sb-val" id="sb-comps">0</span></span>
+<span class="sb-item">Wires: <span class="sb-val" id="sb-wires">0</span></span>
+<span class="sb-item" id="sb-msg"></span>
+</div>
+</div>
+<script>
+(()=>{
+'use strict';
+const GRID=20;
+const COMP_DEFS={
+switch:{w:60,h:40,inputs:[],outputs:['out'],label:'SW',cat:'input'},
+button:{w:60,h:40,inputs:[],outputs:['out'],label:'BTN',cat:'input'},
+clock:{w:60,h:40,inputs:[],outputs:['out'],label:'CLK',cat:'input'},
+constant:{w:50,h:30,inputs:[],outputs:['out'],label:'1',cat:'input'},
+NOT:{w:60,h:40,inputs:['in'],outputs:['out'],label:'NOT',cat:'gate'},
+AND:{w:60,h:50,inputs:['A','B'],outputs:['out'],label:'AND',cat:'gate'},
+NAND:{w:60,h:50,inputs:['A','B'],outputs:['out'],label:'NAND',cat:'gate'},
+OR:{w:60,h:50,inputs:['A','B'],outputs:['out'],label:'OR',cat:'gate'},
+NOR:{w:60,h:50,inputs:['A','B'],outputs:['out'],label:'NOR',cat:'gate'},
+XOR:{w:60,h:50,inputs:['A','B'],outputs:['out'],label:'XOR',cat:'gate'},
+XNOR:{w:60,h:50,inputs:['A','B'],outputs:['out'],label:'XNOR',cat:'gate'},
+tristate:{w:70,h:50,inputs:['in','en'],outputs:['out'],label:'TRI',cat:'gate'},
+mux:{w:70,h:60,inputs:['D0','D1','S'],outputs:['out'],label:'MUX',cat:'gate'},
+demux:{w:70,h:60,inputs:['in','S'],outputs:['O0','O1'],label:'DEMUX',cat:'gate'},
+halfadder:{w:80,h:50,inputs:['A','B'],outputs:['Sum','Cout'],label:'½+RA',cat:'gate'},
+fulladder:{w:80,h:60,inputs:['A','B','Cin'],outputs:['Sum','Cout'],label:'F+RA',cat:'gate'},
+dff:{w:70,h:50,inputs:['D','CLK'],outputs:['Q'],label:'D-FF',cat:'seq'},
+jkff:{w:70,h:60,inputs:['J','K','CLK'],outputs:['Q','Q̅'],label:'JK-FF',cat:'seq'},
+register:{w:90,h:80,inputs:['D0','D1','D2','D3','CLK','EN'],outputs:['Q0','Q1','Q2','Q3'],label:'REG4',cat:'seq'},
+counter:{w:80,h:80,inputs:['CLK','RST'],outputs:['Q0','Q1','Q2','Q3'],label:'CNT4',cat:'seq'},
+led:{w:40,h:40,inputs:['in'],outputs:[],label:'LED',cat:'output'},
+sevenseg:{w:60,h:80,inputs:['D0','D1','D2','D3'],outputs:[],label:'7SEG',cat:'display'}
+};
+const COMP_COLORS={input:'#2a5a8a',gate:'#5a2a7a',seq:'#8a5a1a',output:'#1a6a3a',display:'#6a6a1a'};
+const WIRE_COLORS={0:'#444444',1:'#00ff00',Z:'#ffff00',U:'#888888'};
+let nextId=1;
+const genId=()=>nextId++;
+
+class CircuitSim{
+constructor(){
+this.components=new Map();
+this.wires=[];
+this.tick=0;
+this.running=false;
+this.clockTimers={};
+this.prevClkStates=new Map();
+this.timingData=new Map();
+this.timingOpen=false;
+this.maxTimingPoints=200;
+this.iterLimit=100;
+this.undoStack=[];
+this.redoStack=[];
+this.clipboard=null;
+}
+addComponent(type,x,y,rotation=0,props={}){
+const id=genId();
+const def=COMP_DEFS[type];
+const comp={id,type,x,y,rotation:rotation||0,props:{...props},state:{inputs:new Array(def.inputs.length).fill(null),outputs:new Array(def.outputs.length).fill(null),prevClk:null,prevJ:null,prevK:null}};
+if(type==='clock'&&!comp.props.freq)comp.props.freq=1;
+if(type==='constant'&&comp.props.value===undefined)comp.props.value=0;
+if(type==='switch')comp.props.value=0;
+if(type==='button')comp.props.value=0;
+if(type==='counter'){comp.state.count=0;}
+if(type==='register'){comp.state.val=[0,0,0,0];}
+this.components.set(id,comp);
+return id;
+}
+removeComponent(id){
+this.wires=this.wires.filter(w=>w.from.comp!==id&&w.to.comp!==id);
+this.components.delete(id);
+}
+addWire(fromComp,fromPin,toComp,toPin){
+if(fromComp===toComp&&fromPin===toPin)return null;
+const w={id:genId(),from:{comp:fromComp,pin:fromPin},to:{comp:toComp,pin:toPin},state:null};
+this.wires.push(w);
+return w;
+}
+removeWire(id){this.wires=this.wires.filter(w=>w.id!==id);}
+getPinValue(compId,pinName){
+for(const w of this.wires){
+if(w.to.comp===compId&&w.to.pin===pinName)return w.state;
+}
+return null;
+}
+getPinState(compId,pinName,isOutput){
+const comp=this.components.get(compId);
+if(!comp)return null;
+const def=COMP_DEFS[comp.type];
+if(isOutput){
+const idx=def.outputs.indexOf(pinName);
+return idx>=0?comp.state.outputs[idx]:null;
+}
+const idx=def.inputs.indexOf(pinName);
+if(idx<0)return null;
+return this.getPinValue(compId,pinName);
+}
+resolveVal(v){
+if(v===null||v===undefined)return null;
+if(v===0||v===1)return v;
+return null;
+}
+evalGate(type,inputs){
+const r=v=>v===1?1:(v===0?0:null);
+const vals=inputs.map(v=>v===1?1:(v===0?0:null));
+const allDefined=vals.every(v=>v!==null);
+switch(type){
+case'NOT':return vals[0]===null?null:(vals[0]?0:1);
+case'AND':if(vals.some(v=>v===0))return 0;if(!allDefined)return null;return(vals[0]&&vals[1])?1:0;
+case'NAND':if(vals.some(v=>v===0))return 1;if(!allDefined)return null;return(vals[0]&&vals[1])?0:1;
+case'OR':if(vals.some(v=>v===1))return 1;if(!allDefined)return null;return(vals[0]||vals[1])?1:0;
+case'NOR':if(vals.some(v=>v===1))return 0;if(!allDefined)return null;return(vals[0]||vals[1])?0:1;
+case'XOR':if(vals.some(v=>v===null))return null;return(vals[0]^vals[1]);
+case'XNOR':if(vals.some(v=>v===null))return null;return(vals[0]^vals[1])?0:1;
+}
+return null;
+}
+tickSim(){
+this.tick++;
+const comps=[...this.components.values()];
+for(let iter=0;iter<this.iterLimit;iter++){
+let changed=false;
+for(const comp of comps){
+const def=COMP_DEFS[comp.type];
+const ins=def.inputs;
+const inpVals=ins.map(p=>this.getPinValue(comp.id,p));
+comp.state.inputs=inpVals;
+let outs=new Array(def.outputs.length).fill(null);
+switch(comp.type){
+case'switch':outs=[comp.props.value||0];break;
+case'button':outs=[comp.props.value||0];break;
+case'clock':{
+const freq=comp.props.freq||1;
+const period=1000/freq;
+const phase=Math.floor(this.tick*16)%2;
+outs=[phase];
+break;}
+case'constant':outs=[comp.props.value||0];break;
+case'NOT':outs=[this.evalGate('NOT',inpVals)];break;
+case'AND':outs=[this.evalGate('AND',inpVals)];break;
+case'NAND':outs=[this.evalGate('NAND',inpVals)];break;
+case'OR':outs=[this.evalGate('OR',inpVals)];break;
+case'NOR':outs=[this.evalGate('NOR',inpVals)];break;
+case'XOR':outs=[this.evalGate('XOR',inpVals)];break;
+case'XNOR':outs=[this.evalGate('XNOR',inpVals)];break;
+case'tristate':{
+const en=inpVals[1];const d=inpVals[0];
+if(en===0)outs=['Z'];else outs=[d];
+break;}
+case'mux':{
+const s=inpVals[2];
+if(s===0)outs=[inpVals[0]];
+else if(s===1)outs=[inpVals[1]];
+else outs=[null];
+break;}
+case'demux':{
+const s=inpVals[1];const d=inpVals[0];
+if(s===0){outs=[d,null];}
+else if(s===1){outs=[null,d];}
+else{outs=[null,null];}
+break;}
+case'halfadder':{
+const a=inpVals[0],b=inpVals[1];
+if(a===null||b===null){outs=[null,null];}
+else{outs=[a^b,a&b];}
+break;}
+case'fulladder':{
+const a=inpVals[0],b=inpVals[1],c=inpVals[2];
+if(a===null||b===null||c===null){outs=[null,null];}
+else{const s=a^b^c;const co=(a&b)|((a^b)&c);outs=[s,co];}
+break;}
+case'dff':{
+const d=inpVals[0];const clk=inpVals[1];
+if(clk===1&&comp.state.prevClk===0){comp.state.dval=d;}
+comp.state.prevClk=clk;
+outs=[comp.state.dval!==undefined?comp.state.dval:null];
+break;}
+case'jkff':{
+const j=inpVals[0],k=inpVals[1],clk=inpVals[2];
+if(clk===1&&comp.state.prevClk===0){
+if(j===1&&k===0)comp.state.qval=1;
+else if(j===0&&k===1)comp.state.qval=0;
+else if(j===1&&k===1)comp.state.qval=comp.state.qval===1?0:1;
+}
+comp.state.prevClk=clk;
+const q=comp.state.qval!==undefined?comp.state.qval:null;
+outs=[q,q!==null?(q?0:1):null];
+break;}
+case'register':{
+const clk=inpVals[4];const en=inpVals[5];
+if(clk===1&&comp.state.prevClk===0&&en===1){
+for(let i=0;i<4;i++){const v=inpVals[i];if(v===0||v===1)comp.state.val[i]=v;}
+}
+comp.state.prevClk=clk;
+outs=[...comp.state.val];
+break;}
+case'counter':{
+const clk=inpVals[0];const rst=inpVals[1];
+if(rst===1){comp.state.count=0;}
+else if(clk===1&&comp.state.prevClk===0){comp.state.count=(comp.state.count+1)&0xF;}
+comp.state.prevClk=clk;
+const c=comp.state.count;
+outs=[c&1,(c>>1)&1,(c>>2)&1,(c>>3)&1];
+break;}
+case'led':break;
+case'sevenseg':break;
+}
+for(let i=0;i<outs.length;i++){
+if(outs[i]!==comp.state.outputs[i]){changed=true;comp.state.outputs[i]=outs[i];}
+}
+}
+for(const w of this.wires){
+const val=this.getPinValue(w.from.comp,w.from.pin);
+const comp=this.components.get(w.from.comp);
+if(comp){
+const def=COMP_DEFS[comp.type];
+const idx=def.outputs.indexOf(w.from.pin);
+w.state=idx>=0?comp.state.outputs[idx]:null;
+}
+}
+if(!changed)break;
+}
+if(this.timingOpen)this.recordTiming();
+}
+recordTiming(){
+for(const w of this.wires){
+const key=w.id;
+if(!this.timingData.has(key))this.timingData.set(key,[]);
+const arr=this.timingData.get(key);
+arr.push(w.state);
+if(arr.length>this.maxTimingPoints)arr.shift();
+}
+}
+reset(){
+this.tick=0;
+for(const comp of this.components.values()){
+const def=COMP_DEFS[comp.type];
+comp.state.inputs=new Array(def.inputs.length).fill(null);
+comp.state.outputs=new Array(def.outputs.length).fill(null);
+comp.state.prevClk=null;
+comp.state.dval=undefined;
+comp.state.qval=undefined;
+if(comp.type==='counter')comp.state.count=0;
+if(comp.type==='register')comp.state.val=[0,0,0,0];
+if(comp.type==='switch')comp.props.value=0;
+if(comp.type==='button')comp.props.value=0;
+}
+for(const w of this.wires)w.state=null;
+for(const[key]of this.timingData)this.timingData.set(key,[]);
+}
+getState(){
+const comps=[];
+for(const[id,comp]of this.components){
+comps.push({id:comp.id,type:comp.type,x:comp.x,y:comp.y,rotation:comp.rotation,props:{...comp.props}});
+}
+const wires=this.wires.map(w=>({id:w.id,from:{comp:w.from.comp,pin:w.from.pin},to:{comp:w.to.comp,pin:w.to.pin}}));
+return{components:comps,wires};
+}
+loadState(state){
+this.components.clear();this.wires=[];this.tick=0;
+nextId=1;
+if(state.components){
+for(const c of state.components){
+const comp=this.addComponent(c.type,c.x,c.y,c.rotation,c.props||{});
+if(c.id>=nextId)nextId=c.id+1;
+}
+}
+if(state.wires){
+for(const w of state.wires){
+this.addWire(w.from.comp,w.from.pin,w.to.comp,w.to.pin);
+}
+}
+}
+}
+
+const sim=new CircuitSim();
+const canvas=document.getElementById('editor');
+const ctx=canvas.getContext('2d');
+const tCanvas=document.getElementById('timing-canvas');
+const tCtx=tCanvas.getContext('2d');
+
+let viewX=0,viewY=0,zoom=1;
+let selected=new Set();
+let selectedWire=null;
+let dragging=null;
+let dragStart=null;
+let isPanning=false;
+let panStart={x:0,y:0,vx:0,vy:0};
+let boxSelect=null;
+let wireDrawing=null;
+let mouseCanvas={x:0,y:0};
+let mouseScreen={x:0,y:0};
+let hoveredComp=null;
+let animFrame=null;
+let lastSimTime=0;
+
+function resize(){
+const wrap=document.getElementById('canvas-wrap');
+canvas.width=wrap.clientWidth*devicePixelRatio;
+canvas.height=wrap.clientHeight*devicePixelRatio;
+canvas.style.width=wrap.clientWidth+'px';
+canvas.style.height=wrap.clientHeight+'px';
+const tp=document.getElementById('timing-panel');
+if(tp.classList.contains('open')){
+tCanvas.width=tp.clientWidth*devicePixelRatio;
+tCanvas.height=180*devicePixelRatio;
+tCanvas.style.width=tp.clientWidth+'px';
+tCanvas.style.height='180px';
+}
+draw();
+}
+window.addEventListener('resize',resize);
+
+function screenToCanvas(sx,sy){
+const rect=canvas.getBoundingClientRect();
+const x=(sx-rect.left)*devicePixelRatio;
+const y=(sy-rect.top)*devicePixelRatio;
+return{x:(x/zoom)-viewX,y:(y/zoom)-viewY};
+}
+function canvasToScreen(cx,cy){
+const rect=canvas.getBoundingClientRect();
+return{x:((cx+viewX)*zoom)*devicePixelRatio+rect.left,y:((cy+viewY)*zoom)*devicePixelRatio+rect.top};
+}
+
+function getCompRect(comp){
+const def=COMP_DEFS[comp.type];
+let w=def.w,h=def.h;
+if(comp.rotation===1||comp.rotation===3){const t=w;w=h;h=t;}
+return{x:comp.x,y:comp.y,w,h};
+}
+function getPinPos(comp,pinName,isInput){
+const def=COMP_DEFS[comp.type];
+const r=comp.rotation;
+let w=def.w,h=def.h;
+if(r===1||r===3){const t=w;w=h;h=t;}
+const cx=comp.x+w/2,cy=comp.y+h/2;
+let px,py;
+if(isInput){
+const idx=def.inputs.indexOf(pinName);
+const n=def.inputs.length;
+const spacing=h/(n+1);
+py=comp.y+spacing*(idx+1);
+px=comp.x;
+}else{
+const idx=def.outputs.indexOf(pinName);
+const n=def.outputs.length;
+const spacing=h/(n+1);
+py=comp.y+spacing*(idx+1);
+px=comp.x+w;
+}
+if(r===0)return{x:px,y:py};
+if(r===1)return{x:cx+(cy-py)*1+((r===1)?0:0),y:cy+(px-cx)*1};
+if(r===2)return{x:comp.x+w-(px-comp.x),y:comp.y+h-(py-comp.y)};
+if(r===3)return{x:cx-(py-cy),y:cy+(px-cx)};
+return{x:px,y:py};
+}
+function rotatePoint(px,py,cx,cy,r){
+const dx=px-cx,dy=py-cy;
+switch(r){
+case 0:return{x:px,y:py};
+case 1:return{x:cx-dy,y:cy+dx};
+case 2:return{x:cx-dx,y:cy-dy};
+case 3:return{x:cx+dy,y:cy-dx};
+}
+}
+function getRotatedPinPos(comp,pinName,isInput){
+const def=COMP_DEFS[comp.type];
+let w=def.w,h=def.h;
+let px,py;
+if(isInput){
+const idx=def.inputs.indexOf(pinName);
+const n=def.inputs.length;
+const spacing=h/(n+1);
+py=comp.y+spacing*(idx+1);
+px=comp.x;
+}else{
+const idx=def.outputs.indexOf(pinName);
+const n=def.outputs.length;
+const spacing=h/(n+1);
+py=comp.y+spacing*(idx+1);
+px=comp.x+w;
+}
+const cx=comp.x+w/2,cy=comp.y+h/2;
+return rotatePoint(px,py,cx,cy,comp.rotation);
+}
+
+function hitTestComponent(cx,cy){
+const comps=[...sim.components.values()].reverse();
+for(const comp of comps){
+const r=getCompRect(comp);
+if(cx>=r.x&&cx<=r.x+r.w&&cy>=r.y&&cy<=r.y+r.h)return comp;
+}
+return null;
+}
+function hitTestPin(cx,cy){
+const threshold=8/zoom;
+for(const comp of sim.components.values()){
+const def=COMP_DEFS[comp.type];
+for(const p of def.inputs){
+const pos=getRotatedPinPos(comp,p,true);
+if(Math.abs(cx-pos.x)<threshold&&Math.abs(cy-pos.y)<threshold)return{comp:comp.id,pin:p,isInput:true};
+}
+for(const p of def.outputs){
+const pos=getRotatedPinPos(comp,p,false);
+if(Math.abs(cx-pos.x)<threshold&&Math.abs(cy-pos.y)<threshold)return{comp:comp.id,pin:p,isInput:false};
+}
+}
+return null;
+}
+function hitTestWire(cx,cy){
+const threshold=6/zoom;
+for(const w of sim.wires){
+const fromComp=sim.components.get(w.from.comp);
+const toComp=sim.components.get(w.to.comp);
+if(!fromComp||!toComp)continue;
+const def1=COMP_DEFS[fromComp.type];
+const def2=COMP_DEFS[toComp.type];
+const idx1=def1.outputs.indexOf(w.from.pin);
+const idx2=def2.inputs.indexOf(w.to.pin);
+if(idx1<0||idx2<0)continue;
+const p1=getRotatedPinPos(fromComp,w.from.pin,false);
+const p2=getRotatedPinPos(toComp,w.to.pin,true);
+const mx=(p1.x+p2.x)/2;
+if(cx>=Math.min(p1.x,p2.x)-threshold&&cx<=Math.max(p1.x,p2.x)+threshold){
+const t=Math.abs(p2.x-p1.x)<1?0:(cy-p1.y)/(p2.y-p1.y);
+const lineY=p1.y+(p2.y-p1.y)*Math.max(0,Math.min(1,t));
+if(Math.abs(cy-lineY)<threshold*3)return w;
+}
+}
+return null;
+}
+
+function snapToGrid(v){return Math.round(v/GRID)*GRID;}
+
+function drawGrid(){
+const cw=canvas.width,ch=canvas.height;
+ctx.save();
+ctx.strokeStyle='#2a2a3a';
+ctx.lineWidth=1;
+const gs=GRID*zoom*devicePixelRatio;
+const offX=(-viewX*zoom*devicePixelRatio)%gs;
+const offY=(-viewY*zoom*devicePixelRatio)%gs;
+for(let x=offX;x<cw;x+=gs){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,ch);ctx.stroke();}
+for(let y=offY;y<ch;y+=gs){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(cw,y);ctx.stroke();}
+ctx.restore();
+}
+
+function drawWires(){
+for(const w of sim.wires){
+const fromComp=sim.components.get(w.from.comp);
+const toComp=sim.components.get(w.to.comp);
+if(!fromComp||!toComp)continue;
+const p1=getRotatedPinPos(fromComp,w.from.pin,false);
+const p2=getRotatedPinPos(toComp,w.to.pin,true);
+const state=w.state;
+let color=WIRE_COLORS['U'];
+if(state===1)color=WIRE_COLORS['1'];
+else if(state===0)color=WIRE_COLORS['0'];
+else if(state==='Z')color=WIRE_COLORS['Z'];
+ctx.strokeStyle=color;
+ctx.lineWidth=selectedWire&&selectedWire.id===w.id?3:2;
+ctx.beginPath();
+const mx=(p1.x+p2.x)/2;
+ctx.moveTo(p1.x,p1.y);
+ctx.lineTo(mx,p1.y);
+ctx.lineTo(mx,p2.y);
+ctx.lineTo(p2.x,p2.y);
+ctx.stroke();
+}
+if(wireDrawing){
+const fromComp=sim.components.get(wireDrawing.comp);
+if(fromComp){
+const p1=getRotatedPinPos(fromComp,wireDrawing.pin,wireDrawing.isInput);
+ctx.strokeStyle='#00aaff';
+ctx.lineWidth=2;
+ctx.setLineDash([5,5]);
+ctx.beginPath();
+ctx.moveTo(p1.x,p1.y);
+ctx.lineTo(mouseCanvas.x,mouseCanvas.y);
+ctx.stroke();
+ctx.setLineDash([]);
+}
+}
+}
+
+function drawComponent(comp){
+const def=COMP_DEFS[comp.type];
+const r=comp.rotation;
+let w=def.w,h=def.h;
+const cx=comp.x+w/2,cy=comp.y+h/2;
+ctx.save();
+ctx.translate(cx*zoom*devicePixelRatio+(-viewX*zoom*devicePixelRatio),cy*zoom*devicePixelRatio+(-viewY*zoom*devicePixelRatio));
+ctx.scale(zoom*devicePixelRatio,zoom*devicePixelRatio);
+ctx.rotate(r*Math.PI/2);
+const hw=w/2,hh=h/2;
+const isSelected=selected.has(comp.id);
+const isHovered=hoveredComp&&hoveredComp.id===comp.id;
+const baseColor=COMP_COLORS[def.cat]||'#3a3a3a';
+ctx.fillStyle=baseColor;
+ctx.strokeStyle=isSelected?'#4a9eff':(isHovered?'#6a6a8a':'#555');
+ctx.lineWidth=isSelected?2.5:(isHovered?1.5:1);
+if(comp.type==='led'){
+const val=comp.state.outputs[0];
+ctx.beginPath();
+ctx.arc(0,0,12,0,Math.PI*2);
+ctx.fillStyle=val===1?'#ff3333':(val===0?'#441111':'#333333');
+ctx.fill();
+ctx.strokeStyle=isSelected?'#4a9eff':'#555';
+ctx.stroke();
+ctx.fillStyle='#e0e0e0';
+ctx.font='8px sans-serif';
+ctx.textAlign='center';
+ctx.fillText('LED',0,20);
+ctx.restore();
+drawPins(comp);
+return;
+}
+if(comp.type==='sevenseg'){
+ctx.fillStyle='#111';
+ctx.strokeStyle=isSelected?'#4a9eff':'#555';
+ctx.lineWidth=isSelected?2.5:1;
+ctx.fillRect(-hw,-hh,w,h);
+ctx.strokeRect(-hw,-hh,w,h);
+const val=getSevenSegValue(comp);
+drawSevenSeg(val);
+ctx.restore();
+drawPins(comp);
+return;
+}
+ctx.fillRect(-hw,-hh,w,h);
+ctx.strokeRect(-hw,-hh,w,h);
+ctx.fillStyle='#e0e0e0';
+ctx.font='bold 10px sans-serif';
+ctx.textAlign='center';
+ctx.textBaseline='middle';
+let label=def.label;
+if(comp.type==='clock')label=`CLK ${comp.props.freq||1}Hz`;
+if(comp.type==='constant')label=comp.props.value?'1':'0';
+if(comp.type==='switch')label=comp.props.value?'ON':'OFF';
+ctx.fillText(label,0,0);
+ctx.restore();
+drawPins(comp);
+}
+
+function getSevenSegValue(comp){
+const ins=comp.state.inputs;
+let val=0;
+for(let i=0;i<4;i++){if(ins[i]===1)val|=(1<<i);}
+return val;
+}
+function drawSevenSeg(val){
+const segs=[
+[1,1,1,1,1,1,0],[0,1,1,0,0,0,0],[1,1,0,1,1,0,1],[1,1,1,1,0,0,1],
+[0,1,1,0,0,1,1],[1,0,1,1,0,1,1],[1,0,1,1,1,1,1],[1,1,1,0,0,0,0],
+[1,1,1,1,1,1,1],[1,1,1,1,0,1,1],[1,1,1,0,1,1,1],[0,0,1,1,1,1,1],
+[1,0,0,1,1,1,1],[1,1,0,1,1,1,1],[1,0,0,1,1,1,1],[1,0,0,0,1,1,1]
+];
+const s=val<16?segs[val]:segs[0];
+const segPositions=[
+{x:0,y:-12,w:16,h:3},
+{x:8,y:-12,w:3,h:12},
+{x:8,y:0,w:3,h:12},
+{x:0,y:12,w:16,h:3},
+{x:-11,y:0,w:3,h:12},
+{x:-11,y:-12,w:3,h:12},
+{x:0,y:0,w:16,h:3}
+];
+for(let i=0;i<7;i++){
+ctx.fillStyle=s[i]?'#ff3333':'#220000';
+const sp=segPositions[i];
+ctx.fillRect(sp.x-sp.w/2,sp.y-sp.h/2,sp.w,sp.h);
+}
+}
+
+function drawPins(comp){
+const def=COMP_DEFS[comp.type];
+const pinR=4*zoom*devicePixelRatio;
+ctx.fillStyle='#888';
+for(const p of def.inputs){
+const pos=getRotatedPinPos(comp,p,true);
+const sx=(pos.x+viewX)*zoom*devicePixelRatio;
+const sy=(pos.y+viewY)*zoom*devicePixelRatio;
+const val=sim.getPinValue(comp.id,p);
+ctx.fillStyle=val===1?'#00ff00':(val===0?'#444':'#888');
+ctx.beginPath();
+ctx.arc(sx,sy,pinR,0,Math.PI*2);
+ctx.fill();
+ctx.strokeStyle='#333';
+ctx.lineWidth=1;
+ctx.stroke();
+}
+ctx.fillStyle='#888';
+for(const p of def.outputs){
+const pos=getRotatedPinPos(comp,p,false);
+const sx=(pos.x+viewX)*zoom*devicePixelRatio;
+const sy=(pos.y+viewY)*zoom*devicePixelRatio;
+const def2=COMP_DEFS[comp.type];
+const idx=def2.outputs.indexOf(p);
+const val=comp.state.outputs[idx];
+ctx.fillStyle=val===1?'#00ff00':(val===0?'#444':'#888');
+ctx.beginPath();
+ctx.arc(sx,sy,pinR,0,Math.PI*2);
+ctx.fill();
+ctx.strokeStyle='#333';
+ctx.lineWidth=1;
+ctx.stroke();
+}
+}
+
+function draw(){
+const cw=canvas.width,ch=canvas.height;
+ctx.clearRect(0,0,cw,ch);
+ctx.fillStyle='#1a1a2e';
+ctx.fillRect(0,0,cw,ch);
+drawGrid();
+ctx.save();
+ctx.setTransform(zoom*devicePixelRatio,0,0,zoom*devicePixelRatio,viewX*zoom*devicePixelRatio,viewY*zoom*devicePixelRatio);
+drawWires();
+for(const comp of sim.components.values()){
+drawComponent(comp);
+}
+if(boxSelect){
+ctx.strokeStyle='#4a9eff';
+ctx.lineWidth=1/zoom;
+ctx.setLineDash([4/zoom,4/zoom]);
+ctx.strokeRect(boxSelect.x,boxSelect.y,boxSelect.w,boxSelect.h);
+ctx.setLineDash([]);
+}
+ctx.restore();
+if(sim.timingOpen)drawTiming();
+updateStatus();
+}
+
+function drawTiming(){
+const cw=tCanvas.width,ch=tCanvas.height;
+tCtx.clearRect(0,0,cw,ch);
+tCtx.fillStyle='#1a1a1a';
+tCtx.fillRect(0,0,cw,ch);
+let y=10;
+const entries=[...sim.timingData.entries()].filter(([k,v])=>v.length>0);
+const rowH=Math.min(30,entries.length>0?(ch-20)/entries.length:30);
+for(const[wireId,data]of entries){
+const w=sim.wires.find(w=>w.id===wireId);
+if(!w)continue;
+const fromComp=sim.components.get(w.from.comp);
+if(!fromComp)continue;
+const def=COMP_DEFS[fromComp.type];
+const label=`${def.label}.${w.from.pin}`;
+tCtx.fillStyle='#999';
+tCtx.font=`${Math.min(10,rowH-4)*devicePixelRatio}px sans-serif`;
+tCtx.textAlign='left';
+tCtx.textBaseline='middle';
+tCtx.fillText(label,4,y+rowH/2);
+const startX=80*devicePixelRatio;
+const plotW=cw-startX-10;
+if(data.length>1){
+const step=plotW/(data.length-1);
+tCtx.strokeStyle='#00ff00';
+tCtx.lineWidth=1.5*devicePixelRatio;
+tCtx.beginPath();
+for(let i=0;i<data.length;i++){
+const v=data[i];
+const vy=v===1?y+4:y+rowH-4;
+const vx=startX+i*step;
+if(i===0)tCtx.moveTo(vx,vy);
+else{
+const prevV=data[i-1];
+const prevVy=prevV===1?y+4:y+rowH-4;
+if(v!==prevV){tCtx.lineTo(vx,prevVy);tCtx.lineTo(vx,vy);}
+else tCtx.lineTo(vx,vy);
+}
+}
+tCtx.stroke();
+}
+y+=rowH;
+if(y>ch-10)break;
+}
+}
+
+function updateStatus(){
+document.getElementById('sb-state').textContent=sim.running?'Running':'Stopped';
+document.getElementById('sb-tick').textContent=sim.tick;
+document.getElementById('sb-comps').textContent=sim.components.size;
+document.getElementById('sb-wires').textContent=sim.wires.length;
+const selCount=selected.size;
+document.getElementById('sb-msg').textContent=selCount>0?`${selCount} selected`:'';
+document.getElementById('tb-info').textContent=`Zoom: ${(zoom*100).toFixed(0)}%`;
+}
+
+function updateInspector(){
+const el=document.getElementById('insp-content');
+if(selected.size===0){el.innerHTML='<em style="color:#666">Select a component</em>';return;}
+if(selected.size>1){el.innerHTML=`<em>${selected.size} components selected</em>`;return;}
+const id=[...selected][0];
+const comp=sim.components.get(id);
+if(!comp){el.innerHTML='<em style="color:#666">Select a component</em>';return;}
+const def=COMP_DEFS[comp.type];
+let html=`<div class="insp-row"><label>Type:</label><span>${comp.type}</span></div>`;
+html+=`<div class="insp-row"><label>Position:</label><span>${comp.x}, ${comp.y}</span></div>`;
+html+=`<div class="insp-row"><label>Rotation:</label><span>${comp.rotation*90}°</span></div>`;
+if(comp.type==='clock'){
+html+=`<div class="insp-row"><label>Frequency:</label><input type="number" min="0.1" max="100" step="0.1" value="${comp.props.freq||1}" id="insp-freq"></div>`;
+}
+if(comp.type==='constant'){
+html+=`<div class="insp-row"><label>Value:</label><select id="insp-const"><option value="0"${comp.props.value===0?' selected':''}>0</option><option value="1"${comp.props.value===1?' selected':''}>1</option></select></div>`;
+}
+if(comp.type==='switch'){
+html+=`<div class="insp-row"><label>State:</label><span>${comp.props.value?'ON':'OFF'}</span></div>`;
+}
+const ins=def.inputs;
+const outs=def.outputs;
+if(ins.length>0){
+html+=`<div style="margin-top:8px;font-size:11px;color:#999">Inputs:</div>`;
+for(const p of ins){
+const val=sim.getPinValue(comp.id,p);
+html+=`<div class="insp-row"><label>${p}:</label><span>${val===1?'1':val===0?'0':val==='Z'?'Z':'U'}</span></div>`;
+}
+}
+if(outs.length>0){
+html+=`<div style="margin-top:8px;font-size:11px;color:#999">Outputs:</div>`;
+for(let i=0;i<outs.length;i++){
+const val=comp.state.outputs[i];
+html+=`<div class="insp-row"><label>${outs[i]}:</label><span>${val===1?'1':val===0?'0':val==='Z'?'Z':'U'}</span></div>`;
+}
+}
+el.innerHTML=html;
+const freqInput=document.getElementById('insp-freq');
+if(freqInput)freqInput.addEventListener('change',e=>{comp.props.freq=parseFloat(e.target.value)||1;});
+const constSel=document.getElementById('insp-const');
+if(constSel)constSel.addEventListener('change',e=>{comp.props.value=parseInt(e.target.value);});
+}
+
+canvas.addEventListener('mousedown',e=>{
+const cp=screenToCanvas(e.clientX,e.clientY);
+mouseCanvas=cp;
+mouseScreen={x:e.clientX,y:e.clientY};
+const pin=hitTestPin(cp.x,cp.y);
+if(pin&&!pin.isInput){
+wireDrawing={comp:pin.comp,pin:pin.pin,isInput:false};
+return;
+}
+if(pin&&pin.isInput){
+if(wireDrawing){
+sim.addWire(wireDrawing.comp,wireDrawing.pin,pin.comp,pin.pin);
+wireDrawing=null;
+draw();
+return;
+}
+}
+const comp=hitTestComponent(cp.x,cp.y);
+if(comp){
+if(e.shiftKey){
+if(selected.has(comp.id))selected.delete(comp.id);
+else selected.add(comp.id);
+}else if(!selected.has(comp.id)){
+selected.clear();
+selected.add(comp.id);
+}
+dragging={comp:startDragMove(cp.x,cp.y)};
+dragStart={x:cp.x,y:cp.y,positions:new Map()};
+for(const id of selected){
+const c=sim.components.get(id);
+if(c)dragStart.positions.set(id,{x:c.x,y:c.y});
+}
+updateInspector();
+draw();
+return;
+}
+const wire=hitTestWire(cp.x,cp.y);
+if(wire){
+selectedWire=wire;
+selected.clear();
+draw();
+return;
+}
+selected.clear();
+selectedWire=null;
+isPanning=true;
+panStart={x:e.clientX,y:e.clientY,vx:viewX,vy:viewY};
+boxSelect=null;
+updateInspector();
+draw();
+});
+
+function startDragMove(cx,cy){return{x:cx,y:cy};}
+
+canvas.addEventListener('mousemove',e=>{
+const cp=screenToCanvas(e.clientX,e.clientY);
+mouseCanvas=cp;
+mouseScreen={x:e.clientX,y:e.clientY};
+if(dragging&&dragStart){
+const dx=cp.x-dragStart.x;
+const dy=cp.y-dragStart.y;
+for(const[id,pos]of dragStart.positions){
+const c=sim.components.get(id);
+if(c){c.x=snapToGrid(pos.x+dx);c.y=snapToGrid(pos.y+dy);}
+}
+draw();
+return;
+}
+if(isPanning){
+const dx=(e.clientX-panStart.x)*devicePixelRatio/zoom;
+const dy=(e.clientY-panStart.y)*devicePixelRatio/zoom;
+viewX=panStart.vx-dx;
+viewY=panStart.vy-dy;
+draw();
+return;
+}
+if(wireDrawing){
+draw();
+return;
+}
+const comp=hitTestComponent(cp.x,cp.y);
+if(comp!==hoveredComp){hoveredComp=comp;draw();}
+});
+
+canvas.addEventListener('mouseup',e=>{
+if(wireDrawing){
+const pin=hitTestPin(mouseCanvas.x,mouseCanvas.y);
+if(pin&&pin.isInput){
+sim.addWire(wireDrawing.comp,wireDrawing.pin,pin.comp,pin.pin);
+}
+wireDrawing=null;
+draw();
+return;
+}
+dragging=null;
+dragStart=null;
+isPanning=false;
+draw();
+});
+
+canvas.addEventListener('wheel',e=>{
+e.preventDefault();
+const oldZoom=zoom;
+const factor=e.deltaY<0?1.1:1/1.1;
+zoom=Math.max(0.1,Math.min(5,zoom*factor));
+const rect=canvas.getBoundingClientRect();
+const mx=(e.clientX-rect.left)*devicePixelRatio;
+const my=(e.clientY-rect.top)*devicePixelRatio;
+viewX+=(mx/oldZoom-mx/zoom)/devicePixelRatio;
+viewY+=(my/oldZoom-my/zoom)/devicePixelRatio;
+draw();
+},{passive:false});
+
+canvas.addEventListener('dblclick',e=>{
+const cp=screenToCanvas(e.clientX,e.clientY);
+const comp=hitTestComponent(cp.x,cp.y);
+if(comp){
+if(comp.type==='switch'){
+comp.props.value=comp.props.value?0:1;
+draw();
+updateInspector();
+}
+}
+});
+
+document.addEventListener('keydown',e=>{
+if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.target.tagName==='TEXTAREA')return;
+if(e.key==='Delete'||e.key==='Backspace'){
+if(selectedWire){sim.removeWire(selectedWire.id);selectedWire=null;draw();return;}
+if(selected.size>0){
+for(const id of selected)sim.removeComponent(id);
+selected.clear();
+draw();updateInspector();
+}
+e.preventDefault();
+}
+if(e.key==='r'||e.key==='R'){
+if(selected.size>0){
+for(const id of selected){
+const c=sim.components.get(id);
+if(c)c.rotation=(c.rotation+1)%4;
+}
+draw();updateInspector();
+}
+}
+if(e.key===' '){e.preventDefault();toggleRun();}
+if(e.ctrlKey&&e.key==='z'){e.preventDefault();undo();}
+if(e.ctrlKey&&e.key==='y'){e.preventDefault();redo();}
+if(e.ctrlKey&&e.key==='c'){e.preventDefault();copySelection();}
+if(e.ctrlKey&&e.key==='v'){e.preventDefault();pasteClipboard();}
+if(e.ctrlKey&&e.key==='a'){e.preventDefault();for(const[id]of sim.components)selected.add(id);draw();updateInspector();}
+if(e.key==='Escape'){selected.clear();selectedWire=null;wireDrawing=null;draw();updateInspector();}
+});
+
+function copySelection(){
+if(selected.size===0)return;
+const comps=[];
+for(const id of selected){
+const c=sim.components.get(id);
+if(c)comps.push({type:c.type,x:c.x,y:c.y,rotation:c.rotation,props:{...c.props}});
+}
+sim.clipboard=comps;
+}
+function pasteClipboard(){
+if(!sim.clipboard||sim.clipboard.length===0)return;
+let minX=Infinity,minY=Infinity;
+for(const c of sim.clipboard){minX=Math.min(minX,c.x);minY=Math.min(minY,c.y);}
+selected.clear();
+for(const c of sim.clipboard){
+const id=sim.addComponent(c.type,c.x-minX+40,c.y-minY+40,c.rotation,c.props);
+selected.add(id);
+}
+draw();updateInspector();
+}
+
+function undo(){
+if(sim.undoStack.length===0)return;
+sim.redoStack.push(sim.getState());
+const state=sim.undoStack.pop();
+sim.loadState(state);
+selected.clear();
+draw();updateInspector();
+}
+function redo(){
+if(sim.redoStack.length===0)return;
+sim.undoStack.push(sim.getState());
+const state=sim.redoStack.pop();
+sim.loadState(state);
+selected.clear();
+draw();updateInspector();
+}
+function pushUndo(){
+sim.undoStack.push(sim.getState());
+if(sim.undoStack.length>50)sim.undoStack.shift();
+}
+
+function toggleRun(){
+sim.running=!sim.running;
+document.getElementById('btn-run').textContent=sim.running?'⏸ Pause':'▶ Run';
+document.getElementById('btn-run').classList.toggle('active',sim.running);
+if(sim.running)startSimLoop();
+}
+
+function startSimLoop(){
+if(animFrame)cancelAnimationFrame(animFrame);
+function loop(ts){
+if(!sim.running)return;
+if(ts-lastSimTime>=62.5){
+sim.tickSim();
+lastSimTime=ts;
+draw();
+updateInspector();
+}
+animFrame=requestAnimationFrame(loop);
+}
+animFrame=requestAnimationFrame(loop);
+}
+
+document.getElementById('btn-run').addEventListener('click',toggleRun);
+document.getElementById('btn-step').addEventListener('click',()=>{sim.tickSim();draw();updateInspector();});
+document.getElementById('btn-reset').addEventListener('click',()=>{sim.reset();draw();updateInspector();});
+document.getElementById('btn-clear').addEventListener('click',()=>{
+pushUndo();
+sim.components.clear();sim.wires=[];sim.tick=0;sim.running=false;
+document.getElementById('btn-run').textContent='▶ Run';
+document.getElementById('btn-run').classList.remove('active');
+selected.clear();draw();updateInspector();
+});
+
+document.querySelectorAll('.palette-item').forEach(el=>{
+el.addEventListener('click',()=>{
+pushUndo();
+const type=el.dataset.type;
+const cx=(-viewX+canvas.width/(2*zoom*devicePixelRatio));
+const cy=(-viewY+canvas.height/(2*zoom*devicePixelRatio));
+const id=sim.addComponent(type,snapToGrid(cx-30),snapToGrid(cy-20));
+selected.clear();selected.add(id);
+draw();updateInspector();
+});
+});
+
+document.getElementById('btn-save').addEventListener('click',()=>{
+const name=prompt('Save name:','circuit_'+Date.now());
+if(!name)return;
+const state=sim.getState();
+localStorage.setItem('circuit_'+name,JSON.stringify(state));
+refreshSaveList();
+});
+function refreshSaveList(){
+const sel=document.getElementById('sel-load');
+sel.innerHTML='<option value="">-- Load --</option>';
+for(let i=0;i<localStorage.length;i++){
+const key=localStorage.key(i);
+if(key.startsWith('circuit_')){
+sel.innerHTML+=`<option value="${key}">${key.substring(8)}</option>`;
+}
+}
+}
+refreshSaveList();
+document.getElementById('sel-load').addEventListener('change',e=>{
+const key=e.target.value;
+if(!key)return;
+pushUndo();
+const data=localStorage.getItem(key);
+if(data){sim.loadState(JSON.parse(data));selected.clear();draw();updateInspector();}
+e.target.value='';
+});
+
+document.getElementById('btn-export').addEventListener('click',()=>{
+const state=sim.getState();
+const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+const url=URL.createObjectURL(blob);
+const a=document.createElement('a');a.href=url;a.download='circuit.json';a.click();
+URL.revokeObjectURL(url);
+});
+document.getElementById('btn-import').addEventListener('click',()=>{document.getElementById('file-import').click();});
+document.getElementById('file-import').addEventListener('change',e=>{
+const file=e.target.files[0];
+if(!file)return;
+const reader=new FileReader();
+reader.onload=()=>{
+try{
+pushUndo();
+const state=JSON.parse(reader.result);
+sim.loadState(state);
+selected.clear();draw();updateInspector();
+}catch(err){alert('Invalid JSON file');}
+};
+reader.readAsText(file);
+e.target.value='';
+});
+
+document.getElementById('btn-truth').addEventListener('click',()=>{
+if(selected.size!==1){alert('Select exactly one component for truth table');return;}
+const id=[...selected][0];
+const comp=sim.components.get(id);
+if(!comp)return;
+const def=COMP_DEFS[comp.type];
+const nInputs=def.inputs.length;
+if(nInputs===0){alert('Component has no inputs');return;}
+if(nInputs>4){alert('Too many inputs for truth table (max 4)');return;}
+let rows=[];
+const nRows=1<<nInputs;
+for(let i=0;i<nRows;i++){
+const vals=[];
+for(let j=0;j<nInputs;j++){
+const pin=def.inputs[j];
+const w=sim.wires.find(w=>w.to.comp===id&&w.to.pin===pin);
+if(w){
+const fromComp=sim.components.get(w.from.comp);
+if(fromComp){
+const fdef=COMP_DEFS[fromComp.type];
+const fidx=fdef.outputs.indexOf(w.from.pin);
+if(fidx>=0)vals.push(fromComp.state.outputs[fidx]);
+else vals.push(null);
+}else vals.push(null);
+}else vals.push(null);
+}
+rows.push(vals);
+}
+let html=`<h2>Truth Table: ${comp.type}</h2><table><tr>`;
+for(const p of def.inputs)html+=`<th>${p}</th>`;
+html+=`<th>Output</th></tr>`;
+for(const vals of rows){
+html+=`<tr>`;
+for(const v of vals)html+=`<td>${v===1?'1':v===0?'0':v==='Z'?'Z':'U'}</td>`;
+html+=`<td>?</td></tr>`;
+}
+html+=`</table><button onclick="this.parentElement.parentElement.remove()">Close</button>`;
+const overlay=document.createElement('div');
+overlay.className='modal-overlay';
+overlay.innerHTML=`<div class="modal">${html}</div>`;
+overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
+document.body.appendChild(overlay);
+});
+
+document.getElementById('btn-timing').addEventListener('click',()=>{
+const panel=document.getElementById('timing-panel');
+sim.timingOpen=!sim.timingOpen;
+panel.classList.toggle('open',sim.timingOpen);
+if(sim.timingOpen){
+for(const w of sim.wires){
+if(!sim.timingData.has(w.id))sim.timingData.set(w.id,[]);
+}
+}
+setTimeout(resize,250);
+});
+
+document.getElementById('btn-validate').addEventListener('click',()=>{
+let errors=[];
+let warnings=[];
+for(const[id,comp]of sim.components){
+const def=COMP_DEFS[comp.type];
+for(const p of def.inputs){
+const connected=sim.wires.some(w=>w.to.comp===id&&w.to.pin===p);
+if(!connected)warnings.push(`${def.label}(${comp.id}): floating input '${p}'`);
+}
+}
+const wireSet=new Set(sim.wires.map(w=>`${w.from.comp}.${w.from.pin}->${w.to.comp}.${w.to.pin}`));
+for(const[id,comp]of sim.components){
+const def=COMP_DEFS[comp.type];
+for(const p of def.outputs){
+const connected=sim.wires.some(w=>w.from.comp===id&&w.from.pin===p);
+if(!connected&&def.outputs.length>0)warnings.push(`${def.label}(${comp.id}): unused output '${p}'`);
+}
+}
+let msg=errors.length>0?`ERRORS: ${errors.length}`:'';
+if(warnings.length>0)msg+=`${msg?'; ':''}Warnings: ${warnings.length}`;
+if(!msg)msg='Circuit OK';
+document.getElementById('sb-msg').textContent=msg;
+if(errors.length>0||warnings.length>0){
+let html=`<h2>Circuit Validation</h2>`;
+if(errors.length>0){html+=`<h3 style="color:#ff4444">Errors (${errors.length})</h3><ul>`;for(const e of errors)html+=`<li>${e}</li>`;html+=`</ul>`;}
+if(warnings.length>0){html+=`<h3 style="color:#ffaa00">Warnings (${warnings.length})</h3><ul>`;for(const w of warnings.slice(0,50))html+=`<li>${w}</li>`;html+=`</ul>`;}
+html+=`<button onclick="this.parentElement.parentElement.remove()">Close</button>`;
+const overlay=document.createElement('div');
+overlay.className='modal-overlay';
+overlay.innerHTML=`<div class="modal">${html}</div>`;
+overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
+document.body.appendChild(overlay);
+}
+});
+
+document.getElementById('sel-examples').addEventListener('change',e=>{
+const val=e.target.value;
+if(!val)return;
+pushUndo();
+loadExample(val);
+e.target.value='';
+});
+
+function loadExample(name){
+sim.components.clear();sim.wires=[];sim.tick=0;sim.running=false;
+document.getElementById('btn-run').textContent='▶ Run';
+document.getElementById('btn-run').classList.remove('active');
+selected.clear();
+viewX=0;viewY=0;zoom=1;
+if(name==='halfadder'){
+const sw1=sim.addComponent('switch',100,100);
+const sw2=sim.addComponent('switch',100,180);
+const ha=sim.addComponent('halfadder',250,120);
+const led1=sim.addComponent('led',400,100);
+const led2=sim.addComponent('led',400,180);
+sim.addWire(sw1,'out',ha,'A');
+sim.addWire(sw2,'out',ha,'B');
+sim.addWire(ha,'Sum',led1,'in');
+sim.addWire(ha,'Cout',led2,'in');
+}else if(name==='4bitadder'){
+const switches=[];
+for(let i=0;i<8;i++){
+const sw=sim.addComponent('switch',40,40+i*50);
+switches.push(sw);
+}
+const fas=[];
+for(let i=0;i<4;i++){
+const fa=sim.addComponent('fulladder',250+i*120,60);
+fas.push(fa);
+}
+const leds=[];
+for(let i=0;i<5;i++){
+const led=sim.addComponent('led',250+i*120,280);
+leds.push(led);
+}
+for(let i=0;i<4;i++){
+sim.addWire(switches[i*2],'out',fas[i],'A');
+sim.addWire(switches[i*2+1],'out',fas[i],'B');
+if(i<3){
+sim.addWire(fas[i],'Cout',fas[i+1],'Cin');
+}else{
+sim.addWire(fas[i],'Cout',leds[4],'in');
+}
+sim.addWire(fas[i],'Sum',leds[i],'in');
+}
+}else if(name==='counter'){
+const clk=sim.addComponent('clock',60,100);
+clk.props.freq=2;
+const btn=sim.addComponent('button',60,200);
+const cnt=sim.addComponent('counter',200,100);
+const leds=[];
+for(let i=0;i<4;i++){
+const led=sim.addComponent('led',350+i*60,80);
+leds.push(led);
+}
+sim.addWire(clk,'out',cnt,'CLK');
+sim.addWire(btn,'out',cnt,'RST');
+for(let i=0;i<4;i++){
+sim.addWire(cnt,`Q${i}`,leds[i],'in');
+}
+}
+draw();updateInspector();
+}
+
+resize();
+draw();
+setInterval(()=>{if(!sim.running){draw();updateInspector();}},500);
+})();
+</script>
+</body>
+</html>

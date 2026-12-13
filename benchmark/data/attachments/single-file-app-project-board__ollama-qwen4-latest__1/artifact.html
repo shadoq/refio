@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Board Mini</title>
+<style>
+/* ===================== RESET & BASE ===================== */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --border: #e2e6ef;
+  --text: #1e2433;
+  --text-soft: #67708a;
+  --primary: #4f6df5;
+  --primary-dark: #3a55d9;
+  --danger: #e5484d;
+  --warn: #f5a623;
+  --ok: #30a46c;
+  --review: #8e4ec6;
+  --radius: 10px;
+  --shadow: 0 1px 3px rgba(20,25,45,.08), 0 4px 14px rgba(20,25,45,.06);
+}
+html, body { height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.45;
+}
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { font: inherit; cursor: pointer; }
+input, select, textarea { font: inherit; color: var(--text); }
+
+/* ===================== LAYOUT ===================== */
+.app { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 220px; flex-shrink: 0; background: #171c2e; color: #cdd3e8;
+  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+}
+.sidebar .brand {
+  padding: 22px 18px 18px; font-weight: 800; font-size: 17px; color: #fff;
+  letter-spacing: .4px; border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.sidebar .brand span { color: #8fa2ff; }
+.sidebar nav { padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+.sidebar nav a {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: 8px; color: #aab2cf; font-weight: 500;
+}
+.sidebar nav a:hover { background: rgba(255,255,255,.07); color: #fff; text-decoration: none; }
+.sidebar nav a.active { background: var(--primary); color: #fff; }
+.sidebar nav a .ico { width: 20px; text-align: center; }
+.main { flex: 1; padding: 26px 30px 60px; min-width: 0; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 20px; flex-wrap: wrap; }
+.page-head h1 { font-size: 22px; font-weight: 700; }
+.page-head .sub { color: var(--text-soft); font-size: 13px; margin-top: 2px; }
+
+/* ===================== COMPONENTS ===================== */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent;
+  background: var(--primary); color: #fff; border-radius: 8px; padding: 8px 14px;
+  font-weight: 600; font-size: 14px; transition: background .15s;
+}
+.btn:hover { background: var(--primary-dark); }
+.btn.ghost { background: transparent; color: var(--text); border-color: var(--border); }
+.btn.ghost:hover { background: #eef1f8; }
+.btn.danger { background: var(--danger); }
+.btn.danger:hover { background: #c93a3f; }
+.btn.small { padding: 5px 10px; font-size: 13px; border-radius: 6px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px;
+}
+.grid { display: grid; gap: 16px; }
+.grid.cards-4 { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.grid.cards-3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+
+.stat { display: flex; flex-direction: column; gap: 4px; }
+.stat .num { font-size: 30px; font-weight: 800; line-height: 1.1; }
+.stat .lbl { color: var(--text-soft); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+.stat.accent-primary .num { color: var(--primary); }
+.stat.accent-danger .num { color: var(--danger); }
+.stat.accent-warn .num { color: var(--warn); }
+.stat.accent-ok .num { color: var(--ok); }
+
+.badge {
+  display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  background: #eef1f8; color: var(--text-soft); white-space: nowrap;
+}
+.badge.st-todo { background: #e8ecf7; color: #4a5578; }
+.badge.st-progress { background: #fff3dd; color: #a06a00; }
+.badge.st-review { background: #f3e8fb; color: #7a3fb0; }
+.badge.st-done { background: #e2f5ec; color: #1e7d50; }
+.badge.pr-low { background: #e8f5ee; color: #2c7a53; }
+.badge.pr-medium { background: #fff3dd; color: #a06a00; }
+.badge.pr-high { background: #fde7e8; color: #c0393e; }
+.badge.proj-active { background: #e4f0ff; color: #1e66c9; }
+.badge.proj-onhold { background: #fff3dd; color: #a06a00; }
+.badge.proj-completed { background: #e2f5ec; color: #1e7d50; }
+.badge.proj-archived { background: #eceef2; color: #77809a; }
+.badge.overdue { background: var(--danger); color: #fff; }
+
+table.table { width: 100%; border-collapse: collapse; }
+table.table th {
+  text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .5px;
+  color: var(--text-soft); padding: 10px 12px; border-bottom: 2px solid var(--border);
+}
+table.table td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.table tr:last-child td { border-bottom: none; }
+table.table tr.rowlink { cursor: pointer; }
+table.table tr.rowlink:hover td { background: #f7f9ff; }
+
+.empty {
+  text-align: center; padding: 46px 20px; color: var(--text-soft);
+}
+.empty .big { font-size: 40px; margin-bottom: 8px; }
+.empty p { margin-bottom: 14px; }
+
+/* ===================== FORMS ===================== */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+.form-grid .full { grid-column: 1 / -1; }
+.field label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 5px; }
+.field label .req { color: var(--danger); }
+.field input, .field select, .field textarea {
+  width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+  background: #fff; outline: none; transition: border-color .15s, box-shadow .15s;
+}
+.field textarea { resize: vertical; min-height: 90px; }
+.field input:focus, .field select:focus, .field textarea:focus {
+  border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,109,245,.15);
+}
+.field .err-msg { display: none; color: var(--danger); font-size: 12.5px; margin-top: 4px; font-weight: 600; }
+.field.invalid input, .field.invalid select, .field.invalid textarea { border-color: var(--danger); }
+.field.invalid .err-msg { display: block; }
+
+.filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 16px; }
+.filters .field { min-width: 150px; flex: 1; max-width: 240px; }
+.filters .field.grow { flex: 2; max-width: 340px; }
+.filters input, .filters select {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff;
+}
+
+/* ===================== KANBAN ===================== */
+.kanban { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 14px; align-items: start; }
+.kcol { background: #eceff6; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 120px; }
+.kcol h3 {
+  font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-soft);
+  padding: 4px 6px 10px; display: flex; justify-content: space-between; align-items: center;
+}
+.kcol h3 .count { background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+.kcard {
+  background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 11px;
+  margin-bottom: 9px; box-shadow: 0 1px 2px rgba(20,25,45,.06);
+}
+.kcard .kt { font-weight: 600; margin-bottom: 6px; word-break: break-word; }
+.kcard .kmeta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.kcard .kmove { display: flex; gap: 5px; flex-wrap: wrap; }
+.kcard .kmove button {
+  border: 1px solid var(--border); background: #f7f8fc; border-radius: 6px; padding: 3px 8px;
+  font-size: 12px; font-weight: 600; color: var(--text-soft);
+}
+.kcard .kmove button:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+.kcard .kmove button.cur { background: #e8ecf7; color: var(--primary); border-color: #c9d3f7; cursor: default; }
+
+/* ===================== TOASTS & MODAL ===================== */
+#toasts { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 1000; }
+.toast {
+  background: #1e2433; color: #fff; padding: 12px 18px; border-radius: 8px; box-shadow: var(--shadow);
+  font-weight: 600; font-size: 14px; min-width: 240px; max-width: 360px;
+  animation: slideIn .25s ease; display: flex; align-items: center; gap: 10px;
+}
+.toast.ok { border-left: 4px solid var(--ok); }
+.toast.err { border-left: 4px solid var(--danger); }
+.toast.info { border-left: 4px solid var(--primary); }
+.toast.out { animation: slideOut .25s ease forwards; }
+@keyframes slideIn { from { transform: translateX(120%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes slideOut { to { transform: translateX(120%); opacity: 0; } }
+
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(15,18,30,.55); display: flex;
+  align-items: center; justify-content: center; z-index: 900; padding: 20px;
+}
+.modal {
+  background: #fff; border-radius: 12px; padding: 22px; width: 100%; max-width: 420px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.25); animation: pop .18s ease;
+}
+@keyframes pop { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+.modal h2 { font-size: 17px; margin-bottom: 8px; }
+.modal p { color: var(--text-soft); margin-bottom: 18px; }
+.modal .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+/* ===================== MISC ===================== */
+.muted { color: var(--text-soft); }
+.small-text { font-size: 13px; }
+.flex-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.task-title-link { font-weight: 600; }
+.settings-section { margin-bottom: 26px; }
+.settings-section h2 { font-size: 16px; margin-bottom: 8px; }
+.settings-section p.desc { color: var(--text-soft); font-size: 13.5px; margin-bottom: 12px; }
+.divider { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+
+@media (max-width: 900px) {
+  .app { flex-direction: column; }
+  .sidebar { width: 100%; height: auto; position: static; flex-direction: row; align-items: center; }
+  .sidebar .brand { border-bottom: none; border-right: 1px solid rgba(255,255,255,.08); padding: 14px; white-space: nowrap; }
+  .sidebar nav { flex-direction: row; overflow-x: auto; padding: 8px; }
+  .sidebar nav a { white-space: nowrap; padding: 8px 10px; }
+  .main { padding: 18px 14px 50px; }
+  .form-grid { grid-template-columns: 1fr; }
+  .kanban { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) {
+  .kanban { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">PROJECT <span>BOARD</span></div>
+    <nav id="mainNav">
+      <a href="#/dashboard" data-route="dashboard"><span class="ico">▦</span> Dashboard</a>
+      <a href="#/projects" data-route="projects"><span class="ico">▤</span> Projects</a>
+      <a href="#/tasks" data-route="tasks"><span class="ico">☑</span> Tasks</a>
+      <a href="#/settings" data-route="settings"><span class="ico">⚙</span> Settings</a>
+    </nav>
+  </aside>
+  <main class="main" id="app"></main>
+</div>
+<div id="toasts"></div>
+<div id="modalRoot"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   PROJECT BOARD MINI — single-file app
+   ===================================================================== */
+
+/* ---------------- Storage ---------------- */
+const LS_KEY = "projectBoardMini.v1";
+
+const state = {
+  projects: [],
+  tasks: [],
+};
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.projects)) state.projects = parsed.projects;
+      if (Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
+      return true;
+    }
+  } catch (e) { /* corrupted storage -> fall through to seed */ }
+  return false;
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify({ projects: state.projects, tasks: state.tasks }));
+  } catch (e) {
+    toast("Could not save to localStorage", "err");
+  }
+}
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+/* ---------------- Demo data ---------------- */
+function daysFromNow(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function seedDemoData() {
+  const p1 = uid(), p2 = uid(), p3 = uid(), p4 = uid();
+  state.projects = [
+    { id: p1, name: "Website Redesign", description: "Full overhaul of the corporate marketing site: new design system, CMS migration, and performance tuning.", status: "active", client: "Acme Corp", startDate: daysFromNow(-30), dueDate: daysFromNow(25), createdAt: Date.now() - 30*864e5 },
+    { id: p2, name: "Mobile App v2", description: "Second release of the customer-facing mobile app with offline mode and push notifications.", status: "active", client: "Bluebird Labs", startDate: daysFromNow(-14), dueDate: daysFromNow(45), createdAt: Date.now() - 14*864e5 },
+    { id: p3, name: "Data Warehouse Migration", description: "Migrate legacy reporting warehouse to the new cloud platform and rebuild ETL pipelines.", status: "onHold", client: "Internal", startDate: daysFromNow(-60), dueDate: daysFromNow(-5), createdAt: Date.now() - 60*864e5 },
+    { id: p4, name: "Q1 Marketing Campaign", description: "Landing pages, email flows and social assets for the Q1 product launch.", status: "completed", client: "Acme Corp", startDate: daysFromNow(-90), dueDate: daysFromNow(-20), createdAt: Date.now() - 90*864e5 },
+  ];
+  const t = (title, description, projectId, assignee, priority, status, dueOffset) => ({
+    id: uid(), title, description, projectId, assignee, priority, status,
+    dueDate: daysFromNow(dueOffset), createdAt: Date.now() - Math.floor(Math.random()*20)*864e5,
+  });
+  state.tasks = [
+    t("Design new homepage mockup", "Hero section, feature grid and testimonials. Include dark mode variant.", p1, "Mia Chen", "high", "inProgress", 3),
+    t("Migrate blog content to CMS", "Move ~120 posts, fix permalinks and set up redirects.", p1, "Tomas Nguyen", "medium", "todo", 10),
+    t("Fix checkout form validation", "Users report confusing errors on the payment step.", p1, "Anna Kowalski", "high", "todo", -2),
+    t("Accessibility audit", "Run WCAG 2.1 AA checks on key templates and file issues.", p1, "Mia Chen", "medium", "review", 7),
+    t("Set up staging environment", "Provision staging server and CI deploy pipeline.", p2, "Dev Osei", "medium", "done", -8),
+    t("Implement offline sync", "Queue mutations locally and replay when connectivity returns.", p2, "Liam Park", "high", "inProgress", 5),
+    t("Push notification service", "Choose provider, integrate and add preference screen.", p2, "Liam Park", "medium", "todo", 14),
+    t("App store screenshots", "Refresh screenshots for the new release listing.", p2, "Sofia Rossi", "low", "todo", -1),
+    t("Schema design review", "Review proposed fact/dimension tables with the analytics team.", p3, "Tomas Nguyen", "high", "inProgress", -4),
+    t("ETL pipeline prototype", "Prototype nightly sync for the two largest source systems.", p3, "Dev Osei", "medium", "todo", -6),
+    t("Landing page copy", "Write and localize copy for campaign landing page.", p4, "Sofia Rossi", "low", "done", -25),
+    t("Email flow automation", "Build 5-step onboarding email sequence.", p4, "Anna Kowalski", "medium", "done", -22),
+    t("Social media banner set", "Design 10 banners across three platforms.", p4, "Mia Chen", "low", "done", -19),
+  ];
+  saveState();
+}
+
+/* ---------------- Helpers ---------------- */
+const STATUS_META = {
+  todo:       { label: "Todo",        badge: "st-todo" },
+  inProgress: { label: "In Progress", badge: "st-progress" },
+  review:     { label: "Review",      badge: "st-review" },
+  done:       { label: "Done",        badge: "st-done" },
+};
+const STATUS_ORDER = ["todo", "inProgress", "review", "done"];
+const PRIORITY_META = { low: { label: "Low", badge: "pr-low" }, medium: { label: "Medium", badge: "pr-medium" }, high: { label: "High", badge: "pr-high" } };
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+const PROJECT_STATUS_META = {
+  active: { label: "Active", badge: "proj-active" },
+  onHold: { label: "On Hold", badge: "proj-onhold" },
+  completed: { label: "Completed", badge: "proj-completed" },
+  archived: { label: "Archived", badge: "proj-archived" },
+};
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function fmtDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso + "T00:00:00");
+  if (isNaN(d)) return iso;
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+function isOverdue(task) {
+  return task.status !== "done" && task.dueDate && task.dueDate < new Date().toISOString().slice(0, 10);
+}
+function getProject(id) { return state.projects.find(p => p.id === id); }
+function getTask(id) { return state.tasks.find(t => t.id === id); }
+function taskStatusBadge(status) {
+  const m = STATUS_META[status] || { label: status, badge: "" };
+  return `<span class="badge ${m.badge}">${esc(m.label)}</span>`;
+}
+function priorityBadge(p) {
+  const m = PRIORITY_META[p] || { label: p, badge: "" };
+  return `<span class="badge ${m.badge}">${esc(m.label)}</span>`;
+}
+function projectStatusBadge(s) {
+  const m = PROJECT_STATUS_META[s] || { label: s, badge: "" };
+  return `<span class="badge ${m.badge}">${esc(m.label)}</span>`;
+}
+
+/* ---------------- Toast ---------------- */
+function toast(msg, type = "info") {
+  const wrap = document.getElementById("toasts");
+  const el = document.createElement("div");
+  el.className = "toast " + type;
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 260);
+  }, 2800);
+}
+
+/* ---------------- Confirm dialog (Promise-based) ---------------- */
+function confirmDialog(title, message, confirmLabel = "Delete", danger = true) {
+  return new Promise(resolve => {
+    const root = document.getElementById("modalRoot");
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true">
+        <h2>${esc(title)}</h2>
+        <p>${esc(message)}</p>
+        <div class="modal-actions">
+          <button class="btn ghost" data-act="cancel">Cancel</button>
+          <button class="btn ${danger ? "danger" : ""}" data-act="ok">${esc(confirmLabel)}</button>
+        </div>
+      </div>`;
+    function close(result) {
+      backdrop.remove();
+      document.removeEventListener("keydown", onKey);
+      resolve(result);
+    }
+    function onKey(e) {
+      if (e.key === "Escape") close(false);
+      if (e.key === "Enter") close(true);
+    }
+    backdrop.addEventListener("click", e => {
+      if (e.target === backdrop) close(false);
+      const act = e.target.getAttribute && e.target.getAttribute("data-act");
+      if (act === "ok") close(true);
+      if (act === "cancel") close(false);
+    });
+    document.addEventListener("keydown", onKey);
+    root.appendChild(backdrop);
+    backdrop.querySelector('[data-act="ok"]').focus();
+  });
+}
+
+/* ---------------- Router ---------------- */
+const routes = {};
+function registerRoute(name, handler) { routes[name] = handler; }
+
+function parseHash() {
+  let h = location.hash.replace(/^#\/?/, "");
+  const parts = h.split("/").filter(Boolean);
+  return { segments: parts };
+}
+
+function navigate() {
+  const { segments } = parseHash();
+  const head = segments[0] || "dashboard";
+  const app = document.getElementById("app");
+
+  // nav highlight
+  document.querySelectorAll("#mainNav a").forEach(a => {
+    a.classList.toggle("active", a.dataset.route === head ||
+      (head === "project" && a.dataset.route === "projects") ||
+      ((head === "task") && a.dataset.route === "tasks"));
+  });
+
+  let handler;
+  if (head === "dashboard") handler = routes.dashboard;
+  else if (head === "projects") handler = segments[1] ? routes.projectDetail : routes.projects;
+  else if (head === "project") handler = routes.projectDetail;
+  else if (head === "tasks") handler = routes.tasks;
+  else if (head === "task") handler = segments[1] === "new" ? routes.taskNew : routes.taskDetail;
+  else if (head === "settings") handler = routes.settings;
+  else handler = routes.dashboard;
+
+  window.scrollTo(0, 0);
+  try {
+    handler(segments.slice(1));
+  } catch (err) {
+    app.innerHTML = `<div class="card empty"><div class="big">⚠</div><p>Something went wrong rendering this page.</p></div>`;
+    toast("Render error — see page message", "err");
+  }
+}
+
+window.addEventListener("hashchange", navigate);
+
+/* =====================================================================
+   DASHBOARD
+   ===================================================================== */
+registerRoute("dashboard", () => {
+  const app = document.getElementById("app");
+  const today = new Date().toISOString().slice(0, 10);
+  const openTasks = state.tasks.filter(t => t.status !== "done");
+  const overdueTasks = state.tasks.filter(isOverdue);
+  const doneTasks = state.tasks.filter(t => t.status === "done");
+
+  const recent = [...state.tasks]
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 6);
+
+  app.innerHTML = `
+    <div class="page-head">
+      <div><h1>Dashboard</h1><div class="sub">Overview of projects and tasks</div></div>
+      <a class="btn" href="#/task/new">+ New Task</a>
+    </div>
+
+    <div class="grid cards-4" style="margin-bottom:22px">
+      <div class="card stat accent-primary"><div class="num">${state.projects.length}</div><div class="lbl">Projects</div></div>
+      <div class="card stat accent-warn"><div class="num">${openTasks.length}</div><div class="lbl">Open Tasks</div></div>
+      <div class="card stat accent-danger"><div class="num">${overdueTasks.length}</div><div class="lbl">Overdue Tasks</div></div>
+      <div class="card stat accent-ok"><div class="num">${doneTasks.length}</div><div class="lbl">Completed Tasks</div></div>
+    </div>
+
+    <div class="card">
+      <div class="flex-between" style="margin-bottom:12px">
+        <h2 style="font-size:16px">Recent Tasks</h2>
+        <a href="#/tasks" class="small-text">View all →</a>
+      </div>
+      ${recent.length === 0 ? emptyState("🗒", "No tasks yet", "Create your first task to get started.") : taskTable(recent)}
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <div class="flex-between" style="margin-bottom:12px">
+        <h2 style="font-size:16px">Projects</h2>
+        <a href="#/projects" class="small-text">View all →</a>
+      </div>
+      ${state.projects.length === 0 ? emptyState("📁", "No projects yet", "Create a project to organize your tasks.") : projectTable(state.projects.slice(0, 5))}
+    </div>
+  `;
+});
+
+function emptyState(icon, title, text) {
+  return `<div class="empty"><div class="big">${icon}</div><h3 style="margin-bottom:6px">${esc(title)}</h3><p>${esc(text)}</p></div>`;
+}
+
+function taskTable(tasks) {
+  return `
+  <table class="table">
+    <thead><tr><th>Task</th><th>Project</th><th>Assignee</th><th>Priority</th><th>Status</th><th>Due</th></tr></thead>
+    <tbody>
+      ${tasks.map(t => {
+        const proj = getProject(t.projectId);
+        return `<tr class="rowlink" data-task="${esc(t.id)}">
+          <td><a class="task-title-link" href="#/task/${esc(t.id)}">${esc(t.title)}</a>${isOverdue(t) ? ' <span class="badge overdue">Overdue</span>' : ""}</td>
+          <td>${proj ? `<a href="#/project/${esc(proj.id)}">${esc(proj.name)}</a>` : '<span class="muted">—</span>'}</td>
+          <td>${esc(t.assignee || "—")}</td>
+          <td>${priorityBadge(t.priority)}</td>
+          <td>${taskStatusBadge(t.status)}</td>
+          <td>${fmtDate(t.dueDate)}</td>
+        </tr>`;
+      }).join("")}
+    </tbody>
+  </table>`;
+}
+
+function projectTable(projects) {
+  return `
+  <table class="table">
+    <thead><tr><th>Name</th><th>Client</th><th>Status</th><th>Due</th><th>Open Tasks</th></tr></thead>
+    <tbody>
+      ${projects.map(p => {
+        const open = state.tasks.filter(t => t.projectId === p.id && t.status !== "done").length;
+        return `<tr class="rowlink" data-project="${esc(p.id)}">
+          <td><a href="#/project/${esc(p.id)}">${esc(p.name)}</a></td>
+          <td>${esc(p.client || "—")}</td>
+          <td>${projectStatusBadge(p.status)}</td>
+          <td>${fmtDate(p.dueDate)}</td>
+          <td>${open}</td>
+        </tr>`;
+      }).join("")}
+    </tbody>
+  </table>`;
+}
+
+// Delegate row clicks on dashboard tables
+document.addEventListener("click", e => {
+  const tr = e.target.closest && e.target.closest("tr[data-task]");
+  if (tr && !e.target.closest("a")) { location.hash = "#/task/" + tr.dataset.task; }
+  const tr2 = e.target.closest && e.target.closest("tr[data-project]");
+  if (tr2 && !e.target.closest("a")) { location.hash = "#/project/" + tr2.dataset.project; }
+});
+
+/* =====================================================================
+   PROJECTS LIST
+   ===================================================================== */
+registerRoute("projects", () => {
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <div class="page-head">
+      <div><h1>Projects</h1><div class="sub">${state.projects.length} project(s)</div></div>
+      <button class="btn" id="btnNewProject">+ New Project</button>
+    </div>
+    <div class="card" id="projectsCard">
+      ${state.projects.length === 0
+        ? emptyState("📁", "No projects yet", "Create your first project to start organizing tasks.")
+        : projectTable(state.projects)}
+    </div>
+
+    <div class="modal-backdrop" id="projectModalBackdrop" style="display:none">
+      <div class="modal" style="max-width:520px" role="dialog" aria-modal="true">
+        <h2 id="projectModalTitle">New Project</h2>
+        <form id="projectForm" novalidate>
+          <input type="hidden" name="id">
+          <div class="form-grid" style="grid-template-columns:1fr">
+            <div class="field">
+              <label>Name <span class="req">*</span></label>
+              <input name="name" maxlength="120" required>
+              <div class="err-msg">Name is required.</div>
+            </div>
+            <div class="field">
+              <label>Description</label>
+              <textarea name="description" maxlength="2000"></textarea>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+              <div class="field">
+                <label>Status</label>
+                <select name="status">
+                  ${Object.entries(PROJECT_STATUS_META).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}
+                </select>
+              </div>
+              <div class="field">
+                <label>Client</label>
+                <input name="client" maxlength="120">
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+              <div class="field">
+                <label>Start date</label>
+                <input type="date" name="startDate">
+              </div>
+              <div class="field">
+                <label>Due date</label>
+                <input type="date" name="dueDate">
+              </div>
+            </div>
+          </div>
+          <div class="modal-actions" style="margin-top:16px">
+            <button type="button" class="btn ghost" id="projectCancelBtn">Cancel</button>
+            <button type="submit" class="btn">Save Project</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  const backdrop = document.getElementById("projectModalBackdrop");
+  const form = document.getElementById("projectForm");
+
+  function openModal(project) {
+    form.reset();
+    form.querySelectorAll(".field").forEach(f => f.classList.remove("invalid"));
+    document.getElementById("projectModalTitle").textContent = project ? "Edit Project" : "New Project";
+    if (project) {
+      form.id.value = project.id;
+      form.name.value = project.name || "";
+      form.description.value = project.description || "";
+      form.status.value = project.status || "active";
+      form.client.value = project.client || "";
+      form.startDate.value = project.startDate || "";
+      form.dueDate.value = project.dueDate || "";
+    } else {
+      form.id.value = "";
+      form.status.value = "active";
+    }
+    backdrop.style.display = "flex";
+    form.name.focus();
+  }
+  function closeModal() { backdrop.style.display = "none"; }
+
+  document.getElementById("btnNewProject").addEventListener("click", () => openModal(null));
+  document.getElementById("projectCancelBtn").addEventListener("click", closeModal);
+  backdrop.addEventListener("click", e => { if (e.target === backdrop) closeModal(); });
+
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    // validation
+    let ok = true;
+    const nameField = form.name.closest(".field");
+    if (!form.name.value.trim()) { nameField.classList.add("invalid"); ok = false; }
+    else nameField.classList.remove("invalid");
+
+    if (!ok) return;
+
+    const id = form.id.value;
+    const data = {
+      name: form.name.value.trim(),
+      description: form.description.value.trim(),
+      status: form.status.value,
+      client: form.client.value.trim(),
+      startDate: form.startDate.value,
+      dueDate: form.dueDate.value,
+    };
+    if (id) {
+      const p = getProject(id);
+      if (p) Object.assign(p, data);
+      toast("Project updated", "ok");
+    } else {
+      state.projects.push({ id: uid(), createdAt: Date.now(), ...data });
+      toast("Project created", "ok");
+    }
+    saveState();
+    closeModal();
+    navigate();
+  });
+
+  // edit/delete via row buttons — we re-render table with action buttons
+  enhanceProjectTable();
+});
+
+function enhanceProjectTable() {
+  document.querySelectorAll("tr[data-project]").forEach(tr => {
+    const id = tr.dataset.project;
+    const td = document.createElement("td");
+    td.innerHTML = `<button class="btn small ghost" data-edit="${esc(id)}">Edit</button> <button class="btn small danger" data-del="${esc(id)}">Delete</button>`;
+    tr.appendChild(td);
+  });
+  // header row needs an extra th to stay aligned
+  document.querySelectorAll("table.table").forEach(tbl => {
+    if (tbl.querySelector("tr[data-project]") && tbl.tHead && tbl.tHead.rows.length && !tbl.tHead.rows[0].querySelector("[data-actionhead]")) {
+      const th = document.createElement("th");
+      th.setAttribute("data-actionhead", "1");
+      th.textContent = "Actions";
+      tbl.tHead.rows[0].appendChild(th);
+    }
+  });
+  document.addEventListener("click", function onProjActions(e) {
+    const editBtn = e.target.closest && e.target.closest("button[data-edit]");
+    const delBtn = e.target.closest && e.target.closest("button[data-del]");
+    if (editBtn) {
+      const p = getProject(editBtn.dataset.edit);
+      if (!p) return;
+      // open the modal if present on this page
+      const backdrop = document.getElementById("projectModalBackdrop");
+      if (backdrop) {
+        const form = document.getElementById("projectForm");
+        document.getElementById("projectModalTitle").textContent = "Edit Project";
+        form.reset();
+        form.querySelectorAll(".field").forEach(f => f.classList.remove("invalid"));
+        form.id.value = p.id;
+        form.name.value = p.name || "";
+        form.description.value = p.description || "";
+        form.status.value = p.status || "active";
+        form.client.value = p.client || "";
+        form.startDate.value = p.startDate || "";
+        form.dueDate.value = p.dueDate || "";
+        backdrop.style.display = "flex";
+        form.name.focus();
+      }
+    }
+    if (delBtn) {
+      const p = getProject(delBtn.dataset.del);
+      if (!p) return;
+      const count = state.tasks.filter(t => t.projectId === p.id).length;
+      confirmDialog("Delete project", `Delete "${p.name}"? ${count ? "Its " + count + " task(s) will also be deleted." : ""}`, "Delete").then(ok => {
+        if (!ok) return;
+        state.projects = state.projects.filter(x => x.id !== p.id);
+        state.tasks = state.tasks.filter(t => t.projectId !== p.id);
+        saveState();
+        toast("Project deleted", "ok");
+        navigate();
+      });
+    }
+  });
+}
+
+/* =====================================================================
+   PROJECT DETAIL (Kanban)
+   ===================================================================== */
+registerRoute("projectDetail", (params) => {
+  const app = document.getElementById("app");
+  const id = params[0];
+  const project = getProject(id);
+  if (!project) {
+    app.innerHTML = `<div class="card empty"><div class="big">🔍</div><h3 style="margin-bottom:6px">Project not found</h3><p><a href="#/projects">← Back to projects</a></p></div>`;
+    return;
+  }
+  const tasks = state.tasks.filter(t => t.projectId === project.id);
+  const cols = STATUS_ORDER.map(st => ({ status: st, items: tasks.filter(t => t.status === st) }));
+
+  app.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>${esc(project.name)} ${projectStatusBadge(project.status)}</h1>
+        <div class="sub">
+          ${project.client ? "Client: " + esc(project.client) + " · " : ""}
+          ${project.startDate ? "Start: " + fmtDate(project.startDate) + " · " : ""}
+          ${project.dueDate ? "Due: " + fmtDate(project.dueDate) : ""}
+        </div>
+        ${project.description ? `<div class="sub" style="margin-top:6px">${esc(project.description)}</div>` : ""}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn ghost" href="#/projects">← Projects</a>
+        <button class="btn ghost" id="btnEditProject">Edit</button>
+        <button class="btn danger" id="btnDeleteProject">Delete</button>
+        <a class="btn" href="#/task/new?project=${esc(project.id)}">+ New Task</a>
+      </div>
+    </div>
+
+    ${tasks.length === 0
+      ? `<div class="card">${emptyState("🗒", "No tasks in this project", "Add the first task to populate the board.")}</div>`
+      : `<div class="kanban">
+          ${cols.map(col => `
+            <div class="kcol" data-col="${col.status}">
+              <h3>${STATUS_META[col.status].label} <span class="count">${col.items.length}</span></h3>
+              ${col.items.map(t => kanbanCard(t)).join("") || '<div class="muted small-text" style="padding:6px">Empty</div>'}
+            </div>`).join("")}
+        </div>`}
+  `;
+
+  document.getElementById("btnEditProject").addEventListener("click", () => {
+    location.hash = "#/projects";
+    setTimeout(() => {
+      const btn = document.querySelector(`button[data-edit="${project.id}"]`);
+      if (btn) btn.click();
+    }, 30);
+  });
+
+  document.getElementById("btnDeleteProject").addEventListener("click", () => {
+    confirmDialog("Delete project", `Delete "${project.name}" and all its tasks?`, "Delete").then(ok => {
+      if (!ok) return;
+      state.projects = state.projects.filter(p => p.id !== project.id);
+      state.tasks = state.tasks.filter(t => t.projectId !== project.id);
+      saveState();
+      toast("Project deleted", "ok");
+      location.hash = "#/projects";
+    });
+  });
+
+  // Kanban move buttons
+  app.addEventListener("click", function onKanban(e) {
+    const btn = e.target.closest && e.target.closest("button[data-move]");
+    if (!btn) return;
+    const task = getTask(btn.dataset.move);
+    if (!task) return;
+    task.status = btn.dataset.to;
+    saveState();
+    toast(`Moved "${task.title}" to ${STATUS_META[task.status].label}`, "ok");
+    navigate();
+  }, { once: false });
+});
+
+function kanbanCard(t) {
+  const moveBtns = STATUS_ORDER
+    .filter(s => s !== t.status)
+    .map(s => `<button data-move="${esc(t.id)}" data-to="${s}" title="Move to ${STATUS_META[s].label}">→ ${STATUS_META[s].label}</button>`)
+    .join("");
+  return `
+    <div class="kcard">
+      <div class="kt"><a href="#/task/${esc(t.id)}">${esc(t.title)}</a></div>
+      <div class="kmeta">
+        ${priorityBadge(t.priority)}
+        ${t.dueDate ? `<span class="badge ${isOverdue(t) ? "overdue" : ""}">${isOverdue(t) ? "Overdue · " : ""}${fmtDate(t.dueDate)}</span>` : ""}
+        ${t.assignee ? `<span class="badge">👤 ${esc(t.assignee)}</span>` : ""}
+      </div>
+      <div class="kmove">${moveBtns}</div>
+    </div>`;
+}
+
+/* =====================================================================
+   TASKS LIST (search / filter / sort)
+   ===================================================================== */
+registerRoute("tasks", () => {
+  const app = document.getElementById("app");
+
+  const filterState = { q: "", project: "", status: "", priority: "", sort: "dueAsc" };
+
+  function render() {
+    let list = [...state.tasks];
+    const q = filterState.q.trim().toLowerCase();
+    if (q) list = list.filter(t =>
+      (t.title || "").toLowerCase().includes(q) ||
+      (t.description || "").toLowerCase().includes(q) ||
+      (t.assignee || "").toLowerCase().includes(q));
+    if (filterState.project) list = list.filter(t => t.projectId === filterState.project);
+    if (filterState.status) list = list.filter(t => t.status === filterState.status);
+    if (filterState.priority) list = list.filter(t => t.priority === filterState.priority);
+
+    list.sort((a, b) => {
+      switch (filterState.sort) {
+        case "dueAsc":
+          return (a.dueDate || "9999") < (b.dueDate || "9999") ? -1 : (a.dueDate || "9999") > (b.dueDate || "9999") ? 1 : 0;
+        case "dueDesc":
+          return (a.dueDate || "") > (b.dueDate || "") ? -1 : (a.dueDate || "") < (b.dueDate || "") ? 1 : 0;
+        case "priority":
+          return (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+        case "title":
+          return (a.title || "").localeCompare(b.title || "");
+        default: return 0;
+      }
+    });
+
+    const rowsHtml = list.length === 0
+      ? `<tr><td colspan="7">${emptyState("🔍", "No tasks match", "Try adjusting the search or filters.")}</td></tr>`
+      : list.map(t => {
+          const proj = getProject(t.projectId);
+          return `<tr>
+            <td><a class="task-title-link" href="#/task/${esc(t.id)}">${esc(t.title)}</a>${isOverdue(t) ? ' <span class="badge overdue">Overdue</span>' : ""}</td>
+            <td>${proj ? `<a href="#/project/${esc(proj.id)}">${esc(proj.name)}</a>` : '<span class="muted">—</span>'}</td>
+            <td>${esc(t.assignee || "—")}</td>
+            <td>${priorityBadge(t.priority)}</td>
+            <td>${taskStatusBadge(t.status)}</td>
+            <td>${fmtDate(t.dueDate)}</td>
+            <td style="white-space:nowrap">
+              <button class="btn small ghost" data-quick="${esc(t.id)}" data-to="${t.status === "done" ? "todo" : "done"}">${t.status === "done" ? "Reopen" : "Complete"}</button>
+              <a class="btn small ghost" href="#/task/${esc(t.id)}">Open</a>
+            </td>
+          </tr>`;
+        }).join("");
+
+    app.innerHTML = `
+      <div class="page-head">
+        <div><h1>Tasks</h1><div class="sub">${list.length} of ${state.tasks.length} task(s)</div></div>
+        <a class="btn" href="#/task/new">+ New Task</a>
+      </div>
+      <div class="filters">
+        <div class="field grow">
+          <input id="fQ" type="search" placeholder="Search title, description, assignee…" value="${esc(filterState.q)}">
+        </div>
+        <div class="field">
+          <select id="fProject">
+            <option value="">All projects</option>
+            ${state.projects.map(p => `<option value="${esc(p.id)}" ${filterState.project === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field">
+          <select id="fStatus">
+            <option value="">All statuses</option>
+            ${Object.entries(STATUS_META).map(([k, v]) => `<option value="${k}" ${filterState.status === k ? "selected" : ""}>${v.label}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field">
+          <select id="fPriority">
+            <option value="">All priorities</option>
+            ${Object.entries(PRIORITY_META).map(([k, v]) => `<option value="${k}" ${filterState.priority === k ? "selected" : ""}>${v.label}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field">
+          <select id="fSort">
+            <option value="dueAsc" ${filterState.sort === "dueAsc" ? "selected" : ""}>Due date ↑</option>
+            <option value="dueDesc" ${filterState.sort === "dueDesc" ? "selected" : ""}>Due date ↓</option>
+            <option value="priority" ${filterState.sort === "priority" ? "selected" : ""}>Priority</option>
+            <option value="title" ${filterState.sort === "title" ? "selected" : ""}>Title A–Z</option>
+          </select>
+        </div>
+      </div>
+      <div class="card" style="padding:0;overflow-x:auto">
+        <table class="table">
+          <thead><tr><th>Task</th><th>Project</th><th>Assignee</th><th>Priority</th><th>Status</th><th>Due</th><th>Actions</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+
+    // wire filters (re-render keeps values via filterState)
+    const qEl = document.getElementById("fQ");
+    qEl.addEventListener("input", () => { filterState.q = qEl.value; renderPreserveFocus("fQ", qEl); });
+    document.getElementById("fProject").addEventListener("change", e => { filterState.project = e.target.value; render(); });
+    document.getElementById("fStatus").addEventListener("change", e => { filterState.status = e.target.value; render(); });
+    document.getElementById("fPriority").addEventListener("change", e => { filterState.priority = e.target.value; render(); });
+    document.getElementById("fSort").addEventListener("change", e => { filterState.sort = e.target.value; render(); });
+
+    // quick complete/reopen
+    app.querySelectorAll("button[data-quick]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const t = getTask(btn.dataset.quick);
+        if (!t) return;
+        t.status = btn.dataset.to;
+        saveState();
+        toast(t.status === "done" ? "Task completed 🎉" : "Task reopened", "ok");
+        render();
+      });
+    });
+  }
+
+  function renderPreserveFocus(id, el) {
+    // debounce-free simple approach: re-render then restore focus & caret
+    render();
+    const again = document.getElementById(id);
+    if (again) { again.focus(); const v = again.value; again.value = ""; again.value = v; }
+  }
+
+  render();
+});
+
+/* =====================================================================
+   TASK FORM (new + edit)
+   ===================================================================== */
+function taskFormPage(params, existing) {
+  const app = document.getElementById("app");
+  const isEdit = !!existing;
+  // prefill project from query-ish param
+  let preProject = "";
+  if (params[0] && params[0].startsWith("project=")) preProject = decodeURIComponent(params[0].slice(8));
+
+  app.innerHTML = `
+    <div class="page-head">
+      <div><h1>${isEdit ? "Edit Task" : "New Task"}</h1><div class="sub">${isEdit ? esc(existing.title) : "Fill in the details below"}</div></div>
+      <a class="btn ghost" href="#/tasks">← Back to tasks</a>
+    </div>
+    <div class="card" style="max-width:760px">
+      <form id="taskForm" novalidate>
+        <div class="form-grid">
+          <div class="field full">
+            <label>Title <span class="req">*</span></label>
+            <input name="title" maxlength="200" value="${isEdit ? esc(existing.title) : ""}" required>
+            <div class="err-msg">Title is required.</div>
+          </div>
+          <div class="field full">
+            <label>Description</label>
+            <textarea name="description" maxlength="4000">${isEdit ? esc(existing.description || "") : ""}</textarea>
+          </div>
+          <div class="field">
+            <label>Project <span class="req">*</span></label>
+            <select name="projectId" required>
+              <option value="">— Select project —</option>
+              ${state.projects.map(p => `<option value="${esc(p.id)}" ${(isEdit ? existing.projectId === p.id : preProject === p.id) ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+            </select>
+            <div class="err-msg">Please choose a project.</div>
+          </div>
+          <div class="field">
+            <label>Assignee</label>
+            <input name="assignee" maxlength="120" value="${isEdit ? esc(existing.assignee || "") : ""}">
+          </div>
+          <div class="field">
+            <label>Priority</label>
+            <select name="priority">
+              ${Object.entries(PRIORITY_META).map(([k, v]) => `<option value="${k}" ${(isEdit ? existing.priority === k : k === "medium") ? "selected" : ""}>${v.label}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>Status</label>
+            <select name="status">
+              ${Object.entries(STATUS_META).map(([k, v]) => `<option value="${k}" ${(isEdit ? existing.status === k : k === "todo") ? "selected" : ""}>${v.label}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>Due date</label>
+            <input type="date" name="dueDate" value="${isEdit ? esc(existing.dueDate || "") : ""}">
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:18px">
+          <button type="submit" class="btn">${isEdit ? "Save Changes" : "Create Task"}</button>
+          ${isEdit ? `<button type="button" class="btn danger" id="btnDeleteTask">Delete Task</button>` : ""}
+          <a class="btn ghost" href="#/tasks">Cancel</a>
+        </div>
+      </form>
+    </div>
+  `;
+
+  const form = document.getElementById("taskForm");
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    let ok = true;
+    const titleField = form.title.closest(".field");
+    const projField = form.projectId.closest(".field");
+    if (!form.title.value.trim()) { titleField.classList.add("invalid"); ok = false; } else titleField.classList.remove("invalid");
+    if (!form.projectId.value) { projField.classList.add("invalid"); ok = false; } else projField.classList.remove("invalid");
+    if (!ok) { toast("Please fix the highlighted fields", "err"); return; }
+
+    const data = {
+      title: form.title.value.trim(),
+      description: form.description.value.trim(),
+      projectId: form.projectId.value,
+      assignee: form.assignee.value.trim(),
+      priority: form.priority.value,
+      status: form.status.value,
+      dueDate: form.dueDate.value,
+    };
+    if (isEdit) {
+      Object.assign(existing, data);
+      toast("Task updated", "ok");
+      location.hash = "#/task/" + existing.id;
+    } else {
+      const id = uid();
+      state.tasks.push({ id, createdAt: Date.now(), ...data });
+      saveState();
+      toast("Task created", "ok");
+      location.hash = "#/task/" + id;
+    }
+    saveState();
+  });
+
+  if (isEdit) {
+    document.getElementById("btnDeleteTask").addEventListener("click", () => {
+      confirmDialog("Delete task", `Delete "${existing.title}"?`, "Delete").then(ok => {
+        if (!ok) return;
+        state.tasks = state.tasks.filter(t => t.id !== existing.id);
+        saveState();
+        toast("Task deleted", "ok");
+        location.hash = "#/tasks";
+      });
+    });
+  }
+}
+
+registerRoute("taskNew", (params) => taskFormPage(params, null));
+
+registerRoute("taskDetail", (params) => {
+  const task = getTask(params[0]);
+  if (!task) {
+    document.getElementById("app").innerHTML = `
+      <div class="card empty"><div class="big">🔍</div><h3 style="margin-bottom:6px">Task not found</h3>
+      <p>It may have been deleted.</p><a class="btn" href="#/tasks">← Back to tasks</a></div>`;
+    return;
+  }
+  taskFormPage([], task);
+});
+
+/* =====================================================================
+   SETTINGS
+   ===================================================================== */
+registerRoute("settings", () => {
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <div class="page-head"><div><h1>Settings</h1><div class="sub">Data management</div></div></div>
+
+    <div class="card settings-section">
+      <h2>Export data</h2>
+      <p class="desc">Download all projects and tasks as a JSON file.</p>
+      <button class="btn" id="btnExport">⬇ Export JSON</button>
+    </div>
+
+    <div class="card settings-section">
+      <h2>Import data</h2>
+      <p class="desc">Replace all current data with a previously exported JSON file. This cannot be undone.</p>
+      <input type="file" id="fileImport" accept="application/json,.json" style="display:none">
+      <button class="btn ghost" id="btnImport">⬆ Import JSON</button>
+    </div>
+
+    <div class="card settings-section">
+      <h2>Reset demo data</h2>
+      <p class="desc">Wipe everything and restore the built-in demo projects and tasks.</p>
+      <button class="btn danger" id="btnReset">↺ Reset to demo data</button>
+    </div>
+  `;
+
+  document.getElementById("btnExport").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify({ projects: state.projects, tasks: state.tasks }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "project-board-mini-export.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Export downloaded", "ok");
+  });
+
+  const fileInput = document.getElementById("fileImport");
+  document.getElementById("btnImport").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        if (!data || !Array.isArray(data.projects) || !Array.isArray(data.tasks)) throw new Error("bad shape");
+        state.projects = data.projects;
+        state.tasks = data.tasks;
+        saveState();
+        toast("Data imported", "ok");
+        location.hash = "#/dashboard";
+      } catch (err) {
+        toast("Import failed: invalid JSON file", "err");
+      }
+      fileInput.value = "";
+    };
+    reader.onerror = () => { toast("Could not read file", "err"); fileInput.value = ""; };
+    reader.readAsText(file);
+  });
+
+  document.getElementById("btnReset").addEventListener("click", () => {
+    confirmDialog("Reset demo data", "This will replace ALL current data with the demo dataset. Continue?", "Reset", true).then(ok => {
+      if (!ok) return;
+      seedDemoData();
+      toast("Demo data restored", "ok");
+      location.hash = "#/dashboard";
+    });
+  });
+});
+
+/* =====================================================================
+   BOOT
+   ===================================================================== */
+(function boot() {
+  const had = loadState();
+  if (!had || state.projects.length === 0) seedDemoData();
+  if (!location.hash) location.hash = "#/dashboard";
+  navigate();
+})();
+</script>
+</body>
+</html>

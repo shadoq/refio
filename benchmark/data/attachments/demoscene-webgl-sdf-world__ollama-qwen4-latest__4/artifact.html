@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SDF World — Raymarched Landscape</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#000; overflow:hidden;
+               font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:#dfe7ee; }
+  #glcanvas { position:fixed; inset:0; width:100vw; height:100vh; display:block; cursor:grab; }
+  #glcanvas.locked { cursor:none; }
+
+  /* ---------- Error overlay (shown when WebGL / shader fails) ---------- */
+  #errorBox { position:fixed; left:12px; top:12px; max-width:70ch; max-height:80vh; overflow:auto;
+               background:rgba(40,0,0,.92); border:1px solid #f66; border-radius:8px; padding:14px 18px;
+               display:none; z-index:50; }
+  #errorBox h2 { margin:0 0 8px; font-size:16px; color:#ff9c9c; }
+  #errorBox pre { white-space:pre-wrap; font-size:12px; color:#ffd7d7; margin:0; }
+
+  /* ---------- Control panel ---------- */
+  #ui { position:fixed; left:12px; bottom:12px; z-index:20; width:290px;
+        background:rgba(8,12,18,.72); backdrop-filter:blur(6px);
+        border:1px solid rgba(120,160,200,.25); border-radius:10px; padding:12px 14px;
+        font-size:13px; user-select:none; }
+  #ui .row { display:flex; align-items:center; justify-content:space-between; margin:6px 0; gap:8px; }
+  #ui label { flex:0 0 auto; color:#9fb4c8; }
+  #ui input[type=range] { flex:1 1 auto; accent-color:#6fb7ff; }
+  #ui .val { flex:0 0 46px; text-align:right; font-variant-numeric:tabular-nums; color:#e8f2ff; }
+  #ui button { background:#17324d; color:#cfe4ff; border:1px solid #2c5a86; border-radius:6px;
+                padding:4px 10px; cursor:pointer; font-size:12px; }
+  #ui button:hover { background:#1f4468; }
+  #ui .toggles { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  #ui .toggles button.on { background:#2c6b3f; border-color:#3f9a5a; color:#d8ffe2; }
+  #stats { position:fixed; right:12px; top:12px; z-index:20; text-align:right;
+           background:rgba(8,12,18,.72); border:1px solid rgba(120,160,200,.25); border-radius:10px;
+           padding:8px 12px; font-size:13px; font-variant-numeric:tabular-nums; line-height:1.5; }
+  #hint { position:fixed; left:50%; bottom:10px; transform:translateX(-50%); z-index:15;
+          color:#8fa6bb; font-size:12px; background:rgba(8,12,18,.55); padding:4px 12px; border-radius:20px;
+          pointer-events:none; white-space:nowrap; }
+  #ui h1 { font-size:13px; margin:0 0 6px; color:#bcd6ee; font-weight:600; letter-spacing:.4px; }
+</style>
+</head>
+<body>
+<canvas id="glcanvas"></canvas>
+
+<div id="errorBox"><h2>WebGL error</h2><pre id="errorText"></pre></div>
+
+<div id="stats">
+  <div><span id="fps">--</span> fps</div>
+  <div><span id="framems">--</span> ms</div>
+</div>
+
+<div id="ui">
+  <h1>SDF World — controls</h1>
+  <div class="row">
+    <label for="scale">Render scale</label>
+    <input id="scale" type="range" min="0.25" max="1" step="0.05" value="0.5">
+    <span class="val" id="scaleVal">0.50</span>
+  </div>
+  <div class="row">
+    <label for="tod">Time of day</label>
+    <input id="tod" type="range" min="0" max="24" step="0.05" value="10.5">
+    <span class="val" id="todVal">10.5</span>
+  </div>
+  <div class="toggles">
+    <button id="btnShadows" class="on">Shadows</button>
+    <button id="btnAO" class="on">AO</button>
+    <button id="btnFog" class="on">Fog</button>
+    <button id="btnHeat">Step heatmap</button>
+    <button id="btnTour">Restart tour (T)</button>
+  </div>
+</div>
+
+<div id="hint">Auto-tour flying… click canvas for free flight (WASD + mouse, Space/Shift up/down, scroll = speed, Esc = cursor, T = tour)</div>
+
+<script>
+"use strict";
+/* ============================================================================
+   SDF WORLD — a raymarched landscape in one file.
+   Everything (terrain, water, landmarks, lighting, sky) lives in the fragment
+   shader below. JS only provides the canvas, uniforms, camera and UI.
+   ========================================================================== */
+
+const canvas   = document.getElementById("glcanvas");
+const errorBox = document.getElementById("errorBox");
+const errorText= document.getElementById("errorText");
+
+function fatal(msg) {
+  errorText.textContent = msg;
+  errorBox.style.display = "block";
+}
+
+/* ------------------------------ GL bootstrap ------------------------------ */
+let gl = null;
+try {
+  const attrs = { antialias:false, depth:false, stencil:false, alpha:false,
+                  preserveDrawingBuffer:false, powerPreference:"high-performance" };
+  gl = canvas.getContext("webgl2", attrs) || canvas.getContext("webgl", attrs)
+       || canvas.getContext("experimental-webgl", attrs);
+} catch (e) { /* fall through to error below */ }
+
+if (!gl) {
+  fatal("WebGL is not available in this browser / GPU configuration.\n" +
+        "Try a recent Chrome, Firefox or Edge with hardware acceleration enabled.");
+  throw new Error("no webgl");
+}
+const isGL2 = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
+
+/* ------------------------------- Shaders --------------------------------
+   The fragment shader is the whole world. It is written for GLSL ES 1.00
+   (WebGL1-compatible); when WebGL2 is present we still use the same source,
+   so this works everywhere.                                              */
+
+const VERT_SRC = `
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+const FRAG_SRC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+
+/* ------------------------------- uniforms -------------------------------- */
+uniform vec2  uRes;          // internal render resolution (px)
+uniform float uTime;          // seconds since load (drives waves etc.)
+uniform vec3  uCamPos;        // camera position
+uniform vec3  uCamFwd;        // camera orientation: forward, right, up
+uniform vec3  uCamRight;
+uniform vec3  uCamUp;
+uniform vec3  uSunDir;        // normalised, points TOWARD the sun
+uniform float uSunIntensity;  // 0..1 night factor
+uniform vec3  uSkyTint;       // day/night sky colour blend (computed on CPU)
+uniform vec3  uFogTint;
+uniform float uRenderScale;   // informational only
+uniform float uSteps;          // max steps (default 160)
+uniform float uHeatmap;        // 0/1
+uniform float uShadows;        // 0/1
+uniform float uAO;             // 0/1
+uniform float uFog;            // 0/1
+uniform float uWaterLevel;
+
+const float WATER_LEVEL = -2.0;   // fixed water height (world units)
+const float FAR         = 900.0;  // fog / march horizon
+
+/* ------------------------------ math helpers ------------------------------ */
+mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
+float clamp1(float x){ return clamp(x,0.0,1.0); }
+float smoothstep01(float a,float b,float x){ return smoothstep(a,b,x); }
+
+/* --------------------------- hash / value noise ---------------------------
+   Cheap 2D hash + value noise; used by the terrain fBm.                     */
+float hash21(vec2 p){
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f*f*(3.0-2.0*f);
+  float a = hash21(i);
+  float b = hash21(i+vec2(1,0));
+  float c = hash21(i+vec2(0,1));
+  float d = hash21(i+vec2(1,1));
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+}
+/* fBm with explicit octave count — we call it with fewer octaves when the
+   sample point is far from the camera (LOD).                                */
+float fbmN(vec2 p, int octaves){
+  float amp = 0.5, sum = 0.0, norm = 0.0;
+  mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 8; i++){
+    if (i >= octaves) break;
+    sum  += amp * vnoise(p);
+    norm += amp;
+    p = m * p * 2.02 + 11.7;
+    amp *= 0.5;
+  }
+  return sum / norm;
+}
+float fbm6(vec2 p){ return fbmN(p, 6); }
+
+/* --------------------------- SDF primitives ------------------------------- */
+float sdSphere(vec3 p, float r){ return length(p) - r; }
+float sdBox(vec3 p, vec3 b){
+  vec3 q = abs(p) - b;
+  return length(max(q,0.0)) + min(max(q.x,max(q.y,q.z)),0.0);
+}
+float sdRoundBox(vec3 p, vec3 b, float r){ return sdBox(p,b) - r; }
+float sdTorus(vec3 p, vec2 t){
+  vec2 q = vec2(length(p.xz) - t.x, p.y);
+  return length(q) - t.y;
+}
+float sdCylinder(vec3 p, float r, float h){
+  float d = length(p.xz) - r;
+  d = max(d, abs(p.y) - h);
+  return d;
+}
+float sdCapsule(vec3 p, vec3 a, vec3 b, float r){
+  vec3 pa = p-a, ba = b-a;
+  float h = clamp(dot(pa,ba)/dot(ba,ba), 0.0, 1.0);
+  return length(pa - ba*h) - r;
+}
+
+/* smooth operations */
+float smin(float a, float b, float k){
+  float h = clamp(0.5 + 0.5*(b-a)/k, 0.0, 1.0);
+  return mix(b, a, h) - k*h*(1.0-h);
+}
+float smax(float a, float b, float k){   // smooth subtraction
+  return -smin(-a, -b, k);
+}
+
+/* domain repetition helpers */
+vec3 repX(vec3 p, float cell){ p.x = mod(p.x + 0.5*cell, cell) - 0.5*cell; return p; }
+
+/* ------------------------------ the scene --------------------------------
+   map(p) returns vec2(distance, materialId).
+   Material ids:
+     0 rock, 1 grass, 2 snow, 3 crystal, 4 water, 5 tower-stone
+   The terrain is a height field; we march with a conservative factor 0.7.   */
+
+/* Terrain height function (world XZ -> Y). fbm6 up close, fbmN(...,3) far. */
+float terrainHeight(vec2 xz, float lodDist){
+  int oct = (lodDist > 120.0) ? 3 : 6;
+  float h = fbmN(xz * 0.012, oct);
+  h = pow(h, 1.35);
+  // broad mountain mask so some regions rise high (for snow) and some dip
+  float mask = fbmN(xz * 0.0035 + 37.0, 3);
+  return (h * 26.0 - 6.0) * (0.35 + 0.9*mask);
+}
+
+/* Landmark 1: floating twisted crystal — an octahedron-ish shape made by
+   smoothly intersecting rotated boxes + torus, floating above the terrain.   */
+float sdCrystal(vec3 p, vec3 center, float t, out float glow){
+  vec3 q = p - center;
+  q.y -= 0.6*sin(t*0.7);                       // gentle bobbing
+  q.xz *= rot(q.y*0.12 + t*0.25);               // twist around Y
+  q.yz *= rot(0.35);                             // lean
+  // faceted body: intersection of three thin boxes rotated -> crystal spikes
+  vec3 b1 = abs(q) - vec3(0.9, 2.6, 0.9);
+  float body = max(max(b1.x,b1.y),b1.z);
+  vec3 r1 = q; r1.xz *= rot(0.7853);
+  float body2 = max(max(abs(r1.x)-0.75, abs(r1.y)-2.9), abs(r1.z)-0.75);
+  float d = smin(body, body2, 0.25);
+  // orbiting ring
+  vec3 rq = q; rq.yz *= rot(1.2); rq.xz *= rot(t*0.6);
+  float ring = sdTorus(rq, vec2(2.4, 0.12));
+  d = smin(d, ring, 0.2);
+  glow = exp(-max(d,0.0)*1.4);
+  return d;
+}
+
+/* Landmark 2: natural rock arch — capsule bent along an arc, subtracted with
+   a repeating cylinder tunnel.                                              */
+float sdArch(vec3 p, vec3 center){
+  vec3 q = p - center;
+  // arch: torus cut in half, thickened
+  float arch = sdTorus(q, vec2(5.0, 1.6));
+  arch = smax(arch, -q.y, 0.8);                    // keep above ground
+  // rough rock erosion
+  float er = fbm6(q.xz*0.35 + q.y*0.2) * 1.4;
+  arch += er - 0.7;
+  // walk-through hole: subtract repeated spheres along the base
+  vec3 r = repX(q, 4.0);
+  float holes = sdSphere(r - vec3(0.0, -1.0, 0.0), 1.2);
+  arch = smax(arch, -holes, 0.5);
+  return arch;
+}
+
+/* Landmark 3: ruined tower — cylinder with domain-repeated window subtraction
+   and a broken top (subtracted sphere), plus rubble capsules.                */
+float sdTower(vec3 p, vec3 center, float t){
+  vec3 q = p - center;
+  // slight lean / ruin tilt
+  q.xz *= rot(q.y * 0.02);
+  float tower = sdCylinder(q, 2.2, 8.0);
+  tower = max(tower, -sdSphere(q - vec3(2.6, 7.5, 0.0), 3.4));   // broken top bite
+  // repeated windows: rings of boxes subtracted around the shaft
+  float ang = atan(q.z, q.x);
+  float ringY = mod(q.y + 1.6, 3.2) - 1.6;
+  float sector = (ang/6.2831853 + 0.5) * 10.0;
+  sector = mod(sector, 1.0) - 0.5;
+  vec3 wq = vec3(sector * 4.0, ringY, length(q.xz) - 2.2);
+  float windows = sdBox(wq, vec3(0.22, 0.7, 1.2));
+  tower = smax(tower, -windows, 0.15);
+  // base rubble: repeated spheres around the foot
+  vec3 rq = q; rq.y += 8.0;
+  rq.xz *= rot(rq.y*0.05);
+  float rubble = sdSphere(repX(rq, 5.5) - vec3(2.8, -7.6, 0.0), 1.1);
+  tower = smin(tower, rubble, 0.4);
+  return tower;
+}
+
+/* Landmark 4 (bonus): floating monolith gate — three capsules + sphere,
+   smooth-unioned, hovering with slow rotation.                               */
+float sdGate(vec3 p, vec3 center, float t){
+  vec3 q = p - center;
+  q.xz *= rot(t*0.1);
+  float a = sdCapsule(q, vec3(-2.0,-3.0,0.0), vec3(-2.0, 3.0,0.0), 0.5);
+  float b = sdCapsule(q, vec3( 2.0,-3.0,0.0), vec3( 2.0, 3.0,0.0), 0.5);
+  float c = sdCapsule(q, vec3(-2.4, 3.0,0.0), vec3( 2.4, 3.0,0.0), 0.5);
+  float s = sdSphere(q + vec3(0.0, 0.4, 0.0), 0.9);
+  float d = smin(smin(a,b,0.5), c, 0.5);
+  d = smin(d, s, 0.4);
+  return d;
+}
+
+/* Water: plane at fixed height with animated normal perturbation handled in
+   shading; here just the plane SDF.                                          */
+float waterSDF(vec3 p){ return p.y - WATER_LEVEL; }
+
+/* -------- combined scene map; returns (dist, matId) -------- */
+vec2 map(vec3 p){
+  float camDist = length(p - uCamPos);
+
+  /* --- terrain --- */
+  float h = terrainHeight(p.xz, camDist);
+  float terrain = (p.y - h) * 0.7;      // conservative height-field bound
+
+  vec2 res = vec2(terrain, 0.0);         // rock by default
+
+  /* pick terrain material by height/slope later in shading (needs normal),
+     so we store rock here and re-classify in the shading pass. */
+
+  /* --- landmarks --- */
+  vec3 L1 = vec3( 30.0, 14.0, -10.0);   // crystal
+  vec3 L2 = vec3(-55.0,  terrainHeight(vec2(-55.0, 40.0), 0.0),  40.0);   // arch (on terrain)
+  vec3 L3 = vec3( 70.0,  terrainHeight(vec2( 70.0, 60.0), 0.0),  60.0);   // tower
+  vec3 L4 = vec3(-20.0, 20.0, -70.0);   // gate
+
+  float glow;
+  float crystal = sdCrystal(p, L1, uTime, glow);
+  if (crystal < res.x) res = vec2(crystal, 3.0);
+
+  float arch = sdArch(p, L2 + vec3(0.0, 5.5, 0.0));
+  if (arch < res.x) res = vec2(arch, 0.0);
+
+  float tower = sdTower(p, L3 + vec3(0.0, 7.5, 0.0), uTime);
+  if (tower < res.x) res = vec2(tower, 5.0);
+
+  float gate = sdGate(p, L4, uTime);
+  if (gate < res.x) res = vec2(gate, 3.0);   // crystal-ish emissive stone
+
+  /* --- water --- */
+  float wat = waterSDF(p);
+  if (wat < res.x && wat < 60.0) res = vec2(wat, 4.0);
+
+  return res;
+}
+
+/* ------------------------------ normals ---------------------------------- */
+vec3 calcNormal(vec3 p){
+  const float e = 0.0008;
+  vec2 k = vec2(1.0,-1.0);
+  return normalize( k.xyy*map(p + k.xyy*e).x +
+                    k.yyx*map(p + k.yyx*e).x +
+                    k.yxy*map(p + k.yxy*e).x +
+                    k.xxx*map(p + k.xxx*e).x );
+}
+
+/* ------------------------------ soft shadow --------------------------------
+   Penumbra by tracking min(d/t) along the shadow ray (classic IQ technique). */
+float softShadow(vec3 ro, vec3 rd, float mint, float maxt, float k){
+  float res = 1.0;
+  float t = mint;
+  for (int i = 0; i < 48; i++){
+    float d = map(ro + rd*t).x;
+    if (d < 0.001) return 0.0;
+    res = min(res, k * d / t);
+    t += clamp(d, 0.02, 1.5);
+    if (t > maxt) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+/* ------------------------------ ambient occlusion --------------------------- */
+float calcAO(vec3 p, vec3 n){
+  float occ = 0.0, sca = 1.0;
+  for (int i = 0; i < 5; i++){
+    float h = 0.02 + 0.12 * float(i);
+    float d = map(p + n*h).x;
+    occ += (h - d) * sca;
+    sca *= 0.75;
+  }
+  return clamp1(1.0 - 1.8*occ);
+}
+
+/* -------------------------------- sky -----------------------------------
+   Gradient + sun disk + stars at night.                                     */
+float hash31(vec3 p){
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x*p.y*p.z*(p.x+p.y+p.z));
+}
+vec3 skyColor(vec3 rd, vec3 sunDir, float night){
+  // day/night gradient
+  float horizon = clamp1(rd.y*2.0 + 0.3);
+  vec3 day   = mix(vec3(0.55,0.72,0.95), vec3(0.18,0.38,0.85), horizon);
+  vec3 nightc= mix(vec3(0.02,0.03,0.07), vec3(0.0,0.005,0.02), horizon);
+  vec3 col = mix(day, nightc, night);
+
+  // sun disk + glow
+  float sd = clamp1(dot(rd, sunDir));
+  col += vec3(1.0,0.85,0.6) * pow(sd, 800.0) * 4.0 * (1.0-night);
+  col += vec3(1.0,0.6,0.3)  * pow(sd, 8.0) * 0.25 * (1.0-night);
+  // moon-ish glow at night opposite side
+  col += vec3(0.4,0.5,0.8) * pow(clamp1(dot(rd,-sunDir)), 60.0) * 0.6 * night;
+
+  // stars
+  if (night > 0.05 && rd.y > 0.0){
+    vec3 sp = rd * 300.0;
+    vec3 id = floor(sp);
+    float star = step(0.997, hash31(id)) * night;
+    float tw = 0.6 + 0.4*sin(uTime*3.0 + hash31(id+1.0)*40.0);
+    col += vec3(star * tw);
+  }
+  return col;
+}
+
+/* ------------------------- terrain material classify ------------------------ */
+vec3 materialAlbedo(float matId, vec3 p, vec3 n, vec3 rd){
+  if (matId == 4.0){
+    // water handled separately (reflections) — return deep colour
+    return vec3(0.02, 0.08, 0.12);
+  }
+  if (matId == 3.0){
+    // crystal: emissive cyan with internal glow handled in lighting
+    return vec3(0.15, 0.6, 0.9);
+  }
+  float slope = 1.0 - n.y;
+  float h = p.y;
+  vec3 rock  = vec3(0.32, 0.29, 0.27) * (0.7 + 0.6*fbm6(p.xz*0.5));
+  vec3 grass = vec3(0.16, 0.34, 0.12) * (0.7 + 0.6*fbm6(p.xz*0.8 + 9.0));
+  vec3 snow  = vec3(0.9, 0.93, 0.98);
+  vec3 col = rock;
+  // grass on flat, low, moist areas
+  float grassMask = smoothstep01(0.45, 0.25, slope) * smoothstep01(14.0, 6.0, h);
+  col = mix(col, grass, grassMask);
+  // snow on high flat areas
+  float snowMask = smoothstep01(16.0, 22.0, h) * smoothstep01(0.5, 0.25, slope);
+  col = mix(col, snow, snowMask);
+  if (matId == 5.0){
+    // tower stone: banded, weathered
+    float bands = 0.5 + 0.5*sin(p.y*3.0 + fbm6(p.xz*0.3)*4.0);
+    col = mix(vec3(0.45,0.42,0.38), vec3(0.30,0.28,0.26), bands);
+  }
+  return col;
+}
+
+/* ------------------------------ water shading ------------------------------ */
+vec3 waterNormal(vec3 p){
+  vec2 q = p.xz;
+  float t = uTime;
+  float e = 0.15;
+  float wv = fbmN(q*0.35 + vec2(t*0.8, t*0.5), 4);
+  float wx = fbmN((q+vec2(e,0.0))*0.35 + vec2(t*0.8, t*0.5), 4);
+  float wz = fbmN((q+vec2(0.0,e))*0.35 + vec2(t*0.8, t*0.5), 4);
+  vec2 grad = vec2(wx-wv, wz-wv) / e;
+  // plus a moving ripple
+  grad += 0.15 * vec2(sin(q.x*2.0 + t*2.0), cos(q.y*2.3 - t*1.7));
+  return normalize(vec3(-grad.x, 1.0, -grad.y));
+}
+
+/* --------------------------------- main ---------------------------------- */
+void main(){
+  vec2 fragCoord = gl_FragCoord.xy;
+  vec2 uv = (fragCoord - 0.5*uRes) / uRes.y;     // aspect-corrected
+
+  // camera ray
+  vec3 rd = normalize(uCamFwd*1.4 + uv.x*uCamRight + uv.y*uCamUp);
+  vec3 ro = uCamPos;
+
+  vec3 sunDir = normalize(uSunDir);
+  float night = uSunIntensity;                     // 0 day .. 1 night (CPU computes)
+
+  /* ------------------------------ sphere trace ----------------------------- */
+  float t = 0.0;
+  float matId = -1.0;
+  float steps = 0.0;
+  const int MAX_STEPS = 160;
+  vec3 pos = ro;
+
+  for (int i = 0; i < MAX_STEPS; i++){
+    steps = float(i);
+    pos = ro + rd * t;
+    vec2 d = map(pos);
+    // distance-dependent epsilon: allow bigger steps far away
+    float eps = max(0.0006, 0.0004 * t);
+    if (d.x < eps){ matId = d.y; break; }
+    t += max(d.x * 0.9, eps);      // slight relaxation for the height-field
+    if (t > FAR) break;
+  }
+
+  vec3 col = vec3(0.0);
+  float hitDist = (matId > -0.5) ? t : FAR;
+  float stepsUsed = (matId > -0.5) ? steps : float(MAX_STEPS);
+
+  if (matId > -0.5){
+    vec3 p = pos;
+    vec3 n;
+    bool isWater = (matId == 4.0);
+    if (isWater){
+      n = waterNormal(p);
+    } else {
+      n = calcNormal(p);
+    }
+
+    vec3 albedo = materialAlbedo(matId, p, n, rd);
+
+    /* ---- lighting ---- */
+    vec3 sunCol = mix(vec3(1.0,0.95,0.85), vec3(0.9,0.35,0.15),
+                      smoothstep01(0.15,0.0,abs(sunDir.y))) * (1.0-night*0.85);
+    float ndl = max(dot(n, sunDir), 0.0);
+
+    // shadow
+    float shadow = 1.0;
+    if (uShadows > 0.5 && ndl > 0.0){
+      shadow = softShadow(p + n*0.02, sunDir, 0.05, 60.0, 8.0);
+    }
+    // AO
+    float ao = 1.0;
+    if (uAO > 0.5) ao = calcAO(p, n);
+
+    // sky ambient (hemisphere)
+    vec3 skyAmb = mix(vec3(0.35,0.45,0.65), vec3(0.03,0.05,0.10), night) * (0.5+0.5*n.y);
+
+    vec3 lin = vec3(0.0);
+    if (isWater){
+      /* --- water: reflection + fresnel --- */
+      vec3 rdir = reflect(rd, n);
+      // reflect terrain: march a short secondary ray
+      vec3 reflCol;
+      vec2 rd2 = map(p + n*0.05);
+      vec3 rro = p + n*0.05;
+      float rt = 0.0; float rmat = -1.0; vec3 rpos = rro;
+      for (int i=0;i<48;i++){
+        rpos = rro + rdir*rt;
+        vec2 dd = map(rpos);
+        if (dd.x < 0.002){ rmat = dd.y; break; }
+        rt += dd.x;
+        if (rt > 200.0) break;
+      }
+      if (rmat > -0.5){
+        vec3 rn = calcNormal(rpos);
+        vec3 ra = materialAlbedo(rmat, rpos, rn, rdir);
+        float rndl = max(dot(rn, sunDir), 0.0);
+        reflCol = ra * (0.2 + 0.8*rndl) * sunCol + skyAmb*0.5;
+      } else {
+        reflCol = skyColor(rdir, sunDir, night);
+      }
+      float fres = pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
+      fres = mix(0.02, 1.0, fres);
+      vec3 deep = vec3(0.01, 0.05, 0.08);
+      vec3 refr = deep * (0.3 + 0.7*max(dot(n,sunDir),0.0));
+      col = mix(refr, reflCol, fres);
+      // sun glint
+      col += sunCol * pow(max(dot(reflect(-sunDir, n), -rd), 0.0), 200.0) * 2.0 * (1.0-night);
+    } else {
+      /* --- opaque surfaces --- */
+      vec3 diff = albedo * ndl * sunCol * shadow;
+      vec3 amb  = albedo * skyAmb * ao;
+      // rim light
+      float rim = pow(1.0 - max(dot(-rd, n), 0.0), 3.0);
+      vec3 rimCol = vec3(0.6,0.75,1.0) * rim * 0.35 * (1.0-night*0.7);
+      // crystal emissive
+      vec3 emis = vec3(0.0);
+      if (matId == 3.0){
+        float pulse = 0.6 + 0.4*sin(uTime*2.0 + p.y*0.5);
+        emis = vec3(0.1,0.5,0.9) * pulse * 1.2;
+        // fake internal glow: brighten facing-away normals
+        emis += vec3(0.2,0.8,1.0) * pow(max(dot(n, rd),0.0), 2.0) * 0.8;
+      }
+      col = diff + amb + rimCol + emis;
+      col *= ao;
+    }
+
+    /* ------------------------- exponential fog ---------------------------- */
+    if (uFog > 0.5){
+      float fogAmt = 1.0 - exp(-hitDist * 0.004);
+      vec3 fogCol = mix(uFogTint*0.6, uFogTint, clamp1(dot(rd, sunDir)*0.5+0.5));
+      col = mix(col, fogCol, fogAmt);
+    }
+  } else {
+    /* missed everything — sky */
+    col = skyColor(rd, sunDir, night);
+  }
+
+  /* ------------------------- step-count heatmap ---------------------------- */
+  if (uHeatmap > 0.5){
+    float f = clamp1(stepsUsed / float(MAX_STEPS));
+    vec3 heat = mix(vec3(0.0,0.0,0.2), vec3(0.8,0.1,0.0), f);
+    heat = mix(heat, vec3(1.0,1.0,0.0), smoothstep01(0.7,1.0,f));
+    col = mix(col, heat, 0.85);
+  }
+
+  /* --------------------- tonemap + gamma + vignette ----------------------- */
+  col = max(col, 0.0);
+  // gentle filmic (Reinhard-ish with shoulder)
+  col = col / (1.0 + col);
+  col = pow(col, vec3(1.0/2.2));
+  // vignette
+  vec2 q = fragCoord/uRes;
+  col *= 0.5 + 0.5*pow(16.0*q.x*q.y*(1.0-q.x)*(1.0-q.y), 0.15);
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+/* --------------------------- compile & link -------------------------------- */
+function compile(type, src){
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)){
+    const log = gl.getShaderInfoLog(sh) || "(no info log)";
+    fatal("Shader compilation failed:\n\n" + log);
+    throw new Error("shader compile error: " + log);
+  }
+  return sh;
+}
+let prog;
+try {
+  const vs = compile(gl.VERTEX_SHADER, VERT_SRC);
+  const fs = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
+  prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)){
+    const log = gl.getProgramInfoLog(prog) || "(no info log)";
+    fatal("Program link failed:\n\n" + log);
+    throw new Error("link error");
+  }
+} catch(e){ throw e; }
+
+gl.useProgram(prog);
+
+/* full-screen quad: two triangles via triangle strip */
+const quad = new Float32Array([-1,-1,  1,-1,  -1,1,  1,1]);
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, "aPos");
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+/* uniform locations */
+const U = {};
+["uRes","uTime","uCamPos","uCamFwd","uCamRight","uCamUp","uSunDir",
+ "uSunIntensity","uSkyTint","uFogTint","uRenderScale","uSteps",
+ "uHeatmap","uShadows","uAO","uFog","uWaterLevel"].forEach(n=>{
+  U[n] = gl.getUniformLocation(prog, n);
+});
+
+/* ------------------------------- state ----------------------------------- */
+const state = {
+  renderScale: 0.5,
+  timeOfDay: 10.5,          // hours 0..24
+  autoTime: true,            // time-of-day slider follows real clock unless touched
+  autoTour: true,
+  tourT: 0,
+  flySpeed: 12,
+  keys: Object.create(null),
+  yaw: 0, pitch: 0,
+  pos: [0, 20, 120],
+  shadows: true, ao: true, fog: true, heatmap: false,
+  lastFrame: performance.now(),
+  frames: 0, fpsAccum: 0, fpsTimer: 0,
+};
+
+/* ------------------------------ camera tour --------------------------------
+   A closed Catmull-Rom spline through points near each landmark, plus a look-at
+   path that also loops. The camera flies the path automatically.              */
+const tourPoints = [
+  // [x,y,z]
+  [  10, 26,  110],
+  [  60, 22,   70],
+  [  85, 18,   40],   // near tower
+  [  55, 20,   -5],
+  [  38, 16,  -18],   // near crystal
+  [  10, 24,  -55],
+  [ -25, 22,  -75],   // near gate
+  [ -60, 16,  -30],
+  [ -70, 14,   30],   // near arch
+  [ -30, 20,   80],
+];
+function catmull(p0,p1,p2,p3,t){
+  const t2=t*t, t3=t2*t;
+  return 0.5*((2*p1) + (-p0+p2)*t + (2*p0-5*p1+4*p2-p3)*t2 + (-p0+3*p1-3*p2+p3)*t3);
+}
+function tourPos(s){
+  const n = tourPoints.length;
+  s = ((s % n) + n) % n;
+  const i = Math.floor(s), f = s - i;
+  const p0 = tourPoints[(i-1+n)%n], p1 = tourPoints[i%n],
+        p2 = tourPoints[(i+1)%n],   p3 = tourPoints[(i+2)%n];
+  return [ catmull(p0[0],p1[0],p2[0],p3[0],f),
+           catmull(p0[1],p1[1],p2[1],p3[1],f),
+           catmull(p0[2],p1[2],p2[2],p3[2],f) ];
+}
+/* look-at targets: slightly ahead on the path, biased toward landmarks */
+function tourLook(s){
+  const ahead = tourPos(s + 1.2);
+  return ahead;
+}
+
+/* ------------------------------- input ----------------------------------- */
+window.addEventListener("keydown", e=>{
+  state.keys[e.code] = true;
+  if (e.code === "KeyT"){ startTour(); }
+  if (e.code === "Escape"){ /* browser exits pointer lock itself */ }
+});
+window.addEventListener("keyup", e=>{ state.keys[e.code] = false; });
+
+canvas.addEventListener("click", ()=>{
+  if (!document.pointerLockElement){
+    canvas.requestPointerLock();
+  }
+});
+document.addEventListener("pointerlockchange", ()=>{
+  const locked = document.pointerLockElement === canvas;
+  canvas.classList.toggle("locked", locked);
+  if (locked){
+    state.autoTour = false;
+    // seed yaw/pitch from current camera orientation
+    const f = camBasis.forward;
+    state.yaw   = Math.atan2(f[0], f[2]);
+    state.pitch = Math.asin(Math.max(-1,Math.min(1,f[1])));
+    state.pos = camBasis.pos.slice();
+    document.getElementById("hint").textContent =
+      "Free flight: WASD move, mouse look, Space/Shift up/down, scroll = speed, Esc = cursor, T = tour";
+  }
+});
+document.addEventListener("mousemove", e=>{
+  if (document.pointerLockElement !== canvas) return;
+  state.yaw   -= e.movementX * 0.0022;
+  state.pitch -= e.movementY * 0.0022;
+  state.pitch = Math.max(-1.55, Math.min(1.55, state.pitch));
+});
+window.addEventListener("wheel", e=>{
+  state.flySpeed *= (e.deltaY < 0 ? 1.15 : 1/1.15);
+  state.flySpeed = Math.max(1, Math.min(300, state.flySpeed));
+}, {passive:true});
+
+function startTour(){
+  state.autoTour = true;
+  document.getElementById("hint").textContent =
+    "Auto-tour flying… click canvas for free flight (WASD + mouse, Space/Shift, scroll = speed, Esc, T = tour)";
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+/* ------------------------------- UI wiring -------------------------------- */
+const scaleEl = document.getElementById("scale");
+const scaleVal= document.getElementById("scaleVal");
+scaleEl.addEventListener("input", ()=>{
+  state.renderScale = parseFloat(scaleEl.value);
+  scaleVal.textContent = state.renderScale.toFixed(2);
+  resize();
+});
+const todEl = document.getElementById("tod");
+const todVal= document.getElementById("todVal");
+todEl.addEventListener("input", ()=>{
+  state.timeOfDay = parseFloat(todEl.value);
+  state.autoTime = false;
+  todVal.textContent = state.timeOfDay.toFixed(1);
+});
+function bindToggle(id, key){
+  const b = document.getElementById(id);
+  b.addEventListener("click", ()=>{
+    state[key] = !state[key];
+    b.classList.toggle("on", state[key]);
+  });
+}
+bindToggle("btnShadows","shadows");
+bindToggle("btnAO","ao");
+bindToggle("btnFog","fog");
+document.getElementById("btnHeat").addEventListener("click", function(){
+  state.heatmap = !state.heatmap;
+  this.classList.toggle("on", state.heatmap);
+});
+document.getElementById("btnTour").addEventListener("click", startTour);
+
+/* ------------------------------ resize ----------------------------------- */
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(window.innerWidth  * state.renderScale));
+  const h = Math.max(1, Math.floor(window.innerHeight * state.renderScale));
+  if (canvas.width !== w || canvas.height !== h){
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+    canvas.style.width = "100vw";
+    canvas.style.height = "100vh"; // CSS upscale of the low-res buffer
+  }
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* --------------------------- sun / sky from time --------------------------- */
+/* timeOfDay 0..24 -> sun elevation. Simple model: sun rises at 6, sets at 18. */
+function sunFromTime(hour){
+  // angle: -1 at midnight, 0 at 6am, +1 at noon, 0 at 18h
+  const a = (hour - 6) / 12 * Math.PI;      // 0 at 6h, PI at 18h
+  const elev = Math.sin(a);                   // -1..1
+  const azim = Math.cos(a) * 0.6 + 0.4;      // sun drifts in azimuth too
+  const dir = [azim, Math.max(-0.25, elev), 0.5];
+  const len = Math.hypot(dir[0],dir[1],dir[2]);
+  return [dir[0]/len, dir[1]/len, dir[2]/len];
+}
+
+/* --------------------------- camera basis -------------------------------- */
+const camBasis = { pos:[0,20,120], forward:[0,0,-1], right:[1,0,0], up:[0,1,0] };
+
+function updateFreeFlight(dt){
+  const sp = state.flySpeed * dt * 10;
+  const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+  const cp = Math.cos(state.pitch), spt = Math.sin(state.pitch);
+  const fwd = [sy*cp, spt, cy*cp];   // yaw around Y, pitch clamp
+  // note: forward = (sin(yaw)cos(pitch), sin(pitch), cos(yaw)cos(pitch))
+  let vx=0, vy=0, vz=0;
+  const k = state.keys;
+  if (k["KeyW"]) { vx += fwd[0]; vy += fwd[1]; vz += fwd[2]; }
+  if (k["KeyS"]) { vx -= fwd[0]; vy -= fwd[1]; vz -= fwd[2]; }
+  if (k["KeyA"]) { vx -= fwd[2]; vz += fwd[0]; }   // strafe left
+  if (k["KeyD"]) { vx += fwd[2]; vz -= fwd[0]; }
+  if (k["Space"]) vy += 1;
+  if (k["ShiftLeft"] || k["ShiftRight"]) vy -= 1;
+  const vl = Math.hypot(vx,vy,vz);
+  if (vl > 0){
+    state.pos[0] += vx/vl * sp;
+    state.pos[1] += vy/vl * sp;
+    state.pos[2] += vz/vl * sp;
+  }
+  // keep above deep water minimum
+  state.pos[1] = Math.max(state.pos[1], WATER_MIN);
+  camBasis.pos = state.pos;
+  camBasis.forward = fwd;
+  const right = [fwd[2], 0, -fwd[0]];
+  const rl = Math.hypot(right[0],right[2]) || 1;
+  camBasis.right = [right[0]/rl, 0, right[2]/rl];
+  camBasis.up = [
+    camBasis.right[1]*fwd[2] - camBasis.right[2]*fwd[1],
+    camBasis.right[2]*fwd[0] - camBasis.right[0]*fwd[2],
+    camBasis.right[0]*fwd[1] - camBasis.right[1]*fwd[0],
+  ];
+}
+const WATER_MIN = -1.0;
+
+function updateTour(dt){
+  // speed in spline-units per second
+  state.tourT += dt * 0.28;
+  const p = tourPos(state.tourT);
+  const look = tourLook(state.tourT);
+  // smooth position
+  camBasis.pos[0] += (p[0]-camBasis.pos[0]) * Math.min(1, dt*3);
+  camBasis.pos[1] += (p[1]-camBasis.pos[1]) * Math.min(1, dt*3);
+  camBasis.pos[2] += (p[2]-camBasis.pos[2]) * Math.min(1, dt*3);
+  const f = [look[0]-camBasis.pos[0], look[1]-camBasis.pos[1], look[2]-camBasis.pos[2]];
+  const fl = Math.hypot(f[0],f[1],f[2]) || 1;
+  camBasis.forward = [f[0]/fl, f[1]/fl, f[2]/fl];
+  const r = [camBasis.forward[2], 0, -camBasis.forward[0]];
+  const rl = Math.hypot(r[0], r[2]) || 1;
+  camBasis.right = [r[0]/rl, 0, r[2]/rl];
+  camBasis.up = [
+    camBasis.right[1]*camBasis.forward[2] - camBasis.right[2]*camBasis.forward[1],
+    camBasis.right[2]*camBasis.forward[0] - camBasis.right[0]*camBasis.forward[2],
+    camBasis.right[0]*camBasis.forward[1] - camBasis.right[1]*camBasis.forward[0],
+  ];
+}
+
+/* -------------------------------- render loop ------------------------------ */
+const fpsEl = document.getElementById("fps");
+const msEl  = document.getElementById("framems");
+
+function frame(now){
+  const dt = Math.min(0.1, (now - state.lastFrame)/1000);
+  state.lastFrame = now;
+
+  if (state.autoTour) updateTour(dt);
+  else updateFreeFlight(dt);
+
+  /* slow automatic day cycle (one day ≈ 4 minutes) until the user grabs the slider */
+  if (state.autoTime){
+    state.timeOfDay = (state.timeOfDay + dt * 0.1) % 24;
+    todEl.value = state.timeOfDay.toFixed(2);
+    todVal.textContent = state.timeOfDay.toFixed(1);
+  }
+
+  /* sun & atmosphere from time-of-day */
+  const sun = sunFromTime(state.timeOfDay);
+  const dayF = clamp01((sun[1] + 0.15) / 0.5);     // 0 night .. 1 day
+  const night = 1.0 - dayF;
+  const fogTint = [
+    0.35 + 0.45*dayF,
+    0.42 + 0.40*dayF,
+    0.55 + 0.35*dayF,
+  ];
+
+  gl.uniform2f(U.uRes, canvas.width, canvas.height);
+  gl.uniform1f(U.uTime, now*0.001);
+  gl.uniform3f(U.uCamPos, camBasis.pos[0], camBasis.pos[1], camBasis.pos[2]);
+  gl.uniform3f(U.uCamFwd, camBasis.forward[0], camBasis.forward[1], camBasis.forward[2]);
+  gl.uniform3f(U.uCamRight, camBasis.right[0], camBasis.right[1], camBasis.right[2]);
+  gl.uniform3f(U.uCamUp, camBasis.up[0], camBasis.up[1], camBasis.up[2]);
+  gl.uniform3f(U.uSunDir, sun[0], sun[1], sun[2]);
+  gl.uniform1f(U.uSunIntensity, night);
+  gl.uniform3f(U.uFogTint, fogTint[0], fogTint[1], fogTint[2]);
+  gl.uniform1f(U.uRenderScale, state.renderScale);
+  gl.uniform1f(U.uSteps, 160);
+  gl.uniform1f(U.uHeatmap, state.heatmap ? 1 : 0);
+  gl.uniform1f(U.uShadows, state.shadows ? 1 : 0);
+  gl.uniform1f(U.uAO, state.ao ? 1 : 0);
+  gl.uniform1f(U.uFog, state.fog ? 1 : 0);
+  gl.uniform1f(U.uWaterLevel, -2.0);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  /* fps counter */
+  state.frames++;
+  state.fpsTimer += dt;
+  if (state.fpsTimer >= 0.5){
+    const fps = state.frames / state.fpsTimer;
+    fpsEl.textContent = fps.toFixed(0);
+    msEl.textContent = (1000/fps).toFixed(1);
+    state.frames = 0; state.fpsTimer = 0;
+  }
+
+  requestAnimationFrame(frame);
+}
+function clamp01(x){ return Math.max(0, Math.min(1, x)); }
+
+/* context-lost robustness */
+canvas.addEventListener("webglcontextlost", e=>{
+  e.preventDefault();
+  fatal("WebGL context was lost. Please reload the page.");
+});
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

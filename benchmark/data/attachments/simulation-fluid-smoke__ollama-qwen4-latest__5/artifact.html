@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2D Fluid & Smoke Simulation</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#000;font-family:'Segoe UI',Arial,sans-serif}
+canvas{display:block;cursor:crosshair}
+#panel{position:fixed;top:10px;right:10px;background:rgba(10,10,20,.88);color:#ccc;padding:14px;border-radius:10px;font-size:12px;width:230px;max-height:90vh;overflow-y:auto;z-index:10;border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(6px);transition:transform .3s}
+#panel.collapsed{transform:translateX(260px)}
+#toggle-panel{position:fixed;top:10px;right:250px;background:rgba(10,10,20,.88);color:#ccc;border:1px solid rgba(255,255,255,.08);border-radius:8px 0 0 8px;padding:8px 6px;cursor:pointer;z-index:11;font-size:16px;transition:right .3s}
+#toggle-panel.shifted{right:10px}
+.ctrl{margin-bottom:7px}
+.ctrl label{display:block;margin-bottom:2px;color:#999;font-size:11px}
+.ctrl input[type=range]{width:100%;height:4px;-webkit-appearance:none;appearance:none;background:#333;border-radius:2px;outline:none}
+.ctrl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#6af;cursor:pointer}
+.ctrl select,.ctrl button{width:100%;padding:5px 8px;background:#1a1a2e;color:#ccc;border:1px solid #333;border-radius:4px;cursor:pointer;font-size:11px}
+.ctrl button:hover{background:#2a2a4e}
+.ctrl button.active{background:#3a3a6e;border-color:#6af}
+.ctrl input[type=checkbox]{margin-right:5px}
+#stats{margin-top:8px;padding-top:8px;border-top:1px solid #333;font-size:11px;color:#777;line-height:1.6}
+h3{color:#6af;margin-bottom:8px;font-size:13px;letter-spacing:.5px}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<button id="toggle-panel" onclick="togglePanel()">☰</button>
+<div id="panel">
+<h3>Fluid Simulation</h3>
+<div class="ctrl"><label>View Mode</label>
+<select id="viewMode" onchange="S.viewMode=this.value">
+<option value="dye">Dye</option><option value="velocity">Velocity</option>
+<option value="pressure">Pressure</option><option value="curl">Curl</option>
+</select></div>
+<div class="ctrl"><label>Grid Resolution</label>
+<select id="resSelect" onchange="changeRes(+this.value)">
+<option value="64">64</option><option value="128">128</option>
+<option value="192" selected>192</option><option value="256">256</option>
+</select></div>
+<div class="ctrl"><label>Viscosity: <span id="vVisc">0.00001</span></label>
+<input type="range" id="viscSlider" min="-7" max="-3" step="0.1" value="-5" oninput="S.viscosity=Math.pow(10,+this.value);document.getElementById('vVisc').textContent=S.viscosity.toExponential(1)"></div>
+<div class="ctrl"><label>Diffusion: <span id="vDiff">0.00001</span></label>
+<input type="range" id="diffSlider" min="-7" max="-3" step="0.1" value="-5" oninput="S.diffusion=Math.pow(10,+this.value);document.getElementById('vDiff').textContent=S.diffusion.toExponential(1)"></div>
+<div class="ctrl"><label>Vorticity: <span id="vVort">30</span></label>
+<input type="range" id="vortSlider" min="0" max="80" step="1" value="30" oninput="S.vorticity=+this.value;document.getElementById('vVort').textContent=this.value"></div>
+<div class="ctrl"><label>Pressure Iterations: <span id="vPIter">20</span></label>
+<input type="range" id="pIterSlider" min="1" max="60" step="1" value="20" oninput="S.pressureIterations=+this.value;document.getElementById('vPIter').textContent=this.value"></div>
+<div class="ctrl"><label>Dye Fade: <span id="vFade">0.995</span></label>
+<input type="range" id="fadeSlider" min="0.98" max="1" step="0.001" value="0.995" oninput="S.dyeFade=+this.value;document.getElementById('vFade').textContent=this.value"></div>
+<div class="ctrl"><label>Splat Radius: <span id="vSRad">8</span></label>
+<input type="range" id="sradSlider" min="2" max="30" step="1" value="8" oninput="S.splatRadius=+this.value;document.getElementById('vSRad').textContent=this.value"></div>
+<div class="ctrl"><label>Splat Force: <span id="vSF">200</span></label>
+<input type="range" id="sfSlider" min="20" max="1000" step="10" value="200" oninput="S.splatForce=+this.value;document.getElementById('vSF').textContent=this.value"></div>
+<div class="ctrl"><label>Time Step: <span id="vDt">0.016</span></label>
+<input type="range" id="dtSlider" min="0.004" max="0.05" step="0.002" value="0.016" oninput="S.dt=+this.value;document.getElementById('vDt').textContent=this.value"></div>
+<div class="ctrl"><label><input type="checkbox" id="arrowsChk" onchange="S.showArrows=this.checked"> Show Arrows</label></div>
+<div class="ctrl" style="display:flex;gap:4px;flex-wrap:wrap">
+<button id="btnPause" onclick="togglePause()">⏸ Pause (P)</button>
+<button id="btnDemo" class="active" onclick="toggleDemo()">🌀 Demo (D)</button></div>
+<div class="ctrl" style="display:flex;gap:4px">
+<button onclick="clearFields()">🗑 Clear (C)</button>
+<button onclick="screenshot()">📷 Save (S)</button></div>
+<div id="stats">FPS: --<br>Grid: --<br>Solver: -- ms</div>
+</div>
+<script>
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d',{willReadFrequently:true});
+const S={
+  viscosity:1e-5,diffusion:1e-5,vorticity:30,pressureIterations:20,
+  dyeFade:0.995,splatRadius:8,splatForce:200,dt:0.016,
+  viewMode:'dye',showArrows:false,paused:false,demoOn:true,
+  baseRes:192
+};
+let N,M,size,canvasW,canvasH;
+let u,v,u0,v0,dr,dg,db,dr0,dg0,db0,prs,dvg,cr;
+let imgData,pixBuf;
+let tempCanvas,tempCtx;
+let mouseX=0,mouseY=0,pmouseX=0,pmouseY=0,mouseDown=false,rightDown=false,shiftKey=false;
+let mouseInCanvas=false;
+let frameCount=0,lastFpsTime=0,fps=0,solverMs=0;
+let hueTime=0;
+
+function IX(i,j){return i+j*N}
+
+function allocate(){
+  size=N*M;
+  u=new Float32Array(size);v=new Float32Array(size);
+  u0=new Float32Array(size);v0=new Float32Array(size);
+  dr=new Float32Array(size);dg=new Float32Array(size);db=new Float32Array(size);
+  dr0=new Float32Array(size);dg0=new Float32Array(size);db0=new Float32Array(size);
+  prs=new Float32Array(size);dvg=new Float32Array(size);cr=new Float32Array(size);
+}
+
+function initGrid(res){
+  const ar=canvasW/canvasH;
+  if(ar>=1){M=res;N=Math.round(res*ar)}
+  else{N=res;M=Math.round(res/ar)}
+  N=Math.max(N,4);M=Math.max(M,4);
+  allocate();
+  imgData=ctx.createImageData(N,M);
+  pixBuf=imgData.data;
+  if(!tempCanvas){
+    tempCanvas=document.createElement('canvas');
+    tempCtx=tempCanvas.getContext('2d');
+  }
+  tempCanvas.width=N;tempCanvas.height=M;
+  document.getElementById('stats').innerHTML=
+    `FPS: --<br>Grid: ${N}×${M}<br>Solver: -- ms`;
+}
+
+function resizeCanvas(){
+  canvasW=window.innerWidth;canvasH=window.innerHeight;
+  canvas.width=canvasW;canvas.height=canvasH;
+}
+
+function changeRes(r){S.baseRes=r;initGrid(r)}
+
+function setBnd(b,x){
+  for(let j=1;j<M-1;j++){
+    x[IX(0,j)]=b===1?-x[IX(1,j)]:x[IX(1,j)];
+    x[IX(N-1,j)]=b===1?-x[IX(N-2,j)]:x[IX(N-2,j)];
+  }
+  for(let i=1;i<N-1;i++){
+    x[IX(i,0)]=b===2?-x[IX(i,1)]:x[IX(i,1)];
+    x[IX(i,M-1)]=b===2?-x[IX(i,M-2)]:x[IX(i,M-2)];
+  }
+  x[IX(0,0)]=0.5*(x[IX(1,0)]+x[IX(0,1)]);
+  x[IX(0,M-1)]=0.5*(x[IX(1,M-1)]+x[IX(0,M-2)]);
+  x[IX(N-1,0)]=0.5*(x[IX(N-2,0)]+x[IX(N-1,1)]);
+  x[IX(N-1,M-1)]=0.5*(x[IX(N-2,M-1)]+x[IX(N-1,M-2)]);
+}
+
+function diffuse(b,x,x0,diff,dt){
+  const a=dt*diff*N*M;
+  if(a<1e-10){for(let i=0;i<size;i++)x[i]=x0[i];return}
+  const denom=1+4*a;
+  for(let k=0;k<20;k++){
+    for(let j=1;j<M-1;j++){
+      for(let i=1;i<N-1;i++){
+        const idx=IX(i,j);
+        x[idx]=(x0[idx]+a*(x[IX(i-1,j)]+x[IX(i+1,j)]+x[IX(i,j-1)]+x[IX(i,j+1)]))/denom;
+      }
+    }
+    setBnd(b,x);
+  }
+}
+
+function advect(b,d,d0,uu,vv,dt){
+  const dt0x=dt*N, dt0y=dt*M;
+  for(let j=1;j<M-1;j++){
+    for(let i=1;i<N-1;i++){
+      const idx=IX(i,j);
+      let x=i-dt0x*uu[idx];
+      let y=j-dt0y*vv[idx];
+      x=Math.max(0.5,Math.min(N-1.5,x));
+      y=Math.max(0.5,Math.min(M-1.5,y));
+      const i0=Math.floor(x), i1=i0+1, i0f=x-i0, i1f=1-i0f;
+      const j0=Math.floor(y), j1=j0+1, j0f=y-j0, j1f=1-j0f;
+      d[idx]=i0f*(j0f*d0[IX(i0,j0)]+j1f*d0[IX(i0,j1)])
+            +i1f*(j0f*d0[IX(i1,j0)]+j1f*d0[IX(i1,j1)]);
+    }
+  }
+  setBnd(b,d);
+}
+
+function computeDivergence(){
+  for(let j=1;j<M-1;j++){
+    for(let i=1;i<N-1;i++){
+      const idx=IX(i,j);
+      dvg[idx]=-0.5*(u[IX(i+1,j)]-u[IX(i-1,j)]+v[IX(i,j+1)]-v[IX(i,j-1)]);
+    }
+  }
+}
+
+function solvePressure(){
+  for(let k=0;k<S.pressureIterations;k++){
+    for(let j=1;j<M-1;j++){
+      for(let i=1;i<N-1;i++){
+        const idx=IX(i,j);
+        prs[idx]=(dvg[idx]+prs[IX(i-1,j)]+prs[IX(i+1,j)]+prs[IX(i,j-1)]+prs[IX(i,j+1)])*0.25;
+      }
+    }
+    setBnd(0,prs);
+  }
+}
+
+function project(){
+  computeDivergence();
+  for(let i=0;i<size;i++) prs[i]=0;
+  solvePressure();
+  for(let j=1;j<M-1;j++){
+    for(let i=1;i<N-1;i++){
+      const idx=IX(i,j);
+      u[idx]-=0.5*(prs[IX(i+1,j)]-prs[IX(i-1,j)]);
+      v[idx]-=0.5*(prs[IX(i,j+1)]-prs[IX(i,j-1)]);
+    }
+  }
+  setBnd(1,u);setBnd(2,v);
+}
+
+function computeCurl(){
+  for(let j=1;j<M-1;j++){
+    for(let i=1;i<N-1;i++){
+      const idx=IX(i,j);
+      cr[idx]=0.5*((v[IX(i+1,j)]-v[IX(i-1,j)])-(u[IX(i,j+1)]-u[IX(i,j-1)]));
+    }
+  }
+}
+
+function vorticityConfinement(){
+  computeCurl();
+  const eps=S.vorticity;
+  const dt=S.dt;
+  if(eps<0.01)return;
+  for(let j=2;j<M-2;j++){
+    for(let i=2;i<N-2;i++){
+      const idx=IX(i,j);
+      const dcdx=(Math.abs(cr[IX(i+1,j)])-Math.abs(cr[IX(i-1,j)]))*0.5;
+      const dcdy=(Math.abs(cr[IX(i,j+1)])-Math.abs(cr[IX(i,j-1)]))*0.5;
+      const len=Math.sqrt(dcdx*dcdx+dcdy*dcdy)+1e-5;
+      const nx=dcdx/len, ny=dcdy/len;
+      const c=cr[idx];
+      u[idx]+=eps*dt*(ny*c);
+      v[idx]+=eps*dt*(-nx*c);
+    }
+  }
+}
+
+function fadeDye(){
+  const f=S.dyeFade;
+  for(let i=0;i<size;i++){dr[i]*=f;dg[i]*=f;db[i]*=f}
+}
+
+function splatDye(cx,cy,r,rr,rg,rb){
+  const r2=r*r;
+  const i0=Math.max(0,Math.floor(cx-r)), i1=Math.min(N-1,Math.ceil(cx+r));
+  const j0=Math.max(0,Math.floor(cy-r)), j1=Math.min(M-1,Math.ceil(cy+r));
+  for(let j=j0;j<=j1;j++){
+    for(let i=i0;i<=i1;i++){
+      const dx=i-cx, dy=j-cy;
+      const d2=dx*dx+dy*dy;
+      if(d2<r2){
+        const w=Math.exp(-d2/(r2*0.5));
+        const idx=IX(i,j);
+        dr[idx]+=rr*w; dg[idx]+=rg*w; db[idx]+=rb*w;
+      }
+    }
+  }
+}
+
+function splatVelocity(cx,cy,r,fx,fy){
+  const r2=r*r;
+  const i0=Math.max(0,Math.floor(cx-r)), i1=Math.min(N-1,Math.ceil(cx+r));
+  const j0=Math.max(0,Math.floor(cy-r)), j1=Math.min(M-1,Math.ceil(cy+r));
+  for(let j=j0;j<=j1;j++){
+    for(let i=i0;i<=i1;i++){
+      const dx=i-cx, dy=j-cy;
+      const d2=dx*dx+dy*dy;
+      if(d2<r2){
+        const w=Math.exp(-d2/(r2*0.5));
+        const idx=IX(i,j);
+        u[idx]+=fx*w; v[idx]+=fy*w;
+      }
+    }
+  }
+}
+
+function hsl2rgb(h,s,l){
+  h=((h%360)+360)%360;
+  const c=(1-Math.abs(2*l-1))*s;
+  const x=c*(1-Math.abs((h/60)%2-1));
+  const m=l-c/2;
+  let r=0,g=0,b=0;
+  if(h<60){r=c;g=x}
+  else if(h<120){r=x;g=c}
+  else if(h<180){g=c;b=x}
+  else if(h<240){g=x;b=c}
+  else if(h<300){r=x;b=c}
+  else{r=c;b=x}
+  return[(r+m),(g+m),(b+m)];
+}
+
+function runDemoEmitters(time){
+  if(!S.demoOn)return;
+  const numEmitters=3;
+  for(let e=0;e<numEmitters;e++){
+    const phase=e*Math.PI*2/numEmitters;
+    const orbitR=Math.min(N,M)*0.3;
+    const speed=0.4;
+    const ex=N/2+Math.cos(time*speed+phase)*orbitR;
+    const ey=M/2+Math.sin(time*speed+phase)*orbitR;
+    const hue=(time*40+e*120)%360;
+    const [rr,rg,rb]=hsl2rgb(hue,1,0.5);
+    const force=S.splatForce*0.5;
+    const dx=N/2-ex, dy=M/2-ey;
+    const dist=Math.sqrt(dx*dx+dy*dy)+0.01;
+    const fx=dx/dist*force*0.3;
+    const fy=dy/dist*force*0.3;
+    splatVelocity(ex,ey,S.splatRadius*1.5,fx,fy);
+    splatDye(ex,ey,S.splatRadius*1.2,rr*0.8,rg*0.8,rb*0.8);
+  }
+}
+
+function handleInput(){
+  if(!mouseInCanvas&&!mouseDown)return;
+  if(mouseDown){
+    const dx=mouseX-pmouseX, dy=mouseY-pmouseY;
+    const gi=Math.round(mouseX/canvasW*N);
+    const gj=Math.round(mouseY/canvasH*M);
+    const moved=Math.abs(dx)>0.5||Math.abs(dy)>0.5;
+    if(moved){
+      const fx=dx*0.5*S.splatForce*0.01;
+      const fy=dy*0.5*S.splatForce*0.01;
+      if(!rightDown&&!shiftKey){
+        hueTime+=0.02;
+        const hue=hueTime*60%360;
+        const [rr,rg,rb]=hsl2rgb(hue,1,0.5);
+        splatDye(gi,gj,S.splatRadius,rr,rg,rb);
+      }
+      splatVelocity(gi,gj,S.splatRadius*1.5,fx,fy);
+    } else {
+      if(!rightDown&&!shiftKey){
+        hueTime+=0.05;
+        const hue=hueTime*60%360;
+        const [rr,rg,rb]=hsl2rgb(hue,1,0.5);
+        splatDye(gi,gj,S.splatRadius*2,rr,rg,rb);
+        const burstForce=S.splatForce*0.3;
+        for(let a=0;a<8;a++){
+          const angle=a*Math.PI/4;
+          splatVelocity(gi,gj,S.splatRadius*2,Math.cos(angle)*burstForce*0.1,Math.sin(angle)*burstForce*0.1);
+        }
+      }
+    }
+    pmouseX=mouseX;pmouseY=mouseY;
+  }
+}
+
+function render(){
+  const mode=S.viewMode;
+  const d=pixBuf;
+  if(mode==='dye'){
+    for(let j=0;j<M;j++){
+      for(let i=0;i<N;i++){
+        const idx=IX(i,j);
+        const pi=(j*N+i)*4;
+        let r=dr[idx], g=dg[idx], b=db[idx];
+        r=r>0?Math.min(255,Math.pow(r,0.9)*256):0;
+        g=g>0?Math.min(255,Math.pow(g,0.9)*256):0;
+        b=b>0?Math.min(255,Math.pow(b,0.9)*256):0;
+        d[pi]=r;d[pi+1]=g;d[pi+2]=b;d[pi+3]=255;
+      }
+    }
+  } else if(mode==='velocity'){
+    for(let j=0;j<M;j++){
+      for(let i=0;i<N;i++){
+        const idx=IX(i,j);
+        const pi=(j*N+i)*4;
+        const uu=u[idx], vv=v[idx];
+        const speed=Math.sqrt(uu*uu+vv*vv);
+        const angle=Math.atan2(vv,uu);
+        const h=((angle/Math.PI)*180+180)%360;
+        const brightness=Math.min(1,speed*5);
+        const [r,g,b]=hsl2rgb(h,1,brightness*0.5+0.1);
+        d[pi]=r*255;d[pi+1]=g*255;d[pi+2]=b*255;d[pi+3]=255;
+      }
+    }
+  } else if(mode==='pressure'){
+    for(let j=0;j<M;j++){
+      for(let i=0;i<N;i++){
+        const idx=IX(i,j);
+        const pi=(j*N+i)*4;
+        const p=prs[idx];
+        const t=Math.max(-1,Math.min(1,p*10));
+        let r,g,b;
+        if(t<0){const s=-t;r=s*0.3;g=1-s*0.7;b=1}
+        else{r=1;g=1-t*0.7;b=1-t*0.7}
+        d[pi]=r*255;d[pi+1]=g*255;d[pi+2]=b*255;d[pi+3]=255;
+      }
+    }
+  } else if(mode==='curl'){
+    for(let j=0;j<M;j++){
+      for(let i=0;i<N;i++){
+        const idx=IX(i,j);
+        const pi=(j*N+i)*4;
+        const c=cr[idx];
+        const val=Math.max(0,Math.min(255,128+c*500));
+        d[pi]=val;d[pi+1]=val;d[pi+2]=val;d[pi+3]=255;
+      }
+    }
+  }
+  tempCtx.putImageData(imgData,0,0);
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(tempCanvas,0,0,canvasW,canvasH);
+
+  if(S.showArrows){
+    ctx.strokeStyle='rgba(255,255,255,0.4)';
+    ctx.lineWidth=1;
+    const step=Math.max(4,Math.round(Math.max(N,M)/40));
+    for(let j=step;j<M-step;j+=step){
+      for(let i=step;i<N-step;i+=step){
+        const idx=IX(i,j);
+        const sx=i/N*canvasW, sy=j/M*canvasH;
+        const scale=step/N*canvasW*3;
+        const ex=sx+u[idx]*scale, ey=sy+v[idx]*scale;
+        ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(ex,ey);ctx.stroke();
+      }
+    }
+  }
+}
+
+function step(){
+  const dt=S.dt;
+  handleInput();
+  runDemoEmitters(performance.now()*0.001);
+
+  [u,u0]=[u0,u]; [v,v0]=[v0,v];
+  diffuse(1,u0,u,S.viscosity,dt);
+  diffuse(2,v0,v,S.viscosity,dt);
+
+  project();
+
+  [u,u0]=[u0,u]; [v,v0]=[v0,v];
+  advect(1,u0,u0,v0,u0,dt);
+  advect(2,v0,v0,u0,v0,v0,dt);
+
+  project();
+
+  vorticityConfinement();
+
+  const channels=[
+    {d:dr,d0:dr0},
+    {d:dg,d0:dg0},
+    {d:db,d0:db0}
+  ];
+
+  channels.forEach(ch=>{
+    [ch.d,ch.d0]=[ch.d0,ch.d];
+    diffuse(0,ch.d0,ch.d,S.diffusion,dt);
+
+    [ch.d,ch.d0]=[ch.d0,ch.d];
+    advect(0,ch.d0,ch.d0,u,v,dt);
+    [ch.d,ch.d0]=[ch.d0,ch.d];
+  });
+
+  fadeDye();
+}
+
+function loop(timestamp){
+  requestAnimationFrame(loop);
+  if(S.paused)return;
+
+  const t0=performance.now();
+  step();
+  solverMs=performance.now()-t0;
+
+  render();
+
+  frameCount++;
+  if(timestamp-lastFpsTime>=1000){
+    fps=frameCount;
+    frameCount=0;lastFpsTime=timestamp;
+    document.getElementById('stats').innerHTML=
+      `FPS: ${fps}<br>Grid: ${N}×${M}<br>Solver: ${solverMs.toFixed(1)} ms`;
+  }
+}
+
+function togglePanel(){
+  document.getElementById('panel').classList.toggle('collapsed');
+  document.getElementById('toggle-panel').classList.toggle('shifted');
+}
+function togglePause(){
+  S.paused=!S.paused;
+  document.getElementById('btnPause').textContent=S.paused?'▶ Play (P)':'⏸ Pause (P)';
+  document.getElementById('btnPause').classList.toggle('active',S.paused);
+}
+function toggleDemo(){
+  S.demoOn=!S.demoOn;
+  document.getElementById('btnDemo').classList.toggle('active',S.demoOn);
+}
+function clearFields(){
+  for(let i=0;i<size;i++){u[i]=0;v[i]=0;dr[i]=0;dg[i]=0;db[i]=0;prs[i]=0;dvg[i]=0;cr[i]=0}
+}
+function screenshot(){
+  const link=document.createElement('a');
+  link.download='fluid_'+Date.now()+'.png';
+  link.href=canvas.toDataURL();
+  link.click();
+}
+
+canvas.addEventListener('mousedown',e=>{
+  e.preventDefault();
+  mouseDown=true;
+  rightDown=e.button===2;
+  shiftKey=e.shiftKey;
+  mouseX=e.clientX;mouseY=e.clientY;
+  pmouseX=mouseX;pmouseY=mouseY;
+  mouseInCanvas=true;
+});
+canvas.addEventListener('mousemove',e=>{
+  mouseX=e.clientX;mouseY=e.clientY;
+  mouseInCanvas=true;
+});
+canvas.addEventListener('mouseup',e=>{mouseDown=false;rightDown=false});
+canvas.addEventListener('mouseleave',()=>{mouseInCanvas=false;mouseDown=false});
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+
+canvas.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  const t=e.touches[0];
+  mouseDown=true;mouseInCanvas=true;
+  mouseX=t.clientX;mouseY=t.clientY;
+  pmouseX=mouseX;pmouseY=mouseY;
+},{passive:false});
+canvas.addEventListener('touchmove',e=>{
+  e.preventDefault();
+  const t=e.touches[0];
+  mouseX=t.clientX;mouseY=t.clientY;
+},{passive:false});
+canvas.addEventListener('touchend',e=>{mouseDown=false;mouseInCanvas=false});
+
+document.addEventListener('keydown',e=>{
+  if(e.key==='p'||e.key==='P')togglePause();
+  if(e.key==='c'||e.key==='C')clearFields();
+  if(e.key==='d'||e.key==='D')toggleDemo();
+  if(e.key==='s'||e.key==='S'){e.preventDefault();screenshot()}
+  if(e.key==='Shift')shiftKey=true;
+});
+document.addEventListener('keyup',e=>{if(e.key==='Shift')shiftKey=false});
+
+window.addEventListener('resize',()=>{
+  resizeCanvas();
+  initGrid(S.baseRes);
+});
+
+resizeCanvas();
+initGrid(S.baseRes);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

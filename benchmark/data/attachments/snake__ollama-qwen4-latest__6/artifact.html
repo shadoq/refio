@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Courier New', monospace;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: #fff;
+        }
+        #game-container {
+            text-align: center;
+        }
+        #canvas {
+            border: 3px solid #fff;
+            background: #000;
+            display: block;
+            margin: 20px auto;
+        }
+        #menu, #game-over {
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            border-radius: 10px;
+            border: 2px solid #0f0;
+        }
+        h1 {
+            font-size: 48px;
+            margin-bottom: 30px;
+            color: #0f0;
+            text-shadow: 0 0 10px #0f0;
+        }
+        h2 {
+            font-size: 32px;
+            margin-bottom: 20px;
+            color: #0f0;
+        }
+        .mode-button {
+            display: block;
+            width: 300px;
+            margin: 15px auto;
+            padding: 15px;
+            font-size: 20px;
+            font-family: 'Courier New', monospace;
+            background: #000;
+            color: #0f0;
+            border: 2px solid #0f0;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .mode-button:hover {
+            background: #0f0;
+            color: #000;
+            box-shadow: 0 0 20px #0f0;
+        }
+        #score-display {
+            font-size: 24px;
+            margin: 10px 0;
+            color: #0f0;
+        }
+        .hidden {
+            display: none !important;
+        }
+        #instructions {
+            font-size: 14px;
+            margin-top: 20px;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="menu">
+            <h1>SNAKE GAME</h1>
+            <button class="mode-button" onclick="startGame('human-vs-human')">Human vs Human</button>
+            <button class="mode-button" onclick="startGame('cpu-vs-human')">CPU vs Human</button>
+            <button class="mode-button" onclick="startGame('cpu-vs-cpu')">CPU vs CPU</button>
+            <div id="instructions">
+                Player 1: Arrow Keys | Player 2: WASD<br>
+                Press R to restart after game over
+            </div>
+        </div>
+        
+        <div id="game-over" class="hidden">
+            <h2>GAME OVER</h2>
+            <div id="final-score"></div>
+            <div id="instructions">Press R to restart</div>
+        </div>
+        
+        <div id="score-display" class="hidden"></div>
+        <canvas id="canvas" width="600" height="600"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const gridSize = 30;
+        const tileCount = 20;
+        const tileWidth = canvas.width / tileCount;
+        
+        let gameMode = null;
+        let gameLoop = null;
+        let gameSpeed = 150;
+        
+        class Snake {
+            constructor(x, y, color, isCPU = false) {
+                this.body = [{x, y}];
+                this.direction = {x: 1, y: 0};
+                this.nextDirection = {x: 1, y: 0};
+                this.color = color;
+                this.isCPU = isCPU;
+                this.grow = false;
+                this.alive = true;
+            }
+            
+            draw() {
+                this.body.forEach((segment, index) => {
+                    ctx.fillStyle = index === 0 ? this.color : this.color;
+                    ctx.fillRect(
+                        segment.x * tileWidth,
+                        segment.y * tileWidth,
+                        tileWidth - 1,
+                        tileWidth - 1
+                    );
+                });
+            }
+            
+            move() {
+                if (!this.alive) return;
+                
+                this.direction = this.nextDirection;
+                const head = {...this.body[0]};
+                head.x += this.direction.x;
+                head.y += this.direction.y;
+                
+                // Check wall collision
+                if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
+                    this.alive = false;
+                    return;
+                }
+                
+                // Check self collision
+                for (let segment of this.body) {
+                    if (head.x === segment.x && head.y === segment.y) {
+                        this.alive = false;
+                        return;
+                    }
+                }
+                
+                this.body.unshift(head);
+                if (!this.grow) {
+                    this.body.pop();
+                } else {
+                    this.grow = false;
+                }
+            }
+            
+            setDirection(x, y) {
+                // Prevent reversing into self
+                if (this.direction.x !== x || this.direction.y !== y) {
+                    if (!(this.direction.x === -x && this.direction.y === -y)) {
+                        this.nextDirection = {x, y};
+                    }
+                }
+            }
+            
+            getHead() {
+                return this.body[0];
+            }
+            
+            aiMove(food) {
+                if (!this.isCPU || !this.alive) return;
+                
+                const head = this.getHead();
+                const distances = [];
+                
+                // Calculate distances to food in 4 directions
+                const directions = [
+                    {x: 1, y: 0, name: 'right'},
+                    {x: -1, y: 0, name: 'left'},
+                    {x: 0, y: 1, name: 'down'},
+                    {x: 0, y: -1, name: 'up'}
+                ];
+                
+                for (let dir of directions) {
+                    const newX = head.x + dir.x;
+                    const newY = head.y + dir.y;
+                    
+                    // Check if move is valid
+                    if (newX < 0 || newX >= tileCount || newY < 0 || newY >= tileCount) {
+                        distances.push({dir, distance: Infinity});
+                        continue;
+                    }
+                    
+                    // Check self collision
+                    let collision = false;
+                    for (let segment of this.body) {
+                        if (newX === segment.x && newY === segment.y) {
+                            collision = true;
+                            break;
+                        }
+                    }
+                    
+                    if (collision) {
+                        distances.push({dir, distance: Infinity});
+                        continue;
+                    }
+                    
+                    // Calculate Manhattan distance to food
+                    const distance = Math.abs(newX - food.x) + Math.abs(newY - food.y);
+                    distances.push({dir, distance});
+                }
+                
+                // Sort by distance and pick best valid move
+                distances.sort((a, b) => a.distance - b.distance);
+                const bestMove = distances[0];
+                
+                if (bestMove.distance !== Infinity) {
+                    this.setDirection(bestMove.dir.x, bestMove.dir.y);
+                }
+            }
+        }
+        
+        let player1, player2, food;
+        let scores = {player1: 0, player2: 0};
+        
+        function initGame() {
+            player1 = new Snake(5, 15, '#0f0', gameMode === 'cpu-vs-human' || gameMode === 'cpu-vs-cpu');
+            player2 = new Snake(25, 15, '#f00', gameMode === 'cpu-vs-cpu');
+            
+            if (gameMode === 'human-vs-human') {
+                player1.isCPU = false;
+                player2.isCPU = false;
+            } else if (gameMode === 'cpu-vs-human') {
+                player1.isCPU = true;
+                player2.isCPU = false;
+            } else if (gameMode === 'cpu-vs-cpu') {
+                player1.isCPU = true;
+                player2.isCPU = true;
+            }
+            
+            scores = {player1: 0, player2: 0};
+            spawnFood();
+        }
+        
+        function spawnFood() {
+            let validPosition = false;
+            while (!validPosition) {
+                food = {
+                    x: Math.floor(Math.random() * tileCount),
+                    y: Math.floor(Math.random() * tileCount)
+                };
+                
+                validPosition = true;
+                // Check if food spawns on a snake
+                for (let segment of player1.body) {
+                    if (food.x === segment.x && food.y === segment.y) {
+                        validPosition = false;
+                        break;
+                    }
+                }
+                for (let segment of player2.body) {
+                    if (food.x === segment.x && food.y === segment.y) {
+                        validPosition = false;
+                        break;
+                    }
+                }
+            }
+        }
+        
+        function drawFood() {
+            ctx.fillStyle = '#ff0';
+            ctx.fillRect(
+                food.x * tileWidth,
+                food.y * tileWidth,
+                tileWidth - 1,
+                tileWidth - 1
+            );
+        }
+        
+        function checkFoodCollision(snake) {
+            const head = snake.getHead();
+            if (head.x === food.x && head.y === food.y) {
+                snake.grow = true;
+                if (snake === player1) {
+                    scores.player1++;
+                } else {
+                    scores.player2++;
+                }
+                spawnFood();
+                return true;
+            }
+            return false;
+        }
+        
+        function updateScoreDisplay() {
+            const display = document.getElementById('score-display');
+            let scoreText = '';
+            
+            if (gameMode === 'human-vs-human') {
+                scoreText = `Player 1 (Green): ${scores.player1} | Player 2 (Red): ${scores.player2}`;
+            } else if (gameMode === 'cpu-vs-human') {
+                scoreText = `CPU (Green): ${scores.player1} | You (Red): ${scores.player2}`;
+            } else if (gameMode === 'cpu-vs-cpu') {
+                scoreText = `CPU 1 (Green): ${scores.player1} | CPU 2 (Red): ${scores.player2}`;
+            }
+            
+            display.textContent = scoreText;
+        }
+        
+        function gameStep() {
+            // Clear canvas
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw grid lines (subtle)
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i <= tileCount; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * tileWidth, 0);
+                ctx.lineTo(i * tileWidth, canvas.height);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, i * tileWidth);
+                ctx.lineTo(canvas.width, i * tileWidth);
+                ctx.stroke();
+            }
+            
+            // AI moves
+            if (player1.isCPU) player1.aiMove(food);
+            if (player2.isCPU) player2.aiMove(food);
+            
+            // Move snakes
+            player1.move();
+            player2.move();
+            
+            // Check food collision
+            checkFoodCollision(player1);
+            checkFoodCollision(player2);
+            
+            // Draw everything
+            drawFood();
+            player1.draw();
+            player2.draw();
+            updateScoreDisplay();
+            
+            // Check game over
+            if (!player1.alive || !player2.alive) {
+                endGame();
+            }
+        }
+        
+        function startGame(mode) {
+            gameMode = mode;
+            document.getElementById('menu').classList.add('hidden');
+            document.getElementById('game-over').classList.add('hidden');
+            document.getElementById('score-display').classList.remove('hidden');
+            
+            initGame();
+            
+            if (gameLoop) clearInterval(gameLoop);
+            gameLoop = setInterval(gameStep, gameSpeed);
+        }
+        
+        function endGame() {
+            clearInterval(gameLoop);
+            gameLoop = null;
+            
+            const gameOverDiv = document.getElementById('game-over');
+            const finalScoreDiv = document.getElementById('final-score');
+            
+            let winner = '';
+            if (!player1.alive && !player2.alive) {
+                winner = "It's a tie!";
+            } else if (!player1.alive) {
+                winner = gameMode === 'human-vs-human' ? 'Player 2 (Red) wins!' : 
+                         gameMode === 'cpu-vs-human' ? 'CPU wins!' : 'CPU 2 (Red) wins!';
+            } else {
+                winner = gameMode === 'human-vs-human' ? 'Player 1 (Green) wins!' : 
+                         gameMode === 'cpu-vs-human' ? 'You win!' : 'CPU 1 (Green) wins!';
+            }
+            
+            finalScoreDiv.innerHTML = `
+                <p>${winner}</p>
+                <p>Final Score - Green: ${scores.player1} | Red: ${scores.player2}</p>
+            `;
+            
+            gameOverDiv.classList.remove('hidden');
+            document.getElementById('score-display').classList.add('hidden');
+        }
+        
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            if (!gameLoop && document.getElementById('game-over').classList.contains('hidden') === false) {
+                if (e.key.toLowerCase() === 'r') {
+                    document.getElementById('game-over').classList.add('hidden');
+                    startGame(gameMode);
+                }
+                return;
+            }
+            
+            if (!gameLoop) return;
+            
+            // Player 1 controls (Arrow keys)
+            if (!player1.isCPU) {
+                switch(e.key) {
+                    case 'ArrowUp':
+                        e.preventDefault();
+                        player1.setDirection(0, -1);
+                        break;
+                    case 'ArrowDown':
+                        e.preventDefault();
+                        player1.setDirection(0, 1);
+                        break;
+                    case 'ArrowLeft':
+                        e.preventDefault();
+                        player1.setDirection(-1, 0);
+                        break;
+                    case 'ArrowRight':
+                        e.preventDefault();
+                        player1.setDirection(1, 0);
+                        break;
+                }
+            }
+            
+            // Player 2 controls (WASD)
+            if (!player2.isCPU) {
+                switch(e.key.toLowerCase()) {
+                    case 'w':
+                        e.preventDefault();
+                        player2.setDirection(0, -1);
+                        break;
+                    case 's':
+                        e.preventDefault();
+                        player2.setDirection(0, 1);
+                        break;
+                    case 'a':
+                        e.preventDefault();
+                        player2.setDirection(-1, 0);
+                        break;
+                    case 'd':
+                        e.preventDefault();
+                        player2.setDirection(1, 0);
+                        break;
+                }
+            }
+        });
+    </script>
+</body>
+</html>

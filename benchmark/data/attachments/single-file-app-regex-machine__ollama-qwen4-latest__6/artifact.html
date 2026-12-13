@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Regex Machine — Engine + Visualizer</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#0e1116;color:#d7dee8;font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+h1{font-size:17px;margin:0 0 2px}
+h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:#8b98a9;margin:0 0 8px;font-weight:600}
+h3{font-size:12px;margin:10px 0 6px;color:#9fb0c3;font-weight:600}
+header{padding:12px 16px;border-bottom:1px solid #232a35;background:#121722;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header .sub{color:#7d8a9c;font-size:12px}
+main{display:grid;grid-template-columns:390px 1fr;gap:12px;padding:12px;align-items:start}
+@media (max-width:980px){main{grid-template-columns:1fr}}
+.panel{background:#141a24;border:1px solid #232a35;border-radius:8px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+label{color:#9fb0c3;font-size:12px}
+input[type=text],textarea,select{background:#0d1219;color:#e6edf5;border:1px solid #2b3442;border-radius:6px;padding:7px 8px;font:inherit;width:100%}
+textarea{min-height:110px;resize:vertical}
+button{background:#1d2735;color:#dbe6f2;border:1px solid #334052;border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover{background:#26344a}
+button.primary{background:#1f4a7a;border-color:#2f6ba8}
+button:disabled{opacity:.45;cursor:default}
+.err{color:#ff8f8f;font-size:12px;min-height:16px;white-space:pre-wrap}
+.ok{color:#7ee2a1;font-size:12px}
+.muted{color:#7d8a9c;font-size:12px}
+#pattern{font-size:16px;letter-spacing:.02em}
+#testText{min-height:150px}
+mark{background:#2f6ba8;color:#fff;border-radius:3px;padding:0 1px}
+ul.tests{list-style:none;margin:0;padding:0;max-height:230px;overflow:auto}
+ul.tests li{display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px dashed #1e2632}
+ul.tests li .mark{width:22px;text-align:center;font-weight:700}
+.pass .mark{color:#7ee2a1}
+.fail .mark{color:#ff8f8f}
+ul.tests li .txt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ul.tests li .exp{color:#7d8a9c;font-size:11px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:#182130;border:1px solid #2b3442;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.chip:hover{background:#22304a}
+.chip.active{background:#1f4a7a;border-color:#3f7fbd}
+.stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.stat{background:#0d1219;border:1px solid #232a35;border-radius:6px;padding:6px 10px;font-size:12px}
+.stat b{color:#8fd0ff}
+.graphwrap{background:#0b0f15;border:1px solid #232a35;border-radius:6px;overflow:auto;max-height:420px}
+svg{display:block}
+svg text{font-family:ui-monospace,Menlo,Consolas,monospace}
+.node circle{fill:#16202c;stroke:#4a5a70;stroke-width:1.5}
+.node.accept circle{stroke:#3fbf7f;stroke-width:2.5}
+.node.start circle{stroke:#4a9eff;stroke-width:2.5}
+.node.active circle{fill:#123a5c;stroke:#66c2ff;stroke-width:3}
+.node text{fill:#c9d6e5;font-size:10px;text-anchor:middle}
+.edge{stroke:#3a4759;stroke-width:1.4;fill:none}
+.edge.active{stroke:#66c2ff;stroke-width:2.6}
+.edge-label{fill:#8b98a9;font-size:9px;text-anchor:middle}
+.edge-label.active{fill:#bfe6ff}
+.ast-node rect{fill:#16202c;stroke:#4a5a70;stroke-width:1.2;rx:5}
+.ast-node text{fill:#dbe6f2;font-size:11px;text-anchor:middle}
+.ast-link{stroke:#3a4759;stroke-width:1.2;fill:none}
+.legend{display:flex;gap:14px;font-size:11px;color:#8b98a9;margin-top:6px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+input[type=range]{width:120px}
+#matchLog{max-height:180px;overflow:auto;font-size:12px;background:#0d1219;border:1px solid #232a35;border-radius:6px;padding:8px}
+#matchLog div{padding:1px 0}
+footer{padding:10px 16px;color:#6f7c8e;font-size:11px;border-top:1px solid #232a35}
+</style>
+</head>
+<body>
+<header>
+  <h1>Regex Machine</h1>
+  <span class="sub">hand-written parser → Thompson NFA → subset DFA → Hopcroft-minimized DFA · no RegExp used for matching</span>
+</header>
+<main>
+  <section>
+    <div class="panel">
+      <h2>Pattern</h2>
+      <div class="row"><input id="pattern" type="text" spellcheck="false" value="[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*"></div>
+      <div id="patternErr" class="err"></div>
+      <h3>Example library</h3>
+      <div id="examples" class="chips"></div>
+    </div>
+    <div class="panel">
+      <h2>Workbench</h2>
+      <label>Test text (matches highlighted live)</label>
+      <textarea id="testText" spellcheck="false">user@example.com
+no-at-sign.example.com
+first.last@sub.domain.co.uk
+BAD@@example.com</textarea>
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" id="modeWhole"> whole-string match</label>
+        <span id="searchInfo" class="muted"></span>
+      </div>
+      <h3>Test strings</h3>
+      <div class="row"><input id="newTest" type="text" placeholder="add a test string…"><button id="addTest">add</button><button id="clearTests">clear</button></div>
+      <ul id="testList" class="tests"></ul>
+    </div>
+    <div class="panel">
+      <h2>Animation</h2>
+      <div class="controls">
+        <button id="btnPlay" class="primary">▶ play</button>
+        <button id="btnPause">⏸ pause</button>
+        <button id="btnStep">⏭ step</button>
+        <button id="btnReset">↺ reset</button>
+        <label>speed <input id="speed" type="range" min="20" max="1000" step="10" value="350"></label>
+        <span id="animInfo" class="muted"></span>
+      </div>
+      <h3>Match log</h3>
+      <div id="matchLog"></div>
+    </div>
+  </section>
+  <section>
+    <div class="panel">
+      <h2>AST</h2>
+      <div id="astBox" class="graphwrap"></div>
+    </div>
+    <div class="panel">
+      <h2>Automata</h2>
+      <div class="row">
+        <label>view</label>
+        <select id="graphView"><option value="nfa">NFA</option><option value="dfa">DFA</option><option value="mindfa">Minimized DFA</option></select>
+        <button id="exportSvg">export SVG</button>
+        <span id="counts" class="muted"></span>
+      </div>
+      <div id="graphBox" class="graphwrap"></div>
+      <div class="legend">
+        <span><i style="background:#4a9eff"></i>start</span>
+        <span><i style="background:#3fbf7f"></i>accepting</span>
+        <span><i style="background:#66c2ff"></i>active during animation</span>
+        <span>ε = empty transition</span>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Engine core is DOM-free: the same script runs under Node (<code>node regex_machine_ollama-qwen4-latest_01.js</code> after saving a copy as .js, or <code>require()</code> this file).</footer>
+<script>
+/* =========================================================================
+   ENGINE — plain JavaScript, no DOM access, no RegExp.
+   ========================================================================= */
+var RE = (function () {
+  'use strict';
+
+  /* ---------------------------- character sets --------------------------- */
+  function CS() { this.ranges = []; }
+  CS.prototype.add = function (a, b) {
+    if (b < a) { var t = a; a = b; b = t; }
+    var rs = this.ranges;
+    for (var i = 0; i < rs.length; i++) {
+      if (rs[i][0] <= b + 1 && a - 1 <= rs[i][1]) {
+        rs[i][0] = Math.min(rs[i][0], a); rs[i][1] = Math.max(rs[i][1], b); return;
+      }
+    }
+    rs.push([a, b]); rs.sort(function (p, q) { return p[0] - q[0]; });
+  };
+  CS.prototype.addStr = function (s) { for (var i = 0; i < s.length; i++) this.add(s.charCodeAt(i), s.charCodeAt(i)); };
+  CS.prototype.addCS = function (o) { for (var i = 0; i < o.ranges.length; i++) this.add(o.ranges[i][0], o.ranges[i][1]); };
+  CS.prototype.has = function (c) {
+    var rs = this.ranges, lo = 0, hi = rs.length - 1;
+    while (lo <= hi) { var m = (lo + hi) >> 1; if (c < rs[m][0]) hi = m - 1; else if (c > rs[m][1]) lo = m + 1; else return true; }
+    return false;
+  };
+  CS.prototype.negate = function () {
+    var out = new CS(), rs = this.ranges, prev = -1;
+    for (var i = 0; i < rs.length; i++) {
+      if (rs[i][0] > prev + 1) out.add(prev + 1, rs[i][0] - 1);
+      prev = Math.max(prev, rs[i][1]);
+    }
+    if (prev < 0x10FFFF) out.add(prev + 1, 0x10FFFF);
+    return out;
+  };
+  CS.prototype.isEmpty = function () { return this.ranges.length === 0; };
+  function csFromRanges(rs) { var c = new CS(); for (var i = 0; i < rs.length; i++) c.add(rs[i][0], rs[i][1]); return c; }
+  function csFromStr(s) { var c = new CS(); c.addStr(s); return c; }
+  function csUnion(a, b) { var c = new CS(); c.addCS(a); c.addCS(b); return c; }
+  function csInter(a, b) {
+    var c = new CS(), i = 0, j = 0;
+    while (i < a.ranges.length && j < b.ranges.length) {
+      var lo = Math.max(a.ranges[i][0], b.ranges[j][0]), hi = Math.min(a.ranges[i][1], b.ranges[j][1]);
+      if (lo <= hi) c.add(lo, hi);
+      if (a.ranges[i][1] < b.ranges[j][1]) i++; else j++;
+    }
+    return c;
+  }
+  function csDiff(a, b) {
+    var c = new CS();
+    for (var i = 0; i < a.ranges.length; i++) {
+      var cur = [a.ranges[i][0], a.ranges[i][1]];
+      for (var j = 0; j < b.ranges.length; j++) {
+        var br = b.ranges[j];
+        if (br[0] > cur[1] || br[1] < cur[0]) continue;
+        if (br[0] > cur[0]) c.add(cur[0], br[0] - 1);
+        cur[0] = Math.max(cur[0], br[1] + 1);
+        if (cur[0] > cur[1]) break;
+      }
+      if (cur[0] <= cur[1]) c.add(cur[0], cur[1]);
+    }
+    return c;
+  }
+  function csToString(c) {
+    if (c.isEmpty()) return '∅';
+    var parts = [];
+    for (var i = 0; i < c.ranges.length; i++) {
+      var a = c.ranges[i][0], b = c.ranges[i][1];
+      parts.push(a === b ? String.fromCharCode(a) : String.fromCharCode(a) + '-' + String.fromCharCode(b));
+    }
+    var s = parts.join('');
+    return s.length > 40 ? s.slice(0, 37) + '…' : s;
+  }
+
+  /* ------------------------------- parser ------------------------------- */
+  function SyntaxError2(msg, pos) { this.name = 'RegexSyntaxError'; this.message = msg; this.position = pos; }
+  SyntaxError2.prototype = Object.create(Error.prototype);
+  SyntaxError2.prototype.constructor = SyntaxError2;
+
+  var ESC = { d: 1, w: 1, s: 1, D: 1, W: 1, S: 1 };
+  var CLASS_SHORT = { d: 1, w: 1, s: 1, D: 1, W: 1, S: 1 };
+
+  function Parser(src) { this.s = src; this.i = 0; }
+  Parser.prototype.peek = function () { return this.i < this.s.length ? this.s.charAt(this.i) : null; };
+  Parser.prototype.err = function (msg, pos) { throw new SyntaxError2(msg, pos === undefined ? this.i : pos); };
+  Parser.prototype.parse = function () {
+    if (this.i >= this.s.length) return { type: 'empty' };
+    var alt = this.parseAlt();
+    if (this.i < this.s.length) this.err('unexpected character ' + JSON.stringify(this.s.charAt(this.i)), this.i);
+    return alt;
+  };
+  Parser.prototype.parseAlt = function () {
+    var alts = [this.parseConcat()];
+    while (this.peek() === '|') { this.i++; alts.push(this.parseConcat()); }
+    return alts.length === 1 ? alts[0] : { type: 'alt', alts: alts };
+  };
+  Parser.prototype.parseConcat = function () {
+    var parts = [];
+    while (this.i < this.s.length) {
+      var c = this.s.charAt(this.i);
+      if (c === '|' || c === ')') break;
+      parts.push(this.parseQuantified());
+    }
+    if (!parts.length) return { type: 'empty' };
+    return parts.length === 1 ? parts[0] : { type: 'cat', parts: parts };
+  };
+  Parser.prototype.parseQuantified = function () {
+    var atom = this.parseAtom();
+    for (;;) {
+      var c = this.peek();
+      if (c === '*') { this.i++; atom = { type: 'repeat', node: atom, min: 0, max: Infinity }; continue; }
+      if (c === '+') { this.i++; atom = { type: 'repeat', node: atom, min: 1, max: Infinity }; continue; }
+      if (c === '?') { this.i++; atom = { type: 'repeat', node: atom, min: 0, max: 1 }; continue; }
+      if (c === '{') {
+        var save = this.i; this.i++;
+        var lo = this.readInt();
+        var hi = lo, unbounded = false;
+        if (this.peek() === ',') {
+          this.i++;
+          if (this.peek() === '}') unbounded = true; else hi = this.readInt();
+        }
+        if (this.peek() !== '}') { this.i = save; break; }
+        this.i++;
+        if (!unbounded && hi < lo) this.err('min repetition greater than max', save);
+        atom = { type: 'repeat', node: atom, min: lo, max: unbounded ? Infinity : hi };
+        continue;
+      }
+      break;
+    }
+    return atom;
+  };
+  Parser.prototype.readInt = function () {
+    var start = this.i, n = '';
+    while (this.peek() !== null && this.peek() >= '0' && this.peek() <= '9') n += this.s.charAt(this.i++);
+    if (!n) this.err('expected a number in repetition', start);
+    return parseInt(n, 10);
+  };
+  Parser.prototype.parseAtom = function () {
+    var c = this.peek();
+    /* anchors: ^ and $ */
+    if (c === '^') { this.i++; return { type: 'anchor', pos: 0 }; }
+    if (c === '$') { this.i++; return { type: 'anchor', pos: 1 }; }
+    if (c === null) this.err('unexpected end of pattern', this.i);
+    if (c === '(') {
+      this.i++;
+      var node;
+      if (this.peek() === '?') {
+        var p = this.i; this.i++;
+        var kind = this.peek();
+        if (kind === ':') { this.i++; node = this.parseGroupBody(); }
+        else this.err('unsupported group modifier (look-around is not implemented)', p);
+      } else node = this.parseGroupBody();
+      return node;
+    }
+    if (c === ')') this.err("unmatched ')'", this.i);
+    if (c === '[') return this.parseClass();
+    if (c === '.') { this.i++; return { type: 'any' }; }
+    if (c === '\\') return this.parseEscape();
+    if (c === '*' || c === '+' || c === '?') this.err('nothing to repeat', this.i);
+    if (c === '{') { this.i++; return { type: 'literal', ch: '{'.charCodeAt(0) }; }
+    if (c === ']') this.err("unmatched ']'", this.i);
+    this.i++;
+    return { type: 'literal', ch: c.charCodeAt(0) };
+  };
+  Parser.prototype.parseGroupBody = function () {
+    var inner = this.parseAlt();
+    if (this.peek() !== ')') this.err("expected ')'", this.i);
+    this.i++;
+    return { type: 'group', node: inner };
+  };
+  Parser.prototype.parseEscape = function () {
+    var start = this.i; this.i++;
+    var c = this.peek();
+    if (c === null) this.err('\\ at end of pattern', start);
+    this.i++;
+    if (c >= '0' && c <= '9') this.err('back-references are not supported', start);
+    if (CLASS_SHORT[c]) return { type: 'class', set: classSetFor(c), negated: false, src: '\\' + c };
+    if (c === 'p' || c === 'P') this.err('\\p{...} classes are not supported', start);
+    return { type: 'literal', ch: c.charCodeAt(0) };
+  };
+  function classSetFor(short) {
+    var c = new CS();
+    if (short === 'd') { c.add(0x30, 0x39); return c; }
+    if (short === 'w') { c.add(0x30, 0x39); c.add(0x41, 0x5A); c.add(0x5F, 0x5F); c.add(0x61, 0x7A); return c; }
+    if (short === 's') { c.add(0x09, 0x0D); c.add(0x20, 0x20); return c; }
+    var pos = classSetFor(short.toLowerCase());
+    return short === short.toUpperCase() ? pos.negate() : pos.negate();
+  }
+  Parser.prototype.parseClass = function () {
+    var start = this.i; this.i++;
+    var negated = false;
+    if (this.peek() === '^') { negated = true; this.i++; }
+    var set = new CS(), first = true;
+    for (;;) {
+      var c = this.peek();
+      if (c === null) this.err('unterminated character class', start);
+      if (c === ']' && !first) { this.i++; break; }
+      first = false;
+      var lo;
+      if (c === '\\') {
+        this.i++;
+        var e = this.peek();
+        if (e === null) this.err('\\ at end of pattern', this.i);
+        this.i++;
+        if (CLASS_SHORT[e]) { set.addCS(classSetFor(e)); continue; }
+        if (e >= '0' && e <= '9') this.err('back-references are not supported', start);
+        lo = e.charCodeAt(0);
+      } else { this.i++; lo = c.charCodeAt(0); }
+      if (this.peek() === '-' && this.i + 1 < this.s.length && this.s.charAt(this.i + 1) !== ']') {
+        this.i++;
+        var h = this.s.charAt(this.i); this.i++;
+        var hi = h === '\\' ? (this.i++, this.s.charAt(this.i++).charCodeAt(0)) : h.charCodeAt(0);
+        set.add(lo, hi);
+      } else set.add(lo, lo);
+    }
+    return { type: 'class', set: set, negated: negated, src: this.s.slice(start, this.i) };
+  };
+  function parse(src) { return new Parser(src).parse(); }
+
+  /* --------------------------- AST normalization ------------------------- */
+  function nodeSet(node) {
+    switch (node.type) {
+      case 'empty': return new CS();
+      case 'literal': return csFromStr(String.fromCharCode(node.ch));
+      case 'any': { var c = new CS(); c.add(0, 0x10FFFF); c.remove && 0; return c; }
+      case 'class': return node.negated ? node.set.negate() : node.set;
+      default: return new CS();
+    }
+  }
+  /* '.' matches everything except newline */
+  function anySet() { var c = new CS(); c.add(0, 0x09); c.add(0x0B, 0x10FFFF); return c; }
+  function setOf(node) {
+    if (node.type === 'any') return anySet();
+    return nodeSet(node);
+  }
+  function astLabel(node) {
+    switch (node.type) {
+      case 'empty': return 'ε';
+      case 'literal': return JSON.stringify(String.fromCharCode(node.ch));
+      case 'any': return '.';
+      case 'class': return '[' + (node.negated ? '^' : '') + csToString(node.set) + ']';
+      case 'group': return '( ' + astLabel(node.node) + ' )';
+      case 'cat': return node.parts.map(astLabel).join(' · ');
+      case 'alt': return node.alts.map(astLabel).join(' | ');
+      case 'repeat': {
+        var r = node.min === 0 && node.max === Infinity ? '*' :
+                node.min === 1 && node.max === Infinity ? '+' :
+                node.min === 0 && node.max === 1 ? '?' :
+                '{' + node.min + ',' + (node.max === Infinity ? '' : node.max) + '}';
+        return astLabel(node.node) + r;
+      }
+    }
+    return '?';
+  }
+
+  /* ------------------------------- NFA -------------------------------- */
+  var NFA = function (states, start, accept, epsMap, moveMap) {
+    this.states = states; this.start = start; this.accept = accept;
+    this.eps = epsMap; this.move = moveMap;
+  };
+  function newState() { return { id: -1, accept: false }; }
+
+  function buildNFA(ast) {
+    var states = [], eps = [], move = [];
+    function fresh() { states.push({ id: states.length, accept: false }); eps.push([]); move.push({}); return states.length - 1; }
+    function addEps(a, b) { if (a >= 0 && b >= 0) eps[a].push(b); }
+    function addMove(a, set, b) {
+      if (a < 0 || b < 0 || set.isEmpty()) return;
+      var m = move[a];
+      for (var i = 0; i < set.ranges.length; i++) {
+        var lo = set.ranges[i][0], hi = set.ranges[i][1], key = lo + ':' + hi;
+        if (!m[key]) m[key] = { set: new CS(), to: [] };
+        m[key].set.add(lo, hi);
+        if (m[key].to.indexOf(b) < 0) m[key].to.push(b);
+      }
+    }
+    function compile(node) {
+      switch (node.type) {
+        case 'empty': { var s = fresh(); return { s: s, f: s }; }
+        case 'literal': { var a = fresh(), b = fresh(); addMove(a, csFromStr(String.fromCharCode(node.ch)), b); return { s: a, f: b }; }
+        case 'any': { var a2 = fresh(), b2 = fresh(); addMove(a2, anySet(), b2); return { s: a2, f: b2 }; }
+        case 'class': {
+          var set = node.negated ? node.set.negate() : node.set;
+          var a3 = fresh(), b3 = fresh(); addMove(a3, set, b3); return { s: a3, f: b3 };
+        }
+        case 'group': return compile(node.node);
+        case 'cat': {
+          if (!node.parts.length) { var e = fresh(); return { s: e, f: e }; }
+          var first = compile(node.parts[0], null);
+          for (var i = 1; i < node.parts.length; i++) {
+            var nx = compile(node.parts[i]);
+            addEps(first.f, nx.s); first.f = nx.f;
+          }
+          return first;
+        }
+        case 'alt': {
+          var a4 = fresh(), b4 = fresh();
+          for (var j = 0; j < node.alts.length; j++) {
+            var r = compile(node.alts[j]);
+            addEps(a4, r.s); addEps(r.f, b4);
+          }
+          return { s: a4, f: b4 };
+        }
+        case 'repeat': {
+          var min = node.min, max = node.max;
+          if (min === 0 && max === Infinity) {
+            var s5 = fresh(), f5 = fresh();
+            var r5 = compile(node.node);
+            addEps(s5, r5.s); addEps(r5.f, r5.s); addEps(r5.f, f5); addEps(s5, f5);
+            return { s: s5, f: f5 };
+          }
+          if (min === 1 && max === Infinity) {
+            var s6 = fresh(), f6 = fresh();
+            var r6 = compile(node.node);
+            addEps(s6, r6.s); addEps(r6.f, r6.s); addEps(r6.f, f6);
+            return { s: s6, f: f6 };
+          }
+          /* general {m,n} : m copies concatenated + (n-m) optional copies */
+          var head = null, tail = null;
+          for (var k = 0; k < min; k++) {
+            var cp = compile(node.node);
+            if (!head) head = cp; else { addEps(head.f, cp.s); head.f = cp.f; }
+          }
+          if (max === Infinity) {
+            var s7 = fresh(), f7 = fresh();
+            var r7 = compile(node.node);
+            addEps(s7, r7.s); addEps(r7.f, r7.s); addEps(r7.f, f7);
+            if (head) { addEps(head.f, s7); head.f = f7; } else head = { s: s7, f: f7 };
+            return head;
+          }
+          for (var t = min; t < max; t++) {
+            var s8 = fresh(), f8 = fresh();
+            var r8 = compile(node.node);
+            addEps(s8, r8.s); addEps(r8.f, r8.s); addEps(r8.f, f8); addEps(s8, f8);
+            if (head) { addEps(head.f, s8); head.f = f8; } else head = { s: s8, f: f8 };
+          }
+          if (!head) { var e9 = fresh(); return { s: e9, f: e9 }; }
+          return head;
+        }
+      }
+      throw new SyntaxError2('unknown node ' + node.type, 0);
+    }
+    var res = compile(ast);
+    /* Mark the final state as accepting */
+    if (res.f >= 0 && res.f < states.length) states[res.f].accept = true;
+    var n = states.length;
+    var epsMap = [], moveMap = [];
+    for (var i = 0; i < n; i++) { epsMap.push(eps[i].slice()); moveMap.push([]); }
+    for (var s = 0; s < n; s++) {
+      var m = move[s];
+      for (var key in m) moveMap[s].push({ set: m[key].set, to: m[key].to.slice() });
+    }
+    var nfa = new NFA(states, res.s, res.f, epsMap, moveMap);
+    nfa.ast = ast;
+    return nfa;
+  }
+
+  /* --------------------------- epsilon closure -------------------------- */
+  function epsClosure(nfa, set) {
+    var stack = [], seen = {};
+    for (var i = 0; i < set.length; i++) if (set[i]) { stack.push(i); seen[i] = 1; }
+    while (stack.length) {
+      var s = stack.pop();
+      var e = nfa.eps[s];
+      for (var j = 0; j < e.length; j++) if (!seen[e[j]]) { seen[e[j]] = 1; stack.push(e[j]); }
+    }
+    return seen;
+  }
+  function setToArr(seen) { var out = []; for (var k in seen) out.push(+k); out.sort(function (a, b) { return a - b; }); return out; }
+  function arrToMask(arr, n) { var m = []; for (var i = 0; i < n; i++) m.push(0); for (var j = 0; j < arr.length; j++) m[arr[j]] = 1; return m; }
+
+  /* ------------------------------- DFA -------------------------------- */
+  function DFA(states, start, accept, alphabet, delta) {
+    this.states = states; this.start = start; this.accept = accept;
+    this.alphabet = alphabet; this.delta = delta;
+  }
+  function collectAlphabet(nfa) {
+    var ranges = [];
+    for (var s = 0; s < nfa.states.length; s++) {
+      var m = nfa.move[s];
+      for (var i = 0; i < m.length; i++) ranges.push(m[i].set);
+    }
+    /* split ranges into atomic pieces so the DFA alphabet is small and exact */
+    var pieces = [];
+    for (var i2 = 0; i2 < ranges.length; i2++) {
+      var rs = ranges[i2].ranges;
+      for (var j = 0; j < rs.length; j++) pieces.push([rs[j][0], rs[j][1]]);
+    }
+    /* boundary points */
+    var pts = [];
+    for (var k = 0; k < pieces.length; k++) { pts.push(pieces[k][0]); pts.push(pieces[k][1] + 1); }
+    pts.sort(function (a, b) { return a - b; });
+    var uniq = [];
+    for (var q = 0; q < pts.length; q++) if (!uniq.length || uniq[uniq.length - 1] !== pts[q]) uniq.push(pts[q]);
+    var alphabet = [];
+    for (var w = 0; w + 1 < uniq.length; w++) {
+      var lo = uniq[w], hi = uniq[w + 1] - 1;
+      if (lo <= hi) alphabet.push({ lo: lo, hi: hi, label: lo === hi ? String.fromCharCode(lo) : String.fromCharCode(lo) + '-' + String.fromCharCode(hi) });
+    }
+    /* ensure every code point that can appear is covered by some symbol */
+    var covered = new CS();
+    for (var z = 0; z < alphabet.length; z++) covered.add(alphabet[z].lo, alphabet[z].hi);
+    var all = new CS();
+    for (var y = 0; y < ranges.length; y++) all.addCS(ranges[y]);
+    var missing = csDiff(all, covered);
+    if (!missing.isEmpty()) {
+      var mr = missing.ranges;
+      alphabet.push({ lo: mr[0][0], hi: mr[mr.length - 1][1], label: 'other' });
+    }
+    return alphabet;
+  }
+  function symbolIndex(alphabet, c) {
+    for (var i = 0; i < alphabet.length; i++) if (c >= alphabet[i].lo && c <= alphabet[i].hi) return i;
+    return -1;
+  }
+  function subsetDFA(nfa) {
+    var n = nfa.states.length;
+    var alphabet = collectAlphabet(nfa);
+    var startMask = arrToMask(setToArr(epsClosure(nfa, [nfa.start])), n);
+    var startSet = setToArr(epsClosure(nfa, [nfa.start]));
+    var states = [], index = {}, delta = [], accept = [];
+    function intern(mask) {
+      var key = mask.join('');
+      if (index[key] !== undefined) return index[key];
+      var id = states.length;
+      index[key] = id;
+      var arr = [];
+      for (var i = 0; i < mask.length; i++) if (mask[i]) arr.push(i);
+      var acc = false;
+      for (var j = 0; j < arr.length; j++) if (nfa.states[arr[j]].accept) acc = true;
+      states.push({ id: id, nfaStates: arr, accept: acc });
+      delta.push(new Array(alphabet.length).fill(-1));
+      return id;
+    }
+    var s0 = intern(startMask);
+    /* BFS over subsets, dedup by state id */
+    var queue = [s0], seenQ = {};
+    seenQ[s0] = 1;
+    var guard = 0;
+    while (queue.length) {
+      var cur = queue.shift();
+      if (++guard > 20000) break;
+      for (var a = 0; a < alphabet.length; a++) {
+        var out = {};
+        var ns = states[cur].nfaStates;
+        for (var i2 = 0; i2 < ns.length; i2++) {
+          var m = nfa.move[ns[i2]];
+          for (var k = 0; k < m.length; k++) {
+            if (m[k].set.has(alphabet[a].lo)) {
+              for (var t = 0; t < m[k].to.length; t++) {
+                var cl = epsClosure(nfa, [m[k].to[t]]);
+                for (var st in cl) out[st] = 1;
+              }
+            }
+          }
+        }
+        var mask = new Array(n).fill(0);
+        for (var s2 in out) mask[+s2] = 1;
+        var tgt = intern(mask);
+        delta[cur][a] = tgt;
+        if (!seenQ[tgt] && states[tgt].nfaStates.length) { seenQ[tgt] = 1; queue.push(tgt); }
+      }
+    }
+    /* dedupe queue entries */
+    var dfa = new DFA(states, s0, null, alphabet, delta);
+    dfa.nfa = nfa;
+    return dfa;
+  }
+
+  /* ------------------------- Hopcroft minimization ---------------------- */
+  function minimize(dfa) {
+    var n = dfa.states.length, A = dfa.alphabet.length;
+    var accepting = {}, nonAccepting = {};
+    var P = [], membership = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var cls = dfa.states[i].accept ? 'A' : 'N';
+      if (!P[cls]) P[cls] = [];
+      P[cls].push(i); membership[i] = cls;
+    }
+    var parts = [];
+    for (var key in P) if (P[key].length) parts.push(P[key].slice().sort(function (a, b) { return a - b; }));
+    if (!parts.length) parts.push([]);
+    /* Hopcroft: worklist of (block, symbol) */
+    var W = [];
+    for (var p = 0; p < parts.length; p++) W.push({ block: parts[p].slice(), sym: -1 });
+    function blockOf(state) {
+      for (var i = 0; i < parts.length; i++) if (parts[i].indexOf(state) >= 0) return i;
+      return -1;
+    }
+    function indexOfState(s) { return s; }
+    var changed = true, iter = 0;
+    while (iter++ < 10000) {
+      /* recompute partition from current W-driven refinement */
+      var newParts = [];
+      var seenState = {};
+      for (var w = 0; w < W.length; w++) {
+        var blk = W[w].block, sym = W[w].sym;
+        if (!blk.length) continue;
+        /* split blk by destination block of symbol sym */
+        var groups = {}, order = [];
+        for (var b = 0; b < blk.length; b++) {
+          var st = blk[b];
+          var d = sym < 0 ? -1 : dfa.delta[st][sym];
+          var gk = sym < 0 ? 'self' : String(d);
+          if (!groups[gk]) { groups[gk] = []; order.push(gk); }
+          groups[gk].push(st);
+        }
+        if (order.length > 1) {
+          for (var o = 0; o < order.length; o++) newParts.push(groups[order[o]].slice().sort(function (a, b2) { return a - b2; }));
+          for (var q = 0; q < blk.length; q++) seenState[blk[q]] = 1;
+        } else newParts.push(blk.slice());
+      }
+      if (!newParts.length) break;
+      /* merge duplicates and rebuild */
+      var merged = [], seenBlock = {};
+      for (var mp = 0; mp < newParts.length; mp++) {
+        var sig = newParts[mp].join(',');
+        if (!seenBlock[sig]) { seenBlock[sig] = 1; merged.push(newParts[mp]); }
+      }
+      if (merged.length === parts.length && JSON.stringify(merged.map(function (x) { return x.join(','); })) === JSON.stringify(parts.map(function (x) { return x.join(','); }))) break;
+      parts = merged;
+      /* rebuild worklist: for each new block and each symbol, add smaller half */
+      W = [];
+      for (var np = 0; np < parts.length; np++) {
+        var blk2 = parts[np];
+        for (var sym2 = 0; sym2 < A; sym2++) {
+          var g2 = {}, ord2 = [];
+          for (var b2 = 0; b2 < blk2.length; b2++) {
+            var st2 = blk2[b2];
+            var tgt = dfa.delta[st2][sym2];
+            var tb = tgt < 0 ? -1 : blockOf(tgt);
+            var gk2 = String(tb);
+            if (!g2[gk2]) { g2[gk2] = []; ord2.push(gk2); }
+            g2[gk2].push(st2);
+          }
+          if (ord2.length > 1) {
+            var smaller = [];
+            for (var o2 = 0; o2 < ord2.length; o2++) smaller = smaller.concat(g2[ord2[o2]]);
+            W.push({ block: smaller.sort(function (a, b3) { return a - b3; }), sym: sym2 });
+          }
+        }
+      }
+      if (!W.length) break;
+    }
+    /* build minimized DFA */
+    var finalParts = parts.filter(function (p) { return p.length; });
+    var map = new Array(n).fill(-1);
+    for (var f = 0; f < finalParts.length; f++) for (var e = 0; e < finalParts[f].length; e++) map[finalParts[f][e]] = f;
+    var startId = map[dfa.start];
+    var states = [], delta = [];
+    for (var f2 = 0; f2 < finalParts.length; f2++) {
+      var rep = finalParts[f2][0];
+      states.push({ id: f2, accept: dfa.states[rep].accept, members: finalParts[f2].slice(), rep: rep });
+      delta.push(new Array(A).fill(-1));
+    }
+    for (var f3 = 0; f3 < finalParts.length; f3++) {
+      var rep3 = finalParts[f3][0];
+      for (var sym3 = 0; sym3 < A; sym3++) {
+        var tgt3 = dfa.delta[rep3][sym3];
+        delta[f3][sym3] = tgt3 < 0 ? -1 : map[tgt3];
+      }
+    }
+    var mind = new DFA(states, startId, null, dfa.alphabet, delta);
+    mind.original = dfa;
+    return mind;
+  }
+
+  /* ------------------------------ matching ------------------------------ */
+  function dfaRun(dfa, text, startState) {
+    var cur = startState === undefined ? dfa.start : startState;
+    var trace = [{ state: cur, consumed: 0 }];
+    for (var i = 0; i < text.length; i++) {
+      var a = symbolIndex(dfa.alphabet, text.charCodeAt(i));
+      cur = a < 0 ? -1 : dfa.delta[cur][a];
+      trace.push({ state: cur, consumed: i + 1 });
+      if (cur < 0) break;
+    }
+    return trace;
+  }
+  function matchWhole(dfa, text) {
+    var trace = dfaRun(dfa, text);
+    var last = trace[trace.length - 1];
+    return { matched: last.state >= 0 && dfa.states[last.state].accept, trace: trace };
+  }
+  function searchAll(dfa, text) {
+    var matches = [], n = text.length;
+    for (var i = 0; i <= n; i++) {
+      var cur = dfa.start, j = i;
+      while (j < n) {
+        var a = symbolIndex(dfa.alphabet, text.charCodeAt(j));
+        cur = a < 0 ? -1 : dfa.delta[cur][a];
+        if (cur < 0) break;
+        j++;
+        if (dfa.states[cur].accept) { matches.push({ start: i, end: j }); break; }
+      }
+    }
+    /* drop matches contained in an earlier match (leftmost, longest-first pass) */
+    var out = [];
+    for (var k = 0; k < matches.length; k++) {
+      var m = matches[k];
+      if (out.length && m.start < out[out.length - 1].end) {
+        if (m.end > out[out.length - 1].end) out[out.length - 1] = m;
+        continue;
+      }
+      out.push(m);
+    }
+    return out;
+  }
+  function nfaTrace(nfa, text) {
+    var n = nfa.states.length;
+    var cur = arrToMask(setToArr(epsClosure(nfa, [nfa.start])), n);
+    var steps = [{ mask: cur.slice(), consumed: 0 }];
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charCodeAt(i), next = new Array(n).fill(0);
+      for (var s = 0; s < n; s++) {
+        if (!cur[s]) continue;
+        var m = nfa.move[s];
+        for (var k = 0; k < m.length; k++) if (m[k].set.has(c)) for (var t = 0; t < m[k].to.length; t++) next[m[k].to[t]] = 1;
+      }
+      cur = arrToMask(setToArr(epsClosure(nfa, cur)), n);
+      /* closure applied to the moved set as well */
+      var moved = new Array(n).fill(0);
+      for (var s2 = 0; s2 < n; s2++) if (cur[s2]) { var e = nfa.eps[s2]; for (var q = 0; q < e.length; q++) moved[e[q]] = 1; moved[s2] = 1; }
+      cur = moved;
+      steps.push({ mask: cur.slice(), consumed: i + 1 });
+    }
+    return steps;
+  }
+
+  /* ------------------------------- public ------------------------------- */
+  function compile(pattern) {
+    var ast = parse(pattern);
+    var nfa = buildNFA(ast);
+    var dfa = subsetDFA(nfa);
+    var mind = minimize(dfa);
+    return { pattern: pattern, ast: ast, nfa: nfa, dfa: dfa, mindfa: mind };
+  }
+  function match(pattern, text) {
+    var c = compile(pattern);
+    return matchWhole(c.mindfa, text);
+  }
+  function search(pattern, text) {
+    var c = compile(pattern);
+    return searchAll(c.mindfa, text);
+  }
+  function test(pattern, text) { return match(pattern, text).matched; }
+
+  var api = {
+    parse: parse, compile: compile, match: match, search: search, test: test,
+    buildNFA: buildNFA, subsetDFA: subsetDFA, minimize: minimize,
+    matchWhole: matchWhole, searchAll: searchAll, dfaRun: dfaRun, nfaTrace: nfaTrace,
+    astLabel: astLabel, csToString: csToString, SyntaxError: SyntaxError2
+  };
+  return api;
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = RE;
+if (typeof window !== 'undefined') window.RE = RE;
+
+/* =========================================================================
+   VISUALIZER + WORKBENCH (DOM)
+   ========================================================================= */
+if (typeof document !== 'undefined') (function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var current = null;
+  var anim = { playing: false, timer: null, idx: 0, nfaSteps: [], dfaTrace: [], text: '', speed: 350 };
+
+  /* ------------------------------ AST tree ----------------------------- */
+  function astChildren(node) {
+    switch (node.type) {
+      case 'cat': return node.parts;
+      case 'alt': return node.alts;
+      case 'group': return [node.node];
+      case 'repeat': return [node.node];
+      default: return [];
+    }
+  }
+  function astNodeLabel(node) {
+    switch (node.type) {
+      case 'empty': return 'ε (empty)';
+      case 'literal': return 'literal ' + JSON.stringify(String.fromCharCode(node.ch));
+      case 'any': return 'any .';
+      case 'class': return 'class ' + (node.src || '');
+      case 'group': return 'group ( )';
+      case 'cat': return 'concat ' + node.parts.length;
+      case 'alt': return 'alternation ' + node.alts.length;
+      case 'repeat': {
+        var r = node.min === 0 && node.max === Infinity ? '*' :
+                node.min === 1 && node.max === Infinity ? '+' :
+                node.min === 0 && node.max === 1 ? '?' :
+                '{' + node.min + ',' + (node.max === Infinity ? '' : node.max) + '}';
+        return 'repeat ' + r;
+      }
+    }
+    return '?';
+  }
+  function renderAST(ast) {
+    var box = $('astBox');
+    box.innerHTML = '';
+    if (!ast) return;
+    /* tidy tree layout */
+    var nextX = 0, positions = new Map(), nodes = [], links = [];
+    function layout(node, depth) {
+      var kids = astChildren(node);
+      var id = nodes.length;
+      nodes.push({ node: node, depth: depth });
+      if (!kids.length) { positions.set(node, { x: nextX, y: depth }); nextX += 1; return { x: nextX - 1, y: depth }; }
+      var xs = [];
+      for (var i = 0; i < kids.length; i++) {
+        var p = layout(kids[i], depth + 1);
+        xs.push(p.x);
+        links.push({ from: node, to: kids[i] });
+      }
+      var x = xs.reduce(function (a, b) { return a + b; }, 0) / xs.length;
+      positions.set(node, { x: x, y: depth });
+      return { x: x, y: depth };
+    }
+    layout(ast, 0);
+    var cw = 118, ch = 26, gapx = 10, gapy = 40;
+    var minX = Infinity, maxX = -Infinity;
+    positions.forEach(function (p) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); });
+    var spanX = Math.max(1, maxX - minX);
+    var width = Math.max(320, (spanX + 1) * (cw + gapx) + 40);
+    var maxDepth = 0; positions.forEach(function (p) { maxDepth = Math.max(maxDepth, p.y); });
+    var height = (maxDepth + 1) * gapy + 30;
+    var svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('width', width); svg.setAttribute('height', height);
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    function px(x) { return 20 + (x - minX) / spanX * (width - 40 - cw) + cw / 2; }
+    function py(d) { return 18 + d * gapy; }
+    for (var l = 0; l < links.length; l++) {
+      var a = positions.get(links[l].from), b = positions.get(links[l].to);
+      var path = document.createElementNS(SVGNS, 'path');
+      var x1 = px(a.x), y1 = py(a.y) + ch / 2, x2 = px(b.x), y2 = py(b.y) - ch / 2;
+      path.setAttribute('d', 'M' + x1 + ',' + y1 + ' C' + x1 + ',' + (y1 + 18) + ' ' + x2 + ',' + (y2 - 18) + ' ' + x2 + ',' + y2);
+      path.setAttribute('class', 'ast-link');
+      svg.appendChild(path);
+    }
+    for (var i = 0; i < nodes.length; i++) {
+      var p = positions.get(nodes[i].node);
+      var g = document.createElementNS(SVGNS, 'g');
+      g.setAttribute('class', 'ast-node');
+      var rect = document.createElementNS(SVGNS, 'rect');
+      var w = Math.min(cw + 40, Math.max(70, astNodeLabel(nodes[i].node).length * 6.6 + 16));
+      rect.setAttribute('x', px(p.x) - w / 2); rect.setAttribute('y', py(p.y) - ch / 2);
+      rect.setAttribute('width', w); rect.setAttribute('height', ch); rect.setAttribute('rx', 5);
+      g.appendChild(rect);
+      var t = document.createElementNS(SVGNS, 'text');
+      t.setAttribute('x', px(p.x)); t.setAttribute('y', py(p.y) + 4);
+      t.textContent = astNodeLabel(nodes[i].node);
+      g.appendChild(t);
+      svg.appendChild(g);
+    }
+    box.appendChild(svg);
+  }
+
+  /* --------------------------- graph rendering ------------------------- */
+  function graphData(dfa) {
+    var nodes = dfa.states.map(function (s, i) {
+      return { id: i, label: String(i), accept: !!s.accept, start: i === dfa.start, members: s.members || [i] };
+    });
+    var edges = [];
+    for (var i = 0; i < dfa.states.length; i++) {
+      for (var a = 0; a < dfa.alphabet.length; a++) {
+        var t = dfa.delta[i][a];
+        if (t < 0) continue;
+        var lab = dfa.alphabet[a].label;
+        var ex = edges.filter(function (e) { return e.from === i && e.to === t; })[0];
+        if (ex) ex.labels.push(lab); else edges.push({ from: i, to: t, labels: [lab] });
+      }
+    }
+    return { nodes: nodes, edges: edges };
+  }
+  function nfaGraphData(nfa) {
+    var nodes = nfa.states.map(function (s, i) {
+      return { id: i, label: String(i), accept: !!s.accept, start: i === nfa.start };
+    });
+    var edges = [];
+    for (var i = 0; i < nfa.states.length; i++) {
+      var eps = nfa.eps[i];
+      if (eps.length) {
+        var byTarget = {};
+        eps.forEach(function (t) { (byTarget[t] = byTarget[t] || []).push(t); });
+        for (var t in byTarget) edges.push({ from: i, to: +t, labels: ['ε'] });
+      }
+      var m = nfa.move[i];
+      for (var k = 0; k < m.length; k++) {
+        var lab = RE.csToString(m[k].set);
+        for (var j = 0; j < m[k].to.length; j++) edges.push({ from: i, to: m[k].to[j], labels: [lab] });
+      }
+    }
+    return { nodes: nodes, edges: edges };
+  }
+
+  /* layered (Sugiyama-ish) layout */
+  function layeredLayout(data) {
+    var nodes = data.nodes, edges = data.edges;
+    var layer = {}, order = nodes.map(function (n) { return n.id; });
+    nodes.forEach(function (n) { layer[n.id] = 0; });
+    /* longest-path layering from start */
+    var changed = true, guard = 0;
+    while (changed && guard++ < 500) {
+      changed = false;
+      for (var e = 0; e < edges.length; e++) {
+        var f = edges[e].from, t = edges[e].to;
+        if (layer[t] < layer[f] + 1) { layer[t] = layer[f] + 1; changed = true; }
+      }
+    }
+    var maxLayer = 0;
+    nodes.forEach(function (n) { maxLayer = Math.max(maxLayer, layer[n.id]); });
+    var buckets = [];
+    for (var i = 0; i <= maxLayer; i++) buckets.push([]);
+    nodes.forEach(function (n) { buckets[layer[n.id]].push(n.id); });
+    /* order within bucket by average parent position */
+    var pos = {};
+    for (var b = 0; b < buckets.length; b++) {
+      buckets[b].sort(function (x, y) {
+        var px = avgParent(x), py = avgParent(y);
+        return px - py || x - y;
+        function avgParent(id) {
+          var ps = edges.filter(function (e) { return e.to === id; }).map(function (e) { return pos[e.from]; });
+          ps = ps.filter(function (v) { return v !== undefined; });
+          if (!ps.length) return id;
+          return ps.reduce(function (a, c) { return a + c; }, 0) / ps.length;
+        }
+      });
+      buckets[b].forEach(function (id, idx) { pos[id] = idx; });
+    }
+    var colW = 130, rowH = 54, padX = 70, padY = 50;
+    var maxRow = 0; buckets.forEach(function (bk) { maxRow = Math.max(maxRow, bk.length); });
+    var width = Math.max(360, (maxLayer + 1) * colW + padX * 2);
+    var height = Math.max(220, maxRow * rowH + padY * 2);
+    var coords = {};
+    for (var b2 = 0; b2 < buckets.length; b2++) {
+      var bk2 = buckets[b2];
+      var offset = (maxRow - bk2.length) / 2;
+      for (var i2 = 0; i2 < bk2.length; i2++) {
+        coords[bk2[i2]] = { x: padX + b2 * colW, y: padY + (offset + i2) * rowH };
+      }
+    }
+    return { coords: coords, width: width, height: height };
+  }
+
+  function renderGraph(dfa, kind, activeNfaSet, activeDfaState) {
+    var box = $('graphBox');
+    box.innerHTML = '';
+    if (!dfa) return;
+    var data = kind === 'nfa' ? nfaGraphData(dfa) : graphData(dfa);
+    var L = layeredLayout(data);
+    var svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('width', L.width); svg.setAttribute('height', L.height);
+    svg.setAttribute('viewBox', '0 0 ' + L.width + ' ' + L.height);
+    svg.setAttribute('id', 'graphSvg');
+    var defs = document.createElementNS(SVGNS, 'defs');
+    defs.innerHTML = '<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b6b80"/></marker>' +
+                     '<marker id="arrowA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#66c2ff"/></marker>';
+    svg.appendChild(defs);
+    var R = 17;
+    /* edges */
+    data.edges.forEach(function (e) {
+      var a = L.coords[e.from], b = L.coords[e.to];
+      if (!a || !b) return;
+      var self = e.from === e.to;
+      var isActive = false;
+      if (kind === 'nfa' && activeNfaSet) isActive = !!activeNfaSet[e.from];
+      if (kind !== 'nfa' && activeDfaState !== undefined && activeDfaState !== null) isActive = (e.from === activeDfaState);
+      var path = document.createElementNS(SVGNS, 'path');
+      var x1, y1, x2, y2, d;
+      if (self) {
+        x1 = a.x; y1 = a.y - R; x2 = a.x + 6; y2 = a.y - R;
+        d = 'M' + (a.x - 8) + ',' + (a.y - R) + ' C' + (a.x - 8) + ',' + (a.y - R - 30) + ' ' + (a.x + 30) + ',' + (a.y - R - 30) + ' ' + (a.x + 8) + ',' + (a.y - R);
+      } else {
+        var dx = b.x - a.x, dy = b.y - a.y, len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+        var ux = dx / len, uy = dy / len;
+        x1 = a.x + ux * R; y1 = a.y + uy * R; x2 = b.x - ux * (R + 4); y2 = b.y - uy * (R + 4);
+        var mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+        var curve = dy === 0 ? 0 : 18 * (dx > 0 ? 1 : -1);
+        d = 'M' + x1 + ',' + y1 + ' Q' + (mx - uy * curve) + ',' + (my + ux * curve) + ' ' + x2 + ',' + y2;
+      }
+      path.setAttribute('d', d);
+      path.setAttribute('class', 'edge' + (isActive ? ' active' : ''));
+      path.setAttribute('marker-end', isActive ? 'url(#arrowA)' : 'url(#arrow)');
+      svg.appendChild(path);
+      var lab = document.createElementNS(SVGNS, 'text');
+      var lx = (x1 + x2) / 2, ly = (y1 + y2) / 2;
+      if (self) { lx = a.x + 26; ly = a.y - R - 16; }
+      lab.setAttribute('x', lx); lab.setAttribute('y', ly - 3);
+      lab.setAttribute('class', 'edge-label' + (isActive ? ' active' : ''));
+      lab.textContent = e.labels.join(',');
+      svg.appendChild(lab);
+    });
+    /* nodes */
+    data.nodes.forEach(function (n) {
+      var c = L.coords[n.id];
+      if (!c) return;
+      var g = document.createElementNS(SVGNS, 'g');
+      var cls = 'node' + (n.accept ? ' accept' : '') + (n.start ? ' start' : '');
+      if (kind === 'nfa' && activeNfaSet && activeNfaSet[n.id]) cls += ' active';
+      if (kind !== 'nfa' && activeDfaState === n.id) cls += ' active';
+      g.setAttribute('class', cls);
+      var circle = document.createElementNS(SVGNS, 'circle');
+      circle.setAttribute('cx', c.x); circle.setAttribute('cy', c.y); circle.setAttribute('r', R);
+      g.appendChild(circle);
+      if (n.accept) {
+        var inner = document.createElementNS(SVGNS, 'circle');
+        inner.setAttribute('cx', c.x); inner.setAttribute('cy', c.y); inner.setAttribute('r', R - 4);
+        inner.setAttribute('fill', 'none'); inner.setAttribute('stroke', '#3fbf7f'); inner.setAttribute('stroke-width', '1');
+        g.appendChild(inner);
+      }
+      var t = document.createElementNS(SVGNS, 'text');
+      t.setAttribute('x', c.x); t.setAttribute('y', c.y + 4);
+      t.textContent = n.label;
+      g.appendChild(t);
+      if (n.start) {
+        var st = document.createElementNS(SVGNS, 'text');
+        st.setAttribute('x', c.x); st.setAttribute('y', c.y - R - 6);
+        st.setAttribute('fill', '#4a9eff'); st.setAttribute('font-size', '9'); st.setAttribute('text-anchor', 'middle');
+        st.textContent = 'start';
+        g.appendChild(st);
+      }
+      svg.appendChild(g);
+    });
+    box.appendChild(svg);
+  }
+
+  /* ------------------------------ workbench ---------------------------- */
+  var EXAMPLES = [
+    { name: 'email', pattern: '[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)*' },
+    { name: 'date YYYY-MM-DD', pattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}' },
+    { name: 'hex color', pattern: '#[0-9a-fA-F]{6}' },
+    { name: 'identifier', pattern: '[a-zA-Z_][a-zA-Z0-9_]*' },
+    { name: 'binary ÷ 3', pattern: '(0|1(0?1|01(0|10*1)*0)*1)*' },
+    { name: 'quoted string', pattern: '"[^"\\\\]*"' },
+    { name: 'optional s', pattern: 'colou?r' },
+    { name: 'one or more digits', pattern: '[0-9]+' },
+    { name: 'a(b|c)*d', pattern: 'a(b|c)*d' },
+    { name: 'negated class', pattern: '[^0-9]+' }
+  ];
+  var testStrings = ['user@example.com', 'a@b.co', 'no-at-sign', 'x.y+z@sub.domain.org', ''];
+
+  function buildExamples() {
+    var box = $('examples');
+    box.innerHTML = '';
+    EXAMPLES.forEach(function (ex, i) {
+      var b = document.createElement('span');
+      b.className = 'chip'; b.textContent = ex.name; b.title = ex.pattern;
+      b.onclick = function () {
+        $('pattern').value = ex.pattern;
+        Array.prototype.forEach.call(box.children, function (c) { c.classList.remove('active'); });
+        b.classList.add('active');
+        rebuild();
+      };
+      box.appendChild(b);
+    });
+  }
+  function buildTestList() {
+    var ul = $('testList');
+    ul.innerHTML = '';
+    testStrings.forEach(function (s, i) {
+      var li = document.createElement('li');
+      li.className = 'pending';
+      li.innerHTML = '<span class="mark">·</span><span class="txt"></span><span class="exp"></span>';
+      li.querySelector('.txt').textContent = s === '' ? '∅ (empty string)' : JSON.stringify(s);
+      li.dataset.idx = i;
+      var del = document.createElement('button');
+      del.textContent = '×'; del.style.padding = '0 6px';
+      del.onclick = function () { testStrings.splice(i, 1); buildTestList(); rebuild(); };
+      li.appendChild(del);
+      ul.appendChild(li);
+    });
+  }
+  function highlightText(text, matches) {
+    if (!matches.length) return escapeHtml(text);
+    var out = '', pos = 0;
+    matches.forEach(function (m) {
+      out += escapeHtml(text.slice(pos, m.start));
+      out += '<mark>' + escapeHtml(text.slice(m.start, m.end)) + '</mark>';
+      pos = m.end;
+    });
+    out += escapeHtml(text.slice(pos));
+    return out.replace(/\n/g, '<br>');
+  }
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function rebuild() {
+    var pattern = $('pattern').value;
+    var errBox = $('patternErr');
+    errBox.className = 'err'; errBox.textContent = '';
+    try {
+      current = RE.compile(pattern);
+    } catch (e) {
+      current = null;
+      errBox.className = 'err';
+      errBox.textContent = 'syntax error at position ' + e.position + ': ' + e.message + '\n' + pattern + '\n' + ' '.repeat(Math.min(e.position, 60)) + '^';
+      $('astBox').innerHTML = ''; $('graphBox').innerHTML = '';
+      $('counts').textContent = '';
+      $('searchInfo').textContent = '';
+      return;
+    }
+    renderAST(current.ast);
+    var counts = {
+      nfa: current.nfa.states.length,
+      dfa: current.dfa.states.length,
+      mindfa: current.mindfa.states.length
+    };
+    $('counts').innerHTML = 'NFA states <b>' + counts.nfa + '</b> · DFA states <b>' + counts.dfa + '</b> · minimized <b>' + counts.mindfa + '</b> · alphabet <b>' + current.mindfa.alphabet.length + '</b>';
+    drawGraph();
+    runWorkbench();
+    resetAnim();
+  }
+  function drawGraph() {
+    if (!current) return;
+    var view = $('graphView').value;
+    var activeSet = null, activeState = null;
+    if (anim.nfaSteps.length) {
+      var step = anim.nfaSteps[Math.min(anim.idx, anim.nfaSteps.length - 1)];
+      if (view === 'nfa') activeSet = step.mask;
+      else activeState = null;
+    }
+    if (anim.dfaTrace.length) {
+      var tr = anim.dfaTrace[Math.min(anim.idx, anim.dfaTrace.length - 1)];
+      if (view !== 'nfa') activeState = tr.state;
+    }
+    var target = view === 'nfa' ? current.nfa : (view === 'dfa' ? current.dfa : current.mindfa);
+    renderGraph(target, view, activeSet, activeState);
+  }
+  function runWorkbench() {
+    if (!current) return;
+    var text = $('testText').value;
+    var whole = $('modeWhole').checked;
+    var matches;
+    if (whole) {
+      var r = RE.matchWhole(current.mindfa, text);
+      matches = r.matched && text.length ? [{ start: 0, end: text.length }] : [];
+      $('searchInfo').textContent = r.matched ? 'whole text matches' : 'whole text does NOT match';
+      $('searchInfo').className = r.matched ? 'ok' : 'err';
+    } else {
+      matches = RE.searchAll(current.mindfa, text);
+      $('searchInfo').textContent = matches.length + ' match' + (matches.length === 1 ? '' : 'es') + ' found';
+      $('searchInfo').className = 'muted';
+    }
+    $('testText').nextElementSibling; /* noop */
+    var ta = $('testText');
+    ta.style.background = '#0d1219';
+    /* overlay highlight via a sibling div */
+    var overlay = document.getElementById('hlOverlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'hlOverlay';
+      overlay.style.cssText = 'margin-top:6px;padding:8px;background:#0d1219;border:1px solid #232a35;border-radius:6px;min-height:40px;white-space:pre-wrap;word-break:break-word;font:inherit;font-size:13px';
+      ta.parentNode.insertBefore(overlay, ta.nextSibling);
+    }
+    overlay.innerHTML = highlightText(text, matches);
+    /* test strings */
+    var lis = $('testList').children;
+    for (var i = 0; i < lis.length; i++) {
+      var s = testStrings[i];
+      var ok = whole ? RE.matchWhole(current.mindfa, s).matched : RE.searchAll(current.mindfa, s).length > 0;
+      lis[i].className = ok ? 'pass' : 'fail';
+      lis[i].querySelector('.mark').textContent = ok ? '✓' : '✗';
+      lis[i].querySelector('.exp').textContent = whole ? 'whole' : 'search';
+    }
+  }
+
+  /* ------------------------------ animation ---------------------------- */
+  function resetAnim() {
+    stopAnim();
+    anim.idx = 0;
+    anim.nfaSteps = []; anim.dfaTrace = [];
+    if (current) {
+      anim.text = $('testText').value;
+      anim.nfaSteps = RE.nfaTrace(current.nfa, anim.text);
+      anim.dfaTrace = RE.dfaRun(current.mindfa, anim.text);
+    }
+    $('btnPlay').disabled = !current || !anim.text.length;
+    $('btnStep').disabled = !current || !anim.text.length;
+    $('btnPause').disabled = true;
+    updateAnimInfo();
+    drawGraph();
+    renderMatchLog();
+  }
+  function updateAnimInfo() {
+    var total = anim.text.length + 1;
+    $('animInfo').textContent = anim.text.length ? ('step ' + anim.idx + ' / ' + (total - 1) + '  ·  consumed ' + JSON.stringify(anim.text.slice(0, anim.idx))) : 'no input';
+  }
+  function renderMatchLog() {
+    var box = $('matchLog');
+    if (!current || !anim.text.length) { box.innerHTML = '<span class="muted">—</span>'; return; }
+    var lines = [];
+    for (var i = 0; i < anim.nfaSteps.length; i++) {
+      var mask = anim.nfaSteps[i].mask;
+      var active = [];
+      for (var s = 0; s < mask.length; s++) if (mask[s]) active.push(s);
+      var acc = active.some(function (s) { return current.nfa.states[s].accept; });
+      lines.push('<div>step ' + i + ' · NFA active {' + active.join(',') + '}' + (acc ? ' <span class="ok">✓accept</span>' : '') + '</div>');
+    }
+    box.innerHTML = lines.join('');
+    box.scrollTop = box.scrollHeight;
+  }
+  function stepAnim() {
+    if (!anim.text.length) return;
+    if (anim.idx >= anim.text.length) { stopAnim(); return; }
+    anim.idx++;
+    updateAnimInfo(); drawGraph();
+    if (anim.idx >= anim.text.length) stopAnim();
+  }
+  function startAnim() {
+    if (anim.playing) return;
+    anim.playing = true;
+    $('btnPause').disabled = false; $('btnPlay').disabled = true;
+    anim.timer = setInterval(function () {
+      if (anim.idx >= anim.text.length) { stopAnim(); return; }
+      stepAnim();
+    }, 1020 - anim.speed);
+  }
+  function stopAnim() {
+    if (anim.timer) clearInterval(anim.timer);
+    anim.timer = null; anim.playing = false;
+    var b = $('btnPlay'); if (b) b.disabled = !current || !anim.text.length;
+    var p = $('btnPause'); if (p) p.disabled = true;
+  }
+
+  /* ------------------------------- wiring ------------------------------ */
+  function exportSvg() {
+    var svg = document.querySelector('#graphBox svg');
+    if (!svg) return;
+    var src = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);
+    var blob = new Blob([src], { type: 'image/svg+xml' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = ($('graphView').value || 'graph') + '.svg';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  $('pattern').addEventListener('input', rebuild);
+  $('testText').addEventListener('input', function () { runWorkbench(); resetAnim(); });
+  $('modeWhole').addEventListener('change', runWorkbench);
+  $('graphView').addEventListener('change', drawGraph);
+  $('exportSvg').addEventListener('click', exportSvg);
+  $('btnPlay').addEventListener('click', startAnim);
+  $('btnPause').addEventListener('click', stopAnim);
+  $('btnStep').addEventListener('click', function () { stopAnim(); stepAnim(); });
+  $('btnReset').addEventListener('click', resetAnim);
+  $('speed').addEventListener('input', function () { anim.speed = +this.value; if (anim.playing) { stopAnim(); startAnim(); } });
+  $('addTest').addEventListener('click', function () {
+    var v = $('newTest').value;
+    if (!v.length) return;
+    testStrings.push(v); $('newTest').value = ''; buildTestList(); runWorkbench();
+  });
+  $('newTest').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('addTest').click(); });
+  $('clearTests').addEventListener('click', function () { testStrings = []; buildTestList(); runWorkbench(); });
+
+  buildExamples();
+  buildTestList();
+  rebuild();
+})();
+</script>
+</body>
+</html>

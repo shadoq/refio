@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gouraud Shaded Cube - Canvas 2D</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a1a1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+        }
+        canvas {
+            border: 2px solid #333;
+            background: #000;
+        }
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #0f0;
+            font-size: 14px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="800" height="800"></canvas>
+    <div id="info">
+        <div>FPS: <span id="fps">0</span></div>
+        <div>Press W to toggle wireframe</div>
+        <div>Press P to pause/resume</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const fpsDisplay = document.getElementById('fps');
+
+        // State
+        let rotationX = 0;
+        let rotationY = 0;
+        let rotationZ = 0;
+        let paused = false;
+        let wireframeMode = false;
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let fps = 0;
+        let lastFpsUpdate = performance.now();
+
+        // Cube vertices (centered at origin)
+        const vertices = [
+            [-1, -1, -1], // 0: back-bottom-left
+            [1, -1, -1],  // 1: back-bottom-right
+            [1, 1, -1],   // 2: back-top-right
+            [-1, 1, -1],  // 3: back-top-left
+            [-1, -1, 1],  // 4: front-bottom-left
+            [1, -1, 1],   // 5: front-bottom-right
+            [1, 1, 1],    // 6: front-top-right
+            [-1, 1, 1]    // 7: front-top-left
+        ];
+
+        // Cube faces (indices into vertices array)
+        const faces = [
+            [0, 1, 2, 3], // back
+            [4, 5, 6, 7], // front
+            [0, 1, 5, 4], // bottom
+            [2, 3, 7, 6], // top
+            [0, 3, 7, 4], // left
+            [1, 2, 6, 5]  // right
+        ];
+
+        // Face colors (base colors for each face)
+        const faceColors = [
+            [255, 100, 100], // back - red
+            [100, 255, 100], // front - green
+            [100, 100, 255], // bottom - blue
+            [255, 255, 100], // top - yellow
+            [255, 100, 255], // left - magenta
+            [100, 255, 255]  // right - cyan
+        ];
+
+        // Light source position (will be animated)
+        let lightX = 5;
+        let lightY = 5;
+        let lightZ = 5;
+        let lightTime = 0;
+
+        // 3D to 2D projection parameters
+        const fov = 500;
+        const cameraZ = 5;
+
+        // Rotation matrix functions
+        function rotateX(point, angle) {
+            const [x, y, z] = point;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            return [x, y * cos - z * sin, y * sin + z * cos];
+        }
+
+        function rotateY(point, angle) {
+            const [x, y, z] = point;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            return [x * cos + z * sin, y, -x * sin + z * cos];
+        }
+
+        function rotateZ(point, angle) {
+            const [x, y, z] = point;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            return [x * cos - y * sin, x * sin + y * cos, z];
+        }
+
+        // Apply all rotations
+        function rotate(point) {
+            let p = rotateX(point, rotationX);
+            p = rotateY(p, rotationY);
+            p = rotateZ(p, rotationZ);
+            return p;
+        }
+
+        // Perspective projection
+        function project(point) {
+            const [x, y, z] = point;
+            const factor = fov / (cameraZ + z);
+            return [
+                x * factor + canvas.width / 2,
+                y * factor + canvas.height / 2,
+                z
+            ];
+        }
+
+        // Calculate face normal
+        function calculateNormal(v1, v2, v3) {
+            const u = [v2[0] - v1[0], v2[1] - v1[1], v2[2] - v1[2]];
+            const v = [v3[0] - v1[0], v3[1] - v1[1], v3[2] - v1[2]];
+            return [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0]
+            ];
+        }
+
+        // Calculate dot product
+        function dot(v1, v2) {
+            return v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2];
+        }
+
+        // Normalize vector
+        function normalize(v) {
+            const len = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (len === 0) return [0, 0, 0];
+            return [v[0] / len, v[1] / len, v[2] / len];
+        }
+
+        // Lambert lighting calculation
+        function lambertLighting(normal, lightDir) {
+            const dotProduct = dot(normal, lightDir);
+            return Math.max(0, dotProduct);
+        }
+
+        // Draw a filled triangle with Gouraud shading
+        function drawTriangle(p1, p2, p3, c1, c2, c3) {
+            ctx.beginPath();
+            ctx.moveTo(p1[0], p1[1]);
+            ctx.lineTo(p2[0], p2[1]);
+            ctx.lineTo(p3[0], p3[1]);
+            ctx.closePath();
+
+            // Create gradient for Gouraud shading
+            // Use the centroid of the triangle for gradient positioning
+            const cx = (p1[0] + p2[0] + p3[0]) / 3;
+            const cy = (p1[1] + p2[1] + p3[1]) / 3;
+
+            // Simple approach: use average color
+            const avgR = Math.floor((c1[0] + c2[0] + c3[0]) / 3);
+            const avgG = Math.floor((c1[1] + c2[1] + c3[1]) / 3);
+            const avgB = Math.floor((c1[2] + c2[2]) / 3);
+
+            ctx.fillStyle = `rgb(${avgR}, ${avgG}, ${avgB})`;
+            ctx.fill();
+
+            if (wireframeMode) {
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+
+        // Main rendering function
+        function render() {
+            const now = performance.now();
+            const deltaTime = (now - lastTime) / 1000;
+            lastTime = now;
+
+            // Update FPS
+            frameCount++;
+            if (now - lastFpsUpdate >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastFpsUpdate = now;
+                fpsDisplay.textContent = fps;
+            }
+
+            // Clear canvas
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (!paused) {
+                // Update rotations
+                rotationX += 0.01;
+                rotationY += 0.015;
+                rotationZ += 0.005;
+
+                // Animate light source
+                lightTime += deltaTime;
+                lightX = Math.cos(lightTime * 0.5) * 5;
+                lightY = Math.sin(lightTime * 0.7) * 5;
+                lightZ = Math.sin(lightTime * 0.3) * 5 + 3;
+            }
+
+            // Transform all vertices
+            const transformedVertices = vertices.map(v => rotate(v));
+            const projectedVertices = transformedVertices.map(v => project(v));
+
+            // Collect all triangles with their lighting
+            const triangles = [];
+
+            faces.forEach((face, faceIndex) => {
+                // Get face vertices
+                const faceVerts = face.map(i => transformedVertices[i]);
+                const projectedFaceVerts = face.map(i => projectedVertices[i]);
+
+                // Calculate face normal (using first 3 vertices)
+                const normal = calculateNormal(faceVerts[0], faceVerts[1], faceVerts[2]);
+                const normalizedNormal = normalize(normal);
+
+                // Backface culling - check if normal points towards camera
+                const cameraDir = [0, 0, -1];
+                const normalDotCamera = dot(normalizedNormal, cameraDir);
+                if (normalDotCamera >= 0) return; // Backface
+
+                // Calculate light direction (from face to light)
+                const lightDir = normalize([
+                    lightX - faceVerts[0][0],
+                    lightY - faceVerts[0][1],
+                    lightZ - faceVerts[0][2]
+                ]);
+
+                // Calculate lighting for each vertex
+                const vertexLighting = face.map((_, vertexIndex) => {
+                    const vertex = faceVerts[vertexIndex];
+                    const vertexLightDir = normalize([
+                        lightX - vertex[0],
+                        lightY - vertex[1],
+                        lightZ - vertex[2]
+                    ]);
+                    const vertexNormal = normalize(normal);
+                    return lambertLighting(vertexNormal, vertexLightDir);
+                });
+
+                // Base color for this face
+                const baseColor = faceColors[faceIndex];
+
+                // Split quad into two triangles
+                const tri1 = [0, 1, 2];
+                const tri2 = [0, 2, 3];
+
+                // Add triangles with their projected coordinates and colors
+                triangles.push({
+                    points: tri1.map(i => projectedFaceVerts[i]),
+                    colors: tri1.map(i => {
+                        const light = vertexLighting[i];
+                        return [
+                            Math.floor(baseColor[0] * light),
+                            Math.floor(baseColor[1] * light),
+                            Math.floor(baseColor[2] * light)
+                        ];
+                    })
+                });
+
+                triangles.push({
+                    points: tri2.map(i => projectedFaceVerts[i]),
+                    colors: tri2.map(i => {
+                        const light = vertexLighting[i];
+                        return [
+                            Math.floor(baseColor[0] * light),
+                            Math.floor(baseColor[1] * light),
+                            Math.floor(baseColor[2] * light)
+                        ];
+                    })
+                });
+            });
+
+            // Sort triangles by depth (painter's algorithm)
+            triangles.sort((a, b) => {
+                const zA = a.points.reduce((sum, p) => sum + p[2], 0) / 3;
+                const zB = b.points.reduce((sum, p) => sum + p[2], 0) / 3;
+                return zB - zA;
+            });
+
+            // Draw all triangles
+            triangles.forEach(tri => {
+                drawTriangle(tri.points[0], tri.points[1], tri.points[2], 
+                             tri.colors[0], tri.colors[1], tri.colors[2]);
+            });
+
+            requestAnimationFrame(render);
+        }
+
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (key === 'w') {
+                wireframeMode = !wireframeMode;
+            } else if (key === 'p') {
+                paused = !paused;
+            }
+        });
+
+        // Start rendering
+        render();
+    </script>
+</body>
+</html>

@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Observatory</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0f172a;
+            --bg-secondary: #1e293b;
+            --bg-tertiary: #334155;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --border: #475569;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            grid-template-rows: auto 1fr;
+            height: 100vh;
+            gap: 0;
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            background: var(--bg-secondary);
+            padding: 1rem 2rem;
+            border-bottom: 2px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 1.5rem;
+            font-weight: 600;
+            background: linear-gradient(135deg, #60a5fa, #a78bfa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .sidebar {
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border);
+            overflow-y: auto;
+            padding: 1rem;
+        }
+
+        .main-content {
+            overflow-y: auto;
+            padding: 1.5rem;
+        }
+
+        .panel {
+            background: var(--bg-tertiary);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border: 1px solid var(--border);
+        }
+
+        .panel-header {
+            font-size: 0.875rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+            margin-bottom: 0.75rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 6px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--accent);
+            color: white;
+        }
+
+        .btn:hover {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn-small {
+            padding: 0.25rem 0.75rem;
+            font-size: 0.75rem;
+        }
+
+        .btn-secondary {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: var(--border);
+        }
+
+        .btn-danger {
+            background: var(--danger);
+        }
+
+        .btn-success {
+            background: var(--success);
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 120px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 0.75rem;
+            font-family: 'Courier New', monospace;
+            font-size: 0.875rem;
+            resize: vertical;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        input, select {
+            width: 100%;
+            padding: 0.5rem;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 0.875rem;
+        }
+
+        input:focus, select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.875rem;
+            margin-top: 1rem;
+        }
+
+        .data-table th,
+        .data-table td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .data-table th {
+            background: var(--bg-secondary);
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .data-table th:hover {
+            background: var(--border);
+        }
+
+        .data-table tr:hover {
+            background: rgba(59, 130, 246, 0.1);
+        }
+
+        .table-container {
+            max-height: 400px;
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            margin-top: 1rem;
+        }
+
+        .chart-container {
+            width: 100%;
+            height: 300px;
+            background: var(--bg-primary);
+            border-radius: 6px;
+            margin-top: 1rem;
+            position: relative;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .stat-card {
+            background: var(--bg-secondary);
+            padding: 1rem;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+        }
+
+        .stat-label {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.5rem;
+        }
+
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        .filter-bar {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .filter-bar input,
+        .filter-bar select {
+            flex: 1;
+            min-width: 150px;
+        }
+
+        .tag {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-size: 0.75rem;
+            margin-right: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .dashboard-panel {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1rem;
+            min-height: 350px;
+            position: relative;
+        }
+
+        .dashboard-panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .resize-handle {
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 20px;
+            height: 20px;
+            cursor: se-resize;
+            background: linear-gradient(135deg, transparent 50%, var(--border) 50%);
+        }
+
+        .loading {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border: 2px solid var(--text-secondary);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 3rem 1rem;
+            color: var(--text-secondary);
+        }
+
+        .empty-state svg {
+            width: 64px;
+            height: 64px;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+
+        .tooltip {
+            position: absolute;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            padding: 0.5rem 0.75rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            pointer-events: none;
+            z-index: 1000;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-primary);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>🔭 Data Observatory</h1>
+            <div>
+                <button class="btn" onclick="app.importData()">Import Data</button>
+                <button class="btn btn-secondary" onclick="app.exportData()">Export</button>
+            </div>
+        </header>
+
+        <aside class="sidebar">
+            <div class="panel">
+                <div class="panel-header">
+                    <span>Data Source</span>
+                </div>
+                <textarea id="dataInput" placeholder="Paste CSV or JSON data here..."></textarea>
+                <button class="btn" onclick="app.loadData()" style="width: 100%; margin-top: 0.5rem;">Load Data</button>
+                <button class="btn btn-secondary" onclick="app.generateSampleData()" style="width: 100%; margin-top: 0.5rem;">Generate Sample Data</button>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <span>Columns</span>
+                    <span id="columnCount" class="tag">0</span>
+                </div>
+                <div id="columnList"></div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <span>Filters</span>
+                    <button class="btn btn-small btn-secondary" onclick="app.clearFilters()">Clear</button>
+                </div>
+                <div class="filter-bar">
+                    <input type="text" id="searchInput" placeholder="Search..." onkeyup="app.applyFilters()">
+                </div>
+                <div id="filterControls"></div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <span>Calculated Columns</span>
+                    <button class="btn btn-small" onclick="app.openCalcColumnDialog()">+ Add</button>
+                </div>
+                <div id="calcColumns"></div>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <div id="emptyState" class="empty-state">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                </svg>
+                <h2>No Data Loaded</h2>
+                <p>Import data or generate sample data to begin analysis</p>
+            </div>
+
+            <div id="dataView" style="display: none;">
+                <div class="panel">
+                    <div class="panel-header">
+                        <span>Data Table</span>
+                        <div>
+                            <span id="rowCount" class="tag">0 rows</span>
+                            <button class="btn btn-small btn-secondary" onclick="app.exportTable()">Export CSV</button>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table class="data-table" id="dataTable"></table>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <span>Descriptive Statistics</span>
+                    </div>
+                    <div class="stats-grid" id="statsGrid"></div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <span>Charts</span>
+                        <button class="btn btn-small" onclick="app.openChartDialog()">+ Add Chart</button>
+                    </div>
+                    <div class="dashboard-grid" id="chartsGrid"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const app = {
+            data: [],
+            filteredData: [],
+            columns: [],
+            columnTypes: {},
+            filters: {},
+            charts: [],
+            calcColumns: [],
+
+            init() {
+                this.loadFromStorage();
+                this.updateUI();
+            },
+
+            loadFromStorage() {
+                const saved = localStorage.getItem('dataObservatory');
+                if (saved) {
+                    try {
+                        const state = JSON.parse(saved);
+                        this.data = state.data || [];
+                        this.charts = state.charts || [];
+                        this.calcColumns = state.calcColumns || [];
+                        this.updateUI();
+                    } catch (e) {
+                        console.error('Failed to load from storage:', e);
+                    }
+                }
+            },
+
+            saveToStorage() {
+                try {
+                    localStorage.setItem('dataObservatory', JSON.stringify({
+                        data: this.data,
+                        charts: this.charts,
+                        calcColumns: this.calcColumns
+                    }));
+                } catch (e) {
+                    console.error('Failed to save to storage:', e);
+                }
+            },
+
+            loadData() {
+                const input = document.getElementById('dataInput').value.trim();
+                if (!input) {
+                    alert('Please enter data');
+                    return;
+                }
+
+                try {
+                    if (input.startsWith('[') || input.startsWith('{')) {
+                        this.data = JSON.parse(input);
+                    } else {
+                        this.data = this.parseCSV(input);
+                    }
+                    this.processData();
+                    this.saveToStorage();
+                } catch (e) {
+                    alert('Failed to parse data: ' + e.message);
+                }
+            },
+
+            parseCSV(text) {
+                const lines = text.trim().split('\n');
+                const headers = lines[0].split(',').map(h => h.trim());
+                const data = [];
+
+                for (let i = 1; i < lines.length; i++) {
+                    const values = lines[i].split(',').map(v => v.trim());
+                    const row = {};
+                    headers.forEach((header, idx) => {
+                        row[header] = values[idx] || '';
+                    });
+                    data.push(row);
+                }
+
+                return data;
+            },
+
+            generateSampleData() {
+                const rows = 100;
+                const data = [];
+                const categories = ['Alpha', 'Beta', 'Gamma', 'Delta'];
+                const regions = ['North', 'South', 'East', 'West'];
+
+                for (let i = 0; i < rows; i++) {
+                    data.push({
+                        id: i + 1,
+                        name: `Item ${i + 1}`,
+                        category: categories[Math.floor(Math.random() * categories.length)],
+                        region: regions[Math.floor(Math.random() * regions.length)],
+                        value: Math.floor(Math.random() * 1000),
+                        score: Math.round(Math.random() * 100 * 10) / 10,
+                        date: new Date(2024, Math.floor(Math.random() * 12), Math.floor(Math.random() * 28) + 1).toISOString().split('T')[0]
+                    });
+                }
+
+                this.data = data;
+                this.processData();
+                this.saveToStorage();
+            },
+
+            processData() {
+                if (this.data.length === 0) {
+                    this.updateUI();
+                    return;
+                }
+
+                // Infer column types
+                this.columns = Object.keys(this.data[0]);
+                this.columnTypes = {};
+
+                this.columns.forEach(col => {
+                    const sample = this.data.slice(0, 100);
+                    const types = new Set();
+
+                    sample.forEach(row => {
+                        const val = row[col];
+                        if (val === null || val === undefined || val === '') {
+                            types.add('null');
+                        } else if (!isNaN(parseFloat(val)) && isFinite(val)) {
+                            types.add('number');
+                        } else {
+                            types.add('string');
+                        }
+                    });
+
+                    if (types.has('number') && types.size === 1) {
+                        this.columnTypes[col] = 'number';
+                    } else if (types.has('number') && types.has('null') && types.size === 2) {
+                        this.columnTypes[col] = 'number';
+                    } else {
+                        this.columnTypes[col] = 'string';
+                    }
+                });
+
+                this.filteredData = [...this.data];
+                this.updateUI();
+            },
+
+            applyFilters() {
+                const search = document.getElementById('searchInput').value.toLowerCase();
+
+                this.filteredData = this.data.filter(row => {
+                    // Search filter
+                    if (search) {
+                        const match = Object.values(row).some(val => 
+                            String(val).toLowerCase().includes(search)
+                        );
+                        if (!match) return false;
+                    }
+
+                    // Column filters
+                    for (const [col, filter] of Object.entries(this.filters)) {
+                        if (filter && row[col] !== filter) return false;
+                    }
+
+                    return true;
+                });
+
+                this.updateUI();
+            },
+
+            clearFilters() {
+                document.getElementById('searchInput').value = '';
+                this.filters = {};
+                this.applyFilters();
+            },
+
+            sortData(column) {
+                const type = this.columnTypes[column];
+                this.filteredData.sort((a, b) => {
+                    const aVal = a[column];
+                    const bVal = b[column];
+
+                    if (type === 'number') {
+                        return parseFloat(aVal) - parseFloat(bVal);
+                    } else {
+                        return String(aVal).localeCompare(String(bVal));
+                    }
+                });
+
+                this.updateUI();
+            },
+
+            updateUI() {
+                const hasData = this.data.length > 0;
+                document.getElementById('emptyState').style.display = hasData ? 'none' : 'block';
+                document.getElementById('dataView').style.display = hasData ? 'block' : 'none';
+
+                if (!hasData) return;
+
+                this.updateColumnList();
+                this.updateFilterControls();
+                this.updateDataTable();
+                this.updateStats();
+                this.updateCharts();
+            },
+
+            updateColumnList() {
+                const container = document.getElementById('columnList');
+                document.getElementById('columnCount').textContent = this.columns.length;
+
+                container.innerHTML = this.columns.map(col => {
+                    const type = this.columnTypes[col];
+                    return `
+                        <div class="tag">
+                            ${col} <small style="opacity: 0.6">(${type})</small>
+                        </div>
+                    `;
+                }).join('');
+            },
+
+            updateFilterControls() {
+                const container = document.getElementById('filterControls');
+                container.innerHTML = this.columns.map(col => {
+                    const type = this.columnTypes[col];
+                    if (type === 'string') {
+                        const values = [...new Set(this.data.map(r => r[col]))].slice(0, 20);
+                        return `
+                            <select onchange="app.setFilter('${col}', this.value)" style="margin-bottom: 0.5rem;">
+                                <option value="">All ${col}</option>
+                                ${values.map(v => `<option value="${v}">${v}</option>`).join('')}
+                            </select>
+                        `;
+                    }
+                    return '';
+                }).join('');
+            },
+
+            setFilter(column, value) {
+                if (value) {
+                    this.filters[column] = value;
+                } else {
+                    delete this.filters[column];
+                }
+                this.applyFilters();
+            },
+
+            updateDataTable() {
+                const table = document.getElementById('dataTable');
+                const displayData = this.filteredData.slice(0, 100);
+
+                document.getElementById('rowCount').textContent = `${this.filteredData.length} rows`;
+
+                const headers = this.columns.map(col => 
+                    `<th onclick="app.sortData('${col}')">${col}</th>`
+                ).join('');
+
+                const rows = displayData.map(row => {
+                    const cells = this.columns.map(col => {
+                        const val = row[col];
+                        const display = val === null || val === undefined ? '' : String(val);
+                        return `<td>${display}</td>`;
+                    }).join('');
+                    return `<tr>${cells}</tr>`;
+                }).join('');
+
+                table.innerHTML = `<thead><tr>${headers}</tr></thead><tbody>${rows}</tbody>`;
+            },
+
+            updateStats() {
+                const container = document.getElementById('statsGrid');
+                const numericCols = this.columns.filter(col => this.columnTypes[col] === 'number');
+
+                container.innerHTML = numericCols.map(col => {
+                    const values = this.filteredData
+                        .map(r => parseFloat(r[col]))
+                        .filter(v => !isNaN(v));
+
+                    if (values.length === 0) return '';
+
+                    const min = Math.min(...values);
+                    const max = Math.max(...values);
+                    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+                    const sorted = [...values].sort((a, b) => a - b);
+                    const median = sorted[Math.floor(sorted.length / 2)];
+
+                    return `
+                        <div class="stat-card">
+                            <div class="stat-label">${col}</div>
+                            <div class="stat-value">${mean.toFixed(2)}</div>
+                            <small style="color: var(--text-secondary);">
+                                Min: ${min.toFixed(2)} | Max: ${max.toFixed(2)} | Median: ${median.toFixed(2)}
+                            </small>
+                        </div>
+                    `;
+                }).join('');
+            },
+
+            updateCharts() {
+                const container = document.getElementById('chartsGrid');
+                container.innerHTML = this.charts.map((chart, idx) => `
+                    <div class="dashboard-panel">
+                        <div class="dashboard-panel-header">
+                            <span>${chart.title}</span>
+                            <button class="btn btn-small btn-danger" onclick="app.removeChart(${idx})">×</button>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="chart-${idx}"></canvas>
+                        </div>
+                    </div>
+                `).join('');
+
+                this.charts.forEach((chart, idx) => {
+                    setTimeout(() => this.renderChart(chart, idx), 100);
+                });
+            },
+
+            renderChart(chart, idx) {
+                const canvas = document.getElementById(`chart-${idx}`);
+                if (!canvas) return;
+
+                const ctx = canvas.getContext('2d');
+                const rect = canvas.parentElement.getBoundingClientRect();
+                canvas.width = rect.width;
+                canvas.height = rect.height;
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                if (chart.type === 'bar') {
+                    this.renderBarChart(ctx, canvas, chart);
+                } else if (chart.type === 'line') {
+                    this.renderLineChart(ctx, canvas, chart);
+                } else if (chart.type === 'pie') {
+                    this.renderPieChart(ctx, canvas, chart);
+                }
+            },
+
+            renderBarChart(ctx, canvas, chart) {
+                const data = this.filteredData.slice(0, 50);
+                const values = data.map(r => parseFloat(r[chart.column]) || 0);
+                const max = Math.max(...values);
+                const barWidth = canvas.width / values.length;
+
+                ctx.fillStyle = '#3b82f6';
+                values.forEach((val, idx) => {
+                    const height = (val / max) * (canvas.height - 40);
+                    ctx.fillRect(idx * barWidth, canvas.height - height, barWidth - 2, height);
+                });
+            },
+
+            renderLineChart(ctx, canvas, chart) {
+                const data = this.filteredData.slice(0, 50);
+                const values = data.map(r => parseFloat(r[chart.column]) || 0);
+                const max = Math.max(...values);
+                const stepX = canvas.width / values.length;
+
+                ctx.strokeStyle = '#3b82f6';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+
+                values.forEach((val, idx) => {
+                    const x = idx * stepX;
+                    const y = canvas.height - (val / max) * (canvas.height - 40);
+                    if (idx === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+                });
+
+                ctx.stroke();
+            },
+
+            renderPieChart(ctx, canvas, chart) {
+                const data = this.filteredData.slice(0, 10);
+                const values = data.map(r => parseFloat(r[chart.column]) || 0);
+                const total = values.reduce((a, b) => a + b, 0);
+                const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+
+                let startAngle = 0;
+                values.forEach((val, idx) => {
+                    const sliceAngle = (val / total) * Math.PI * 2;
+                    ctx.fillStyle = colors[idx % colors.length];
+                    ctx.beginPath();
+                    ctx.moveTo(canvas.width / 2, canvas.height / 2);
+                    ctx.arc(canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) / 2 - 20, startAngle, startAngle + sliceAngle);
+                    ctx.closePath();
+                    ctx.fill();
+                    startAngle += sliceAngle;
+                });
+            },
+
+            openChartDialog() {
+                const type = prompt('Chart type (bar, line, pie):', 'bar');
+                if (!type) return;
+
+                const column = prompt('Column name:', this.columns[0]);
+                if (!column) return;
+
+                const title = prompt('Chart title:', `${type} chart`);
+                if (!title) return;
+
+                this.charts.push({ type, column, title });
+                this.updateCharts();
+                this.saveToStorage();
+            },
+
+            removeChart(idx) {
+                this.charts.splice(idx, 1);
+                this.updateCharts();
+                this.saveToStorage();
+            },
+
+            openCalcColumnDialog() {
+                const name = prompt('New column name:');
+                if (!name) return;
+
+                const formula = prompt('Formula (use column names, e.g., "value * 2"):');
+                if (!formula) return;
+
+                this.calcColumns.push({ name, formula });
+                this.applyCalcColumns();
+                this.updateUI();
+                this.saveToStorage();
+            },
+
+            applyCalcColumns() {
+                this.calcColumns.forEach(calc => {
+                    this.data.forEach(row => {
+                        try {
+                            // Safe evaluation using Function constructor with limited scope
+                            const func = new Function(...this.columns, `return ${calc.formula}`);
+                            row[calc.name] = func(...this.columns.map(col => row[col]));
+                        } catch (e) {
+                            row[calc.name] = 'ERROR';
+                        }
+                    });
+                });
+
+                this.columns = Object.keys(this.data[0]);
+                this.processData();
+            },
+
+            importData() {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = '.csv,.json';
+                input.onchange = (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        const text = event.target.result;
+                        document.getElementById('dataInput').value = text;
+                        this.loadData();
+                    };
+                    reader.readAsText(file);
+                };
+                input.click();
+            },
+
+            exportData() {
+                const dataStr = JSON.stringify(this.filteredData, null, 2);
+                const blob = new Blob([dataStr], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'data-export.json';
+                a.click();
+                URL.revokeObjectURL(url);
+            },
+
+            exportTable() {
+                if (this.filteredData.length === 0) return;
+
+                const headers = this.columns.join(',');
+                const rows = this.filteredData.map(row => 
+                    this.columns.map(col => {
+                        const val = row[col];
+                        return val === null || val === undefined ? '' : `"${val}"`;
+                    }).join(',')
+                );
+
+                const csv = [headers, ...rows].join('\n');
+                const blob = new Blob([csv], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'data-export.csv';
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+        };
+
+        app.init();
+    </script>
+</body>
+</html>

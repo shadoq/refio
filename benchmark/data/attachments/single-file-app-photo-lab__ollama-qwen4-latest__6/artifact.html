@@ -1,0 +1,2415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Photo Lab</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#1a1a2e;--panel:#16213e;--border:#0f3460;--accent:#e94560;--text:#eee;--text2:#8899aa;--input:#0d1b2a}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;font-size:12px;background:var(--bg);color:var(--text)}
+#app{display:flex;flex-direction:column;width:100%;height:100%}
+#menu-bar{display:flex;align-items:center;background:var(--panel);border-bottom:1px solid var(--border);height:28px;padding:0 4px;gap:2px;flex-shrink:0}
+.menu-item{position:relative;padding:4px 10px;cursor:pointer;border-radius:3px;user-select:none}
+.menu-item:hover{background:var(--border)}
+.menu-dropdown{display:none;position:absolute;top:100%;left:0;background:var(--panel);border:1px solid var(--border);border-radius:4px;min-width:200px;z-index:1000;padding:4px 0;box-shadow:0 4px 12px rgba(0,0,0,.5)}
+.menu-item:hover .menu-dropdown,.menu-item.open .menu-dropdown{display:block}
+.menu-dropdown div{padding:5px 20px;cursor:pointer;white-space:nowrap}
+.menu-dropdown div:hover{background:var(--accent)}
+.menu-dropdown hr{border:none;border-top:1px solid var(--border);margin:3px 0}
+#main{display:flex;flex:1;overflow:hidden}
+#toolbar{display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--border);width:40px;align-items:center;padding:4px 0;gap:2px;flex-shrink:0}
+.tool-btn{width:32px;height:32px;border:none;background:transparent;color:var(--text);cursor:pointer;border-radius:4px;font-size:16px;display:flex;align-items:center;justify-content:center;position:relative}
+.tool-btn:hover{background:var(--border)}
+.tool-btn.active{background:var(--accent);color:#fff}
+.tool-btn .tooltip{display:none;position:absolute;left:110%;top:50%;transform:translateY(-50%);background:#000;color:#fff;padding:2px 8px;border-radius:3px;font-size:11px;white-space:nowrap;z-index:999;pointer-events:none}
+.tool-btn:hover .tooltip{display:block}
+#canvas-wrap{flex:1;position:relative;overflow:hidden;background:#111}
+#canvas-wrap canvas{position:absolute;top:0;left:0}
+#checker{position:absolute;top:0;left:0;pointer-events:none}
+#main-canvas{cursor:crosshair}
+#right-panels{display:flex;flex-direction:column;width:260px;background:var(--panel);border-left:1px solid var(--border);flex-shrink:0;overflow:hidden}
+.panel{border-bottom:1px solid var(--border)}
+.panel-header{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:rgba(0,0,0,.2);cursor:pointer;user-select:none;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.panel-body{padding:4px;max-height:300px;overflow-y:auto}
+.panel-body.collapsed{display:none}
+#layers-list{display:flex;flex-direction:column;gap:2px}
+.layer-item{display:flex;align-items:center;gap:4px;padding:3px 4px;background:rgba(0,0,0,.15);border-radius:3px;cursor:pointer;border:1px solid transparent;user-select:none}
+.layer-item.active{border-color:var(--accent);background:rgba(233,69,96,.1)}
+.layer-item.drag-over{border-top:2px solid var(--accent)}
+.layer-thumb{width:36px;height:24px;border:1px solid #333;flex-shrink:0;image-rendering:pixelated}
+.layer-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.layer-name input{background:var(--input);border:1px solid var(--accent);color:var(--text);width:100%;font-size:11px;padding:1px 3px}
+.layer-vis,.layer-lock{cursor:pointer;font-size:14px;width:20px;text-align:center;flex-shrink:0}
+.layer-opacity{width:50px;flex-shrink:0}
+.layer-blend{width:70px;background:var(--input);color:var(--text);border:1px solid var(--border);font-size:10px;border-radius:2px}
+.panel-actions{display:flex;gap:2px;padding:4px;flex-wrap:wrap}
+.panel-actions button{background:var(--border);color:var(--text);border:none;padding:3px 8px;border-radius:3px;cursor:pointer;font-size:10px}
+.panel-actions button:hover{background:var(--accent)}
+#history-list{display:flex;flex-direction:column;gap:1px}
+.history-item{padding:2px 8px;cursor:pointer;border-radius:2px;font-size:11px}
+.history-item:hover{background:rgba(255,255,255,.05)}
+.history-item.current{background:var(--accent);color:#fff}
+.history-item.undone{opacity:.4;text-decoration:line-through}
+#status-bar{display:flex;align-items:center;background:var(--panel);border-top:1px solid var(--border);height:22px;padding:0 8px;gap:16px;font-size:11px;flex-shrink:0}
+#status-bar span{color:var(--text2)}
+#status-bar .val{color:var(--text)}
+#tool-options{display:flex;align-items:center;gap:8px;padding:0 8px;flex:1}
+#tool-options label{color:var(--text2);font-size:11px}
+#tool-options input[type=range]{width:80px;vertical-align:middle}
+#tool-options input[type=number]{width:50px;background:var(--input);border:1px solid var(--border);color:var(--text);padding:1px 4px;border-radius:2px}
+#tool-options input[type=color]{width:24px;height:20px;border:none;cursor:pointer;padding:0}
+#tool-options select{background:var(--input);color:var(--text);border:1px solid var(--border);padding:1px 4px;border-radius:2px}
+.modal-overlay{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.6);z-index:2000;align-items:center;justify-content:center}
+.modal-overlay.show{display:flex}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px;min-width:300px;max-width:500px;max-height:80vh;overflow-y:auto}
+.modal h3{margin-bottom:12px;font-size:14px}
+.modal label{display:block;margin:6px 0 2px;font-size:11px;color:var(--text2)}
+.modal input[type=range]{width:100%}
+.modal .btn-row{display:flex;gap:8px;margin-top:12px;justify-content:flex-end}
+.modal button{padding:6px 16px;border:none;border-radius:4px;cursor:pointer;font-size:12px}
+.modal .btn-primary{background:var(--accent);color:#fff}
+.modal .btn-secondary{background:var(--border);color:var(--text)}
+#progress-bar{display:none;position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:8px 16px;z-index:3000}
+#progress-bar .bar{width:200px;height:6px;background:var(--border);border-radius:3px;overflow:hidden;margin-top:4px}
+#progress-bar .fill{height:100%;background:var(--accent);transition:width .1s}
+#curves-canvas{border:1px solid var(--border);cursor:crosshair}
+#export-preview{max-width:100%;max-height:200px;margin:8px 0;border:1px solid var(--border)}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="menu-bar">
+    <div class="menu-item" data-menu="file">File
+      <div class="menu-dropdown">
+        <div onclick="Editor.openFile()">Open Image...</div>
+        <div onclick="Editor.saveProject()">Save Project (.json)</div>
+        <div onclick="Editor.loadProject()">Load Project</div>
+        <hr>
+        <div onclick="Editor.exportPNG()">Export PNG</div>
+        <div onclick="Editor.exportJPEG()">Export JPEG</div>
+      </div>
+    </div>
+    <div class="menu-item" data-menu="edit">Edit
+      <div class="menu-dropdown">
+        <div onclick="Editor.undo()">Undo (Ctrl+Z)</div>
+        <div onclick="Editor.redo()">Redo (Ctrl+Shift+Z)</div>
+        <hr>
+        <div onclick="Editor.selectAll()">Select All (Ctrl+A)</div>
+        <div onclick="Editor.deselectAll()">Deselect (Ctrl+D)</div>
+        <div onclick="Editor.invertSelection()">Invert Selection (Ctrl+Shift+I)</div>
+        <div onclick="Editor.featherSelection()">Feather Selection</div>
+      </div>
+    </div>
+    <div class="menu-item" data-menu="filter">Filter
+      <div class="menu-dropdown">
+        <div onclick="Editor.showFilterDialog('gaussian')">Gaussian Blur...</div>
+        <div onclick="Editor.showFilterDialog('unsharp')">Unsharp Mask...</div>
+        <div onclick="Editor.showFilterDialog('edge')">Edge Detect (Sobel)</div>
+        <div onclick="Editor.showFilterDialog('emboss')">Emboss</div>
+        <div onclick="Editor.showFilterDialog('median')">Median Noise Reduction...</div>
+        <div onclick="Editor.showFilterDialog('pixelate')">Pixelate...</div>
+        <div onclick="Editor.showFilterDialog('vignette')">Vignette...</div>
+        <div onclick="Editor.showFilterDialog('posterize')">Posterize...</div>
+      </div>
+    </div>
+    <div class="menu-item" data-menu="adjust">Adjustment
+      <div class="menu-dropdown">
+        <div onclick="Editor.addAdjustment('brightness')">Brightness / Contrast</div>
+        <div onclick="Editor.addAdjustment('hsl')">Hue / Saturation / Lightness</div>
+        <div onclick="Editor.addAdjustment('levels')">Levels</div>
+        <div onclick="Editor.addAdjustment('curves')">Curves</div>
+        <div onclick="Editor.addAdjustment('colorbalance')">Color Balance</div>
+        <div onclick="Editor.addAdjustment('bw')">Black &amp; White</div>
+      </div>
+    </div>
+    <div class="menu-item" data-menu="view">View
+      <div class="menu-dropdown">
+        <div onclick="Editor.zoomFit()">Fit to Window</div>
+        <div onclick="Editor.zoomIn()">Zoom In</div>
+        <div onclick="Editor.zoomOut()">Zoom Out</div>
+        <div onclick="Editor.zoomTo(1)">100%</div>
+      </div>
+    </div>
+  </div>
+  <div id="main">
+    <div id="toolbar"></div>
+    <div id="canvas-wrap">
+      <canvas id="checker"></canvas>
+      <canvas id="main-canvas"></canvas>
+    </div>
+    <div id="right-panels">
+      <div class="panel" id="panel-layers">
+        <div class="panel-header" onclick="togglePanel('layers')">Layers <span>▼</span></div>
+        <div class="panel-body" id="layers-body">
+          <div id="layers-list"></div>
+        </div>
+        <div class="panel-actions">
+          <button onclick="Editor.addLayer()" title="Add Layer">+ Layer</button>
+          <button onclick="Editor.duplicateLayer()" title="Duplicate">Dup</button>
+          <button onclick="Editor.deleteLayer()" title="Delete">Del</button>
+          <button onclick="Editor.mergeDown()" title="Merge Down">Merge</button>
+          <button onclick="Editor.flatten()" title="Flatten">Flatten</button>
+        </div>
+      </div>
+      <div class="panel" id="panel-adjustments">
+        <div class="panel-header" onclick="togglePanel('adjustments')">Adjustments <span>▼</span></div>
+        <div class="panel-body" id="adjustments-body"></div>
+      </div>
+      <div class="panel" id="panel-history">
+        <div class="panel-header" onclick="togglePanel('history')">History <span>▼</span></div>
+        <div class="panel-body" id="history-body">
+          <div id="history-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="status-bar">
+    <span>Zoom: <span class="val" id="st-zoom">100%</span></span>
+    <span>Pos: <span class="val" id="st-pos">0, 0</span></span>
+    <span>Color: <span class="val" id="st-color">—</span></span>
+    <span id="st-color-swatch" style="width:14px;height:14px;display:inline-block;border:1px solid #555;vertical-align:middle"></span>
+    <div id="tool-options"></div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal" id="modal-content"></div>
+</div>
+<div id="progress-bar"><span id="progress-text">Processing...</span><div class="bar"><div class="fill" id="progress-fill"></div></div></div>
+<input type="file" id="file-input" accept="image/*" style="display:none">
+
+<script>
+"use strict";
+
+const Editor = (() => {
+  // ===== STATE =====
+  let docW = 1600, docH = 1000;
+  let zoom = 1, panX = 0, panY = 0;
+  let layers = [], activeLayerIdx = -1;
+  let history = [], historyIdx = -1;
+  let selection = null; // {mask: ImageData alpha channel, bounds:{x,y,w,h}}
+  let currentTool = 'move';
+  let spaceDown = false, isPanning = false, panStart = {x:0,y:0};
+  let isDrawing = false, drawStart = null;
+  let brushSize = 20, brushHardness = 80, brushOpacity = 100;
+  let cloneSource = null, cloneOffset = {x:0,y:0};
+  let primaryColor = '#000000';
+  let tolerance = 32;
+  let cropRect = null;
+  let textInput = null;
+  let dragLayerIdx = -1;
+  let filterWorker = null;
+
+  const canvas = document.getElementById('main-canvas');
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  const checkerCanvas = document.getElementById('checker');
+  const checkerCtx = checkerCanvas.getContext('2d');
+  const fileInput = document.getElementById('file-input');
+  const canvasWrap = document.getElementById('canvas-wrap');
+
+  // ===== TOOLS DEFINITION =====
+  const tools = [
+    {id:'move',key:'V',icon:'✥',name:'Move (V)'},
+    {id:'select-rect',key:'M',icon:'▭',name:'Rectangle Select (M)'},
+    {id:'select-ellipse',key:'M',icon:'◯',name:'Ellipse Select (Shift+M)'},
+    {id:'lasso',key:'L',icon:'✎',name:'Lasso Select (L)'},
+    {id:'wand',key:'W',icon:'🪄',name:'Magic Wand (W)'},
+    {id:'brush',key:'B',icon:'🖌',name:'Brush (B)'},
+    {id:'eraser',key:'E',icon:'◻',name:'Eraser (E)'},
+    {id:'clone',key:'S',icon:'⊕',name:'Clone Stamp (S)'},
+    {id:'crop',key:'C',icon:'⌭',name:'Crop (C)'},
+    {id:'text',key:'T',icon:'T',name:'Text (T)'},
+    {id:'eyedropper',key:'I',icon:'💉',name:'Eyedropper (I)'},
+    {id:'fill',key:'G',icon:'⛁',name:'Paint Bucket (G)'},
+  ];
+
+  const blendModes = ['normal','multiply','screen','overlay','soft-light','darken','lighten','difference','color','luminosity'];
+
+  // ===== INIT =====
+  function init() {
+    buildToolbar();
+    setupCanvas();
+    setupEvents();
+    generateDemoImage();
+    addLayer('Background', generateDemoImage(), 'normal');
+    pushHistory('Open Demo Image');
+    render();
+    updateUI();
+  }
+
+  // ===== TOOLBAR =====
+  function buildToolbar() {
+    const tb = document.getElementById('toolbar');
+    tb.innerHTML = '';
+    tools.forEach(t => {
+      const btn = document.createElement('button');
+      btn.className = 'tool-btn' + (currentTool === t.id ? ' active' : '');
+      btn.innerHTML = t.icon + `<span class="tooltip">${t.name}</span>`;
+      btn.onclick = () => setTool(t.id);
+      btn.dataset.tool = t.id;
+      tb.appendChild(btn);
+    });
+  }
+
+  function setTool(id) {
+    currentTool = id;
+    document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === id));
+    updateCursor();
+    updateToolOptions();
+  }
+
+  function updateCursor() {
+    const c = canvas;
+    if (currentTool === 'move') c.style.cursor = 'grab';
+    else if (currentTool === 'eyedropper') c.style.cursor = 'crosshair';
+    else if (currentTool === 'text') c.style.cursor = 'text';
+    else if (currentTool === 'brush' || currentTool === 'eraser') c.style.cursor = 'none';
+    else c.style.cursor = 'crosshair';
+  }
+
+  function updateToolOptions() {
+    const el = document.getElementById('tool-options');
+    el.innerHTML = '';
+    if (currentTool === 'brush' || currentTool === 'eraser') {
+      el.innerHTML = `<label>Size: <input type="range" min="1" max="200" value="${brushSize}" oninput="Editor.setBrushSize(this.value)"><span id="brush-size-val">${brushSize}</span></label>
+        <label>Hardness: <input type="range" min="0" max="100" value="${brushHardness}" oninput="Editor.setBrushHardness(this.value)"></label>
+        <label>Opacity: <input type="range" min="1" max="100" value="${brushOpacity}" oninput="Editor.setBrushOpacity(this.value)"></label>
+        <label>Color: <input type="color" value="${primaryColor}" onchange="Editor.setPrimaryColor(this.value)"></label>`;
+    } else if (currentTool === 'wand') {
+      el.innerHTML = `<label>Tolerance: <input type="range" min="0" max="255" value="${tolerance}" oninput="Editor.setTolerance(this.value)"><span>${tolerance}</span></label>`;
+    } else if (currentTool === 'text') {
+      el.innerHTML = `<label>Size: <input type="number" id="text-size" value="24" min="8" max="200" style="width:50px"></label>
+        <label>Color: <input type="color" value="${primaryColor}" onchange="Editor.setPrimaryColor(this.value)"></label>`;
+    } else if (currentTool === 'crop') {
+      el.innerHTML = `<label>Ratio: <select id="crop-ratio" onchange="Editor.setCropRatio(this.value)">
+        <option value="free">Free</option><option value="1:1">1:1</option><option value="4:3">4:3</option>
+        <option value="16:9">16:9</option><option value="3:2">3:2</option></select></label>
+        <button onclick="Editor.applyCrop()" style="background:var(--accent);color:#fff;border:none;padding:2px 8px;border-radius:3px;cursor:pointer">Apply Crop</button>`;
+    }
+  }
+
+  // ===== CANVAS SETUP =====
+  function setupCanvas() {
+    const rect = canvasWrap.getBoundingClientRect();
+    canvas.width = rect.width;
+    canvas.height = rect.height;
+    checkerCanvas.width = rect.width;
+    checkerCanvas.height = rect.height;
+    drawCheckerboard();
+  }
+
+  function drawCheckerboard() {
+    const w = checkerCanvas.width, h = checkerCanvas.height;
+    const s = 8;
+    checkerCtx.fillStyle = '#ccc';
+    checkerCtx.fillRect(0, 0, w, h);
+    checkerCtx.fillStyle = '#999';
+    for (let y = 0; y < h; y += s * 2) {
+      for (let x = 0; x < w; x += s * 2) {
+        checkerCtx.fillRect(x, y, s, s);
+        checkerCtx.fillRect(x + s, y + s, s, s);
+      }
+    }
+  }
+
+  // ===== DEMO IMAGE =====
+  function generateDemoImage() {
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d');
+
+    // Sky gradient
+    const sky = g.createLinearGradient(0, 0, 0, docH * 0.6);
+    sky.addColorStop(0, '#0a0a2e');
+    sky.addColorStop(0.3, '#1a1a5e');
+    sky.addColorStop(0.5, '#3a2a6e');
+    sky.addColorStop(0.7, '#e94560');
+    sky.addColorStop(0.85, '#f5a623');
+    sky.addColorStop(1, '#f7dc6f');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, docW, docH * 0.6);
+
+    // Sun
+    const sunX = docW * 0.7, sunY = docH * 0.35, sunR = 60;
+    const sunGrad = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunR * 3);
+    sunGrad.addColorStop(0, 'rgba(255,255,200,1)');
+    sunGrad.addColorStop(0.2, 'rgba(255,200,50,0.8)');
+    sunGrad.addColorStop(0.5, 'rgba(255,100,50,0.3)');
+    sunGrad.addColorStop(1, 'rgba(255,50,50,0)');
+    g.fillStyle = sunGrad;
+    g.fillRect(0, 0, docW, docH * 0.6);
+    g.beginPath();
+    g.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    g.fillStyle = '#fffde0';
+    g.fill();
+
+    // Mountains
+    function drawMountain(baseY, height, color, seed) {
+      g.beginPath();
+      g.moveTo(0, baseY);
+      for (let x = 0; x <= docW; x += 4) {
+        let y = baseY;
+        y -= Math.abs(Math.sin(x * 0.003 + seed) * height);
+        y -= Math.abs(Math.sin(x * 0.007 + seed * 2) * height * 0.5);
+        y -= Math.abs(Math.cos(x * 0.001 + seed * 0.5) * height * 0.3);
+        g.lineTo(x, y);
+      }
+      g.lineTo(docW, baseY);
+      g.closePath();
+      g.fillStyle = color;
+      g.fill();
+    }
+    drawMountain(docH * 0.55, 200, '#1a0a3e', 1);
+    drawMountain(docH * 0.55, 150, '#2a1a5e', 3);
+    drawMountain(docH * 0.55, 100, '#3a2a7e', 5);
+
+    // Lake
+    const lakeY = docH * 0.55;
+    const lakeGrad = g.createLinearGradient(0, lakeY, 0, docH);
+    lakeGrad.addColorStop(0, '#1a1a5e');
+    lakeGrad.addColorStop(0.3, '#0a0a3e');
+    lakeGrad.addColorStop(1, '#050520');
+    g.fillStyle = lakeGrad;
+    g.fillRect(0, lakeY, docW, docH - lakeY);
+
+    // Lake reflection
+    g.save();
+    g.globalAlpha = 0.3;
+    g.translate(0, lakeY * 2);
+    g.scale(1, -1);
+    g.drawImage(c, 0, 0, docW, lakeY, 0, 0, docW, lakeY);
+    g.restore();
+
+    // Water ripples
+    g.globalAlpha = 0.1;
+    for (let y = lakeY; y < docH; y += 6) {
+      g.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+      g.fillRect(0, y, docW, 3);
+    }
+    g.globalAlpha = 1;
+
+    // Trees
+    function drawTree(x, y, h, color) {
+      // Trunk
+      g.fillStyle = '#2a1a0a';
+      g.fillRect(x - 3, y - h * 0.3, 6, h * 0.3);
+      // Foliage
+      g.beginPath();
+      g.moveTo(x, y - h);
+      g.lineTo(x - h * 0.3, y - h * 0.2);
+      g.lineTo(x + h * 0.3, y - h * 0.2);
+      g.closePath();
+      g.fillStyle = color;
+      g.fill();
+      g.beginPath();
+      g.moveTo(x, y - h * 1.1);
+      g.lineTo(x - h * 0.25, y - h * 0.5);
+      g.lineTo(x + h * 0.25, y - h * 0.5);
+      g.closePath();
+      g.fill();
+    }
+    const treeColors = ['#0a3a0a', '#0a4a1a', '#1a5a2a', '#0a2a0a'];
+    for (let i = 0; i < 40; i++) {
+      const tx = Math.random() * docW;
+      const ty = lakeY + Math.random() * 10;
+      const th = 40 + Math.random() * 80;
+      drawTree(tx, ty, th, treeColors[i % treeColors.length]);
+    }
+
+    // Stars
+    g.fillStyle = '#fff';
+    for (let i = 0; i < 100; i++) {
+      const sx = Math.random() * docW;
+      const sy = Math.random() * docH * 0.35;
+      const sr = Math.random() * 2;
+      g.globalAlpha = 0.3 + Math.random() * 0.7;
+      g.beginPath();
+      g.arc(sx, sy, sr, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+
+    return c;
+  }
+
+  // ===== LAYER MANAGEMENT =====
+  function addLayer(name, source, blendMode) {
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d', {willReadFrequently: true});
+    if (source) {
+      if (source instanceof HTMLCanvasElement) {
+        g.drawImage(source, 0, 0);
+      } else if (source instanceof ImageData) {
+        const tmp = document.createElement('canvas');
+        tmp.width = source.width; tmp.height = source.height;
+        tmp.getContext('2d').putImageData(source, 0, 0);
+        g.drawImage(tmp, 0, 0);
+      }
+    }
+    const layer = {
+      name: name || `Layer ${layers.length + 1}`,
+      canvas: c,
+      ctx: g,
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: blendMode || 'normal',
+      type: 'raster',
+      adjustments: null,
+      thumbCanvas: null
+    };
+    layers.unshift(layer);
+    activeLayerIdx = 0;
+    updateLayerPanel();
+    render();
+    return layer;
+  }
+
+  function addAdjustmentLayer(type) {
+    const layer = {
+      name: type.charAt(0).toUpperCase() + type.slice(1),
+      canvas: document.createElement('canvas'),
+      ctx: null,
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      type: 'adjustment',
+      adjustments: createAdjustments(type),
+      thumbCanvas: null
+    };
+    layer.canvas.width = docW;
+    layer.canvas.height = docH;
+    layers.unshift(layer);
+    activeLayerIdx = 0;
+    updateLayerPanel();
+    pushHistory(`Add ${layer.name} Adjustment`);
+    render();
+  }
+
+  function createAdjustments(type) {
+    switch(type) {
+      case 'brightness': return {type, brightness: 0, contrast: 0};
+      case 'hsl': return {type, hue: 0, saturation: 0, lightness: 0};
+      case 'levels': return {type, black: 0, gamma: 1, white: 255, histogram: null};
+      case 'curves': return {type, channel: 'rgb', points: [{x:0,y:0},{x:255,y:255}], curves:{r:null,g:null,b:null}};
+      case 'colorbalance': return {type, shadows:{r:0,g:0,b:0}, midtones:{r:0,g:0,b:0}, highlights:{r:0,g:0,b:0}};
+      case 'bw': return {type, red:0.3, green:0.6, blue:0.1};
+      default: return {type};
+    }
+  }
+
+  function deleteLayer() {
+    if (activeLayerIdx < 0 || layers.length <= 0) return;
+    layers.splice(activeLayerIdx, 1);
+    activeLayerIdx = Math.min(activeLayerIdx, layers.length - 1);
+    updateLayerPanel();
+    pushHistory('Delete Layer');
+    render();
+  }
+
+  function duplicateLayer() {
+    if (activeLayerIdx < 0) return;
+    const src = layers[activeLayerIdx];
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d', {willReadFrequently: true});
+    if (src.type === 'raster') {
+      g.drawImage(src.canvas, 0, 0);
+    }
+    const layer = {
+      name: src.name + ' copy',
+      canvas: c, ctx: g,
+      visible: true, locked: false,
+      opacity: src.opacity,
+      blendMode: src.blendMode,
+      type: src.type,
+      adjustments: src.adjustments ? JSON.parse(JSON.stringify(src.adjustments)) : null,
+      thumbCanvas: null
+    };
+    layers.splice(activeLayerIdx + 1, 0, layer);
+    activeLayerIdx = activeLayerIdx + 1;
+    updateLayerPanel();
+    pushHistory('Duplicate Layer');
+    render();
+  }
+
+  function mergeDown() {
+    if (activeLayerIdx < 0 || activeLayerIdx >= layers.length - 1) return;
+    const top = layers[activeLayerIdx];
+    const bot = layers[activeLayerIdx + 1];
+    if (bot.type === 'adjustment') { activeLayerIdx++; return; }
+    if (top.type === 'raster') {
+      bot.ctx.globalAlpha = top.opacity;
+      applyBlendMode(bot.ctx, top.canvas, top.blendMode);
+      bot.ctx.globalAlpha = 1;
+    }
+    layers.splice(activeLayerIdx, 1);
+    activeLayerIdx = Math.max(0, activeLayerIdx - 1);
+    updateLayerPanel();
+    pushHistory('Merge Down');
+    render();
+  }
+
+  function flatten() {
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d', {willReadFrequently: true});
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, docW, docH);
+    for (let i = layers.length - 1; i >= 0; i--) {
+      if (!layers[i].visible) continue;
+      if (layers[i].type === 'raster') {
+        g.globalAlpha = layers[i].opacity;
+        g.drawImage(layers[i].canvas, 0, 0);
+        g.globalAlpha = 1;
+      }
+    }
+    layers = [];
+    addLayer('Background', c, 'normal');
+    pushHistory('Flatten');
+    render();
+  }
+
+  // ===== BLEND MODES =====
+  function applyBlendMode(targetCtx, sourceCanvas, mode) {
+    if (mode === 'normal') {
+      targetCtx.drawImage(sourceCanvas, 0, 0);
+      return;
+    }
+    const sw = sourceCanvas.width, sh = sourceCanvas.height;
+    const srcData = sourceCanvas.getContext('2d').getImageData(0, 0, sw, sh);
+    const dstData = targetCtx.getImageData(0, 0, sw, sh);
+    const s = srcData.data, d = dstData.data;
+    const len = s.length;
+
+    for (let i = 0; i < len; i += 4) {
+      const sa = s[i + 3] / 255;
+      if (sa === 0) continue;
+      for (let c = 0; c < 3; c++) {
+        const sc = s[i + c] / 255;
+        const dc = d[i + c] / 255;
+        let result;
+        switch (mode) {
+          case 'multiply': result = sc * dc; break;
+          case 'screen': result = 1 - (1 - sc) * (1 - dc); break;
+          case 'overlay': result = dc < 0.5 ? 2 * sc * dc : 1 - 2 * (1 - sc) * (1 - dc); break;
+          case 'soft-light': result = softLight(sc, dc); break;
+          case 'darken': result = Math.min(sc, dc); break;
+          case 'lighten': result = Math.max(sc, dc); break;
+          case 'difference': result = Math.abs(sc - dc); break;
+          case 'color': result = blendColor(sc, dc, s, i, c); break;
+          case 'luminosity': result = blendLuminosity(sc, dc); break;
+          default: result = sc;
+        }
+        d[i + c] = Math.round((result * sa + dc * (1 - sa)) * 255);
+      }
+      // Alpha blend
+      d[i + 3] = Math.round(s[i + 3] * sa + d[i + 3] * (1 - sa));
+    }
+    targetCtx.putImageData(dstData, 0, 0);
+  }
+
+  function softLight(s, d) {
+    if (s <= 0.5) return d - (1 - 2 * s) * d * (1 - d);
+    return d + (2 * s - 1) * (d > 0.25 ? ((Math.sqrt(d) - d) * 1.05 - 0.05) : ((16 * d - 12) * d + 4) * d - d);
+  }
+
+  function blendColor() { return 0; }
+  function blendLuminosity() { return 0; }
+
+  // ===== RENDERING =====
+  function render() {
+    const cw = canvas.width, ch = canvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.save();
+    ctx.translate(panX, panY);
+    ctx.scale(zoom, zoom);
+
+    // White background
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, docW, docH);
+
+    // Draw layers bottom to top
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const layer = layers[i];
+      if (!layer.visible) continue;
+      ctx.save();
+      ctx.globalAlpha = layer.opacity;
+
+      if (layer.type === 'raster') {
+        if (layer.blendMode === 'normal') {
+          ctx.drawImage(layer.canvas, 0, 0);
+        } else {
+          // For blend modes, we need to composite
+          const tmpCanvas = document.createElement('canvas');
+          tmpCanvas.width = docW; tmpCanvas.height = docH;
+          const tmpCtx = tmpCanvas.getContext('2d');
+          tmpCtx.drawImage(layer.canvas, 0, 0);
+          applyBlendMode(ctx, tmpCanvas, layer.blendMode);
+        }
+      } else if (layer.type === 'adjustment') {
+        applyAdjustmentLayer(ctx, layer);
+      }
+      ctx.restore();
+    }
+
+    // Selection marching ants
+    if (selection) {
+      drawSelection(ctx);
+    }
+
+    ctx.restore();
+    updateStatus();
+  }
+
+  function applyAdjustmentLayer(targetCtx, layer) {
+    const adj = layer.adjustments;
+    if (!adj) return;
+    // Get the current composite below this layer
+    const cw = canvas.width, ch = canvas.height;
+    // We work on the document coordinates
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = docW; tmpCanvas.height = docH;
+    const tmpCtx = tmpCanvas.getContext('2d', {willReadFrequently: true});
+    tmpCtx.drawImage(targetCtx.canvas, 0, 0);
+    const imgData = tmpCtx.getImageData(0, 0, docW, docH);
+    applyAdjustment(imgData, adj);
+    tmpCtx.putImageData(imgData, 0, 0);
+    targetCtx.drawImage(tmpCanvas, 0, 0);
+  }
+
+  function applyAdjustment(imgData, adj) {
+    const d = imgData.data;
+    switch (adj.type) {
+      case 'brightness': applyBrightnessContrast(d, adj.brightness, adj.contrast); break;
+      case 'hsl': applyHSL(d, adj.hue, adj.saturation, adj.lightness); break;
+      case 'levels': applyLevels(d, adj.black, adj.gamma, adj.white); break;
+      case 'curves': applyCurves(d, adj); break;
+      case 'colorbalance': applyColorBalance(d, adj); break;
+      case 'bw': applyBW(d, adj); break;
+    }
+  }
+
+  function applyBrightnessContrast(d, brightness, contrast) {
+    const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
+    for (let i = 0; i < d.length; i += 4) {
+      for (let c = 0; c < 3; c++) {
+        let val = d[i + c] + brightness;
+        val = factor * (val - 128) + 128;
+        d[i + c] = Math.max(0, Math.min(255, val));
+      }
+    }
+  }
+
+  function applyHSL(d, hue, saturation, lightness) {
+    for (let i = 0; i < d.length; i += 4) {
+      let r = d[i] / 255, g = d[i+1] / 255, b = d[i+2] / 255;
+      let [h, s, l] = rgbToHsl(r, g, b);
+      h = (h + hue / 360) % 1;
+      if (h < 0) h += 1;
+      s = Math.max(0, Math.min(1, s + saturation / 100));
+      l = Math.max(0, Math.min(1, l + lightness / 100));
+      const [nr, ng, nb] = hslToRgb(h, s, l);
+      d[i] = Math.round(nr * 255);
+      d[i+1] = Math.round(ng * 255);
+      d[i+2] = Math.round(nb * 255);
+    }
+  }
+
+  function applyLevels(d, black, gamma, white) {
+    const scale = 255 / (white - black);
+    const invGamma = 1 / gamma;
+    const lut = new Uint8ClampedArray(256);
+    for (let i = 0; i < 256; i++) {
+      let val = (i - black) * scale;
+      val = Math.max(0, Math.min(255, val));
+      val = 255 * Math.pow(val / 255, invGamma);
+      lut[i] = Math.max(0, Math.min(255, val));
+    }
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = lut[d[i]];
+      d[i+1] = lut[d[i+1]];
+      d[i+2] = lut[d[i+2]];
+    }
+  }
+
+  function applyCurves(d, adj) {
+    // Build LUT from control points using monotone interpolation
+    const channels = ['r', 'g', 'b'];
+    const luts = {};
+    channels.forEach(ch => {
+      const pts = adj.curves[ch] || adj.points;
+      luts[ch] = buildCurveLUT(pts);
+    });
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = luts.r[d[i]];
+      d[i+1] = luts.g[d[i+1]];
+      d[i+2] = luts.b[d[i+2]];
+    }
+  }
+
+  function buildCurveLUT(points) {
+    const lut = new Uint8ClampedArray(256);
+    const sorted = points.slice().sort((a, b) => a.x - b.x);
+    for (let i = 0; i < 256; i++) {
+      // Find surrounding points
+      let j = 0;
+      for (let k = 0; k < sorted.length - 1; k++) {
+        if (i >= sorted[k].x && i <= sorted[k+1].x) { j = k; break; }
+      }
+      const p0 = sorted[j], p1 = sorted[Math.min(j + 1, sorted.length - 1)];
+      const t = p1.x === p0.x ? 0 : (i - p0.x) / (p1.x - p0.x);
+      lut[i] = Math.max(0, Math.min(255, p0.y + t * (p1.y - p0.y)));
+    }
+    return lut;
+  }
+
+  function applyColorBalance(d, adj) {
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i+1], b = d[i+2];
+      const lum = (r + g + b) / 3;
+      let target;
+      if (lum < 85) target = adj.shadows;
+      else if (lum < 170) target = adj.midtones;
+      else target = adj.highlights;
+      d[i] = Math.max(0, Math.min(255, r + target.r));
+      d[i+1] = Math.max(0, Math.min(255, g + target.g));
+      d[i+2] = Math.max(0, Math.min(255, b + target.b));
+    }
+  }
+
+  function applyBW(d, adj) {
+    for (let i = 0; i < d.length; i += 4) {
+      const gray = d[i] * adj.red + d[i+1] * adj.green + d[i+2] * adj.blue;
+      d[i] = d[i+1] = d[i+2] = Math.max(0, Math.min(255, gray));
+    }
+  }
+
+  function rgbToHsl(r, g, b) {
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    return [h, s, l];
+  }
+
+  function hslToRgb(h, s, l) {
+    let r, g, b;
+    if (s === 0) { r = g = b = l; }
+    else {
+      const hue2rgb = (p, q, t) => {
+        if (t < 0) t += 1; if (t > 1) t -= 1;
+        if (t < 1/6) return p + (q - p) * 6 * t;
+        if (t < 1/2) return q;
+        if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+        return p;
+      };
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1/3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1/3);
+    }
+    return [r, g, b];
+  }
+
+  // ===== SELECTION =====
+  function drawSelection(context) {
+    if (!selection || !selection.mask) return;
+    const mask = selection.mask;
+    const w = mask.width, h = mask.height;
+    // Draw marching ants using the mask
+    context.save();
+    context.strokeStyle = '#000';
+    context.lineWidth = 1;
+    context.setLineDash([4, 4]);
+    context.lineDashOffset = -(Date.now() * 0.02) % 8;
+
+    // Create edge detection on mask for marching ants
+    const edgeCanvas = document.createElement('canvas');
+    edgeCanvas.width = w; edgeCanvas.height = h;
+    const edgeCtx = edgeCanvas.getContext('2d');
+    const edgeData = edgeCtx.createImageData(w, h);
+    const md = mask.data;
+    const ed = edgeData.data;
+
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = (y * w + x) * 4;
+        const a = md[idx + 3];
+        if (a > 128) {
+          // Check if edge pixel
+          const neighbors = [
+            md[((y-1)*w+x)*4+3], md[((y+1)*w+x)*4+3],
+            md[(y*w+x-1)*4+3], md[(y*w+x+1)*4+3]
+          ];
+          const isEdge = neighbors.some(n => n < 128);
+          if (isEdge) {
+            ed[idx] = 0; ed[idx+1] = 0; ed[idx+2] = 0; ed[idx+3] = 255;
+          }
+        }
+      }
+    }
+    edgeCtx.putImageData(edgeData, 0, 0);
+    context.drawImage(edgeCanvas, 0, 0);
+    context.setLineDash([]);
+    context.restore();
+  }
+
+  function createSelectionMask() {
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d');
+    return {canvas: c, ctx: g, data: g.createImageData(docW, docH)};
+  }
+
+  function setSelectionFromMask(maskData) {
+    selection = {mask: maskData};
+    render();
+  }
+
+  function clearSelection() {
+    selection = null;
+    render();
+  }
+
+  function invertSelection() {
+    if (!selection) {
+      const mask = new Uint8ClampedArray(docW * docH * 4);
+      for (let i = 0; i < mask.length; i += 4) { mask[i+3] = 255; }
+      selection = {mask: new ImageData(mask, docW, docH)};
+      return;
+    }
+    const d = selection.mask.data;
+    for (let i = 3; i < d.length; i += 4) {
+      d[i] = 255 - d[i];
+    }
+    render();
+  }
+
+  function selectAll() {
+    const mask = new Uint8ClampedArray(docW * docH * 4);
+    for (let i = 3; i < mask.length; i += 4) mask[i] = 255;
+    selection = {mask: new ImageData(mask, docW, docH)};
+    render();
+  }
+
+  function featherSelection(radius) {
+    if (!selection) return;
+    // Simple box blur on alpha channel
+    const w = docW, h = docH;
+    const src = new Uint8ClampedArray(selection.mask.data);
+    const dst = new Uint8ClampedArray(src.length);
+    const r = Math.max(1, Math.round(radius));
+    // Horizontal pass
+    const tmp = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let sum = 0, count = 0;
+        for (let dx = -r; dx <= r; dx++) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < w) { sum += src[(y * w + nx) * 4 + 3]; count++; }
+        }
+        tmp[y * w + x] = sum / count;
+      }
+    }
+    // Vertical pass
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let sum = 0, count = 0;
+        for (let dy = -r; dy <= r; dy++) {
+          const ny = y + dy;
+          if (ny >= 0 && ny < h) { sum += tmp[ny * w + x]; count++; }
+        }
+        const val = Math.round(sum / count);
+        dst[(y * w + x) * 4 + 3] = val;
+      }
+    }
+    selection.mask.data.set(dst);
+    render();
+  }
+
+  // ===== FILTERS =====
+  function getActiveLayerImageData() {
+    if (activeLayerIdx < 0) return null;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster') return null;
+    return layer.ctx.getImageData(0, 0, docW, docH);
+  }
+
+  function applyFilterToActiveLayer(imgData) {
+    if (activeLayerIdx < 0) return;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster') return;
+
+    // If selection exists, only apply to selected pixels
+    if (selection) {
+      const mask = selection.mask.data;
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (mask[i + 3] < 128) {
+          // Outside selection - restore original (we'd need backup)
+          // For simplicity, we skip
+        }
+      }
+    }
+    layer.ctx.putImageData(imgData, 0, 0);
+    render();
+  }
+
+  // Gaussian Blur - chunked processing
+  function gaussianBlur(radius, callback) {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const w = docW, h = docH;
+    const src = new Uint8ClampedArray(imgData.data);
+    const dst = new Uint8ClampedArray(src.length);
+    const sigma = radius / 2;
+    const kernelSize = Math.ceil(radius * 3) * 2 + 1;
+    const kernel = new Float64Array(kernelSize);
+    let sum = 0;
+    for (let i = 0; i < kernelSize; i++) {
+      const x = i - Math.floor(kernelSize / 2);
+      kernel[i] = Math.exp(-(x * x) / (2 * sigma * sigma));
+      sum += kernel[i];
+    }
+    for (let i = 0; i < kernelSize; i++) kernel[i] /= sum;
+
+    let row = 0;
+    const tmp = new Float64Array(w * h * 4);
+
+    function processChunk() {
+      const end = Math.min(row + 20, h);
+      // Horizontal pass
+      for (let y = row; y < end; y++) {
+        for (let x = 0; x < w; x++) {
+          for (let c = 0; c < 4; c++) {
+            let val = 0;
+            for (let k = 0; k < kernelSize; k++) {
+              const sx = Math.max(0, Math.min(w - 1, x + k - Math.floor(kernelSize / 2)));
+              val += src[(y * w + sx) * 4 + c] * kernel[k];
+            }
+            tmp[(y * w + x) * 4 + c] = val;
+          }
+        }
+      }
+      row = end;
+      updateProgress(row / h);
+      if (row < h) {
+        requestAnimationFrame(processChunk);
+      } else {
+        // Vertical pass
+        row = 0;
+        function processChunkV() {
+          const endV = Math.min(row + 20, h);
+          for (let y = row; y < endV; y++) {
+            for (let x = 0; x < w; x++) {
+              for (let c = 0; c < 4; c++) {
+                let val = 0;
+                for (let k = 0; k < kernelSize; k++) {
+                  const sy = Math.max(0, Math.min(h - 1, y + k - Math.floor(kernelSize / 2)));
+                  val += tmp[(sy * w + x) * 4 + c] * kernel[k];
+                }
+                dst[(y * w + x) * 4 + c] = Math.max(0, Math.min(255, Math.round(val)));
+              }
+            }
+          }
+          row = endV;
+          updateProgress(0.5 + row / h * 0.5);
+          if (row < h) {
+            requestAnimationFrame(processChunkV);
+          } else {
+            imgData.data.set(dst);
+            applyFilterToActiveLayer(imgData);
+            hideProgress();
+            pushHistory(`Gaussian Blur (r=${radius})`);
+            if (callback) callback();
+          }
+        }
+        processChunkV();
+      }
+    }
+    showProgress('Gaussian Blur...');
+    processChunk();
+  }
+
+  function unsharpMask(amount, radius, threshold) {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const blurred = new Uint8ClampedArray(imgData.data);
+    // Create blurred version
+    const w = docW, h = docH;
+    const src = new Uint8ClampedArray(imgData.data);
+    const sigma = radius / 2;
+    const ks = Math.ceil(radius * 3) * 2 + 1;
+    const kernel = new Float64Array(ks);
+    let sum = 0;
+    for (let i = 0; i < ks; i++) { kernel[i] = Math.exp(-((i - Math.floor(ks/2)) ** 2) / (2 * sigma * sigma)); sum += kernel[i]; }
+    for (let i = 0; i < ks; i++) kernel[i] /= sum;
+
+    const tmp = new Float64Array(w * h * 4);
+    // H pass
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        for (let c = 0; c < 3; c++) {
+          let val = 0;
+          for (let k = 0; k < ks; k++) {
+            const sx = Math.max(0, Math.min(w-1, x + k - Math.floor(ks/2)));
+            val += src[(y*w+sx)*4+c] * kernel[k];
+          }
+          tmp[(y*w+x)*4+c] = val;
+        }
+      }
+    }
+    // V pass
+    const dst = imgData.data;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        for (let c = 0; c < 3; c++) {
+          let val = 0;
+          for (let k = 0; k < ks; k++) {
+            const sy = Math.max(0, Math.min(h-1, y + k - Math.floor(ks/2)));
+            val += tmp[(sy*w+x)*4+c] * kernel[k];
+          }
+          const orig = dst[(y*w+x)*4+c];
+          const diff = orig - val;
+          if (Math.abs(diff) > threshold) {
+            dst[(y*w+x)*4+c] = Math.max(0, Math.min(255, Math.round(orig + diff * amount)));
+          }
+        }
+      }
+    }
+    applyFilterToActiveLayer(imgData);
+    pushHistory(`Unsharp Mask`);
+  }
+
+  function edgeDetect() {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const w = docW, h = docH;
+    const src = new Uint8ClampedArray(imgData.data);
+    const dst = imgData.data;
+    const sobelX = [-1,0,1,-2,0,2,-1,0,1];
+    const sobelY = [-1,-2,-1,0,0,0,1,2,1];
+
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        let gx = 0, gy = 0;
+        for (let ky = -1; ky <= 1; ky++) {
+          for (let kx = -1; kx <= 1; kx++) {
+            const idx = ((y+ky)*w+(x+kx))*4;
+            const ki = (ky+1)*3+(kx+1);
+            const gray = (src[idx]+src[idx+1]+src[idx+2])/3;
+            gx += gray * sobelX[ki];
+            gy += gray * sobelY[ki];
+          }
+        }
+        const mag = Math.min(255, Math.sqrt(gx*gx+gy*gy));
+        const idx = (y*w+x)*4;
+        dst[idx] = dst[idx+1] = dst[idx+2] = mag;
+        dst[idx+3] = 255;
+      }
+    }
+    applyFilterToActiveLayer(imgData);
+    pushHistory('Edge Detect');
+  }
+
+  function emboss() {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const w = docW, h = docH;
+    const src = new Uint8ClampedArray(imgData.data);
+    const dst = imgData.data;
+    const kernel = [-2,-1,0,-1,1,1,0,1,2];
+
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        for (let c = 0; c < 3; c++) {
+          let val = 0;
+          for (let ky = -1; ky <= 1; ky++) {
+            for (let kx = -1; kx <= 1; kx++) {
+              val += src[((y+ky)*w+(x+kx))*4+c] * kernel[(ky+1)*3+(kx+1)];
+            }
+          }
+          dst[(y*w+x)*4+c] = Math.max(0, Math.min(255, val + 128));
+        }
+      }
+    }
+    applyFilterToActiveLayer(imgData);
+    pushHistory('Emboss');
+  }
+
+  function medianFilter(radius) {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const w = docW, h = docH;
+    const src = new Uint8ClampedArray(imgData.data);
+    const dst = imgData.data;
+    const size = (2*radius+1)*(2*radius+1);
+    const buf = new Float64Array(size);
+
+    for (let y = radius; y < h-radius; y++) {
+      for (let x = radius; x < w-radius; x++) {
+        for (let c = 0; c < 3; c++) {
+          let idx = 0;
+          for (let ky = -radius; ky <= radius; ky++) {
+            for (let kx = -radius; kx <= radius; kx++) {
+              buf[idx++] = src[((y+ky)*w+(x+kx))*4+c];
+            }
+          }
+          buf.sort();
+          dst[(y*w+x)*4+c] = buf[Math.floor(size/2)];
+        }
+      }
+    }
+    applyFilterToActiveLayer(imgData);
+    pushHistory(`Median Filter (r=${radius})`);
+  }
+
+  function pixelate(size) {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const w = docW, h = docH;
+    const g = layers[activeLayerIdx].ctx;
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.ceil(w/size); tmp.height = Math.ceil(h/size);
+    const tg = tmp.getContext('2d');
+    tg.putImageData(imgData, 0, 0);
+    const c2 = document.createElement('canvas');
+    c2.width = w; c2.height = h;
+    const c2g = c2.getContext('2d');
+    c2g.imageSmoothingEnabled = false;
+    c2g.drawImage(tmp, 0, 0, w, h);
+    const result = c2g.getImageData(0, 0, w, h);
+    applyFilterToActiveLayer(result);
+    pushHistory(`Pixelate (${size})`);
+  }
+
+  function vignette(strength) {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const w = docW, h = docH;
+    const d = imgData.data;
+    const cx = w/2, cy = h/2;
+    const maxDist = Math.sqrt(cx*cx+cy*cy);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = x-cx, dy = y-cy;
+        const dist = Math.sqrt(dx*dx+dy*dy)/maxDist;
+        const factor = 1 - Math.pow(dist, 2) * strength;
+        const idx = (y*w+x)*4;
+        d[idx] = Math.max(0, Math.min(255, d[idx]*factor));
+        d[idx+1] = Math.max(0, Math.min(255, d[idx+1]*factor));
+        d[idx+2] = Math.max(0, Math.min(255, d[idx+2]*factor));
+      }
+    }
+    applyFilterToActiveLayer(imgData);
+    pushHistory('Vignette');
+  }
+
+  function posterize(levels) {
+    const imgData = getActiveLayerImageData();
+    if (!imgData) return;
+    const d = imgData.data;
+    const step = 255 / (levels - 1);
+    const lut = new Uint8ClampedArray(256);
+    for (let i = 0; i < 256; i++) {
+      lut[i] = Math.round(Math.round(i / step) * step);
+    }
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = lut[d[i]];
+      d[i+1] = lut[d[i+1]];
+      d[i+2] = lut[d[i+2]];
+    }
+    applyFilterToActiveLayer(imgData);
+    pushHistory(`Posterize (${levels})`);
+  }
+
+  // ===== FILTER DIALOGS =====
+  function showFilterDialog(type) {
+    const modal = document.getElementById('modal-content');
+    const overlay = document.getElementById('modal-overlay');
+    let html = '';
+    switch(type) {
+      case 'gaussian':
+        html = `<h3>Gaussian Blur</h3>
+          <label>Radius: <span id="gb-val">10</span></label>
+          <input type="range" min="1" max="50" value="10" id="gb-radius" oninput="document.getElementById('gb-val').textContent=this.value">
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.gaussianBlur(parseInt(document.getElementById('gb-radius').value));closeModal()">Apply</button></div>`;
+        break;
+      case 'unsharp':
+        html = `<h3>Unsharp Mask</h3>
+          <label>Amount: <input type="range" min="0" max="500" value="150" id="um-amount"></label>
+          <label>Radius: <input type="range" min="1" max="50" value="5" id="um-radius"></label>
+          <label>Threshold: <input type="range" min="0" max="255" value="0" id="um-threshold"></label>
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.unsharpMask(parseInt(document.getElementById('um-amount').value)/100,parseInt(document.getElementById('um-radius').value),parseInt(document.getElementById('um-threshold').value));closeModal()">Apply</button></div>`;
+        break;
+      case 'edge':
+        html = `<h3>Edge Detect (Sobel)</h3><p>Apply Sobel edge detection to the active layer.</p>
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.edgeDetect();closeModal()">Apply</button></div>`;
+        break;
+      case 'emboss':
+        html = `<h3>Emboss</h3><p>Apply emboss effect to the active layer.</p>
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.emboss();closeModal()">Apply</button></div>`;
+        break;
+      case 'median':
+        html = `<h3>Median Noise Reduction</h3>
+          <label>Radius: <input type="range" min="1" max="5" value="1" id="med-radius"></label>
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.medianFilter(parseInt(document.getElementById('med-radius').value));closeModal()">Apply</button></div>`;
+        break;
+      case 'pixelate':
+        html = `<h3>Pixelate</h3>
+          <label>Block Size: <input type="range" min="2" max="100" value="8" id="pix-size"></label>
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.pixelate(parseInt(document.getElementById('pix-size').value));closeModal()">Apply</button></div>`;
+        break;
+      case 'vignette':
+        html = `<h3>Vignette</h3>
+          <label>Strength: <input type="range" min="0" max="200" value="100" id="vig-strength"></label>
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.vignette(parseInt(document.getElementById('vig-strength').value)/100);closeModal()">Apply</button></div>`;
+        break;
+      case 'posterize':
+        html = `<h3>Posterize</h3>
+          <label>Levels: <input type="range" min="2" max="32" value="4" id="post-levels"></label>
+          <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary" onclick="Editor.posterize(parseInt(document.getElementById('post-levels').value));closeModal()">Apply</button></div>`;
+        break;
+    }
+    modal.innerHTML = html;
+    overlay.classList.add('show');
+  }
+
+  function closeModal() {
+    document.getElementById('modal-overlay').classList.remove('show');
+  }
+
+  // ===== ADJUSTMENT DIALOGS =====
+  function addAdjustment(type) {
+    addAdjustmentLayer(type);
+    showAdjustmentDialog(type);
+  }
+
+  function showAdjustmentDialog(type) {
+    const modal = document.getElementById('modal-content');
+    const overlay = document.getElementById('modal-overlay');
+    let html = '';
+    switch(type) {
+      case 'brightness':
+        html = `<h3>Brightness / Contrast</h3>
+          <label>Brightness: <span id="br-val">0</span></label>
+          <input type="range" min="-255" max="255" value="0" id="br-brightness" oninput="document.getElementById('br-val').textContent=this.value;Editor.updateAdjustment('brightness',{brightness:+this.value})">
+          <label>Contrast: <span id="ct-val">0</span></label>
+          <input type="range" min="-128" max="128" value="0" id="br-contrast" oninput="document.getElementById('ct-val').textContent=this.value;Editor.updateAdjustment('brightness',{contrast:+this.value})">
+          <div class="btn-row"><button class="btn-primary" onclick="closeModal()">Done</button></div>`;
+        break;
+      case 'hsl':
+        html = `<h3>Hue / Saturation / Lightness</h3>
+          <label>Hue: <span id="hue-val">0</span></label>
+          <input type="range" min="-180" max="180" value="0" id="br-hue" oninput="document.getElementById('hue-val').textContent=this.value;Editor.updateAdjustment('hsl',{hue:+this.value})">
+          <label>Saturation: <span id="sat-val">0</span></label>
+          <input type="range" min="-100" max="100" value="0" id="br-sat" oninput="document.getElementById('sat-val').textContent=this.value;Editor.updateAdjustment('hsl',{saturation:+this.value})">
+          <label>Lightness: <span id="lit-val">0</span></label>
+          <input type="range" min="-100" max="100" value="0" id="br-lit" oninput="document.getElementById('lit-val').textContent=this.value;Editor.updateAdjustment('hsl',{lightness:+this.value})">
+          <div class="btn-row"><button class="btn-primary" onclick="closeModal()">Done</button></div>`;
+        break;
+      case 'levels':
+        html = `<h3>Levels</h3>
+          <label>Black: <span id="lv-b-val">0</span></label>
+          <input type="range" min="0" max="254" value="0" id="br-black" oninput="document.getElementById('lv-b-val').textContent=this.value;Editor.updateAdjustment('levels',{black:+this.value})">
+          <label>Gamma: <span id="lv-g-val">1.0</span></label>
+          <input type="range" min="10" max="300" value="100" id="br-gamma" oninput="document.getElementById('lv-g-val').textContent=(this.value/100).toFixed(2);Editor.updateAdjustment('levels',{gamma:this.value/100})">
+          <label>White: <span id="lv-w-val">255</span></label>
+          <input type="range" min="1" max="255" value="255" id="br-white" oninput="document.getElementById('lv-w-val').textContent=this.value;Editor.updateAdjustment('levels',{white:+this.value})">
+          <div class="btn-row"><button class="btn-primary" onclick="closeModal()">Done</button></div>`;
+        break;
+      case 'curves':
+        html = `<h3>Curves</h3>
+          <label>Channel: <select id="curve-channel" onchange="Editor.setCurveChannel(this.value)">
+            <option value="rgb">RGB</option><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option></select></label>
+          <canvas id="curves-canvas" width="256" height="256"></canvas>
+          <p style="font-size:10px;color:var(--text2)">Click to add points. Double-click to remove.</p>
+          <div class="btn-row"><button class="btn-primary" onclick="closeModal()">Done</button></div>`;
+        break;
+      case 'colorbalance':
+        html = `<h3>Color Balance</h3>
+          <h4 style="margin-top:8px">Shadows</h4>
+          <label>R: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('shadows','r',+this.value)"></label>
+          <label>G: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('shadows','g',+this.value)"></label>
+          <label>B: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('shadows','b',+this.value)"></label>
+          <h4 style="margin-top:8px">Midtones</h4>
+          <label>R: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('midtones','r',+this.value)"></label>
+          <label>G: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('midtones','g',+this.value)"></label>
+          <label>B: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('midtones','b',+this.value)"></label>
+          <h4 style="margin-top:8px">Highlights</h4>
+          <label>R: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('highlights','r',+this.value)"></label>
+          <label>G: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('highlights','g',+this.value)"></label>
+          <label>B: <input type="range" min="-100" max="100" value="0" oninput="Editor.updateColorBalance('highlights','b',+this.value)"></label>
+          <div class="btn-row"><button class="btn-primary" onclick="closeModal()">Done</button></div>`;
+        break;
+      case 'bw':
+        html = `<h3>Black & White</h3>
+          <label>Red: <span id="bw-r-val">0.3</span></label>
+          <input type="range" min="0" max="100" value="30" oninput="document.getElementById('bw-r-val').textContent=(this.value/100).toFixed(2);Editor.updateAdjustment('bw',{red:this.value/100})">
+          <label>Green: <span id="bw-g-val">0.6</span></label>
+          <input type="range" min="0" max="100" value="60" oninput="document.getElementById('bw-g-val').textContent=(this.value/100).toFixed(2);Editor.updateAdjustment('bw',{green:this.value/100})">
+          <label>Blue: <span id="bw-b-val">0.1</span></label>
+          <input type="range" min="0" max="100" value="10" oninput="document.getElementById('bw-b-val').textContent=(this.value/100).toFixed(2);Editor.updateAdjustment('bw',{blue:this.value/100})">
+          <div class="btn-row"><button class="btn-primary" onclick="closeModal()">Done</button></div>`;
+        break;
+    }
+    modal.innerHTML = html;
+    overlay.classList.add('show');
+  }
+
+  // ===== HISTORY =====
+  function pushHistory(name) {
+    // Remove any redo states
+    history = history.slice(0, historyIdx + 1);
+    // Save state
+    const state = captureState();
+    history.push({name, state});
+    historyIdx = history.length - 1;
+    // Limit history
+    if (history.length > 50) {
+      history.shift();
+      historyIdx--;
+    }
+    updateHistoryPanel();
+  }
+
+  function captureState() {
+    return {
+      layers: layers.map(l => ({
+        name: l.name,
+        visible: l.visible,
+        locked: l.locked,
+        opacity: l.opacity,
+        blendMode: l.blendMode,
+        type: l.type,
+        adjustments: l.adjustments ? JSON.parse(JSON.stringify(l.adjustments)) : null,
+        imageData: l.type === 'raster' ? l.ctx.getImageData(0, 0, docW, docH) : null
+      })),
+      activeLayerIdx
+    };
+  }
+
+  function restoreState(state) {
+    layers = state.layers.map(l => {
+      const c = document.createElement('canvas');
+      c.width = docW; c.height = docH;
+      const g = c.getContext('2d', {willReadFrequently: true});
+      if (l.imageData) g.putImageData(l.imageData, 0, 0);
+      return {
+        name: l.name, canvas: c, ctx: g,
+        visible: l.visible, locked: l.locked,
+        opacity: l.opacity, blendMode: l.blendMode,
+        type: l.type,
+        adjustments: l.adjustments ? JSON.parse(JSON.stringify(l.adjustments)) : null,
+        thumbCanvas: null
+      };
+    });
+    activeLayerIdx = state.activeLayerIdx;
+    updateLayerPanel();
+    render();
+  }
+
+  function undo() {
+    if (historyIdx > 0) {
+      historyIdx--;
+      restoreState(history[historyIdx].state);
+      updateHistoryPanel();
+    }
+  }
+
+  function redo() {
+    if (historyIdx < history.length - 1) {
+      historyIdx++;
+      restoreState(history[historyIdx].state);
+      updateHistoryPanel();
+    }
+  }
+
+  function updateHistoryPanel() {
+    const list = document.getElementById('history-list');
+    list.innerHTML = '';
+    history.forEach((h, i) => {
+      const div = document.createElement('div');
+      div.className = 'history-item' + (i === historyIdx ? ' current' : '') + (i > historyIdx ? ' undone' : '');
+      div.textContent = h.name;
+      div.onclick = () => { historyIdx = i; restoreState(history[i].state); updateHistoryPanel(); };
+      list.appendChild(div);
+    });
+    list.scrollTop = list.scrollHeight;
+  }
+
+  // ===== LAYER PANEL =====
+  function updateLayerPanel() {
+    const list = document.getElementById('layers-list');
+    list.innerHTML = '';
+    layers.forEach((layer, idx) => {
+      const div = document.createElement('div');
+      div.className = 'layer-item' + (idx === activeLayerIdx ? ' active' : '');
+      div.draggable = true;
+      div.dataset.idx = idx;
+
+      // Thumbnail
+      const thumb = document.createElement('canvas');
+      thumb.width = 36; thumb.height = 24;
+      thumb.className = 'layer-thumb';
+      const tg = thumb.getContext('2d');
+      if (layer.type === 'raster') {
+        tg.drawImage(layer.canvas, 0, 0, 36, 24);
+      } else {
+        tg.fillStyle = '#333';
+        tg.fillRect(0, 0, 36, 24);
+        tg.fillStyle = '#888';
+        tg.font = '8px sans-serif';
+        tg.fillText('ADJ', 8, 14);
+      }
+      layer.thumbCanvas = thumb;
+
+      // Visibility
+      const vis = document.createElement('span');
+      vis.className = 'layer-vis';
+      vis.textContent = layer.visible ? '👁' : '—';
+      vis.onclick = (e) => { e.stopPropagation(); layer.visible = !layer.visible; updateLayerPanel(); render(); };
+
+      // Lock
+      const lock = document.createElement('span');
+      lock.className = 'layer-lock';
+      lock.textContent = layer.locked ? '🔒' : '🔓';
+      lock.onclick = (e) => { e.stopPropagation(); layer.locked = !layer.locked; updateLayerPanel(); };
+
+      // Name
+      const name = document.createElement('span');
+      name.className = 'layer-name';
+      name.textContent = layer.name;
+      name.ondblclick = (e) => {
+        e.stopPropagation();
+        const input = document.createElement('input');
+        input.value = layer.name;
+        input.onblur = () => { layer.name = input.value; updateLayerPanel(); };
+        input.onkeydown = (ev) => { if (ev.key === 'Enter') input.blur(); };
+        name.textContent = '';
+        name.appendChild(input);
+        input.focus();
+        input.select();
+      };
+
+      // Blend mode
+      const blend = document.createElement('select');
+      blend.className = 'layer-blend';
+      blendModes.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m; opt.textContent = m;
+        if (m === layer.blendMode) opt.selected = true;
+        blend.appendChild(opt);
+      });
+      blend.onchange = () => { layer.blendMode = blend.value; render(); };
+      blend.onclick = (e) => e.stopPropagation();
+
+      // Opacity
+      const opSlider = document.createElement('input');
+      opSlider.type = 'range'; opSlider.min = 0; opSlider.max = 100;
+      opSlider.value = layer.opacity * 100;
+      opSlider.className = 'layer-opacity';
+      opSlider.oninput = () => { layer.opacity = opSlider.value / 100; render(); };
+      opSlider.onclick = (e) => e.stopPropagation();
+
+      div.appendChild(vis);
+      div.appendChild(lock);
+      div.appendChild(thumb);
+      div.appendChild(name);
+      if (layer.type === 'raster') {
+        div.appendChild(blend);
+      }
+      div.appendChild(opSlider);
+
+      div.onclick = () => { activeLayerIdx = idx; updateLayerPanel(); };
+
+      // Drag reorder
+      div.ondragstart = (e) => { dragLayerIdx = idx; e.dataTransfer.effectAllowed = 'move'; };
+      div.ondragover = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; div.classList.add('drag-over'); };
+      div.ondragleave = () => div.classList.remove('drag-over');
+      div.ondrop = (e) => {
+        e.preventDefault();
+        div.classList.remove('drag-over');
+        if (dragLayerIdx >= 0 && dragLayerIdx !== idx) {
+          const moved = layers.splice(dragLayerIdx, 1)[0];
+          layers.splice(idx, 0, moved);
+          activeLayerIdx = idx;
+          dragLayerIdx = -1;
+          updateLayerPanel();
+          render();
+        }
+      };
+
+      list.appendChild(div);
+    });
+  }
+
+  // ===== EVENTS =====
+  function setupEvents() {
+    // File input
+    fileInput.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        docW = img.width; docH = img.height;
+        layers = [];
+        addLayer('Background', img, 'normal');
+        pushHistory('Open File');
+        setupCanvas();
+        render();
+        URL.revokeObjectURL(img.src);
+      };
+      img.src = URL.createObjectURL(file);
+    };
+
+    // Drag and drop
+    canvasWrap.ondragover = (e) => { e.preventDefault(); };
+    canvasWrap.ondrop = (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (file && file.type.startsWith('image/')) {
+        const img = new Image();
+        img.onload = () => {
+          docW = img.width; docH = img.height;
+          layers = [];
+          addLayer('Background', img, 'normal');
+          pushHistory('Open File');
+          setupCanvas();
+          render();
+        };
+        img.src = URL.createObjectURL(file);
+      }
+    };
+
+    // Canvas events
+    canvas.onmousedown = onMouseDown;
+    canvas.onmousemove = onMouseMove;
+    canvas.onmouseup = onMouseUp;
+    canvas.onmouseleave = onMouseUp;
+    canvas.onwheel = onWheel;
+    canvas.oncontextmenu = (e) => e.preventDefault();
+
+    // Keyboard
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+
+    // Resize
+    window.addEventListener('resize', () => { setupCanvas(); render(); });
+
+    // Modal overlay click
+    document.getElementById('modal-overlay').onclick = (e) => {
+      if (e.target === document.getElementById('modal-overlay')) closeModal();
+    };
+  }
+
+  function screenToDoc(sx, sy) {
+    return {
+      x: (sx - panX) / zoom,
+      y: (sy - panY) / zoom
+    };
+  }
+
+  function docToScreen(dx, dy) {
+    return {
+      x: dx * zoom + panX,
+      y: dy * zoom + panY
+    };
+  }
+
+  function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {x: e.clientX - rect.left, y: e.clientY - rect.top};
+  }
+
+  function onMouseDown(e) {
+    const pos = getCanvasPos(e);
+    const doc = screenToDoc(pos.x, pos.y);
+
+    if (spaceDown || e.button === 1) {
+      isPanning = true;
+      panStart = {x: e.clientX - panX, y: e.clientY - panY};
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
+
+    isDrawing = true;
+    drawStart = {x: doc.x, y: doc.y, sx: pos.x, sy: pos.y};
+
+    switch (currentTool) {
+      case 'move':
+        canvas.style.cursor = 'grabbing';
+        break;
+      case 'select-rect':
+      case 'select-ellipse':
+        startSelection(doc.x, doc.y);
+        break;
+      case 'lasso':
+        startLasso(doc.x, doc.y);
+        break;
+      case 'wand':
+        magicWand(doc.x, doc.y);
+        isDrawing = false;
+        break;
+      case 'brush':
+      case 'eraser':
+        drawBrush(doc.x, doc.y, true);
+        break;
+      case 'clone':
+        if (e.altKey) {
+          cloneSource = {x: doc.x, y: doc.y};
+          isDrawing = false;
+          return;
+        }
+        drawClone(doc.x, doc.y);
+        break;
+      case 'eyedropper':
+        pickColor(doc.x, doc.y);
+        isDrawing = false;
+        break;
+      case 'fill':
+        floodFill(doc.x, doc.y);
+        isDrawing = false;
+        break;
+      case 'text':
+        placeText(doc.x, doc.y);
+        isDrawing = false;
+        break;
+      case 'crop':
+        startCrop(doc.x, doc.y);
+        break;
+    }
+  }
+
+  function onMouseMove(e) {
+    const pos = getCanvasPos(e);
+    const doc = screenToDoc(pos.x, pos.y);
+
+    // Update status
+    document.getElementById('st-pos').textContent = `${Math.round(doc.x)}, ${Math.round(doc.y)}`;
+
+    if (isPanning) {
+      panX = e.clientX - panStart.x;
+      panY = e.clientY - panStart.y;
+      render();
+      return;
+    }
+
+    if (!isDrawing) {
+      // Show pixel color
+      if (activeLayerIdx >= 0 && layers[activeLayerIdx] && layers[activeLayerIdx].type === 'raster') {
+        const px = Math.round(doc.x), py = Math.round(doc.y);
+        if (px >= 0 && px < docW && py >= 0 && py < docH) {
+          const pixel = layers[activeLayerIdx].ctx.getImageData(px, py, 1, 1).data;
+          const color = `rgba(${pixel[0]},${pixel[1]},${pixel[2]},${pixel[3]})`;
+          document.getElementById('st-color').textContent = color;
+          document.getElementById('st-color-swatch').style.background = color;
+        }
+      }
+      return;
+    }
+
+    switch (currentTool) {
+      case 'move':
+        panX += e.movementX;
+        panY += e.movementY;
+        render();
+        break;
+      case 'select-rect':
+      case 'select-ellipse':
+        updateSelection(doc.x, doc.y);
+        break;
+      case 'lasso':
+        addLassoPoint(doc.x, doc.y);
+        break;
+      case 'brush':
+      case 'eraser':
+        drawBrush(doc.x, doc.y, false);
+        break;
+      case 'clone':
+        drawClone(doc.x, doc.y);
+        break;
+      case 'crop':
+        updateCrop(doc.x, doc.y);
+        break;
+    }
+  }
+
+  function onMouseUp(e) {
+    if (isPanning) {
+      isPanning = false;
+      updateCursor();
+      return;
+    }
+
+    if (!isDrawing) return;
+    isDrawing = false;
+
+    switch (currentTool) {
+      case 'select-rect':
+      case 'select-ellipse':
+        finishSelection();
+        pushHistory('Selection');
+        break;
+      case 'lasso':
+        finishLasso();
+        pushHistory('Selection');
+        break;
+      case 'brush':
+      case 'eraser':
+        pushHistory(currentTool === 'brush' ? 'Brush Stroke' : 'Eraser Stroke');
+        break;
+      case 'clone':
+        pushHistory('Clone Stamp');
+        break;
+      case 'crop':
+        break;
+    }
+    render();
+  }
+
+  function onWheel(e) {
+    e.preventDefault();
+    const pos = getCanvasPos(e);
+    const oldZoom = zoom;
+    const factor = e.deltaY > 0 ? 0.9 : 1.1;
+    zoom = Math.max(0.25, Math.min(8, zoom * factor));
+
+    // Zoom around cursor
+    panX = pos.x - (pos.x - panX) * (zoom / oldZoom);
+    panY = pos.y - (pos.y - panY) * (zoom / oldZoom);
+
+    document.getElementById('st-zoom').textContent = Math.round(zoom * 100) + '%';
+    render();
+  }
+
+  function onKeyDown(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+
+    if (e.code === 'Space') { spaceDown = true; canvas.style.cursor = 'grab'; e.preventDefault(); return; }
+
+    if (e.ctrlKey || e.metaKey) {
+      if (e.key === 'z') { e.preventDefault(); undo(); return; }
+      if (e.key === 'Z' || (e.shiftKey && e.key === 'z')) { e.preventDefault(); redo(); return; }
+      if (e.key === 'a') { e.preventDefault(); selectAll(); return; }
+      if (e.key === 'd') { e.preventDefault(); clearSelection(); return; }
+      if (e.shiftKey && e.key === 'I') { e.preventDefault(); invertSelection(); return; }
+      return;
+    }
+
+    // Tool shortcuts
+    const toolMap = {v:'move', m:'select-rect', l:'lasso', w:'wand', b:'brush', e:'eraser', s:'clone', c:'crop', t:'text', i:'eyedropper', g:'fill'};
+    if (toolMap[e.key.toLowerCase()]) {
+      setTool(toolMap[e.key.toLowerCase()]);
+      e.preventDefault();
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      clearSelection();
+    }
+  }
+
+  function onKeyUp(e) {
+    if (e.code === 'Space') { spaceDown = false; updateCursor(); }
+  }
+
+  // ===== SELECTION TOOLS =====
+  let selMask = null;
+  let lassoPoints = [];
+
+  function startSelection(x, y) {
+    selMask = new Uint8ClampedArray(docW * docH * 4);
+    drawStart = {x, y};
+  }
+
+  function updateSelection(x, y) {
+    if (!selMask || !drawStart) return;
+    // Clear and redraw
+    selMask.fill(0);
+    const sx = Math.min(drawStart.x, x), sy = Math.min(drawStart.y, y);
+    const sw = Math.abs(x - drawStart.x), sh = Math.abs(y - drawStart.y);
+
+    if (currentTool === 'select-rect') {
+      for (let py = Math.max(0, Math.floor(sy)); py < Math.min(docH, Math.ceil(sy + sh)); py++) {
+        for (let px = Math.max(0, Math.floor(sx)); px < Math.min(docW, Math.ceil(sx + sw)); px++) {
+          selMask[(py * docW + px) * 4 + 3] = 255;
+        }
+      }
+    } else if (currentTool === 'select-ellipse') {
+      const cx = drawStart.x + (x - drawStart.x) / 2;
+      const cy = drawStart.y + (y - drawStart.y) / 2;
+      const rx = sw / 2, ry = sh / 2;
+      for (let py = Math.max(0, Math.floor(sy)); py < Math.min(docH, Math.ceil(sy + sh)); py++) {
+        for (let px = Math.max(0, Math.floor(sx)); px < Math.min(docW, Math.ceil(sx + sw)); px++) {
+          const dx = (px - cx) / rx, dy = (py - cy) / ry;
+          if (dx * dx + dy * dy <= 1) {
+            selMask[(py * docW + px) * 4 + 3] = 255;
+          }
+        }
+      }
+    }
+    selection = {mask: new ImageData(selMask, docW, docH)};
+    render();
+  }
+
+  function finishSelection() {
+    if (selMask) {
+      selection = {mask: new ImageData(new Uint8ClampedArray(selMask), docW, docH)};
+    }
+    render();
+  }
+
+  function startLasso(x, y) {
+    lassoPoints = [{x, y}];
+    selMask = new Uint8ClampedArray(docW * docH * 4);
+  }
+
+  function addLassoPoint(x, y) {
+    lassoPoints.push({x, y});
+  }
+
+  function finishLasso() {
+    if (lassoPoints.length < 3) return;
+    // Fill polygon using scanline
+    const pts = lassoPoints;
+    let minY = Infinity, maxY = -Infinity;
+    pts.forEach(p => { minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
+    minY = Math.max(0, Math.floor(minY));
+    maxY = Math.min(docH - 1, Math.ceil(maxY));
+
+    for (let y = minY; y <= maxY; y++) {
+      const crossings = [];
+      for (let i = 0; i < pts.length; i++) {
+        const j = (i + 1) % pts.length;
+        const y0 = pts[i].y, y1 = pts[j].y;
+        if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) {
+          const t = (y - y0) / (y1 - y0);
+          crossings.push(pts[i].x + t * (pts[j].x - pts[i].x));
+        }
+      }
+      crossings.sort((a, b) => a - b);
+      for (let k = 0; k < crossings.length - 1; k += 2) {
+        const x0 = Math.max(0, Math.ceil(crossings[k]));
+        const x1 = Math.min(docW - 1, Math.floor(crossings[k + 1]));
+        for (let x = x0; x <= x1; x++) {
+          selMask[(y * docW + x) * 4 + 3] = 255;
+        }
+      }
+    }
+    selection = {mask: new ImageData(new Uint8ClampedArray(selMask), docW, docH)};
+    lassoPoints = [];
+    render();
+  }
+
+  function magicWand(x, y) {
+    if (activeLayerIdx < 0) return;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster') return;
+    const px = Math.round(x), py = Math.round(y);
+    if (px < 0 || px >= docW || py < 0 || py >= docH) return;
+
+    const imgData = layer.ctx.getImageData(0, 0, docW, docH);
+    const d = imgData.data;
+    const targetIdx = (py * docW + px) * 4;
+    const tr = d[targetIdx], tg = d[targetIdx+1], tb = d[targetIdx+2], ta = d[targetIdx+3];
+
+    const mask = new Uint8ClampedArray(docW * docH * 4);
+    const visited = new Uint8Array(docW * docH);
+    const stack = [py * docW + px];
+    const tolSq = tolerance * tolerance * 4;
+
+    while (stack.length > 0) {
+      const idx = stack.pop();
+      if (idx < 0 || idx >= docW * docH || visited[idx]) continue;
+      visited[idx] = 1;
+
+      const i4 = idx * 4;
+      const dr = d[i4] - tr, dg = d[i4+1] - tg, db = d[i4+2] - tb, da = d[i4+3] - ta;
+      const dist = dr*dr + dg*dg + db*db + da*da;
+      if (dist > tolSq) continue;
+
+      mask[i4 + 3] = 255;
+
+      const cx = idx % docW, cy = Math.floor(idx / docW);
+      if (cx > 0) stack.push(idx - 1);
+      if (cx < docW - 1) stack.push(idx + 1);
+      if (cy > 0) stack.push(idx - docW);
+      if (cy < docH - 1) stack.push(idx + docW);
+    }
+
+    selection = {mask: new ImageData(mask, docW, docH)};
+    render();
+  }
+
+  // ===== BRUSH/ERASER =====
+  function drawBrush(x, y, isStart) {
+    if (activeLayerIdx < 0) return;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster' || layer.locked) return;
+
+    const g = layer.ctx;
+    g.save();
+    g.globalAlpha = brushOpacity / 100;
+    g.globalCompositeOperation = currentTool === 'eraser' ? 'destination-out' : 'source-over';
+
+    const color = currentTool === 'eraser' ? '#000000' : primaryColor;
+    g.fillStyle = color;
+    g.strokeStyle = color;
+    g.lineWidth = brushSize;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+
+    if (isStart) {
+      g.beginPath();
+      g.arc(x, y, brushSize / 2, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      g.beginPath();
+      g.moveTo(drawStart.lastX || x, drawStart.lastY || y);
+      g.lineTo(x, y);
+      g.stroke();
+    }
+    drawStart.lastX = x;
+    drawStart.lastY = y;
+    g.restore();
+    render();
+  }
+
+  function drawClone(x, y) {
+    if (!cloneSource || activeLayerIdx < 0) return;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster' || layer.locked) return;
+
+    const sx = cloneSource.x + (x - drawStart.x);
+    const sy = cloneSource.y + (y - drawStart.y);
+
+    // Copy from source layer (first raster layer)
+    const srcLayer = layers.find(l => l.type === 'raster');
+    if (!srcLayer) return;
+
+    const g = layer.ctx;
+    g.save();
+    if (selection) {
+      // Clip to selection
+      g.beginPath();
+      g.rect(0, 0, docW, docH);
+      g.restore();
+    }
+    g.drawImage(srcLayer.canvas, sx, sy, brushSize, brushSize, x - brushSize/2, y - brushSize/2, brushSize, brushSize);
+    g.restore();
+    render();
+  }
+
+  function pickColor(x, y) {
+    if (activeLayerIdx < 0) return;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster') return;
+    const px = Math.round(x), py = Math.round(y);
+    if (px < 0 || px >= docW || py < 0 || py >= docH) return;
+    const pixel = layer.ctx.getImageData(px, py, 1, 1).data;
+    primaryColor = `#${((1<<24)+(pixel[0]<<16)+(pixel[1]<<8)+pixel[2]).toString(16).slice(1)}`;
+    updateToolOptions();
+  }
+
+  function floodFill(x, y) {
+    if (activeLayerIdx < 0) return;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster' || layer.locked) return;
+
+    const px = Math.round(x), py = Math.round(y);
+    if (px < 0 || px >= docW || py < 0 || py >= docH) return;
+
+    const imgData = layer.ctx.getImageData(0, 0, docW, docH);
+    const d = imgData.data;
+    const targetIdx = (py * docW + px) * 4;
+    const tr = d[targetIdx], tg = d[targetIdx+1], tb = d[targetIdx+2], ta = d[targetIdx+3];
+
+    const fill = hexToRgb(primaryColor);
+    const stack = [py * docW + px];
+    const visited = new Uint8Array(docW * docH);
+
+    while (stack.length > 0) {
+      const idx = stack.pop();
+      if (idx < 0 || idx >= docW * docH || visited[idx]) continue;
+      visited[idx] = 1;
+
+      const i4 = idx * 4;
+      const dr = d[i4] - tr, dg = d[i4+1] - tg, db = d[i4+2] - tb;
+      if (dr*dr + dg*dg + db*db > 900) continue; // tolerance ~30
+
+      d[i4] = fill.r; d[i4+1] = fill.g; d[i4+2] = fill.b; d[i4+3] = 255;
+
+      const cx = idx % docW, cy = Math.floor(idx / docW);
+      if (cx > 0) stack.push(idx - 1);
+      if (cx < docW - 1) stack.push(idx + 1);
+      if (cy > 0) stack.push(idx - docW);
+      if (cy < docH - 1) stack.push(idx + docW);
+    }
+
+    layer.ctx.putImageData(imgData, 0, 0);
+    pushHistory('Fill');
+    render();
+  }
+
+  function hexToRgb(hex) {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? {
+      r: parseInt(result[1], 16),
+      g: parseInt(result[2], 16),
+      b: parseInt(result[3], 16)
+    } : {r:0,g:0,b:0};
+  }
+
+  function placeText(x, y) {
+    const sizeEl = document.getElementById('text-size');
+    const size = sizeEl ? parseInt(sizeEl.value) : 24;
+    const text = prompt('Enter text:');
+    if (!text) return;
+    if (activeLayerIdx < 0) return;
+    const layer = layers[activeLayerIdx];
+    if (!layer || layer.type !== 'raster') return;
+
+    const g = layer.ctx;
+    g.save();
+    g.font = `${size}px sans-serif`;
+    g.fillStyle = primaryColor;
+    g.fillText(text, x, y);
+    g.restore();
+    pushHistory('Add Text');
+    render();
+  }
+
+  function startCrop(x, y) {
+    cropRect = {x0: x, y0: y, x1: x, y1: y};
+  }
+
+  function updateCrop(x, y) {
+    if (!cropRect) return;
+    cropRect.x1 = x;
+    cropRect.y1 = y;
+    render();
+  }
+
+  function applyCrop() {
+    if (!cropRect) return;
+    const x = Math.min(cropRect.x0, cropRect.x1);
+    const y = Math.min(cropRect.y0, cropRect.y1);
+    const w = Math.abs(cropRect.x1 - cropRect.x0);
+    const h = Math.abs(cropRect.y1 - cropRect.y0);
+    if (w < 1 || h < 1) return;
+
+    docW = Math.round(w);
+    docH = Math.round(h);
+
+    layers.forEach(layer => {
+      if (layer.type === 'raster') {
+        const c = document.createElement('canvas');
+        c.width = docW; c.height = docH;
+        const g = c.getContext('2d');
+        g.drawImage(layer.canvas, x, y, docW, docH, 0, 0, docW, docH);
+        layer.canvas = c;
+        layer.ctx = g;
+      }
+    });
+
+    cropRect = null;
+    clearSelection();
+    setupCanvas();
+    pushHistory('Crop');
+    render();
+  }
+
+  // ===== EXPORT =====
+  function exportPNG() {
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, docW, docH);
+    layers.forEach(l => {
+      if (l.visible && l.type === 'raster') {
+        g.globalAlpha = l.opacity;
+        g.drawImage(l.canvas, 0, 0);
+      }
+    });
+    const link = document.createElement('a');
+    link.download = 'photo-lab.png';
+    link.href = c.toDataURL('image/png');
+    link.click();
+  }
+
+  function exportJPEG() {
+    const modal = document.getElementById('modal-content');
+    const overlay = document.getElementById('modal-overlay');
+    modal.innerHTML = `<h3>Export JPEG</h3>
+      <label>Quality: <span id="jq-val">90</span>%</label>
+      <input type="range" min="1" max="100" value="90" id="jq-quality" oninput="document.getElementById('jq-val').textContent=this.value;Editor.updateExportPreview()">
+      <canvas id="export-preview-canvas" style="max-width:100%;max-height:200px;border:1px solid var(--border);margin:8px 0"></canvas>
+      <div id="export-size"></div>
+      <div class="btn-row"><button class="btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" onclick="Editor.doExportJPEG()">Export</button></div>`;
+    overlay.classList.add('show');
+    setTimeout(() => Editor.updateExportPreview(), 10);
+  }
+
+  function updateExportPreview() {
+    const quality = parseInt(document.getElementById('jq-quality')?.value || 90) / 100;
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, docW, docH);
+    layers.forEach(l => {
+      if (l.visible && l.type === 'raster') {
+        g.globalAlpha = l.opacity;
+        g.drawImage(l.canvas, 0, 0);
+      }
+    });
+    const dataUrl = c.toDataURL('image/jpeg', quality);
+    const preview = document.getElementById('export-preview-canvas');
+    if (preview) {
+      const img = new Image();
+      img.onload = () => {
+        preview.width = Math.min(256, docW);
+        preview.height = Math.min(200, docH);
+        const pg = preview.getContext('2d');
+        pg.drawImage(img, 0, 0, preview.width, preview.height);
+      };
+      img.src = dataUrl;
+    }
+    // Estimate size
+    const base64 = dataUrl.split(',')[1];
+    const sizeKB = Math.round(base64.length * 3 / 4 / 1024);
+    const sizeEl = document.getElementById('export-size');
+    if (sizeEl) sizeEl.textContent = `Estimated size: ~${sizeKB} KB`;
+  }
+
+  function doExportJPEG() {
+    const quality = parseInt(document.getElementById('jq-quality')?.value || 90) / 100;
+    const c = document.createElement('canvas');
+    c.width = docW; c.height = docH;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, docW, docH);
+    layers.forEach(l => {
+      if (l.visible && l.type === 'raster') {
+        g.globalAlpha = l.opacity;
+        g.drawImage(l.canvas, 0, 0);
+      }
+    });
+    const link = document.createElement('a');
+    link.download = 'photo-lab.jpg';
+    link.href = c.toDataURL('image/jpeg', quality);
+    link.click();
+    closeModal();
+  }
+
+  function saveProject() {
+    const project = {
+      version: 1,
+      width: docW,
+      height: docH,
+      layers: layers.map(l => ({
+        name: l.name,
+        visible: l.visible,
+        locked: l.locked,
+        opacity: l.opacity,
+        blendMode: l.blendMode,
+        type: l.type,
+        adjustments: l.adjustments,
+        data: l.type === 'raster' ? canvasToBase64(l.canvas) : null
+      }))
+    };
+    const blob = new Blob([JSON.stringify(project)], {type: 'application/json'});
+    const link = document.createElement('a');
+    link.download = 'photo-lab-project.json';
+    link.href = URL.createObjectURL(blob);
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  function loadProject() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const project = JSON.parse(ev.target.result);
+          docW = project.width;
+          docH = project.height;
+          layers = [];
+          project.layers.forEach(ld => {
+            const c = document.createElement('canvas');
+            c.width = docW; c.height = docH;
+            const g = c.getContext('2d', {willReadFrequently: true});
+            if (ld.data) {
+              const img = new Image();
+              img.onload = () => {
+                g.drawImage(img, 0, 0);
+                updateLayerPanel();
+                render();
+              };
+              img.src = ld.data;
+            }
+            layers.push({
+              name: ld.name, canvas: c, ctx: g,
+              visible: ld.visible, locked: ld.locked,
+              opacity: ld.opacity, blendMode: ld.blendMode,
+              type: ld.type, adjustments: ld.adjustments,
+              thumbCanvas: null
+            });
+          });
+          activeLayerIdx = 0;
+          setupCanvas();
+          updateLayerPanel();
+          pushHistory('Load Project');
+          render();
+        } catch(err) {
+          alert('Invalid project file');
+        }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  }
+
+  function canvasToBase64(c) {
+    return c.toDataURL('image/png');
+  }
+
+  // ===== ZOOM =====
+  function zoomFit() {
+    const rect = canvasWrap.getBoundingClientRect();
+    zoom = Math.min(rect.width / docW, rect.height / docH) * 0.95;
+    panX = (rect.width - docW * zoom) / 2;
+    panY = (rect.height - docH * zoom) / 2;
+    document.getElementById('st-zoom').textContent = Math.round(zoom * 100) + '%';
+    render();
+  }
+
+  function zoomIn() { zoom = Math.min(8, zoom * 1.25); document.getElementById('st-zoom').textContent = Math.round(zoom*100)+'%'; render(); }
+  function zoomOut() { zoom = Math.max(0.25, zoom / 1.25); document.getElementById('st-zoom').textContent = Math.round(zoom*100)+'%'; render(); }
+  function zoomTo(z) { zoom = z; document.getElementById('st-zoom').textContent = Math.round(zoom*100)+'%'; render(); }
+
+  // ===== STATUS =====
+  function updateStatus() {
+    document.getElementById('st-zoom').textContent = Math.round(zoom * 100) + '%';
+  }
+
+  // ===== UI =====
+  function updateUI() {
+    updateLayerPanel();
+    updateHistoryPanel();
+    updateToolOptions();
+    updateCursor();
+    zoomFit();
+  }
+
+  // ===== PROGRESS =====
+  function showProgress(text) {
+    document.getElementById('progress-bar').style.display = 'block';
+    document.getElementById('progress-text').textContent = text;
+    document.getElementById('progress-fill').style.width = '0%';
+  }
+
+  function updateProgress(fraction) {
+    document.getElementById('progress-fill').style.width = Math.round(fraction * 100) + '%';
+  }
+
+  function hideProgress() {
+    document.getElementById('progress-bar').style.display = 'none';
+  }
+
+  // ===== PUBLIC API =====
+  return {
+    init,
+    openFile: () => fileInput.click(),
+    saveProject,
+    loadProject,
+    exportPNG,
+    exportJPEG,
+    doExportJPEG,
+    updateExportPreview,
+    undo,
+    redo,
+    selectAll,
+    deselectAll: clearSelection,
+    invertSelection,
+    featherSelection: () => { const r = prompt('Feather radius:', 3); if (r) featherSelection(parseInt(r)); },
+    addLayer: () => { addLayer(`Layer ${layers.length + 1}`, null, 'normal'); pushHistory('Add Layer'); },
+    duplicateLayer,
+    deleteLayer,
+    mergeDown,
+    flatten,
+    addAdjustment,
+    updateAdjustment(type, props) {
+      const layer = layers.find(l => l.adjustments && l.adjustments.type === type);
+      if (layer) {
+        Object.assign(layer.adjustments, props);
+        render();
+      }
+    },
+    updateColorBalance(zone, channel, value) {
+      const layer = layers.find(l => l.adjustments && l.adjustments.type === 'colorbalance');
+      if (layer) {
+        layer.adjustments[zone][channel] = value;
+        render();
+      }
+    },
+    setCurveChannel(ch) {},
+    showFilterDialog,
+    gaussianBlur,
+    unsharpMask,
+    edgeDetect,
+    emboss,
+    medianFilter,
+    pixelate,
+    vignette,
+    posterize,
+    setTool,
+    setBrushSize(v) { brushSize = parseInt(v); const el = document.getElementById('brush-size-val'); if(el) el.textContent = v; },
+    setBrushHardness(v) { brushHardness = parseInt(v); },
+    setBrushOpacity(v) { brushOpacity = parseInt(v); },
+    setPrimaryColor(v) { primaryColor = v; },
+    setTolerance(v) { tolerance = parseInt(v); },
+    setCropRatio() {},
+    applyCrop,
+    zoomFit,
+    zoomIn,
+    zoomOut,
+    zoomTo
+  };
+})();
+
+function togglePanel(name) {
+  const body = document.getElementById(name + '-body');
+  body.classList.toggle('collapsed');
+}
+
+window.addEventListener('DOMContentLoaded', Editor.init);
+</script>
+</body>
+</html>

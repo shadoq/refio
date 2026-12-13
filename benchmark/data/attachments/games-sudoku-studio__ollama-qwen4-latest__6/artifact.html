@@ -1,0 +1,2009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sudoku Studio</title>
+<style>
+/* =========================================================
+   CSS Variables & Themes
+   ========================================================= */
+:root {
+  --bg: #f0f2f5;
+  --surface: #ffffff;
+  --text: #1a1a2e;
+  --text-secondary: #555;
+  --border: #b0b8c8;
+  --border-thick: #2c3e50;
+  --cell-bg: #ffffff;
+  --cell-selected: #cde4ff;
+  --cell-highlight: #e8f0fe;
+  --cell-same: #d4e6fc;
+  --cell-conflict: #ffd6d6;
+  --given-color: #1a1a2e;
+  --user-color: #1565c0;
+  --pencil-color: #777;
+  --accent: #1565c0;
+  --accent-hover: #0d47a1;
+  --success: #2e7d32;
+  --danger: #c62828;
+  --btn-bg: #e3e8ef;
+  --btn-hover: #cdd5e0;
+  --btn-active: #b8c4d4;
+  --shadow: 0 2px 12px rgba(0,0,0,0.10);
+  --modal-bg: rgba(0,0,0,0.45);
+  --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+[data-theme="dark"] {
+  --bg: #0f1923;
+  --surface: #1a2a3a;
+  --text: #e0e6ed;
+  --text-secondary: #8899aa;
+  --border: #2a3a4a;
+  --border-thick: #4a6a8a;
+  --cell-bg: #1a2a3a;
+  --cell-selected: #1a3a5c;
+  --cell-highlight: #152535;
+  --cell-same: #1a3050;
+  --cell-conflict: #3a1515;
+  --given-color: #e0e6ed;
+  --user-color: #64b5f6;
+  --pencil-color: #667788;
+  --accent: #42a5f5;
+  --accent-hover: #2196f3;
+  --success: #4caf50;
+  --danger: #ef5350;
+  --btn-bg: #253545;
+  --btn-hover: #304555;
+  --btn-active: #3a5565;
+  --shadow: 0 2px 12px rgba(0,0,0,0.35);
+  --modal-bg: rgba(0,0,0,0.65);
+}
+
+/* =========================================================
+   Reset & Base
+   ========================================================= */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 16px; }
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: background 0.3s, color 0.3s;
+  overflow-x: hidden;
+}
+
+/* =========================================================
+   Layout
+   ========================================================= */
+#app-header {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 8px 4px;
+}
+#app-header h1 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+.header-btns { display: flex; gap: 6px; }
+.icon-btn {
+  background: var(--btn-bg);
+  border: none;
+  border-radius: 8px;
+  width: 36px; height: 36px;
+  font-size: 1.1rem;
+  cursor: pointer;
+  color: var(--text);
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.15s;
+}
+.icon-btn:hover { background: var(--btn-hover); }
+
+#status-bar {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px 8px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.status-item { display: flex; align-items: center; gap: 4px; }
+.status-item span { font-variant-numeric: tabular-nums; }
+
+#game-area {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 8px;
+}
+
+/* =========================================================
+   Board
+   ========================================================= */
+#board-container {
+  position: relative;
+  width: min(88vw, 450px);
+  height: min(88vw, 450px);
+  background: var(--border-thick);
+  border: 3px solid var(--border-thick);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+  overflow: hidden;
+}
+.cell {
+  position: relative;
+  background: var(--cell-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(1rem, 3.8vw, 1.55rem);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s;
+  border: 0.5px solid var(--border);
+}
+/* Thicker box borders */
+.cell[data-col="2"], .cell[data-col="5"] { border-right: 2.5px solid var(--border-thick); }
+.cell[data-row="2"], .cell[data-row="5"] { border-bottom: 2.5px solid var(--border-thick); }
+.cell[data-col="0"] { border-left: none; }
+.cell[data-col="8"] { border-right: none; }
+.cell[data-row="0"] { border-top: none; }
+.cell[data-row="8"] { border-bottom: none; }
+
+.cell.selected { background: var(--cell-selected) !important; }
+.cell.highlighted { background: var(--cell-highlight); }
+.cell.same-digit { background: var(--cell-same); }
+.cell.conflict { background: var(--cell-conflict); color: var(--danger); }
+.cell.given { font-weight: 700; color: var(--given-color); }
+.cell.user-val { font-weight: 400; color: var(--user-color); }
+.cell.error-val { color: var(--danger) !important; }
+.cell.hint-highlight { animation: hint-pulse 0.7s ease-in-out 3; }
+
+@keyframes hint-pulse {
+  0%, 100% { box-shadow: inset 0 0 0 0 transparent; }
+  50% { box-shadow: inset 0 0 12px 2px var(--accent); }
+}
+
+/* Pencil marks */
+.pencil-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  width: 100%; height: 100%;
+  position: absolute; top: 0; left: 0;
+  pointer-events: none;
+}
+.pencil-grid span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(0.45rem, 1.5vw, 0.65rem);
+  color: var(--pencil-color);
+  line-height: 1;
+}
+
+/* =========================================================
+   Number Pad
+   ========================================================= */
+#numpad {
+  width: 100%;
+  max-width: 450px;
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 4px;
+  padding: 10px 0 6px;
+}
+.num-btn {
+  position: relative;
+  background: var(--btn-bg);
+  border: none;
+  border-radius: 8px;
+  aspect-ratio: 1;
+  font-size: clamp(1rem, 3.5vw, 1.4rem);
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text);
+  transition: background 0.12s, transform 0.1s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.num-btn:hover { background: var(--btn-hover); }
+.num-btn:active { transform: scale(0.93); background: var(--btn-active); }
+.num-btn .count {
+  font-size: 0.55rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+  line-height: 1;
+  margin-top: -2px;
+}
+.num-btn.exhausted { opacity: 0.35; pointer-events: none; }
+
+/* =========================================================
+   Controls
+   ========================================================= */
+#controls {
+  width: 100%;
+  max-width: 450px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0 12px;
+  justify-content: center;
+}
+.ctrl-btn {
+  background: var(--btn-bg);
+  border: none;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text);
+  transition: background 0.12s;
+  white-space: nowrap;
+}
+.ctrl-btn:hover { background: var(--btn-hover); }
+.ctrl-btn.active { background: var(--accent); color: #fff; }
+.ctrl-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* =========================================================
+   Modals
+   ========================================================= */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: var(--modal-bg);
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+}
+.modal-overlay.open { display: flex; }
+.modal-box {
+  background: var(--surface);
+  border-radius: 14px;
+  padding: 28px 24px;
+  max-width: 400px;
+  width: 90%;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+  text-align: center;
+}
+.modal-box h2 { margin-bottom: 12px; font-size: 1.2rem; }
+.modal-box p { margin-bottom: 14px; color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5; }
+.modal-box select, .modal-box input[type="text"] {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.9rem;
+  margin-bottom: 10px;
+}
+.modal-btns { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+.modal-btn {
+  padding: 10px 22px;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.modal-btn.primary { background: var(--accent); color: #fff; }
+.modal-btn.primary:hover { background: var(--accent-hover); }
+.modal-btn.secondary { background: var(--btn-bg); color: var(--text); }
+.modal-btn.secondary:hover { background: var(--btn-hover); }
+
+/* =========================================================
+   Completion overlay
+   ========================================================= */
+#completion-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: var(--modal-bg);
+  z-index: 200;
+  align-items: center;
+  justify-content: center;
+}
+#completion-overlay.open { display: flex; }
+#completion-box {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 36px 28px;
+  text-align: center;
+  max-width: 380px;
+  width: 90%;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.3);
+}
+#completion-box h2 { font-size: 1.6rem; margin-bottom: 8px; color: var(--success); }
+#completion-box .stats { font-size: 0.95rem; color: var(--text-secondary); margin-bottom: 18px; line-height: 1.7; }
+
+/* =========================================================
+   Progress bar
+   ========================================================= */
+#progress-bar {
+  display: none;
+  width: 100%;
+  max-width: 450px;
+  margin: 8px 0;
+}
+#progress-bar.open { display: block; }
+#progress-bar .bar-track {
+  width: 100%;
+  height: 6px;
+  background: var(--btn-bg);
+  border-radius: 3px;
+  overflow: hidden;
+}
+#progress-bar .bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.2s;
+  width: 0%;
+}
+#progress-bar .bar-label {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  text-align: center;
+}
+
+/* =========================================================
+   Hint banner
+   ========================================================= */
+#hint-banner {
+  display: none;
+  width: 100%;
+  max-width: 450px;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 6px 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+#hint-banner.open { display: flex; align-items: center; gap: 10px; }
+#hint-banner .hint-text { flex: 1; }
+#hint-banner .hint-apply-btn {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* =========================================================
+   Responsive
+   ========================================================= */
+@media (max-width: 480px) {
+  #app-header h1 { font-size: 1.1rem; }
+  .ctrl-btn { padding: 7px 10px; font-size: 0.75rem; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ HEADER ============ -->
+<div id="app-header">
+  <h1>Sudoku Studio</h1>
+  <div class="header-btns">
+    <button class="icon-btn" id="btn-theme" title="Toggle theme">🌓</button>
+    <button class="icon-btn" id="btn-settings" title="New game">⚙️</button>
+  </div>
+</div>
+
+<!-- ============ STATUS BAR ============ -->
+<div id="status-bar">
+  <div class="status-item">⏱ <span id="timer-display">00:00</span></div>
+  <div class="status-item">❌ <span id="mistakes-display">0</span>/3</div>
+  <div class="status-item">💡 <span id="hints-display">0</span></div>
+  <div class="status-item" id="difficulty-display">—</div>
+</div>
+
+<!-- ============ PROGRESS BAR ============ -->
+<div id="progress-bar">
+  <div class="bar-track"><div class="bar-fill" id="bar-fill"></div></div>
+  <div class="bar-label" id="bar-label"></div>
+</div>
+
+<!-- ============ HINT BANNER ============ -->
+<div id="hint-banner">
+  <div class="hint-text" id="hint-text"></div>
+  <button class="hint-apply-btn" id="hint-apply-btn">Apply</button>
+</div>
+
+<!-- ============ GAME AREA ============ -->
+<div id="game-area">
+  <div id="board-container"></div>
+  <div id="numpad"></div>
+  <div id="controls">
+    <button class="ctrl-btn" id="btn-undo" title="Undo (Ctrl+Z)">↩ Undo</button>
+    <button class="ctrl-btn" id="btn-redo" title="Redo (Ctrl+Y)">↪ Redo</button>
+    <button class="ctrl-btn" id="btn-erase" title="Erase">⌫ Erase</button>
+    <button class="ctrl-btn" id="btn-pencil" title="Pencil mode (N)">✏ Pencil</button>
+    <button class="ctrl-btn" id="btn-fill-candidates" title="Fill all candidates">📝 Fill Cands</button>
+    <button class="ctrl-btn" id="btn-hint" title="Hint">💡 Hint</button>
+    <button class="ctrl-btn" id="btn-new" title="New game">🆕 New</button>
+    <button class="ctrl-btn" id="btn-import" title="Import puzzle">📥 Import</button>
+    <button class="ctrl-btn" id="btn-export" title="Export puzzle">📤 Export</button>
+    <button class="ctrl-btn" id="btn-solve" title="Auto-solve">🤖 Solve</button>
+  </div>
+</div>
+
+<!-- ============ SETTINGS MODAL ============ -->
+<div class="modal-overlay" id="settings-modal">
+  <div class="modal-box">
+    <h2>New Game</h2>
+    <p>Choose difficulty:</p>
+    <select id="difficulty-select">
+      <option value="easy">Easy</option>
+      <option value="medium">Medium</option>
+      <option value="hard">Hard</option>
+      <option value="expert">Expert</option>
+    </select>
+    <div class="modal-btns">
+      <button class="modal-btn primary" id="btn-start-game">Start</button>
+      <button class="modal-btn secondary" id="btn-cancel-settings">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ IMPORT MODAL ============ -->
+<div class="modal-overlay" id="import-modal">
+  <div class="modal-box">
+    <h2>Import Puzzle</h2>
+    <p>Paste an 81-character string (0 = empty):</p>
+    <input type="text" id="import-input" maxlength="81" placeholder="81 chars...">
+    <div class="modal-btns">
+      <button class="modal-btn primary" id="btn-do-import">Import</button>
+      <button class="modal-btn secondary" id="btn-cancel-import">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ EXPORT MODAL ============ -->
+<div class="modal-overlay" id="export-modal">
+  <div class="modal-box">
+    <h2>Export Puzzle</h2>
+    <p>Copy this string:</p>
+    <input type="text" id="export-output" readonly>
+    <div class="modal-btns">
+      <button class="modal-btn primary" id="btn-copy-export">Copy</button>
+      <button class="modal-btn secondary" id="btn-close-export">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ COMPLETION OVERLAY ============ -->
+<div id="completion-overlay">
+  <div id="completion-box">
+    <h2>🎉 Congratulations!</h2>
+    <div class="stats" id="completion-stats"></div>
+    <div class="modal-btns">
+      <button class="modal-btn primary" id="btn-play-again">Play Again</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================================================================
+   SUDOKU STUDIO — Complete single-file application
+   ================================================================
+   Architecture:
+   - Engine: pure logic, no DOM references (testable in Node)
+   - UI: DOM rendering, event handling
+   - State: centralized game state object
+   ================================================================ */
+
+// ================================================================
+// ENGINE — Pure Sudoku logic (no DOM)
+// ================================================================
+const Engine = (() => {
+  'use strict';
+
+  /* ---------- helpers ---------- */
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function boxIndex(r, c) {
+    return Math.floor(r / 3) * 3 + Math.floor(c / 3);
+  }
+
+  function rowCells(r) {
+    const cells = [];
+    for (let c = 0; c < 9; c++) cells.push(r * 9 + c);
+    return cells;
+  }
+
+  function colCells(c) {
+    const cells = [];
+    for (let r = 0; r < 9; r++) cells.push(r * 9 + c);
+    return cells;
+  }
+
+  function boxCells(b) {
+    const br = Math.floor(b / 3) * 3;
+    const bc = (b % 3) * 3;
+    const cells = [];
+    for (let r = br; r < br + 3; r++)
+      for (let c = bc; c < bc + 3; c++)
+        cells.push(r * 9 + c);
+    return cells;
+  }
+
+  function unitCells(unitType, unitIdx) {
+    if (unitType === 'row') return rowCells(unitIdx);
+    if (unitType === 'col') return colCells(unitIdx);
+    return boxCells(unitIdx);
+  }
+
+  /* ---------- grid validation ---------- */
+  function isValidPlacement(grid, idx, val) {
+    const r = Math.floor(idx / 9), c = idx % 9;
+    for (let i = 0; i < 9; i++) {
+      if (grid[r * 9 + i] === val && i !== c) return false;
+      if (grid[i * 9 + c] === val && i !== r) return false;
+    }
+    const br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
+    for (let rr = br; rr < br + 3; rr++)
+      for (let cc = bc; cc < bc + 3; cc++)
+        if (grid[rr * 9 + cc] === val && (rr !== r || cc !== c)) return false;
+    return true;
+  }
+
+  function getCandidates(grid, idx) {
+    const used = new Set();
+    const r = Math.floor(idx / 9), c = idx % 9;
+    for (let i = 0; i < 9; i++) {
+      used.add(grid[r * 9 + i]);
+      used.add(grid[i * 9 + c]);
+    }
+    const br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
+    for (let rr = br; rr < br + 3; rr++)
+      for (let cc = bc; cc < bc + 3; cc++)
+        used.add(grid[rr * 9 + cc]);
+    const cands = [];
+    for (let v = 1; v <= 9; v++) if (!used.has(v)) cands.push(v);
+    return cands;
+  }
+
+  /* ---------- full grid generation (randomized backtracking) ---------- */
+  function generateFullGrid() {
+    const grid = new Array(81).fill(0);
+
+    function solve(pos) {
+      if (pos === 81) return true;
+      const vals = shuffle([1,2,3,4,5,6,7,8,9]);
+      for (const v of vals) {
+        if (isValidPlacement(grid, pos, v)) {
+          grid[pos] = v;
+          if (solve(pos + 1)) return true;
+          grid[pos] = 0;
+        }
+      }
+      return false;
+    }
+
+    solve(0);
+    return grid;
+  }
+
+  /* ---------- solution counter (stops at maxCount) ---------- */
+  function countSolutions(grid, maxCount = 2) {
+    const g = grid.slice();
+    let count = 0;
+
+    function solve(pos) {
+      if (count >= maxCount) return;
+      // find next empty
+      while (pos < 81 && g[pos] !== 0) pos++;
+      if (pos === 81) { count++; return; }
+      const cands = getCandidates(g, pos);
+      for (const v of cands) {
+        g[pos] = v;
+        solve(pos + 1);
+        g[pos] = 0;
+        if (count >= maxCount) return;
+      }
+    }
+
+    solve(0);
+    return count;
+  }
+
+  /* ---------- puzzle generation ---------- */
+  function generatePuzzle(targetDifficulty) {
+    const full = generateFullGrid();
+    const puzzle = full.slice();
+    const solution = full.slice();
+
+    // Build symmetric pairs
+    const indices = [];
+    for (let i = 0; i < 81; i++) indices.push(i);
+    shuffle(indices);
+
+    const removed = new Set();
+    let cluesRemoved = 0;
+    const targetClues = { easy: 38, medium: 32, hard: 28, expert: 24 };
+    const target = targetClues[targetDifficulty] || 32;
+
+    for (const idx of indices) {
+      if (81 - cluesRemoved <= target) break;
+      if (removed.has(idx)) continue;
+
+      // symmetric partner
+      const r = Math.floor(idx / 9), c = idx % 9;
+      const mirror = (8 - r) * 9 + (8 - c);
+
+      const backup = puzzle[idx];
+      puzzle[idx] = 0;
+      removed.add(idx);
+      cluesRemoved++;
+
+      if (mirror !== idx) {
+        const backup2 = puzzle[mirror];
+        puzzle[mirror] = 0;
+        removed.add(mirror);
+        cluesRemoved++;
+      }
+
+      if (countSolutions(puzzle, 2) !== 1) {
+        puzzle[idx] = backup;
+        removed.delete(idx);
+        cluesRemoved--;
+        if (mirror !== idx) {
+          puzzle[mirror] = solution[mirror];
+          removed.delete(mirror);
+          cluesRemoved--;
+        }
+      }
+    }
+
+    return { puzzle, solution };
+  }
+
+  /* ================================================================
+     LOGICAL SOLVER — applies techniques in order of difficulty
+     Returns { solved: bool, technique: string, difficulty: number,
+               explanation: string, cells: number[], eliminations: [{idx, val}] }
+     ================================================================ */
+
+  // Difficulty levels: 0=naked/hidden single, 1=pairs, 2=pointing/box-line, 3=triples/x-wing
+  function solveOneStep(grid, pencilGrid) {
+    const g = grid.slice();
+    let pg = pencilGrid ? pencilGrid.map(s => new Set(s)) : null;
+
+    // Build candidate sets for empty cells
+    function refreshCandidates() {
+      for (let i = 0; i < 81; i++) {
+        if (g[i] === 0) {
+          if (!pg) pg = new Array(81).fill(null).map(() => new Set());
+          pg[i] = new Set(getCandidates(g, i));
+        }
+      }
+    }
+    refreshCandidates();
+
+    function placeValue(idx, val) {
+      g[idx] = val;
+      if (pg) pg[idx] = null;
+      // remove from peers
+      const r = Math.floor(idx / 9), c = idx % 9;
+      for (let i = 0; i < 9; i++) {
+        if (pg && pg[r * 9 + i]) pg[r * 9 + i].delete(val);
+        if (pg && pg[i * 9 + c]) pg[i * 9 + c].delete(val);
+      }
+      const br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
+      for (let rr = br; rr < br + 3; rr++)
+        for (let cc = bc; cc < bc + 3; cc++)
+          if (pg && pg[rr * 9 + cc]) pg[rr * 9 + cc].delete(val);
+    }
+
+    // --- Technique 1: Naked Single ---
+    function nakedSingle() {
+      for (let i = 0; i < 81; i++) {
+        if (g[i] === 0 && pg[i] && pg[i].size === 1) {
+          const val = [...pg[i]][0];
+          const r = Math.floor(i / 9), c = i % 9;
+          placeValue(i, val);
+          return {
+            technique: 'Naked Single',
+            difficulty: 0,
+            explanation: `Naked single at R${r+1}C${c+1}: only candidate is ${val}`,
+            cells: [i],
+            eliminations: []
+          };
+        }
+      }
+      return null;
+    }
+
+    // --- Technique 2: Hidden Single ---
+    function hiddenSingle() {
+      // Check rows
+      for (let r = 0; r < 9; r++) {
+        for (let v = 1; v <= 9; v++) {
+          const cells = [];
+          for (let c = 0; c < 9; c++) {
+            const idx = r * 9 + c;
+            if (g[idx] === 0 && pg[idx] && pg[idx].has(v)) cells.push(idx);
+          }
+          if (cells.length === 1) {
+            const idx = cells[0];
+            const c = idx % 9;
+            placeValue(idx, v);
+            return {
+              technique: 'Hidden Single',
+              difficulty: 0,
+              explanation: `Hidden single in row ${r+1}: ${v} can only go in column ${c+1}`,
+              cells: [idx],
+              eliminations: []
+            };
+          }
+        }
+      }
+      // Check columns
+      for (let c = 0; c < 9; c++) {
+        for (let v = 1; v <= 9; v++) {
+          const cells = [];
+          for (let r = 0; r < 9; r++) {
+            const idx = r * 9 + c;
+            if (g[idx] === 0 && pg[idx] && pg[idx].has(v)) cells.push(idx);
+          }
+          if (cells.length === 1) {
+            const idx = cells[0];
+            const r = Math.floor(idx / 9);
+            placeValue(idx, v);
+            return {
+              technique: 'Hidden Single',
+              difficulty: 0,
+              explanation: `Hidden single in column ${c+1}: ${v} can only go in row ${r+1}`,
+              cells: [idx],
+              eliminations: []
+            };
+          }
+        }
+      }
+      // Check boxes
+      for (let b = 0; b < 9; b++) {
+        for (let v = 1; v <= 9; v++) {
+          const cells = [];
+          const bc = boxCells(b);
+          for (const idx of bc) {
+            if (g[idx] === 0 && pg[idx] && pg[idx].has(v)) cells.push(idx);
+          }
+          if (cells.length === 1) {
+            const idx = cells[0];
+            const r = Math.floor(idx / 9), c = idx % 9;
+            placeValue(idx, v);
+            return {
+              technique: 'Hidden Single',
+              difficulty: 0,
+              explanation: `Hidden single in box ${b+1}: ${v} can only go at R${r+1}C${c+1}`,
+              cells: [idx],
+              eliminations: []
+            };
+          }
+        }
+      }
+      return null;
+    }
+
+    // --- Technique 3: Naked Pair ---
+    function nakedPair() {
+      for (const unitType of ['row', 'col', 'box']) {
+        for (let u = 0; u < 9; u++) {
+          const cells = unitCells(unitType, u).filter(i => g[i] === 0 && pg[i] && pg[i].size >= 2);
+          for (let a = 0; a < cells.length; a++) {
+            for (let b = a + 1; b < cells.length; b++) {
+              const sa = pg[cells[a]], sb = pg[cells[b]];
+              if (sa.size === 2 && sb.size === 2) {
+                const inter = [...sa].filter(v => sb.has(v));
+                if (inter.length === 2) {
+                  const elimCells = cells.filter((_, i) => i !== a && i !== b);
+                  let eliminated = false;
+                  for (const idx of elimCells) {
+                    for (const v of inter) {
+                      if (pg[idx].has(v)) { pg[idx].delete(v); eliminated = true; }
+                    }
+                  }
+                  if (eliminated) {
+                    const v1 = inter[0], v2 = inter[1];
+                    return {
+                      technique: 'Naked Pair',
+                      difficulty: 1,
+                      explanation: `Naked pair (${v1},${v2}) in ${unitType} ${u+1} eliminates candidates from other cells`,
+                      cells: [cells[a], cells[b]],
+                      eliminations: elimCells.map(idx => ({ idx, vals: inter }))
+                    };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // --- Technique 4: Hidden Pair ---
+    function hiddenPair() {
+      for (const unitType of ['row', 'col', 'box']) {
+        for (let u = 0; u < 9; u++) {
+          const emptyCells = unitCells(unitType, u).filter(i => g[i] === 0 && pg[i]);
+          for (let v1 = 1; v1 <= 9; v1++) {
+            for (let v2 = v1 + 1; v2 <= 9; v2++) {
+              const positions = emptyCells.filter(idx => pg[idx].has(v1) && pg[idx].has(v2));
+              if (positions.length === 2) {
+                let eliminated = false;
+                for (const idx of emptyCells) {
+                  if (!positions.includes(idx)) {
+                    if (pg[idx].has(v1)) { pg[idx].delete(v1); eliminated = true; }
+                    if (pg[idx].has(v2)) { pg[idx].delete(v2); eliminated = true; }
+                  }
+                }
+                if (eliminated) {
+                  return {
+                    technique: 'Hidden Pair',
+                    difficulty: 1,
+                    explanation: `Hidden pair (${v1},${v2}) in ${unitType} ${u+1}`,
+                    cells: positions,
+                    eliminations: []
+                  };
+                }
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // --- Technique 5: Pointing Pair ---
+    function pointingPair() {
+      for (let b = 0; b < 9; b++) {
+        const bCells = boxCells(b);
+        for (let v = 1; v <= 9; v++) {
+          const candidates = bCells.filter(idx => g[idx] === 0 && pg[idx] && pg[idx].has(v));
+          if (candidates.length >= 2 && candidates.length <= 3) {
+            // Check if all in same row
+            const rows = new Set(candidates.map(i => Math.floor(i / 9)));
+            if (rows.size === 1) {
+              const row = [...rows][0];
+              let eliminated = false;
+              for (let c = 0; c < 9; c++) {
+                const idx = row * 9 + c;
+                if (!candidates.includes(idx) && pg[idx] && pg[idx].has(v)) {
+                  pg[idx].delete(v); eliminated = true;
+                }
+              }
+              if (eliminated) {
+                return {
+                  technique: 'Pointing Pair',
+                  difficulty: 2,
+                  explanation: `Pointing pair: ${v} in box ${b+1} points to row ${row+1}`,
+                  cells: candidates,
+                  eliminations: []
+                };
+              }
+            }
+            // Check if all in same column
+            const cols = new Set(candidates.map(i => i % 9));
+            if (cols.size === 1) {
+              const col = [...cols][0];
+              let eliminated = false;
+              for (let r = 0; r < 9; r++) {
+                const idx = r * 9 + col;
+                if (!candidates.includes(idx) && pg[idx] && pg[idx].has(v)) {
+                  pg[idx].delete(v); eliminated = true;
+                }
+              }
+              if (eliminated) {
+                return {
+                  technique: 'Pointing Pair',
+                  difficulty: 2,
+                  explanation: `Pointing pair: ${v} in box ${b+1} points to column ${col+1}`,
+                  cells: candidates,
+                  eliminations: []
+                };
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // --- Technique 6: Box-Line Reduction ---
+    function boxLineReduction() {
+      for (let b = 0; b < 9; b++) {
+        const bCells = boxCells(b);
+        for (let v = 1; v <= 9; v++) {
+          const candidates = bCells.filter(idx => g[idx] === 0 && pg[idx] && pg[idx].has(v));
+          if (candidates.length >= 2) {
+            // All in same row within box → eliminate from rest of row
+            const rows = new Set(candidates.map(i => Math.floor(i / 9)));
+            if (rows.size === 1) {
+              const row = [...rows][0];
+              let eliminated = false;
+              for (let c = 0; c < 9; c++) {
+                const idx = row * 9 + c;
+                const boxOfCell = Math.floor(Math.floor(idx / 9) / 3) * 3 + Math.floor((idx % 9) / 3);
+                if (boxOfCell !== b && pg[idx] && pg[idx].has(v)) {
+                  pg[idx].delete(v); eliminated = true;
+                }
+              }
+              if (eliminated) {
+                return {
+                  technique: 'Box-Line Reduction',
+                  difficulty: 2,
+                  explanation: `Box-line reduction: ${v} in box ${b+1} is confined to row ${row+1}`,
+                  cells: candidates,
+                  eliminations: []
+                };
+              }
+            }
+            // All in same column within box → eliminate from rest of column
+            const cols = new Set(candidates.map(i => i % 9));
+            if (cols.size === 1) {
+              const col = [...cols][0];
+              let eliminated = false;
+              for (let r = 0; r < 9; r++) {
+                const idx = r * 9 + col;
+                const boxOfCell = Math.floor(Math.floor(idx / 9) / 3) * 3 + Math.floor((idx % 9) / 3);
+                if (boxOfCell !== b && pg[idx] && pg[idx].has(v)) {
+                  pg[idx].delete(v); eliminated = true;
+                }
+              }
+              if (eliminated) {
+                return {
+                  technique: 'Box-Line Reduction',
+                  difficulty: 2,
+                  explanation: `Box-line reduction: ${v} in box ${b+1} is confined to column ${col+1}`,
+                  cells: candidates,
+                  eliminations: []
+                };
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // --- Technique 7: Naked Triple ---
+    function nakedTriple() {
+      for (const unitType of ['row', 'col', 'box']) {
+        for (let u = 0; u < 9; u++) {
+          const cells = unitCells(unitType, u).filter(i => g[i] === 0 && pg[i] && pg[i].size >= 2 && pg[i].size <= 3);
+          if (cells.length < 3) continue;
+          for (let a = 0; a < cells.length; a++) {
+            for (let b = a + 1; b < cells.length; b++) {
+              for (let c = b + 1; c < cells.length; c++) {
+                const union = new Set([...pg[cells[a]], ...pg[cells[b]], ...pg[cells[c]]]);
+                if (union.size === 3) {
+                  const triple = [cells[a], cells[b], cells[c]];
+                  let eliminated = false;
+                  for (const idx of cells) {
+                    if (!triple.includes(idx)) {
+                      for (const v of union) {
+                        if (pg[idx].has(v)) { pg[idx].delete(v); eliminated = true; }
+                      }
+                    }
+                  }
+                  if (eliminated) {
+                    const vals = [...union];
+                    return {
+                      technique: 'Naked Triple',
+                      difficulty: 3,
+                      explanation: `Naked triple (${vals.join(',')}) in ${unitType} ${u+1}`,
+                      cells: triple,
+                      eliminations: []
+                    };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // --- Technique 8: X-Wing ---
+    function xWing() {
+      for (let v = 1; v <= 9; v++) {
+        // Look for X-wing in rows
+        for (let r1 = 0; r1 < 8; r1++) {
+          const row1Cols = [];
+          for (let c = 0; c < 9; c++) {
+            const idx = r1 * 9 + c;
+            if (g[idx] === 0 && pg[idx] && pg[idx].has(v)) row1Cols.push(c);
+          }
+          if (row1Cols.length !== 2) continue;
+          for (let r2 = r1 + 1; r2 < 9; r2++) {
+            const row2Cols = [];
+            for (let c = 0; c < 9; c++) {
+              const idx = r2 * 9 + c;
+              if (g[idx] === 0 && pg[idx] && pg[idx].has(v)) row2Cols.push(c);
+            }
+            if (row2Cols.length === 2 && row1Cols[0] === row2Cols[0] && row1Cols[1] === row2Cols[1]) {
+              let eliminated = false;
+              for (const c of row1Cols) {
+                for (let r = 0; r < 9; r++) {
+                  if (r !== r1 && r !== r2) {
+                    const idx = r * 9 + c;
+                    if (pg[idx] && pg[idx].has(v)) { pg[idx].delete(v); eliminated = true; }
+                  }
+                }
+              }
+              if (eliminated) {
+                return {
+                  technique: 'X-Wing',
+                  difficulty: 3,
+                  explanation: `X-Wing for ${v}: rows ${r1+1} and ${r2+1}, columns ${row1Cols.map(c=>c+1).join(' and ')}`,
+                  cells: [r1*9+row1Cols[0], r1*9+row1Cols[1], r2*9+row2Cols[0], r2*9+row2Cols[1]],
+                  eliminations: []
+                };
+              }
+            }
+          }
+        }
+        // Look for X-wing in columns
+        for (let c1 = 0; c1 < 8; c1++) {
+          const col1Rows = [];
+          for (let r = 0; r < 9; r++) {
+            const idx = r * 9 + c1;
+            if (g[idx] === 0 && pg[idx] && pg[idx].has(v)) col1Rows.push(r);
+          }
+          if (col1Rows.length !== 2) continue;
+          for (let c2 = c1 + 1; c2 < 9; c2++) {
+            const col2Rows = [];
+            for (let r = 0; r < 9; r++) {
+              const idx = r * 9 + c2;
+              if (g[idx] === 0 && pg[idx] && pg[idx].has(v)) col2Rows.push(r);
+            }
+            if (col2Rows.length === 2 && col1Rows[0] === col2Rows[0] && col1Rows[1] === col2Rows[1]) {
+              let eliminated = false;
+              for (const r of col1Rows) {
+                for (let c = 0; c < 9; c++) {
+                  if (c !== c1 && c !== c2) {
+                    const idx = r * 9 + c;
+                    if (pg[idx] && pg[idx].has(v)) { pg[idx].delete(v); eliminated = true; }
+                  }
+                }
+              }
+              if (eliminated) {
+                return {
+                  technique: 'X-Wing',
+                  difficulty: 3,
+                  explanation: `X-Wing for ${v}: columns ${c1+1} and ${c2+1}, rows ${col1Rows.map(r=>r+1).join(' and ')}`,
+                  cells: [col1Rows[0]*9+c1, col1Rows[1]*9+c1, col2Rows[0]*9+c2, col2Rows[1]*9+c2],
+                  eliminations: []
+                };
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // Apply techniques in order
+    const techniques = [nakedSingle, hiddenSingle, nakedPair, hiddenPair, pointingPair, boxLineReduction, nakedTriple, xWing];
+    for (const tech of techniques) {
+      const result = tech();
+      if (result) {
+        // Check if solved
+        const solved = g.every(v => v !== 0);
+        return { ...result, solved, grid: g, pencilGrid: pg };
+      }
+    }
+
+    return { solved: g.every(v => v !== 0), technique: 'None', difficulty: -1, explanation: 'No technique found', cells: [], eliminations: [], grid: g, pencilGrid: pg };
+  }
+
+  /* ---------- rate puzzle difficulty ---------- */
+  function ratePuzzle(puzzle) {
+    const g = puzzle.slice();
+    let maxDifficulty = 0;
+    let iterations = 0;
+
+    while (iterations < 81) {
+      iterations++;
+      const result = solveOneStep(g, null);
+      if (result.difficulty > maxDifficulty) maxDifficulty = result.difficulty;
+      if (result.solved) break;
+      // Apply the placement from the result
+      for (let i = 0; i < 81; i++) g[i] = result.grid[i];
+      if (result.technique === 'None') break;
+    }
+
+    if (maxDifficulty <= 0) return 'easy';
+    if (maxDifficulty <= 1) return 'medium';
+    if (maxDifficulty <= 2) return 'hard';
+    return 'expert';
+  }
+
+  /* ---------- full solve ---------- */
+  function solvePuzzle(puzzle) {
+    const g = puzzle.slice();
+    function solve(pos) {
+      while (pos < 81 && g[pos] !== 0) pos++;
+      if (pos === 81) return true;
+      const cands = getCandidates(g, pos);
+      for (const v of cands) {
+        g[pos] = v;
+        if (solve(pos + 1)) return true;
+        g[pos] = 0;
+      }
+      return false;
+    }
+    solve(0);
+    return g;
+  }
+
+  /* ---------- check completion ---------- */
+  function isComplete(grid) {
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] === 0) return false;
+      if (!isValidPlacement(grid, i, grid[i])) return false;
+    }
+    return true;
+  }
+
+  /* ---------- find conflicts ---------- */
+  function findConflicts(grid) {
+    const conflicts = new Set();
+    for (let i = 0; i < 81; i++) {
+      if (grid[i] !== 0 && !isValidPlacement(grid, i, grid[i])) {
+        conflicts.add(i);
+      }
+    }
+    return conflicts;
+  }
+
+  // Public API
+  return {
+    generateFullGrid,
+    generatePuzzle,
+    countSolutions,
+    solveOneStep,
+    ratePuzzle,
+    solvePuzzle,
+    isComplete,
+    findConflicts,
+    getCandidates,
+    isValidPlacement,
+    boxIndex,
+    shuffle
+  };
+})();
+
+
+// ================================================================
+// STATE MANAGEMENT
+// ================================================================
+const State = (() => {
+  'use strict';
+
+  let game = null;
+  let undoStack = [];
+  let redoStack = [];
+  let timerInterval = null;
+  let timerSeconds = 0;
+  let timerRunning = false;
+  let mistakes = 0;
+  let hintsUsed = 0;
+  let pencilMode = false;
+  let selectedCell = -1;
+  let currentHint = null;
+  let hintApplied = false;
+  let gameActive = false;
+  let checkMistakes = true;
+
+  function newGame(difficulty) {
+    gameActive = false;
+    mistakes = 0;
+    hintsUsed = 0;
+    timerSeconds = 0;
+    timerRunning = false;
+    undoStack = [];
+    redoStack = [];
+    selectedCell = -1;
+    pencilMode = false;
+    currentHint = null;
+    hintApplied = false;
+
+    if (timerInterval) clearInterval(timerInterval);
+
+    game = {
+      puzzle: new Array(81).fill(0),
+      grid: new Array(81).fill(0),
+      solution: new Array(81).fill(0),
+      pencil: Array.from({ length: 81 }, () => new Set()),
+      given: new Array(81).fill(false),
+      difficulty: difficulty
+    };
+
+    return game;
+  }
+
+  function loadPuzzle(puzzle, solution, difficulty) {
+    newGame(difficulty);
+    game.puzzle = puzzle.slice();
+    game.grid = puzzle.slice();
+    game.solution = solution.slice();
+    for (let i = 0; i < 81; i++) {
+      game.given[i] = puzzle[i] !== 0;
+      if (puzzle[i] !== 0) {
+        game.pencil[i] = new Set();
+      } else {
+        game.pencil[i] = new Set(Engine.getCandidates(puzzle, i));
+      }
+    }
+    gameActive = true;
+  }
+
+  function saveState() {
+    if (!game || !gameActive) return;
+    try {
+      const data = {
+        puzzle: game.puzzle,
+        grid: game.grid,
+        solution: game.solution,
+        pencil: game.pencil.map(s => [...s]),
+        given: game.given,
+        difficulty: game.difficulty,
+        timerSeconds,
+        mistakes,
+        hintsUsed
+      };
+      localStorage.setItem('sudoku-studio-state', JSON.stringify(data));
+    } catch (e) { /* quota exceeded, ignore */ }
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem('sudoku-studio-state');
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!data || !data.puzzle) return false;
+      newGame(data.difficulty || 'easy');
+      game.puzzle = data.puzzle;
+      game.grid = data.grid;
+      game.solution = data.solution;
+      game.given = data.given;
+      game.pencil = data.pencil.map(arr => new Set(arr));
+      timerSeconds = data.timerSeconds || 0;
+      mistakes = data.mistakes || 0;
+      hintsUsed = data.hintsUsed || 0;
+      gameActive = true;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function clearSavedState() {
+    try { localStorage.removeItem('sudoku-studio-state'); } catch (e) {}
+  }
+
+  function saveStats(difficulty, time, mistakes, hints) {
+    try {
+      const stats = JSON.parse(localStorage.getItem('sudoku-studio-stats') || '{}');
+      if (!stats[difficulty]) stats[difficulty] = { played: 0, won: 0, bestTime: Infinity };
+      stats[difficulty].played++;
+      stats[difficulty].won++;
+      if (time < stats[difficulty].bestTime) stats[difficulty].bestTime = time;
+      localStorage.setItem('sudoku-studio-stats', JSON.stringify(stats));
+    } catch (e) {}
+  }
+
+  function pushUndo() {
+    undoStack.push({
+      grid: game.grid.slice(),
+      pencil: game.pencil.map(s => new Set(s))
+    });
+    redoStack = [];
+    if (undoStack.length > 200) undoStack.shift();
+  }
+
+  function undo() {
+    if (undoStack.length === 0) return false;
+    redoStack.push({
+      grid: game.grid.slice(),
+      pencil: game.pencil.map(s => new Set(s))
+    });
+    const state = undoStack.pop();
+    game.grid = state.grid;
+    game.pencil = state.pencil;
+    return true;
+  }
+
+  function redo() {
+    if (redoStack.length === 0) return false;
+    undoStack.push({
+      grid: game.grid.slice(),
+      pencil: game.pencil.map(s => new Set(s))
+    });
+    const state = redoStack.pop();
+    game.grid = state.grid;
+    game.pencil = state.pencil;
+    return true;
+  }
+
+  function startTimer() {
+    if (timerRunning) return;
+    timerRunning = true;
+    timerInterval = setInterval(() => {
+      timerSeconds++;
+      UI.updateTimer();
+    }, 1000);
+  }
+
+  function pauseTimer() {
+    timerRunning = false;
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  }
+
+  function formatTime(s) {
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  }
+
+  return {
+    get game() { return game; },
+    get undoStack() { return undoStack; },
+    get redoStack() { return redoStack; },
+    get timerSeconds() { return timerSeconds; },
+    get timerRunning() { return timerRunning; },
+    get mistakes() { return mistakes; },
+    set mistakes(v) { mistakes = v; },
+    get hintsUsed() { return hintsUsed; },
+    set hintsUsed(v) { hintsUsed = v; },
+    get pencilMode() { return pencilMode; },
+    set pencilMode(v) { pencilMode = v; },
+    get selectedCell() { return selectedCell; },
+    set selectedCell(v) { selectedCell = v; },
+    get currentHint() { return currentHint; },
+    set currentHint(v) { currentHint = v; },
+    get hintApplied() { return hintApplied; },
+    set hintApplied(v) { hintApplied = v; },
+    get gameActive() { return gameActive; },
+    set gameActive(v) { gameActive = v; },
+    get checkMistakes() { return checkMistakes; },
+    set checkMistakes(v) { checkMistakes = v; },
+    newGame,
+    loadPuzzle,
+    saveState,
+    loadState,
+    clearSavedState,
+    saveStats,
+    pushUndo,
+    undo,
+    redo,
+    startTimer,
+    pauseTimer,
+    formatTime
+  };
+})();
+
+
+// ================================================================
+// UI CONTROLLER
+// ================================================================
+const UI = (() => {
+  'use strict';
+
+  let cells = [];
+  let numBtns = [];
+  let generating = false;
+
+  /* ---------- build board ---------- */
+  function buildBoard() {
+    const container = document.getElementById('board-container');
+    container.innerHTML = '';
+    cells = [];
+    for (let i = 0; i < 81; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.idx = i;
+      cell.dataset.row = Math.floor(i / 9);
+      cell.dataset.col = i % 9;
+      cell.addEventListener('click', () => onCellClick(i));
+      container.appendChild(cell);
+      cells.push(cell);
+    }
+  }
+
+  /* ---------- build numpad ---------- */
+  function buildNumpad() {
+    const pad = document.getElementById('numpad');
+    pad.innerHTML = '';
+    numBtns = [];
+    for (let v = 1; v <= 9; v++) {
+      const btn = document.createElement('button');
+      btn.className = 'num-btn';
+      btn.innerHTML = `${v}<span class="count" id="count-${v}">9</span>`;
+      btn.addEventListener('click', () => onNumberInput(v));
+      pad.appendChild(btn);
+      numBtns.push(btn);
+    }
+  }
+
+  /* ---------- render board ---------- */
+  function renderBoard() {
+    const g = State.game;
+    if (!g) return;
+    const sel = State.selectedCell;
+    const selRow = sel >= 0 ? Math.floor(sel / 9) : -1;
+    const selCol = sel >= 0 ? sel % 9 : -1;
+    const selBox = sel >= 0 ? Engine.boxIndex(selRow, selCol) : -1;
+    const selVal = sel >= 0 ? g.grid[sel] : 0;
+    const conflicts = Engine.findConflicts(g.grid);
+
+    for (let i = 0; i < 81; i++) {
+      const cell = cells[i];
+      const r = Math.floor(i / 9), c = i % 9;
+      const box = Engine.boxIndex(r, c);
+      const val = g.grid[i];
+
+      // Reset classes
+      cell.className = 'cell';
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+
+      // Value display
+      if (val !== 0) {
+        if (g.given[i]) {
+          cell.classList.add('given');
+        } else {
+          cell.classList.add('user-val');
+        }
+        cell.textContent = val;
+      } else {
+        cell.textContent = '';
+        // Show pencil marks
+        if (g.pencil[i].size > 0) {
+          const pg = document.createElement('div');
+          pg.className = 'pencil-grid';
+          for (let v = 1; v <= 9; v++) {
+            const span = document.createElement('span');
+            span.textContent = g.pencil[i].has(v) ? v : '';
+            pg.appendChild(span);
+          }
+          cell.appendChild(pg);
+        }
+      }
+
+      // Highlighting
+      if (i === sel) {
+        cell.classList.add('selected');
+      } else if (sel >= 0) {
+        if (r === selRow || c === selCol || box === selBox) {
+          cell.classList.add('highlighted');
+        }
+        if (selVal !== 0 && val === selVal) {
+          cell.classList.add('same-digit');
+        }
+      }
+
+      if (conflicts.has(i) && !g.given[i]) {
+        cell.classList.add('error-val');
+      }
+    }
+
+    updateNumpadCounters();
+    updateControls();
+  }
+
+  function updateNumpadCounters() {
+    const g = State.game;
+    if (!g) return;
+    const counts = new Array(10).fill(0);
+    for (let i = 0; i < 81; i++) {
+      if (g.grid[i] !== 0) counts[g.grid[i]]++;
+    }
+    for (let v = 1; v <= 9; v++) {
+      const remaining = 9 - counts[v];
+      const el = document.getElementById(`count-${v}`);
+      if (el) el.textContent = remaining;
+      if (numBtns[v - 1]) {
+        numBtns[v - 1].classList.toggle('exhausted', remaining <= 0);
+      }
+    }
+  }
+
+  function updateControls() {
+    document.getElementById('btn-undo').disabled = State.undoStack.length === 0;
+    document.getElementById('btn-redo').disabled = State.redoStack.length === 0;
+    document.getElementById('btn-pencil').classList.toggle('active', State.pencilMode);
+    document.getElementById('mistakes-display').textContent = State.mistakes;
+    document.getElementById('hints-display').textContent = State.hintsUsed;
+    document.getElementById('difficulty-display').textContent = State.game ? State.game.difficulty : '—';
+  }
+
+  function updateTimer() {
+    document.getElementById('timer-display').textContent = State.formatTime(State.timerSeconds);
+  }
+
+  /* ---------- cell click ---------- */
+  function onCellClick(idx) {
+    State.selectedCell = idx;
+    State.currentHint = null;
+    hideHintBanner();
+    renderBoard();
+  }
+
+  /* ---------- number input ---------- */
+  function onNumberInput(val) {
+    const sel = State.selectedCell;
+    if (sel < 0 || !State.gameActive) return;
+    if (State.game.given[sel]) return;
+
+    State.pushUndo();
+
+    if (State.pencilMode) {
+      if (State.game.grid[sel] !== 0) return;
+      if (State.game.pencil[sel].has(val)) {
+        State.game.pencil[sel].delete(val);
+      } else {
+        State.game.pencil[sel].add(val);
+      }
+    } else {
+      // Place value
+      const oldVal = State.game.grid[sel];
+      State.game.grid[sel] = State.game.grid[sel] === val ? 0 : val;
+      State.game.pencil[sel] = new Set();
+
+      if (State.game.grid[sel] !== 0) {
+        // Auto-remove candidates from peers
+        autoRemoveCandidates(sel, State.game.grid[sel]);
+
+        // Check mistakes
+        if (State.checkMistakes && State.game.grid[sel] !== State.game.solution[sel]) {
+          State.mistakes++;
+        }
+
+        // Check completion
+        if (Engine.isComplete(State.game.grid)) {
+          onGameComplete();
+          return;
+        }
+      }
+    }
+
+    State.saveState();
+    renderBoard();
+  }
+
+  function autoRemoveCandidates(idx, val) {
+    const r = Math.floor(idx / 9), c = idx % 9;
+    for (let i = 0; i < 9; i++) {
+      State.game.pencil[r * 9 + i].delete(val);
+      State.game.pencil[i * 9 + c].delete(val);
+    }
+    const br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
+    for (let rr = br; rr < br + 3; rr++)
+      for (let cc = bc; cc < bc + 3; cc++)
+        State.game.pencil[rr * 9 + cc].delete(val);
+  }
+
+  function eraseCell() {
+    const sel = State.selectedCell;
+    if (sel < 0 || !State.gameActive) return;
+    if (State.game.given[sel]) return;
+    if (State.game.grid[sel] === 0 && State.game.pencil[sel].size === 0) return;
+
+    State.pushUndo();
+    State.game.grid[sel] = 0;
+    State.game.pencil[sel] = new Set();
+    State.saveState();
+    renderBoard();
+  }
+
+  function fillAllCandidates() {
+    if (!State.gameActive) return;
+    State.pushUndo();
+    for (let i = 0; i < 81; i++) {
+      if (State.game.grid[i] === 0) {
+        State.game.pencil[i] = new Set(Engine.getCandidates(State.game.grid, i));
+      }
+    }
+    State.saveState();
+    renderBoard();
+  }
+
+  /* ---------- hint system ---------- */
+  function showHint() {
+    if (!State.gameActive) return;
+    const g = State.game;
+    const result = Engine.solveOneStep(g.grid, g.pencil.map(s => new Set(s)));
+
+    if (result.technique === 'None') {
+      alert('No logical technique found. The puzzle may require guessing.');
+      return;
+    }
+
+    State.hintsUsed++;
+    State.currentHint = result;
+    State.hintApplied = false;
+
+    const banner = document.getElementById('hint-banner');
+    document.getElementById('hint-text').textContent = result.explanation;
+    banner.classList.add('open');
+
+    // Highlight cells
+    highlightHintCells(result.cells);
+    updateControls();
+  }
+
+  function applyHint() {
+    const hint = State.currentHint;
+    if (!hint) return;
+
+    State.pushUndo();
+
+    // Apply the solver's grid state
+    for (let i = 0; i < 81; i++) {
+      State.game.grid[i] = hint.grid[i];
+    }
+    // Update pencil marks
+    if (hint.pencilGrid) {
+      for (let i = 0; i < 81; i++) {
+        State.game.pencil[i] = hint.pencilGrid[i] ? new Set(hint.pencilGrid[i]) : new Set();
+      }
+    }
+
+    State.hintApplied = true;
+    hideHintBanner();
+    State.currentHint = null;
+    State.saveState();
+    renderBoard();
+
+    if (Engine.isComplete(State.game.grid)) {
+      onGameComplete();
+    }
+  }
+
+  function highlightHintCells(cellIndices) {
+    // Remove previous highlights
+    cells.forEach(c => c.classList.remove('hint-highlight'));
+    cellIndices.forEach(idx => {
+      if (cells[idx]) cells[idx].classList.add('hint-highlight');
+    });
+  }
+
+  function hideHintBanner() {
+    document.getElementById('hint-banner').classList.remove('open');
+    cells.forEach(c => c.classList.remove('hint-highlight'));
+  }
+
+  /* ---------- auto-solve ---------- */
+  function autoSolve() {
+    if (!State.gameActive) return;
+    if (!confirm('Auto-solve the puzzle? This will end the current game.')) return;
+
+    State.pauseTimer();
+    const solved = Engine.solvePuzzle(State.game.puzzle);
+    State.game.grid = solved;
+    for (let i = 0; i < 81; i++) State.game.pencil[i] = new Set();
+    State.saveState();
+    renderBoard();
+    State.clearSavedState();
+  }
+
+  /* ---------- game complete ---------- */
+  function onGameComplete() {
+    State.gameActive = false;
+    State.pauseTimer();
+    State.clearSavedState();
+    State.saveStats(State.game.difficulty, State.timerSeconds, State.mistakes, State.hintsUsed);
+
+    const stats = document.getElementById('completion-stats');
+    stats.innerHTML = `
+      <div>Difficulty: <strong>${State.game.difficulty}</strong></div>
+      <div>Time: <strong>${State.formatTime(State.timerSeconds)}</strong></div>
+      <div>Mistakes: <strong>${State.mistakes}</strong></div>
+      <div>Hints used: <strong>${State.hintsUsed}</strong></div>
+    `;
+    document.getElementById('completion-overlay').classList.add('open');
+  }
+
+  /* ---------- import/export ---------- */
+  function exportPuzzle() {
+    if (!State.game) return;
+    const str = State.game.puzzle.map(v => v || '0').join('');
+    document.getElementById('export-output').value = str;
+    document.getElementById('export-modal').classList.add('open');
+  }
+
+  function importPuzzle() {
+    document.getElementById('import-input').value = '';
+    document.getElementById('import-modal').classList.add('open');
+  }
+
+  function doImport() {
+    const str = document.getElementById('import-input').value.trim();
+    if (str.length !== 81) {
+      alert('Please enter exactly 81 characters.');
+      return;
+    }
+    const puzzle = str.split('').map(Number);
+    if (puzzle.some(v => isNaN(v) || v < 0 || v > 9)) {
+      alert('Invalid characters. Use 0-9 only.');
+      return;
+    }
+
+    // Verify uniqueness
+    const solutions = Engine.countSolutions(puzzle, 2);
+    if (solutions !== 1) {
+      if (!confirm(`This puzzle has ${solutions === 2 ? 'multiple' : 'no'} solution(s). Continue anyway?`)) return;
+    }
+
+    const solution = Engine.solvePuzzle(puzzle);
+    State.loadPuzzle(puzzle, solution, 'custom');
+    State.gameActive = true;
+    State.startTimer();
+    document.getElementById('import-modal').classList.remove('open');
+    renderBoard();
+    updateTimer();
+  }
+
+  /* ---------- progress bar ---------- */
+  function showProgress(label) {
+    const bar = document.getElementById('progress-bar');
+    bar.classList.add('open');
+    document.getElementById('bar-label').textContent = label;
+    document.getElementById('bar-fill').style.width = '0%';
+  }
+
+  function updateProgress(pct, label) {
+    document.getElementById('bar-fill').style.width = pct + '%';
+    if (label) document.getElementById('bar-label').textContent = label;
+  }
+
+  function hideProgress() {
+    document.getElementById('progress-bar').classList.remove('open');
+  }
+
+  /* ---------- keyboard ---------- */
+  function onKeyDown(e) {
+    if (!State.gameActive) return;
+    // Don't capture if modal is open
+    if (document.querySelector('.modal-overlay.open')) return;
+    if (document.getElementById('completion-overlay').classList.contains('open')) return;
+
+    const sel = State.selectedCell;
+
+    if (e.key >= '1' && e.key <= '9') {
+      e.preventDefault();
+      onNumberInput(parseInt(e.key));
+    } else if (e.key === 'Backspace' || e.key === '0' || e.key === 'Delete') {
+      e.preventDefault();
+      eraseCell();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (sel >= 0) State.selectedCell = Math.max(0, sel - 9);
+      renderBoard();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (sel >= 0) State.selectedCell = Math.min(80, sel + 9);
+      renderBoard();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (sel >= 0) State.selectedCell = Math.max(0, sel - 1);
+      renderBoard();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (sel >= 0) State.selectedCell = Math.min(80, sel + 1);
+      renderBoard();
+    } else if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault();
+      togglePencilMode();
+    } else if (e.key === 'z' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (State.undo()) { State.saveState(); renderBoard(); }
+    } else if ((e.key === 'y' && (e.ctrlKey || e.metaKey)) || (e.key === 'z' && e.shiftKey && (e.ctrlKey || e.metaKey))) {
+      e.preventDefault();
+      if (State.redo()) { State.saveState(); renderBoard(); }
+    }
+  }
+
+  function togglePencilMode() {
+    State.pencilMode = !State.pencilMode;
+    updateControls();
+  }
+
+  /* ---------- theme ---------- */
+  function toggleTheme() {
+    const html = document.documentElement;
+    const current = html.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    try { localStorage.setItem('sudoku-studio-theme', next); } catch (e) {}
+  }
+
+  function loadTheme() {
+    try {
+      const saved = localStorage.getItem('sudoku-studio-theme');
+      if (saved) document.documentElement.setAttribute('data-theme', saved);
+    } catch (e) {}
+  }
+
+  /* ---------- generate new game with progress ---------- */
+  async function generateNewGame(difficulty) {
+    if (generating) return;
+    generating = true;
+    State.pauseTimer();
+    State.clearSavedState();
+
+    showProgress('Generating puzzle...');
+    updateProgress(10, 'Creating full grid...');
+
+    await sleep(50);
+
+    let puzzle, solution, rated;
+    let attempts = 0;
+    const maxAttempts = 20;
+
+    while (attempts < maxAttempts) {
+      attempts++;
+      updateProgress(10 + (attempts / maxAttempts) * 60, `Generating puzzle (attempt ${attempts})...`);
+      await sleep(10);
+
+      const result = Engine.generatePuzzle(difficulty);
+      puzzle = result.puzzle;
+      solution = result.solution;
+
+      updateProgress(70 + (attempts / maxAttempts) * 20, 'Rating difficulty...');
+      await sleep(10);
+
+      rated = Engine.ratePuzzle(puzzle);
+
+      if (rated === difficulty || attempts >= maxAttempts) break;
+    }
+
+    updateProgress(95, 'Starting game...');
+    await sleep(50);
+
+    State.loadPuzzle(puzzle, solution, difficulty);
+    State.gameActive = true;
+    State.startTimer();
+    hideProgress();
+    generating = false;
+    renderBoard();
+    updateTimer();
+  }
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  /* ---------- init ---------- */
+  function init() {
+    loadTheme();
+    buildBoard();
+    buildNumpad();
+
+    // Try to restore saved game
+    if (State.loadState()) {
+      State.startTimer();
+      renderBoard();
+      updateTimer();
+    } else {
+      // Show settings modal for new game
+      document.getElementById('settings-modal').classList.add('open');
+    }
+
+    // Event listeners
+    document.addEventListener('keydown', onKeyDown);
+
+    document.getElementById('btn-theme').addEventListener('click', toggleTheme);
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      document.getElementById('settings-modal').classList.add('open');
+    });
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      const diff = document.getElementById('difficulty-select').value;
+      document.getElementById('settings-modal').classList.remove('open');
+      generateNewGame(diff);
+    });
+    document.getElementById('btn-cancel-settings').addEventListener('click', () => {
+      document.getElementById('settings-modal').classList.remove('open');
+      if (!State.gameActive) {
+        // If no game loaded, start easy
+        generateNewGame('easy');
+      }
+    });
+
+    document.getElementById('btn-undo').addEventListener('click', () => {
+      if (State.undo()) { State.saveState(); renderBoard(); }
+    });
+    document.getElementById('btn-redo').addEventListener('click', () => {
+      if (State.redo()) { State.saveState(); renderBoard(); }
+    });
+    document.getElementById('btn-erase').addEventListener('click', eraseCell);
+    document.getElementById('btn-pencil').addEventListener('click', togglePencilMode);
+    document.getElementById('btn-fill-candidates').addEventListener('click', fillAllCandidates);
+    document.getElementById('btn-hint').addEventListener('click', showHint);
+    document.getElementById('hint-apply-btn').addEventListener('click', applyHint);
+    document.getElementById('btn-new').addEventListener('click', () => {
+      document.getElementById('settings-modal').classList.add('open');
+    });
+    document.getElementById('btn-import').addEventListener('click', importPuzzle);
+    document.getElementById('btn-export').addEventListener('click', exportPuzzle);
+    document.getElementById('btn-solve').addEventListener('click', autoSolve);
+    document.getElementById('btn-do-import').addEventListener('click', doImport);
+    document.getElementById('btn-cancel-import').addEventListener('click', () => {
+      document.getElementById('import-modal').classList.remove('open');
+    });
+    document.getElementById('btn-copy-export').addEventListener('click', () => {
+      const input = document.getElementById('export-output');
+      input.select();
+      document.execCommand('copy');
+      alert('Copied to clipboard!');
+    });
+    document.getElementById('btn-close-export').addEventListener('click', () => {
+      document.getElementById('export-modal').classList.remove('open');
+    });
+    document.getElementById('btn-play-again').addEventListener('click', () => {
+      document.getElementById('completion-overlay').classList.remove('open');
+      document.getElementById('settings-modal').classList.add('open');
+    });
+
+    // Pause timer when tab is hidden
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        State.pauseTimer();
+      } else if (State.gameActive) {
+        State.startTimer();
+      }
+    });
+  }
+
+  return { init, renderBoard, updateTimer, generateNewGame };
+})();
+
+
+// ================================================================
+// BOOTSTRAP
+// ================================================================
+document.addEventListener('DOMContentLoaded', () => UI.init());
+</script>
+</body>
+</html>

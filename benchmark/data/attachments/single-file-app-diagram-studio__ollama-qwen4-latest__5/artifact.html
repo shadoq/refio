@@ -1,0 +1,1960 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Diagram Studio</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:13px;background:#1e1e1e;color:#ccc;user-select:none;}
+#app{display:flex;width:100%;height:100%;flex-direction:column;}
+#toolbar{height:40px;background:#2d2d2d;display:flex;align-items:center;padding:0 8px;gap:4px;border-bottom:1px solid #444;flex-shrink:0;z-index:10;overflow-x:auto;}
+#toolbar button,#toolbar select{background:#3c3c3c;color:#ccc;border:1px solid #555;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap;}
+#toolbar button:hover,#toolbar select:hover{background:#4a4a4a;}
+#toolbar button.active{background:#0066ff;color:#fff;border-color:#0066ff;}
+.tb-sep{width:1px;height:24px;background:#555;margin:0 4px;flex-shrink:0;}
+#main{display:flex;flex:1;overflow:hidden;}
+#sidebar{width:52px;background:#2d2d2d;display:flex;flex-direction:column;align-items:center;padding:8px 4px;gap:4px;border-right:1px solid #444;flex-shrink:0;overflow-y:auto;}
+.shape-btn{width:40px;height:40px;background:#3c3c3c;border:1px solid #555;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#ccc;font-size:18px;transition:all .15s;}
+.shape-btn:hover{background:#4a4a4a;border-color:#0066ff;}
+.shape-btn.active{background:#0066ff;color:#fff;border-color:#0066ff;}
+.shape-btn svg{width:28px;height:28px;}
+#canvas-container{flex:1;position:relative;overflow:hidden;background:#f5f5f5;cursor:default;}
+#main-svg{width:100%;height:100%;display:block;}
+#right-panel{width:240px;background:#2d2d2d;border-left:1px solid #444;flex-shrink:0;overflow-y:auto;display:flex;flex-direction:column;}
+.panel-section{padding:10px;border-bottom:1px solid #444;}
+.panel-section h3{font-size:11px;text-transform:uppercase;color:#888;margin-bottom:8px;letter-spacing:.5px;}
+.prop-row{display:flex;align-items:center;margin-bottom:6px;gap:6px;}
+.prop-row label{font-size:11px;color:#aaa;min-width:60px;}
+.prop-row input[type=number]{width:60px;background:#3c3c3c;border:1px solid #555;color:#ccc;padding:2px 4px;border-radius:3px;font-size:11px;}
+.prop-row input[type=color]{width:30px;height:24px;border:1px solid #555;padding:0;cursor:pointer;background:none;}
+.prop-row input[type=range]{flex:1;accent-color:#0066ff;}
+.prop-row select{flex:1;background:#3c3c3c;border:1px solid #555;color:#ccc;padding:2px 4px;border-radius:3px;font-size:11px;}
+.prop-row input[type=checkbox]{accent-color:#0066ff;}
+#history-panel{flex:1;overflow-y:auto;padding:8px;}
+#history-panel h3{font-size:11px;text-transform:uppercase;color:#888;margin-bottom:6px;letter-spacing:.5px;}
+.history-item{padding:4px 8px;font-size:11px;color:#aaa;cursor:pointer;border-radius:3px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.history-item:hover{background:#3c3c3c;}
+.history-item.current{background:#0066ff;color:#fff;}
+#minimap-container{position:absolute;bottom:10px;right:250px;width:180px;height:130px;background:rgba(45,45,45,.9);border:1px solid #555;border-radius:6px;overflow:hidden;z-index:5;}
+#minimap-svg{width:100%;height:100%;}
+#zoom-display{font-size:11px;color:#ccc;min-width:40px;text-align:center;}
+#text-editor{position:absolute;display:none;z-index:100;}
+#text-editor textarea{background:transparent;border:1px solid #0066ff;outline:none;font-family:inherit;resize:none;text-align:center;color:#333;padding:2px;}
+.alignment-guides line{stroke:#ff69b4;stroke-width:1;stroke-dasharray:4,4;pointer-events:none;}
+#file-input{display:none;}
+@media print{#toolbar,#sidebar,#right-panel,#minimap-container{display:none!important;}#canvas-container{background:#fff!important;}}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="toolbar">
+<button onclick="app.newDoc()" title="New">🗒️</button>
+<button onclick="app.openFile()" title="Open JSON">📂</button>
+<button onclick="app.saveJSON()" title="Save JSON">💾</button>
+<select id="template-select" onchange="app.loadTemplate(this.value)" title="Templates">
+<option value="">Templates...</option>
+<option value="flowchart">Flowchart</option>
+<option value="architecture">System Architecture</option>
+<option value="orgchart">Org Chart</option>
+</select>
+<div class="tb-sep"></div>
+<button onclick="app.zoomIn()" title="Zoom In">🔍+</button>
+<span id="zoom-display">100%</span>
+<button onclick="app.zoomOut()" title="Zoom Out">🔍-</button>
+<button onclick="app.fitContent()" title="Fit to Content">⊞</button>
+<div class="tb-sep"></div>
+<button onclick="app.undo()" title="Undo (Ctrl+Z)">↩️</button>
+<button onclick="app.redo()" title="Redo (Ctrl+Shift+Z)">↪️</button>
+<div class="tb-sep"></div>
+<button onclick="app.duplicateSelection()" title="Duplicate (Ctrl+D)">⧉</button>
+<button onclick="app.deleteSelection()" title="Delete">🗑️</button>
+<div class="tb-sep"></div>
+<button onclick="app.groupSelection()" title="Group (Ctrl+G)">📦</button>
+<button onclick="app.ungroupSelection()" title="Ungroup">📤</button>
+<div class="tb-sep"></div>
+<button onclick="app.bringForward()" title="Bring Forward">⬆️</button>
+<button onclick="app.sendBackward()" title="Send Backward">⬇️</button>
+<div class="tb-sep"></div>
+<button onclick="app.alignShapes('left')" title="Align Left">⫷</button>
+<button onclick="app.alignShapes('center-h')" title="Align Center H">⫿</button>
+<button onclick="app.alignShapes('right')" title="Align Right">⫸</button>
+<button onclick="app.alignShapes('top')" title="Align Top">⊤</button>
+<button onclick="app.alignShapes('middle-v')" title="Align Middle V">⊜</button>
+<button onclick="app.alignShapes('bottom')" title="Align Bottom">⊥</button>
+<div class="tb-sep"></div>
+<button onclick="app.distributeShapes('h')" title="Distribute H">↔</button>
+<button onclick="app.distributeShapes('v')" title="Distribute V">↕</button>
+<div class="tb-sep"></div>
+<button onclick="app.toggleLock()" title="Lock/Unlock">🔒</button>
+<div class="tb-sep"></div>
+<button onclick="app.exportSVG()" title="Export SVG">SVG</button>
+<button onclick="app.exportPNG(1)" title="Export PNG 1x">PNG</button>
+<button onclick="app.exportPNG(2)" title="Export PNG 2x">PNG2x</button>
+<button onclick="app.printView()" title="Print">🖨️</button>
+</div>
+<div id="main">
+<div id="sidebar">
+<div class="shape-btn" data-shape="rect" title="Rectangle" draggable="true"><svg viewBox="0 0 28 28"><rect x="4" y="6" width="20" height="16" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="roundedRect" title="Rounded Rectangle" draggable="true"><svg viewBox="0 0 28 28"><rect x="4" y="6" width="20" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="ellipse" title="Ellipse" draggable="true"><svg viewBox="0 0 28 28"><ellipse cx="14" cy="14" rx="10" ry="8" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="diamond" title="Diamond" draggable="true"><svg viewBox="0 0 28 28"><polygon points="14,4 24,14 14,24 4,14" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="parallelogram" title="Parallelogram" draggable="true"><svg viewBox="0 0 28 28"><polygon points="8,6 24,6 20,22 4,22" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="cylinder" title="Database" draggable="true"><svg viewBox="0 0 28 28"><ellipse cx="14" cy="8" rx="9" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="5" y1="8" x2="5" y2="20" stroke="currentColor" stroke-width="1.5"/><line x1="23" y1="8" x2="23" y2="20" stroke="currentColor" stroke-width="1.5"/><ellipse cx="14" cy="20" rx="9" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="document" title="Document" draggable="true"><svg viewBox="0 0 28 28"><path d="M6,4 L22,4 L22,20 Q18,17 14,20 Q10,23 6,20 Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="note" title="Note" draggable="true"><svg viewBox="0 0 28 28"><path d="M6,4 L22,4 L22,24 L6,24 L6,4 Z M16,4 L16,10 L22,10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+<div class="shape-btn" data-shape="text" title="Text" draggable="true"><svg viewBox="0 0 28 28"><text x="14" y="18" text-anchor="middle" fill="currentColor" font-size="16" font-weight="bold">T</text></svg></div>
+<div class="shape-btn" data-shape="frame" title="Frame" draggable="true"><svg viewBox="0 0 28 28"><rect x="4" y="4" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4,2"/><text x="14" y="2" text-anchor="middle" fill="currentColor" font-size="6">Frame</text></svg></div>
+</div>
+<div id="canvas-container">
+<svg id="main-svg" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<pattern id="dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+<circle cx="10" cy="10" r="1" fill="#ddd"/>
+</pattern>
+<marker id="arrow-filled" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#333"/></marker>
+<marker id="arrow-open" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polyline points="0 0, 10 3.5, 0 7" fill="none" stroke="#333" stroke-width="1"/></marker>
+<marker id="arrow-diamond" markerWidth="10" markerHeight="7" refX="5" refY="3.5" orient="auto"><polygon points="0 3.5, 5 0, 10 3.5, 5 7" fill="#333"/></marker>
+<marker id="arrow-circle" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><circle cx="4" cy="4" r="3" fill="#333"/></marker>
+</defs>
+<rect id="grid-bg" width="10000" height="10000" fill="url(#dot-grid)"/>
+<g id="viewport">
+<g id="connectors-layer"></g>
+<g id="shapes-layer"></g>
+<g id="selection-layer"></g>
+<g id="guides-layer" class="alignment-guides"></g>
+</g>
+</svg>
+<div id="minimap-container">
+<svg id="minimap-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+</div>
+<div id="text-editor"><textarea id="text-area"></textarea></div>
+</div>
+<div id="right-panel">
+<div class="panel-section" id="props-panel">
+<h3>Properties</h3>
+<div id="props-content"><p style="color:#666;font-size:11px;">Select a shape to edit properties</p></div>
+</div>
+<div class="panel-section" id="history-panel">
+<h3>History</h3>
+<div id="history-list"></div>
+</div>
+</div>
+</div>
+</div>
+<input type="file" id="file-input" accept=".json" onchange="app.handleFileOpen(event)">
+<script>
+const SVG_NS='http://www.w3.org/2000/svg';
+let idCounter=Date.now();
+function genId(){return 's'+(idCounter++);}
+
+class DiagramApp{
+constructor(){
+this.shapes=[];
+this.connectors=[];
+this.selection=new Set();
+this.selectedConnector=null;
+this.zoom=1;
+this.panX=0;this.panY=0;
+this.tool=null;
+this.history=[];
+this.historyIndex=-1;
+this.maxHistory=100;
+this.clipboard=[];
+this.spaceDown=false;
+this.isPanning=false;
+this.panStart={x:0,y:0};
+this.isDragging=false;
+this.dragStart={x:0,y:0};
+this.dragShapeStarts=new Map();
+this.isResizing=false;
+this.resizeHandle=null;
+this.resizeStart={x:0,y:0,shapes:new Map()};
+this.isRotating=false;
+this.rotationStart=0;
+this.isConnecting=false;
+this.connectFrom=null;
+this.connectPreview=null;
+this.isRubberband=false;
+this.rubberbandStart={x:0,y:0};
+this.snapThreshold=8;
+this.guides=[];
+this.autosaveTimer=null;
+this.editingShape=null;
+this.hoveredShape=null;
+this.connectionPoints=[];
+this.draggedConnectorLabel=null;
+this.groupCounter=0;
+
+this.svg=document.getElementById('main-svg');
+this.viewport=document.getElementById('viewport');
+this.shapesLayer=document.getElementById('shapes-layer');
+this.connectorsLayer=document.getElementById('connectors-layer');
+this.selectionLayer=document.getElementById('selection-layer');
+this.guidesLayer=document.getElementById('guides-layer');
+this.canvasContainer=document.getElementById('canvas-container');
+this.minimapSvg=document.getElementById('minimap-svg');
+this.textEditor=document.getElementById('text-editor');
+this.textArea=document.getElementById('text-area');
+this.zoomDisplay=document.getElementById('zoom-display');
+this.propsContent=document.getElementById('props-content');
+this.historyList=document.getElementById('history-list');
+
+this.bindEvents();
+this.loadFromStorage();
+if(this.shapes.length===0)this.loadTemplate('flowchart');
+this.pushHistory('Initial');
+this.render();
+}
+
+bindEvents(){
+const cc=this.canvasContainer;
+cc.addEventListener('mousedown',e=>this.onMouseDown(e));
+cc.addEventListener('mousemove',e=>this.onMouseMove(e));
+cc.addEventListener('mouseup',e=>this.onMouseUp(e));
+cc.addEventListener('wheel',e=>this.onWheel(e),{passive:false});
+cc.addEventListener('dblclick',e=>this.onDblClick(e));
+cc.addEventListener('contextmenu',e=>e.preventDefault());
+
+document.addEventListener('keydown',e=>this.onKeyDown(e));
+document.addEventListener('keyup',e=>this.onKeyUp(e));
+
+document.querySelectorAll('.shape-btn').forEach(btn=>{
+btn.addEventListener('click',()=>{
+const shape=btn.dataset.shape;
+if(this.tool===shape){this.tool=null;btn.classList.remove('active');}
+else{document.querySelectorAll('.shape-btn').forEach(b=>b.classList.remove('active'));this.tool=shape;btn.classList.add('active');}
+});
+btn.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',btn.dataset.shape);});
+});
+cc.addEventListener('dragover',e=>e.preventDefault());
+cc.addEventListener('drop',e=>{
+e.preventDefault();
+const shapeType=e.dataTransfer.getData('text/plain');
+if(shapeType){
+const pt=this.screenToWorld(e.clientX,e.clientY);
+this.addShape(shapeType,pt.x-60,pt.y-30);
+}
+});
+
+const mmContainer=document.getElementById('minimap-container');
+mmContainer.addEventListener('mousedown',e=>this.onMinimapDrag(e));
+}
+
+screenToWorld(sx,sy){
+const rect=this.canvasContainer.getBoundingClientRect();
+const x=(sx-rect.left-this.panX)/this.zoom;
+const y=(sy-rect.top-this.panY)/this.zoom;
+return{x,y};
+}
+
+worldToScreen(wx,wy){
+const rect=this.canvasContainer.getBoundingClientRect();
+const sx=wx*this.zoom+this.panX+rect.left;
+const sy=wy*this.zoom+this.panY+rect.top;
+return{x:sx,y:sy};
+}
+
+onMouseDown(e){
+if(this.editingShape)return this.finishTextEdit();
+const rect=this.canvasContainer.getBoundingClientRect();
+const mx=e.clientX-rect.left;
+const my=e.clientY-rect.top;
+const wp=this.screenToWorld(e.clientX,e.clientY);
+
+if(e.button===1||this.spaceDown){
+this.isPanning=true;
+this.panStart={x:e.clientX-this.panX,y:e.clientY-this.panY};
+this.canvasContainer.style.cursor='grabbing';
+e.preventDefault();
+return;
+}
+
+if(this.tool){
+this.addShape(this.tool,wp.x-60,wp.y-30);
+this.tool=null;
+document.querySelectorAll('.shape-btn').forEach(b=>b.classList.remove('active'));
+return;
+}
+
+const handle=this.hitTestHandle(wp.x,wp.y);
+if(handle){
+this.isResizing=true;
+this.resizeHandle=handle;
+this.resizeStart={x:wp.x,y:wp.y,shapes:new Map()};
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s)this.resizeStart.shapes.set(id,{x:s.x,y:s.y,w:s.width,h:s.height});
+});
+return;
+}
+
+if(this.hitTestRotation(wp.x,wp.y)){
+this.isRotating=true;
+this.rotationStart=0;
+this.resizeStart={shapes:new Map()};
+let totalCx=0,totalCy=0,count=0;
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s){
+this.resizeStart.shapes.set(id,{rotation:s.rotation,cx:s.x+s.width/2,cy:s.y+s.height/2});
+totalCx+=s.x+s.width/2;totalCy+=s.y+s.height/2;count++;
+}
+});
+if(count>0){totalCx/=count;totalCy/=count;}
+this.rotCenter={x:totalCx,y:totalCy};
+return;
+}
+
+const cp=this.hitTestConnectionPoint(wp.x,wp.y);
+if(cp){
+this.isConnecting=true;
+this.connectFrom=cp;
+this.connectPreview=document.createElementNS(SVG_NS,'path');
+this.connectPreview.setAttribute('stroke','#00aaff');
+this.connectPreview.setAttribute('stroke-width','2');
+this.connectPreview.setAttribute('fill','none');
+this.connectPreview.setAttribute('stroke-dasharray','6,3');
+this.connectorsLayer.appendChild(this.connectPreview);
+return;
+}
+
+const hitShape=this.hitTestShape(wp.x,wp.y);
+const hitConn=this.hitTestConnector(wp.x,wp.y);
+
+if(hitShape){
+if(e.shiftKey){
+if(this.selection.has(hitShape.id))this.selection.delete(hitShape.id);
+else this.selection.add(hitShape.id);
+}else if(!this.selection.has(hitShape.id)){
+this.selection.clear();
+this.selection.add(hitShape.id);
+}
+this.selectedConnector=null;
+this.isDragging=true;
+this.dragStart={x:wp.x,y:wp.y};
+this.dragShapeStarts.clear();
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s&&!s.locked)this.dragShapeStarts.set(id,{x:s.x,y:s.y});
+});
+this.updatePropsPanel();
+this.render();
+}else if(hitConn){
+this.selection.clear();
+this.selectedConnector=hitConn.id;
+this.updatePropsPanel();
+this.render();
+}else{
+if(!e.shiftKey){this.selection.clear();this.selectedConnector=null;}
+this.isRubberband=true;
+this.rubberbandStart={x:wp.x,y:wp.y};
+this.updatePropsPanel();
+this.render();
+}
+}
+
+onMouseMove(e){
+const rect=this.canvasContainer.getBoundingClientRect();
+const mx=e.clientX-rect.left;
+const my=e.clientY-rect.top;
+const wp=this.screenToWorld(e.clientX,e.clientY);
+
+if(this.isPanning){
+this.panX=e.clientX-this.panStart.x;
+this.panY=e.clientY-this.panStart.y;
+this.updateViewport();
+this.renderMinimap();
+return;
+}
+
+if(this.isDragging){
+const dx=wp.x-this.dragStart.x;
+const dy=wp.y-this.dragStart.y;
+this.guides=[];
+this.dragShapeStarts.forEach((start,id)=>{
+const s=this.getShape(id);
+if(s&&!s.locked){
+s.x=start.x+dx;
+s.y=start.y+dy;
+}
+});
+this.computeSnapGuides();
+this.render();
+this.renderMinimap();
+return;
+}
+
+if(this.isResizing){
+this.handleResize(wp.x,wp.y,e.shiftKey);
+this.render();
+this.renderMinimap();
+return;
+}
+
+if(this.isRotating){
+const angle=Math.atan2(wp.y-this.rotCenter.y,wp.x-this.rotCenter.x)*180/Math.PI;
+let delta=angle-this.rotationStart;
+if(e.shiftKey)delta=Math.round(delta/15)*15;
+this.resizeStart.shapes.forEach((start,id)=>{
+const s=this.getShape(id);
+if(s){
+s.rotation=start.rotation+delta;
+}
+});
+this.render();
+return;
+}
+
+if(this.isConnecting){
+const target=this.hitTestShape(wp.x,wp.y);
+let endX=wp.x,endY=wp.y;
+if(target){
+const cp=this.nearestConnectionPoint(target,wp.x,wp.y);
+endX=cp.x;endY=cp.y;
+}
+const sx=this.getConnectionPointPos(this.connectFrom.shapeId,this.connectFrom.point);
+this.connectPreview.setAttribute('d',`M${sx.x},${sx.y} L${endX},${endY}`);
+return;
+}
+
+if(this.isRubberband){
+this.render();
+this.drawRubberband(wp.x,wp.y);
+return;
+}
+
+if(this.draggedConnectorLabel){
+const conn=this.connectors.find(c=>c.id===this.draggedConnectorLabel);
+if(conn){
+const path=this.getConnectorPath(conn);
+if(path.length>0){
+const totalLen=this.getPathLength(path);
+if(totalLen>0){
+const midIdx=Math.floor(path.length/2);
+conn.labelPos=0.5;
+}
+}
+this.render();
+}
+return;
+}
+
+const hitShape=this.hitTestShape(wp.x,wp.y);
+if(hitShape!==this.hoveredShape){
+this.hoveredShape=hitShape;
+this.renderConnectionPoints();
+}
+}
+
+onMouseUp(e){
+if(this.isPanning){
+this.isPanning=false;
+this.canvasContainer.style.cursor='default';
+return;
+}
+
+if(this.isDragging){
+this.isDragging=false;
+this.guides=[];
+this.pushHistory('Move');
+this.autosave();
+this.render();
+return;
+}
+
+if(this.isResizing){
+this.isResizing=false;
+this.pushHistory('Resize');
+this.autosave();
+this.render();
+return;
+}
+
+if(this.isRotating){
+this.isRotating=false;
+this.pushHistory('Rotate');
+this.autosave();
+this.render();
+return;
+}
+
+if(this.isConnecting){
+this.isConnecting=false;
+if(this.connectPreview){this.connectPreview.remove();this.connectPreview=null;}
+const wp=this.screenToWorld(e.clientX,e.clientY);
+const target=this.hitTestShape(wp.x,wp.y);
+if(target&&target.id!==this.connectFrom.shapeId){
+const cp=this.nearestConnectionPoint(target,wp.x,wp.y);
+const conn={
+id:genId(),
+fromShapeId:this.connectFrom.shapeId,
+fromPoint:this.connectFrom.point,
+toShapeId:target.id,
+toPoint:this.nearestConnectionPointIndex(target,wp.x,wp.y),
+style:'orthogonal',
+startArrow:'none',
+endArrow:'arrow',
+dashed:false,
+color:'#333',
+strokeWidth:2,
+label:'',
+labelPos:0.5
+};
+this.connectors.push(conn);
+this.pushHistory('Add Connector');
+this.autosave();
+}
+this.connectFrom=null;
+this.render();
+return;
+}
+
+if(this.isRubberband){
+this.isRubberband=false;
+const wp=this.screenToWorld(e.clientX,e.clientY);
+const rx=Math.min(this.rubberbandStart.x,wp.x);
+const ry=Math.min(this.rubberbandStart.y,wp.y);
+const rw=Math.abs(wp.x-this.rubberbandStart.x);
+const rh=Math.abs(wp.y-this.rubberbandStart.y);
+if(rw>5||rh>5){
+this.shapes.forEach(s=>{
+if(s.x+s.width>rx&&s.x<rx+rw&&s.y+s.height>ry&&s.y<ry+rh){
+this.selection.add(s.id);
+}
+});
+}
+this.render();
+return;
+}
+
+if(this.draggedConnectorLabel){
+this.draggedConnectorLabel=null;
+this.pushHistory('Connector Label');
+this.autosave();
+}
+}
+
+onWheel(e){
+e.preventDefault();
+const rect=this.canvasContainer.getBoundingClientRect();
+const mx=e.clientX-rect.left;
+const my=e.clientY-rect.top;
+const oldZoom=this.zoom;
+const delta=e.deltaY>0?0.9:1.1;
+this.zoom=Math.max(0.1,Math.min(4,this.zoom*delta));
+this.panX=mx-(mx-this.panX)*(this.zoom/oldZoom);
+this.panY=my-(my-this.panY)*(this.zoom/oldZoom);
+this.updateViewport();
+this.zoomDisplay.textContent=Math.round(this.zoom*100)+'%';
+this.renderMinimap();
+}
+
+onDblClick(e){
+const wp=this.screenToWorld(e.clientX,e.clientY);
+const hit=this.hitTestShape(wp.x,wp.y);
+if(hit){
+this.startTextEdit(hit);
+}
+}
+
+onKeyDown(e){
+if(this.editingShape)return;
+if(e.code==='Space'&&!e.repeat){this.spaceDown=true;this.canvasContainer.style.cursor='grab';e.preventDefault();}
+if(e.ctrlKey||e.metaKey){
+if(e.key==='a'){e.preventDefault();this.selectAll();}
+else if(e.key==='c'){e.preventDefault();this.copySelection();}
+else if(e.key==='v'){e.preventDefault();this.paste();}
+else if(e.key==='d'){e.preventDefault();this.duplicateSelection();}
+else if(e.key==='z'){e.preventDefault();if(e.shiftKey)this.redo();else this.undo();}
+else if(e.key==='g'){e.preventDefault();if(e.shiftKey)this.ungroupSelection();else this.groupSelection();}
+}
+if(e.key==='Delete'||e.key==='Backspace'){
+if(document.activeElement&&document.activeElement.tagName==='TEXTAREA')return;
+this.deleteSelection();
+}
+if(e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='ArrowDown'){
+if(document.activeElement&&document.activeElement.tagName==='TEXTAREA')return;
+e.preventDefault();
+const step=e.shiftKey?10:1;
+let dx=0,dy=0;
+if(e.key==='ArrowLeft')dx=-step;
+if(e.key==='ArrowRight')dx=step;
+if(e.key==='ArrowUp')dy=-step;
+if(e.key==='ArrowDown')dy=step;
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s&&!s.locked){s.x+=dx;s.y+=dy;}
+});
+this.pushHistory('Arrow Move');
+this.autosave();
+this.render();
+}
+}
+
+onKeyUp(e){
+if(e.code==='Space'){this.spaceDown=false;if(!this.isPanning)this.canvasContainer.style.cursor='default';}
+}
+
+onMinimapDrag(e){
+e.preventDefault();
+const rect=document.getElementById('minimap-container').getBoundingClientRect();
+const mmW=180,mmH=130;
+const mx=e.clientX-rect.left;
+const my=e.clientY-rect.top;
+const bounds=this.getContentBounds();
+if(bounds.w===0&&bounds.h===0)return;
+const pad=50;
+const totalW=bounds.w+pad*2;
+const totalH=bounds.h+pad*2;
+const scaleX=mmW/totalW;
+const scaleY=mmH/totalH;
+const scale=Math.min(scaleX,scaleY);
+const worldX=(mx/scale)+bounds.x-pad;
+const worldY=(my/scale)+bounds.y-pad;
+const ccRect=this.canvasContainer.getBoundingClientRect();
+this.panX=-(worldX*this.zoom)-ccRect.width/2;
+this.panY=-(worldY*this.zoom)-ccRect.height/2;
+this.updateViewport();
+this.renderMinimap();
+}
+
+hitTestShape(wx,wy){
+for(let i=this.shapes.length-1;i>=0;i--){
+const s=this.shapes[i];
+if(this.pointInShape(s,wx,wy))return s;
+}
+return null;
+}
+
+pointInShape(s,wx,wy){
+if(s.type==='ellipse'){
+const cx=s.x+s.width/2,cy=s.y+s.height/2;
+const rx=s.width/2,ry=s.height/2;
+return((wx-cx)*(wx-cx))/(rx*rx)+((wy-cy)*(wy-cy))/(ry*ry)<=1;
+}
+if(s.type==='diamond'){
+const cx=s.x+s.width/2,cy=s.y+s.height/2;
+const hw=s.width/2,hh=s.height/2;
+return Math.abs(wx-cx)/hw+Math.abs(wy-cy)/hh<=1;
+}
+return wx>=s.x&&wx<=s.x+s.width&&wy>=s.y&&wy<=s.y+s.height;
+}
+
+hitTestConnector(wx,wy){
+const threshold=8/this.zoom;
+for(const c of this.connectors){
+const path=this.getConnectorPath(c);
+for(let i=0;i<path.length-1;i++){
+const d=this.distToSegment(wx,wy,path[i],path[i+1]);
+if(d<threshold)return c;
+}
+}
+return null;
+}
+
+distToSegment(px,py,a,b){
+const dx=b.x-a.x,dy=b.y-a.y;
+const len2=dx*dx+dy*dy;
+if(len2===0)return Math.hypot(px-a.x,py-a.y);
+let t=((px-a.x)*dx+(py-a.y)*dy)/len2;
+t=Math.max(0,Math.min(1,t));
+return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
+}
+
+hitTestHandle(wx,wy){
+if(this.selection.size===0)return null;
+const bounds=this.getSelectionBounds();
+if(!bounds)return null;
+const hs=6/this.zoom;
+const handles=this.getHandlePositions(bounds);
+for(const[name,pos]of Object.entries(handles)){
+if(Math.abs(wx-pos.x)<hs&&Math.abs(wy-pos.y)<hs)return name;
+}
+return null;
+}
+
+hitTestRotation(wx,wy){
+if(this.selection.size===0)return null;
+const bounds=this.getSelectionBounds();
+if(!bounds)return null;
+const hs=8/this.zoom;
+const rx=bounds.x+bounds.w/2;
+const ry=bounds.y-25/this.zoom;
+return Math.abs(wx-rx)<hs&&Math.abs(wy-ry)<hs;
+}
+
+hitTestConnectionPoint(wx,wy){
+const threshold=10/this.zoom;
+for(const cp of this.connectionPoints){
+if(Math.abs(wx-cp.x)<threshold&&Math.abs(wy-cp.y)<threshold){
+return cp;
+}
+}
+return null;
+}
+
+getConnectionPointPos(shapeId,pointIndex){
+const s=this.getShape(shapeId);
+if(!s)return{x:0,y:0};
+switch(pointIndex){
+case 0:return{x:s.x+s.width/2,y:s.y};
+case 1:return{x:s.x+s.width,y:s.y+s.height/2};
+case 2:return{x:s.x+s.width/2,y:s.y+s.height};
+case 3:return{x:s.x,y:s.y+s.height/2};
+}
+}
+
+nearestConnectionPoint(shape,wx,wy){
+const idx=this.nearestConnectionPointIndex(shape,wx,wy);
+return this.getConnectionPointPos(shape.id,idx);
+}
+
+nearestConnectionPointIndex(shape,wx,wy){
+const points=[
+{x:shape.x+shape.width/2,y:shape.y},
+{x:shape.x+shape.width,y:shape.y+shape.height/2},
+{x:shape.x+shape.width/2,y:shape.y+shape.height},
+{x:shape.x,y:shape.y+shape.height/2}
+];
+let minD=Infinity,minI=0;
+points.forEach((p,i)=>{
+const d=Math.hypot(wx-p.x,wy-p.y);
+if(d<minD){minD=d;minI=i;}
+});
+return minI;
+}
+
+getHandlePositions(bounds){
+const{x,y,w,h}=bounds;
+return{
+'nw':{x:x,y:y},'n':{x:x+w/2,y:y},'ne':{x:x+w,y:y},
+'e':{x:x+w,y:y+h/2},
+'se':{x:x+w,y:y+h},'s':{x:x+w/2,y:y+h},
+'sw':{x:x,y:y+h},'w':{x:x,y:y+h/2}
+};
+}
+
+handleResize(wx,wy,shift){
+const handles=this.resizeStart.shapes;
+const first=handles.entries().next().value;
+if(!first)return;
+const[firstId,startData]=first;
+const s=this.getShape(firstId);
+if(!s||s.locked)return;
+
+const dx=wx-this.resizeStart.x;
+const dy=wy-this.resizeStart.y;
+const h=this.resizeHandle;
+
+if(h.includes('e')){
+this.selection.forEach(id=>{
+const sh=this.getShape(id);
+const st=handles.get(id);
+if(sh&&st&&!sh.locked)sh.width=Math.max(20,st.w+dx);
+});
+}else if(h.includes('w')){
+this.selection.forEach(id=>{
+const sh=this.getShape(id);
+const st=handles.get(id);
+if(sh&&st&&!sh.locked){sh.x=st.x+dx;sh.width=Math.max(20,st.w-dx);}
+});
+}else if(h==='n'){
+this.selection.forEach(id=>{
+const sh=this.getShape(id);
+const st=handles.get(id);
+if(sh&&st&&!sh.locked){sh.y=st.y+dy;sh.height=Math.max(20,st.h-dy);}
+});
+}else if(h==='s'){
+this.selection.forEach(id=>{
+const sh=this.getShape(id);
+const st=handles.get(id);
+if(sh&&st&&!sh.locked)sh.height=Math.max(20,st.h+dy);
+});
+}
+
+if(shift&&(h==='nw'||h==='ne'||h==='se'||h==='sw')){
+const ratio=startData.w/startData.h;
+this.selection.forEach(id=>{
+const sh=this.getShape(id);
+const st=handles.get(id);
+if(sh&&st&&!sh.locked){
+if(sh.width/sh.height>ratio)sh.height=sh.width/ratio;
+else sh.width=sh.height*ratio;
+}
+});
+}
+}
+
+computeSnapGuides(){
+this.guides=[];
+if(this.selection.size===0)return;
+const selBounds=this.getSelectionBounds();
+if(!selBounds)return;
+
+const gridSnap=20;
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(!s)return;
+const sx=Math.round(s.x/gridSnap)*gridSnap;
+const sy=Math.round(s.y/gridSnap)*gridSnap;
+if(Math.abs(s.x-sx)<this.snapThreshold/this.zoom){s.x=sx;this.guides.push({type:'v',pos:sx});}
+if(Math.abs(s.y-sy)<this.snapThreshold/this.zoom){s.y=sy;this.guides.push({type:'h',pos:sy});}
+});
+
+this.shapes.forEach(other=>{
+if(this.selection.has(other.id))return;
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(!s)return;
+const edges=[
+{sVal:s.x,oVal:other.x,match:'start'},{sVal:s.x+s.width,oVal:other.x+other.width,match:'end'},
+{sVal:s.x+s.width/2,oVal:other.x+other.width/2,match:'center'}
+];
+edges.forEach(e=>{
+if(Math.abs(e.sVal-e.oVal)<this.snapThreshold/this.zoom){
+if(e.match==='start')s.x=other.x;
+else if(e.match==='end')s.x=other.x+other.width-s.width;
+else s.x=other.x+other.width/2-s.width/2;
+this.guides.push({type:'v',pos:e.oVal});
+}
+});
+const vEdges=[
+{sVal:s.y,oVal:other.y,match:'start'},{sVal:s.y+s.height,oVal:other.y+other.height,match:'end'},
+{sVal:s.y+s.height/2,oVal:other.y+other.height/2,match:'center'}
+];
+vEdges.forEach(e=>{
+if(Math.abs(e.sVal-e.oVal)<this.snapThreshold/this.zoom){
+if(e.match==='start')s.y=other.y;
+else if(e.match==='end')s.y=other.y+other.height-s.height;
+else s.y=other.y+other.height/2-s.height/2;
+this.guides.push({type:'h',pos:e.oVal});
+}
+});
+});
+});
+}
+
+getShape(id){return this.shapes.find(s=>s.id===id);}
+getConnector(id){return this.connectors.find(c=>c.id===id);}
+
+getSelectionBounds(){
+if(this.selection.size===0)return null;
+let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s){
+minX=Math.min(minX,s.x);minY=Math.min(minY,s.y);
+maxX=Math.max(maxX,s.x+s.width);maxY=Math.max(maxY,s.y+s.height);
+}
+});
+return{x:minX,y:minY,w:maxX-minX,h:maxY-minY};
+}
+
+getContentBounds(){
+if(this.shapes.length===0)return{x:0,y:0,w:0,h:0};
+let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+this.shapes.forEach(s=>{
+minX=Math.min(minX,s.x);minY=Math.min(minY,s.y);
+maxX=Math.max(maxX,s.x+s.width);maxY=Math.max(maxY,s.y+s.height);
+});
+return{x:minX,y:minY,w:maxX-minX,h:maxY-minY};
+}
+
+addShape(type,x,y,text=''){
+const defaults={
+rect:{fill:'#fff',stroke:'#333',strokeWidth:2,cornerRadius:0},
+roundedRect:{fill:'#fff',stroke:'#333',strokeWidth:2,cornerRadius:12},
+ellipse:{fill:'#fff',stroke:'#333',strokeWidth:2,cornerRadius:0},
+diamond:{fill:'#fff',stroke:'#333',strokeWidth:2,cornerRadius:0},
+parallelogram:{fill:'#fff',stroke:'#333',strokeWidth:2,cornerRadius:0},
+cylinder:{fill:'#fff',stroke:'#333',strokeWidth:2,cornerRadius:0},
+document:{fill:'#fff',stroke:'#333',strokeWidth:2,cornerRadius:0},
+note:{fill:'#ffffcc',stroke:'#333',strokeWidth:2,cornerRadius:0},
+text:{fill:'transparent',stroke:'none',strokeWidth:0,cornerRadius:0},
+frame:{fill:'rgba(0,0,0,0.03)',stroke:'#999',strokeWidth:1,cornerRadius:0}
+};
+const d=defaults[type]||defaults.rect;
+const shape={
+id:genId(),type,x:Math.round(x/20)*20,y:Math.round(y/20)*20,
+width:type==='text'?120:140,height:type==='text'?40:80,
+rotation:0,fill:d.fill,stroke:d.stroke,strokeWidth:d.strokeWidth,
+dashed:false,cornerRadius:d.cornerRadius,
+fontSize:14,bold:false,textAlign:'center',opacity:1,
+text:text||(type==='text'?'Text':type==='frame'?'Frame':''),
+locked:false,groupId:null
+};
+this.shapes.push(shape);
+this.selection.clear();
+this.selection.add(shape.id);
+this.pushHistory('Add Shape');
+this.autosave();
+this.render();
+return shape;
+}
+
+deleteSelection(){
+const toDelete=new Set(this.selection);
+this.shapes=this.shapes.filter(s=>!toDelete.has(s.id));
+this.connectors=this.connectors.filter(c=>!toDelete.has(c.fromShapeId)&&!toDelete.has(c.toShapeId));
+this.selection.clear();
+this.pushHistory('Delete');
+this.autosave();
+this.render();
+}
+
+duplicateSelection(){
+const newIds=[];
+const map=new Map();
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s){
+const ns={...s,id:genId(),x:s.x+20,y:s.y+20};
+map.set(s.id,ns.id);
+this.shapes.push(ns);
+newIds.push(ns.id);
+}
+});
+this.connectors.forEach(c=>{
+if(map.has(c.fromShapeId)&&map.has(c.toShapeId)){
+this.connectors.push({...c,id:genId(),fromShapeId:map.get(c.fromShapeId),toShapeId:map.get(c.toShapeId)});
+}
+});
+this.selection.clear();
+newIds.forEach(id=>this.selection.add(id));
+this.pushHistory('Duplicate');
+this.autosave();
+this.render();
+}
+
+copySelection(){
+this.clipboard=[];
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s)this.clipboard.push({...s});
+});
+try{localStorage.setItem('diagram_clipboard',JSON.stringify(this.clipboard));}catch(e){}
+}
+
+paste(){
+let data=this.clipboard;
+try{const stored=localStorage.getItem('diagram_clipboard');if(stored)data=JSON.parse(stored);}catch(e){}
+if(!data||data.length===0)return;
+const newIds=[];
+const map=new Map();
+data.forEach(s=>{
+const ns={...s,id:genId(),x:s.x+40,y:s.y+40};
+map.set(s.id,ns.id);
+this.shapes.push(ns);
+newIds.push(ns.id);
+});
+this.connectors.forEach(c=>{
+if(map.has(c.fromShapeId)&&map.has(c.toShapeId)){
+this.connectors.push({...c,id:genId(),fromShapeId:map.get(c.fromShapeId),toShapeId:map.get(c.toShapeId)});
+}
+});
+this.selection.clear();
+newIds.forEach(id=>this.selection.add(id));
+this.pushHistory('Paste');
+this.autosave();
+this.render();
+}
+
+selectAll(){
+this.shapes.forEach(s=>this.selection.add(s.id));
+this.render();
+}
+
+groupSelection(){
+if(this.selection.size<2)return;
+const gid='g'+genId();
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s)s.groupId=gid;
+});
+this.pushHistory('Group');
+this.autosave();
+this.render();
+}
+
+ungroupSelection(){
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s)s.groupId=null;
+});
+this.pushHistory('Ungroup');
+this.autosave();
+this.render();
+}
+
+bringForward(){
+this.selection.forEach(id=>{
+const idx=this.shapes.findIndex(s=>s.id===id);
+if(idx>=0&&idx<this.shapes.length-1){
+[this.shapes[idx],this.shapes[idx+1]]=[this.shapes[idx+1],this.shapes[idx]];
+}
+});
+this.pushHistory('Bring Forward');
+this.autosave();
+this.render();
+}
+
+sendBackward(){
+this.selection.forEach(id=>{
+const idx=this.shapes.findIndex(s=>s.id===id);
+if(idx>0){
+[this.shapes[idx],this.shapes[idx-1]]=[this.shapes[idx-1],this.shapes[idx]];
+}
+});
+this.pushHistory('Send Backward');
+this.autosave();
+this.render();
+}
+
+alignShapes(mode){
+if(this.selection.size<2)return;
+const bounds=this.getSelectionBounds();
+if(!bounds)return;
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(!s||s.locked)return;
+switch(mode){
+case'left':s.x=bounds.x;break;
+case'right':s.x=bounds.x+bounds.w-s.width;break;
+case'center-h':s.x=bounds.x+(bounds.w-s.width)/2;break;
+case'top':s.y=bounds.y;break;
+case'bottom':s.y=bounds.y+bounds.h-s.height;break;
+case'middle-v':s.y=bounds.y+(bounds.h-s.height)/2;break;
+}
+});
+this.pushHistory('Align');
+this.autosave();
+this.render();
+}
+
+distributeShapes(dir){
+const shapes=[];
+this.selection.forEach(id=>{const s=this.getShape(id);if(s)shapes.push(s);});
+if(shapes.length<3)return;
+if(dir==='h'){
+shapes.sort((a,b)=>a.x-b.x);
+const minX=shapes[0].x;
+const maxX=shapes[shapes.length-1].x+shapes[shapes.length-1].width;
+const totalSpace=maxX-minX;
+const totalShapeWidth=shapes.reduce((sum,s)=>sum+s.width,0);
+const gap=(totalSpace-totalShapeWidth)/(shapes.length-1);
+let cx=minX;
+shapes.forEach(s=>{s.x=cx;cx+=s.width+gap;});
+}else{
+shapes.sort((a,b)=>a.y-b.y);
+const minY=shapes[0].y;
+const maxY=shapes[shapes.length-1].y+shapes[shapes.length-1].height;
+const totalSpace=maxY-minY;
+const totalShapeHeight=shapes.reduce((sum,s)=>sum+s.height,0);
+const gap=(totalSpace-totalShapeHeight)/(shapes.length-1);
+let cy=minY;
+shapes.forEach(s=>{s.y=cy;cy+=s.height+gap;});
+}
+this.pushHistory('Distribute');
+this.autosave();
+this.render();
+}
+
+toggleLock(){
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s)s.locked=!s.locked;
+});
+this.pushHistory('Lock');
+this.autosave();
+this.render();
+}
+
+startTextEdit(shape){
+this.editingShape=shape;
+const screen=this.worldToScreen(shape.x,shape.y);
+const rect=this.canvasContainer.getBoundingClientRect();
+const sx=shape.x*this.zoom+this.panX;
+const sy=shape.y*this.zoom+this.panY;
+this.textEditor.style.display='block';
+this.textEditor.style.left=sx+'px';
+this.textEditor.style.top=sy+'px';
+this.textEditor.style.width=(shape.width*this.zoom)+'px';
+this.textEditor.style.height=(shape.height*this.zoom)+'px';
+this.textArea.style.width='100%';
+this.textArea.style.height='100%';
+this.textArea.style.fontSize=(shape.fontSize*this.zoom)+'px';
+this.textArea.style.fontWeight=shape.bold?'bold':'normal';
+this.textArea.value=shape.text;
+this.textArea.focus();
+this.textArea.select();
+}
+
+finishTextEdit(){
+if(!this.editingShape)return;
+this.editingShape.text=this.textArea.value;
+this.editingShape=null;
+this.textEditor.style.display='none';
+this.pushHistory('Edit Text');
+this.autosave();
+this.render();
+}
+
+zoomIn(){this.zoom=Math.min(4,this.zoom*1.2);this.updateViewport();this.zoomDisplay.textContent=Math.round(this.zoom*100)+'%';this.renderMinimap();}
+zoomOut(){this.zoom=Math.max(0.1,this.zoom/1.2);this.updateViewport();this.zoomDisplay.textContent=Math.round(this.zoom*100)+'%';this.renderMinimap();}
+
+fitContent(){
+const bounds=this.getContentBounds();
+if(bounds.w===0&&bounds.h===0)return;
+const rect=this.canvasContainer.getBoundingClientRect();
+const scaleX=rect.width/(bounds.w+100);
+const scaleY=rect.height/(bounds.h+100);
+this.zoom=Math.min(scaleX,scaleY,4);
+this.zoom=Math.max(this.zoom,0.1);
+this.panX=rect.width/2-(bounds.x+bounds.w/2)*this.zoom;
+this.panY=rect.height/2-(bounds.y+bounds.h/2)*this.zoom;
+this.updateViewport();
+this.zoomDisplay.textContent=Math.round(this.zoom*100)+'%';
+this.renderMinimap();
+}
+
+updateViewport(){
+this.viewport.setAttribute('transform',`translate(${this.panX},${this.panY}) scale(${this.zoom})`);
+}
+
+pushHistory(action){
+this.historyIndex++;
+this.history=this.history.slice(0,this.historyIndex);
+this.history.push({
+action,
+shapes:JSON.parse(JSON.stringify(this.shapes)),
+connectors:JSON.parse(JSON.stringify(this.connectors))
+});
+if(this.history.length>this.maxHistory){
+this.history.shift();
+this.historyIndex--;
+}
+this.renderHistoryPanel();
+}
+
+undo(){
+if(this.historyIndex>0){
+this.historyIndex--;
+this.restoreHistoryState();
+}
+}
+
+redo(){
+if(this.historyIndex<this.history.length-1){
+this.historyIndex++;
+this.restoreHistoryState();
+}
+}
+
+restoreHistoryState(){
+const state=this.history[this.historyIndex];
+this.shapes=JSON.parse(JSON.stringify(state.shapes));
+this.connectors=JSON.parse(JSON.stringify(state.connectors));
+this.selection.clear();
+this.renderHistoryPanel();
+this.autosave();
+this.render();
+}
+
+renderHistoryPanel(){
+this.historyList.innerHTML='';
+this.history.forEach((h,i)=>{
+const div=document.createElement('div');
+div.className='history-item'+(i===this.historyIndex?' current':'');
+div.textContent=h.action;
+div.addEventListener('click',()=>{this.historyIndex=i;this.restoreHistoryState();});
+this.historyList.appendChild(div);
+});
+this.historyList.scrollTop=this.historyList.scrollHeight;
+}
+
+autosave(){
+clearTimeout(this.autosaveTimer);
+this.autosaveTimer=setTimeout(()=>{
+try{
+localStorage.setItem('diagram_shapes',JSON.stringify(this.shapes));
+localStorage.setItem('diagram_connectors',JSON.stringify(this.connectors));
+}catch(e){}
+},500);
+}
+
+loadFromStorage(){
+try{
+const s=localStorage.getItem('diagram_shapes');
+const c=localStorage.getItem('diagram_connectors');
+if(s)this.shapes=JSON.parse(s);
+if(c)this.connectors=JSON.parse(c);
+}catch(e){}
+}
+
+newDoc(){
+this.shapes=[];this.connectors=[];this.selection.clear();
+this.history=[];this.historyIndex=-1;
+this.pushHistory('New');
+this.autosave();
+this.render();
+}
+
+openFile(){document.getElementById('file-input').click();}
+
+handleFileOpen(e){
+const file=e.target.files[0];
+if(!file)return;
+const reader=new FileReader();
+reader.onload=(ev)=>{
+try{
+const data=JSON.parse(ev.target.result);
+this.shapes=data.shapes||[];
+this.connectors=data.connectors||[];
+this.selection.clear();
+this.pushHistory('Open File');
+this.autosave();
+this.render();
+}catch(err){alert('Invalid file');}
+};
+reader.readAsText(file);
+e.target.value='';
+}
+
+saveJSON(){
+const data={shapes:this.shapes,connectors:this.connectors};
+const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+const url=URL.createObjectURL(blob);
+const a=document.createElement('a');
+a.href=url;a.download='diagram.json';a.click();
+URL.revokeObjectURL(url);
+}
+
+exportSVG(){
+const bounds=this.getContentBounds();
+const pad=40;
+const svgContent=this.buildExportSVG(bounds.x-pad,bounds.y-pad,bounds.w+pad*2,bounds.h+pad*2);
+const blob=new Blob([svgContent],{type:'image/svg+xml'});
+const url=URL.createObjectURL(blob);
+const a=document.createElement('a');
+a.href=url;a.download='diagram.svg';a.click();
+URL.revokeObjectURL(url);
+}
+
+buildExportSVG(x,y,w,h){
+let svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}">`;
+svg+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`;
+this.connectors.forEach(c=>{
+const path=this.getConnectorPath(c);
+if(path.length<2)return;
+const d='M'+path.map(p=>`${p.x},${p.y}`).join(' L');
+svg+=`<path d="${d}" fill="none" stroke="${c.color}" stroke-width="${c.strokeWidth}"${c.dashed?' stroke-dasharray="6,3"':''}/>`;
+if(c.endArrow&&c.endArrow!=='none'){
+svg+=this.renderArrowheadSVG(path,c.endArrow,c.color);
+}
+if(c.label){
+const mid=this.getPathMidpoint(path);
+svg+=`<text x="${mid.x}" y="${mid.y-8}" text-anchor="middle" font-size="12" fill="#333">${this.escHTML(c.label)}</text>`;
+}
+});
+this.shapes.forEach(s=>{
+svg+=this.buildShapeSVGExport(s);
+});
+svg+='</svg>';
+return svg;
+}
+
+buildShapeSVGExport(s){
+let g=`<g${s.rotation?` transform="rotate(${s.rotation} ${s.x+s.width/2} ${s.y+s.height/2})"`:''} opacity="${s.opacity}">`;
+g+=this.getShapeGeometrySVG(s,true);
+if(s.text){
+g+=this.getShapeTextSVG(s);
+}
+g+='</g>';
+return g;
+}
+
+renderArrowheadSVG(path,type,color){
+if(path.length<2)return'';
+const last=path[path.length-1];
+const prev=path[path.length-2];
+const angle=Math.atan2(last.y-prev.y,last.x-prev.x)*180/Math.PI;
+let arrow='';
+if(type==='arrow'||type==='open-arrow'){
+if(type==='arrow')arrow=`<polygon points="0,-4 8,0 0,4" fill="${color}" transform="translate(${last.x},${last.y}) rotate(${angle})"/>`;
+else arrow=`<polyline points="0,-4 8,0 0,4" fill="none" stroke="${color}" stroke-width="1.5" transform="translate(${last.x},${last.y}) rotate(${angle})"/>`;
+}else if(type==='diamond'){
+arrow=`<polygon points="-5,0 0,-4 5,0 0,4" fill="${color}" transform="translate(${last.x},${last.y})"/>`;
+}else if(type==='circle'){
+arrow=`<circle cx="${last.x}" cy="${last.y}" r="4" fill="${color}"/>`;
+}
+return arrow;
+}
+
+escHTML(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+exportPNG(scale){
+const bounds=this.getContentBounds();
+const pad=40;
+const w=bounds.w+pad*2;
+const h=bounds.h+pad*2;
+const svgContent=this.buildExportSVG(bounds.x-pad,bounds.y-pad,w,h);
+const svgBlob=new Blob([svgContent],{type:'image/svg+xml'});
+const url=URL.createObjectURL(svgBlob);
+const img=new Image();
+img.onload=()=>{
+const canvas=document.createElement('canvas');
+canvas.width=w*scale;canvas.height=h*scale;
+const ctx=canvas.getContext('2d');
+ctx.scale(scale,scale);
+ctx.drawImage(img,0,0);
+URL.revokeObjectURL(url);
+canvas.toBlob(blob=>{
+const a=document.createElement('a');
+a.href=URL.createObjectURL(blob);
+a.download='diagram.png';
+a.click();
+});
+};
+img.src=url;
+}
+
+printView(){window.print();}
+
+loadTemplate(name){
+if(!name)return;
+this.shapes=[];this.connectors=[];this.selection.clear();
+const S=(type,x,y,w,h,text,extra={})=>{
+const s={id:genId(),type,x,y,width:w,height:h,rotation:0,
+fill:extra.fill||'#fff',stroke:extra.stroke||'#333',strokeWidth:extra.strokeWidth||2,
+dashed:extra.dashed||false,cornerRadius:extra.cornerRadius||0,
+fontSize:extra.fontSize||14,bold:extra.bold||false,textAlign:'center',opacity:1,
+text:text||'',locked:false,groupId:extra.groupId||null};
+this.shapes.push(s);return s;
+};
+const C=(fromId,fromPt,toId,toPt,extra={})=>{
+this.connectors.push({id:genId(),fromShapeId:fromId,fromPoint:fromPt,toShapeId:toId,toPoint:toPt,
+style:extra.style||'orthogonal',startArrow:extra.startArrow||'none',endArrow:extra.endArrow||'arrow',
+dashed:extra.dashed||false,color:extra.color||'#333',strokeWidth:extra.strokeWidth||2,
+label:extra.label||'',labelPos:0.5});
+};
+
+if(name==='flowchart'){
+const start=S('roundedRect',250,20,120,50,'Start',{fill:'#d4edda',stroke:'#28a745',cornerRadius:25});
+const receive=S('rect',240,130,140,60,'Receive Order',{fill:'#cce5ff',stroke:'#004085'});
+const valid=S('diamond',250,250,120,80,'Valid?',{fill:'#fff3cd',stroke:'#856404'});
+const process=S('rect',450,260,140,60,'Process Payment',{fill:'#cce5ff',stroke:'#004085'});
+const ship=S('roundedRect',650,260,120,50,'Ship',{fill:'#d4edda',stroke:'#28a745',cornerRadius:25});
+const reject=S('rect',250,400,140,60,'Reject',{fill:'#f8d7da',stroke:'#721c24'});
+C(start.id,2,receive.id,0);
+C(receive.id,2,valid.id,0);
+C(valid.id,1,process.id,3,{label:'Yes'});
+C(process.id,1,ship.id,3);
+C(valid.id,2,reject.id,0,{label:'No'});
+C(reject.id,3,receive.id,3);
+}else if(name==='architecture'){
+const clients=S('ellipse',250,20,140,60,'Clients',{fill:'#e2d9f3',stroke:'#6f42c1'});
+const lb=S('diamond',250,140,140,80,'Load Balancer',{fill:'#fff3cd',stroke:'#856404'});
+const sa=S('rect',80,300,120,60,'Service A',{fill:'#cce5ff',stroke:'#004085'});
+const sb=S('rect',250,300,120,60,'Service B',{fill:'#cce5ff',stroke:'#004085'});
+const sc=S('rect',420,300,120,60,'Service C',{fill:'#cce5ff',stroke:'#004085'});
+const mq=S('cylinder',250,430,120,70,'Message Queue',{fill:'#d6d8d9',stroke:'#6c757d'});
+const db=S('cylinder',100,560,120,70,'Database',{fill:'#d6d8d9',stroke:'#6c757d'});
+const cache=S('cylinder',400,560,120,70,'Cache',{fill:'#d6d8d9',stroke:'#6c757d'});
+C(clients.id,2,lb.id,0);
+C(lb.id,3,sa.id,0);
+C(lb.id,2,sb.id,0);
+C(lb.id,1,sc.id,0);
+C(sa.id,2,mq.id,0);
+C(sb.id,2,mq.id,0);
+C(sc.id,2,mq.id,0);
+C(mq.id,3,db.id,0);
+C(mq.id,1,cache.id,0);
+}else if(name==='orgchart'){
+const ceo=S('roundedRect',280,20,140,60,'CEO',{fill:'#cce5ff',stroke:'#004085',cornerRadius:10,bold:true});
+const vp1=S('rect',80,160,120,50,'VP Eng',{fill:'#d4edda',stroke:'#28a745'});
+const vp2=S('rect',280,160,120,50,'VP Sales',{fill:'#d4edda',stroke:'#28a745'});
+const vp3=S('rect',480,160,120,50,'VP Ops',{fill:'#d4edda',stroke:'#28a745'});
+const m1=S('rect',20,320,100,40,'Mgr 1',{fill:'#fff',stroke:'#333'});
+const m2=S('rect',140,320,100,40,'Mgr 2',{fill:'#fff',stroke:'#333'});
+const m3=S('rect',220,320,100,40,'Mgr 3',{fill:'#fff',stroke:'#333'});
+const m4=S('rect',340,320,100,40,'Mgr 4',{fill:'#fff',stroke:'#333'});
+const m5=S('rect',420,320,100,40,'Mgr 5',{fill:'#fff',stroke:'#333'});
+const m6=S('rect',540,320,100,40,'Mgr 6',{fill:'#fff',stroke:'#333'});
+C(ceo.id,3,vp1.id,0);C(ceo.id,2,vp2.id,0);C(ceo.id,1,vp3.id,0);
+C(vp1.id,2,m1.id,0);C(vp1.id,2,m2.id,0);
+C(vp2.id,2,m3.id,0);C(vp2.id,2,m4.id,0);
+C(vp3.id,2,m5.id,0);C(vp3.id,2,m6.id,0);
+}
+this.pushHistory('Load Template');
+this.autosave();
+this.render();
+}
+
+updatePropsPanel(){
+if(this.selectedConnector){
+const c=this.getConnector(this.selectedConnector);
+if(!c){this.propsContent.innerHTML='<p style="color:#666;font-size:11px;">No selection</p>';return;}
+this.propsContent.innerHTML=`
+<div class="prop-row"><label>Style</label><select onchange="app.updateConnectorProp('style',this.value)">
+<option value="orthogonal"${c.style==='orthogonal'?' selected':''}>Orthogonal</option>
+<option value="straight"${c.style==='straight'?' selected':''}>Straight</option>
+<option value="curved"${c.style==='curved'?' selected':''}>Curved</option></select></div>
+<div class="prop-row"><label>End Arrow</label><select onchange="app.updateConnectorProp('endArrow',this.value)">
+<option value="none"${c.endArrow==='none'?' selected':''}>None</option>
+<option value="arrow"${c.endArrow==='arrow'?' selected':''}>Arrow</option>
+<option value="open-arrow"${c.endArrow==='open-arrow'?' selected':''}>Open</option>
+<option value="diamond"${c.endArrow==='diamond'?' selected':''}>Diamond</option>
+<option value="circle"${c.endArrow==='circle'?' selected':''}>Circle</option></select></div>
+<div class="prop-row"><label>Start Arrow</label><select onchange="app.updateConnectorProp('startArrow',this.value)">
+<option value="none"${c.startArrow==='none'?' selected':''}>None</option>
+<option value="arrow"${c.startArrow==='arrow'?' selected':''}>Arrow</option>
+<option value="open-arrow"${c.startArrow==='open-arrow'?' selected':''}>Open</option>
+<option value="diamond"${c.startArrow==='diamond'?' selected':''}>Diamond</option>
+<option value="circle"${c.startArrow==='circle'?' selected':''}>Circle</option></select></div>
+<div class="prop-row"><label>Color</label><input type="color" value="${c.color}" onchange="app.updateConnectorProp('color',this.value)"></div>
+<div class="prop-row"><label>Width</label><input type="number" value="${c.strokeWidth}" min="1" max="10" onchange="app.updateConnectorProp('strokeWidth',+this.value)"></div>
+<div class="prop-row"><label>Dashed</label><input type="checkbox"${c.dashed?' checked':''} onchange="app.updateConnectorProp('dashed',this.checked)"></div>
+<div class="prop-row"><label>Label</label><input type="text" value="${c.label}" style="flex:1;background:#3c3c3c;border:1px solid #555;color:#ccc;padding:2px 4px;border-radius:3px;" onchange="app.updateConnectorProp('label',this.value)"></div>`;
+return;
+}
+
+if(this.selection.size===0){
+this.propsContent.innerHTML='<p style="color:#666;font-size:11px;">Select a shape to edit properties</p>';
+return;
+}
+const firstId=this.selection.values().next().value;
+const s=this.getShape(firstId);
+if(!s){this.propsContent.innerHTML='<p style="color:#666;font-size:11px;">No selection</p>';return;}
+
+this.propsContent.innerHTML=`
+<div class="prop-row"><label>Fill</label><input type="color" value="${s.fill==='transparent'?'#ffffff':s.fill}" onchange="app.updateShapeProp('fill',this.value)"></div>
+<div class="prop-row"><label>Stroke</label><input type="color" value="${s.stroke==='none'?'#000000':s.stroke}" onchange="app.updateShapeProp('stroke',this.value)"></div>
+<div class="prop-row"><label>Width</label><input type="number" value="${s.strokeWidth}" min="0" max="20" onchange="app.updateShapeProp('strokeWidth',+this.value)"></div>
+<div class="prop-row"><label>Dashed</label><input type="checkbox"${s.dashed?' checked':''} onchange="app.updateShapeProp('dashed',this.checked)"></div>
+<div class="prop-row"><label>Radius</label><input type="number" value="${s.cornerRadius}" min="0" max="100" onchange="app.updateShapeProp('cornerRadius',+this.value)"></div>
+<div class="prop-row"><label>Font Size</label><input type="number" value="${s.fontSize}" min="8" max="72" onchange="app.updateShapeProp('fontSize',+this.value)"></div>
+<div class="prop-row"><label>Bold</label><input type="checkbox"${s.bold?' checked':''} onchange="app.updateShapeProp('bold',this.checked)"></div>
+<div class="prop-row"><label>Align</label><select onchange="app.updateShapeProp('textAlign',this.value)">
+<option value="left"${s.textAlign==='left'?' selected':''}>Left</option>
+<option value="center"${s.textAlign==='center'?' selected':''}>Center</option>
+<option value="right"${s.textAlign==='right'?' selected':''}>Right</option></select></div>
+<div class="prop-row"><label>Opacity</label><input type="range" min="0" max="1" step="0.1" value="${s.opacity}" onchange="app.updateShapeProp('opacity',+this.value)"></div>`;
+}
+
+updateShapeProp(prop,value){
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(s)s[prop]=value;
+});
+this.pushHistory('Property Change');
+this.autosave();
+this.render();
+}
+
+updateConnectorProp(prop,value){
+if(!this.selectedConnector)return;
+const c=this.getConnector(this.selectedConnector);
+if(c)c[prop]=value;
+this.pushHistory('Connector Property');
+this.autosave();
+this.render();
+}
+
+render(){
+this.renderShapes();
+this.renderConnectors();
+this.renderSelection();
+this.renderGuides();
+this.renderConnectionPoints();
+this.renderMinimap();
+}
+
+renderShapes(){
+this.shapesLayer.innerHTML='';
+this.shapes.forEach(s=>{
+const g=document.createElementNS(SVG_NS,'g');
+g.setAttribute('data-id',s.id);
+if(s.rotation)g.setAttribute('transform',`rotate(${s.rotation} ${s.x+s.width/2} ${s.y+s.height/2})`);
+g.setAttribute('opacity',s.opacity);
+g.style.cursor=s.locked?'not-allowed':'move';
+
+const shapeEl=this.createShapeElement(s);
+g.appendChild(shapeEl);
+
+if(s.text){
+const fo=document.createElementNS(SVG_NS,'foreignObject');
+fo.setAttribute('x',s.x);fo.setAttribute('y',s.y);
+fo.setAttribute('width',s.width);fo.setAttribute('height',s.height);
+fo.style.pointerEvents='none';
+const div=document.createElement('div');
+div.style.width='100%';div.style.height='100%';
+div.style.display='flex';div.style.alignItems='center';div.style.justifyContent='center';
+div.style.fontSize=s.fontSize+'px';div.style.fontWeight=s.bold?'bold':'normal';
+div.style.textAlign=s.textAlign;div.style.color=s.stroke==='none'?s.fill:s.stroke;
+div.style.overflow='hidden';div.style.wordWrap='break-word';div.style.padding='4px';
+div.style.lineHeight='1.3';
+div.textContent=s.text;
+fo.appendChild(div);
+g.appendChild(fo);
+}
+
+this.shapesLayer.appendChild(g);
+});
+}
+
+createShapeElement(s){
+let el;
+const common={fill:s.fill,stroke:s.stroke,'stroke-width':s.strokeWidth};
+if(s.dashed)common['stroke-dasharray']='6,3';
+
+switch(s.type){
+case'ellipse':
+el=document.createElementNS(SVG_NS,'ellipse');
+el.setAttribute('cx',s.x+s.width/2);el.setAttribute('cy',s.y+s.height/2);
+el.setAttribute('rx',s.width/2);el.setAttribute('ry',s.height/2);
+Object.entries(common).forEach(([k,v])=>el.setAttribute(k,v));
+break;
+case'diamond':
+el=document.createElementNS(SVG_NS,'polygon');
+const cx=s.x+s.width/2,cy=s.y+s.height/2;
+el.setAttribute('points',`${cx},${s.y} ${s.x+s.width},${cy} ${cx},${s.y+s.height} ${s.x},${cy}`);
+Object.entries(common).forEach(([k,v])=>el.setAttribute(k,v));
+break;
+case'parallelogram':
+el=document.createElementNS(SVG_NS,'polygon');
+const offset=s.width*0.2;
+el.setAttribute('points',`${s.x+offset},${s.y} ${s.x+s.width},${s.y} ${s.x+s.width-offset},${s.y+s.height} ${s.x},${s.y+s.height}`);
+Object.entries(common).forEach(([k,v])=>el.setAttribute(k,v));
+break;
+case'cylinder':
+el=document.createElementNS(SVG_NS,'g');
+const ry=s.height*0.15;
+const topEllipse=document.createElementNS(SVG_NS,'ellipse');
+topEllipse.setAttribute('cx',s.x+s.width/2);topEllipse.setAttribute('cy',s.y+ry);
+topEllipse.setAttribute('rx',s.width/2);topEllipse.setAttribute('ry',ry);
+topEllipse.setAttribute('fill',s.fill);topEllipse.setAttribute('stroke',s.stroke);topEllipse.setAttribute('stroke-width',s.strokeWidth);
+const body=document.createElementNS(SVG_NS,'path');
+body.setAttribute('d',`M${s.x},${s.y+ry} L${s.x},${s.y+s.height-ry} A${s.width/2},${ry} 0 0,0 ${s.x+s.width},${s.y+s.height-ry} L${s.x+s.width},${s.y+ry}`);
+body.setAttribute('fill',s.fill);body.setAttribute('stroke',s.stroke);body.setAttribute('stroke-width',s.strokeWidth);
+const botEllipse=document.createElementNS(SVG_NS,'ellipse');
+botEllipse.setAttribute('cx',s.x+s.width/2);botEllipse.setAttribute('cy',s.y+s.height-ry);
+botEllipse.setAttribute('rx',s.width/2);botEllipse.setAttribute('ry',ry);
+botEllipse.setAttribute('fill','none');botEllipse.setAttribute('stroke',s.stroke);botEllipse.setAttribute('stroke-width',s.strokeWidth);
+el.appendChild(body);el.appendChild(topEllipse);el.appendChild(botEllipse);
+break;
+case'document':
+el=document.createElementNS(SVG_NS,'path');
+const waveH=s.height*0.15;
+el.setAttribute('d',`M${s.x},${s.y} L${s.x+s.width},${s.y} L${s.x+s.width},${s.y+s.height-waveH} Q${s.x+s.width*0.75},${s.y+s.height+waveH*0.5} ${s.x+s.width*0.5},${s.y+s.height-waveH} Q${s.x+s.width*0.25},${s.y+s.height-waveH*1.5} ${s.x},${s.y+s.height-waveH} Z`);
+Object.entries(common).forEach(([k,v])=>el.setAttribute(k,v));
+break;
+case'note':
+el=document.createElementNS(SVG_NS,'g');
+const foldSize=Math.min(s.width,s.height)*0.25;
+const notePath=document.createElementNS(SVG_NS,'path');
+notePath.setAttribute('d',`M${s.x},${s.y} L${s.x+s.width-foldSize},${s.y} L${s.x+s.width},${s.y+foldSize} L${s.x+s.width},${s.y+s.height} L${s.x},${s.y+s.height} Z`);
+Object.entries(common).forEach(([k,v])=>notePath.setAttribute(k,v));
+const foldPath=document.createElementNS(SVG_NS,'path');
+foldPath.setAttribute('d',`M${s.x+s.width-foldSize},${s.y} L${s.x+s.width-foldSize},${s.y+foldSize} L${s.x+s.width},${s.y+foldSize}`);
+foldPath.setAttribute('fill','none');foldPath.setAttribute('stroke',s.stroke);foldPath.setAttribute('stroke-width',s.strokeWidth);
+el.appendChild(notePath);el.appendChild(foldPath);
+break;
+case'text':
+el=document.createElementNS(SVG_NS,'rect');
+el.setAttribute('x',s.x);el.setAttribute('y',s.y);
+el.setAttribute('width',s.width);el.setAttribute('height',s.height);
+el.setAttribute('fill','transparent');el.setAttribute('stroke','none');
+break;
+case'frame':
+el=document.createElementNS(SVG_NS,'rect');
+el.setAttribute('x',s.x);el.setAttribute('y',s.y);
+el.setAttribute('width',s.width);el.setAttribute('height',s.height);
+el.setAttribute('fill',s.fill);el.setAttribute('stroke',s.stroke);
+el.setAttribute('stroke-width',s.strokeWidth);
+el.setAttribute('stroke-dasharray','8,4');
+el.setAttribute('rx',4);
+break;
+default:
+el=document.createElementNS(SVG_NS,'rect');
+el.setAttribute('x',s.x);el.setAttribute('y',s.y);
+el.setAttribute('width',s.width);el.setAttribute('height',s.height);
+el.setAttribute('rx',s.cornerRadius);
+Object.entries(common).forEach(([k,v])=>el.setAttribute(k,v));
+}
+return el;
+}
+
+getShapeGeometrySVG(s,exportMode){
+let svg='';
+const fill=s.fill,stroke=s.stroke,sw=s.strokeWidth;
+const dash=s.dashed?` stroke-dasharray="6,3"`:'';
+switch(s.type){
+case'ellipse':
+svg=`<ellipse cx="${s.x+s.width/2}" cy="${s.y+s.height/2}" rx="${s.width/2}" ry="${s.height/2}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;break;
+case'diamond':
+const cx=s.x+s.width/2,cy=s.y+s.height/2;
+svg=`<polygon points="${cx},${s.y} ${s.x+s.width},${cy} ${cx},${s.y+s.height} ${s.x},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;break;
+case'parallelogram':
+const off=s.width*0.2;
+svg=`<polygon points="${s.x+off},${s.y} ${s.x+s.width},${s.y} ${s.x+s.width-off},${s.y+s.height} ${s.x},${s.y+s.height}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;break;
+case'cylinder':
+const ry=s.height*0.15;
+svg=`<path d="M${s.x},${s.y+ry} L${s.x},${s.y+s.height-ry} A${s.width/2},${ry} 0 0,0 ${s.x+s.width},${s.y+s.height-ry} L${s.x+s.width},${s.y+ry}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;
+svg+=`<ellipse cx="${s.x+s.width/2}" cy="${s.y+ry}" rx="${s.width/2}" ry="${ry}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;
+svg+=`<ellipse cx="${s.x+s.width/2}" cy="${s.y+s.height-ry}" rx="${s.width/2}" ry="${ry}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;
+break;
+case'document':
+const wh=s.height*0.15;
+svg=`<path d="M${s.x},${s.y} L${s.x+s.width},${s.y} L${s.x+s.width},${s.y+s.height-wh} Q${s.x+s.width*0.75},${s.y+s.height+wh*0.5} ${s.x+s.width*0.5},${s.y+s.height-wh} Q${s.x+s.width*0.25},${s.y+s.height-wh*1.5} ${s.x},${s.y+s.height-wh} Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;break;
+case'note':
+const fs=Math.min(s.width,s.height)*0.25;
+svg=`<path d="M${s.x},${s.y} L${s.x+s.width-fs},${s.y} L${s.x+s.width},${s.y+fs} L${s.x+s.width},${s.y+s.height} L${s.x},${s.y+s.height} Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;
+svg+=`<path d="M${s.x+s.width-fs},${s.y} L${s.x+s.width-fs},${s.y+fs} L${s.x+s.width},${s.y+fs}" fill="none" stroke="${stroke}" stroke-width="${sw}"/>`;
+break;
+case'text':
+svg='';break;
+case'frame':
+svg=`<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-dasharray="8,4" rx="4"/>`;break;
+default:
+svg=`<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" rx="${s.cornerRadius}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;
+}
+return svg;
+}
+
+getShapeTextSVG(s){
+if(!s.text)return'';
+const tx=s.textAlign==='left'?s.x+4:s.textAlign==='right'?s.x+s.width-4:s.x+s.width/2;
+const anchor=s.textAlign==='left'?'start':s.textAlign==='right'?'end':'middle';
+return`<text x="${tx}" y="${s.y+s.height/2}" text-anchor="${anchor}" dominant-baseline="central" font-size="${s.fontSize}" font-weight="${s.bold?'bold':'normal'}" fill="${s.stroke==='none'?s.fill:s.stroke}">${this.escHTML(s.text)}</text>`;
+}
+
+renderConnectors(){
+this.connectorsLayer.innerHTML='';
+this.connectors.forEach(c=>{
+const path=this.getConnectorPath(c);
+if(path.length<2)return;
+
+let d;
+if(c.style==='straight'){
+d=`M${path[0].x},${path[0].y} L${path[path.length-1].x},${path[path.length-1].y}`;
+}else if(c.style==='curved'){
+const p0=path[0],pn=path[path.length-1];
+const mx=(p0.x+pn.x)/2,my=(p0.y+pn.y)/2;
+const dx=pn.x-p0.x,dy=pn.y-p0.y;
+const len=Math.hypot(dx,dy);
+const nx=-dy/len*40,ny=dx/len*40;
+d=`M${p0.x},${p0.y} C${p0.x+dx*0.25+nx},${p0.y+dy*0.25+ny} ${p0.x+dx*0.75-nx},${p0.y+dy*0.75-ny} ${pn.x},${pn.y}`;
+}else{
+d='M'+path.map(p=>`${p.x},${p.y}`).join(' L');
+}
+
+const pathEl=document.createElementNS(SVG_NS,'path');
+pathEl.setAttribute('d',d);
+pathEl.setAttribute('fill','none');
+pathEl.setAttribute('stroke',c.color);
+pathEl.setAttribute('stroke-width',c.strokeWidth);
+if(c.dashed)pathEl.setAttribute('stroke-dasharray','6,3');
+if(this.selectedConnector===c.id){
+pathEl.setAttribute('stroke','#0066ff');
+pathEl.setAttribute('stroke-width',c.strokeWidth+1);
+}
+pathEl.style.cursor='pointer';
+pathEl.addEventListener('mousedown',(e)=>{
+e.stopPropagation();
+this.selection.clear();
+this.selectedConnector=c.id;
+this.updatePropsPanel();
+this.render();
+});
+this.connectorsLayer.appendChild(pathEl);
+
+if(c.startArrow&&c.startArrow!=='none'&&path.length>=2){
+this.addArrowheadToConnector(pathEl,path[0],path[1],c.startArrow,c.color);
+}
+if(c.endArrow&&c.endArrow!=='none'&&path.length>=2){
+this.addArrowheadToConnector(pathEl,path[path.length-1],path[path.length-2],c.endArrow,c.color);
+}
+
+if(c.label){
+const mid=this.getPathMidpoint(path);
+const textEl=document.createElementNS(SVG_NS,'text');
+textEl.setAttribute('x',mid.x);
+textEl.setAttribute('y',mid.y-8);
+textEl.setAttribute('text-anchor','middle');
+textEl.setAttribute('font-size','12');
+textEl.setAttribute('fill','#333');
+textEl.textContent=c.label;
+textEl.style.cursor='move';
+textEl.addEventListener('mousedown',(e)=>{
+e.stopPropagation();
+this.draggedConnectorLabel=c.id;
+});
+this.connectorsLayer.appendChild(textEl);
+}
+});
+}
+
+addArrowheadToConnector(pathEl,endPt,prevPt,type,color){
+const angle=Math.atan2(endPt.y-prevPt.y,endPt.x-prevPt.x)*180/Math.PI;
+let arrow;
+if(type==='arrow'){
+arrow=document.createElementNS(SVG_NS,'polygon');
+arrow.setAttribute('points','0,-4 8,0 0,4');
+arrow.setAttribute('fill',color);
+}else if(type==='open-arrow'){
+arrow=document.createElementNS(SVG_NS,'polyline');
+arrow.setAttribute('points','0,-4 8,0 0,4');
+arrow.setAttribute('fill','none');
+arrow.setAttribute('stroke',color);
+arrow.setAttribute('stroke-width','1.5');
+}else if(type==='diamond'){
+arrow=document.createElementNS(SVG_NS,'polygon');
+arrow.setAttribute('points','-5,0 0,-4 5,0 0,4');
+arrow.setAttribute('fill',color);
+}else if(type==='circle'){
+arrow=document.createElementNS(SVG_NS,'circle');
+arrow.setAttribute('cx','0');arrow.setAttribute('cy','0');arrow.setAttribute('r','4');
+arrow.setAttribute('fill',color);
+}
+if(arrow){
+arrow.setAttribute('transform',`translate(${endPt.x},${endPt.y}) rotate(${angle})`);
+this.connectorsLayer.appendChild(arrow);
+}
+}
+
+getConnectorPath(c){
+const fromShape=this.getShape(c.fromShapeId);
+const toShape=this.getShape(c.toShapeId);
+if(!fromShape||!toShape)return[];
+
+const startPt=this.getConnectionPointPos(c.fromShapeId,c.fromPoint);
+const endPt=this.getConnectionPointPos(c.toShapeId,c.toPoint);
+
+if(c.style==='straight'){
+return[startPt,endPt];
+}
+if(c.style==='curved'){
+return[startPt,endPt];
+}
+
+return this.orthogonalRoute(startPt,endPt,c.fromPoint,c.toPoint);
+}
+
+orthogonalRoute(start,end,fromPt,toPt){
+const points=[start];
+const midX=(start.x+end.x)/2;
+const midY=(start.y+end.y)/2;
+
+const isVerticalFrom=fromPt===0||fromPt===2;
+const isVerticalTo=toPt===0||toPt===2;
+
+if(isVerticalFrom&&isVerticalTo){
+if(Math.abs(start.x-end.x)>5){
+points.push({x:start.x,y:midY});
+points.push({x:end.x,y:midY});
+}else{
+points.push({x:start.x,y:midY});
+}
+}else if(!isVerticalFrom&&!isVerticalTo){
+points.push({x:midX,y:start.y});
+points.push({x:midX,y:end.y});
+}else if(isVerticalFrom&&!isVerticalTo){
+points.push({x:start.x,y:midY});
+points.push({x:end.x,y:midY});
+}else{
+points.push({x:midX,y:start.y});
+points.push({x:midX,y:end.y});
+}
+points.push(end);
+return points;
+}
+
+getPathMidpoint(path){
+if(path.length===0)return{x:0,y:0};
+if(path.length===1)return path[0];
+let totalLen=0;
+const segLens=[];
+for(let i=0;i<path.length-1;i++){
+const l=Math.hypot(path[i+1].x-path[i].x,path[i+1].y-path[i].y);
+segLens.push(l);totalLen+=l;
+}
+let target=totalLen/2;
+for(let i=0;i<segLens.length;i++){
+if(target<=segLens[i]){
+const t=segLens[i]>0?target/segLens[i]:0;
+return{x:path[i].x+(path[i+1].x-path[i].x)*t,y:path[i].y+(path[i+1].y-path[i].y)*t};
+}
+target-=segLens[i];
+}
+return path[path.length-1];
+}
+
+getPathLength(path){
+let len=0;
+for(let i=0;i<path.length-1;i++)len+=Math.hypot(path[i+1].x-path[i].x,path[i+1].y-path[i].y);
+return len;
+}
+
+renderSelection(){
+this.selectionLayer.innerHTML='';
+if(this.selection.size===0)return;
+
+this.selection.forEach(id=>{
+const s=this.getShape(id);
+if(!s)return;
+const rect=document.createElementNS(SVG_NS,'rect');
+rect.setAttribute('x',s.x-2);rect.setAttribute('y',s.y-2);
+rect.setAttribute('width',s.width+4);rect.setAttribute('height',s.height+4);
+rect.setAttribute('fill','none');rect.setAttribute('stroke','#0066ff');
+rect.setAttribute('stroke-width',1.5/this.zoom);
+rect.setAttribute('stroke-dasharray',s.locked?'4,4':'none');
+if(s.rotation){
+rect.setAttribute('transform',`rotate(${s.rotation} ${s.x+s.width/2} ${s.y+s.height/2})`);
+}
+this.selectionLayer.appendChild(rect);
+});
+
+if(this.selection.size>0){
+const bounds=this.getSelectionBounds();
+if(bounds){
+const handles=this.getHandlePositions(bounds);
+Object.entries(handles).forEach(([name,pos])=>{
+const hs=4/this.zoom;
+const rect=document.createElementNS(SVG_NS,'rect');
+rect.setAttribute('x',pos.x-hs);rect.setAttribute('y',pos.y-hs);
+rect.setAttribute('width',hs*2);rect.setAttribute('height',hs*2);
+rect.setAttribute('fill','#fff');rect.setAttribute('stroke','#0066ff');
+rect.setAttribute('stroke-width',1.5/this.zoom);
+rect.style.cursor=this.handleCursor(name);
+this.selectionLayer.appendChild(rect);
+});
+
+const rotHandle=document.createElementNS(SVG_NS,'circle');
+rotHandle.setAttribute('cx',bounds.x+bounds.w/2);
+rotHandle.setAttribute('cy',bounds.y-20/this.zoom);
+rotHandle.setAttribute('r',5/this.zoom);
+rotHandle.setAttribute('fill','#fff');rotHandle.setAttribute('stroke','#0066ff');
+rotHandle.setAttribute('stroke-width',1.5/this.zoom);
+rotHandle.style.cursor='crosshair';
+this.selectionLayer.appendChild(rotHandle);
+
+const line=document.createElementNS(SVG_NS,'line');
+line.setAttribute('x1',bounds.x+bounds.w/2);line.setAttribute('y1',bounds.y);
+line.setAttribute('x2',bounds.x+bounds.w/2);line.setAttribute('y2',bounds.y-20/this.zoom);
+line.setAttribute('stroke','#0066ff');line.setAttribute('stroke-width',1/this.zoom);
+line.setAttribute('stroke-dasharray',`${3/this.zoom},${3/this.zoom}`);
+this.selectionLayer.appendChild(line);
+}
+}
+}
+
+handleCursor(name){
+const cursors={nw:'nw-resize',n:'n-resize',ne:'ne-resize',e:'e-resize',se:'se-resize',s:'s-resize',sw:'sw-resize',w:'w-resize'};
+return cursors[name]||'pointer';
+}
+
+renderGuides(){
+this.guidesLayer.innerHTML='';
+this.guides.forEach(g=>{
+const line=document.createElementNS(SVG_NS,'line');
+if(g.type==='v'){
+line.setAttribute('x1',g.pos);line.setAttribute('y1',-10000);
+line.setAttribute('x2',g.pos);line.setAttribute('y2',10000);
+}else{
+line.setAttribute('x1',-10000);line.setAttribute('y1',g.pos);
+line.setAttribute('x2',10000);line.setAttribute('y2',g.pos);
+}
+line.setAttribute('stroke','#ff69b4');
+line.setAttribute('stroke-width',1/this.zoom);
+line.setAttribute('stroke-dasharray',`${4/this.zoom},${4/this.zoom}`);
+this.guidesLayer.appendChild(line);
+});
+}
+
+renderConnectionPoints(){
+this.connectionPoints=[];
+if(!this.hoveredShape||this.selection.has(this.hoveredShape.id))return;
+const s=this.hoveredShape;
+const points=[
+{x:s.x+s.width/2,y:s.y},
+{x:s.x+s.width,y:s.y+s.height/2},
+{x:s.x+s.width/2,y:s.y+s.height},
+{x:s.x,y:s.y+s.height/2}
+];
+points.forEach((p,i)=>{
+const circle=document.createElementNS(SVG_NS,'circle');
+circle.setAttribute('cx',p.x);circle.setAttribute('cy',p.y);
+circle.setAttribute('r',5/this.zoom);
+circle.setAttribute('fill','#00aaff');circle.setAttribute('stroke','#fff');
+circle.setAttribute('stroke-width',1/this.zoom);
+circle.style.cursor='crosshair';
+this.connectionPoints.push({shapeId:s.id,point:i,x:p.x,y:p.y});
+this.selectionLayer.appendChild(circle);
+});
+}
+
+drawRubberband(wx,wy){
+const rect=document.createElementNS(SVG_NS,'rect');
+const x=Math.min(this.rubberbandStart.x,wx);
+const y=Math.min(this.rubberbandStart.y,wy);
+const w=Math.abs(wx-this.rubberbandStart.x);
+const h=Math.abs(wy-this.rubberbandStart.y);
+rect.setAttribute('x',x);rect.setAttribute('y',y);
+rect.setAttribute('width',w);rect.setAttribute('height',h);
+rect.setAttribute('fill','rgba(0,102,255,0.1)');
+rect.setAttribute('stroke','#0066ff');
+rect.setAttribute('stroke-width',1/this.zoom);
+this.selectionLayer.appendChild(rect);
+}
+
+renderMinimap(){
+const mm=this.minimapSvg;
+mm.innerHTML='';
+const mmW=180,mmH=130;
+const bounds=this.getContentBounds();
+const pad=50;
+const totalW=bounds.w+pad*2||200;
+const totalH=bounds.h+pad*2||200;
+const scaleX=mmW/totalW;
+const scaleY=mmH/totalH;
+const scale=Math.min(scaleX,scaleY);
+const offX=(mmW-totalW*scale)/2;
+const offY=(mmH-totalH*scale)/2;
+
+const bg=document.createElementNS(SVG_NS,'rect');
+bg.setAttribute('width',mmW);bg.setAttribute('height',mmH);
+bg.setAttribute('fill','#1e1e1e');
+mm.appendChild(bg);
+
+this.shapes.forEach(s=>{
+const r=document.createElementNS(SVG_NS,'rect');
+const rx=offX+(s.x-bounds.x+pad)*scale;
+const ry=offY+(s.y-bounds.y+pad)*scale;
+const rw=Math.max(2,s.width*scale);
+const rh=Math.max(2,s.height*scale);
+r.setAttribute('x',rx);r.setAttribute('y',ry);
+r.setAttribute('width',rw);r.setAttribute('height',rh);
+r.setAttribute('fill',this.selection.has(s.id)?'#0066ff':'#666');
+r.setAttribute('stroke','#888');r.setAttribute('stroke-width',0.5);
+mm.appendChild(r);
+});
+
+const ccRect=this.canvasContainer.getBoundingClientRect();
+const vpX=offX+(-this.panX/this.zoom-bounds.x+pad)*scale;
+const vpY=offY+(-this.panY/this.zoom-bounds.y+pad)*scale;
+const vpW=(ccRect.width/this.zoom)*scale;
+const vpH=(ccRect.height/this.zoom)*scale;
+const vpRect=document.createElementNS(SVG_NS,'rect');
+vpRect.setAttribute('x',vpX);vpRect.setAttribute('y',vpY);
+vpRect.setAttribute('width',Math.max(4,vpW));vpRect.setAttribute('height',Math.max(4,vpH));
+vpRect.setAttribute('fill','none');vpRect.setAttribute('stroke','#00aaff');
+vpRect.setAttribute('stroke-width',1.5);
+mm.appendChild(vpRect);
+}
+}
+
+const app=new DiagramApp();
+</script>
+</body>
+</html>

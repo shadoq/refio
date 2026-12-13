@@ -1,0 +1,1912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Observatory</title>
+<style>
+/* ===== RESET & BASE ===== */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+--bg-primary:#0f1117;--bg-secondary:#161b22;--bg-tertiary:#1c2333;--bg-card:#21283b;
+--border:#30363d;--text-primary:#e6edf3;--text-secondary:#8b949e;--text-muted:#6e7681;
+--accent:#58a6ff;--accent2:#3fb950;--accent3:#d29922;--accent4:#f85149;--accent5:#bc8cff;
+--accent6:#f778ba;--accent7:#79c0ff;--accent8:#56d364;
+--radius:6px;--shadow:0 2px 8px rgba(0,0,0,0.3);
+}
+html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;color:var(--text-primary);background:var(--bg-primary)}
+button{cursor:pointer;font-family:inherit;font-size:inherit;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);padding:5px 12px;border-radius:var(--radius);transition:all .15s}
+button:hover{background:var(--bg-card);border-color:var(--accent)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.primary:hover{opacity:.85}
+button.danger{background:var(--accent4);color:#fff;border-color:var(--accent4)}
+button.danger:hover{opacity:.85}
+input,select,textarea{font-family:inherit;font-size:inherit;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border);border-radius:var(--radius);padding:5px 8px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:var(--bg-secondary)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
+
+/* ===== LAYOUT ===== */
+#app{display:grid;grid-template-rows:auto 1fr;grid-template-columns:260px 1fr;height:100vh;gap:0}
+#toolbar{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg-secondary);border-bottom:1px solid var(--border);flex-wrap:wrap}
+#toolbar .brand{font-size:16px;font-weight:700;color:var(--accent);margin-right:12px;white-space:nowrap}
+#toolbar .sep{width:1px;height:24px;background:var(--border);margin:0 4px}
+#sidebar{background:var(--bg-secondary);border-right:1px solid var(--border);overflow-y:auto;padding:8px}
+#main{display:flex;flex-direction:column;overflow:hidden;background:var(--bg-primary)}
+#tab-bar{display:flex;gap:0;background:var(--bg-secondary);border-bottom:1px solid var(--border);padding:0 8px}
+#tab-bar .tab{padding:8px 16px;cursor:pointer;border-bottom:2px solid transparent;color:var(--text-secondary);font-weight:500;transition:all .15s;user-select:none}
+#tab-bar .tab:hover{color:var(--text-primary)}
+#tab-bar .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+#tab-content{flex:1;overflow:auto;position:relative}
+.tab-panel{display:none;height:100%;overflow:auto;padding:12px}
+.tab-panel.active{display:block}
+
+/* ===== SIDEBAR ===== */
+.sb-section{margin-bottom:12px}
+.sb-section h3{font-size:12px;text-transform:uppercase;color:var(--text-secondary);margin-bottom:6px;padding:4px 0;border-bottom:1px solid var(--border)}
+.sb-section .col-item{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;font-size:12px}
+.sb-section .col-item:hover{background:var(--bg-tertiary)}
+.sb-section .col-item .type-badge{font-size:10px;padding:1px 5px;border-radius:3px;background:var(--bg-card);color:var(--text-secondary)}
+.sb-section .col-item .type-badge.number{color:var(--accent)}
+.sb-section .col-item .type-badge.string{color:var(--accent2)}
+.sb-section .col-item .type-badge.date{color:var(--accent3)}
+.sb-section .col-item .type-badge.boolean{color:var(--accent5)}
+.sb-section .col-item .missing-badge{font-size:10px;color:var(--accent4);margin-left:auto}
+
+/* ===== DATA TABLE ===== */
+.table-container{overflow:auto;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-secondary);max-height:calc(100vh - 200px)}
+table.data-table{width:100%;border-collapse:collapse;font-size:12px}
+table.data-table th{position:sticky;top:0;background:var(--bg-tertiary);padding:6px 10px;text-align:left;border-bottom:2px solid var(--border);border-right:1px solid var(--border);cursor:pointer;user-select:none;white-space:nowrap;z-index:1}
+table.data-table th:hover{background:var(--bg-card)}
+table.data-table th .sort-arrow{margin-left:4px;color:var(--accent);font-size:10px}
+table.data-table td{padding:4px 10px;border-bottom:1px solid var(--border);border-right:1px solid rgba(48,54,61,.4);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+table.data-table tr:hover td{background:rgba(88,166,255,.05)}
+table.data-table tr.selected td{background:rgba(88,166,255,.12)}
+.pagination{display:flex;align-items:center;gap:8px;padding:8px 0;font-size:12px;color:var(--text-secondary)}
+.pagination button{padding:3px 8px;font-size:12px}
+.pagination .page-info{margin:0 8px}
+
+/* ===== FILTER ROW ===== */
+.filter-row{display:flex;gap:4px;padding:4px 0;flex-wrap:wrap}
+.filter-row input{font-size:11px;padding:3px 6px;width:100px}
+
+/* ===== CHARTS ===== */
+.charts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px}
+.chart-panel{background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);padding:12px;position:relative}
+.chart-panel h4{margin-bottom:8px;font-size:13px;color:var(--text-secondary)}
+.chart-panel canvas{width:100%!important;display:block}
+.chart-controls{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap;align-items:center}
+.chart-controls select,.chart-controls input{font-size:11px;padding:3px 6px}
+
+/* ===== DASHBOARD ===== */
+#dashboard-area{position:relative;width:100%;min-height:600px;background:var(--bg-primary)}
+.dash-panel{position:absolute;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);display:flex;flex-direction:column}
+.dash-panel .dash-header{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:var(--bg-tertiary);cursor:move;user-select:none;font-size:12px;font-weight:600;border-bottom:1px solid var(--border)}
+.dash-panel .dash-header .close-btn{background:none;border:none;color:var(--text-secondary);font-size:16px;padding:0 4px;line-height:1}
+.dash-panel .dash-header .close-btn:hover{color:var(--accent4)}
+.dash-panel .dash-body{flex:1;overflow:hidden;position:relative;padding:4px}
+.dash-panel .resize-handle{position:absolute;bottom:0;right:0;width:14px;height:14px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--border) 50%)}
+
+/* ===== STATISTICS ===== */
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(350px,1fr));gap:12px}
+.stat-card{background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);padding:12px}
+.stat-card h4{color:var(--accent);margin-bottom:8px}
+.stat-card table{width:100%;font-size:12px}
+.stat-card table td{padding:3px 8px;border-bottom:1px solid var(--border)}
+.stat-card table td:first-child{color:var(--text-secondary);width:40%}
+.corr-matrix{overflow:auto;max-height:400px}
+.corr-matrix table{border-collapse:collapse;font-size:11px}
+.corr-matrix th,.corr-matrix td{padding:4px 8px;border:1px solid var(--border);text-align:center}
+.corr-matrix th{background:var(--bg-tertiary);font-weight:600}
+
+/* ===== MODAL ===== */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:1000}
+.modal{background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:20px;max-width:600px;width:90%;max-height:80vh;overflow:auto}
+.modal h3{margin-bottom:12px}
+.modal .form-group{margin-bottom:10px}
+.modal .form-group label{display:block;margin-bottom:4px;font-size:12px;color:var(--text-secondary)}
+.modal .form-group input,.modal .form-group select,.modal .form-group textarea{width:100%}
+.modal .btn-row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+
+/* ===== TOOLTIP ===== */
+.chart-tooltip{position:fixed;background:var(--bg-card);border:1px solid var(--border);border-radius:4px;padding:6px 10px;font-size:11px;pointer-events:none;z-index:999;white-space:pre-line;box-shadow:var(--shadow);display:none}
+
+/* ===== MISC ===== */
+.hidden{display:none!important}
+.flex-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mt-8{margin-top:8px}.mb-8{margin-bottom:8px}
+.text-muted{color:var(--text-secondary)}
+.badge{display:inline-block;padding:2px 6px;border-radius:3px;font-size:10px;background:var(--bg-card)}
+</style>
+</head>
+<body>
+<div id="app">
+<!-- ===== TOOLBAR ===== -->
+<div id="toolbar">
+<span class="brand">⬡ Data Observatory</span>
+<button class="primary" onclick="showPasteModal()">📋 Paste CSV</button>
+<button onclick="document.getElementById('file-input').click()">📁 Upload File</button>
+<input type="file" id="file-input" accept=".csv,.json,.tsv,.txt" style="display:none" onchange="handleFileUpload(event)">
+<button onclick="generateSampleData()">🎲 Sample Data</button>
+<div class="sep"></div>
+<button onclick="exportCSV()">⬇ CSV</button>
+<button onclick="exportJSON()">⬇ JSON</button>
+<button onclick="importJSON()">⬆ Import JSON</button>
+<div class="sep"></div>
+<button onclick="saveWorkspace()">💾 Save</button>
+<button onclick="loadWorkspace()">📂 Load</button>
+<button class="danger" onclick="clearAll()">✕ Clear</button>
+<div class="sep"></div>
+<span class="text-muted" id="status-text">No data loaded</span>
+</div>
+
+<!-- ===== SIDEBAR ===== -->
+<div id="sidebar">
+<div class="sb-section" id="sb-columns">
+<h3>Columns</h3>
+<div id="column-list" class="text-muted" style="font-size:12px">Load data to see columns</div>
+</div>
+<div class="sb-section" id="sb-filters">
+<h3>Quick Filters</h3>
+<div id="filter-list" class="text-muted" style="font-size:12px">—</div>
+</div>
+<div class="sb-section">
+<h3>Actions</h3>
+<button onclick="showCalcColumnModal()" style="width:100%;margin-bottom:4px">➕ Calculated Column</button>
+<button onclick="showGroupAggModal()" style="width:100%;margin-bottom:4px">📊 Group & Aggregate</button>
+<button onclick="showPivotModal()" style="width:100%;margin-bottom:4px">🔀 Pivot Table</button>
+<button onclick="showDescriptiveStats()" style="width:100%;margin-bottom:4px">📈 Descriptive Stats</button>
+<button onclick="showCorrelationMatrix()" style="width:100%">🔗 Correlation Matrix</button>
+</div>
+<div class="sb-section">
+<h3>Data Info</h3>
+<div id="data-info" class="text-muted" style="font-size:12px">—</div>
+</div>
+</div>
+
+<!-- ===== MAIN AREA ===== -->
+<div id="main">
+<div id="tab-bar">
+<div class="tab active" data-tab="data" onclick="switchTab('data')">📊 Data</div>
+<div class="tab" data-tab="charts" onclick="switchTab('charts')">📈 Charts</div>
+<div class="tab" data-tab="dashboard" onclick="switchTab('dashboard')">🖥 Dashboard</div>
+<div class="tab" data-tab="statistics" onclick="switchTab('statistics')">📉 Statistics</div>
+</div>
+<div id="tab-content">
+<!-- DATA TAB -->
+<div class="tab-panel active" id="panel-data">
+<div class="flex-row mb-8">
+<input type="text" id="global-search" placeholder="🔍 Search all columns..." style="width:300px" oninput="applyFilters()">
+<select id="rows-per-page" onchange="currentPage=0;renderTable()">
+<option value="50">50 rows</option>
+<option value="100" selected>100 rows</option>
+<option value="500">500 rows</option>
+<option value="1000">1000 rows</option>
+</select>
+<span class="text-muted" id="row-count-label"></span>
+</div>
+<div class="table-container" id="table-container">
+<div class="text-muted" style="padding:40px;text-align:center">Load or generate data to begin</div>
+</div>
+<div class="pagination" id="pagination-controls"></div>
+</div>
+
+<!-- CHARTS TAB -->
+<div class="tab-panel" id="panel-charts">
+<div class="flex-row mb-8">
+<button class="primary" onclick="addChartPanel('line')">+ Line</button>
+<button class="primary" onclick="addChartPanel('bar')">+ Bar</button>
+<button class="primary" onclick="addChartPanel('stackedbar')">+ Stacked Bar</button>
+<button class="primary" onclick="addChartPanel('scatter')">+ Scatter</button>
+<button class="primary" onclick="addChartPanel('histogram')">+ Histogram</button>
+<button class="primary" onclick="addChartPanel('heatmap')">+ Heat Map</button>
+<button class="primary" onclick="addChartPanel('pie')">+ Pie/Donut</button>
+<button class="danger" onclick="clearCharts()">Clear All</button>
+</div>
+<div class="charts-grid" id="charts-grid"></div>
+</div>
+
+<!-- DASHBOARD TAB -->
+<div class="tab-panel" id="panel-dashboard">
+<div class="flex-row mb-8">
+<button class="primary" onclick="addDashPanel()">+ Add Panel</button>
+<button class="danger" onclick="clearDashboard()">Clear Dashboard</button>
+<span class="text-muted">Drag headers to move, drag corner to resize</span>
+</div>
+<div id="dashboard-area"></div>
+</div>
+
+<!-- STATISTICS TAB -->
+<div class="tab-panel" id="panel-statistics">
+<div id="stats-content" class="text-muted" style="padding:20px">Click "Descriptive Stats" or "Correlation Matrix" in the sidebar</div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- TOOLTIP -->
+<div class="chart-tooltip" id="chart-tooltip"></div>
+
+<script>
+/* =========================================================
+   DATA OBSERVATORY — Complete Data Analysis Workbench
+   ========================================================= */
+
+/* ===== GLOBAL STATE ===== */
+let rawData = [];          // Array of objects (original)
+let processedData = [];     // Array of objects (after filters/sorts)
+let columns = [];           // [{name, type, missingCount, uniqueCount}]
+let colTypes = {};          // {colName: 'number'|'string'|'date'|'boolean'}
+let sortState = { col: null, dir: 1 }; // dir: 1=asc, -1=desc
+let filters = {};           // {colName: filterString}
+let currentPage = 0;
+let calculatedColumns = [];  // [{name, expression}]
+let chartPanels = [];
+let dashPanels = [];
+let dashPanelIdCounter = 0;
+let chartIdCounter = 0;
+
+/* ===== TAB SWITCHING ===== */
+function switchTab(tabName) {
+  document.querySelectorAll('#tab-bar .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tabName));
+  if (tabName === 'charts') redrawAllCharts();
+  if (tabName === 'dashboard') redrawAllDashPanels();
+}
+
+/* ===== STATUS ===== */
+function setStatus(msg) { document.getElementById('status-text').textContent = msg; }
+
+/* ===== CSV PARSING ===== */
+function parseCSV(text) {
+  const rows = [];
+  let i = 0;
+  const len = text.length;
+  function parseField() {
+    if (i >= len) return '';
+    if (text[i] === '"') {
+      i++;
+      let val = '';
+      while (i < len) {
+        if (text[i] === '"') {
+          if (i + 1 < len && text[i + 1] === '"') { val += '"'; i += 2; }
+          else { i++; break; }
+        } else { val += text[i]; i++; }
+      }
+      return val;
+    }
+    let val = '';
+    while (i < len && text[i] !== ',' && text[i] !== '\n' && text[i] !== '\r') { val += text[i]; i++; }
+    return val;
+  }
+  function parseLine() {
+    const fields = [];
+    while (true) {
+      fields.push(parseField());
+      if (i < len && text[i] === ',') { i++; } else break;
+    }
+    return fields;
+  }
+  // skip BOM
+  if (text.charCodeAt(0) === 0xFEFF) i = 1;
+  // detect delimiter
+  const firstNewline = text.indexOf('\n');
+  const firstLine = firstNewline > 0 ? text.substring(0, firstNewline) : text;
+  const delim = (firstLine.match(/\t/g) || []).length > (firstLine.match(/,/g) || []).length ? '\t' : ',';
+  // re-parse with detected delimiter
+  if (delim === '\t') {
+    const lines = text.split(/\r?\n/);
+    if (lines.length < 2) return { headers: [], data: [] };
+    const headers = lines[0].split('\t').map(h => h.trim());
+    const data = [];
+    for (let r = 1; r < lines.length; r++) {
+      if (!lines[r].trim()) continue;
+      const fields = lines[r].split('\t');
+      const obj = {};
+      headers.forEach((h, ci) => { obj[h] = (fields[ci] || '').trim(); });
+      data.push(obj);
+    }
+    return { headers, data };
+  }
+  // comma delimited
+  const headers = parseLine();
+  while (i < len) {
+    if (text[i] === '\r') i++;
+    if (text[i] === '\n') i++;
+    if (i >= len) break;
+    const fields = parseLine();
+    if (fields.length === 1 && fields[0] === '') continue;
+    const obj = {};
+    headers.forEach((h, ci) => { obj[h] = fields[ci] !== undefined ? fields[ci] : ''; });
+    rows.push(obj);
+  }
+  return { headers: headers.map(h => h.trim()), data: rows };
+}
+
+/* ===== JSON PARSING ===== */
+function parseJSONData(text) {
+  const parsed = JSON.parse(text);
+  if (Array.isArray(parsed)) {
+    if (parsed.length === 0) return { headers: [], data: [] };
+    const headers = Object.keys(parsed[0]);
+    return { headers, data: parsed };
+  }
+  if (typeof parsed === 'object') {
+    // might be {data: [...]} or {columns:[], data:[[]]}
+    if (parsed.data && Array.isArray(parsed.data)) {
+      if (parsed.columns) return { headers: parsed.columns, data: parsed.data };
+      return { headers: Object.keys(parsed.data[0] || {}), data: parsed.data };
+    }
+  }
+  return { headers: [], data: [] };
+}
+
+/* ===== TYPE INFERENCE ===== */
+function inferTypes(data) {
+  if (data.length === 0) return {};
+  const sample = data.slice(0, Math.min(500, data.length));
+  const types = {};
+  const allKeys = new Set();
+  data.forEach(r => Object.keys(r).forEach(k => allKeys.add(k)));
+  allKeys.forEach(key => {
+    let numCount = 0, dateCount = 0, boolCount = 0, total = 0;
+    for (let i = 0; i < sample.length; i++) {
+      const v = sample[i][key];
+      if (v === '' || v === null || v === undefined) continue;
+      total++;
+      const s = String(v).trim();
+      if (s !== '' && !isNaN(Number(s))) numCount++;
+      if (s.match(/^\d{4}-\d{2}-\d{2}/) || s.match(/^\d{2}\/\d{2}\/\d{4}/)) dateCount++;
+      if (s.toLowerCase() === 'true' || s.toLowerCase() === 'false' || s === '0' || s === '1') boolCount++;
+    }
+    if (total === 0) types[key] = 'string';
+    else if (numCount / total > 0.7) types[key] = 'number';
+    else if (dateCount / total > 0.7) types[key] = 'date';
+    else if (boolCount / total > 0.7) types[key] = 'boolean';
+    else types[key] = 'string';
+  });
+  return types;
+}
+
+/* ===== LOAD DATA ===== */
+function loadData(headers, data) {
+  rawData = data;
+  columns = headers.map(h => ({ name: h, type: 'string', missingCount: 0, uniqueCount: 0 }));
+  colTypes = inferTypes(data);
+  columns.forEach(c => { c.type = colTypes[c.name] || 'string'; });
+  computeColumnStats();
+  applyFilters();
+  updateSidebar();
+  setStatus(`${data.length} rows × ${headers.length} columns`);
+}
+
+function computeColumnStats() {
+  const colMap = {};
+  columns.forEach(c => colMap[c.name] = c);
+  columns.forEach(c => { c.missingCount = 0; c._uniqueSet = new Set(); });
+  rawData.forEach(row => {
+    columns.forEach(c => {
+      const v = row[c.name];
+      if (v === '' || v === null || v === undefined) c.missingCount++;
+      else c._uniqueSet.add(String(v));
+    });
+  });
+  columns.forEach(c => { c.uniqueCount = c._uniqueSet.size; delete c._uniqueSet; });
+}
+
+/* ===== FILE UPLOAD ===== */
+function handleFileUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const text = e.target.result;
+    if (file.name.endsWith('.json')) {
+      try {
+        const { headers, data } = parseJSONData(text);
+        if (headers.length) loadData(headers, data);
+        else alert('Could not parse JSON data');
+      } catch (err) { alert('JSON parse error: ' + err.message); }
+    } else {
+      const { headers, data } = parseCSV(text);
+      if (headers.length) loadData(headers, data);
+      else alert('Could not parse CSV data');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+/* ===== PASTE CSV MODAL ===== */
+function showPasteModal() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `<div class="modal">
+    <h3>Paste CSV Data</h3>
+    <div class="form-group"><textarea id="paste-csv-input" rows="12" placeholder="Paste CSV data here (with header row)..."></textarea></div>
+    <div class="btn-row"><button onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+    <button class="primary" onclick="doPasteCSV(this)">Load</button></div></div>`;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+}
+function doPasteCSV(btn) {
+  const text = btn.closest('.modal').querySelector('#paste-csv-input').value;
+  if (!text.trim()) return;
+  const { headers, data } = parseCSV(text);
+  if (headers.length) { loadData(headers, data); btn.closest('.modal-overlay').remove(); }
+  else alert('Could not parse data');
+}
+
+/* ===== SAMPLE DATA GENERATION ===== */
+function generateSampleData() {
+  const categories = ['Electronics','Clothing','Food','Books','Sports','Home','Beauty','Auto'];
+  const regions = ['North','South','East','West','Central'];
+  const statuses = ['Completed','Pending','Cancelled','Refunded'];
+  const N = 10000;
+  const data = [];
+  const startDate = new Date(2022, 0, 1).getTime();
+  const endDate = new Date(2024, 11, 31).getTime();
+  for (let i = 0; i < N; i++) {
+    const d = new Date(startDate + Math.random() * (endDate - startDate));
+    const cat = categories[Math.floor(Math.random() * categories.length)];
+    const reg = regions[Math.floor(Math.random() * regions.length)];
+    const qty = Math.floor(Math.random() * 100) + 1;
+    const unitPrice = Math.round((Math.random() * 200 + 5) * 100) / 100;
+    const revenue = Math.round(qty * unitPrice * 100) / 100;
+    const cost = Math.round(revenue * (0.3 + Math.random() * 0.4) * 100) / 100;
+    const profit = Math.round((revenue - cost) * 100) / 100;
+    const status = statuses[Math.floor(Math.random() * statuses.length)];
+    const rating = Math.round((1 + Math.random() * 4) * 10) / 10;
+    const missing = Math.random() < 0.05 ? '' : '';
+    data.push({
+      'Date': d.toISOString().split('T')[0],
+      'Category': cat,
+      'Region': reg,
+      'Quantity': qty,
+      'UnitPrice': unitPrice,
+      'Revenue': revenue,
+      'Cost': cost,
+      'Profit': profit,
+      'Status': status,
+      'Rating': rating,
+      'Active': Math.random() > 0.3 ? 'true' : 'false',
+      'Notes': missing
+    });
+  }
+  const headers = Object.keys(data[0]);
+  loadData(headers, data);
+}
+
+/* ===== SAFE EXPRESSION EVALUATOR ===== */
+function safeEval(expr, row) {
+  // Tokenize and evaluate a safe subset: +, -, *, /, parentheses, column refs, functions
+  const tokens = tokenize(expr);
+  const parser = new ExprParser(tokens, row);
+  return parser.parseExpression();
+}
+
+function tokenize(expr) {
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    if (expr[i] === ' ' || expr[i] === '\t') { i++; continue; }
+    if (expr[i] === '(' || expr[i] === ')' || expr[i] === ',' ) { tokens.push({ type: expr[i] }); i++; continue; }
+    if (expr[i] === '+' || expr[i] === '-' || expr[i] === '*' || expr[i] === '/') { tokens.push({ type: 'op', value: expr[i] }); i++; continue; }
+    // number
+    if (/[0-9.]/.test(expr[i])) {
+      let num = '';
+      while (i < expr.length && /[0-9.]/.test(expr[i])) { num += expr[i]; i++; }
+      tokens.push({ type: 'number', value: parseFloat(num) });
+      continue;
+    }
+    // identifier (column name or function)
+    if (/[a-zA-Z_]/.test(expr[i])) {
+      let id = '';
+      while (i < expr.length && /[a-zA-Z0-9_ ]/.test(expr[i])) { id += expr[i]; i++; }
+      // trim trailing spaces that might be before (
+      id = id.trimEnd();
+      tokens.push({ type: 'ident', value: id });
+      continue;
+    }
+    // single quotes string
+    if (expr[i] === "'") {
+      i++;
+      let str = '';
+      while (i < expr.length && expr[i] !== "'") { str += expr[i]; i++; }
+      if (i < expr.length) i++; // skip closing quote
+      tokens.push({ type: 'string', value: str });
+      continue;
+    }
+    i++; // skip unknown
+  }
+  return tokens;
+}
+
+class ExprParser {
+  constructor(tokens, row) { this.tokens = tokens; this.pos = 0; this.row = row; }
+  peek() { return this.pos < this.tokens.length ? this.tokens[this.pos] : null; }
+  consume() { return this.tokens[this.pos++]; }
+  expect(type) { const t = this.consume(); if (!t || t.type !== type) throw new Error('Parse error'); return t; }
+
+  parseExpression() {
+    let left = this.parseTerm();
+    while (this.peek() && this.peek().type === 'op' && (this.peek().value === '+' || this.peek().value === '-')) {
+      const op = this.consume().value;
+      const right = this.parseTerm();
+      if (op === '+') left = (typeof left === 'number' && typeof right === 'number') ? left + right : String(left) + String(right);
+      else left = left - right;
+    }
+    return left;
+  }
+  parseTerm() {
+    let left = this.parseFactor();
+    while (this.peek() && this.peek().type === 'op' && (this.peek().value === '*' || this.peek().value === '/')) {
+      const op = this.consume().value;
+      const right = this.parseFactor();
+      if (op === '*') left = left * right;
+      else left = right !== 0 ? left / right : 0;
+    }
+    return left;
+  }
+  parseFactor() {
+    const t = this.peek();
+    if (!t) throw new Error('Unexpected end');
+    if (t.type === '(') {
+      this.consume();
+      const val = this.parseExpression();
+      this.expect(')');
+      return val;
+    }
+    if (t.type === 'number') { this.consume(); return t.value; }
+    if (t.type === 'string') { this.consume(); return t.value; }
+    if (t.type === 'ident') {
+      this.consume();
+      // function call?
+      if (this.peek() && this.peek().type === '(') {
+        this.consume(); // (
+        const args = [];
+        if (this.peek() && this.peek().type !== ')') {
+          args.push(this.parseExpression());
+          while (this.peek() && this.peek().type === ',') { this.consume(); args.push(this.parseExpression()); }
+        }
+        this.expect(')');
+        return this.callFunction(t.value, args);
+      }
+      // column reference
+      const colName = t.value;
+      const v = this.row[colName];
+      if (v === '' || v === undefined || v === null) return 0;
+      const n = Number(v);
+      return isNaN(n) ? v : n;
+    }
+    if (t.type === 'op' && t.value === '-') {
+      this.consume();
+      return -this.parseFactor();
+    }
+    throw new Error('Unexpected token: ' + JSON.stringify(t));
+  }
+  callFunction(name, args) {
+    const fns = {
+      abs: a => Math.abs(a[0]),
+      round: (a, b) => b !== undefined ? Math.round(a[0] * Math.pow(10, b)) / Math.pow(10, b) : Math.round(a[0]),
+      floor: a => Math.floor(a[0]),
+      ceil: a => Math.ceil(a[0]),
+      sqrt: a => Math.sqrt(a[0]),
+      log: a => Math.log(a[0]),
+      exp: a => Math.exp(a[0]),
+      min: a => Math.min(...a),
+      max: a => Math.max(...a),
+      sum: a => a.reduce((s, v) => s + v, 0),
+      avg: a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0,
+      pow: a => Math.pow(a[0], a[1]),
+      if: a => a[0] ? a[1] : a[2],
+      concat: a => a.map(String).join(''),
+      len: a => String(a[0]).length,
+      upper: a => String(a[0]).toUpperCase(),
+      lower: a => String(a[0]).toLowerCase(),
+    };
+    if (fns[name]) return fns[name](args);
+    throw new Error('Unknown function: ' + name);
+  }
+}
+
+/* ===== CALCULATED COLUMN MODAL ===== */
+function showCalcColumnModal() {
+  if (columns.length === 0) { alert('Load data first'); return; }
+  const colOptions = columns.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `<div class="modal">
+    <h3>Create Calculated Column</h3>
+    <div class="form-group"><label>Column Name</label><input id="calc-name" placeholder="e.g. Margin"></div>
+    <div class="form-group"><label>Expression</label>
+      <input id="calc-expr" placeholder="e.g. Revenue - Cost" style="width:100%">
+      <div class="text-muted mt-8" style="font-size:11px">
+        Available: +, -, *, /, (), column names, functions: abs, round, floor, ceil, sqrt, log, min, max, if, pow<br>
+        Columns: ${columns.map(c => c.name).join(', ')}
+      </div>
+    </div>
+    <div class="btn-row"><button onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+    <button class="primary" onclick="doCalcColumn(this)">Create</button></div></div>`;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+}
+
+function doCalcColumn(btn) {
+  const name = btn.closest('.modal').querySelector('#calc-name').value.trim();
+  const expr = btn.closest('.modal').querySelector('#calc-expr').value.trim();
+  if (!name || !expr) { alert('Enter name and expression'); return; }
+  calculatedColumns.push({ name, expression: expr });
+  applyCalculatedColumns();
+  btn.closest('.modal-overlay').remove();
+}
+
+function applyCalculatedColumns() {
+  if (calculatedColumns.length === 0) return;
+  rawData.forEach(row => {
+    calculatedColumns.forEach(cc => {
+      try { row[cc.name] = safeEval(cc.expression, row); }
+      catch (e) { row[cc.name] = 'ERR'; }
+    });
+  });
+  // update columns list
+  calculatedColumns.forEach(cc => {
+    if (!columns.find(c => c.name === cc.name)) {
+      columns.push({ name: cc.name, type: 'number', missingCount: 0, uniqueCount: 0 });
+    }
+  });
+  colTypes = inferTypes(rawData);
+  columns.forEach(c => { c.type = colTypes[c.name] || c.type; });
+  computeColumnStats();
+  applyFilters();
+  updateSidebar();
+}
+
+/* ===== FILTERING & SORTING ===== */
+function applyFilters() {
+  const searchTerm = (document.getElementById('global-search')?.value || '').toLowerCase();
+  processedData = rawData.filter(row => {
+    // per-column filters
+    for (const [col, filt] of Object.entries(filters)) {
+      if (!filt) continue;
+      const v = String(row[col] || '').toLowerCase();
+      if (!v.includes(filt.toLowerCase())) return false;
+    }
+    // global search
+    if (searchTerm) {
+      let found = false;
+      for (const c of columns) {
+        if (String(row[c.name] || '').toLowerCase().includes(searchTerm)) { found = true; break; }
+      }
+      if (!found) return false;
+    }
+    return true;
+  });
+  applySorting();
+  currentPage = 0;
+  renderTable();
+  updateSidebar();
+  setStatus(`${processedData.length} / ${rawData.length} rows`);
+}
+
+function applySorting() {
+  if (!sortState.col) return;
+  const col = sortState.col;
+  const dir = sortState.dir;
+  const type = colTypes[col] || 'string';
+  processedData.sort((a, b) => {
+    let va = a[col], vb = b[col];
+    if (type === 'number') {
+      va = parseFloat(va) || 0; vb = parseFloat(vb) || 0;
+      return (va - vb) * dir;
+    }
+    if (type === 'date') {
+      va = va ? new Date(va).getTime() : 0; vb = vb ? new Date(vb).getTime() : 0;
+      return (va - vb) * dir;
+    }
+    return String(va || '').localeCompare(String(vb || '')) * dir;
+  });
+}
+
+function toggleSort(colName) {
+  if (sortState.col === colName) sortState.dir *= -1;
+  else { sortState.col = colName; sortState.dir = 1; }
+  applySorting();
+  currentPage = 0;
+  renderTable();
+}
+
+/* ===== TABLE RENDERING (paginated) ===== */
+function renderTable() {
+  const container = document.getElementById('table-container');
+  if (rawData.length === 0) {
+    container.innerHTML = '<div class="text-muted" style="padding:40px;text-align:center">Load or generate data to begin</div>';
+    document.getElementById('pagination-controls').innerHTML = '';
+    document.getElementById('row-count-label').textContent = '';
+    return;
+  }
+  const perPage = parseInt(document.getElementById('rows-per-page').value) || 100;
+  const totalPages = Math.ceil(processedData.length / perPage);
+  if (currentPage >= totalPages) currentPage = Math.max(0, totalPages - 1);
+  const start = currentPage * perPage;
+  const end = Math.min(start + perPage, processedData.length);
+  const pageData = processedData.slice(start, end);
+
+  // Build table
+  let html = '<table class="data-table"><thead><tr>';
+  columns.forEach(c => {
+    const arrow = sortState.col === c.name ? (sortState.dir === 1 ? ' ▲' : ' ▼') : '';
+    html += `<th onclick="toggleSort('${c.name.replace(/'/g, "\\'")}')">${escHtml(c.name)}<span class="sort-arrow">${arrow}</span></th>`;
+  });
+  html += '</tr></thead><tbody>';
+  pageData.forEach((row, ri) => {
+    html += '<tr>';
+    columns.forEach(c => {
+      let v = row[c.name];
+      const display = (v === '' || v === null || v === undefined) ? '<span style="color:var(--text-muted)">—</span>' : escHtml(String(v));
+      html += `<td>${display}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  // Pagination controls
+  const pag = document.getElementById('pagination-controls');
+  pag.innerHTML = `
+    <button onclick="goToPage(0)" ${currentPage===0?'disabled':''}>⏮</button>
+    <button onclick="goToPage(${currentPage-1})" ${currentPage===0?'disabled':''}>◀</button>
+    <span class="page-info">Page ${currentPage+1} of ${totalPages || 1} (${processedData.length} rows)</span>
+    <button onclick="goToPage(${currentPage+1})" ${currentPage>=totalPages-1?'disabled':''}>▶</button>
+    <button onclick="goToPage(${totalPages-1})" ${currentPage>=totalPages-1?'disabled':''}>⏭</button>`;
+  document.getElementById('row-count-label').textContent = `Showing ${start+1}–${end} of ${processedData.length}`;
+}
+
+function goToPage(p) {
+  const perPage = parseInt(document.getElementById('rows-per-page').value) || 100;
+  const totalPages = Math.ceil(processedData.length / perPage);
+  currentPage = Math.max(0, Math.min(p, totalPages - 1));
+  renderTable();
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ===== SIDEBAR ===== */
+function updateSidebar() {
+  const colList = document.getElementById('column-list');
+  if (columns.length === 0) { colList.innerHTML = '<div class="text-muted">Load data to see columns</div>'; return; }
+  let html = '';
+  columns.forEach(c => {
+    const missBadge = c.missingCount > 0 ? `<span class="missing-badge">${c.missingCount} missing</span>` : '';
+    html += `<div class="col-item"><span class="type-badge ${c.type}">${c.type}</span> ${escHtml(c.name)} ${missBadge}</div>`;
+  });
+  colList.innerHTML = html;
+
+  // Filters
+  const filtList = document.getElementById('filter-list');
+  if (columns.length === 0) { filtList.innerHTML = '—'; return; }
+  let fhtml = '';
+  columns.forEach(c => {
+    const val = filters[c.name] || '';
+    fhtml += `<div style="display:flex;align-items:center;gap:4px;margin-bottom:3px">
+      <span style="font-size:11px;color:var(--text-secondary);min-width:60px;overflow:hidden;text-overflow:ellipsis" title="${escHtml(c.name)}">${escHtml(c.name)}</span>
+      <input type="text" value="${escHtml(val)}" placeholder="filter..." style="flex:1;font-size:11px;padding:2px 4px"
+        oninput="setFilter('${c.name.replace(/'/g,"\\'")}', this.value)">
+    </div>`;
+  });
+  filtList.innerHTML = fhtml;
+
+  // Data info
+  const info = document.getElementById('data-info');
+  info.innerHTML = `<div>Rows: ${rawData.length}</div><div>Columns: ${columns.length}</div>
+    <div>Calculated: ${calculatedColumns.length}</div>
+    <div>Filtered: ${processedData.length}</div>`;
+}
+
+function setFilter(col, val) {
+  if (val) filters[col] = val; else delete filters[col];
+  applyFilters();
+}
+
+/* ===== EXPORT ===== */
+function exportCSV() {
+  if (processedData.length === 0) { alert('No data to export'); return; }
+  const headers = columns.map(c => c.name);
+  let csv = headers.map(h => `"${h}"`).join(',') + '\n';
+  processedData.forEach(row => {
+    csv += headers.map(h => {
+      const v = row[h];
+      return (v === '' || v === null || v === undefined) ? '' : `"${String(v).replace(/"/g,'""')}"`;
+    }).join(',') + '\n';
+  });
+  downloadBlob(csv, 'data_export.csv', 'text/csv');
+}
+
+function exportJSON() {
+  if (processedData.length === 0) { alert('No data to export'); return; }
+  downloadBlob(JSON.stringify(processedData, null, 2), 'data_export.json', 'application/json');
+}
+
+function downloadBlob(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ===== IMPORT JSON ===== */
+function importJSON() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.json';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const state = JSON.parse(ev.target.result);
+        if (state.rawData) {
+          rawData = state.rawData;
+          columns = state.columns || Object.keys(rawData[0] || {}).map(n => ({name:n,type:'string',missingCount:0,uniqueCount:0}));
+          colTypes = state.colTypes || {};
+          calculatedColumns = state.calculatedColumns || [];
+          filters = state.filters || {};
+          sortState = state.sortState || { col: null, dir: 1 };
+          computeColumnStats();
+          applyFilters();
+          updateSidebar();
+          if (state.dashPanels) { dashPanels = state.dashPanels; renderDashboard(); }
+          setStatus('Workspace imported');
+        } else {
+          alert('Invalid workspace JSON');
+        }
+      } catch (err) { alert('Parse error: ' + err.message); }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+/* ===== PERSISTENCE ===== */
+function saveWorkspace() {
+  const state = {
+    rawData: rawData.slice(0, 50000),
+    columns, colTypes, calculatedColumns, filters, sortState,
+    dashPanels,
+    timestamp: new Date().toISOString()
+  };
+  try {
+    localStorage.setItem('data_observatory_workspace', JSON.stringify(state));
+    setStatus('Workspace saved to localStorage');
+  } catch (e) { alert('Save failed (may be too large): ' + e.message); }
+}
+
+function loadWorkspace() {
+  const json = localStorage.getItem('data_observatory_workspace');
+  if (!json) { alert('No saved workspace found'); return; }
+  try {
+    const state = JSON.parse(json);
+    if (state.rawData) {
+      rawData = state.rawData;
+      columns = state.columns || [];
+      colTypes = state.colTypes || {};
+      calculatedColumns = state.calculatedColumns || [];
+      filters = state.filters || {};
+      sortState = state.sortState || { col: null, dir: 1 };
+      computeColumnStats();
+      applyFilters();
+      updateSidebar();
+      if (state.dashPanels) { dashPanels = state.dashPanels; renderDashboard(); }
+      setStatus('Workspace loaded from localStorage');
+    }
+  } catch (e) { alert('Load error: ' + e.message); }
+}
+
+function clearAll() {
+  if (!confirm('Clear all data?')) return;
+  rawData = []; processedData = []; columns = []; colTypes = {};
+  filters = {}; sortState = { col: null, dir: 1 }; calculatedColumns = [];
+  chartPanels = []; dashPanels = [];
+  renderTable(); updateSidebar(); clearCharts(); clearDashboard();
+  setStatus('Cleared');
+}
+
+/* ===== GROUP & AGGREGATE ===== */
+function showGroupAggModal() {
+  if (columns.length === 0) { alert('Load data first'); return; }
+  const colOpts = columns.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  const numCols = columns.filter(c => c.type === 'number');
+  const numOpts = numCols.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `<div class="modal">
+    <h3>Group & Aggregate</h3>
+    <div class="form-group"><label>Group By Column</label><select id="ga-groupby">${colOpts}</select></div>
+    <div class="form-group"><label>Aggregate Column</label><select id="ga-aggcol">${numOpts || '<option value="">(no numeric columns)</option>'}</select></div>
+    <div class="form-group"><label>Aggregation</label><select id="ga-fn">
+      <option value="count">Count</option><option value="sum">Sum</option><option value="mean">Mean</option>
+      <option value="median">Median</option><option value="min">Min</option><option value="max">Max</option>
+      <option value="stddev">Std Dev</option>
+    </select></div>
+    <div class="btn-row"><button onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+    <button class="primary" onclick="doGroupAgg(this)">Apply</button></div></div>`;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+}
+
+function doGroupAgg(btn) {
+  const groupBy = btn.closest('.modal').querySelector('#ga-groupby').value;
+  const aggCol = btn.closest('.modal').querySelector('#ga-aggcol').value;
+  const fn = btn.closest('.modal').querySelector('#ga-fn').value;
+  const groups = {};
+  processedData.forEach(row => {
+    const key = String(row[groupBy] || '');
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(row);
+  });
+  const result = Object.entries(groups).map(([key, rows]) => {
+    const obj = { [groupBy]: key };
+    if (aggCol) {
+      const vals = rows.map(r => parseFloat(r[aggCol]) || 0);
+      switch (fn) {
+        case 'count': obj[`${fn}_${aggCol}`] = vals.length; break;
+        case 'sum': obj[`${fn}_${aggCol}`] = vals.reduce((s,v)=>s+v,0); break;
+        case 'mean': obj[`${fn}_${aggCol}`] = vals.length ? vals.reduce((s,v)=>s+v,0)/vals.length : 0; break;
+        case 'median': { const sorted = vals.slice().sort((a,b)=>a-b); const m = Math.floor(sorted.length/2); obj[`${fn}_${aggCol}`] = sorted.length%2?sorted[m]:(sorted[m-1]+sorted[m])/2; break; }
+        case 'min': obj[`${fn}_${aggCol}`] = Math.min(...vals); break;
+        case 'max': obj[`${fn}_${aggCol}`] = Math.max(...vals); break;
+        case 'stddev': { const mean = vals.reduce((s,v)=>s+v,0)/vals.length; const sq = vals.reduce((s,v)=>s+(v-mean)**2,0); obj[`${fn}_${aggCol}`] = Math.sqrt(sq/vals.length); break; }
+      }
+    } else {
+      obj['count'] = rows.length;
+    }
+    return obj;
+  });
+  const headers = Object.keys(result[0] || {});
+  loadData(headers, result);
+  btn.closest('.modal-overlay').remove();
+  switchTab('data');
+}
+
+/* ===== PIVOT TABLE ===== */
+function showPivotModal() {
+  if (columns.length === 0) { alert('Load data first'); return; }
+  const colOpts = columns.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  const numCols = columns.filter(c => c.type === 'number');
+  const numOpts = numCols.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `<div class="modal">
+    <h3>Pivot Table</h3>
+    <div class="form-group"><label>Row Column</label><select id="pivot-row">${colOpts}</select></div>
+    <div class="form-group"><label>Column Column</label><select id="pivot-col">${colOpts}</select></div>
+    <div class="form-group"><label>Value Column</label><select id="pivot-val">${numOpts || '<option value="">(none)</option>'}</select></div>
+    <div class="form-group"><label>Aggregation</label><select id="pivot-fn">
+      <option value="count">Count</option><option value="sum">Sum</option><option value="mean">Mean</option>
+    </select></div>
+    <div class="btn-row"><button onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+    <button class="primary" onclick="doPivot(this)">Apply</button></div></div>`;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+}
+
+function doPivot(btn) {
+  const rowCol = btn.closest('.modal').querySelector('#pivot-row').value;
+  const colCol = btn.closest('.modal').querySelector('#pivot-col').value;
+  const valCol = btn.closest('.modal').querySelector('#pivot-val').value;
+  const fn = btn.closest('.modal').querySelector('#pivot-fn').value;
+  const rowVals = new Set(), colVals = new Set();
+  const cells = {};
+  processedData.forEach(r => {
+    const rv = String(r[rowCol] || ''); const cv = String(r[colCol] || '');
+    rowVals.add(rv); colVals.add(cv);
+    const key = rv + '|||' + cv;
+    if (!cells[key]) cells[key] = [];
+    if (valCol) cells[key].push(parseFloat(r[valCol]) || 0);
+    else cells[key].push(1);
+  });
+  const colArr = Array.from(colVals).sort();
+  const result = Array.from(rowVals).sort().map(rv => {
+    const obj = { [rowCol]: rv };
+    colArr.forEach(cv => {
+      const vals = cells[rv + '|||' + cv] || [];
+      let agg = 0;
+      if (fn === 'count') agg = vals.length;
+      else if (fn === 'sum') agg = vals.reduce((s,v)=>s+v,0);
+      else if (fn === 'mean') agg = vals.length ? vals.reduce((s,v)=>s+v,0)/vals.length : 0;
+      obj[cv] = Math.round(agg * 100) / 100;
+    });
+    return obj;
+  });
+  const headers = [rowCol, ...colArr];
+  loadData(headers, result);
+  btn.closest('.modal-overlay').remove();
+  switchTab('data');
+}
+
+/* ===== DESCRIPTIVE STATISTICS ===== */
+function showDescriptiveStats() {
+  switchTab('statistics');
+  const container = document.getElementById('stats-content');
+  const numCols = columns.filter(c => c.type === 'number');
+  if (numCols.length === 0) { container.innerHTML = '<div class="text-muted">No numeric columns found</div>'; return; }
+  let html = '<div class="stats-grid">';
+  numCols.forEach(c => {
+    const vals = processedData.map(r => parseFloat(r[c.name])).filter(v => !isNaN(v));
+    if (vals.length === 0) return;
+    vals.sort((a,b)=>a-b);
+    const n = vals.length;
+    const sum = vals.reduce((s,v)=>s+v,0);
+    const mean = sum/n;
+    const median = n%2?vals[Math.floor(n/2)]:(vals[n/2-1]+vals[n/2])/2;
+    const variance = vals.reduce((s,v)=>s+(v-mean)**2,0)/n;
+    const stddev = Math.sqrt(variance);
+    const p = (pct) => { const idx = Math.floor(pct/100*(n-1)); return vals[idx]; };
+    const missing = columns.find(cc=>cc.name===c.name)?.missingCount || 0;
+    html += `<div class="stat-card"><h4>${escHtml(c.name)}</h4><table>
+      <tr><td>Count</td><td>${n}</td></tr>
+      <tr><td>Missing</td><td>${missing}</td></tr>
+      <tr><td>Unique</td><td>${columns.find(cc=>cc.name===c.name)?.uniqueCount || '—'}</td></tr>
+      <tr><td>Min</td><td>${roundNum(vals[0])}</td></tr>
+      <tr><td>Max</td><td>${roundNum(vals[n-1])}</td></tr>
+      <tr><td>Mean</td><td>${roundNum(mean)}</td></tr>
+      <tr><td>Median</td><td>${roundNum(median)}</td></tr>
+      <tr><td>Std Dev</td><td>${roundNum(stddev)}</td></tr>
+      <tr><td>P25</td><td>${roundNum(p(25))}</td></tr>
+      <tr><td>P50</td><td>${roundNum(p(50))}</td></tr>
+      <tr><td>P75</td><td>${roundNum(p(75))}</td></tr>
+      <tr><td>P90</td><td>${roundNum(p(90))}</td></tr>
+      <tr><td>Sum</td><td>${roundNum(sum)}</td></tr>
+    </table></div>`;
+  });
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+function roundNum(v) {
+  if (typeof v !== 'number' || isNaN(v)) return '—';
+  if (Number.isInteger(v)) return v.toLocaleString();
+  return Math.abs(v) < 0.01 ? v.toExponential(4) : Math.round(v * 10000) / 10000;
+}
+
+/* ===== CORRELATION MATRIX ===== */
+function showCorrelationMatrix() {
+  switchTab('statistics');
+  const container = document.getElementById('stats-content');
+  const numCols = columns.filter(c => c.type === 'number');
+  if (numCols.length < 2) { container.innerHTML = '<div class="text-muted">Need at least 2 numeric columns</div>'; return; }
+  // Sample for performance
+  const sample = processedData.slice(0, Math.min(5000, processedData.length));
+  const colNames = numCols.map(c => c.name);
+  const matrix = [];
+  for (let i = 0; i < colNames.length; i++) {
+    matrix[i] = [];
+    for (let j = 0; j < colNames.length; j++) {
+      if (i === j) { matrix[i][j] = 1; continue; }
+      if (j < i) { matrix[i][j] = matrix[j][i]; continue; }
+      const xs = sample.map(r => parseFloat(r[colNames[i]]) || 0);
+      const ys = sample.map(r => parseFloat(r[colNames[j]]) || 0);
+      matrix[i][j] = pearson(xs, ys);
+    }
+  }
+  let html = '<h3 style="margin-bottom:12px">Pearson Correlation Matrix</h3><div class="corr-matrix"><table><tr><th></th>';
+  colNames.forEach(n => html += `<th>${escHtml(n)}</th>`);
+  html += '</tr>';
+  for (let i = 0; i < colNames.length; i++) {
+    html += `<tr><th>${escHtml(colNames[i])}</th>`;
+    for (let j = 0; j < colNames.length; j++) {
+      const v = matrix[i][j];
+      const bg = corrColor(v);
+      html += `<td style="background:${bg};color:${Math.abs(v)>0.5?'#fff':'var(--text-primary)'}">${v.toFixed(3)}</td>`;
+    }
+    html += '</tr>';
+  }
+  html += '</table></div>';
+  container.innerHTML = html;
+}
+
+function pearson(xs, ys) {
+  const n = Math.min(xs.length, ys.length);
+  if (n < 2) return 0;
+  let sx=0,sy=0,sxy=0,sx2=0,sy2=0;
+  for (let i=0;i<n;i++){sx+=xs[i];sy+=ys[i];sxy+=xs[i]*ys[i];sx2+=xs[i]*xs[i];sy2+=ys[i]*ys[i];}
+  const num = n*sxy - sx*sy;
+  const den = Math.sqrt((n*sx2-sx*sx)*(n*sy2-sy*sy));
+  return den===0?0:num/den;
+}
+
+function corrColor(v) {
+  if (v > 0.8) return 'rgba(63,185,80,0.7)';
+  if (v > 0.5) return 'rgba(63,185,80,0.4)';
+  if (v > 0.2) return 'rgba(63,185,80,0.2)';
+  if (v < -0.8) return 'rgba(248,81,73,0.7)';
+  if (v < -0.5) return 'rgba(248,81,73,0.4)';
+  if (v < -0.2) return 'rgba(248,81,73,0.2)';
+  return 'transparent';
+}
+
+/* ===== CHART SYSTEM ===== */
+const CHART_COLORS = ['#58a6ff','#3fb950','#d29922','#f85149','#bc8cff','#f778ba','#79c0ff','#56d364','#ffa657','#ff7b72'];
+
+function addChartPanel(type) {
+  const id = 'chart-' + (chartIdCounter++);
+  chartPanels.push({ id, type });
+  renderChartPanel(id, type);
+  wireChartInteractions();
+}
+
+function clearCharts() {
+  chartPanels = [];
+  document.getElementById('charts-grid').innerHTML = '';
+}
+
+function renderChartPanel(id, type) {
+  const grid = document.getElementById('charts-grid');
+  const panel = document.createElement('div');
+  panel.className = 'chart-panel';
+  panel.id = id;
+  const numCols = columns.filter(c => c.type === 'number');
+  const allCols = columns;
+  const colOpts = allCols.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  const numColOpts = numCols.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+
+  let controlsHtml = '';
+  if (type === 'line' || type === 'bar' || type === 'stackedbar') {
+    controlsHtml = `<select id="${id}-x" onchange="redrawChart('${id}')">${colOpts}</select>
+      <select id="${id}-y" onchange="redrawChart('${id}')">${numColOpts}</select>
+      <select id="${id}-group" onchange="redrawChart('${id}')"><option value="">(no group)</option>${colOpts}</select>`;
+  } else if (type === 'scatter') {
+    controlsHtml = `<select id="${id}-x" onchange="redrawChart('${id}')">${numColOpts}</select>
+      <select id="${id}-y" onchange="redrawChart('${id}')">${numColOpts}</select>`;
+  } else if (type === 'histogram') {
+    controlsHtml = `<select id="${id}-col" onchange="redrawChart('${id}')">${numColOpts}</select>
+      <input id="${id}-bins" type="number" value="20" min="2" max="200" style="width:60px" onchange="redrawChart('${id}')">`;
+  } else if (type === 'heatmap') {
+    controlsHtml = `<select id="${id}-row" onchange="redrawChart('${id}')">${colOpts}</select>
+      <select id="${id}-col2" onchange="redrawChart('${id}')">${colOpts}</select>
+      <select id="${id}-val" onchange="redrawChart('${id}')">${numColOpts}</select>`;
+  } else if (type === 'pie') {
+    controlsHtml = `<select id="${id}-col" onchange="redrawChart('${id}')">${colOpts}</select>`;
+  }
+
+  panel.innerHTML = `<div class="chart-controls">${controlsHtml}
+    <button style="font-size:11px" onclick="removeChartPanel('${id}')">✕</button></div>
+    <canvas id="${id}-canvas" height="300"></canvas>`;
+  grid.appendChild(panel);
+
+  // Set up canvas resize
+  const canvas = panel.querySelector('canvas');
+  setTimeout(() => redrawChart(id), 50);
+}
+
+function removeChartPanel(id) {
+  const el = document.getElementById(id);
+  if (el) el.remove();
+  chartPanels = chartPanels.filter(c => c.id !== id);
+}
+
+function redrawAllCharts() {
+  chartPanels.forEach(c => redrawChart(c.id));
+}
+
+function redrawChart(id) {
+  const panel = document.getElementById(id);
+  if (!panel) return;
+  const canvas = panel.querySelector('canvas');
+  if (!canvas) return;
+  const type = chartPanels.find(c => c.id === id)?.type;
+  if (!type) return;
+
+  // Responsive sizing
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const w = Math.max(rect.width - 24, 200);
+  const h = 300;
+  canvas.width = w * (window.devicePixelRatio || 1);
+  canvas.height = h * (window.devicePixelRatio || 1);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(window.devicePixelRatio || 1, window.devicePixelRatio || 1);
+  ctx.clearRect(0, 0, w, h);
+
+  const data = processedData;
+  if (data.length === 0) {
+    ctx.fillStyle = '#8b949e'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('No data', w/2, h/2);
+    return;
+  }
+
+  switch(type) {
+    case 'line': drawLineChart(ctx, w, h, id, data); break;
+    case 'bar': drawBarChart(ctx, w, h, id, data, false); break;
+    case 'stackedbar': drawBarChart(ctx, w, h, id, data, true); break;
+    case 'scatter': drawScatterChart(ctx, w, h, id, data); break;
+    case 'histogram': drawHistogram(ctx, w, h, id, data); break;
+    case 'heatmap': drawHeatMap(ctx, w, h, id, data); break;
+    case 'pie': drawPieChart(ctx, w, h, id, data); break;
+  }
+}
+
+/* ===== CHART DRAWING FUNCTIONS ===== */
+function getChartMargins(w, h) {
+  return { left: 60, right: 20, top: 20, bottom: 50 };
+}
+
+function drawAxes(ctx, w, h, m, xLabels, yMin, yMax, xTitle, yTitle) {
+  const pw = w - m.left - m.right;
+  const ph = h - m.top - m.bottom;
+  ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+  // Y axis grid
+  const yTicks = 5;
+  ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+  for (let i = 0; i <= yTicks; i++) {
+    const val = yMin + (yMax - yMin) * i / yTicks;
+    const y = m.top + ph - (ph * i / yTicks);
+    ctx.beginPath(); ctx.moveTo(m.left, y); ctx.lineTo(w - m.right, y); ctx.stroke();
+    ctx.fillText(formatNum(val), m.left - 5, y + 3);
+  }
+  // X axis labels
+  ctx.textAlign = 'center';
+  const maxLabels = Math.min(xLabels.length, Math.floor(pw / 60));
+  const step = Math.max(1, Math.ceil(xLabels.length / maxLabels));
+  for (let i = 0; i < xLabels.length; i += step) {
+    const x = m.left + (i + 0.5) * pw / xLabels.length;
+    ctx.fillText(xLabels[i], x, h - m.bottom + 20);
+  }
+  // Axis titles
+  if (xTitle) { ctx.fillStyle = '#e6edf3'; ctx.font = '11px sans-serif'; ctx.fillText(xTitle, m.left + pw/2, h - 5); }
+  if (yTitle) { ctx.save(); ctx.translate(12, m.top + ph/2); ctx.rotate(-Math.PI/2); ctx.fillStyle = '#e6edf3'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(yTitle, 0, 0); ctx.restore(); }
+}
+
+function formatNum(v) {
+  if (Math.abs(v) >= 1e9) return (v/1e9).toFixed(1)+'B';
+  if (Math.abs(v) >= 1e6) return (v/1e6).toFixed(1)+'M';
+  if (Math.abs(v) >= 1e3) return (v/1e3).toFixed(1)+'K';
+  if (Number.isInteger(v)) return String(v);
+  return v.toFixed(2);
+}
+
+function drawLineChart(ctx, w, h, id, data) {
+  const m = getChartMargins(w, h);
+  const pw = w - m.left - m.right, ph = h - m.top - m.bottom;
+  const xCol = document.getElementById(id+'-x')?.value;
+  const yCol = document.getElementById(id+'-y')?.value;
+  const groupCol = document.getElementById(id+'-group')?.value;
+  if (!xCol || !yCol) return;
+
+  // Group data
+  const groups = {};
+  data.forEach(r => {
+    const key = groupCol ? String(r[groupCol]||'') : '_all';
+    if (!groups[key]) groups[key] = {};
+    const xk = String(r[xCol]||'');
+    if (!groups[key][xk]) groups[key][xk] = [];
+    groups[key][xk].push(parseFloat(r[yCol])||0);
+  });
+
+  // Get sorted x values (union)
+  const allX = new Set();
+  Object.values(groups).forEach(g => Object.keys(g).forEach(k => allX.add(k)));
+  const xKeys = Array.from(allX).sort();
+  const xIndex = {};
+  xKeys.forEach((k,i) => xIndex[k] = i);
+
+  // Compute y range
+  let yMin = Infinity, yMax = -Infinity;
+  const seriesData = [];
+  let sIdx = 0;
+  for (const [key, xMap] of Object.entries(groups)) {
+    const points = xKeys.map(xk => {
+      const vals = xMap[xk];
+      if (!vals || vals.length === 0) return null;
+      const avg = vals.reduce((s,v)=>s+v,0)/vals.length;
+      if (avg < yMin) yMin = avg;
+      if (avg > yMax) yMax = avg;
+      return avg;
+    });
+    seriesData.push({ label: key || 'All', points });
+    sIdx++;
+  }
+  if (yMin === Infinity) { yMin = 0; yMax = 1; }
+  if (yMin === yMax) { yMin -= 1; yMax += 1; }
+  const yPad = (yMax - yMin) * 0.05;
+  yMin -= yPad; yMax += yPad;
+
+  drawAxes(ctx, w, h, m, xKeys, yMin, yMax, xCol, yCol);
+
+  // Draw lines
+  seriesData.forEach((series, si) => {
+    ctx.strokeStyle = CHART_COLORS[si % CHART_COLORS.length];
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    let started = false;
+    series.points.forEach((val, xi) => {
+      if (val === null) return;
+      const x = m.left + (xi + 0.5) * pw / xKeys.length;
+      const y = m.top + ph - ((val - yMin) / (yMax - yMin)) * ph;
+      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  });
+
+  // Legend
+  if (groupCol) {
+    let lx = m.left + 5;
+    seriesData.forEach((s, i) => {
+      ctx.fillStyle = CHART_COLORS[i % CHART_COLORS.length];
+      ctx.fillRect(lx, m.top + 5, 12, 12);
+      ctx.fillStyle = '#e6edf3'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(s.label, lx + 16, m.top + 15);
+      lx += ctx.measureText(s.label).width + 30;
+    });
+  }
+
+  // Tooltip on hover
+  setupChartTooltip(ctx, w, h, id, xKeys, yMin, yMax, m, seriesData, pw, ph);
+}
+
+function drawBarChart(ctx, w, h, id, data, stacked) {
+  const m = getChartMargins(w, h);
+  const pw = w - m.left - m.right, ph = h - m.top - m.bottom;
+  const xCol = document.getElementById(id+'-x')?.value;
+  const yCol = document.getElementById(id+'-y')?.value;
+  const groupCol = document.getElementById(id+'-group')?.value;
+  if (!xCol || !yCol) return;
+
+  const groups = {};
+  data.forEach(r => {
+    const xk = String(r[xCol]||'');
+    if (!groups[xk]) groups[xk] = {};
+    const gk = groupCol ? String(r[groupCol]||'') : '_all';
+    if (!groups[xk][gk]) groups[xk][gk] = 0;
+    groups[xk][gk] += parseFloat(r[yCol])||0;
+  });
+
+  const xKeys = Object.keys(groups).sort();
+  const subGroups = new Set();
+  xKeys.forEach(xk => Object.keys(groups[xk]).forEach(gk => subGroups.add(gk)));
+  const subArr = Array.from(subGroups).sort();
+
+  let yMin = 0, yMax = -Infinity;
+  if (stacked) {
+    xKeys.forEach(xk => {
+      let total = 0;
+      subArr.forEach(gk => { total += groups[xk][gk] || 0; });
+      if (total > yMax) yMax = total;
+    });
+  } else {
+    xKeys.forEach(xk => subArr.forEach(gk => {
+      const v = groups[xk][gk] || 0;
+      if (v > yMax) yMax = v;
+    }));
+  }
+  if (yMax === -Infinity) yMax = 1;
+  yMax *= 1.1;
+
+  drawAxes(ctx, w, h, m, xKeys, yMin, yMax, xCol, yCol);
+
+  const barGroupWidth = pw / xKeys.length;
+  const nSub = subArr.length || 1;
+  const barWidth = stacked ? barGroupWidth * 0.7 : barGroupWidth * 0.7 / nSub;
+
+  xKeys.forEach((xk, xi) => {
+    const baseX = m.left + xi * barGroupWidth + barGroupWidth * 0.15;
+    if (stacked) {
+      let cumY = 0;
+      subArr.forEach((gk, si) => {
+        const v = groups[xk][gk] || 0;
+        const barH = (v / (yMax - yMin)) * ph;
+        ctx.fillStyle = CHART_COLORS[si % CHART_COLORS.length];
+        ctx.fillRect(baseX, m.top + ph - cumY - barH, barWidth, barH);
+        cumY += barH;
+      });
+    } else {
+      subArr.forEach((gk, si) => {
+        const v = groups[xk][gk] || 0;
+        const barH = (v / (yMax - yMin)) * ph;
+        ctx.fillStyle = CHART_COLORS[si % CHART_COLORS.length];
+        ctx.fillRect(baseX + si * barWidth, m.top + ph - barH, barWidth - 1, barH);
+      });
+    }
+  });
+
+  // Legend
+  if (groupCol && subArr.length > 1) {
+    let lx = m.left + 5;
+    subArr.forEach((gk, i) => {
+      ctx.fillStyle = CHART_COLORS[i % CHART_COLORS.length];
+      ctx.fillRect(lx, m.top + 5, 12, 12);
+      ctx.fillStyle = '#e6edf3'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(gk, lx + 16, m.top + 15);
+      lx += ctx.measureText(gk).width + 30;
+    });
+  }
+}
+
+function drawScatterChart(ctx, w, h, id, data) {
+  const m = getChartMargins(w, h);
+  const pw = w - m.left - m.right, ph = h - m.top - m.bottom;
+  const xCol = document.getElementById(id+'-x')?.value;
+  const yCol = document.getElementById(id+'-y')?.value;
+  if (!xCol || !yCol) return;
+
+  const xs = data.map(r => parseFloat(r[xCol])||0);
+  const ys = data.map(r => parseFloat(r[yCol])||0);
+  let xMin = Math.min(...xs), xMax = Math.max(...xs);
+  let yMin = Math.min(...ys), yMax = Math.max(...ys);
+  if (xMin === xMax) { xMin -= 1; xMax += 1; }
+  if (yMin === yMax) { yMin -= 1; yMax += 1; }
+  const xPad = (xMax-xMin)*0.05, yPad = (yMax-yMin)*0.05;
+  xMin -= xPad; xMax += xPad; yMin -= yPad; yMax += yPad;
+
+  // Axes
+  ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif';
+  for (let i = 0; i <= 5; i++) {
+    const val = xMin + (xMax-xMin)*i/5;
+    const x = m.left + pw*i/5;
+    ctx.beginPath(); ctx.moveTo(x, m.top); ctx.lineTo(x, m.top+ph); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.fillText(formatNum(val), x, h-m.bottom+15);
+  }
+  for (let i = 0; i <= 5; i++) {
+    const val = yMin + (yMax-yMin)*i/5;
+    const y = m.top + ph - ph*i/5;
+    ctx.beginPath(); ctx.moveTo(m.left, y); ctx.lineTo(w-m.right, y); ctx.stroke();
+    ctx.textAlign = 'right'; ctx.fillText(formatNum(val), m.left-5, y+3);
+  }
+
+  // Points (sample for performance)
+  const maxPoints = 2000;
+  const step = data.length > maxPoints ? Math.ceil(data.length/maxPoints) : 1;
+  ctx.fillStyle = 'rgba(88,166,255,0.5)';
+  for (let i = 0; i < data.length; i += step) {
+    const x = m.left + ((parseFloat(data[i][xCol])||0) - xMin)/(xMax-xMin)*pw;
+    const y = m.top + ph - ((parseFloat(data[i][yCol])||0) - yMin)/(yMax-yMin)*ph;
+    ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI*2); ctx.fill();
+  }
+
+  // Axis labels
+  ctx.fillStyle = '#e6edf3'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(xCol, m.left+pw/2, h-5);
+  ctx.save(); ctx.translate(12, m.top+ph/2); ctx.rotate(-Math.PI/2); ctx.fillText(yCol, 0, 0); ctx.restore();
+}
+
+function drawHistogram(ctx, w, h, id, data) {
+  const m = getChartMargins(w, h);
+  const pw = w - m.left - m.right, ph = h - m.top - m.bottom;
+  const col = document.getElementById(id+'-col')?.value;
+  const bins = parseInt(document.getElementById(id+'-bins')?.value) || 20;
+  if (!col) return;
+
+  const vals = data.map(r => parseFloat(r[col])).filter(v => !isNaN(v));
+  if (vals.length === 0) return;
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const range = max - min || 1;
+  const binWidth = range / bins;
+  const counts = new Array(bins).fill(0);
+  vals.forEach(v => {
+    let idx = Math.floor((v - min) / binWidth);
+    if (idx >= bins) idx = bins - 1;
+    if (idx < 0) idx = 0;
+    counts[idx]++;
+  });
+  const maxCount = Math.max(...counts);
+
+  drawAxes(ctx, w, h, m, counts.map((_,i) => formatNum(min + i*binWidth)), 0, maxCount * 1.1, col, 'Count');
+
+  const barW = pw / bins;
+  ctx.fillStyle = 'rgba(88,166,255,0.7)';
+  counts.forEach((c, i) => {
+    const barH = (c / (maxCount * 1.1)) * ph;
+    ctx.fillRect(m.left + i * barW + 1, m.top + ph - barH, barW - 2, barH);
+  });
+}
+
+function drawHeatMap(ctx, w, h, id, data) {
+  const m = { left: 80, right: 20, top: 20, bottom: 60 };
+  const pw = w - m.left - m.right, ph = h - m.top - m.bottom;
+  const rowCol = document.getElementById(id+'-row')?.value;
+  const colCol = document.getElementById(id+'-col2')?.value;
+  const valCol = document.getElementById(id+'-val')?.value;
+  if (!rowCol || !colCol || !valCol) return;
+
+  const rowSet = new Set(), colSet = new Set();
+  const cells = {};
+  data.forEach(r => {
+    const rv = String(r[rowCol]||''); const cv = String(r[colCol]||'');
+    rowSet.add(rv); colSet.add(cv);
+    const key = rv+'|||'+cv;
+    if (!cells[key]) cells[key] = [];
+    cells[key].push(parseFloat(r[valCol])||0);
+  });
+  const rows = Array.from(rowSet).sort().slice(0, 30);
+  const cols = Array.from(colSet).sort().slice(0, 30);
+  if (rows.length === 0 || cols.length === 0) return;
+
+  const cellW = pw / cols.length, cellH = ph / rows.length;
+  let minV = Infinity, maxV = -Infinity;
+  rows.forEach(rv => cols.forEach(cv => {
+    const vals = cells[rv+'|||'+cv] || [];
+    const avg = vals.length ? vals.reduce((s,v)=>s+v,0)/vals.length : 0;
+    if (avg < minV) minV = avg;
+    if (avg > maxV) maxV = avg;
+  }));
+  if (minV === maxV) { minV -= 1; maxV += 1; }
+
+  rows.forEach((rv, ri) => {
+    cols.forEach((cv, ci) => {
+      const vals = cells[rv+'|||'+cv] || [];
+      const avg = vals.length ? vals.reduce((s,v)=>s+v,0)/vals.length : 0;
+      const t = (avg - minV) / (maxV - minV);
+      ctx.fillStyle = heatColor(t);
+      ctx.fillRect(m.left + ci*cellW, m.top + ri*cellH, cellW-1, cellH-1);
+    });
+  });
+
+  // Labels
+  ctx.fillStyle = '#8b949e'; ctx.font = '9px sans-serif';
+  ctx.textAlign = 'right';
+  rows.forEach((rv, ri) => { if (ri < 20) ctx.fillText(rv.substring(0,10), m.left-3, m.top+ri*cellH+cellH/2+3); });
+  ctx.textAlign = 'center';
+  cols.forEach((cv, ci) => { if (ci < 20) { ctx.save(); ctx.translate(m.left+ci*cellW+cellW/2, m.top+ph+5); ctx.rotate(-0.5); ctx.fillText(cv.substring(0,10), 0, 0); ctx.restore(); } });
+}
+
+function heatColor(t) {
+  // Blue to Red
+  const r = Math.round(t * 200 + 30);
+  const g = Math.round((1 - Math.abs(t - 0.5) * 2) * 100 + 50);
+  const b = Math.round((1 - t) * 200 + 30);
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawPieChart(ctx, w, h, id, data) {
+  const col = document.getElementById(id+'-col')?.value;
+  if (!col) return;
+  const counts = {};
+  data.forEach(r => {
+    const k = String(r[col]||'');
+    counts[k] = (counts[k]||0) + 1;
+  });
+  const entries = Object.entries(counts).sort((a,b) => b[1]-a[1]).slice(0, 12);
+  const total = entries.reduce((s,e) => s+e[1], 0);
+  if (total === 0) return;
+
+  const cx = w * 0.4, cy = h / 2;
+  const r = Math.min(w * 0.3, h * 0.4);
+  const innerR = r * 0.5; // donut
+
+  let startAngle = -Math.PI / 2;
+  entries.forEach(([label, count], i) => {
+    const sliceAngle = (count / total) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(startAngle) * innerR, cy + Math.sin(startAngle) * innerR);
+    ctx.arc(cx, cy, r, startAngle, startAngle + sliceAngle);
+    ctx.arc(cx, cy, innerR, startAngle + sliceAngle, startAngle, true);
+    ctx.closePath();
+    ctx.fillStyle = CHART_COLORS[i % CHART_COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = '#0f1117'; ctx.lineWidth = 1; ctx.stroke();
+    startAngle += sliceAngle;
+  });
+
+  // Legend
+  let ly = 20;
+  entries.forEach(([label, count], i) => {
+    const lx = w * 0.72;
+    ctx.fillStyle = CHART_COLORS[i % CHART_COLORS.length];
+    ctx.fillRect(lx, ly, 12, 12);
+    ctx.fillStyle = '#e6edf3'; ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+    const pct = ((count/total)*100).toFixed(1);
+    ctx.fillText(`${label} (${pct}%)`, lx + 18, ly + 10);
+    ly += 20;
+  });
+}
+
+function setupChartTooltip(ctx, w, h, id, xKeys, yMin, yMax, m, seriesData, pw, ph) {
+  const canvas = document.getElementById(id+'-canvas');
+  if (!canvas) return;
+  canvas.onmousemove = function(e) {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const tooltip = document.getElementById('chart-tooltip');
+    if (mx < m.left || mx > w - m.right || my < m.top || my > h - m.bottom) {
+      tooltip.style.display = 'none'; return;
+    }
+    const xi = Math.floor((mx - m.left) / pw * xKeys.length);
+    if (xi < 0 || xi >= xKeys.length) { tooltip.style.display = 'none'; return; }
+    let text = xKeys[xi] + '\n';
+    seriesData.forEach(s => {
+      if (s.points[xi] !== null && s.points[xi] !== undefined) {
+        text += `${s.label}: ${roundNum(s.points[xi])}\n`;
+      }
+    });
+    tooltip.textContent = text;
+    tooltip.style.display = 'block';
+    tooltip.style.left = (e.clientX + 12) + 'px';
+    tooltip.style.top = (e.clientY - 10) + 'px';
+  };
+  canvas.onmouseleave = function() {
+    document.getElementById('chart-tooltip').style.display = 'none';
+  };
+}
+
+/* ===== CHART ZOOM & SELECTION ===== */
+// Per-chart zoom state: zoomLevel (>=1) and panOffset (0..1 of extra range)
+const chartZoomState = {};
+function getZoomState(id) {
+  if (!chartZoomState[id]) chartZoomState[id] = { zoom: 1, pan: 0 };
+  return chartZoomState[id];
+}
+function setupChartZoom(id) {
+  const canvas = document.getElementById(id + '-canvas');
+  if (!canvas || canvas._zoomWired) return;
+  canvas._zoomWired = true;
+  canvas.addEventListener('wheel', function(e) {
+    const zs = getZoomState(id);
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+    const newZoom = Math.min(20, Math.max(1, zs.zoom * factor));
+    // Keep pan proportionally centered on cursor fraction
+    const rect = canvas.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (e.clientX - rect.left - 50) / (rect.width - 100)));
+    zs.pan = Math.min(1, Math.max(0, frac));
+    zs.zoom = newZoom;
+    if (zs.zoom === 1) zs.pan = 0;
+    redrawChartById(id);
+  }, { passive: false });
+}
+function visibleXRange(id, totalKeys) {
+  const zs = getZoomState(id);
+  if (zs.zoom <= 1) return [0, totalKeys];
+  const visible = Math.max(2, Math.floor(totalKeys / zs.zoom));
+  const maxStart = Math.max(0, totalKeys - visible);
+  const start = Math.round(zs.pan * maxStart);
+  return [start, Math.min(totalKeys, start + visible)];
+}
+function redrawChartById(id) {
+  if (typeof redrawDashChart === 'function' && document.getElementById(id)) {
+    redrawDashChart(id);
+  } else if (typeof redrawChart === 'function') {
+    redrawChart(id);
+  }
+}
+// Per-chart selection state: Set of clicked x-indexes (highlighted)
+const chartSelectionState = {};
+function getSelectionSet(id) {
+  if (!chartSelectionState[id]) chartSelectionState[id] = new Set();
+  return chartSelectionState[id];
+}
+function setupChartSelection(id) {
+  const canvas = document.getElementById(id + '-canvas');
+  if (!canvas || canvas._selWired) return;
+  canvas._selWired = true;
+  canvas.style.cursor = 'crosshair';
+  canvas.addEventListener('click', function(e) {
+    const sel = getSelectionSet(id);
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const plotLeft = 55, plotRight = rect.width - 20;
+    if (mx < plotLeft || mx > plotRight) { sel.clear(); return; }
+    const frac = (mx - plotLeft) / (plotRight - plotLeft);
+    const zs = getZoomState(id);
+    const totalKeys = chartXKeyCache[id] ? chartXKeyCache[id].length : 0;
+    if (!totalKeys) return;
+    const [start, end] = visibleXRange(id, totalKeys);
+    const visibleCount = end - start;
+    const idx = start + Math.min(visibleCount - 1, Math.floor(frac * visibleCount));
+    if (e.ctrlKey || e.metaKey) {
+      if (sel.has(idx)) sel.delete(idx); else sel.add(idx);
+    } else {
+      if (sel.has(idx) && sel.size === 1) sel.clear();
+      else { sel.clear(); sel.add(idx); }
+    }
+    setStatus('Selected ' + sel.size + ' point(s) in chart ' + id);
+    redrawChartById(id);
+  });
+}
+const chartXKeyCache = {};
+function registerChartXKeys(id, keys) { chartXKeyCache[id] = keys; }
+function isSelected(id, idx) { return getSelectionSet(id).has(idx); }
+
+/* ===== DASHBOARD SYSTEM ===== */
+function addDashPanel() {
+  const id = 'dash-' + (dashPanelIdCounter++);
+  const types = ['line','bar','scatter','histogram','pie','heatmap'];
+  const type = types[Math.floor(Math.random() * types.length)];
+  dashPanels.push({ id, type, x: 20 + dashPanels.length * 20, y: 20 + dashPanels.length * 20, w: 400, h: 300 });
+  renderDashPanel(id, type);
+}
+
+function clearDashboard() {
+  dashPanels = [];
+  document.getElementById('dashboard-area').innerHTML = '';
+}
+
+function renderDashboard() {
+  document.getElementById('dashboard-area').innerHTML = '';
+  dashPanels.forEach(dp => renderDashPanel(dp.id, dp.type));
+}
+
+function renderDashPanel(id, type) {
+  const area = document.getElementById('dashboard-area');
+  const dp = dashPanels.find(d => d.id === id);
+  if (!dp) return;
+
+  const panel = document.createElement('div');
+  panel.className = 'dash-panel';
+  panel.id = id;
+  panel.style.cssText = `left:${dp.x}px;top:${dp.y}px;width:${dp.w}px;height:${dp.h}px`;
+
+  const numCols = columns.filter(c => c.type === 'number');
+  const allCols = columns;
+  const colOpts = allCols.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  const numColOpts = numCols.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+
+  let controlsHtml = '';
+  if (type === 'line' || type === 'bar') {
+    controlsHtml = `<select id="${id}-x" onchange="redrawDashChart('${id}')">${colOpts}</select>
+      <select id="${id}-y" onchange="redrawDashChart('${id}')">${numColOpts}</select>`;
+  } else if (type === 'scatter') {
+    controlsHtml = `<select id="${id}-x" onchange="redrawDashChart('${id}')">${numColOpts}</select>
+      <select id="${id}-y" onchange="redrawDashChart('${id}')">${numColOpts}</select>`;
+  } else if (type === 'histogram') {
+    controlsHtml = `<select id="${id}-col" onchange="redrawDashChart('${id}')">${numColOpts}</select>`;
+  } else if (type === 'pie') {
+    controlsHtml = `<select id="${id}-col" onchange="redrawDashChart('${id}')">${colOpts}</select>`;
+  } else if (type === 'heatmap') {
+    controlsHtml = `<select id="${id}-row" onchange="redrawDashChart('${id}')">${colOpts}</select>
+      <select id="${id}-col2" onchange="redrawDashChart('${id}')">${colOpts}</select>
+      <select id="${id}-val" onchange="redrawDashChart('${id}')">${numColOpts}</select>`;
+  }
+
+  panel.innerHTML = `<div class="dash-header" data-id="${id}">
+      <span>${type.charAt(0).toUpperCase()+type.slice(1)} Chart</span>
+      <button class="close-btn" onclick="removeDashPanel('${id}')">✕</button>
+    </div>
+    <div class="dash-body">
+      <div class="chart-controls" style="margin-bottom:4px">${controlsHtml}</div>
+      <canvas id="${id}-canvas"></canvas>
+    </div>
+    <div class="resize-handle" data-id="${id}"></div>`;
+  area.appendChild(panel);
+
+  // Drag to move
+  const header = panel.querySelector('.dash-header');
+  let isDragging = false, dragOffX, dragOffY;
+  header.addEventListener('mousedown', e => {
+    if (e.target.classList.contains('close-btn')) return;
+    isDragging = true;
+    dragOffX = e.clientX - panel.offsetLeft;
+    dragOffY = e.clientY - panel.offsetTop;
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    panel.style.left = (e.clientX - dragOffX) + 'px';
+    panel.style.top = (e.clientY - dragOffY) + 'px';
+    dp.x = e.clientX - dragOffX;
+    dp.y = e.clientY - dragOffY;
+  });
+  document.addEventListener('mouseup', () => { isDragging = false; });
+
+  // Resize
+  const handle = panel.querySelector('.resize-handle');
+  let isResizing = false, startW, startH, startMX, startMY;
+  handle.addEventListener('mousedown', e => {
+    isResizing = true;
+    startW = panel.offsetWidth; startH = panel.offsetHeight;
+    startMX = e.clientX; startMY = e.clientY;
+    e.preventDefault(); e.stopPropagation();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!isResizing) return;
+    const newW = Math.max(200, startW + e.clientX - startMX);
+    const newH = Math.max(150, startH + e.clientY - startMY);
+    panel.style.width = newW + 'px';
+    panel.style.height = newH + 'px';
+    dp.w = newW; dp.h = newH;
+    redrawDashChart(id);
+  });
+  document.addEventListener('mouseup', () => { if (isResizing) { isResizing = false; redrawDashChart(id); } });
+
+  setTimeout(() => redrawDashChart(id), 100);
+}
+
+function removeDashPanel(id) {
+  const el = document.getElementById(id);
+  if (el) el.remove();
+  dashPanels = dashPanels.filter(d => d.id !== id);
+}
+
+function redrawAllDashPanels() {
+  dashPanels.forEach(dp => redrawDashChart(dp.id));
+}
+
+function redrawDashChart(id) {
+  const dp = dashPanels.find(d => d.id === id);
+  if (!dp) return;
+  const panel = document.getElementById(id);
+  if (!panel) return;
+  const canvas = panel.querySelector('canvas');
+  if (!canvas) return;
+
+  const body = panel.querySelector('.dash-body');
+  const controls = body.querySelector('.chart-controls');
+  const controlsH = controls ? controls.offsetHeight + 4 : 0;
+  const w = panel.offsetWidth - 16;
+  const h = panel.offsetHeight - 40 - controlsH;
+  if (w <= 0 || h <= 0) return;
+
+  canvas.width = w * (window.devicePixelRatio || 1);
+  canvas.height = h * (window.devicePixelRatio || 1);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(window.devicePixelRatio || 1, window.devicePixelRatio || 1);
+  ctx.clearRect(0, 0, w, h);
+
+  const data = processedData;
+  if (data.length === 0) {
+    ctx.fillStyle = '#8b949e'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('No data', w/2, h/2);
+    return;
+  }
+
+  // Temporarily create hidden selects for the chart functions to read
+  // We reuse the same drawing functions by creating temp elements
+  const type = dp.type;
+  switch(type) {
+    case 'line': drawLineChart(ctx, w, h, id, data); break;
+    case 'bar': drawBarChart(ctx, w, h, id, data, false); break;
+    case 'scatter': drawScatterChart(ctx, w, h, id, data); break;
+    case 'histogram': drawHistogram(ctx, w, h, id, data); break;
+    case 'heatmap': drawHeatMap(ctx, w, h, id, data); break;
+    case 'pie': drawPieChart(ctx, w, h, id, data); break;
+  }
+}
+
+/* ===== WINDOW RESIZE HANDLER ===== */
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    redrawAllCharts();
+    redrawAllDashPanels();
+  }, 200);
+});
+
+/* ===== INIT ===== */
+document.addEventListener('DOMContentLoaded', () => {
+  // Auto-load from localStorage if available
+  const saved = localStorage.getItem('data_observatory_workspace');
+  if (saved) {
+    try {
+      const state = JSON.parse(saved);
+      if (state.rawData && state.rawData.length > 0) {
+        // Don't auto-load, just show hint
+        setStatus('Saved workspace available — click Load to restore');
+      }
+    } catch(e) {}
+  }
+
+  // Wheel zoom + click selection wiring for all chart canvases
+  wireChartInteractions();
+});
+
+function wireChartInteractions() {
+  document.querySelectorAll('canvas[id$="-canvas"]').forEach(c => {
+    const id = c.id.replace(/-canvas$/, '');
+    setupChartZoom(id);
+    setupChartSelection(id);
+  });
+}
+</script>
+</body>
+</html>

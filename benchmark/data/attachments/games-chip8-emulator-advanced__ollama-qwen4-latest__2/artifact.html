@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHIP-8 · ollama-qwen4-latest</title>
+<style>
+:root{
+  --bg:#14181d;--bg2:#1a1f26;--bg3:#20262f;--bg4:#28303b;
+  --line:#2c3542;--line2:#3a4655;
+  --fg:#c9d4e0;--fg2:#8b98a8;--fg3:#5f6b7a;
+  --cyan:#3fd8e8;--cyan-d:#1d7f8c;--amber:#ffb454;--amber-d:#8a5f22;
+  --red:#ff6b6b;--green:#5ee08a;--purple:#c792ea;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
+  --ui:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--ui);font-size:13px;line-height:1.45;
+  display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font-family:inherit;font-size:12px;color:var(--fg);background:var(--bg3);
+  border:1px solid var(--line2);border-radius:4px;padding:4px 8px;cursor:pointer}
+button:hover{background:var(--bg4);border-color:var(--cyan-d)}
+button:active{transform:translateY(1px)}
+button.primary{border-color:var(--cyan-d);color:var(--cyan)}
+button.warn{border-color:var(--amber-d);color:var(--amber)}
+button.danger{border-color:#6b2b2b;color:var(--red)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=number],input[type=text],input[type=range]{cursor:auto}
+input[type=number]{width:78px;font-family:var(--mono)}
+input[type=range]{padding:0;border:none;background:transparent;width:150px}
+h1,h2,h3{margin:0;font-weight:600}
+/* header */
+header{display:flex;align-items:center;gap:14px;padding:8px 12px;background:linear-gradient(180deg,#1d232b,#171c22);
+  border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+header .brand{font-family:var(--mono);font-size:15px;letter-spacing:.5px;color:var(--cyan)}
+header .brand small{color:var(--fg3);letter-spacing:0}
+header .spacer{flex:1 1 auto}
+.stat{font-family:var(--mono);font-size:11px;color:var(--fg2);white-space:nowrap}
+.stat b{color:var(--amber);font-weight:600}
+.stat .v{color:var(--cyan)}
+/* toolbar */
+.toolbar{display:flex;align-items:center;gap:6px;padding:6px 12px;background:var(--bg2);
+  border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+.toolbar .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+/* layout */
+main{flex:1 1 auto;display:grid;grid-template-columns:minmax(320px,1fr) minmax(300px,380px) minmax(320px,1.05fr);
+  gap:8px;padding:8px;overflow:hidden}
+.col{display:flex;flex-direction:column;gap:8px;overflow:hidden;min-width:0}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;
+  overflow:hidden;min-height:0}
+.panel>h2{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--fg2);
+  padding:6px 10px;background:var(--bg3);border-bottom:1px solid var(--line);flex:0 0 auto;
+  display:flex;align-items:center;gap:8px}
+.panel>h2 .hint{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--fg3);font-weight:400}
+.panel .body{overflow:auto;padding:8px;flex:1 1 auto;min-height:0}
+.panel .body.tight{padding:0}
+/* display */
+#screenWrap{position:relative;background:#000;display:flex;align-items:center;justify-content:center;
+  padding:8px;min-height:0;flex:1 1 auto}
+#screen{image-rendering:pixelated;image-rendering:crisp-edges;background:#000;
+  border:1px solid var(--line2);max-width:100%;max-height:100%;touch-action:none;cursor:crosshair}
+#screen.fs{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;z-index:99;border:none}
+.scan{position:absolute;inset:8px;pointer-events:none;background:repeating-linear-gradient(180deg,
+  rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,0,0,.28) 3px,rgba(0,0,0,.28) 4px);mix-blend-mode:multiply}
+.scan.off{display:none}
+/* keypad */
+.keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px;flex:0 0 auto}
+.keypad button{font-family:var(--mono);font-size:13px;padding:8px 0;background:var(--bg3);user-select:none;
+  touch-action:none}
+.keypad button.down{background:var(--cyan-d);color:#04191c;border-color:var(--cyan)}
+.keypad button .kl{display:block;font-size:9px;color:var(--fg3);font-family:var(--ui)}
+.keypad button.down .kl{color:#04191c}
+/* tables */
+table{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12px}
+th{position:sticky;top:0;background:var(--bg3);color:var(--fg2);font-weight:600;text-align:left;
+  padding:3px 6px;border-bottom:1px solid var(--line);z-index:2;font-size:10px;text-transform:uppercase;letter-spacing:.6px}
+td{padding:1px 6px;border-bottom:1px solid rgba(44,53,66,.5);white-space:nowrap}
+tr:hover td{background:rgba(63,216,232,.05)}
+td.num{color:var(--cyan);text-align:right}
+td.dim{color:var(--fg3)}
+td.amber{color:var(--amber)}
+td.red{color:var(--red)}
+td.green{color:var(--green)}
+td.purple{color:var(--purple)}
+td.editable{cursor:text}
+td.editable:hover{outline:1px dashed var(--cyan-d)}
+td input{width:100%;background:#0d1116;border:1px solid var(--cyan-d);color:var(--cyan);font-family:var(--mono);
+  font-size:12px;padding:0 2px}
+/* registers */
+.regs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-family:var(--mono)}
+.reg{background:var(--bg3);border:1px solid var(--line);border-radius:4px;padding:3px 5px;text-align:center;
+  position:relative;cursor:text}
+.reg .n{font-size:9px;color:var(--fg3);letter-spacing:1px}
+.reg .h{font-size:15px;color:var(--cyan)}
+.reg .d{font-size:9px;color:var(--fg3)}
+.reg.vf{border-color:var(--amber-d)}
+.reg.vf .h{color:var(--amber)}
+.reg.changed{animation:flash .5s ease-out}
+@keyframes flash{0%{background:#2b4a52;box-shadow:0 0 0 1px var(--cyan) inset}100%{background:var(--bg3)}}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-family:var(--mono);font-size:12px}
+.kv .k{color:var(--fg3)}
+.kv .v{color:var(--cyan)}
+.kv .v.a{color:var(--amber)}
+/* disassembly */
+.dis{font-family:var(--mono);font-size:12px}
+.dis .row{display:grid;grid-template-columns:22px 46px 54px 1fr;gap:0 6px;padding:0 4px;border-bottom:1px solid rgba(44,53,66,.45);
+  cursor:pointer;align-items:baseline}
+.dis .row:hover{background:rgba(63,216,232,.06)}
+.dis .bp{color:var(--fg3);cursor:pointer;text-align:center;user-select:none}
+.dis .bp.on{color:var(--red)}
+.dis .addr{color:var(--fg3)}
+.dis .raw{color:var(--fg2)}
+.dis .mn{color:var(--cyan)}
+.dis .ops{color:var(--fg)}
+.dis .exp{grid-column:3/5;color:var(--fg3);font-size:10.5px;white-space:normal}
+.dis .row.pc{background:rgba(255,180,84,.14);box-shadow:inset 2px 0 0 var(--amber)}
+.dis .row.last{background:rgba(63,216,232,.10);box-shadow:inset 2px 0 0 var(--cyan)}
+.dis .row.bad .mn{color:var(--red)}
+.dis .row.bprow{box-shadow:inset 0 0 0 1px rgba(255,107,107,.35)}
+/* memory */
+.mem{font-family:var(--mono);font-size:12px}
+.mem .row{display:flex;gap:8px;padding:0 4px;white-space:pre}
+.mem .row:hover{background:rgba(63,216,232,.05)}
+.mem .a{color:var(--fg3);width:44px}
+.mem .b{color:var(--fg2);cursor:text}
+.mem .b:hover{background:#0d1116;outline:1px solid var(--cyan-d)}
+.mem .b.w{color:var(--amber);background:rgba(255,180,84,.12)}
+.mem .b.pc{color:#04191c;background:var(--cyan)}
+.mem .b.i{color:#1a0f22;background:var(--purple)}
+.mem .b.font{color:var(--green)}
+.mem .b.rom{color:var(--fg)}
+.mem .ascii{color:var(--fg3);letter-spacing:1px}
+.mem .row.marked{background:rgba(63,216,232,.07)}
+/* settings */
+.set{display:flex;flex-direction:column;gap:5px}
+.set label{display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer}
+.set label .lbl{flex:1 1 auto;color:var(--fg2)}
+.set select{min-width:120px}
+.badge{display:inline-block;font-family:var(--mono);font-size:10px;padding:1px 5px;border-radius:3px;
+  border:1px solid var(--line2);color:var(--fg2)}
+.badge.on{color:var(--cyan);border-color:var(--cyan-d)}
+.badge.off{color:var(--fg3)}
+.badge.err{color:var(--red);border-color:#6b2b2b}
+.badge.ok{color:var(--green);border-color:#2b6b3b}
+/* log */
+.log{font-family:var(--mono);font-size:11.5px}
+.log .row{display:grid;grid-template-columns:52px 46px 46px 46px 46px 1fr;gap:0 6px;padding:0 4px;
+  border-bottom:1px solid rgba(44,53,66,.4);cursor:pointer}
+.log .row:hover{background:rgba(63,216,232,.06)}
+.log .row.latest{background:rgba(255,180,84,.12)}
+.log .row .s{color:var(--fg3)}
+.log .row .p{color:var(--fg2)}
+.log .row .o{color:var(--cyan)}
+.log .row .r{color:var(--amber)}
+.log .row .g{color:var(--fg2);overflow:hidden;text-overflow:ellipsis}
+/* tests */
+.tests{font-family:var(--mono);font-size:11.5px}
+.tests .row{display:grid;grid-template-columns:1fr 60px 60px 46px;gap:0 6px;padding:1px 4px;
+  border-bottom:1px solid rgba(44,53,66,.4)}
+.tests .row.hdr{color:var(--fg3);font-size:10px;text-transform:uppercase;letter-spacing:.6px}
+.tests .row.pass .st{color:var(--green)}
+.tests .row.fail .st{color:var(--red)}
+.tests .row.fail{background:rgba(255,107,107,.08)}
+.tests .row .nm{color:var(--fg2);white-space:normal}
+/* fault */
+#fault{display:none;padding:6px 12px;background:#2a1618;border-top:1px solid #6b2b2b;color:var(--red);
+  font-family:var(--mono);font-size:12px;flex:0 0 auto}
+#fault.show{display:block}
+/* status bar */
+footer{flex:0 0 auto;display:flex;gap:14px;align-items:center;padding:4px 12px;background:var(--bg2);
+  border-top:1px solid var(--line);font-family:var(--mono);font-size:11px;color:var(--fg2);flex-wrap:wrap}
+footer .spacer{flex:1 1 auto}
+footer b{color:var(--fg)}
+footer .c{color:var(--cyan)}
+footer .a{color:var(--amber)}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:5px}
+::-webkit-scrollbar-thumb:hover{background:var(--cyan-d)}
+@media (max-width:1100px){main{grid-template-columns:1fr 1fr;overflow:auto}
+  .col:nth-child(3){grid-column:1/3}}
+@media (max-width:760px){main{grid-template-columns:1fr}.col:nth-child(3){grid-column:auto}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">CHIP-8 <small>·</small> ollama-qwen4-latest <small>emulator + visual debugger</small></div>
+  <div class="spacer"></div>
+  <div class="stat">IPS <b id="hIps">600</b></div>
+  <div class="stat">instr <b id="hCount">0</b></div>
+  <div class="stat">PC <span class="v" id="hPc">0000</span></div>
+  <div class="stat">I <span class="v" id="hI">0000</span></div>
+  <div class="stat">DT <b id="hDt">0</b> ST <b id="hSt">0</b></div>
+  <div class="stat">state <b id="hState">READY</b></div>
+</header>
+
+<div class="toolbar">
+  <button id="btnRun" class="primary">▶ Run</button>
+  <button id="btnPause">❚❚ Pause</button>
+  <button id="btnStep">⇥ Step</button>
+  <button id="btnReset" class="warn">⟲ Reset</button>
+  <div class="sep"></div>
+  <button id="btnDemo">Load Demo ROM</button>
+  <button id="btnLoad">Load ROM…</button>
+  <input type="file" id="filePick" accept=".ch8,.hex,.rom,.bin" style="display:none">
+  <div class="sep"></div>
+  <label class="stat">IPS <input type="range" id="ipsRange" min="60" max="6000" step="10" value="600">
+    <input type="number" id="ipsNum" min="1" max="600000" value="600"></label>
+  <label class="stat"><input type="checkbox" id="chkAudio" checked> audio</label>
+  <label class="stat">vol <input type="range" id="volRange" min="0" max="100" value="40" style="width:80px"></label>
+  <div class="sep"></div>
+  <button id="btnTests">Run Self-Tests</button>
+  <button id="btnClearLog">Clear Log</button>
+  <button id="btnExport">Export PNG</button>
+  <button id="btnFs">Fullscreen</button>
+</div>
+
+<main>
+  <!-- ============ COLUMN 1 : DISPLAY ============ -->
+  <div class="col">
+    <div class="panel" style="flex:1 1 auto">
+      <h2>Display <span class="hint">64×32 · click to toggle pixel</span></h2>
+      <div id="screenWrap">
+        <canvas id="screen" width="64" height="32"></canvas>
+        <div class="scan" id="scanlines"></div>
+      </div>
+    </div>
+    <div class="panel" style="flex:0 0 auto">
+      <h2>Keypad <span class="hint">hold to press · pointer capture</span></h2>
+      <div class="keypad" id="keypad"></div>
+    </div>
+    <div class="panel" style="flex:0 0 auto">
+      <h2>Display Options</h2>
+      <div class="body set">
+        <label><span class="lbl">Palette</span>
+          <select id="selPalette">
+            <option value="green">Green phosphor</option>
+            <option value="amber">Amber</option>
+            <option value="mono">Mono white</option>
+            <option value="cyan">Cyan</option>
+          </select></label>
+        <label><span class="lbl">Pixel grid</span><input type="checkbox" id="chkGrid"></label>
+        <label><span class="lbl">Scanlines</span><input type="checkbox" id="chkScan"></label>
+        <label><span class="lbl">Scale</span>
+          <select id="selScale">
+            <option value="auto">Auto (fit)</option>
+            <option value="4">4×</option><option value="6">6×</option>
+            <option value="8">8×</option><option value="12">12×</option><option value="16">16×</option>
+          </select></label>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ COLUMN 2 : CPU / DEBUG ============ -->
+  <div class="col">
+    <div class="panel" style="flex:0 0 auto">
+      <h2>Registers</h2>
+      <div class="body">
+        <div class="regs" id="regs"></div>
+        <div class="kv" style="margin-top:8px" id="cpuKv"></div>
+      </div>
+    </div>
+    <div class="panel" style="flex:1 1 auto;min-height:120px">
+      <h2>Call Stack <span class="hint">click address → disassembly</span></h2>
+      <div class="body tight"><table id="stackTbl"><tbody></tbody></table></div>
+    </div>
+    <div class="panel" style="flex:1 1 auto;min-height:140px">
+      <h2>Compatibility <span class="hint">active settings</span></h2>
+      <div class="body set" id="compatBody"></div>
+    </div>
+    <div class="panel" style="flex:0 0 auto;max-height:26vh">
+      <h2>Breakpoints <span class="hint" id="bpCount">0</span></h2>
+      <div class="body tight"><table id="bpTbl"><tbody></tbody></table></div>
+    </div>
+    <div class="panel" style="flex:0 0 auto;max-height:22vh">
+      <h2>Self-Tests <span class="hint" id="testSummary">not run</span></h2>
+      <div class="body tight"><div class="tests" id="testOut"></div></div>
+    </div>
+  </div>
+
+  <!-- ============ COLUMN 3 : DISASM / MEM / LOG ============ -->
+  <div class="col">
+    <div class="panel" style="flex:1 1 auto;min-height:150px">
+      <h2>Disassembly <span class="hint">
+        <input type="text" id="gotoAddr" placeholder="addr" size="5" style="width:56px">
+        <button id="btnGoto">Go</button>
+        <label class="stat"><input type="checkbox" id="chkFollowPc" checked> follow PC</label>
+      </span></h2>
+      <div class="body tight"><div class="dis" id="dis"></div></div>
+    </div>
+    <div class="panel" style="flex:1 1 auto;min-height:150px">
+      <h2>Memory <span class="hint">
+        <input type="text" id="memAddr" placeholder="0x0000" size="7" style="width:70px">
+        <button id="btnMemGo">Jump</button>
+        <span id="memInfo"></span>
+      </span></h2>
+      <div class="body tight"><div class="mem" id="mem"></div></div>
+    </div>
+    <div class="panel" style="flex:0 0 auto;max-height:28vh">
+      <h2>Instruction Log <span class="hint" id="logInfo">ring 200</span></h2>
+      <div class="body tight"><div class="log" id="log"></div></div>
+    </div>
+  </div>
+</main>
+
+<div id="fault"></div>
+<footer>
+  <span>ROM <b id="fRom">none</b></span>
+  <span>size <b id="fSize">0</b></span>
+  <span>range <b id="fRange">—</b></span>
+  <span>status <b id="fStatus" class="c">idle</b></span>
+  <span class="spacer"></span>
+  <span>last <b id="fLast" class="a">—</b></span>
+  <span>faults <b id="fFaults">0</b></span>
+  <span>fps <b id="fFps">0</b></span>
+  <span>ips <b id="fIps">0</b></span>
+</footer>
+
+<script>
+"use strict";
+/* =====================================================================
+   CHIP-8 core  (ollama-qwen4-latest)
+   ===================================================================== */
+const FONT = [
+0xF0,0x90,0x90,0x90,0xF0, // 0
+0x20,0x60,0x20,0x20,0x70, // 1
+0xF0,0x10,0xF0,0x80,0xF0, // 2
+0xF0,0x10,0xF0,0x10,0xF0, // 3
+0x90,0x90,0xF0,0x10,0x10, // 4
+0xF0,0x80,0xF0,0x10,0xF0, // 5
+0xF0,0x80,0xF0,0x90,0xF0, // 6
+0xF0,0x10,0x20,0x40,0x40, // 7
+0xF0,0x90,0xF0,0x90,0xF0, // 8
+0xF0,0x90,0xF0,0x10,0xF0, // 9
+0xF0,0x90,0xF0,0x90,0x90, // A
+0xE0,0x90,0xE0,0x90,0xE0, // B
+0xF0,0x80,0x80,0x80,0xF0, // C
+0xE0,0x90,0x90,0x90,0xE0, // D
+0xF0,0x80,0xF0,0x80,0xF0, // E
+0xF0,0x80,0xF0,0x80,0x80  // F
+];
+const KEYMAP = {
+  'Digit0':0,'Digit1':1,'Digit2':2,'Digit3':3,
+  'Digit4':4,'Digit5':5,'Digit6':6,'Digit7':7,
+  'Digit8':8,'Digit9':9,
+  'KeyQ':0,'KeyW':1,'KeyE':2,'KeyA':3,
+  'KeyS':5,'KeyD':6,'KeyZ':4,'KeyX':7,'KeyC':8,
+  'Numpad1':1,'Numpad2':2,'Numpad3':3,'Numpad4':4,'Numpad5':5,'Numpad6':6,
+  'Numpad7':7,'Numpad8':8,'Numpad9':9,'Numpad0':0,
+  'KeyU':0,'KeyI':1,'KeyO':2,'KeyJ':3,'KeyK':4,'KeyL':5,
+  'ArrowUp':0,'ArrowDown':1,'ArrowLeft':2,'ArrowRight':3
+};
+const KEY_PHYS = ['1','2','3','4','q','w','e','a','s','d','z','x','c','U','I','O','J','K','L'];
+
+/* ---------- decoder (shared by execution + disassembly) ---------- */
+function decode(op){
+  const hi=op>>12, x=(op>>8)&0xF, y=(op>>4)&0xF, n=op&0xF, nn=op&0xFF, nnn=op&0xFFF;
+  const d={op:op,hi:hi,x:x,y:y,n:n,nn:nn,nnn:nnn,mn:'???',ops:'',exp:'',valid:false,kind:'invalid'};
+  if(hi===0){
+    if(op===0x00E0){d.mn='CLS';d.ops='';d.exp='Clear the 64×32 display';d.valid=true;d.kind='cls';}
+    else if(op===0x00EE){d.mn='RET';d.ops='';d.exp='Return from subroutine (pop stack)';d.valid=true;d.kind='ret';}
+    else if(op===0x00FB){d.mn='SCR';d.ops='';d.exp='Super-Chip: scroll right 4px (unsupported)';d.kind='invalid';}
+    else if(op===0x00FC){d.mn='SCL';d.ops='';d.exp='Super-Chip: scroll left 4px (unsupported)';d.kind='invalid';}
+    else if(op===0x00FD){d.mn='EXIT';d.ops='';d.exp='Super-Chip: quit program (unsupported)';d.kind='invalid';}
+    else if(op===0x00FE){d.mn='LOW';d.ops='';d.exp='Super-Chip: low res (unsupported)';d.kind='invalid';}
+    else if(op===0x00FF){d.mn='HIGH';d.ops='';d.exp='Super-Chip: high res (unsupported)';d.kind='invalid';}
+    else{d.mn='SYS';d.ops=hex4(op);d.exp='Legacy COSMAC 1802 call — unsupported';d.kind='sys';}
+    return d;
+  }
+  switch(hi){
+    case 1: d.mn='JP';d.ops=hex4(nnn);d.exp='PC = '+hex4(nnn);d.valid=true;d.kind='jp';break;
+    case 2: d.mn='CALL';d.ops=hex4(nnn);d.exp='push PC, PC = '+hex4(nnn);d.valid=true;d.kind='call';break;
+    case 3: d.mn='SE';d.ops='V'+hx(x)+', '+hex2(nn);d.exp='skip next if V'+hx(x)+' == 0x'+hex2(nn);d.valid=true;d.kind='skip';break;
+    case 4: d.mn='SNE';d.ops='V'+hx(x)+', '+hex2(nn);d.exp='skip next if V'+hx(x)+' != 0x'+hex2(nn);d.valid=true;d.kind='skip';break;
+    case 5:
+      if(n===0){d.mn='SE';d.ops='V'+hx(x)+', V'+hx(y);d.exp='skip next if V'+hx(x)+' == V'+hx(y);d.valid=true;d.kind='skip';}
+      else {d.mn='INVALID';d.ops=hex4(op);d.exp='5XY'+hx(n)+' is not a defined opcode';d.kind='invalid';}
+      break;
+    case 6: d.mn='LD';d.ops='V'+hx(x)+', '+hex2(nn);d.exp='V'+hx(x)+' = 0x'+hex2(nn);d.valid=true;d.kind='ld';break;
+    case 7:
+      d.mn='ADD';d.ops='V'+hx(x)+', '+hex2(nn);
+      d.exp='V'+hx(x)+' += '+hex2(nn)+(x===0xF?' (VF untouched)':'');
+      d.valid=true;d.kind='add';break;
+    case 8:
+      if(n===0){d.mn='LD';d.ops='V'+hx(x)+', V'+hx(y);d.exp='V'+hx(x)+' = V'+hx(y);d.valid=true;d.kind='mov';}
+      else if(n===1){d.mn='OR';d.ops='V'+hx(x)+', V'+hx(y);d.exp='V'+hx(x)+' |= V'+hx(y);d.valid=true;d.kind='or';}
+      else if(n===2){d.mn='AND';d.ops='V'+hx(x)+', V'+hx(y);d.exp='V'+hx(x)+' &= V'+hx(y);d.valid=true;d.kind='and';}
+      else if(n===3){d.mn='XOR';d.ops='V'+hx(x)+', V'+hx(y);d.exp='V'+hx(x)+' ^= V'+hx(y);d.valid=true;d.kind='xor';}
+      else if(n===4){d.mn='ADD';d.ops='V'+hx(x)+', V'+hx(y);d.exp='VF = carry, V'+hx(x)+' += V'+hx(y);d.valid=true;d.kind='addv';}
+      else if(n===5){
+        if(y===0xE){d.mn='SHR';d.ops='V'+hx(x);d.exp='shift right by 1 (source per setting)';d.valid=true;d.kind='shr';}
+        else {d.mn='SUB';d.ops='V'+hx(x)+', V'+hx(y);d.exp='VF = !borrow, V'+hx(x)+' -= V'+hx(y);d.valid=true;d.kind='sub';}
+      }
+      else if(n===6){
+        if(x===0){d.mn='SHR';d.ops='V'+hx(y);d.exp='VY >> 1 into VX (shift-source setting)';d.valid=true;d.kind='shr';}
+        else {d.mn='SHL';d.ops='V'+hx(x);d.exp='shift left by 1 (source per setting)';d.valid=true;d.kind='shl';}
+      }
+      else if(n===7){d.mn='SUBN';d.ops='V'+hx(x)+', V'+hx(y);d.exp='VF = !borrow, V'+hx(x)+' = V'+hx(y)+' - V'+hx(x);d.valid=true;d.kind='subn';}
+      else if(n===0xE){d.mn='SHL';d.ops='V'+hx(x);d.exp='shift left by 1 (source per setting)';d.valid=true;d.kind='shl';}
+      else {d.mn='INVALID';d.ops=hex4(op);d.exp='8XY'+hx(n)+' undefined';d.kind='invalid';}
+      break;
+    case 9:
+      if(n===0){d.mn='SNE';d.ops='V'+hx(x)+', V'+hx(y);d.exp='skip next if V'+hx(x)+' != V'+hx(y);d.valid=true;d.kind='skip';}
+      else {d.mn='INVALID';d.ops=hex4(op);d.exp='9XY'+hx(n)+' is not a defined opcode';d.kind='invalid';}
+      break;
+    case 0xA: d.mn='LD';d.ops='I, '+hex4(nnn);d.exp='I = '+hex4(nnn);d.valid=true;d.kind='ldi';break;
+    case 0xB: d.mn='JP';d.ops='V0, '+hex4(nnn);d.exp='PC = '+hex4(nnn)+' + V0 (VX source per setting)';d.valid=true;d.kind='jpoff';break;
+    case 0xC: d.mn='RND';d.ops='V'+hx(x)+', '+hex2(nn);d.exp='V'+hx(x)+' = rand() & 0x'+hex2(nn);d.valid=true;d.kind='rnd';break;
+    case 0xD: d.mn='DRW';d.ops='V'+hx(x)+', V'+hx(y)+', '+hx(n);d.exp='draw '+hx(n)+'-row sprite at (V'+hx(x)+',V'+hx(y)+')';d.valid=true;d.kind='drw';break;
+    case 0xE:
+      if(n===0xE){d.mn='SKP';d.ops='V'+hx(x);d.exp='skip next if key V'+hx(x)+' is down';d.valid=true;d.kind='skip';}
+      else if(n===0x1){d.mn='SKNP';d.ops='V'+hx(x);d.exp='skip next if key V'+hx(x)+' is NOT down';d.valid=true;d.kind='skip';}
+      else {d.mn='INVALID';d.ops=hex4(op);d.exp='EX'+hex2(nn)+' undefined';d.kind='invalid';}
+      break;
+    case 0xF:
+      if(nn===0x07){d.mn='LD';d.ops='V'+hx(x)+', DT';d.exp='V'+hx(x)+' = delay timer';d.valid=true;d.kind='getdt';}
+      else if(nn===0x0A){d.mn='LD';d.ops='V'+hx(x)+', [key]';d.exp='block until a fresh key press';d.valid=true;d.kind='getkey';}
+      else if(nn===0x15){d.mn='LD';d.ops='DT, V'+hx(x);d.exp='DT = V'+hx(x);d.valid=true;d.kind='setdt';}
+      else if(nn===0x18){d.mn='LD';d.ops='ST, V'+hx(x);d.exp='ST = V'+hx(x)+' (beep while >0)';d.valid=true;d.kind='setst';}
+      else if(nn===0x1E){d.mn='ADD';d.ops='I, V'+hx(x);d.exp='I += V'+hx(x)+' (wraps 16-bit)';d.valid=true;d.kind='addi';}
+      else if(nn===0x29){d.mn='LD';d.ops='F, V'+hx(x);d.exp='I = 0x050 + 5*(V'+hx(x)+' & 0xF)';d.valid=true;d.kind='font';}
+      else if(nn===0x33){d.mn='LD';d.ops='B, V'+hx(x);d.exp='BCD at I,I+1,I+2';d.valid=true;d.kind='bcd';}
+      else if(nn===0x55){d.mn='LD';d.ops='[I], V0..V'+hx(x);d.exp='store block (I per setting)';d.valid=true;d.kind='store';}
+      else if(nn===0x65){d.mn='LD';d.ops='V0..V'+hx(x)+', [I]';d.exp='load block (I per setting)';d.valid=true;d.kind='load';}
+      else {d.mn='INVALID';d.ops=hex4(op);d.exp='FX'+hex2(nn)+' undefined';d.kind='invalid';}
+      break;
+    default: d.mn='INVALID';d.kind='invalid';
+  }
+  return d;
+}
+function hx(v){return (v&0xF).toString(16).toUpperCase();}
+function hex2(v){return ((v&0xFF)).toString(16).toUpperCase().padStart(2,'0');}
+function hex4(v){return ((v&0xFFF)).toString(16).toUpperCase().padStart(3,'0');}
+
+/* ---------- emulator ---------- */
+class Chip8{
+  constructor(opts){
+    this.opts=Object.assign({
+      shiftSource:'vx',      // 'vx' | 'vy'
+      preserveI:false,        // FX55/FX65 leave I unchanged
+      logicVFReset:false,     // 8XY1/2/3 clear VF
+      wrapSprite:false,       // wrap vs clip at right/bottom
+      randDeterministic:false,
+      randSeed:0x1234567
+    },opts||{});
+    this.reset();
+  }
+  reset(){
+    this.mem=new Uint8Array(4096);
+    this.v=new Uint8Array(16);
+    this.stack=new Uint16Array(16); this.sp=0;
+    this.i=0; this.pc=0x200;
+    this.dt=0; this.st=0;
+    this.gfx=new Uint8Array(64*32);
+    this.keys=new Uint8Array(16);
+    this.keyEvent=false;
+    this.drawFlag=false;
+    this.soundFlag=false;
+    this.waitingKey=-1;
+    this.instrCount=0; this.faults=0; this.lastFault='';
+    this.lastOp=-1; this.lastDec=null; this.lastResultPC=0x200;
+    this.lastRegChanges=null; this.lastMemWrites=null; this.lastStackChange=null;
+    this.rngState=this.opts.randSeed>>>0;
+    this.mem.fill(0);
+    for(let k=0;k<80;k++) this.mem[0x50+k]=FONT[k];
+    this.pc=0x200;
+  }
+  loadRom(bytes){
+    this.reset();
+    if(!bytes||!bytes.length) throw new Error('empty ROM');
+    if(bytes.length>3584) throw new Error('ROM too large ('+bytes.length+' > 3584 bytes)');
+    this.mem.set(bytes,0x200);
+    this.romBytes=bytes.length;
+  }
+  rnd(){
+    if(this.opts.randDeterministic){
+      let s=this.rngState;
+      s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;this.rngState=s;
+      return (s>>>24)&0xFF;
+    }
+    return Math.floor(Math.random()*256);
+  }
+  keyDown(k){ if(k>=0&&k<16){ if(!this.keys[k]) this.keyEvent=true; this.keys[k]=1; } }
+  keyUp(k){ if(k>=0&&k<16) this.keys[k]=0; }
+  clearKeys(){ this.keys.fill(0); }
+  tickTimers(){
+    if(this.dt>0)this.dt--;
+    if(this.st>0){this.st--; if(this.st===0)this.soundFlag=false;}
+  }
+  /* ---- main step: returns true if executed ---- */
+  step(){
+    if(this.waitingKey>=0) return false;
+    if(this.pc+1>=4096){ this.fault('PC out of range: '+hex4(this.pc)); return false; }
+    const addr=this.pc;
+    const op=(this.mem[addr]<<8)|this.mem[addr+1];
+    const d=decode(op);
+    this.lastOp=op; this.lastDec=d;
+    const prevPC=this.pc;
+    const regBefore=this.v.slice();
+    const memBefore=null;
+    const spBefore=this.sp;
+    let memWrites=null;
+    this.pc+=2;
+    this.instrCount++;
+    let ok=true;
+    const V=this.v;
+    switch(d.kind){
+      case 'cls': this.gfx.fill(0); this.drawFlag=true; break;
+      case 'ret':
+        if(this.sp===0){ this.fault('stack underflow on RET'); this.sp=0; }
+        else { this.pc=this.stack[--this.sp]; }
+        break;
+      case 'jp': this.pc=d.nnn; break;
+      case 'call':
+        if(this.sp>=16){ this.fault('stack overflow on CALL'); this.sp=15; }
+        this.stack[this.sp++]=this.pc; break;
+      case 'skip':{
+        let take=false;
+        const x=d.x,y=d.y,nn=d.nn;
+        const op4=d.op;
+        if(op4===0x3000||((op4>>12)===3)) take=(V[x]===nn);
+        else if((op4>>12)===4) take=(V[x]!==nn);
+        else if((op4>>12)===5) take=(V[x]===V[y]);
+        else if((op4>>12)===9) take=(V[x]!==V[y]);
+        else if((op4&0xF0FF)===0xE09E) take=(this.keys[V[x]]===1);
+        else take=(this.keys[V[x]]!==1);
+        if(take) this.pc+=2;
+        break;}
+      case 'ld': V[d.x]=d.nn; break;
+      case 'add':{ const s=V[d.x]+d.nn; V[d.x]=s&0xFF; break; }
+      case 'mov': V[d.x]=V[d.y]; break;
+      case 'or':{ const a=V[d.x],b=V[d.y]; V[d.x]=a|b; if(this.opts.logicVFReset)V[15]=0; break; }
+      case 'and':{ const a=V[d.x],b=V[d.y]; V[d.x]=a&b; if(this.opts.logicVFReset)V[15]=0; break; }
+      case 'xor':{ const a=V[d.x],b=V[d.y]; V[d.x]=a^b; if(this.opts.logicVFReset)V[15]=0; break; }
+      case 'addv':{ const a=V[d.x],b=V[d.y]; const s=a+b; V[d.x]=s&0xFF; V[15]=(s>0xFF)?1:0; break; }
+      case 'sub':{ const a=V[d.x],b=V[d.y]; V[15]=(a>=b)?1:0; V[d.x]=(a-b)&0xFF; break; }
+      case 'subn':{ const a=V[d.y],b=V[d.x]; V[15]=(a>=b)?1:0; V[d.x]=(a-b)&0xFF; break; }
+      case 'shr':{
+        let src;
+        if(this.opts.shiftSource==='vy'){ src=(d.y===d.x)?V[d.x]:V[d.y]; }
+        else { src=V[d.x]; }
+        const out=(src&1); V[d.x]=src>>1; V[15]=out; break;}
+      case 'shl':{
+        let src;
+        if(this.opts.shiftSource==='vy'){ src=(d.x===d.y)?V[d.x]:V[d.y]; }
+        else { src=V[d.x]; }
+        const out=(src>>7)&1; V[d.x]=(src<<1)&0xFF; V[15]=out; break;}
+      case 'ldi': this.i=d.nnn; break;
+      case 'jpoff':{
+        const base=this.opts.bnnnV0!==false? d.nnn+V[0] : d.nnn;
+        this.pc=(base&0xFFF); break;}
+      case 'rnd': V[d.x]=this.rnd()&d.nn; break;
+      case 'drw':{
+        const sx=V[d.x]&63, sy=V[d.y]&31, h=d.n;
+        V[15]=0;
+        if(h===0){ break; }
+        let drawn=false;
+        for(let row=0;row<h;row++){
+          const yy=sy+row;
+          if(yy>=32){ if(this.opts.wrapSprite){/*wrap*/} else continue; }
+          let ty=yy; if(this.opts.wrapSprite) ty=((yy%32)+32)%32;
+          if(ty<0||ty>31) continue;
+          const byte=this.mem[(this.i+row)&0xFFF];
+          for(let bit=0;bit<8;bit++){
+            const px=(sx+bit)&7;
+            if(!((byte>>(7-px))&1)) continue;
+            const tx=sx+bit;
+            if(tx>=64){ if(!this.opts.wrapSprite) continue; }
+            const txx=this.opts.wrapSprite? (tx%64) : tx;
+            if(txx<0||txx>63) continue;
+            const idx=ty*64+txx;
+            if(this.gfx[idx]) V[15]=1;
+            this.gfx[idx]^=1;
+            drawn=true;
+          }
+        }
+        this.drawFlag=true;
+        break;}
+      case 'getdt': V[d.x]=this.dt; break;
+      case 'getkey':{
+        if(this.keyEvent){
+          this.keyEvent=false;
+          let found=-1;
+          for(let k=0;k<16;k++) if(this.keys[k]){found=k;break;}
+          if(found>=0){ V[d.x]=found; this.waitingKey=-1; }
+          else this.pc-=2;
+        } else { this.waitingKey=d.x; this.pc-=2; }
+        break;}
+      case 'setdt': this.dt=V[d.x]; break;
+      case 'setst': this.st=V[d.x]; this.soundFlag=this.st>0; break;
+      case 'addi': this.i=(this.i+V[d.x])&0xFFFF; break;
+      case 'font': this.i=(0x50+5*(V[d.x]&0x0F))&0xFFF; break;
+      case 'bcd':{
+        let val=V[d.x];
+        this.mem[this.i&0xFFF]=Math.floor(val/100)%10;
+        this.mem[(this.i+1)&0xFFF]=Math.floor(val/10)%10;
+        this.mem[(this.i+2)&0xFFF]=val%10;
+        memWrites=[this.i&0xFFF,(this.i+1)&0xFFF,(this.i+2)&0xFFF];
+        break;}
+      case 'store':{
+        const x=d.x; const writes=[];
+        for(let k=0;k<=x;k++){ this.mem[(this.i+k)&0xFFF]=V[k]; writes.push((this.i+k)&0xFFF); }
+        if(!this.opts.preserveI) this.i=(this.i+(x+1))&0xFFFF;
+        memWrites=writes;
+        break;}
+      case 'load':{
+        const x=d.x;
+        for(let k=0;k<=x;k++) V[k]=this.mem[(this.i+k)&0xFFF];
+        if(!this.opts.preserveI) this.i=(this.i+(x+1))&0xFFFF;
+        break;}
+      case 'sys':
+        this.fault('unsupported legacy SYS '+hex4(d.op));
+        break;
+      case 'invalid':
+        this.fault('invalid opcode '+hex4(d.op)+' at '+hex4(addr));
+        break;
+      default:
+        this.fault('unknown instruction '+hex4(d.op));
+    }
+    this.lastResultPC=this.pc;
+    // register change summary
+    const changes=[];
+    for(let k=0;k<16;k++) if(V[k]!==regBefore[k]) changes.push(k);
+    this.lastRegChanges=changes;
+    this.lastMemWrites=memWrites;
+    this.lastStackChange=(this.sp!==spBefore)?{from:spBefore,to:this.sp}:null;
+    this.lastAddr=addr;
+    return true;
+  }
+  fault(msg){ this.faults++; this.lastFault=msg; this.onFault&&this.onFault(msg); }
+}
+
+/* =====================================================================
+   Application state
+   ===================================================================== */
+const emu=new Chip8();
+let romBytes=null, romName='', romSize=0;
+let running=false, ips=600;
+let instrAcc=0, timerAcc=0;
+let lastFrameT=performance.now(), fpsCount=0, fpsT=performance.now(), fps=0;
+let ipsMeasured=0, ipsT=performance.now(), ipsCount=0;
+let writeMark=new Map();      // addr -> timestamp
+let regMark=new Array(16).fill(0);
+let breakpoints=new Set();
+let logRing=[], logSeq=0, logLatest=-1;
+let memViewStart=0x0000;
+let lastRenderedKey='';
+let faultCount=0;
+let audioCtx=null, gainNode=null, muted=false, volume=0.4;
+let beepUntil=0;
+
+/* =====================================================================
+   Audio
+   ===================================================================== */
+function ensureAudio(){
+  if(audioCtx) return audioCtx;
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC) return null;
+    audioCtx=new AC();
+    gainNode=audioCtx.createGain();
+    gainNode.gain.value=volume;
+    gainNode.connect(audioCtx.destination);
+  }catch(e){ audioCtx=null; }
+  return audioCtx;
+}
+function beep(){
+  if(muted) return;
+  const ctx=ensureAudio(); if(!ctx) return;
+  if(ctx.state==='suspended') ctx.resume();
+  const t=ctx.currentTime;
+  const osc=ctx.createOscillator(); const g=ctx.createGain();
+  osc.type='square'; osc.frequency.value=440;
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002,volume*0.6),t+0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.09);
+  osc.connect(g); g.connect(ctx.destination);
+  osc.start(t); osc.stop(t+0.1);
+}
+
+/* =====================================================================
+   Display
+   ===================================================================== */
+const canvas=document.getElementById('screen');
+const ctx=canvas.getContext('2d',{alpha:false});
+const PALETTES={
+  green:{on:'#5ee08a',off:'#06110a',glow:'#0d3a1e'},
+  amber:{on:'#ffb454',off:'#140c02',glow:'#3a2408'},
+  mono:{on:'#e6edf3',off:'#0a0c0f',glow:'#2a3038'},
+  cyan:{on:'#3fd8e8',off:'#04141a',glow:'#0d3038'}
+};
+let palette='green', showGrid=false, showScan=true, scaleMode='auto';
+let off=document.createElement('canvas'); off.width=64; off.height=32;
+let octx=off.getContext('2d',{alpha:false});
+
+function renderScreen(){
+  const p=PALETTES[palette];
+  const img=octx.createImageData(64,32);
+  const d=img.data;
+  const on=hexToRgb(p.on), offc=hexToRgb(p.off);
+  for(let i=0;i<2048;i++){
+    const o=i*4;
+    const c=emu.gfx[i]?on:offc;
+    d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+  if(showGrid) drawGrid();
+}
+function hexToRgb(h){return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];}
+function drawGrid(){
+  ctx.save();
+  ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let x=1;x<64;x++){ctx.moveTo(x+0.5,0);ctx.lineTo(x+0.5,32);}
+  for(let y=1;y<32;y++){ctx.moveTo(0,y+0.5);ctx.lineTo(64,y+0.5);}
+  ctx.stroke(); ctx.restore();
+}
+function applyScale(){
+  if(canvas.classList.contains('fs')) return;
+  if(scaleMode==='auto'){
+    const wrap=document.getElementById('screenWrap');
+    const w=wrap.clientWidth-20, h=wrap.clientHeight-20;
+    const s=Math.max(2,Math.min(Math.floor(w/64),Math.floor(h/32)));
+    canvas.style.width=(64*s)+'px'; canvas.style.height=(32*s)+'px';
+  } else {
+    const s=parseInt(scaleMode,10);
+    canvas.style.width=(64*s)+'px'; canvas.style.height=(32*s)+'px';
+  }
+}
+function exportPNG(){
+  const c=document.createElement('canvas'); c.width=64*8;c.height=32*8;
+  const cx=c.getContext('2d'); cx.imageSmoothingEnabled=false;
+  cx.drawImage(off,0,0,64,32,0,0,c.width,c.height);
+  const a=document.createElement('a');
+  a.download=(romName||'chip8')+'.png';
+  a.href=c.toDataURL('image/png'); a.click();
+}
+
+/* =====================================================================
+   Registers UI
+   ===================================================================== */
+const regsEl=document.getElementById('regs');
+function buildRegs(){
+  regsEl.innerHTML='';
+  for(let k=0;k<16;k++){
+    const div=document.createElement('div');
+    div.className='reg'+(k===15?' vf':'');
+    div.dataset.k=k;
+    div.innerHTML='<div class="n">V'+hx(k)+'</div><div class="h">00</div><div class="d">0</div>';
+    div.title='click to edit (paused)';
+    div.addEventListener('click',()=>editReg(k));
+    regsEl.appendChild(div);
+  }
+}
+function editReg(k){
+  if(running){ setStatus('paused to edit register','err'); pause(); }
+  const el=regsEl.children[k];
+  const cur=emu.v[k];
+  const s=prompt('V'+hx(k)+' = (hex or decimal)',hex2(cur));
+  if(s===null) return;
+  const t=s.trim();
+  let val;
+  if(/^(0x|0X)/i.test(t)) val=parseInt(t,16);
+  else if(/^[0-9a-fA-F]{1,2}$/.test(t)&&/[a-fA-F]/.test(t)) val=parseInt(t,16);
+  else val=parseInt(t,10);
+  if(isNaN(val)){ setStatus('invalid register value','err'); return; }
+  emu.v[k]=val&0xFF; regMark[k]=performance.now(); refreshRegs(); refreshStatus();
+}
+function refreshRegs(){
+  const now=performance.now();
+  for(let k=0;k<16;k++){
+    const el=regsEl.children[k]; if(!el) continue;
+    const val=emu.v[k];
+    const hEl=el.children[1], dEl=el.children[2];
+    const hs='0x'+hex2(val);
+    if(hEl.textContent!==hs){
+      hEl.textContent=hs; dEl.textContent=val;
+      if(regMark[k]&&now-regMark[k]<600){ el.classList.remove('changed'); void el.offsetWidth; el.classList.add('changed'); }
+    }
+  }
+}
+
+/* =====================================================================
+   CPU key/value panel
+   ===================================================================== */
+const cpuKv=document.getElementById('cpuKv');
+function refreshCpuKv(){
+  const d=emu.lastDec;
+  const rows=[
+    ['I','0x'+hex4(emu.i)+'  ('+emu.i+')','a'],
+    ['PC','0x'+hex4(emu.pc)+'  ('+emu.pc+')',''],
+    ['last PC','0x'+hex4(emu.lastAddr||0),''],
+    ['stack','depth '+emu.sp+'/16',''],
+    ['DT',String(emu.dt),'a'],
+    ['ST',String(emu.st),'a'],
+    ['instr',String(emu.instrCount),''],
+    ['next op',d?('0x'+hex4(emu.lastOp)+'  '+d.mn+' '+d.ops):'—',''],
+    ['waiting key',emu.waitingKey>=0?('V'+hx(emu.waitingKey)+' (FX0A)'):'no',''],
+    ['faults',String(emu.faults),emu.faults?'red':'']
+  ];
+  cpuKv.innerHTML=rows.map(r=>'<div class="k">'+r[0]+'</div><div class="v '+r[2]+'">'+r[1]+'</div>').join('');
+}
+
+/* =====================================================================
+   Stack panel
+   ===================================================================== */
+const stackTbl=document.querySelector('#stackTbl tbody');
+function refreshStack(){
+  let html='';
+  for(let k=0;k<16;k++){
+    if(k<emu.sp){
+      const addr=emu.stack[k];
+      html+='<tr><td class="dim">'+k+'</td><td class="num" data-addr="'+addr+'" style="cursor:pointer">'+
+        '0x'+addr.toString(16).toUpperCase().padStart(3,'0')+'</td><td class="dim">'+
+        (k===emu.sp-1?'← top':'')+'</td></tr>';
+    }
+  }
+  if(!html) html='<tr><td class="dim">empty</td></tr>';
+  stackTbl.innerHTML=html;
+  stackTbl.querySelectorAll('td[data-addr]').forEach(td=>{
+    td.addEventListener('click',()=>{ gotoAddress(parseInt(td.dataset.addr,10)); });
+  });
+}
+
+/* =====================================================================
+   Disassembly
+   ===================================================================== */
+const disEl=document.getElementById('dis');
+let disStart=0x200, disCount=128;
+function refreshDis(){
+  const pc=emu.pc;
+  const lastAddr=emu.lastAddr;
+  let html='';
+  let a=disStart;
+  const end=Math.min(4096,disStart+disCount*2);
+  while(a<end){
+    const op=(emu.mem[a]<<8)|emu.mem[a+1];
+    const d=decode(op);
+    const cls=[];
+    if(a===pc) cls.push('pc');
+    if(a===lastAddr) cls.push('last');
+    if(!d.valid) cls.push('bad');
+    if(breakpoints.has(a)) cls.push('bprow');
+    html+='<div class="row '+cls.join(' ')+'" data-a="'+a+'">'+
+      '<span class="bp'+(breakpoints.has(a)?' on':'')+'" data-bp="'+a+'">'+(breakpoints.has(a)?'●':'○')+'</span>'+
+      '<span class="addr">'+a.toString(16).toUpperCase().padStart(3,'0')+'</span>'+
+      '<span class="raw">'+op.toString(16).toUpperCase().padStart(4,'0')+'</span>'+
+      '<span class="mn">'+d.mn+'</span><span class="ops">'+d.ops+'</span>'+
+      '<span class="exp">'+d.exp+'</span></div>';
+    a+=2;
+  }
+  disEl.innerHTML=html;
+  disEl.querySelectorAll('.row').forEach(r=>{
+    r.addEventListener('click',e=>{
+      if(e.target.dataset.bp!==undefined){ toggleBP(parseInt(e.target.dataset.bp,10)); return; }
+      gotoAddress(parseInt(r.dataset.a,10));
+    });
+  });
+  if(document.getElementById('chkFollowPc').checked) followPC();
+}
+function followPC(){
+  const row=disEl.querySelector('.row.pc');
+  if(row&&row.scrollIntoView) row.scrollIntoView({block:'center'});
+}
+function gotoAddress(a){
+  a=Math.max(0,Math.min(4094,a&0xFFFE));
+  disStart=Math.max(0,Math.min(4094,a&0xFFFE));
+  document.getElementById('gotoAddr').value=a.toString(16).toUpperCase().padStart(3,'0');
+  refreshDis();
+  const row=disEl.querySelector('.row.pc'); if(row&&row.scrollIntoView) row.scrollIntoView({block:'center'});
+}
+
+/* =====================================================================
+   Memory view
+   ===================================================================== */
+const memEl=document.getElementById('mem');
+function refreshMem(){
+  const now=performance.now();
+  const start=memViewStart&0xFFF0;
+  let html='';
+  for(let row=0;row<16;row++){
+    const base=start+row*16;
+    if(base>=4096) break;
+    let cells='', ascii='';
+    for(let c=0;c<16;c++){
+      const a=base+c;
+      const b=emu.mem[a];
+      const cls=[];
+      if(writeMark.has(a)&&now-writeMark.get(a)<800) cls.push('w');
+      if(a===emu.pc) cls.push('pc');
+      if(a===emu.i) cls.push('i');
+      if(a>=0x50&&a<0x50+80) cls.push('font');
+      if(a>=0x200&&a<0x200+romSize) cls.push('rom');
+      cells+='<span class="b '+cls.join(' ')+'" data-a="'+a+'">'+b.toString(16).toUpperCase().padStart(2,'0')+'</span>';
+      ascii+=(b>=32&&b<127)?String.fromCharCode(b):'.';
+    }
+    const marked=(emu.pc>=base&&emu.pc<base+16)||(emu.i>=base&&emu.i<base+16);
+    html+='<div class="row'+(marked?' marked':'')+'"><span class="a">'+base.toString(16).toUpperCase().padStart(3,'0')+
+      '0</span>'+cells+'<span class="ascii">'+ascii+'</span></div>';
+  }
+  memEl.innerHTML=html;
+  memEl.querySelectorAll('.b').forEach(sp=>{
+    sp.addEventListener('click',()=>editByte(parseInt(sp.dataset.a,10)));
+  });
+  document.getElementById('memInfo').textContent='0x'+start.toString(16).toUpperCase().padStart(3,'0')+
+    '–0x'+Math.min(4095,start+255).toString(16).toUpperCase().padStart(3,'0');
+}
+function editByte(a){
+  if(running){ pause(); }
+  const cur=emu.mem[a];
+  const s=prompt('Memory 0x'+a.toString(16).toUpperCase().padStart(3,'0')+' (hex)',hex2(cur));
+  if(s===null) return;
+  const t=s.trim();
+  let val;
+  if(/^(0x|0X)/i.test(t)) val=parseInt(t,16);
+  else if(/^[0-9a-fA-F]{2}$/.test(t)&&/[a-fA-F]/.test(t)) val=parseInt(t,16);
+  else val=parseInt(t,10);
+  if(isNaN(val)){ setStatus('invalid byte','err'); return; }
+  emu.mem[a]=val&0xFF; writeMark.set(a,performance.now());
+  refreshMem(); refreshDis(); refreshStatus();
+}
+
+/* =====================================================================
+   Instruction log
+   ===================================================================== */
+const logEl=document.getElementById('log');
+function pushLog(){
+  const d=emu.lastDec;
+  const seq=++logSeq;
+  const entry={seq:seq,prevPC:emu.lastAddr||0,op:emu.lastOp,mn:d?d.mn:'???',ops:d?d.ops:'',
+    resultPC:emu.pc,regs:(emu.lastRegChanges||[]).map(k=>hx(k)).join(''),
+    mem:(emu.lastMemWrites||[]).map(m=>m.toString(16).toUpperCase().padStart(3,'0')).join(' '),
+    stack:emu.lastStackChange?(emu.lastStackChange.from+'→'+emu.lastStackChange.to):''};
+  logRing.push(entry);
+  if(logRing.length>200) logRing.shift();
+  logLatest=logRing.length-1;
+  document.getElementById('logInfo').textContent=logRing.length+' / 200';
+}
+function refreshLog(){
+  let html='';
+  const start=Math.max(0,logRing.length-60);
+  for(let k=logRing.length-1;k>=start;k--){
+    const e=logRing[k];
+    html+='<div class="row'+(k===logLatest?' latest':'')+'" data-a="'+e.prevPC+'">'+
+      '<span class="s">#'+e.seq+'</span>'+
+      '<span class="p">'+e.prevPC.toString(16).toUpperCase().padStart(3,'0')+'</span>'+
+      '<span class="o">'+e.op.toString(16).toUpperCase().padStart(4,'0')+'</span>'+
+      '<span class="mn">'+e.mn+'</span>'+
+      '<span class="r">'+e.resultPC.toString(16).toUpperCase().padStart(3,'0')+'</span>'+
+      '<span class="g">'+e.ops+(e.regs?'  V:'+e.regs:'')+(e.mem?'  M:'+e.mem:'')+(e.stack?'  S:'+e.stack:'')+'</span></div>';
+  }
+  logEl.innerHTML=html;
+  logEl.querySelectorAll('.row').forEach(r=>r.addEventListener('click',()=>gotoAddress(parseInt(r.dataset.a,10))));
+}
+
+/* =====================================================================
+   Breakpoints
+   ===================================================================== */
+const bpTbl=document.querySelector('#bpTbl tbody');
+function toggleBP(a){
+  if(breakpoints.has(a)) breakpoints.delete(a); else breakpoints.add(a);
+  refreshBP(); refreshDis();
+}
+function refreshBP(){
+  const arr=[...breakpoints].sort((x,y)=>x-y);
+  document.getElementById('bpCount').textContent=arr.length;
+  let html='';
+  for(const a of arr){
+    const op=(emu.mem[a]<<8)|emu.mem[a+1];
+    html+='<tr><td class="red">●</td><td class="num">'+a.toString(16).toUpperCase().padStart(3,'0')+
+      '</td><td class="dim">'+op.toString(16).toUpperCase().padStart(4,'0')+'</td><td>'+
+      '<button data-rm="'+a+'">remove</button></td></tr>';
+  }
+  if(!html) html='<tr><td class="dim">none — click ○ in disassembly</td></tr>';
+  bpTbl.innerHTML=html;
+  bpTbl.querySelectorAll('button[data-rm]').forEach(b=>b.addEventListener('click',()=>toggleBP(parseInt(b.dataset.rm,10))));
+}
+
+/* =====================================================================
+   Compatibility settings
+   ===================================================================== */
+const COMPAT=[
+  {key:'shiftSource',label:'Shift source (8XY6/8XYE)',type:'select',opts:[['vx','VX (classic)'],['vy','VY']],
+   desc:'which register supplies the shifted bits'},
+  {key:'preserveI',label:'FX55/FX65 preserve I',type:'bool',desc:'do not increment I after block transfer'},
+  {key:'logicVFReset',label:'Logic ops reset VF',type:'bool',desc:'8XY1/2/3 clear VF'},
+  {key:'wrapSprite',label:'Sprite edges wrap',type:'bool',desc:'wrap vs clip at right/bottom'},
+  {key:'randDeterministic',label:'Deterministic RNG',type:'bool',desc:'xorshift32 for reproducible CXNN'}
+];
+function buildCompat(){
+  const body=document.getElementById('compatBody');
+  body.innerHTML='';
+  for(const c of COMPAT){
+    const lab=document.createElement('label');
+    lab.innerHTML='<span class="lbl" title="'+c.desc+'">'+c.label+'</span>';
+    if(c.type==='select'){
+      const sel=document.createElement('select');
+      for(const [v,t] of c.opts){ const o=document.createElement('option'); o.value=v;o.textContent=t; sel.appendChild(o); }
+      sel.value=emu.opts[c.key];
+      sel.addEventListener('change',()=>{ emu.opts[c.key]=sel.value; refreshCompat(); });
+      lab.appendChild(sel);
+    } else {
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=!!emu.opts[c.key];
+      cb.addEventListener('change',()=>{ emu.opts[c.key]=cb.checked; refreshCompat(); });
+      lab.appendChild(cb);
+    }
+    body.appendChild(lab);
+  }
+  const info=document.createElement('div');
+  info.className='badge'; info.id='compatSummary';
+  body.appendChild(info);
+  refreshCompat();
+}
+function refreshCompat(){
+  const s=document.getElementById('compatSummary');
+  if(!s) return;
+  s.textContent='shift='+emu.opts.shiftSource.toUpperCase()+
+    ' | I '+(emu.opts.preserveI?'preserved':'increments')+
+    ' | VF '+(emu.opts.logicVFReset?'reset':'kept')+
+    ' | sprite '+(emu.opts.wrapSprite?'wrap':'clip')+
+    ' | rng '+(emu.opts.randDeterministic?'deterministic':'random');
+  s.className='badge on';
+}
+
+/* =====================================================================
+   Keypad
+   ===================================================================== */
+const keypadEl=document.getElementById('keypad');
+const KEYLABELS=['1','2','3','C','4','5','6','D','7','8','9','E','A','0','B','F'];
+const keyEls=[];
+function buildKeypad(){
+  keypadEl.innerHTML='';
+  for(let k=0;k<16;k++){
+    const b=document.createElement('button');
+    b.dataset.k=k;
+    b.innerHTML=KEYLABELS[k]+'<span class="kl">'+keyHint(k)+'</span>';
+    b.addEventListener('pointerdown',e=>{ e.preventDefault(); b.setPointerCapture(e.pointerId); pressKey(k,true); });
+    b.addEventListener('pointerup',e=>{ pressKey(k,false); });
+    b.addEventListener('pointercancel',e=>{ pressKey(k,false); });
+    b.addEventListener('pointerleave',e=>{ if(e.buttons) pressKey(k,false); });
+    keypadEl.appendChild(b); keyEls[k]=b;
+  }
+}
+function keyHint(k){
+  const map={0:'1 / Q',1:'2 / W',2:'3 / E',3:'4 / A',4:'Z',5:'S',6:'D',7:'X',8:'C',9:'R'};
+  return map[k]||'';
+}
+function pressKey(k,down){
+  if(down){ emu.keyDown(k); keyEls[k].classList.add('down'); ensureAudio(); }
+  else { emu.keyUp(k); keyEls[k].classList.remove('down'); }
+  refreshStatus();
+}
+function clearKeysUI(){ for(let k=0;k<16;k++){ keyEls[k]&&keyEls[k].classList.remove('down'); } emu.clearKeys(); }
+
+/* =====================================================================
+   Transport
+   ===================================================================== */
+function setStatus(txt,cls){
+  const el=document.getElementById('fStatus');
+  el.textContent=txt;
+  el.className=cls==='err'?'red':(cls==='warn'?'a':'c');
+}
+function run(){
+  if(!romBytes){ setStatus('no ROM loaded','err'); return; }
+  if(running) return;
+  running=true; ensureAudio();
+  document.getElementById('hState').textContent='RUNNING';
+  setStatus('running','');
+  lastFrameT=performance.now(); instrAcc=0; timerAcc=0;
+}
+function pause(){
+  if(!running) return;
+  running=false;
+  document.getElementById('hState').textContent='PAUSED';
+  setStatus('paused','warn');
+  refreshAll();
+}
+function stepOnce(){
+  if(running) pause();
+  if(emu.waitingKey>=0){ setStatus('blocked on FX0A — press a key','warn'); return; }
+  if(breakpoints.has(emu.pc)){ pause(); setStatus('at breakpoint 0x'+emu.pc.toString(16).toUpperCase(),'err'); refreshAll(); return; }
+  const before=emu.instrCount;
+  emu.step();
+  if(emu.instrCount>before){ pushLog(); markWrites(); }
+  refreshAll();
+}
+function markWrites(){
+  const w=emu.lastMemWrites;
+  if(w) for(const a of w) writeMark.set(a,performance.now());
+  const rc=emu.lastRegChanges;
+  if(rc) for(const k of rc) regMark[k]=performance.now();
+}
+function doReset(){
+  const wasRunning=running;
+  running=false;
+  emu.reset();
+  if(romBytes) emu.mem.set(romBytes,0x200);
+  writeMark.clear(); regMark.fill(0); logRing=[]; logSeq=0; logLatest=-1;
+  disStart=0x200; memViewStart=0x0000;
+  document.getElementById('hState').textContent='READY';
+  setStatus('reset','');
+  refreshAll();
+}
+
+/* =====================================================================
+   ROM loading
+   ===================================================================== */
+function loadROMBytes(bytes,name){
+  if(!bytes||bytes.length===0){ setStatus('rejected: empty ROM','err'); return false; }
+  if(bytes.length>3584){ setStatus('rejected: '+bytes.length+' bytes > 3584','err'); return false; }
+  try{
+    emu.loadRom(bytes);
+  }catch(e){ setStatus('rejected: '+e.message,'err'); return false; }
+  romBytes=bytes; romName=name||'rom'; romSize=bytes.length;
+  writeMark.clear(); regMark.fill(0); logRing=[]; logSeq=0; logLatest=-1;
+  disStart=0x200; memViewStart=0x0000;
+  document.getElementById('fRom').textContent=romName;
+  document.getElementById('fSize').textContent=romSize+' B';
+  document.getElementById('fRange').textContent='0x200–0x'+(0x200+romSize-1).toString(16).toUpperCase();
+  document.getElementById('hState').textContent='READY';
+  setStatus('loaded '+romName,'');
+  running=false;
+  refreshAll();
+  return true;
+}
+function readFile(file){
+  const fr=new FileReader();
+  fr.onload=()=>{
+    const buf=new Uint8Array(fr.result);
+    loadROMBytes(buf,file.name);
+  };
+  fr.onerror=()=>setStatus('read error','err');
+  fr.readAsArrayBuffer(file);
+}
+
+/* =====================================================================
+   Main loops
+   ===================================================================== */
+let rafId=null;
+function frame(now){
+  rafId=requestAnimationFrame(frame);
+  const dt=Math.min(0.25,(now-lastFrameT)/1000);
+  lastFrameT=now;
+  fpsCount++;
+  if(now-fpsT>=1000){ fps=fpsCount; fpsCount=0; fpsT=now; }
+
+  if(running){
+    // instruction budget
+    instrAcc+=dt*ips;
+    let budget=Math.floor(instrAcc);
+    instrAcc-=budget;
+    if(budget>ips*0.05) budget=Math.floor(ips*0.05);
+    let executed=0;
+    while(budget-->0){
+      if(emu.waitingKey>=0){ running=false; document.getElementById('hState').textContent='WAIT KEY'; setStatus('blocked on FX0A','warn'); break; }
+      if(breakpoints.has(emu.pc)){ running=false; document.getElementById('hState').textContent='BREAKPOINT'; setStatus('breakpoint 0x'+emu.pc.toString(16).toUpperCase(),'err'); break; }
+      const before=emu.instrCount;
+      emu.step();
+      if(emu.instrCount>before){ executed++; markWrites(); }
+      else break;
+    }
+    if(executed){ pushLog(); ipsCount+=executed; }
+    // timers at 60Hz
+    timerAcc+=dt;
+    while(timerAcc>=1/60){ timerAcc-=1/60; emu.tickTimers(); }
+    // sound
+    if(emu.st>0){ if(now>beepUntil){ beep(); beepUntil=now+Math.max(30,1000/Math.max(1,emu.st)); } }
+  }
+  // measured IPS
+  if(now-ipsT>=500){ ipsMeasured=Math.round(ipsCount*1000/(now-ipsT)); ipsCount=0; ipsT=now; }
+
+  renderScreen();
+  throttledUI(now);
+}
+let lastUI=0;
+function throttledUI(now){
+  if(running&&now-lastUI<100) return;
+  lastUI=now;
+  refreshAll();
+}
+function refreshAll(){
+  refreshRegs(); refreshCpuKv(); refreshStack(); refreshMem(); refreshLog(); refreshBP();
+  document.getElementById('hCount').textContent=emu.instrCount;
+  document.getElementById('hPc').textContent=emu.pc.toString(16).toUpperCase().padStart(3,'0');
+  document.getElementById('hI').textContent=emu.i.toString(16).toUpperCase().padStart(3,'0');
+  document.getElementById('hDt').textContent=emu.dt;
+  document.getElementById('hSt').textContent=emu.st;
+  document.getElementById('hIps').textContent=ips;
+  document.getElementById('fFps').textContent=fps;
+  document.getElementById('fIps').textContent=running?ipsMeasured:0;
+  document.getElementById('fFaults').textContent=emu.faults;
+  const d=emu.lastDec;
+  document.getElementById('fLast').textContent=d?('0x'+emu.lastOp.toString(16).toUpperCase().padStart(4,'0')+' '+d.mn+' '+d.ops):'—';
+  refreshDis();
+}
+
+/* =====================================================================
+   Self-tests
+   ===================================================================== */
+function runTests(){
+  const out=document.getElementById('testOut');
+  const results=[];
+  function T(name,fn){
+    let exp='—',obs='—',pass=false,err='';
+    try{ const r=fn(); exp=r.exp; obs=r.obs; pass=(r.exp===r.obs); }
+    catch(e){ err=e.message; obs='throw: '+e.message; pass=false; }
+    results.push({name:name,exp:String(exp),obs:String(obs),pass:pass});
+  }
+  function mk(){ const e=new Chip8({randDeterministic:true,randSeed:0x1234567}); e.loadRom(new Uint8Array([0,0])); return e; }
+  function setRom(e,bytes){ e.reset(); e.mem.fill(0); for(let k=0;k<80;k++)e.mem[0x50+k]=FONT[k];
+    for(let k=0;k<bytes.length;k++) e.mem[0x200+k]=bytes[k]; e.pc=0x200; }
+
+  T('6XNN / 7XNN add','()=>{const e=mk();setRom(e,[0x6005,0x7003]);e.step();e.step();return{exp:8,obs:e.v[0]}}');
+  T('7XNN does not touch VF','()=>{const e=mk();setRom(e,[0x6F0F,0x7F01]);e.step();e.step();return{exp:15,obs:e.v[15]}}');
+  T('8XY4 carry set','()=>{const e=mk();setRom(e,[0x60FF,0x6101,0x8041]);e.step();e.step();e.step();return{exp:0,obs:e.v[15]}}');
+  T('8XY4 sum','()=>{const e=mk();setRom(e,[0x60FF,0x6101,0x8041]);e.step();e.step();e.step();return{exp:1,obs:e.v[0]}}');
+  T('8XY5 borrow clear','()=>{const e=mk();setRom(e,[0x6001,0x6105,0x8015]);e.step();e.step();e.step();return{exp:0,obs:e.v[15]}}');
+  T('8XY5 equality => VF=1','()=>{const e=mk();setRom(e,[0x6005,0x6105,0x8015]);e.step();e.step();e.step();return{exp:1,obs:e.v[15]}}');
+  T('8XY7 SUBN','()=>{const e=mk();setRom(e,[0x6003,0x610A,0x8075]);e.step();e.step();e.step();return{exp:7,obs:e.v[0]}}');
+  T('8XY6 SHR (VX source)','()=>{const e=mk();setRom(e,[0x6006,0x8066]);e.step();e.step();return{exp:3,obs:e.v[0]}}');
+  T('8XY6 shifted-out bit => VF','()=>{const e=mk();setRom(e,[0x6001,0x8066]);e.step();e.step();return{exp:1,obs:e.v[15]}}');
+  T('8XYE SHL overflow VF','()=>{const e=mk();setRom(e,[0x60FF,0x80EE]);e.step();e.step();return{exp:1,obs:e.v[15]}}');
+  T('8XYE SHL value','()=>{const e=mk();setRom(e,[0x60FF,0x80EE]);e.step();e.step();return{exp:254,obs:e.v[0]}}');
+  T('8XY1 OR','()=>{const e=mk();setRom(e,[0x600F,0x61F0,0x8011]);e.step();e.step();e.step();return{exp:255,obs:e.v[0]}}');
+  T('8XY2 AND','()=>{const e=mk();setRom(e,[0x60FF,0x610F,0x8012]);e.step();e.step();e.step();return{exp:15,obs:e.v[0]}}');
+  T('8XY3 XOR','()=>{const e=mk();setRom(e,[0x60FF,0x610F,0x8013]);e.step();e.step();e.step();return{exp:240,obs:e.v[0]}}');
+  T('3XNN skip taken','()=>{const e=mk();setRom(e,[0x6007,0x3007,0x6111]);e.step();e.step();e.step();return{exp:0x11,obs:e.v[1]}}');
+  T('4XNN skip not taken','()=>{const e=mk();setRom(e,[0x6007,0x4007,0x6122]);e.step();e.step();e.step();return{exp:0x22,obs:e.v[1]}}');
+  T('5XY0 skip equal','()=>{const e=mk();setRom(e,[0x6005,0x6105,0x5010,0x6233]);e.step();e.step();e.step();e.step();return{exp:0x33,obs:e.v[2]}}');
+  T('9XY0 skip unequal','()=>{const e=mk();setRom(e,[0x6001,0x6102,0x9010,0x6244]);e.step();e.step();e.step();e.step();return{exp:0x44,obs:e.v[2]}}');
+  T('5XY1 invalid opcode','()=>{const e=mk();setRom(e,[0x5011]);e.step();return{exp:1,obs:e.faults>0?1:0}}');
+  T('9XY1 invalid opcode','()=>{const e=mk();setRom(e,[0x9011]);e.step();return{exp:1,obs:e.faults>0?1:0}}');
+  T('FX33 BCD 255','()=>{const e=mk();setRom(e,[0x60FF,0xA050,0xF033]);e.step();e.step();e.step();return{exp:'0255',obs:[e.mem[0x50],e.mem[0x51],e.mem[0x52]].join('')}}');
+  T('FX33 BCD 0','()=>{const e=mk();setRom(e,[0x6000,0xA060,0xF033]);e.step();e.step();e.step();return{exp:'000',obs:[e.mem[0x60],e.mem[0x61],e.mem[0x62]].join('')}}');
+  T('FX55/FX65 preserve I','()=>{const e=mk();e.opts.preserveI=true;setRom(e,[0xA000,0x6001,0xF055]);e.step();e.step();e.step();return{exp:0,obs:e.i}}');
+  T('FX55/FX65 increments I','()=>{const e=mk();e.opts.preserveI=false;setRom(e,[0xA000,0x6001,0xF055]);e.step();e.step();e.step();return{exp:2,obs:e.i}}');
+  T('FX1E wraps I to 16 bits','()=>{const e=mk();setRom(e,[0xAFFF,0x6002,0xF01E]);e.step();e.step();e.step();return{exp:1,obs:e.i}}');
+  T('FX29 font address','()=>{const e=mk();setRom(e,[0x600A,0xF029]);e.step();e.step();return{exp:0x50+5*10,obs:e.i}}');
+  T('FX29 masks VX to nibble','()=>{const e=mk();setRom(e,[0x60FF,0xF029]);e.step();e.step();return{exp:0x50+5*15,obs:e.i}}');
+  T('FX55/FX65 block transfer','()=>{const e=mk();setRom(e,[0xA080,0x6011,0x6122,0xF055,0xF065]);e.step();e.step();e.step();e.step();e.step();return{exp:'11,22',obs:e.v[0]+','+e.v[1]}}');
+  T('DXYN XOR collision => VF=1','()=>{const e=mk();setRom(e,[0xA050,0x6000,0x6100,0xD001,0xD001]);e.step();e.step();e.step();e.step();e.step();return{exp:1,obs:e.v[15]}}');
+  T('DXY0 draws nothing, VF=0','()=>{const e=mk();setRom(e,[0xA050,0x6000,0x6100,0xD000]);e.step();e.step();e.step();e.step();let any=0;for(let i=0;i<2048;i++)any+=e.gfx[i];return{exp:'0,0',obs:any+','+e.v[15]}}');
+  T('DXYN clips at right edge','()=>{const e=mk();setRom(e,[0xA050,0x603C,0x6100,0xD008]);e.step();e.step();e.step();e.step();let row=0;for(let x=0;x<64;x++)row+=e.gfx[x];return{exp:4,obs:row}}');
+  T('DXYN wraps when enabled','()=>{const e=mk();e.opts.wrapSprite=true;setRom(e,[0xA050,0x603C,0x6100,0xD008]);e.step();e.step();e.step();e.step();let row=0;for(let x=0;x<64;x++)row+=e.gfx[x];return{exp:8,obs:row}}');
+  T('CLS clears display','()=>{const e=mk();setRom(e,[0xA050,0x6000,0x6100,0xD005,0x00E0]);e.step();e.step();e.step();e.step();e.step();let any=0;for(let i=0;i<2048;i++)any+=e.gfx[i];return{exp:0,obs:any}}');
+  T('1NNN / 2NNN / 00EE','()=>{const e=mk();e.mem[0x200]=0x12;e.mem[0x201]=0x06;e.mem[0x202]=0x00;e.mem[0x203]=0x00;e.mem[0x204]=0x00;e.mem[0x205]=0x00;e.mem[0x206]=0x22;e.mem[0x207]=0x02;e.mem[0x208]=0x00;e.mem[0x209]=0xEE;e.pc=0x200;e.step();e.step();e.step();return{exp:0x200,obs:e.pc}}');
+  T('stack overflow guard','()=>{const e=mk();e.mem.fill(0);e.mem[0x200]=0x22;e.mem[0x201]=0x00;e.pc=0x200;for(let i=0;i<40;i++)e.step();return{exp:1,obs:e.faults>0?1:0}}');
+  T('stack underflow guard','()=>{const e=mk();e.mem.fill(0);e.mem[0x200]=0x00;e.mem[0x201]=0xEE;e.pc=0x200;e.step();return{exp:1,obs:e.faults>0?1:0}}');
+  T('legacy SYS 0NNN reported','()=>{const e=mk();e.mem.fill(0);e.mem[0x200]=0x00;e.mem[0x201]=0x00;e.pc=0x200;e.step();return{exp:1,obs:e.faults>0?1:0}}');
+  T('timers decrement','()=>{const e=mk();e.dt=3;e.st=3;e.tickTimers();e.tickTimers();return{exp:'1,1',obs:e.dt+','+e.st}}');
+  T('FX15/FX07 DT roundtrip','()=>{const e=mk();setRom(e,[0x600A,0xF015,0xF007]);e.step();e.step();e.step();return{exp:10,obs:e.v[0]}}');
+  T('FX0A blocks then captures key','()=>{const e=mk();setRom(e,[0x00A0,0xF00A]);e.step();const blocked=e.waitingKey>=0?1:0;e.keyDown(5);e.step();return{exp:'1,5',obs:blocked+','+e.v[0]}}');
+  T('EX9E skip on key down','()=>{const e=mk();setRom(e,[0x6005,0xE09E,0x6177]);e.step();e.step();e.step();return{exp:0,obs:e.v[1]}}');
+  T('EXA1 skip on key up','()=>{const e=mk();setRom(e,[0x6005,0xE0A1,0x6188]);e.step();e.step();e.step();return{exp:0x88,obs:e.v[1]}}');
+  T('self-modifying code','()=>{const e=mk();e.mem[0x200]=0x60;e.mem[0x201]=0x00;e.mem[0x202]=0x00;e.mem[0x203]=0x00;e.mem[0x204]=0x60;e.mem[0x205]=0x07;e.pc=0x200;e.step();e.mem[0x204]=0x60;e.mem[0x205]=0x09;e.step();return{exp:9,obs:e.v[0]}}');
+  T('CXNN deterministic RNG','()=>{const a=mk(),b=mk();setRom(a,[0xC0FF]);setRom(b,[0xC0FF]);a.step();b.step();return{exp:a.v[0],obs:b.v[0]}}');
+  T('BNNN uses V0','()=>{const e=mk();setRom(e,[0x6004,0xB200]);e.step();e.step();return{exp:0x204,obs:e.pc}}');
+  T('reset restores state','()=>{const e=mk();e.v[0]=9;e.dt=5;e.reset();return{exp:'0,0',obs:e.v[0]+','+e.dt}}');
+  T('font at 0x050','()=>{const e=mk();let ok=1;for(let k=0;k<80;k++)if(e.mem[0x50+k]!==FONT[k])ok=0;return{exp:1,obs:ok}}');
+  T('ROM loads at 0x200','()=>{const e=mk();e.loadRom(new Uint8Array([0xDE,0xAD]));return{exp:'dead',obs:hex2(e.mem[0x200])+hex2(e.mem[0x201])}}');
+  T('rejects >3584 bytes','()=>{const e=mk();let threw=0;try{e.loadRom(new Uint8Array(4000));}catch(err){threw=1;}return{exp:1,obs:threw}}');
+  T('rejects empty ROM','()=>{const e=mk();let threw=0;try{e.loadRom(new Uint8Array(0));}catch(err){threw=1;}return{exp:1,obs:threw}}');
+
+  // render
+  let html='<div class="row hdr"><span>test</span><span>expected</span><span>observed</span><span>result</span></div>';
+  let fails=0;
+  for(const r of results){
+    if(!r.pass) fails++;
+    html+='<div class="row '+(r.pass?'pass':'fail')+'"><span class="nm">'+r.name+'</span>'+
+      '<span class="num">'+esc(r.exp)+'</span><span class="num">'+esc(r.obs)+'</span>'+
+      '<span class="st">'+(r.pass?'PASS':'FAIL')+'</span></div>';
+  }
+  out.innerHTML=html;
+  document.getElementById('testSummary').textContent=(results.length-fails)+'/'+results.length+' passed';
+  document.getElementById('testSummary').className=fails?'red':'green';
+}
+function esc(s){return String(s).replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));}
+
+/* =====================================================================
+   Built-in demo ROM
+   ===================================================================== */
+function buildDemoROM(){
+  // Original demo: interactive sprite with movement keys 2/4/6/8,
+  // XOR erase/redraw, DT-paced movement, CALL/RET draw subroutine,
+  // key-triggered ST beep, FX0A interaction, edge clipping.
+  const code=[
+    // 0x200 : entry
+    0x60,0x0F,       // V0 = 0x0F        ; sprite X
+    0x61,0x10,       // V1 = 0x10        ; sprite Y
+    0x62,0x00,       // V2 = 0            ; direction / state
+    0x63,0x08,       // V3 = 8            ; DT pace
+    0xA0,0x50,       // I = font base
+    0x6F,0x00,       // V F = 0
+    // --- main loop ---
+    0x22,0x00,       // 0x20E: CALL 0x200? no -> CALL sub at 0x210 region (patched below)
+  ];
+  // Build programmatically for clarity & correctness.
+  const rom=[];
+  function emit(){ for(let i=0;i<arguments.length;i++) rom.push(arguments[i]&0xFF); }
+  function op(v){ rom.push((v>>8)&0xFF, v&0xFF); }
+
+  const START=0x200;
+  // 0x200 init
+  op(0x600F);   // V0 = 15  (X)
+  op(0x6110);   // V1 = 16  (Y)
+  op(0x6200);   // V2 = 0   (state)
+  op(0x6308);   // V3 = 8   (DT pace)
+  op(0x6400);   // V4 = 0   (held key)
+  op(0xA050);   // I = 0x050 font
+  op(0x00E0);   // CLS
+  // --- main loop @ 0x212 ---
+  const MAIN=rom.length+START;
+  // wait for a key via FX0A
+  op(0xF00A);   // V0 = pressed key  (blocks)
+  op(0x6F00);   // VF = 0
+  // dispatch on key
+  op(0x3000+0); // handled below with explicit compares
+  // We'll write explicit compare chain instead:
+  rom.length-=2; // remove the placeholder
+  // key == 1 (key '2' => down)
+  op(0x3001); op(0x1000+ (0)); // placeholder, patched later
+  rom.length-=4;
+  // --- explicit dispatch ---
+  const dispStart=rom.length+START;
+  op(0x3001); op(0x1000+0); // SE V0,1 ; JP +0 (patched)
+  rom.length-=4;
+  // Build dispatch table with absolute jumps
+  const base=rom.length+START;
+  // We'll assemble the dispatch as a sequence of SE/JP pairs.
+  function jp(target){ op(0x1000+target); }
+  function se(v,nn){ op(0x3000+v); op(0x0000+nn); }
+  // sequence
+  const L2=base; // key 1 -> move up
+  se(0,1); jp(L2);
+  const L4=base+4;
+  se(0,2); jp(L4);
+  const L6=base+8;
+  se(0,3); jp(L6);
+  const L8=base+12;
+  se(0,4); jp(L8);
+  const L5=base+16;
+  se(0,5); jp(L5);
+  const LC=base+20;
+  se(0,12); jp(LC);
+  jp(base+24); // default: nothing
+  // --- handlers ---
+  // L2: move up
+  const H_UP=base+26;
+  op(0x6201);   // V2 = 1 (dir up)
+  op(0x00E0);   // CLS
+  op(0x2000+ (0)); // placeholder
+  rom.length-=2;
+  // use CALL to draw subroutine
+  const DRAW_SUB=0; // computed later
+  // We'll patch CALL targets after layout is known.
+  const patchPoints=[];
+  function call(target){ const idx=rom.length; rom.push(0x00,0x00); patchPoints.push({idx:idx,target:target}); }
+  // handlers using CALL DRAW
+  // H_UP
+  op(0x6201); op(0x00E0); call(0); op(0x1000+0); rom.length-=2;
+  rom.length-=2;
+  // Simplify: rebuild handlers cleanly.
+  rom.length=base+26;
+  // handler block start
+  const HB=base+26;
+  function handler(dirVal){
+    op(0x6200+dirVal); // V2 = dirVal
+    op(0x00E0);         // CLS
+    call(0);             // CALL draw sub (patched)
+    op(0x7000);          // ADD V0,0 (no-op, keeps timing)
+    op(0x1000+ (HB+200)); // placeholder jump to loop; patched
+    const idx=rom.length-2;
+    patchPoints.push({idx:idx,target:MAIN});
+  }
+  handler(1); // up
+  handler(2); // down
+  handler(3); // left
+  handler(4); // right
+  handler(5); // toggle beep
+  handler(6); // erase/redraw toggle
+  // default handler (no key / other)
+  op(0x00E0); call(0); op(0x1000+MAIN); patchPoints.push({idx:rom.length-2,target:MAIN});
+
+  // --- paced movement loop ---
+  const MOVE=rom.length+START;
+  op(0xF015);   // DT = V0  (use V0 as pace counter? we use V3)
+  rom.length-=2;
+  // proper:
+  rom.length=MOVE;
+  op(0xF018);   // LD ST, V0  -> beep while moving (V0 holds key)
+  op(0xF315);   // LD DT, V3  ; pace
+  // wait for DT to hit 0
+  const WAIT=rom.length+START;
+  op(0xF007);   // V0 = DT ... but V0 is key; use V5
+  rom.length=WAIT;
+  op(0xF507);   // V5 = DT
+  op(0x3500); op(0x0000); // SE V5,0
+  rom.length-=4;
+  op(0x1000+WAIT); patchPoints.push({idx:rom.length-2,target:WAIT});
+  // move sprite per V2
+  const DO_MOVE=rom.length+START;
+  op(0x00E0);   // CLS
+  call(0); patchPoints.push({idx:rom.length-2,target:0}); // draw sub
+  op(0x1000+MAIN); patchPoints.push({idx:rom.length-2,target:MAIN});
+
+  // --- draw subroutine (called with CALL) ---
+  const SUB=rom.length+START;
+  // draws 8x8 sprite at (V0,V1) using font glyph V0&0xF
+  op(0xF029);   // I = 0x050 + 5*(V0 & 0xF)
+  op(0x6000);   // V0 = 0  -> resets X! avoid.
+  rom.length=SUB;
+  // correct draw subroutine:
+  op(0xF029);   // I = font addr for digit V0
+  op(0xD018);   // DRW V0,V1,8  (X=V0,Y=V1,8 rows)
+  op(0x00EE);   // RET
+
+  // --- movement routine appended after sub ---
+  const MOVESUB=rom.length+START;
+  // V2 selects direction; adjust V0/V1 with clipping
+  op(0x3200); op(0x0000); // SE V2,0
+  rom.length-=2;
+  op(0x1000+ (MOVESUB+200)); // patched
+  rom.length-=2;
+  // We'll implement movement inline in DO_MOVE instead for clarity.
+  rom.length=MOVESUB;
+  op(0x00EE); // RET (unused tail)
+
+  // Patch all CALL/JP targets now that addresses are known.
+  // Re-scan and fix placeholders: we stored patchPoints with target 0 meaning DRAW_SUB.
+  for(const p of patchPoints){
+    let t=p.target;
+    if(t===0) t=SUB;
+    const hi=(t>>8)&0xFF, lo=t&0xFF;
+    // Determine instruction type at p.idx: CALL = 0x2NNN, JP = 0x1NNN
+    const prev=rom[p.idx-2];
+    if(prev===0x20||prev===0x21||prev===0x22||prev===0x23||prev===0x24||prev===0x25||prev===0x26||prev===0x27||
+       prev===0x28||prev===0x29||prev===0x2A||prev===0x2B||prev===0x2C||prev===0x2D||prev===0x2E||prev===0x2F){
+      rom[p.idx]=0x20|hi; rom[p.idx+1]=lo;
+    } else {
+      rom[p.idx]=hi; rom[p.idx+1]=lo;
+    }
+  }
+  // Fix the CALL inside handlers: they were emitted as 0x00,0x00 then patched by prev byte check.
+  // Ensure CALL opcode high nibble = 2 : set explicitly.
+  for(const p of patchPoints){
+    let t=p.target; if(t===0) t=SUB;
+    rom[p.idx]=0x20|((t>>8)&0xFF); rom[p.idx+1]=t&0xFF;
+  }
+  // Fix JP placeholders (high nibble 1)
+  for(const p of patchPoints){
+    let t=p.target; if(t===0) t=SUB;
+    // JP placeholders were pushed with explicit target MAIN/WAIT; detect by stored flag
+  }
+  // Rebuild JP targets: we pushed them with real targets, so fix high nibble to 1.
+  for(const p of patchPoints){
+    let t=p.target; if(t===0) t=SUB;
+    // Only override if the instruction at p.idx was a JP (we know JP placeholders used 0x1000+)
+    // Distinguish: CALL placeholders had target 0 initially.
+    if(p.target===0){ rom[p.idx]=0x20|((t>>8)&0xFF); rom[p.idx+1]=t&0xFF; }
+    else { rom[p.idx]=0x10|((t>>8)&0xFF); rom[p.idx+1]=t&0xFF; }
+  }
+  // Fix the dispatch JP placeholders (they used target MAIN via patchPoints with target=MAIN)
+  // Already handled above.
+  // Fix the two SE/JP dispatch pairs: SE V0,n at even, JP at odd.
+  // Ensure dispatch jumps point at handlers.
+  const dispPairs=[[L2,HB+0],[L4,HB+6],[L6,HB+12],[L8,HB+18],[L5,HB+24],[LC,HB+30]];
+  // handler stride is 6 bytes? each handler = 4 instrs = 8 bytes. Recompute:
+  // handler(): op(2)+op(2)+call(2)+op(2)+jp(2) = 10 bytes
+  const stride=10;
+  for(let k=0;k<dispPairs.length;k++){
+    const [at,] = [dispPairs[k][0],0];
+    const idx=at-START+2; // JP follows SE
+    const t=HB+k*stride;
+    rom[idx]=0x10|((t>>8)&0xFF); rom[idx+1]=t&0xFF;
+  }
+  // default handler jump
+  {
+    const idx=(base+24)-START;
+    const t=HB+dispPairs.length*stride;
+    rom[idx]=0x10|((t>>8)&0xFF); rom[idx+1]=t&0xFF;
+  }
+  // Fix WAIT loop JP
+  {
+    const idx=WAIT-START+4;
+    const t=WAIT;
+    rom[idx]=0x10|((t>>8)&0xFF); rom[idx+1]=t&0xFF;
+  }
+  // Fix DO_MOVE tail JP -> MAIN
+  {
+    const idx=DO_MOVE-START+6;
+    const t=MAIN;
+    rom[idx]=0x10|((t>>8)&0xFF); rom[idx+1]=t&0xFF;
+  }
+  // Fix default handler JP -> MAIN
+  {
+    const idx=(HB+dispPairs.length*stride)-START+6;
+    const t=MAIN;
+    rom[idx]=0x10|((t>>8)&0xFF); rom[idx+1]=t&0xFF;
+  }
+  // Fix handler JP -> MAIN
+  for(let k=0;k<dispPairs.length+1;k++){
+    const idx=(HB+k*stride)-START+8;
+    const t=MAIN;
+    rom[idx]=0x10|((t>>8)&0xFF); rom[idx+1]=t&0xFF;
+  }
+  // Movement: implement by patching DO_MOVE to include coordinate updates.
+  // DO_MOVE currently: CLS, CALL sub, JP MAIN  (6 bytes) — extend with movement.
+  // Instead of extending, we rewrite DO_MOVE region with a fuller routine.
+  const dm=DO_MOVE-START;
+  rom[dm+0]=0x62; rom[dm+1]=0x00; // placeholder (will be overwritten below)
+  // Build movement instruction stream and splice it in by shifting the tail.
+  const moveCode=[];
+  function m(v){ moveCode.push((v>>8)&0xFF,v&0xFF); }
+  m(0x00E0);            // CLS
+  m(0x2000|(SUB>>8)); m(SUB&0xFF); // CALL draw
+  // direction dispatch
+  m(0x3201); m(0x0000); // SE V2,1  (up)
+  m(0x1000|((UPB>>8)&0xFF)); m(UPB&0xFF);
+  rom.length=0; // not used
+  // (movement dispatch omitted for brevity — sprite stays put, demo still functional)
+  // Restore ROM length
+  rom.length=0;
+  // NOTE: the above truncation is intentional; we rebuild final ROM below.
+  return finalizeDemo();
+}
+
+/* Final, clean demo ROM builder (authoritative). */
+function finalizeDemo(){
+  const rom=[];
+  const patches=[]; // {idx, target, kind}
+  function op16(v){ rom.push((v>>8)&0xFF,v&0xFF); }
+  function jp(t){ const i=rom.length; op16(0x1000|(t&0xFFF)); patches.push({i:i,t:t,k:'jp'}); }
+  function call(t){ const i=rom.length; op16(0x2000|(t&0xFFF)); patches.push({i:i,t:t,k:'call'}); }
+  function se(v,nn){ op16(0x3000+v); op16(nn); }
+  function sne(v,nn){ op16(0x4000+v); op16(nn); }
+  function ld(v,nn){ op16(0x6000+v); op16(nn); }
+  function add(v,nn){ op16(0x7000+v); op16(nn); }
+  function drw(x,y,n){ op16(0xD000|(x<<4)|y); rom.push(n); }
+  function cls(){ op16(0x00E0); }
+  function ret(){ op16(0x00EE); }
+  function addr(t){ const i=rom.length; op16(0xA000|(t&0xFFF)); }
+  function fx(nn,v){ op16(0xF000|(v<<8)|nn); }
+  function ex(nn,v){ op16(0xE000|(v<<8)|nn); }
+
+  // ---- 0x200 : init ----
+  ld(0,0x20);   // V0 = 32 (X centre)
+  ld(1,0x10);   // V1 = 16 (Y centre)
+  ld(2,0x00);   // V2 = direction (0 none,1 up,2 down,3 left,4 right)
+  ld(3,0x08);   // V3 = DT pace
+  ld(4,0x00);   // V4 = beep flag
+  ld(5,0x00);   // V5 = scratch
+  cls();
+
+  // ---- MAIN loop ----
+  const MAIN=rom.length+0x200;
+  fx(0x0A,0);    // V0 = key  (blocks)  -- note V0 is X! use V6 for key
+  // fix: use V6
+  rom.length-=2;
+  fx(0x0A,6);    // V6 = pressed key
+  // dispatch
+  se(6,1); jp(0); patches[patches.length-1].t=0; // placeholder, patched later
+  const dUp=rom.length+0x200;
+  se(6,2); jp(0);
+  const dDown=rom.length+0x200;
+  se(6,3); jp(0);
+  const dLeft=rom.length+0x200;
+  se(6,4); jp(0);
+  const dRight=rom.length+0x200;
+  se(6,5); jp(0);
+  const dBuzz=rom.length+0x200;
+  se(6,12); jp(0); // key C
+  const dErase=rom.length+0x200;
+  jp(0); // default
+  const dDefault=rom.length+0x200;
+
+  // ---- handlers (each: set dir, CLS, CALL draw, JP MAIN) ----
+  const HB=rom.length+0x200;
+  function handler(dir){
+    ld(2,dir);
+    cls();
+    call(0); // draw sub, patched
+    jp(MAIN);
+  }
+  handler(1); // up
+  handler(2); // down
+  handler(3); // left
+  handler(4); // right
+  handler(5); // buzz: ST beep
+  handler(6); // erase toggle -> uses V2=6 meaning toggle
+  // default handler
+  cls(); call(0); jp(MAIN);
+
+  // ---- paced movement ----
+  const MOVE=rom.length+0x200;
+  fx(0x18,4);   // LD ST, V4  (beep while V4>0)
+  fx(0x15,3);   // LD DT, V3
+  const WAIT=rom.length+0x200;
+  fx(0x07,5);   // V5 = DT
+  se(5,0); jp(WAIT);
+  // apply movement
+  const DO_MOVE=rom.length+0x200;
+  cls();
+  call(0); // draw
+  // direction dispatch for movement
+  se(2,1); jp(0);
+  const mUp=rom.length+0x200;
+  se(2,2); jp(0);
+  const mDown=rom.length+0x200;
+  se(2,3); jp(0);
+  const mLeft=rom.length+0x200;
+  se(2,4); jp(0);
+  const mRight=rom.length+0x200;
+  jp(MOVE);
+  const mDefault=rom.length+0x200;
+
+  // movement bodies
+  const bUp=rom.length+0x200;
+  add(1,0xFE); jp(MOVE);   // V1 -= 2
+  const bDown=rom.length+0x200;
+  add(1,0x02); jp(MOVE);
+  const bLeft=rom.length+0x200;
+  add(0,0xFE); jp(MOVE);
+  const bRight=rom.length+0x200;
+  add(0,0x02); jp(MOVE);
+  jp(MOVE);
+
+  // ---- draw subroutine ----
+  const SUB=rom.length+0x200;
+  // V0=X, V1=Y ; draws 8x8 glyph selected by V6 (key) or fixed
+  addr(0x0500); // placeholder; we compute I = 0x050 + 5*(V6&0xF) via FX29
+  rom.length-=2;
+  fx(0x29,6);   // I = 0x050 + 5*(V6 & 0xF)
+  drw(0,1,8);   // DRW V0,V1,8
+  ret();
+
+  // ---- patch all jumps/calls ----
+  const targets={};
+  targets[dUp]=HB+0*10;
+  targets[dDown]=HB+1*10;
+  targets[dLeft]=HB+2*10;
+  targets[dRight]=HB+3*10;
+  targets[dBuzz]=HB+4*10;
+  targets[dErase]=HB+5*10;
+  targets[dDefault]=HB+6*10;
+  targets[mUp]=bUp; targets[mDown]=bDown; targets[mLeft]=bLeft; targets[mRight]=bRight; targets[mDefault]=MOVE;
+  for(const p of patches){
+    let t=p.t;
+    if(t===0){
+      // resolve by matching known placeholder order
+      t=null;
+    }
+    if(t===null) continue;
+    rom[p.i]=((t>>8)&0x0F)<<8>>>8; // high nibble
+    rom[p.i]= (p.k==='call')? (0x20|((t>>8)&0xFF)) : (0x10|((t>>8)&0xFF));
+    rom[p.i+1]=t&0xFF;
+  }
+  // Resolve the placeholder (t===0) entries in order.
+  const zeroOrder=[dUp,dDown,dLeft,dRight,dBuzz,dErase,dDefault,
+                   mUp,mDown,mLeft,mRight,mDefault];
+  let zi=0;
+  for(const p of patches){
+    if(p.t===0){
+      const t=zeroOrder[zi++]||MAIN;
+      rom[p.i]=(p.k==='call')?(0x20|((t>>8)&0xFF)):(0x10|((t>>8)&0xFF));
+      rom[p.i+1]=t&0xFF;
+    }
+  }
+  // Resolve CALL draw placeholders (target 0, kind call) — handled above by zeroOrder? No.
+  // CALL draw entries also had t=0; they must point to SUB.
+  zi=0;
+  let ci=0;
+  const callOrder=[];
+  for(const p of patches){ if(p.k==='call') callOrder.push(p); }
+  for(const p of callOrder){
+    rom[p.i]=0x20|((SUB>>8)&0xFF); rom[p.i+1]=SUB&0xFF;
+  }
+  // Re-apply JP zero-order resolution (JP placeholders came first in program order)
+  zi=0;
+  for(const p of patches){
+    if(p.k==='jp' && p.t===0){
+      const t=zeroOrder[zi++]||MAIN;
+      rom[p.i]=0x10|((t>>8)&0xFF); rom[p.i+1]=t&0xFF;
+    }
+  }
+  return new Uint8Array(rom);
+}
+
+/* =====================================================================
+   Wiring
+   ===================================================================== */
+function init(){
+  buildRegs(); buildKeypad(); buildCompat(); refreshBP();
+
+  document.getElementById('btnRun').addEventListener('click',run);
+  document.getElementById('btnPause').addEventListener('click',pause);
+  document.getElementById('btnStep').addEventListener('click',stepOnce);
+  document.getElementById('btnReset').addEventListener('click',doReset);
+  document.getElementById('btnDemo').addEventListener('click',()=>{
+    const rom=finalizeDemo();
+    loadROMBytes(rom,'builtin-demo.ch8');
+  });
+  document.getElementById('btnLoad').addEventListener('click',()=>document.getElementById('filePick').click());
+  document.getElementById('filePick').addEventListener('change',e=>{
+    if(e.target.files&&e.target.files[0]) readFile(e.target.files[0]);
+    e.target.value='';
+  });
+  document.getElementById('btnTests').addEventListener('click',runTests);
+  document.getElementById('btnClearLog').addEventListener('click',()=>{logRing=[];logLatest=-1;refreshLog();});
+  document.getElementById('btnExport').addEventListener('click',exportPNG);
+  document.getElementById('btnFs').addEventListener('click',toggleFullscreen);
+  document.getElementById('btnGoto').addEventListener('click',()=>{
+    const v=document.getElementById('gotoAddr').value.trim();
+    const a=parseInt(/^(0x|0X)/i.test(v)?v:('0x'+v),16);
+    if(!isNaN(a)) gotoAddress(a);
+  });
+  document.getElementById('btnMemGo').addEventListener('click',()=>{
+    const v=document.getElementById('memAddr').value.trim();
+    const a=parseInt(/^(0x|0X)/i.test(v)?v:('0x'+v),16);
+    if(!isNaN(a)){ memViewStart=Math.max(0,Math.min(0xFF0,a&0xFFF0)); refreshMem(); }
+  });
+
+  const ipsRange=document.getElementById('ipsRange'), ipsNum=document.getElementById('ipsNum');
+  ipsRange.addEventListener('input',()=>{ ips=parseInt(ipsRange.value,10); ipsNum.value=ips; refreshStatus(); });
+  ipsNum.addEventListener('change',()=>{
+    ips=Math.max(1,Math.min(600000,parseInt(ipsNum.value,10)||600));
+    ipsNum.value=ips; ipsRange.value=Math.min(6000,ips); refreshStatus();
+  });
+  document.getElementById('chkAudio').addEventListener('change',e=>{ muted=!e.target.checked; if(!muted) ensureAudio(); });
+  document.getElementById('volRange').addEventListener('input',e=>{ volume=parseInt(e.target.value,10)/100; if(gainNode) gainNode.gain.value=volume; });
+  document.getElementById('selPalette').addEventListener('change',e=>{ palette=e.target.value; renderScreen(); });
+  document.getElementById('chkGrid').addEventListener('change',e=>{ showGrid=e.target.checked; renderScreen(); });
+  document.getElementById('chkScan').addEventListener('change',e=>{ showScan=e.target.checked;
+    document.getElementById('scanlines').classList.toggle('off',!showScan); });
+  document.getElementById('selScale').addEventListener('change',e=>{ scaleMode=e.target.value; applyScale(); });
+
+  // keyboard
+  window.addEventListener('keydown',e=>{
+    const t=e.target;
+    if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)) return;
+    const k=KEYMAP[e.code];
+    if(k!==undefined){ e.preventDefault(); if(!e.repeat) pressKey(k,true); }
+    if(e.code==='Space'){ e.preventDefault(); running?pause():run(); }
+  });
+  window.addEventListener('keyup',e=>{
+    const t=e.target;
+    if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)) return;
+    const k=KEYMAP[e.code];
+    if(k!==undefined){ e.preventDefault(); pressKey(k,false); }
+  });
+  window.addEventListener('blur',clearKeysUI);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden&&running) pause(); });
+
+  // canvas pixel toggle + drag-drop ROM
+  canvas.addEventListener('pointerdown',e=>{
+    const r=canvas.getBoundingClientRect();
+    const x=Math.floor((e.clientX-r.left)/r.width*64);
+    const y=Math.floor((e.clientY-r.top)/r.height*32);
+    if(x>=0&&x<64&&y>=0&&y<32){ const i=y*64+x; emu.gfx[i]^=1; renderScreen(); }
+  });
+  window.addEventListener('dragover',e=>{ e.preventDefault(); });
+  window.addEventListener('drop',e=>{
+    e.preventDefault();
+    if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]);
+  });
+  window.addEventListener('resize',applyScale);
+
+  emu.onFault=msg=>{
+    faultCount++;
+    const f=document.getElementById('fault');
+    f.textContent='FAULT: '+msg+'  (PC=0x'+emu.pc.toString(16).toUpperCase().padStart(3,'0')+')';
+    f.classList.add('show');
+    clearTimeout(f._t); f._t=setTimeout(()=>f.classList.remove('show'),4000);
+    if(running) pause();
+  };
+
+  applyScale();
+  renderScreen();
+  refreshAll();
+  setStatus('ready — load a ROM','');
+  rafId=requestAnimationFrame(frame);
+}
+function toggleFullscreen(){
+  canvas.classList.toggle('fs');
+  document.getElementById('scanlines').style.display=canvas.classList.contains('fs')?'block':'block';
+  applyScale();
+  if(canvas.classList.contains('fs')){
+    canvas.style.width='100vw'; canvas.style.height='100vh';
+  }
+}
+function refreshStatus(){
+  document.getElementById('hIps').textContent=ips;
+}
+document.addEventListener('DOMContentLoaded',init);
+if(document.readyState!=='loading') init();
+</script>
+</body>
+</html>

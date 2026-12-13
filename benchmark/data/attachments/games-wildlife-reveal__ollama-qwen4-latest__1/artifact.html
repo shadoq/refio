@@ -1,0 +1,1487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wildlife Photo Quiz</title>
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background: linear-gradient(135deg, #1a2a3a 0%, #2d4a3e 50%, #1a3a2a 100%);
+  min-height: 100vh;
+  color: #e8e8e8;
+  overflow-x: hidden;
+}
+
+.container {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+header {
+  text-align: center;
+  padding: 20px 0;
+}
+
+header h1 {
+  font-size: 2.2em;
+  background: linear-gradient(90deg, #4ecdc4, #44bd32, #f9ca24);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  margin-bottom: 5px;
+}
+
+header p {
+  color: #aaa;
+  font-size: 0.95em;
+}
+
+.screen {
+  display: none;
+  animation: fadeIn 0.4s ease;
+}
+
+.screen.active {
+  display: block;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Menu Screen */
+.menu-panel {
+  background: rgba(255,255,255,0.05);
+  border-radius: 16px;
+  padding: 30px;
+  margin-top: 20px;
+  border: 1px solid rgba(255,255,255,0.1);
+}
+
+.menu-panel h2 {
+  text-align: center;
+  margin-bottom: 20px;
+  color: #4ecdc4;
+}
+
+.mode-buttons {
+  display: flex;
+  gap: 15px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.btn {
+  padding: 14px 28px;
+  border: none;
+  border-radius: 10px;
+  font-size: 1em;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  touch-action: manipulation;
+}
+
+.btn:active {
+  transform: scale(0.96);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #4ecdc4, #2eab5f);
+  color: #fff;
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, #5deddf, #3ec96f);
+  box-shadow: 0 4px 20px rgba(78,205,196,0.3);
+}
+
+.btn-secondary {
+  background: rgba(255,255,255,0.1);
+  color: #ddd;
+  border: 1px solid rgba(255,255,255,0.2);
+}
+
+.btn-secondary:hover {
+  background: rgba(255,255,255,0.15);
+}
+
+.btn-danger {
+  background: linear-gradient(135deg, #e74c3c, #c0392b);
+  color: #fff;
+}
+
+/* Game Screen */
+.game-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.stat {
+  background: rgba(255,255,255,0.08);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.9em;
+}
+
+.stat-value {
+  font-weight: bold;
+  color: #4ecdc4;
+}
+
+.lives-display {
+  color: #e74c3c;
+  font-size: 1.1em;
+}
+
+.streak-display {
+  color: #f9ca24;
+}
+
+/* Image Display */
+.image-container {
+  position: relative;
+  width: 100%;
+  max-width: 600px;
+  margin: 15px auto;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #111;
+  aspect-ratio: 4/3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-container canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Answer Options */
+.options-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 15px 0;
+}
+
+.option-btn {
+  padding: 16px;
+  border: 2px solid rgba(255,255,255,0.15);
+  border-radius: 10px;
+  background: rgba(255,255,255,0.05);
+  color: #e8e8e8;
+  font-size: 1em;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  touch-action: manipulation;
+}
+
+.option-btn:hover {
+  background: rgba(78,205,196,0.15);
+  border-color: #4ecdc4;
+}
+
+.option-btn.correct {
+  background: rgba(46,171,95,0.3);
+  border-color: #2eab5f;
+  animation: pulse 0.5s ease;
+}
+
+.option-btn.wrong {
+  background: rgba(231,76,60,0.3);
+  border-color: #e74c3c;
+  animation: shake 0.5s ease;
+}
+
+.option-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+/* Expert mode input */
+.expert-input-container {
+  display: flex;
+  gap: 10px;
+  margin: 15px 0;
+  flex-wrap: wrap;
+}
+
+.expert-input {
+  flex: 1;
+  min-width: 200px;
+  padding: 14px 18px;
+  border: 2px solid rgba(255,255,255,0.2);
+  border-radius: 10px;
+  background: rgba(0,0,0,0.3);
+  color: #fff;
+  font-size: 1.1em;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.expert-input:focus {
+  border-color: #4ecdc4;
+}
+
+/* Reveal info */
+.reveal-info {
+  text-align: center;
+  padding: 15px;
+  margin: 10px 0;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.05);
+  display: none;
+}
+
+.reveal-info.visible {
+  display: block;
+  animation: fadeIn 0.3s ease;
+}
+
+.reveal-info h3 {
+  color: #4ecdc4;
+  font-size: 1.4em;
+  margin-bottom: 5px;
+}
+
+.reveal-info p {
+  color: #999;
+  font-size: 0.85em;
+}
+
+/* Progress bar */
+.progress-bar {
+  width: 100%;
+  height: 6px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 3px;
+  margin: 10px 0;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4ecdc4, #44bd32);
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+/* Results Screen */
+.results-panel {
+  text-align: center;
+  padding: 30px;
+}
+
+.results-panel h2 {
+  font-size: 2em;
+  margin-bottom: 20px;
+  color: #4ecdc4;
+}
+
+.score-display {
+  font-size: 3em;
+  font-weight: bold;
+  color: #f9ca24;
+  margin: 20px 0;
+}
+
+.results-stats {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.result-stat {
+  background: rgba(255,255,255,0.08);
+  padding: 15px 25px;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.result-stat .value {
+  font-size: 1.8em;
+  font-weight: bold;
+  color: #4ecdc4;
+}
+
+.result-stat .label {
+  font-size: 0.8em;
+  color: #999;
+  margin-top: 5px;
+}
+
+/* Field Guide */
+.field-guide {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 15px;
+  margin-top: 20px;
+}
+
+.guide-card {
+  background: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.1);
+  transition: transform 0.2s;
+}
+
+.guide-card:hover {
+  transform: translateY(-3px);
+}
+
+.guide-card img {
+  width: 100%;
+  height: 160px;
+  object-fit: cover;
+}
+
+.guide-card .info {
+  padding: 12px;
+}
+
+.guide-card .info h4 {
+  color: #4ecdc4;
+  margin-bottom: 4px;
+}
+
+.guide-card .info p {
+  font-size: 0.8em;
+  color: #888;
+}
+
+/* Credits */
+.credits-list {
+  margin-top: 15px;
+}
+
+.credits-list .credit-item {
+  padding: 10px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  font-size: 0.85em;
+}
+
+.credits-list .credit-item a {
+  color: #4ecdc4;
+  text-decoration: none;
+}
+
+.credits-list .credit-item a:hover {
+  text-decoration: underline;
+}
+
+/* Leaderboard */
+.leaderboard-table {
+  width: 100%;
+  margin-top: 15px;
+  border-collapse: collapse;
+}
+
+.leaderboard-table th,
+.leaderboard-table td {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.leaderboard-table th {
+  color: #4ecdc4;
+  font-size: 0.85em;
+  text-transform: uppercase;
+}
+
+/* Confetti canvas */
+#confetti-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* Timer bar */
+.timer-bar {
+  width: 100%;
+  height: 4px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 2px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2eab5f, #f9ca24, #e74c3c);
+  border-radius: 2px;
+  transition: width 0.1s linear;
+}
+
+/* Responsive */
+@media (max-width: 600px) {
+  .options-grid {
+    grid-template-columns: 1fr;
+  }
+  
+  header h1 {
+    font-size: 1.6em;
+  }
+  
+  .game-header {
+    justify-content: center;
+  }
+  
+  .mode-buttons {
+    flex-direction: column;
+    align-items: center;
+  }
+  
+  .btn {
+    width: 100%;
+    max-width: 300px;
+  }
+}
+
+/* Accessibility */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  border: 0;
+}
+
+:focus-visible {
+  outline: 3px solid #4ecdc4;
+  outline-offset: 2px;
+}
+
+/* Nav buttons */
+.nav-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+</style>
+</head>
+<body>
+
+<canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+<div class="container">
+  <header>
+    <h1>🦊 Wildlife Photo Quiz</h1>
+    <p>Identify animals from progressively revealed photos</p>
+  </header>
+
+  <!-- MENU SCREEN -->
+  <div id="screen-menu" class="screen active" role="main">
+    <div class="menu-panel">
+      <h2>Choose Game Mode</h2>
+      <div class="mode-buttons">
+        <button class="btn btn-primary" onclick="startGame('classic')" aria-label="Start Classic mode with 4 multiple choice options">
+          🎯 Classic Mode<br><small>4 options to choose from</small>
+        </button>
+        <button class="btn btn-primary" onclick="startGame('expert')" aria-label="Start Expert mode with typing answers">
+          🧠 Expert Mode<br><small>Type the animal name</small>
+        </button>
+      </div>
+      <div class="mode-buttons">
+        <button class="btn btn-secondary" onclick="showScreen('guide')" aria-label="View field guide">
+          📖 Field Guide
+        </button>
+        <button class="btn btn-secondary" onclick="showScreen('credits')" aria-label="View credits">
+          📷 Credits
+        </button>
+        <button class="btn btn-secondary" onclick="showScreen('leaderboard')" aria-label="View leaderboard">
+          🏆 Leaderboard
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME SCREEN -->
+  <div id="screen-game" class="screen" role="main">
+    <div class="game-header">
+      <div class="stat">Question: <span class="stat-value" id="question-num">1</span>/<span class="stat-value" id="total-questions">16</span></div>
+      <div class="stat lives-display" id="lives-display" aria-live="polite">❤️❤️❤️</div>
+      <div class="stat">Score: <span class="stat-value" id="score-display">0</span></div>
+      <div class="stat streak-display" id="streak-display" aria-live="polite">🔥 0</div>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+    <div class="timer-bar"><div class="timer-fill" id="timer-fill" style="width:100%"></div></div>
+    
+    <div class="image-container">
+      <canvas id="reveal-canvas" aria-label="Animal photo being revealed"></canvas>
+    </div>
+
+    <div id="options-container" class="options-grid" role="group" aria-label="Answer options"></div>
+    
+    <div id="expert-container" class="expert-input-container" style="display:none">
+      <input type="text" class="expert-input" id="expert-input" placeholder="Type the animal name..." aria-label="Type animal name" autocomplete="off">
+      <button class="btn btn-primary" onclick="submitExpertAnswer()">Submit</button>
+    </div>
+
+    <div class="reveal-info" id="reveal-info">
+      <h3 id="reveal-name"></h3>
+      <p id="reveal-credit"></p>
+      <button class="btn btn-primary" id="next-btn" onclick="nextQuestion()" style="margin-top:10px">Next →</button>
+    </div>
+  </div>
+
+  <!-- RESULTS SCREEN -->
+  <div id="screen-results" class="screen" role="main">
+    <div class="results-panel">
+      <h2>Game Over!</h2>
+      <div class="score-display" id="final-score">0</div>
+      <div class="results-stats">
+        <div class="result-stat"><div class="value" id="correct-count">0</div><div class="label">Correct</div></div>
+        <div class="result-stat"><div class="value" id="accuracy-display">0%</div><div class="label">Accuracy</div></div>
+        <div class="result-stat"><div class="value" id="best-streak-display">0</div><div class="label">Best Streak</div></div>
+      </div>
+      <div class="nav-buttons">
+        <button class="btn btn-primary" onclick="showScreen('menu')">🏠 Menu</button>
+        <button class="btn btn-secondary" onclick="showScreen('leaderboard')">🏆 Leaderboard</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FIELD GUIDE SCREEN -->
+  <div id="screen-guide" class="screen" role="main">
+    <div class="menu-panel">
+      <h2>📖 Field Guide</h2>
+      <div class="field-guide" id="field-guide-grid"></div>
+      <div class="nav-buttons">
+        <button class="btn btn-secondary" onclick="showScreen('menu')">← Back to Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CREDITS SCREEN -->
+  <div id="screen-credits" class="screen" role="main">
+    <div class="menu-panel">
+      <h2>📷 Image Credits</h2>
+      <div class="credits-list" id="credits-list"></div>
+      <div class="nav-buttons">
+        <button class="btn btn-secondary" onclick="showScreen('menu')">← Back to Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEADERBOARD SCREEN -->
+  <div id="screen-leaderboard" class="screen" role="main">
+    <div class="menu-panel">
+      <h2>🏆 Leaderboard</h2>
+      <table class="leaderboard-table" id="leaderboard-table">
+        <thead><tr><th>#</th><th>Mode</th><th>Score</th><th>Accuracy</th><th>Date</th></tr></thead>
+        <tbody id="leaderboard-body"></tbody>
+      </table>
+      <div class="nav-buttons">
+        <button class="btn btn-secondary" onclick="showScreen('menu')">← Back to Menu</button>
+        <button class="btn btn-danger" onclick="clearLeaderboard()">Clear Leaderboard</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== ANIMAL DATA =====
+const animals = [
+  {
+    name: "red fox",
+    scientific: "Vulpes vulpes",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Alaska_Red_Fox_%28Vulpes_vulpes%29.jpg/1280px-Alaska_Red_Fox_%28Vulpes_vulpes%29.jpg",
+    credit: "Gregory "Slobirdr" Smith",
+    license: "CC BY-SA 2.0",
+    page: "https://commons.wikimedia.org/wiki/File:Alaska_Red_Fox_(Vulpes_vulpes).jpg",
+    habitat: "Found across Europe, Asia, North Africa and introduced in Australia. Highly adaptable to forests, grasslands, tundra, deserts and urban areas.",
+    diet: "Omnivore — eats small mammals, birds, reptiles, insects, fruit, grains and carrion.",
+    fact: "Red foxes use Earth's magnetic field to pounce precisely on prey under snow or grass — they can hear a mouse's heartbeat and calculate the exact angle to strike.",
+    alt: "A red fox standing in snow, looking directly at the camera with pointed ears and a bushy white-tipped tail."
+  },
+  {
+    name: "snow leopard",
+    scientific: "Panthera uncia",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Panthera_uncia_-_Zoo_Karlsruhe.jpg/1280px-Panthera_uncia_-_Zoo_Karlsruhe.jpg",
+    credit: "H. Zell",
+    license: "CC BY-SA 3.0",
+    page: "https://commons.wikimedia.org/wiki/File:Panthera_uncia_-_Zoo_Karlsruhe.jpg",
+    habitat: "High mountain ranges of Central and South Asia, typically at elevations of 3,000–4,500 m in rocky, alpine terrain.",
+    diet: "Carnivore — hunts blue sheep, ibex, marmots, hares and birds.",
+    fact: "Snow leopards cannot roar; instead they chuff or 'prusten' — a friendly sound made by exhaling through a partially closed nose and mouth.",
+    alt: "A snow leopard with thick smoke-grey spotted fur sitting on a rock, its long thick tail curled beside it."
+  },
+  {
+    name: "European bison",
+    scientific: "Bison bonasus",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/Bison_bonasus_bonasus.jpg/1280px-Bison_bonasus_bonasus.jpg",
+    credit: "Michael Gäbler",
+    license: "CC BY-SA 3.0",
+    page: "https://commons.wikimedia.org/wiki/File:Bison_bonasus_bonasus.jpg",
+    habitat: "Temperate deciduous and mixed forests of Eastern Europe. Once widespread across the European plain, now found in reintroduced populations in Poland, Belarus and Germany.",
+    diet: "Herbivore — grazes on grasses, herbs, shrubs and young tree bark.",
+    fact: "European bison are the tallest and heaviest wild land animals in Europe. A bull can weigh up to 920 kg and weigh more than three horses.",
+    alt: "A European bison standing in a grassy field, showing its massive shoulder hump and shaggy dark brown coat."
+  },
+  {
+    name: "Atlantic puffin",
+    scientific: "Fratercula arctica",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/02_Atlantic_puffin_on_Treshnish_Isles_by_Romaniviatores.jpg/1280px-02_Atlantic_puffin_on_Treshnish_Isles_by_Romaniviatores.jpg",
+    credit: "Romaniviatores",
+    license: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:02_Atlantic_puffin_on_Treshnish_Isles_by_Romaniviatores.jpg",
+    habitat: "North Atlantic coasts and offshore islands, particularly Iceland, Norway, UK, France and Newfoundland. Nests in burrows on grassy cliffs.",
+    diet: "Mostly small fish — sand eels, herring, capelin — caught by 'flying' underwater with wings.",
+    fact: "Atlantic puffins can hold up to 10 sand eels crosswise in their beak at once — special spiny tongues and roofs let them keep gripping fish while taking another.",
+    alt: "An Atlantic puffin perched on a grassy cliff edge, showing its distinctive orange and grey beak and black-and-white plumage."
+  },
+  {
+    name: "giraffe",
+    scientific: "Giraffa camelopardalis",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Giraffa_camelopardalis_%28Girafe%29_-_382.jpg/1280px-Giraffa_camelopardalis_%28Girafe%29_-_382.jpg",
+    credit: "William Crochot (Medium69)",
+    license: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:Giraffa_camelopardalis_(Girafe)_-_382.jpg",
+    habitat: "Savannas and open woodlands of sub-Saharan Africa. Prefers areas with scattered trees where they can browse acacia leaves.",
+    diet: "Herbivore — primarily acacia leaves, but also eats herbs, flowers, fruit and bark.",
+    fact: "Giraffes have the same number of neck vertebrae as humans — seven — but each vertebra is up to 25 cm long. Their tongues are up to 45 cm long and darkly pigmented to prevent sunburn.",
+    alt: "A giraffe standing against the sky, showing its long neck and distinctive patchwork coat pattern."
+  },
+  {
+    name: "axolotl",
+    scientific: "Ambystoma mexicanum",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/6_maja_06_r._ZOO_204.jpg/1280px-6_maja_06_r._ZOO_204.jpg",
+    credit: "Monika Korzeniec",
+    license: "CC BY-SA 3.0",
+    page: "https://commons.wikimedia.org/wiki/File:6_maja_06_r._ZOO_204.jpg",
+    habitat: "Originally only the canals and lakes of Mexico City — Xochimilco and Chalco. Now also kept in captivity worldwide for research and as pets.",
+    diet: "Carnivore — worms, insect larvae, small fish, crustaceans and even other axolotls.",
+    fact: "Axolotls are neotenic — they retain their larval features (external gills, aquatic lifestyle) throughout life and never undergo metamorphosis. They can regenerate entire limbs, spinal cord, heart and even parts of their brain.",
+    alt: "An axolotl underwater, showing its feathery external gills and pale pink body with a permanently aquatic appearance."
+  },
+  {
+    name: "mandarin duck",
+    scientific: "Aix galericulata",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/Aix_galericulata_%28Male%29%2C_Richmond_Park%2C_UK_-_May_2013.jpg/1280px-Aix_galericulata_%28Male%29%2C_Richmond_Park%2C_UK_-_May_2013.jpg",
+    credit: "Diliff",
+    license: "CC BY 3.0",
+    page: "https://commons.wikimedia.org/wiki/File:Aix_galericulata_(Male),_Richmond_Park,_UK_-_May_2013.jpg",
+    habitat: "Wooded ponds and slow rivers of East Asia; introduced populations exist in the UK and Europe.",
+    diet: "Omnivore — seeds, aquatic plants, insects, small fish, frogs and berries.",
+    fact: "Male mandarin ducks molt into breeding plumage each autumn, developing spectacular sail-like orange feathers on their back that they raise in a display courtship ritual.",
+    alt: "A male mandarin duck perched near water, displaying its elaborate orange, purple and white breeding plumage."
+  },
+  {
+    name: "Eurasian lynx",
+    scientific: "Lynx lynx",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Portrait_of_a_Carpathian_Lynx.jpg/1280px-Portrait_of_a_Carpathian_Lynx.jpg",
+    credit: "Wilfredo Rodríguez (Wilfredor)",
+    license: "CC0",
+    page: "https://commons.wikimedia.org/wiki/File:Portrait_of_a_Carpathian_Lynx.jpg",
+    habitat: "Boreal and temperate forests of Europe and Central Asia — from Scandinavia to the Russian Far East and the Tibetan Plateau.",
+    diet: "Carnivore — primarily hares and roe deer, but also marmots, birds and small rodents.",
+    fact: "Eurasian lynx have huge, fur-covered paws that act like snowshoes, spreading their weight to walk on top of deep snow where other predators sink.",
+    alt: "A Eurasian lynx staring directly at the camera with tufted ears and a short bobbed tail, its amber eyes intense."
+  },
+  {
+    name: "red panda",
+    scientific: "Ailurus fulgens",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a7/Ailurus_fulgens_%28Panda_roux%29_-_128.jpg/1280px-Ailurus_fulgens_%28Panda_roux%29_-_128.jpg",
+    credit: "William Crochot (Medium69)",
+    license: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:Ailurus_fulgens_(Panda_roux)_-_128.jpg",
+    habitat: "Temperate mountain forests of the eastern Himalayas and southwestern China, at 2,200–4,800 m elevation, where bamboo understories provide cover.",
+    diet: "Herbivore — primarily bamboo leaves and shoots, but also berries, acorns, eggs and chicks.",
+    fact: "Red pandas are the only living members of their own taxonomic family Ailuridae. They use their long bushy tail as a blanket, wrapping it around themselves like a scarf when sleeping.",
+    alt: "A red panda clinging to a tree branch, showing its reddish-brown fur, ringed tail and masked face."
+  },
+  {
+    name: "koala",
+    scientific: "Phascolarctos cinereus",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/05/Koala_%28Phascolarctos_cinereus%29%2C_S%C3%ADdney%2C_Australia18.JPG/1280px-Koala_%28Phascolarctos_cinereus%29%2C_S%C3%ADdney%2C_Australia18.JPG",
+    credit: "Diego Delso",
+    license: "CC BY 3.0",
+    page: "https://commons.wikimedia.org/wiki/File:Koala_(Phascolarctos_cinereus),_S%C3%ADdney,_Australia18.JPG",
+    habitat: "Eucalyptus forests and woodlands along the eastern and southern coasts of Australia.",
+    diet: "Herbivore — almost exclusively eucalyptus leaves, which are toxic to most other animals.",
+    fact: "Koalas sleep 18–22 hours a day because eucalyptus leaves provide very little energy. Each koala has unique fingerprint patterns so similar to human prints that they have caused confusion at crime scenes.",
+    alt: "A koala sitting in a eucalyptus tree, gripping a branch with its sharp claws and looking sleepily at the camera."
+  },
+  {
+    name: "Bengal tiger",
+    scientific: "Panthera tigris tigris",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/Bengal_tiger_%28Panthera_tigris_tigris%29_female_3.jpg/1280px-Bengal_tiger_%28Panthera_tigris_tigris%29_female_3.jpg",
+    credit: "Charles J. Sharp",
+    license: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:Bengal_tiger_(Panthera_tigris_tigris)_female_3.jpg",
+    habitat: "Tropical and subtropical forests, grasslands and mangrove swamps of the Indian subcontinent — notably the Sundarbans.",
+    diet: "Carnivore — deer, wild boar, water buffalo, and opportunistic predation on livestock.",
+    fact: "Bengal tigers have stripes on their skin, not just their fur. Each tiger's stripe pattern is unique, like a human fingerprint, and can be identified from camera trap photos.",
+    alt: "A female Bengal tiger walking through tall grass, her orange coat with black stripes vivid against the green vegetation."
+  },
+  {
+    name: "strawberry poison dart frog",
+    scientific: "Oophaga pumilio",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Oophaga_pumilio_33426838.jpg/1280px-Oophaga_pumilio_33426838.jpg",
+    credit: "Lara Maleen Beckmann",
+    license: "CC BY 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:Oophaga_pumilio_33426838.jpg",
+    habitat: "Tropical rainforests of Central America — from Nicaragua to Panama, at low elevations near streams.",
+    diet: "Insectivore — ants, mites, flies and beetles. Toads obtain toxins from their diet; captive-bred individuals are non-toxic.",
+    fact: "Strawberry poison dart frogs are so colorful that they are one of the most studied cases of aposematic (warning) coloration in nature. Females carry unfertilized eggs to each tadpole as a food source — a behavior called trophic eggs.",
+    alt: "A bright red strawberry poison dart frog sitting on a leaf, its vivid coloration warning predators of its toxicity."
+  },
+  {
+    name: "barn owl",
+    scientific: "Tyto alba",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5f/Kerkuil_Andr%C3%A9.JPG/1280px-Kerkuil_Andr%C3%A9.JPG",
+    credit: "André Eijkenaar",
+    license: "CC BY 3.0 nl",
+    page: "https://commons.wikimedia.org/wiki/File:Kerkuil_Andr%C3%A9.JPG",
+    habitat: "Open country worldwide — farmland, grassland, savanna and wetland margins. Nests in barns, ruins, tree cavities and nest boxes.",
+    diet: "Carnivore — primarily small rodents (voles, mice), but also shrews, birds, insects and small reptiles.",
+    fact: "Barn owls have the lightest bone structure of any owl, with hollow bones that make them nearly silent in flight. Their facial disc of feathers acts like a satellite dish, funneling sound to asymmetrically placed ears for precise 3D hearing.",
+    alt: "A barn owl in flight or perched, showing its distinctive heart-shaped facial disc and golden eyes."
+  },
+  {
+    name: "common octopus",
+    scientific: "Octopus vulgaris",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Octopus_vulgaris_03.jpg/1280px-Octopus_vulgaris_03.jpg",
+    credit: "H. Zell",
+    license: "CC BY-SA 3.0",
+    page: "https://commons.wikimedia.org/wiki/File:Octopus_vulgaris_03.jpg",
+    habitat: "Rocky and coral substrates of temperate and tropical Atlantic coasts, from surface waters to depths of 200 m.",
+    diet: "Carnivore — crabs, lobsters, clams, and other molluscs, captured with eight arms lined with suckers.",
+    fact: "The common octopus has three hearts, nine brains (one central plus a mini-brain in each arm) and blue copper-based blood. Two-thirds of its neurons are in its arms, allowing each arm to taste and touch independently.",
+    alt: "A common octopus with its textured skin spread across rocks, its eight arms curled and suckers visible."
+  },
+  {
+    name: "chameleon",
+    scientific: "Furcifer oustaleti",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Oustalet%27s_chameleon_%28Furcifer_oustaleti%29_juvenile_Montagne_d%E2%80%99Ambre.jpg/1280px-Oustalet%27s_chameleon_%28Furcifer_oustaleti%29_juvenile_Montagne_d%E2%80%99Ambre.jpg",
+    credit: "Charles J. Sharp",
+    license: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:Oustalet%27s_chameleon_(Furcifer_oustaleti)_juvenile_Montagne_d%E2%80%99Ambre.jpg",
+    habitat: "Dry spiny forests of Madagascar, particularly the Montagne d'Ambre region in the north. Occurs in a variety of habitats from sea level to 1,800 m.",
+    diet: "Carnivore — insects, other reptiles (including smaller chameleons), birds and small vertebrates.",
+    fact: "Oustalet's chameleon is the largest chameleon species in the world — males can reach 68 cm in total length. They change color not primarily for camouflage but for communication: bright colors signal aggression or mating readiness.",
+    alt: "A juvenile Oustalet's chameleon perched on a branch, its body showing green and brown patterns with independently rotating eyes."
+  },
+  {
+    name: "polar bear",
+    scientific: "Ursus maritimus",
+    url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Polar_bear_%28Ursus_maritimus%29_in_Krossfjord%2C_Svalbard.jpg/1280px-Polar_bear_%28Ursus_maritimus%29_in_Krossfjord%2C_Svalbard.jpg",
+    credit: "AWeith",
+    license: "CC BY-SA 4.0",
+    page: "https://commons.wikimedia.org/wiki/File:Polar_bear_(Ursus_maritimus)_in_Krossfjord,_Svalbard.jpg",
+    habitat: "Sea ice across the Arctic Ocean — surrounding the north pole, from coastal denning areas to pack ice.",
+    diet: "Carnivore — primarily ringed seals, hunted from sea ice breathing holes. Also eats bearded seals, walruses and whale carcass scraps.",
+    fact: "Polar bears have black skin under their white fur to absorb heat, and their fur is actually transparent hollow tubes that trap warmth. A polar bear can smell a seal breathing under 1 m of ice from nearly 1 km away.",
+    alt: "A polar bear walking across Arctic sea ice, its white fur blending with the snowy landscape, black skin visible on its face."
+  }
+];
+
+// ===== GAME STATE =====
+let gameState = {
+  mode: 'classic',
+  questions: [],
+  currentIndex: 0,
+  score: 0,
+  lives: 3,
+  streak: 0,
+  bestStreak: 0,
+  correctCount: 0,
+  totalAnswered: 0,
+  timerInterval: null,
+  timeLeft: 100,
+  timerDuration: 15000,
+  revealPhase: 0,
+  revealInterval: null,
+  currentImage: null,
+  answered: false
+};
+
+// ===== AUDIO (Web Audio API) =====
+let audioCtx = null;
+
+function getAudioContext() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  return audioCtx;
+}
+
+function playTone(frequency, duration, type = 'sine', volume = 0.3) {
+  try {
+    const ctx = getAudioContext();
+    const oscillator = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+    oscillator.connect(gainNode);
+    gainNode.connect(ctx.destination);
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, ctx.currentTime);
+    gainNode.gain.setValueAtTime(volume, ctx.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    oscillator.start(ctx.currentTime);
+    oscillator.stop(ctx.currentTime + duration);
+  } catch(e) {}
+}
+
+function playCorrectSound() {
+  playTone(523, 0.15, 'sine', 0.3);
+  setTimeout(() => playTone(659, 0.15, 'sine', 0.3), 100);
+  setTimeout(() => playTone(784, 0.3, 'sine', 0.3), 200);
+}
+
+function playWrongSound() {
+  playTone(200, 0.3, 'sawtooth', 0.2);
+  setTimeout(() => playTone(150, 0.4, 'sawtooth', 0.2), 150);
+}
+
+function playRevealSound() {
+  playTone(440, 0.1, 'sine', 0.15);
+}
+
+function playGameOverSound() {
+  playTone(330, 0.2, 'square', 0.2);
+  setTimeout(() => playTone(262, 0.3, 'square', 0.2), 200);
+  setTimeout(() => playTone(196, 0.5, 'square', 0.2), 400);
+}
+
+// ===== CONFETTI =====
+const confettiCanvas = document.getElementById('confetti-canvas');
+const confettiCtx = confettiCanvas.getContext('2d');
+let confettiParticles = [];
+let confettiAnimId = null;
+
+function resizeConfettiCanvas() {
+  confettiCanvas.width = window.innerWidth;
+  confettiCanvas.height = window.innerHeight;
+}
+resizeConfettiCanvas();
+window.addEventListener('resize', resizeConfettiCanvas);
+
+function spawnConfetti(count = 80) {
+  for (let i = 0; i < count; i++) {
+    confettiParticles.push({
+      x: Math.random() * confettiCanvas.width,
+      y: -10,
+      vx: (Math.random() - 0.5) * 8,
+      vy: Math.random() * 4 + 2,
+      size: Math.random() * 8 + 4,
+      color: ['#4ecdc4','#f9ca24','#e74c3c','#44bd32','#9b59b6','#ff6b81'][Math.floor(Math.random()*6)],
+      rotation: Math.random() * 360,
+      rotSpeed: (Math.random() - 0.5) * 10,
+      life: 1
+    });
+  }
+  if (!confettiAnimId) animateConfetti();
+}
+
+function animateConfetti() {
+  confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  confettiParticles.forEach(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.1;
+    p.rotation += p.rotSpeed;
+    p.life -= 0.008;
+    
+    confettiCtx.save();
+    confettiCtx.translate(p.x, p.y);
+    confettiCtx.rotate(p.rotation * Math.PI / 180);
+    confettiCtx.globalAlpha = Math.max(0, p.life);
+    confettiCtx.fillStyle = p.color;
+    confettiCtx.fillRect(-p.size/2, -p.size/2, p.size, p.size * 0.6);
+    confettiCtx.restore();
+  });
+  confettiParticles = confettiParticles.filter(p => p.life > 0 && p.y < confettiCanvas.height + 20);
+  
+  if (confettiParticles.length > 0) {
+    confettiAnimId = requestAnimationFrame(animateConfetti);
+  } else {
+    confettiAnimId = null;
+    confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  }
+}
+
+// ===== SCREEN MANAGEMENT =====
+function showScreen(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+  
+  if (name === 'guide') buildFieldGuide();
+  if (name === 'credits') buildCredits();
+  if (name === 'leaderboard') buildLeaderboard();
+}
+
+// ===== GAME LOGIC =====
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function startGame(mode) {
+  gameState.mode = mode;
+  gameState.questions = shuffleArray(animals);
+  gameState.currentIndex = 0;
+  gameState.score = 0;
+  gameState.lives = 3;
+  gameState.streak = 0;
+  gameState.bestStreak = 0;
+  gameState.correctCount = 0;
+  gameState.totalAnswered = 0;
+  gameState.answered = false;
+  
+  document.getElementById('total-questions').textContent = gameState.questions.length;
+  updateHUD();
+  showScreen('game');
+  loadQuestion();
+}
+
+function updateHUD() {
+  document.getElementById('question-num').textContent = gameState.currentIndex + 1;
+  document.getElementById('score-display').textContent = gameState.score;
+  document.getElementById('streak-display').textContent = '🔥 ' + gameState.streak;
+  
+  const hearts = '❤️'.repeat(gameState.lives) + '🖤'.repeat(Math.max(0, 3 - gameState.lives));
+  document.getElementById('lives-display').textContent = hearts;
+  
+  const progress = ((gameState.currentIndex) / gameState.questions.length) * 100;
+  document.getElementById('progress-fill').style.width = progress + '%';
+}
+
+function loadQuestion() {
+  gameState.answered = false;
+  gameState.revealPhase = 0;
+  gameState.timeLeft = 100;
+  
+  const animal = gameState.questions[gameState.currentIndex];
+  document.getElementById('reveal-info').classList.remove('visible');
+  document.getElementById('next-btn').style.display = 'none';
+  
+  updateHUD();
+  
+  // Load image
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    gameState.currentImage = img;
+    startReveal();
+    setupOptions(animal);
+    startTimer();
+  };
+  img.onerror = () => {
+    // Fallback: draw placeholder
+    gameState.currentImage = null;
+    drawPlaceholder();
+    setupOptions(animal);
+    startTimer();
+  };
+  img.src = animal.url;
+}
+
+function drawPlaceholder() {
+  const canvas = document.getElementById('reveal-canvas');
+  canvas.width = 600;
+  canvas.height = 450;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#222';
+  ctx.fillRect(0, 0, 600, 450);
+  ctx.fillStyle = '#666';
+  ctx.font = '20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Image loading...', 300, 225);
+}
+
+// ===== REVEAL EFFECTS =====
+function startReveal() {
+  if (gameState.revealInterval) clearInterval(gameState.revealInterval);
+  
+  const effects = ['zoom', 'pixelate', 'tiles'];
+  const effect = effects[Math.floor(Math.random() * effects.length)];
+  
+  gameState.revealPhase = 0;
+  gameState.revealInterval = setInterval(() => {
+    gameState.revealPhase++;
+    playRevealSound();
+    
+    if (gameState.revealPhase >= 8) {
+      clearInterval(gameState.revealInterval);
+      gameState.revealPhase = 8;
+    }
+    
+    drawRevealFrame(effect);
+  }, 1200);
+}
+
+function drawRevealFrame(effect) {
+  const canvas = document.getElementById('reveal-canvas');
+  const ctx = canvas.getContext('2d');
+  const img = gameState.currentImage;
+  
+  if (!img) return;
+  
+  canvas.width = 600;
+  canvas.height = 450;
+  
+  const phase = gameState.revealPhase;
+  
+  if (effect === 'zoom') {
+    drawZoomReveal(ctx, img, phase);
+  } else if (effect === 'pixelate') {
+    drawPixelateReveal(ctx, img, phase);
+  } else {
+    drawTilesReveal(ctx, img, phase);
+  }
+}
+
+function drawZoomReveal(ctx, img, phase) {
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  
+  if (phase >= 8) {
+    ctx.drawImage(img, 0, 0, w, h);
+    return;
+  }
+  
+  const scale = Math.max(1, 8 - phase) * 2;
+  const cropW = w / scale;
+  const cropH = h / scale;
+  const offsetX = (w - cropW) / 2 + (Math.random() - 0.5) * (w - cropW) * 0.3;
+  const offsetY = (h - cropH) / 2 + (Math.random() - 0.5) * (h - cropH) * 0.3;
+  
+  ctx.save();
+  ctx.drawImage(img, 
+    offsetX * (img.width / w), offsetY * (img.height / h),
+    cropW * (img.width / w), cropH * (img.height / h),
+    0, 0, w, h
+  );
+  ctx.restore();
+  
+  // Overlay blur effect
+  if (phase < 6) {
+    ctx.fillStyle = `rgba(0,0,0,${0.3 - phase * 0.05})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
+function drawPixelateReveal(ctx, img, phase) {
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  
+  if (phase >= 8) {
+    ctx.drawImage(img, 0, 0, w, h);
+    return;
+  }
+  
+  const pixelSize = Math.max(2, (8 - phase) * 12);
+  const cols = Math.ceil(w / pixelSize);
+  const rows = Math.ceil(h / pixelSize);
+  
+  // Draw pixelated version
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = cols;
+  tempCanvas.height = rows;
+  const tempCtx = tempCanvas.getContext('2d');
+  tempCtx.drawImage(img, 0, 0, cols, rows);
+  
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(tempCanvas, 0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+}
+
+function drawTilesReveal(ctx, img, phase) {
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  
+  if (phase >= 8) {
+    ctx.drawImage(img, 0, 0, w, h);
+    return;
+  }
+  
+  const gridCols = Math.max(1, phase + 1);
+  const gridRows = Math.max(1, Math.ceil(phase * 0.75) + 1);
+  const tileW = w / gridCols;
+  const tileH = h / gridRows;
+  
+  const revealedTiles = Math.floor((phase / 8) * gridCols * gridRows);
+  let tileIndex = 0;
+  
+  for (let r = 0; r < gridRows; r++) {
+    for (let c = 0; c < gridCols; c++) {
+      const x = c * tileW;
+      const y = r * tileH;
+      
+      if (tileIndex < revealedTiles) {
+        // Draw actual image portion
+        const sx = (c / gridCols) * img.width;
+        const sy = (r / gridRows) * img.height;
+        const sw = img.width / gridCols;
+        const sh = img.height / gridRows;
+        ctx.drawImage(img, sx, sy, sw, sh, x, y, tileW, tileH);
+      } else {
+        // Draw dark tile
+        ctx.fillStyle = `rgba(20,20,30,${0.8 + Math.random() * 0.2})`;
+        ctx.fillRect(x, y, tileW, tileH);
+        ctx.strokeStyle = 'rgba(78,205,196,0.3)';
+        ctx.strokeRect(x, y, tileW, tileH);
+      }
+      tileIndex++;
+    }
+  }
+}
+
+// ===== OPTIONS SETUP =====
+function setupOptions(animal) {
+  const container = document.getElementById('options-container');
+  const expertContainer = document.getElementById('expert-container');
+  container.innerHTML = '';
+  
+  if (gameState.mode === 'classic') {
+    expertContainer.style.display = 'none';
+    container.style.display = 'grid';
+    
+    // Generate 4 options (1 correct + 3 wrong)
+    const others = animals.filter(a => a.name !== animal.name);
+    const wrongOptions = shuffleArray(others).slice(0, 3);
+    const options = shuffleArray([animal, ...wrongOptions]);
+    
+    options.forEach(opt => {
+      const btn = document.createElement('button');
+      btn.className = 'option-btn';
+      btn.textContent = opt.name;
+      btn.setAttribute('aria-label', 'Answer: ' + opt.name);
+      btn.onclick = () => selectAnswer(opt.name, animal.name, btn);
+      container.appendChild(btn);
+    });
+  } else {
+    container.style.display = 'none';
+    expertContainer.style.display = 'flex';
+    const input = document.getElementById('expert-input');
+    input.value = '';
+    input.focus();
+  }
+}
+
+function selectAnswer(selected, correct, btn) {
+  if (gameState.answered) return;
+  gameState.answered = true;
+  gameState.totalAnswered++;
+  
+  clearInterval(gameState.timerInterval);
+  
+  const buttons = document.querySelectorAll('.option-btn');
+  buttons.forEach(b => {
+    b.disabled = true;
+    if (b.textContent === correct) b.classList.add('correct');
+  });
+  
+  if (selected === correct) {
+    handleCorrect();
+  } else {
+    btn.classList.add('wrong');
+    handleWrong();
+  }
+}
+
+function submitExpertAnswer() {
+  if (gameState.answered) return;
+  gameState.answered = true;
+  gameState.totalAnswered++;
+  
+  clearInterval(gameState.timerInterval);
+  
+  const input = document.getElementById('expert-input');
+  const answer = input.value.trim().toLowerCase();
+  const correct = gameState.questions[gameState.currentIndex].name.toLowerCase();
+  
+  input.disabled = true;
+  
+  if (answer === correct || answer.includes(correct) || correct.includes(answer)) {
+    input.style.borderColor = '#2eab5f';
+    handleCorrect();
+  } else {
+    input.style.borderColor = '#e74c3c';
+    handleWrong();
+  }
+}
+
+function handleCorrect() {
+  playCorrectSound();
+  const timeBonus = Math.floor(gameState.timeLeft / 10);
+  const streakBonus = gameState.streak * 5;
+  gameState.score += 100 + timeBonus + streakBonus;
+  gameState.correctCount++;
+  gameState.streak++;
+  if (gameState.streak > gameState.bestStreak) gameState.bestStreak = gameState.streak;
+  
+  // Complete reveal
+  if (gameState.revealInterval) clearInterval(gameState.revealInterval);
+  if (gameState.currentImage) {
+    const canvas = document.getElementById('reveal-canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(gameState.currentImage, 0, 0, canvas.width, canvas.height);
+  }
+  
+  showRevealInfo(true);
+  updateHUD();
+  
+  if (gameState.streak >= 3) spawnConfetti(30);
+}
+
+function handleWrong() {
+  playWrongSound();
+  gameState.lives--;
+  gameState.streak = 0;
+  
+  // Complete reveal
+  if (gameState.revealInterval) clearInterval(gameState.revealInterval);
+  if (gameState.currentImage) {
+    const canvas = document.getElementById('reveal-canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(gameState.currentImage, 0, 0, canvas.width, canvas.height);
+  }
+  
+  showRevealInfo(false);
+  updateHUD();
+  
+  if (gameState.lives <= 0) {
+    setTimeout(endGame, 2000);
+  }
+}
+
+function showRevealInfo(correct) {
+  const animal = gameState.questions[gameState.currentIndex];
+  const info = document.getElementById('reveal-info');
+  document.getElementById('reveal-name').textContent = animal.name;
+  document.getElementById('reveal-credit').textContent = `Photo: ${animal.credit} | ${animal.license}`;
+  info.classList.add('visible');
+  document.getElementById('next-btn').style.display = 'inline-block';
+  
+  if (gameState.lives <= 0) {
+    document.getElementById('next-btn').textContent = 'See Results';
+  } else if (gameState.currentIndex >= gameState.questions.length - 1) {
+    document.getElementById('next-btn').textContent = 'Finish Quiz';
+  } else {
+    document.getElementById('next-btn').textContent = 'Next →';
+  }
+}
+
+function nextQuestion() {
+  if (gameState.lives <= 0) {
+    endGame();
+    return;
+  }
+  
+  gameState.currentIndex++;
+  
+  if (gameState.currentIndex >= gameState.questions.length) {
+    endGame();
+    return;
+  }
+  
+  loadQuestion();
+}
+
+function endGame() {
+  playGameOverSound();
+  clearInterval(gameState.timerInterval);
+  if (gameState.revealInterval) clearInterval(gameState.revealInterval);
+  
+  const accuracy = gameState.totalAnswered > 0 ? Math.round((gameState.correctCount / gameState.totalAnswered) * 100) : 0;
+  
+  document.getElementById('final-score').textContent = gameState.score;
+  document.getElementById('correct-count').textContent = gameState.correctCount;
+  document.getElementById('accuracy-display').textContent = accuracy + '%';
+  document.getElementById('best-streak-display').textContent = gameState.bestStreak;
+  
+  saveScore(gameState.score, accuracy);
+  
+  if (gameState.score > 500) spawnConfetti(100);
+  
+  showScreen('results');
+}
+
+// ===== TIMER =====
+function startTimer() {
+  clearInterval(gameState.timerInterval);
+  gameState.timeLeft = 100;
+  const startTime = Date.now();
+  const duration = gameState.timerDuration;
+  
+  gameState.timerInterval = setInterval(() => {
+    const elapsed = Date.now() - startTime;
+    gameState.timeLeft = Math.max(0, 100 - (elapsed / duration) * 100);
+    
+    document.getElementById('timer-fill').style.width = gameState.timeLeft + '%';
+    
+    if (gameState.timeLeft <= 0) {
+      clearInterval(gameState.timerInterval);
+      if (!gameState.answered) {
+        gameState.answered = true;
+        gameState.totalAnswered++;
+        handleWrong();
+      }
+    }
+  }, 100);
+}
+
+// ===== LEADERBOARD =====
+function saveScore(score, accuracy) {
+  let scores = JSON.parse(localStorage.getItem('wildlife_quiz_scores') || '[]');
+  scores.push({
+    mode: gameState.mode,
+    score: score,
+    accuracy: accuracy,
+    date: new Date().toLocaleDateString()
+  });
+  scores.sort((a, b) => b.score - a.score);
+  scores = scores.slice(0, 20);
+  localStorage.setItem('wildlife_quiz_scores', JSON.stringify(scores));
+}
+
+function buildLeaderboard() {
+  const scores = JSON.parse(localStorage.getItem('wildlife_quiz_scores') || '[]');
+  const tbody = document.getElementById('leaderboard-body');
+  tbody.innerHTML = '';
+  
+  if (scores.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#888">No scores yet. Play a game!</td></tr>';
+    return;
+  }
+  
+  scores.slice(0, 10).forEach((entry, i) => {
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td>${i + 1}</td>
+      <td>${entry.mode === 'classic' ? '🎯 Classic' : '🧠 Expert'}</td>
+      <td>${entry.score}</td>
+      <td>${entry.accuracy}%</td>
+      <td>${entry.date}</td>
+    `;
+    tbody.appendChild(row);
+  });
+}
+
+function clearLeaderboard() {
+  if (confirm('Clear all leaderboard scores?')) {
+    localStorage.removeItem('wildlife_quiz_scores');
+    buildLeaderboard();
+  }
+}
+
+// ===== FIELD GUIDE =====
+function buildFieldGuide() {
+  const grid = document.getElementById('field-guide-grid');
+  grid.innerHTML = '';
+  
+  animals.forEach(animal => {
+    const card = document.createElement('div');
+    card.className = 'guide-card';
+    card.innerHTML = `
+      <img src="${animal.url}" alt="${animal.name}" loading="lazy" onerror="this.style.display='none'">
+      <div class="info">
+        <h4>${animal.name}</h4>
+        <p>Photo: ${animal.credit} | ${animal.license}</p>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+// ===== CREDITS =====
+function buildCredits() {
+  const list = document.getElementById('credits-list');
+  list.innerHTML = '';
+  
+  animals.forEach(animal => {
+    const item = document.createElement('div');
+    item.className = 'credit-item';
+    item.innerHTML = `
+      <strong>${animal.name}</strong> — 
+      Photo by ${animal.credit} (${animal.license}) — 
+      <a href="${animal.page}" target="_blank" rel="noopener">View on Wikimedia Commons</a>
+    `;
+    list.appendChild(item);
+  });
+}
+
+// ===== KEYBOARD SUPPORT =====
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const expertContainer = document.getElementById('expert-container');
+    if (expertContainer.style.display !== 'none' && gameState.mode === 'expert') {
+      if (!gameState.answered) {
+        submitExpertAnswer();
+      } else {
+        nextQuestion();
+      }
+    }
+  }
+  
+  // Number keys for classic mode
+  if (gameState.mode === 'classic' && !gameState.answered) {
+    const num = parseInt(e.key);
+    if (num >= 1 && num <= 4) {
+      const buttons = document.querySelectorAll('.option-btn');
+      if (buttons[num - 1]) buttons[num - 1].click();
+    }
+  }
+});
+
+// ===== INIT =====
+document.addEventListener('DOMContentLoaded', () => {
+  // Preload first few images
+  animals.slice(0, 4).forEach(a => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = a.url;
+  });
+});
+</script>
+</body>
+</html>

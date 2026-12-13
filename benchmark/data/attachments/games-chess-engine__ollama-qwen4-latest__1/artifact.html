@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Engine</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; font-family: system-ui, sans-serif; background: #1a1a2e; color: #eee; }
+#app { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; max-width: 1100px; margin: 0 auto; align-items: flex-start; }
+#boardWrap { position: relative; }
+#board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(90vw, 560px); aspect-ratio: 1; border: 4px solid #16213e; box-shadow: 0 4px 24px rgba(0,0,0,.5); user-select: none; touch-action: manipulation; }
+.sq { position: relative; display: flex; align-items: center; justify-content: center; font-size: min(9vw, 44px); line-height: 1; cursor: pointer; }
+.sq.light { background: #e8d0aa; }
+.sq.dark { background: #a07850; }
+.sq .coord { position: absolute; font-size: 10px; font-weight: 700; opacity: .75; pointer-events: none; }
+.sq .coord.file { right: 2px; bottom: 1px; }
+.sq .coord.rank { left: 2px; top: 1px; }
+.sq.light .coord { color: #a07850; }
+.sq.dark .coord { color: #e8d0aa; }
+.sq.sel { outline: 3px solid #ffd54f inset; }
+.sq.last { background: #bad14f !important; }
+.sq.check { background: radial-gradient(circle, #ff4444 30%, transparent 75%) !important; }
+.sq .dot { position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(20,20,20,.28); pointer-events: none; }
+.sq .ring { position: absolute; inset: 4%; border-radius: 50%; border: 4px solid rgba(20,20,20,.28); pointer-events: none; }
+.piece { pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.piece.w { color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px rgba(0,0,0,.6); }
+.piece.b { color: #111; text-shadow: 0 0 3px #fff, 0 1px 2px rgba(0,0,0,.4); }
+#panel { display: flex; flex-direction: column; gap: 10px; min-width: 260px; flex: 1; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+button, select { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #444; background: #0f3460; color: #eee; cursor: pointer; }
+button:hover, select:hover { background: #16488a; }
+button:disabled { opacity: .5; cursor: default; }
+#status { font-weight: 700; min-height: 1.4em; }
+#engineInfo { font-size: .9em; color: #aab; min-height: 1.4em; }
+#movelist { flex: 1; max-height: 300px; overflow-y: auto; background: #12122a; border: 1px solid #333; border-radius: 6px; padding: 8px; font-family: ui-monospace, monospace; font-size: .9em; white-space: pre; }
+#banner { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(10,10,25,.75); z-index: 5; border-radius: 4px; }
+#banner.show { display: flex; }
+#bannerText { font-size: 1.6em; font-weight: 800; text-align: center; padding: 20px 30px; background: #16213e; border: 2px solid #ffd54f; border-radius: 10px; }
+#promo { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(10,10,25,.7); z-index: 6; }
+#promo.show { display: flex; }
+#promoBox { display: flex; gap: 8px; background: #16213e; padding: 12px; border-radius: 10px; border: 2px solid #ffd54f; }
+#promoBox span { font-size: 40px; cursor: pointer; padding: 4px 10px; border-radius: 6px; }
+#promoBox span:hover { background: #0f3460; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="boardWrap">
+    <div id="board"></div>
+    <div id="banner"><div id="bannerText"></div></div>
+    <div id="promo"><div id="promoBox"></div></div>
+  </div>
+  <div id="panel">
+    <div id="status"></div>
+    <div id="engineInfo"></div>
+    <div class="row">
+      <label>Play as: <select id="sideSel"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label>
+      <label>Engine: <select id="strengthSel"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+    </div>
+    <div class="row">
+      <button id="newBtn">New game</button>
+      <button id="undoBtn">Undo</button>
+      <button id="flipBtn">Flip board</button>
+    </div>
+    <div id="movelist"></div>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+ * CHESS ENGINE — pure JavaScript, no DOM access in this section.
+ * Exposed on globalThis.ChessEngine for Node verification.
+ * ========================================================================= */
+(function (global) {
+"use strict";
+
+/* ---------- Board representation ----------
+ * 0x88 board: squares indexed by (rank<<4)|file, ranks 0..7 = 8th..1st in FEN order.
+ * Pieces: encoded as piece | color, where color is 8 for white, 0 for black.
+ *   PAWN=1, KNIGHT=2, BISHOP=3, ROOK=4, QUEEN=5, KING=6
+ * Moves: {from,to,piece,captured,promote,flag} flags: 0 normal, 1 ep capture,
+ *   2 castle (king), 3 promotion, 4 ep-setup pseudo (unused).
+ */
+const EMPTY = 0, PAWN = 1, KNIGHT = 2, BISHOP = 3, ROOK = 4, QUEEN = 5, KING = 6;
+const WHITE = 8, BLACK = 0;
+
+const FILES = "abcdefgh";
+function sq(r, f) { return (r << 4) | f; }
+function sqRC(s) { return { rank: s >> 4, file: s & 15 }; }
+function sqName(s) { const { rank, file } = sqRC(s); return FILES[file] + (8 - rank); }
+
+const PIECE_CHAR = { [PAWN]:"", [KNIGHT]:"N", [BISHOP]:"B", [ROOK]:"R", [QUEEN]:"Q", [KING]:"K" };
+const CHAR_PIECE = { p:PAWN, n:KNIGHT, b:BISHOP, r:ROOK, q:QUEEN, k:KING };
+
+const KNIGHT_DELTAS = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const KING_DELTAS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const ROOK_DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+const BISHOP_DIRS = [[-1,-1],[-1,1],[1,-1],[1,1]];
+
+class Position {
+  constructor() {
+    this.board = new Int8Array(16 * 16); // 0x88, only file 0..7 used
+    this.whiteToMove = true;
+    this.castling = 0; // bit0 K, bit1 Q, bit2 k, bit3 q
+    this.epSquare = -1; // 0x88 square or -1
+    this.halfmove = 0;
+    this.fullmove = 1;
+    this.kingPos = { [WHITE]: -1, [BLACK]: -1 };
+    this.history = []; // repetition keys
+    this.keyHistory = [];
+    this.sanHistory = [];
+  }
+
+  clone() {
+    const p = new Position();
+    p.board.set(this.board);
+    p.whiteToMove = this.whiteToMove;
+    p.castling = this.castling;
+    p.epSquare = this.epSquare;
+    p.halfmove = this.halfmove;
+    p.fullmove = this.fullmove;
+    p.kingPos = { ...this.kingPos };
+    p.history = this.history.slice();
+    p.keyHistory = this.keyHistory.slice();
+    p.sanHistory = this.sanHistory.slice();
+    return p;
+  }
+
+  /* ---------- FEN ---------- */
+  static fromFEN(fen) {
+    const p = new Position();
+    const parts = fen.trim().split(/\s+/);
+    const [placement, turn, castl, ep, half, full] = parts;
+    let r = 0, f = 0;
+    for (const ch of placement) {
+      if (ch === "/") { r++; f = 0; }
+      else if (ch >= "1" && ch <= "8") { f += +ch; }
+      else {
+        const color = ch === ch.toUpperCase() ? WHITE : BLACK;
+        const piece = CHAR_PIECE[ch.toLowerCase()];
+        p.board[sq(r, f)] = piece | color;
+        if (piece === KING) p.kingPos[color] = sq(r, f);
+        f++;
+      }
+    }
+    p.whiteToMove = turn === "w";
+    let c = 0;
+    if (castl.includes("K")) c |= 1;
+    if (castl.includes("Q")) c |= 2;
+    if (castl.includes("k")) c |= 4;
+    if (castl.includes("q")) c |= 8;
+    p.castling = c;
+    p.epSquare = ep && ep !== "-" ? (8 - +ep[1]) << 4 | FILES.indexOf(ep[0]) : -1;
+    p.halfmove = half ? +half : 0;
+    p.fullmove = full ? +full : 1;
+    p.recomputeKeys();
+    return p;
+  }
+
+  recomputeKeys() {
+    this.history = [];
+    this.keyHistory = [];
+    for (let i = 0; i < this.history.length; i++) {} // keys computed on demand
+    this.keyHistory = [];
+    this.pushKey();
+  }
+
+  computeKey() {
+    // Zobrist-like simple hash: piece placement + side + castling + ep file
+    let h = 0x811c9dc5;
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const pc = this.board[sq(r, f)];
+      if (pc) { h = (h ^ ((r << 4) | f) ^ (pc * 0x9e3779b9)) >>> 0; h = ((h << 5) - h + pc) >>> 0; }
+    }
+    if (!this.whiteToMove) h = (h ^ 0x51ed270b) >>> 0;
+    h = (h ^ this.castling) >>> 0;
+    h = (h ^ (this.epSquare & 15)) >>> 0;
+    return h >>> 0;
+  }
+
+  pushKey() {
+    const key = this.computeKey();
+    this.keyHistory.push(key);
+    return key;
+  }
+
+  /* ---------- Attack detection ---------- */
+  // Is square s attacked by color `by`?
+  isAttacked(s, by) {
+    const b = this.board;
+    const { rank, file } = sqRC(s);
+    // Board layout: FEN rank 0 = 8th rank (top), rank 7 = 1st rank (bottom).
+    // A white pawn attacks upward (toward rank 0), so it attacks this square from rank+1;
+    // a black pawn attacks downward, from rank-1.
+    const pr = by === WHITE ? rank + 1 : rank - 1;
+    if (pr >= 0 && pr < 8) {
+      for (const df of [-1, 1]) {
+        const f = file + df;
+        if (f >= 0 && f < 8 && b[sq(pr, f)] === (PAWN | by)) return true;
+      }
+    }
+    // knights
+    for (const [dr, df] of KNIGHT_DELTAS) {
+      const r = rank + dr, f = file + df;
+      if (r >= 0 && r < 8 && f >= 0 && f < 8 && b[sq(r, f)] === (KNIGHT | by)) return true;
+    }
+    // king
+    for (const [dr, df] of KING_DELTAS) {
+      const r = rank + dr, f = file + df;
+      if (r >= 0 && r < 8 && f >= 0 && f < 8 && b[sq(r, f)] === (KING | by)) return true;
+    }
+    // sliding
+    for (const [dr, df] of ROOK_DIRS) {
+      let r = rank + dr, f = file + df;
+      while (r >= 0 && r < 8 && f >= 0 && f < 8) {
+        const pc = b[sq(r, f)];
+        if (pc) { if (((pc & 7) === ROOK || (pc & 7) === QUEEN) && ((pc & 8) === (by & 8))) return true; break; }
+        r += dr; f += df;
+      }
+    }
+    for (const [dr, df] of BISHOP_DIRS) {
+      let r = rank + dr, f = file + df;
+      while (r >= 0 && r < 8 && f >= 0 && f < 8) {
+        const pc = b[sq(r, f)];
+        if (pc) { if (((pc & 7) === BISHOP || (pc & 7) === QUEEN) && ((pc & 8) === (by & 8))) return true; break; }
+        r += dr; f += df;
+      }
+    }
+    return false;
+  }
+
+  inCheck(color) {
+    const k = this.kingPos[color];
+    return k >= 0 && this.isAttacked(k, color === WHITE ? BLACK : WHITE);
+  }
+
+  /* ---------- Move generation (pseudo-legal) ---------- */
+  generateMoves(color) {
+    const moves = [];
+    const b = this.board;
+    const enemy = color === WHITE ? BLACK : WHITE;
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const s = sq(r, f);
+      const pc = b[s];
+      if (!pc || (pc & 8) !== color) continue;
+      const type = pc & 7;
+      if (type === PAWN) this.genPawnMoves(moves, s, color);
+      else if (type === KNIGHT) this.genStepMoves(moves, s, color, KNIGHT_DELTAS, type);
+      else if (type === KING) {
+        this.genStepMoves(moves, s, color, KING_DELTAS, type);
+        this.genCastlingMoves(moves, color);
+      }
+    }
+    return moves;
+  }
+
+  genPawnMoves(moves, s, color) {
+    const b = this.board;
+    const { rank, file } = sqRC(s);
+    const dir = color === WHITE ? -1 : 1;
+    const startRank = color === WHITE ? 6 : 1;
+    const promoRank = color === WHITE ? 0 : 7;
+    // forward
+    const r1 = rank + dir;
+    if (r1 >= 0 && r1 < 8 && b[sq(r1, file)] === EMPTY) {
+      if (r1 === promoRank) {
+        for (const pr of [QUEEN, ROOK, BISHOP, KNIGHT]) moves.push({ from: s, to: sq(r1, file), piece: PAWN | color, captured: EMPTY, promote: pr });
+      } else {
+        moves.push({ from: s, to: sq(r1, file), piece: PAWN | color, captured: EMPTY, promote: 0 });
+        if (rank === startRank) {
+          const r2 = rank + 2 * dir;
+          if (b[sq(r2, file)] === EMPTY) moves.push({ from: s, to: sq(r2, file), piece: PAWN | color, captured: EMPTY, promote: 0, double: true });
+        }
+      }
+    }
+    // captures
+    for (const df of [-1, 1]) {
+      const f = file + df;
+      if (f < 0 || f > 7) continue;
+      const t = sq(r1, f);
+      const target = b[t];
+      if (target && (target & 8) !== color) {
+        if (r1 === promoRank) {
+          for (const pr of [QUEEN, ROOK, BISHOP, KNIGHT]) moves.push({ from: s, to: t, piece: PAWN | color, captured: target, promote: pr });
+        } else {
+          moves.push({ from: s, to: t, piece: PAWN | color, captured: target, promote: 0 });
+        }
+      } else if (t === this.epSquare) {
+        moves.push({ from: s, to: t, piece: PAWN | color, captured: PAWN | (color === WHITE ? BLACK : WHITE), promote: 0, ep: true });
+      }
+    }
+  }
+
+  genStepMoves(moves, s, color, deltas, type) {
+    const b = this.board;
+    const { rank, file } = sqRC(s);
+    for (const [dr, df] of deltas) {
+      const r = rank + dr, f = file + df;
+      if (r < 0 || r > 7 || f < 0 || f > 7) continue;
+      const t = sq(r, f);
+      const target = b[t];
+      if (!target || (target & 8) !== color) moves.push({ from: s, to: t, piece: type | color, captured: target, promote: 0 });
+    }
+  }
+
+  genCastlingMoves(moves, color) {
+    const opp = color === WHITE ? BLACK : WHITE;
+    const homeRank = color === WHITE ? 7 : 0;
+    const kingSq = sq(homeRank, 4);
+    if (this.kingPos[color] !== kingSq) return;
+    if (this.isAttacked(kingSq, opp)) return;
+    const rights = color === WHITE ? [1, 2] : [4, 8]; // K-side then Q-side
+    const rookFiles = [7, 0];
+    for (let i = 0; i < 2; i++) {
+      const right = rights[i];
+      if (!(this.castling & right)) continue;
+      const rf = rookFiles[i];
+      if (this.board[sq(homeRank, rf)] !== (ROOK | color)) continue;
+      let ok = true;
+      if (i === 0) {
+        // king side: f1/g1 (files 5,6) empty; king path e,f,g not attacked
+        if (this.board[sq(homeRank, 5)] || this.board[sq(homeRank, 6)]) ok = false;
+        if (ok && (this.isAttacked(sq(homeRank, 4), opp) || this.isAttacked(sq(homeRank, 5), opp) || this.isAttacked(sq(homeRank, 6), opp))) ok = false;
+      } else {
+        // queen side: b1/c1/d1 (files 1,2,3) empty; e,d,c not attacked (b1 only needs to be empty)
+        if (this.board[sq(homeRank, 1)] || this.board[sq(homeRank, 2)] || this.board[sq(homeRank, 3)]) ok = false;
+        if (ok && (this.isAttacked(sq(homeRank, 4), opp) || this.isAttacked(sq(homeRank, 3), opp) || this.isAttacked(sq(homeRank, 2), opp))) ok = false;
+      }
+      if (ok) moves.push({ from: kingSq, to: sq(homeRank, i === 0 ? 6 : 2), piece: (KING | color), captured: EMPTY, promote: 0, castle: i });
+    }
+  }
+
+  /* ---------- Make / unmake ---------- */
+  makeMove(move) {
+    const b = this.board;
+    const color = move.piece & 8;
+    const fromRC = sqRC(move.from), toRC = sqRC(move.to);
+    // undo info
+    const undo = {
+      move,
+      castling: this.castling,
+      epSquare: this.epSquare,
+      halfmove: this.halfmove,
+      kingPos: { ...this.kingPos },
+      capturedPiece: move.captured,
+      capturedSquare: -1,
+      fromPiece: b[move.from],
+    };
+    // handle capture
+    if (move.ep) {
+      const capSq = sq(fromRC.rank, toRC.file);
+      undo.capturedSquare = capSq;
+      b[capSq] = EMPTY;
+    } else if (move.captured !== EMPTY) {
+      undo.capturedSquare = move.to;
+    }
+    b[move.from] = EMPTY;
+    b[move.to] = move.promote ? (move.promote | color) : move.piece;
+    if ((move.piece & 7) === KING) {
+      this.kingPos[color] = move.to;
+      if (move.castle !== undefined) {
+        // move rook
+        const homeRank = color === WHITE ? 7 : 0;
+        const rf = move.castle === 0 ? 7 : 0;
+        const tf = move.castle === 0 ? 5 : 3;
+        b[sq(homeRank, rf)] = EMPTY;
+        b[sq(homeRank, tf)] = ROOK | color;
+      }
+      // clear castling rights for king move
+      this.castling &= color === WHITE ? ~3 : ~12;
+    }
+    // rook capture or move: clear rights
+    if ((move.piece & 7) === ROOK) {
+      const { rank, file } = fromRC;
+      const homeRank = color === WHITE ? 7 : 0;
+      if (rank === homeRank) {
+        if (file === 0) this.castling &= color === WHITE ? ~2 : ~12;
+        else if (file === 7) this.castling &= color === WHITE ? ~1 : ~4;
+      }
+    }
+    // en passant square
+    this.epSquare = move.double ? ((fromRC.rank + toRC.rank) >> 1) << 4 | fromRC.file : -1;
+    // halfmove clock
+    this.halfmove = (move.captured !== EMPTY || (move.piece & 7) === PAWN) ? 0 : this.halfmove + 1;
+    if (!this.whiteToMove) this.fullmove++;
+    this.whiteToMove = !this.whiteToMove;
+    this.pushKey();
+    this.history.push(this.keyHistory[this.keyHistory.length - 1]);
+    this._undoStack = this._undoStack || [];
+    this._undoStack.push(undo);
+    return undo;
+  }
+
+  unmakeMove(undo) {
+    const b = this.board;
+    const m = undo.move;
+    const color = m.piece & 8;
+    b[m.from] = undo.fromPiece;
+    if (undo.capturedSquare >= 0) b[undo.capturedSquare] = undo.capturedPiece;
+    else b[m.to] = EMPTY;
+    // castle rook restore
+    if (m.castle !== undefined) {
+      const homeRank = color === WHITE ? 7 : 0;
+      const rf = m.castle === 0 ? 7 : 0;
+      const tf = m.castle === 0 ? 5 : 3;
+      b[sq(homeRank, tf)] = EMPTY;
+      b[sq(homeRank, rf)] = ROOK | color;
+    }
+    this.castling = undo.castling;
+    this.epSquare = undo.epSquare;
+    this.halfmove = undo.halfmove;
+    this.kingPos = undo.kingPos;
+    this.whiteToMove = !this.whiteToMove;
+    if (!this.whiteToMove) this.fullmove++;
+    this.keyHistory.pop();
+    this.history.pop();
+    this._undoStack.pop();
+  }
+
+  /* ---------- Legal moves ---------- */
+  legalMoves(color) {
+    const pseudo = this.generateMoves(color);
+    const legal = [];
+    for (const m of pseudo) {
+      const undo = this.makeMove(m);
+      const opp = color === WHITE ? BLACK : WHITE;
+      // After the move it is the opponent's turn; the mover's king must be safe.
+      // kingPos[color] is only updated for king moves, so it still tracks the mover's king.
+      const kingSq = this.kingPos[color];
+      const safe = kingSq < 0 || !this.isAttacked(kingSq, opp);
+      this.unmakeMove(undo);
+      if (safe) legal.push(m);
+    }
+    return legal;
+  }
+
+  /* ---------- Game state ---------- */
+  isRepetition() {
+    const key = this.keyHistory[this.keyHistory.length - 1];
+    let count = 0;
+    for (const k of this.keyHistory) if (k === key) count++;
+    return count >= 3;
+  }
+
+  insufficientMaterial() {
+    const counts = {};
+    let total = 0;
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const pc = this.board[sq(r, f)];
+      if (pc) { const t = pc & 7; counts[t] = (counts[t] || 0) + 1; total++; }
+    }
+    if (total === 2) return true; // K vs K
+    if (total === 3 && (counts[KNIGHT] === 1 || counts[BISHOP] === 1)) return true;
+    if (total === 4 && counts[BISHOP] === 2) {
+      // same-colored bishops: check square colors
+      const colors = [];
+      for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+        const pc = this.board[sq(r, f)];
+        if (pc && (pc & 7) === BISHOP) colors.push((r + f) & 1);
+      }
+      if (colors[0] === colors[1]) return true;
+    }
+    return false;
+  }
+
+  gameResult() {
+    const color = this.whiteToMove ? WHITE : BLACK;
+    const moves = this.legalMoves(color);
+    if (moves.length === 0) {
+      if (this.inCheck(color)) return { over: true, winner: color === WHITE ? BLACK : WHITE, reason: "checkmate" };
+      return { over: true, winner: -1, reason: "stalemate" };
+    }
+    if (this.halfmove >= 100) return { over: true, winner: -1, reason: "fifty-move rule" };
+    if (this.isRepetition()) return { over: true, winner: -1, reason: "threefold repetition" };
+    if (this.insufficientMaterial()) return { over: true, winner: -1, reason: "insufficient material" };
+    return { over: false };
+  }
+
+  /* ---------- SAN ---------- */
+  moveToSAN(move) {
+    const b = this.board;
+    const color = move.piece & 8;
+    const type = move.piece & 7;
+    if (move.castle !== undefined) {
+      const san = move.castle === 0 ? "O-O" : "O-O-O";
+      return san + this.sanSuffix(move);
+    }
+    let san = "";
+    if (type === PAWN) {
+      if (move.captured !== EMPTY || move.ep) san += FILES[sqRC(move.from).file] + "x";
+      san += sqName(move.to);
+      if (move.promote) san += "=" + PIECE_CHAR[move.promote];
+    } else {
+      san += PIECE_CHAR[type];
+      // disambiguation
+      const others = this.legalMoves(color).filter(m => m !== move && (m.piece & 7) === type && m.to === move.to && m.from !== move.from);
+      if (others.length) {
+        const sameFile = others.some(m => sqRC(m.from).file === sqRC(move.from).file);
+        const sameRank = others.some(m => sqRC(m.from).rank === sqRC(move.from).rank);
+        if (!sameFile) san += FILES[sqRC(move.from).file];
+        else if (!sameRank) san += (8 - sqRC(move.from).rank);
+        else san += sqName(move.from);
+      }
+      if (move.captured !== EMPTY) san += "x";
+      san += sqName(move.to);
+    }
+    return san;
+  }
+
+  sanSuffix(move) {
+    // check / checkmate suffix computed by caller after makeMove; kept for API symmetry
+    return "";
+  }
+}
+
+/* ---------- Evaluation ---------- */
+// Piece-square tables, white's perspective, index 0 = a8 (rank 0). Black mirrors rank.
+const PST = {
+  [PAWN]: [
+     0,  0,  0,  0,  0,  0,  0,  0,
+    50, 50, 50, 50, 50, 50, 50, 50,
+    10, 10, 20, 30, 30, 20, 10, 10,
+     5,  5, 10, 25, 25, 10,  5,  5,
+     0,  0,  0, 20, 20,  0,  0,  0,
+     5, -5,-10,  0,  0,-10, -5,  5,
+     5, 10, 10,-20,-20, 10, 10,  5,
+     0,  0,  0,  0,  0,  0,  0,  0
+  ],
+  [KNIGHT]: [
+    -50,-40,-30,-30,-30,-30,-40,-50,
+    -40,-20,  0,  0,  0,  0,-20,-40,
+    -30,  0, 10, 15, 15, 10,  0,-30,
+    -30,  5, 15, 20, 20, 15,  5,-30,
+    -30,  0, 15, 20, 20, 15,  0,-30,
+    -30,  5, 10, 15, 15, 10,  5,-30,
+    -40,-20,  0,  5,  5,  0,-20,-40,
+    -50,-40,-30,-30,-30,-30,-40,-50
+  ],
+  [BISHOP]: [
+    -20,-10,-10,-10,-10,-10,-10,-20,
+    -10,  0,  0,  0,  0,  0,  0,-10,
+    -10,  0,  5, 10, 10,  5,  0,-10,
+    -10,  5,  5, 10, 10,  5,  5,-10,
+    -10,  0, 10, 10, 10, 10,  0,-10,
+    -10, 10, 10, 10, 10, 10, 10,-10,
+    -10,  5,  0,  0,  0,  0,  5,-10,
+    -20,-10,-10,-10,-10,-10,-10,-20
+  ],
+  [ROOK]: [
+     0,  0,  0,  0,  0,  0,  0,  0,
+     5, 10, 10, 10, 10, 10, 10,  5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+     0,  0,  0,  5,  5,  0,  0,  0
+  ],
+  [QUEEN]: [
+    -20,-10,-10, -5, -5, -5,-10,-20,
+    -10,  0,  0,  0,  0,  0,  0,-10,
+    -10,  0,  5,  5,  5,  5,  0,-10,
+     -5,  0,  5,  5,  5,  5,  0, -5,
+      0,  0,  5,  5,  5,  5,  0, -5,
+    -10,  5,  5,  5,  5,  5,  0,-10,
+    -10,  0,  5,  0,  0,  0,  0,-10,
+    -20,-10,-10, -5, -5, -5,-10,-20
+  ],
+  [KING]: [
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -20,-30,-30,-40,-40,-30,-30,-20,
+    -10,-20,-20,-20,-20,-20,-20,-10,
+     20, 20,  0,  0,  0,  0, 20, 20,
+     20, 30, 10,  0,  0, 10, 30, 20
+  ]
+};
+const MATERIAL = { [PAWN]:100, [KNIGHT]:320, [BISHOP]:330, [ROOK]:500, [QUEEN]:900, [KING]:0 };
+
+function evaluate(pos) {
+  let score = 0;
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+    const pc = pos.board[sq(r, f)];
+    if (!pc) continue;
+    const type = pc & 7;
+    const isWhite = (pc & 8) === WHITE;
+    const idx = isWhite ? r * 8 + f : (7 - r) * 8 + f;
+    let v = MATERIAL[type];
+    if (type !== KING) v += (PST[type] ? PST[type][idx] : 0);
+    else v += (PST[KING][idx] || 0);
+    score += isWhite ? v : -v;
+  }
+  return pos.whiteToMove ? score : -score; // from side-to-move perspective
+}
+
+/* ---------- Search ---------- */
+const MATE = 100000;
+const INF = 1000000;
+
+class Searcher {
+  constructor(pos) {
+    this.pos = pos;
+    this.killer = [[null, null], [null, null]]; // per ply
+    this.nodes = 0;
+    this.startTime = 0;
+    this.timeLimit = Infinity;
+    this.stop = false;
+    this.depthReached = 0;
+    this.lastScore = 0;
+  }
+
+  isCapture(m) { return m.captured !== EMPTY || m.ep || m.promote; }
+
+  scoreMove(m, ply) {
+    let s = 0;
+    if (m.captured !== EMPTY || m.ep) {
+      const victim = MATERIAL[m.captured & 7];
+      const attacker = MATERIAL[m.piece & 7];
+      s = 100000 + victim * 10 - attacker; // MVV-LVA
+    } else if (m.promote) {
+      s = 90000 + MATERIAL[m.promote];
+    }
+    const k = this.killer[ply];
+    if (k && ((k[0] && k[0].from === m.from && k[0].to === m.to) || (k[1] && k[1].from === m.from && k[1].to === m.to))) s += 8000;
+    return s;
+  }
+
+  orderMoves(moves, ply) {
+    // order in place by score desc
+    const scored = moves.map(m => ({ m, s: this.scoreMove(m, ply) }));
+    scored.sort((a, b) => b.s - a.s);
+    for (let i = 0; i < moves.length; i++) moves[i] = scored[i].m;
+  }
+
+  quiescence(alpha, beta, color, ply) {
+    this.nodes++;
+    if ((this.nodes & 1023) === 0 && Date.now() - this.startTime > this.timeLimit) this.stop = true;
+    if (this.stop) return alpha;
+    let stand = evaluate(this.pos);
+    if (stand >= beta) return beta;
+    if (stand > alpha) alpha = stand;
+    const caps = this.pos.generateMoves(color).filter(m => m.captured !== EMPTY || m.ep || m.promote);
+    this.orderMoves(caps, ply);
+    for (const m of caps) {
+      const undo = this.pos.makeMove(m);
+      const score = -this.quiescence(-beta, -alpha, color === WHITE ? BLACK : WHITE, ply + 1);
+      this.pos.unmakeMove(undo);
+      if (this.stop) return alpha;
+      if (score >= beta) return beta;
+      if (score > alpha) alpha = score;
+    }
+    return alpha;
+  }
+
+  negamax(depth, alpha, beta, color, ply) {
+    this.nodes++;
+    if ((this.nodes & 1023) === 0 && Date.now() - this.startTime > this.timeLimit) { this.stop = true; }
+    if (this.stop) return alpha;
+    if (depth <= 0) return this.quiescence(alpha, beta, color, ply);
+    const moves = this.pos.generateMoves(color);
+    this.orderMoves(moves, ply);
+    let legalCount = 0;
+    let best = -INF;
+    for (const m of moves) {
+      const undo = this.pos.makeMove(m);
+      const opp = color === WHITE ? BLACK : WHITE;
+      // skip moves leaving king in check
+      const kingSq = this.pos.kingPos[color];
+      if (kingSq >= 0 && this.pos.isAttacked(kingSq, opp)) { this.pos.unmakeMove(undo); continue; }
+      legalCount++;
+      const score = -this.negamax(depth - 1, -beta, -alpha, opp, ply + 1);
+      this.pos.unmakeMove(undo);
+      if (this.stop) return best === -INF ? alpha : best;
+      if (score > best) best = score;
+      if (score > alpha) alpha = score;
+      if (alpha >= beta) {
+        // store killer for quiet moves
+        if (!this.isCapture(m)) {
+          const k = this.killer[ply];
+          if (!k[0] || k[0].from !== m.from || k[0].to !== m.to) { k[1] = k[0]; k[0] = m; }
+        }
+        break;
+      }
+    }
+    if (legalCount === 0) {
+      // checkmate or stalemate
+      return this.pos.inCheck(color) ? -MATE + ply : 0;
+    }
+    return best;
+  }
+
+  // iterative deepening; returns {score, depth, nodes, bestMove}
+  search(timeLimit, maxDepth = 64) {
+    this.timeLimit = timeLimit;
+    this.startTime = Date.now();
+    this.stop = false;
+    this.nodes = 0;
+    this.killer = [[null, null], [null, null]];
+    const color = this.pos.whiteToMove ? WHITE : BLACK;
+    let bestMove = null, bestScore = 0, completedDepth = 0;
+    for (let depth = 1; depth <= maxDepth; depth++) {
+      const moves = this.pos.generateMoves(color);
+      this.orderMoves(moves, depth);
+      let alpha = -INF, beta = INF, localBest = null, localScore = -INF;
+      let aborted = false;
+      for (const m of moves) {
+        const undo = this.pos.makeMove(m);
+        const opp = color === WHITE ? BLACK : WHITE;
+        const kingSq = this.pos.kingPos[color];
+        if (kingSq >= 0 && this.pos.isAttacked(kingSq, opp)) { this.pos.unmakeMove(undo); continue; }
+        const score = -this.negamax(depth - 1, -beta, -alpha, opp, 1);
+        this.pos.unmakeMove(undo);
+        if (this.stop) { aborted = true; break; }
+        if (score > localScore) { localScore = score; localBest = m; }
+        if (score > alpha) alpha = score;
+      }
+      if (!aborted) {
+        bestMove = localBest; bestScore = localScore; completedDepth = depth;
+        this.depthReached = depth;
+        this.lastScore = localScore;
+      } else {
+        break;
+      }
+      if (Date.now() - this.startTime > this.timeLimit) break;
+      if (Math.abs(bestScore) > MATE - 100) break; // found mate
+    }
+    return { score: bestScore, depth: completedDepth, nodes: this.nodes, bestMove, time: Date.now() - this.startTime };
+  }
+}
+
+/* ---------- Exports ---------- */
+global.ChessEngine = {
+  Position, Searcher, evaluate,
+  sq, sqRC, sqName, FILES,
+  PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, WHITE, BLACK, EMPTY,
+  perft,
+};
+
+/* ---------- Perft ---------- */
+function perft(pos, depth) {
+  if (depth === 0) return 1;
+  const color = pos.whiteToMove ? WHITE : BLACK;
+  const moves = pos.legalMoves(color);
+  let nodes = 0;
+  for (const m of moves) {
+    const undo = pos.makeMove(m);
+    nodes += perft(pos, depth - 1);
+    pos.unmakeMove(undo);
+  }
+  return nodes;
+}
+
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>
+/* =========================================================================
+ * UI LAYER — DOM, Web Worker, interaction. Everything below touches the DOM.
+ * ========================================================================= */
+(function () {
+"use strict";
+const E = globalThis.ChessEngine;
+const { Position, Searcher, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, WHITE, BLACK } = E;
+
+const UNICODE = {
+  [KING]:   { w: "♔", b: "♚" },
+  [QUEEN]:  { w: "♕", b: "♛" },
+  [ROOK]:   { w: "♖", b: "♜" },
+  [BISHOP]: { w: "♗", b: "♝" },
+  [KNIGHT]: { w: "♘", b: "♞" },
+  [PAWN]:   { w: "♙", b: "♟" },
+};
+
+const boardEl = document.getElementById("board");
+const statusEl = document.getElementById("status");
+const engineInfoEl = document.getElementById("engineInfo");
+const movelistEl = document.getElementById("movelist");
+const bannerEl = document.getElementById("banner");
+const bannerTextEl = document.getElementById("bannerText");
+const promoEl = document.getElementById("promo");
+const promoBoxEl = document.getElementById("promoBox");
+const sideSel = document.getElementById("sideSel");
+const strengthSel = document.getElementById("strengthSel");
+const newBtn = document.getElementById("newBtn");
+const undoBtn = document.getElementById("undoBtn");
+const flipBtn = document.getElementById("flipBtn");
+
+let pos = Position.fromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+let playerColor = WHITE;
+let flipped = false;
+let selected = -1;
+let legalTargets = new Map(); // to -> move
+let gameOver = false;
+let thinking = false;
+let lastMove = null;
+let worker = null;
+let pendingPromo = null; // {moves:[...]} awaiting user choice
+let historyStack = []; // snapshots for undo
+
+/* ---------- Web Worker setup ---------- */
+function workerSource() {
+  // Reuse the engine script by re-declaring it inside the worker.
+  // The engine IIFE is self-contained; we extract it from this document.
+  return document.querySelector("script#engineScript") ? null : null;
+}
+
+// Build worker source: take the engine <script> tag content verbatim.
+function buildWorkerSource() {
+  const scripts = document.querySelectorAll("script");
+  for (const s of scripts) {
+    if (s.textContent.includes("global.ChessEngine")) return s.textContent;
+  }
+  return "";
+}
+
+function ensureWorker() {
+  if (worker) return worker;
+  try {
+    const src = buildWorkerSource();
+    const blob = new Blob([src + "\n;globalThis.onmessage=function(e){var d=e.data;if(d.cmd==='search'){var p=E.Position.fromFEN(d.fen);var s=new E.Searcher(p);var r=s.search(d.timeLimit);postMessage({id:d.id,score:r.score,depth:r.depth,nodes:r.nodes,time:r.time,best:r.bestMove?{from:r.bestMove.from,to:r.bestMove.to,promote:r.bestMove.promote||0}:null};}};"], { type: "text/javascript" });
+    const url = URL.createObjectURL(blob);
+    worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    return worker;
+  } catch (err) {
+    return null; // fall back to synchronous search
+  }
+}
+
+function requestEngineMove() {
+  if (gameOver || thinking) return;
+  thinking = true;
+  statusEl.textContent = "Engine thinking…";
+  const strength = strengthSel.value;
+  const timeLimit = strength === "easy" ? 200 : strength === "medium" ? 1500 : 6000;
+  const fen = posToFEN(pos);
+  const w = ensureWorker();
+  if (w) {
+    const handler = (ev) => {
+      const d = ev.data;
+      w.removeEventListener("message", handler);
+      thinking = false;
+      applyEngineMove(d.best);
+    };
+    w.addEventListener("message", handler);
+    w.postMessage({ cmd: "search", fen, timeLimit, id: Date.now() });
+  } else {
+    // fallback: time-sliced via setTimeout chunks (simple sync fallback)
+    setTimeout(() => {
+      thinking = false;
+      const p = Position.fromFEN(fen);
+      const s = new Searcher(p);
+      const r = s.search(timeLimit);
+      applyEngineMove(r.bestMove ? { from: r.bestMove.from, to: r.bestMove.to, promote: r.bestMove.promote || 0 } : null);
+    }, 30);
+  }
+}
+
+function posToFEN(p) {
+  let out = "";
+  for (let r = 0; r < 8; r++) {
+    let empty = 0;
+    for (let f = 0; f < 8; f++) {
+      const pc = p.board[E.sq(r, f)];
+      if (!pc) { empty++; continue; }
+      if (empty) { out += empty; empty = 0; }
+      const type = pc & 7;
+      const ch = { [PAWN]:"p",[KNIGHT]:"n",[BISHOP]:"b",[ROOK]:"r",[QUEEN]:"q",[KING]:"k" }[type];
+      out += (pc & 8) === WHITE ? ch.toUpperCase() : ch;
+    }
+    if (empty) out += empty;
+    if (r < 7) out += "/";
+  }
+  let castling = "";
+  if (p.castling & 1) castling += "K";
+  if (p.castling & 2) castling += "Q";
+  if (p.castling & 4) castling += "k";
+  if (p.castling & 8) castling += "q";
+  if (!castling) castling = "-";
+  const ep = p.epSquare >= 0 ? E.sqName(p.epSquare) : "-";
+  return `${out} ${p.whiteToMove ? "w" : "b"} ${castling} ${ep} ${p.halfmove} ${p.fullmove}`;
+}
+
+function applyEngineMove(m) {
+  if (!m || gameOver) { updateStatus(); return; }
+  // find matching legal move
+  const color = pos.whiteToMove ? WHITE : BLACK;
+  const moves = pos.legalMoves(color);
+  let chosen = null;
+  for (const mv of moves) {
+    if (mv.from === m.from && mv.to === m.to) {
+      if (!m.promote || mv.promote === m.promote) { chosen = mv; break; }
+      if (!chosen) chosen = mv;
+    }
+  }
+  if (!chosen && moves.length) chosen = moves[0];
+  if (chosen) playMove(chosen);
+  updateStatus();
+}
+
+/* ---------- Game flow ---------- */
+function newGame() {
+  pos = Position.fromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  historyStack = [];
+  gameOver = false;
+  thinking = false;
+  selected = -1;
+  lastMove = null;
+  legalTargets = new Map();
+  bannerEl.classList.remove("show");
+  movelistEl.textContent = "";
+  const side = sideSel.value;
+  playerColor = side === "r" ? (Math.random() < 0.5 ? WHITE : BLACK) : (side === "w" ? WHITE : BLACK);
+  flipped = playerColor === BLACK;
+  render();
+  updateStatus();
+  if (playerColor === BLACK) requestEngineMove();
+}
+
+function playMove(move) {
+  historyStack.push({ fen: posToFEN(pos), lastMove: lastMove ? { ...lastMove } : null, san: pos.sanHistory.length });
+  const color = move.piece & 8;
+  const sanBase = pos.moveToSAN(move);
+  const undo = pos.makeMove(move);
+  // check/mate suffix
+  const opp = color === WHITE ? BLACK : WHITE;
+  const inChk = pos.inCheck(opp);
+  const movesAfter = pos.legalMoves(opp);
+  let san = sanBase;
+  if (inChk) san += movesAfter.length === 0 ? "#" : "+";
+  else if (movesAfter.length === 0) san += ""; // stalemate needs no symbol
+  pos.sanHistory.push(san);
+  lastMove = { from: move.from, to: move.to };
+  selected = -1;
+  legalTargets = new Map();
+  render();
+  appendMove(san);
+  checkGameEnd();
+}
+
+function appendMove(san) {
+  const n = pos.sanHistory.length;
+  if (n % 2 === 1) movelistEl.textContent += (n === 1 ? "" : "\n") + Math.ceil(n / 2) + ". ";
+  movelistEl.textContent += san + (n % 2 === 0 ? "  " : "\n");
+  movelistEl.scrollTop = movelistEl.scrollHeight;
+}
+
+function checkGameEnd() {
+  const res = pos.gameResult();
+  if (res.over) {
+    gameOver = true;
+    let text;
+    if (res.winner === -1) text = "Draw — " + res.reason;
+    else text = (res.winner === WHITE ? "White" : "Black") + " wins — " + res.reason;
+    bannerTextEl.textContent = text;
+    bannerEl.classList.add("show");
+    statusEl.textContent = text;
+  }
+  updateEngineInfo();
+}
+
+function updateStatus() {
+  if (gameOver) return;
+  const turn = pos.whiteToMove ? "White" : "Black";
+  const chk = pos.inCheck(pos.whiteToMove ? WHITE : BLACK) ? " (check)" : "";
+  statusEl.textContent = turn + " to move" + chk;
+}
+
+function updateEngineInfo() {
+  engineInfoEl.textContent = thinking ? "Searching…" : "";
+}
+
+/* ---------- Rendering ---------- */
+function render() {
+  boardEl.innerHTML = "";
+  const checkColor = pos.whiteToMove ? WHITE : BLACK;
+  const kingInCheck = pos.inCheck(checkColor) ? pos.kingPos[checkColor] : -1;
+  for (let i = 0; i < 64; i++) {
+    const r = flipped ? 7 - (i >> 3) : (i >> 3);
+    const f = flipped ? 7 - (i & 7) : (i & 7);
+    const s = E.sq(r, f);
+    const div = document.createElement("div");
+    div.className = "sq " + (((r + f) & 1) ? "dark" : "light");
+    div.dataset.sq = s;
+    const pc = pos.board[s];
+    if (pc) {
+      const span = document.createElement("span");
+      span.className = "piece " + ((pc & 8) === WHITE ? "w" : "b");
+      span.textContent = UNICODE[pc & 7][(pc & 8) === WHITE ? "w" : "b"];
+      div.appendChild(span);
+    }
+    // coordinates
+    if ((flipped ? r : r) === (flipped ? 0 : 7) || (flipped ? r === 0 : r === 7)) {
+      const c = document.createElement("span"); c.className = "coord file"; c.textContent = FILES_CHAR(f); div.appendChild(c);
+    }
+    if ((flipped ? f === 7 : f === 0) || (flipped ? f === 0 : f === 7)) {
+      const c = document.createElement("span"); c.className = "coord rank"; c.textContent = 8 - r; div.appendChild(c);
+    }
+    // highlights
+    if (lastMove && (lastMove.from === s || lastMove.to === s)) div.classList.add("last");
+    if (selected === s) div.classList.add("sel");
+    if (kingInCheck === s) div.classList.add("check");
+    if (legalTargets.has(s)) {
+      const mv = legalTargets.get(s);
+      const d = document.createElement("span");
+      d.className = mv.captured !== E.EMPTY || mv.ep ? "ring" : "dot";
+      div.appendChild(d);
+    }
+    div.addEventListener("click", onSquareClick);
+    div.addEventListener("dragover", e => e.preventDefault());
+    div.addEventListener("drop", onDrop);
+    boardEl.appendChild(div);
+  }
+}
+
+function FILES_CHAR(f) { return "abcdefgh"[f]; }
+
+function onSquareClick(e) {
+  if (gameOver || thinking) return;
+  if (pos.whiteToMove !== (playerColor === WHITE)) return; // not player's turn
+  const s = +e.currentTarget.dataset.sq;
+  const pc = pos.board[s];
+  if (selected >= 0 && legalTargets.has(s)) {
+    const mv = legalTargets.get(s);
+    if (mv.promote) { askPromotion(mv.from, mv.to); return; }
+    playMove(mv);
+    afterPlayerMove();
+    return;
+  }
+  if (pc && (pc & 8) === playerColor) {
+    selected = s;
+    legalTargets = new Map();
+    for (const m of pos.legalMoves(playerColor)) {
+      if (m.from === s) {
+        // for promotion, collapse to destination for display; choice handled in askPromotion
+        if (m.promote) { if (!legalTargets.has(m.to)) legalTargets.set(m.to, m); }
+        else legalTargets.set(m.to, m);
+      }
+    }
+    render();
+  } else {
+    selected = -1;
+    legalTargets = new Map();
+    render();
+  }
+}
+
+let dragFrom = -1;
+function onDragStart(e) {
+  const s = +e.currentTarget.dataset.sq;
+  const pc = pos.board[s];
+  if (gameOver || thinking || !pc || (pc & 8) !== playerColor || pos.whiteToMove !== (playerColor === WHITE)) { e.preventDefault(); return; }
+  dragFrom = s;
+  selected = s;
+  legalTargets = new Map();
+  for (const m of pos.legalMoves(playerColor)) if (m.from === s) legalTargets.set(m.to, m);
+  render();
+  e.dataTransfer.setData("text/plain", String(s));
+}
+
+function onDrop(e) {
+  e.preventDefault();
+  if (gameOver || thinking || dragFrom < 0) return;
+  const s = +e.currentTarget.dataset.sq;
+  const mv = legalTargets.get(s);
+  dragFrom = -1;
+  if (mv) {
+    if (mv.promote) { askPromotion(mv.from, mv.to); return; }
+    playMove(mv);
+    afterPlayerMove();
+  } else {
+    selected = -1;
+    legalTargets = new Map();
+    render();
+  }
+}
+
+function afterPlayerMove() {
+  if (gameOver) return;
+  requestEngineMove();
+}
+
+function askPromotion(from, to) {
+  const moves = pos.legalMoves(playerColor).filter(m => m.from === from && m.to === to && m.promote);
+  if (!moves.length) return;
+  pendingPromo = moves;
+  promoBoxEl.innerHTML = "";
+  for (const t of [QUEEN, ROOK, BISHOP, KNIGHT]) {
+    const mv = moves.find(m => m.promote === t);
+    if (!mv) continue;
+    const span = document.createElement("span");
+    span.textContent = UNICODE[t][(playerColor) === WHITE ? "w" : "b"];
+    span.addEventListener("click", () => {
+      promoEl.classList.remove("show");
+      playMove(mv);
+      afterPlayerMove();
+    });
+    promoBoxEl.appendChild(span);
+  }
+  promoEl.classList.add("show");
+}
+
+/* ---------- Buttons ---------- */
+newBtn.addEventListener("click", newGame);
+flipBtn.addEventListener("click", () => { flipped = !flipped; render(); });
+undoBtn.addEventListener("click", () => {
+  if (thinking) return;
+  // undo player+engine move (two plies) when possible
+  if (historyStack.length === 0) return;
+  gameOver = false;
+  bannerEl.classList.remove("show");
+  // rebuild from stored fen of the last snapshot, then step back plies
+  const snap = historyStack.pop();
+  pos = Position.fromFEN(snap.fen);
+  lastMove = snap.lastMove;
+  // remove SAN entries beyond snapshot
+  const keep = snap.san;
+  while (pos.sanHistory.length > keep) pos.sanHistory.pop();
+  rebuildMovelist();
+  selected = -1;
+  legalTargets = new Map();
+  render();
+  updateStatus();
+  // if it's now engine's turn (player undid their move only), let engine move
+  if (!gameOver && pos.whiteToMove !== (playerColor === WHITE)) requestEngineMove();
+});
+sideSel.addEventListener("change", newGame);
+strengthSel.addEventListener("change", () => {});
+
+function rebuildMovelist() {
+  movelistEl.textContent = "";
+  const sans = pos.sanHistory;
+  for (let i = 0; i < sans.length; i++) {
+    if (i % 2 === 0) movelistEl.textContent += (i ? "\n" : "") + (i / 2 + 1) + ". ";
+    movelistEl.textContent += sans[i] + (i % 2 === 0 ? "  " : "\n");
+  }
+}
+
+/* ---------- Drag & drop wiring ---------- */
+function wireDrag() {
+  const observer = new MutationObserver(() => {
+    for (const sqEl of boardEl.children) {
+      const pc = pos.board[+sqEl.dataset.sq];
+      if (pc && (pc & 8) === playerColor) {
+        sqEl.draggable = true;
+        sqEl.addEventListener("dragstart", onDragStart);
+      } else {
+        sqEl.draggable = false;
+      }
+    }
+  });
+  observer.observe(boardEl, { childList: true });
+}
+
+/* ---------- Boot ---------- */
+newGame();
+wireDrag();
+
+// expose for debugging/tests
+globalThis.__chess = { get pos() { return pos; }, Position, Searcher, perft: E.perft, posToFEN };
+})();
+</script>
+</body>
+</html>

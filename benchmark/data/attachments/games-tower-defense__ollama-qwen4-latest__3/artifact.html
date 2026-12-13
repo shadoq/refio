@@ -1,0 +1,1835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aether Spires TD</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a12; overflow: hidden; font-family: 'Segoe UI', Arial, sans-serif; }
+canvas { display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ============================================================
+// AETHER SPIRES TD — Original Tower Defense
+// ============================================================
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = 1200, H = 750;
+canvas.width = W; canvas.height = H;
+
+// ============================================================
+// CONSTANTS & CONFIG
+// ============================================================
+const TILE = 40;
+const COLS = 20, ROWS = 14;
+const HUD_H = 80;
+const MAP_OY = HUD_H;
+
+// Colors
+const C = {
+  bg: '#0d0d1a', panel: '#161625', panelLight: '#1e1e35',
+  gold: '#ffd700', red: '#ff4444', green: '#44ff66', blue: '#4488ff',
+  white: '#eee', dim: '#667', purple: '#aa44ff', cyan: '#44ffdd',
+  orange: '#ff8822', pink: '#ff44aa'
+};
+
+// ============================================================
+// GAME STATE
+// ============================================================
+let gameState = 'title'; // title, mapselect, playing, paused, gameover, victory
+let selectedMap = 0;
+let lives = 20, money = 150, score = 0;
+let wave = 0, maxWaves = 30;
+let waveTimer = 0, waveCooldown = 0;
+let enemiesAlive = 0, totalEnemiesInWave = 0;
+let gameSpeed = 1;
+let lastTime = 0;
+let screenShake = 0;
+let enemies = [], towers = [], projectiles = [], particles = [], floatingTexts = [];
+let selectedTowerType = null;
+let selectedTower = null;
+let placingTower = null;
+let mouseX = 0, mouseY = 0;
+let hoveredTower = null;
+let bestScores = {};
+let unlockedMaps = [true, true, true];
+
+// Audio context
+let audioCtx = null;
+function ensureAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+
+// ============================================================
+// MAP DEFINITIONS
+// ============================================================
+const MAPS = [
+  { // Map 0: Serpentine
+    name: 'Serpentine Pass',
+    desc: 'Winding path through crystal caverns',
+    type: 'fixed',
+    path: null, // generated
+    buildable: null
+  },
+  { // Map 1: Crossroads
+    name: 'Crossroads',
+    desc: 'Two converging enemy routes',
+    type: 'dual',
+    paths: null,
+    buildable: null
+  },
+  { // Map 2: Open Field
+    name: 'Open Field',
+    desc: 'Maze mode — towers block paths!',
+    type: 'maze',
+    buildable: null
+  }
+];
+
+function generatePaths() {
+  // Map 0: Serpentine - snake path
+  let p = [];
+  let y = 7;
+  for (let x = 0; x < COLS; x++) {
+    p.push({x, y});
+    if (x === 4 || x === 12) {
+      let dir = (x === 4) ? 1 : -1;
+      for (let dy = 1; dy <= 4; dy++) {
+        y += dir;
+        p.push({x, y});
+      }
+    }
+  }
+  MAPS[0].path = p;
+  MAPS[0].buildable = generateBuildable(MAPS[0].path);
+
+  // Map 1: Dual path
+  let p1 = [], p2 = [];
+  for (let x = 0; x < 10; x++) p1.push({x, y: 3});
+  for (let x = 9; x >= 0; x--) p2.push({x, y: 11});
+  for (let y = 4; y <= 10; y++) { p1.push({x:9, y}); p2.push({x:0, y}); }
+  for (let x = 0; x < COLS; x++) p1.push({x, y: 10});
+  for (let x = 0; x < COLS; x++) p2.push({x, y: 3});
+  // deduplicate consecutive
+  MAPS[1].paths = [dedupe(p1), dedupe(p2)];
+  MAPS[1].buildable = generateBuildableMulti(MAPS[1].paths);
+
+  // Map 2: Open field - all tiles buildable except path tiles
+  let grid = [];
+  for (let r = 0; r < ROWS; r++) {
+    grid[r] = [];
+    for (let c = 0; c < COLS; c++) grid[r][c] = true;
+  }
+  MAPS[2].buildable = grid;
+  MAPS[2].entryPoints = [{x:0, y:0}, {x:0, y:ROWS-1}];
+  MAPS[2].exitPoint = {x: COLS-1, y: Math.floor(ROWS/2)};
+}
+
+function dedupe(path) {
+  let r = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    if (path[i].x !== r[r.length-1].x || path[i].y !== r[r.length-1].y) r.push(path[i]);
+  }
+  return r;
+}
+
+function generateBuildable(path) {
+  let grid = [];
+  for (let r = 0; r < ROWS; r++) { grid[r] = []; for (let c = 0; c < COLS; c++) grid[r][c] = true; }
+  for (let p of path) grid[p.y][p.x] = false;
+  return grid;
+}
+
+function generateBuildableMulti(paths) {
+  let grid = [];
+  for (let r = 0; r < ROWS; r++) { grid[r] = []; for (let c = 0; c < COLS; c++) grid[r][c] = true; }
+  for (let path of paths) for (let p of path) grid[p.y][p.x] = false;
+  return grid;
+}
+
+// ============================================================
+// TOWER DEFINITIONS
+// ============================================================
+const TOWER_TYPES = [
+  {
+    id: 0, name: 'Bolt Turret', role: 'Fast single target',
+    cost: 50, color: '#44aaff',
+    levels: [
+      {damage:8, range:3.5, fireRate:0.15, projSpeed:12, splash:0, slow:0, chain:0},
+      {damage:12, range:4, fireRate:0.12, projSpeed:14, splash:0, slow:0, chain:0},
+      {damage:18, range:4.5, fireRate:0.1, projSpeed:16, splash:0, slow:0, chain:0}
+    ],
+    upgrades: [
+      [{name:'Dmg+',cost:40},{name:'Dmg+',cost:80},{name:'Dmg+',cost:150}],
+      [{name:'Rate+',cost:50},{name:'Rate+',cost:100},{name:'Rate+',cost:200}]
+    ]
+  },
+  {
+    id: 1, name: 'Mortar', role: 'Splash damage',
+    cost: 80, color: '#ff6622',
+    levels: [
+      {damage:15, range:3, fireRate:1.2, projSpeed:6, splash:1.5, slow:0, chain:0},
+      {damage:25, range:3.5, fireRate:1.0, projSpeed:7, splash:2, slow:0, chain:0},
+      {damage:40, range:4, fireRate:0.8, projSpeed:8, splash:2.5, slow:0, chain:0}
+    ],
+    upgrades: [
+      [{name:'Dmg+',cost:60},{name:'Dmg+',cost:120},{name:'Dmg+',cost:250}],
+      [{name:'Splash+',cost:70},{name:'Splash+',cost:140},{name:'Splash+',cost:280}]
+    ]
+  },
+  {
+    id: 2, name: 'Frost Spire', role: 'Slow enemies',
+    cost: 60, color: '#88ccff',
+    levels: [
+      {damage:5, range:3, fireRate:0.8, projSpeed:8, splash:0, slow:0.4, slowDur:2, chain:0},
+      {damage:8, range:3.5, fireRate:0.7, projSpeed:9, splash:0, slow:0.5, slowDur:2.5, chain:0},
+      {damage:12, range:4, fireRate:0.6, projSpeed:10, splash:0, slow:0.6, slowDur:3, chain:0}
+    ],
+    upgrades: [
+      [{name:'Slow+',cost:50},{name:'Slow+',cost:100},{name:'Slow+',cost:200}],
+      [{name:'Dmg+',cost:45},{name:'Dmg+',cost:90},{name:'Dmg+',cost:180}]
+    ]
+  },
+  {
+    id: 3, name: 'Tesla Coil', role: 'Chain lightning',
+    cost: 100, color: '#aa44ff',
+    levels: [
+      {damage:10, range:3, fireRate:0.6, projSpeed:0, splash:0, slow:0, chain:3},
+      {damage:15, range:3.5, fireRate:0.5, projSpeed:0, splash:0, slow:0, chain:4},
+      {damage:22, range:4, fireRate:0.4, projSpeed:0, splash:0, slow:0, chain:6}
+    ],
+    upgrades: [
+      [{name:'Chain+',cost:80},{name:'Chain+',cost:160},{name:'Chain+',cost:320}],
+      [{name:'Dmg+',cost:60},{name:'Dmg+',cost:120},{name:'Dmg+',cost:240}]
+    ]
+  },
+  {
+    id: 4, name: 'Sniper Tower', role: 'Long range sniper',
+    cost: 120, color: '#44ff88',
+    levels: [
+      {damage:50, range:7, fireRate:2.5, projSpeed:20, splash:0, slow:0, chain:0},
+      {damage:80, range:8, fireRate:2.2, projSpeed:22, splash:0, slow:0, chain:0},
+      {damage:130, range:9, fireRate:1.8, projSpeed:25, splash:0, slow:0, chain:0}
+    ],
+    upgrades: [
+      [{name:'Dmg+',cost:100},{name:'Dmg+',cost:200},{name:'Dmg+',cost:400}],
+      [{name:'Range+',cost:80},{name:'Range+',cost:160},{name:'Dmg+',cost:350}]
+    ]
+  }
+];
+
+// ============================================================
+// ENEMY DEFINITIONS
+// ============================================================
+const ENEMY_TYPES = {
+  basic: {name:'Drone', hp:30, speed:1.5, armor:0, color:'#ff4444', size:0.4, reward:5, resist:{}},
+  fast: {name:'Scout', hp:15, speed:3.5, armor:0, color:'#ffaa00', size:0.3, reward:4, resist:{}},
+  tank: {name:'Hauler', hp:120, speed:0.8, armor:5, color:'#888888', size:0.5, reward:10, resist:{}},
+  shielded: {name:'Warden', hp:50, speed:1.2, armor:2, color:'#4488ff', size:0.45, reward:8, resist:{fire:0.3}, shield:30},
+  flying: {name:'Wraith', hp:25, speed:2.0, armor:0, color:'#cc88ff', size:0.35, reward:7, resist:{}, flying:true},
+  splitter: {name:'Spore', hp:40, speed:1.0, armor:0, color:'#44ff44', size:0.4, reward:6, resist:{}, splitOnDeath:2},
+  healer: {name:'Mender', hp:60, speed:1.0, armor:1, color:'#ff44aa', size:0.45, reward:12, resist:{}, heals:true, healRange:2, healAmt:5},
+  swarm: {name:'Mite', hp:10, speed:2.5, armor:0, color:'#ffff44', size:0.2, reward:2, resist:{}},
+  armored: {name:'Bulwark', hp:80, speed:0.9, armor:8, color:'#aaaacc', size:0.5, reward:15, resist:{physical:0.5}},
+  regenerator: {name:'Leech', hp:45, speed:1.3, armor:0, color:'#44aa88', size:0.4, reward:8, resist:{}, regen:3},
+  boss1: {name:'Overlord', hp:500, speed:0.6, armor:5, color:'#ff0044', size:0.7, reward:100, resist:{}, shield:100},
+  boss2: {name:'Void Titan', hp:800, speed:0.5, armor:8, color:'#8800ff', size:0.8, reward:200, resist:{physical:0.3}, shield:150},
+  boss3: {name:'Archon', hp:1200, speed:0.7, armor:3, color:'#ff8800', size:0.9, reward:300, resist:{}, shield:200, regen:5}
+};
+
+// ============================================================
+// WAVE GENERATION
+// ============================================================
+function generateWaves() {
+  let waves = [];
+  for (let w = 1; w <= maxWaves; w++) {
+    let waveEnemies = [];
+    let isBoss = (w % 10 === 0);
+
+    if (isBoss) {
+      let bossKey = w <= 10 ? 'boss1' : w <= 20 ? 'boss2' : 'boss3';
+      waveEnemies.push({type: bossKey, count: 1, delay: 0});
+      // Add some minions
+      waveEnemies.push({type: 'basic', count: 5 + w/2, delay: 0.5});
+      waveEnemies.push({type: 'fast', count: 3 + w/3, delay: 0.3});
+    } else {
+      // Progressive difficulty
+      let types = ['basic'];
+      if (w >= 3) types.push('fast');
+      if (w >= 5) types.push('tank');
+      if (w >= 8) types.push('shielded');
+      if (w >= 12) types.push('flying');
+      if (w >= 15) types.push('splitter');
+      if (w >= 18) types.push('healer');
+      if (w >= 22) types.push('swarm');
+      if (w >= 25) types.push('armored');
+      if (w >= 28) types.push('regenerator');
+
+      let baseCount = 5 + Math.floor(w * 1.5);
+      for (let t of types) {
+        let count = Math.max(1, Math.floor(baseCount / types.length * (0.5 + Math.random())));
+        waveEnemies.push({type: t, count, delay: 0.3 + Math.random() * 0.5});
+      }
+    }
+    waves.push(waveEnemies);
+  }
+  return waves;
+}
+
+let waveData = [];
+
+// ============================================================
+// PATHFINDING (for maze mode)
+// ============================================================
+function flowField(startX, startY, endX, endY, blocked) {
+  let dist = [];
+  let prev = [];
+  for (let r = 0; r < ROWS; r++) {
+    dist[r] = []; prev[r] = [];
+    for (let c = 0; c < COLS; c++) { dist[r][c] = Infinity; prev[r][c] = null; }
+  }
+  let queue = [{x: startX, y: startY}];
+  dist[startY][startX] = 0;
+
+  while (queue.length > 0) {
+    let cur = queue.shift();
+    let d = dist[cur.y][cur.x];
+    let neighbors = [
+      {x: cur.x-1, y: cur.y}, {x: cur.x+1, y: cur.y},
+      {x: cur.x, y: cur.y-1}, {x: cur.x, y: cur.y+1}
+    ];
+    for (let n of neighbors) {
+      if (n.x < 0 || n.x >= COLS || n.y < 0 || n.y >= ROWS) continue;
+      if (!MAPS[2].buildable[n.y][n.x]) continue;
+      if (dist[n.y][n.x] <= d + 1) continue;
+      dist[n.y][n.x] = d + 1;
+      prev[n.y][n.x] = {x: cur.x, y: cur.y};
+      queue.push(n);
+    }
+  }
+  return {dist, prev};
+}
+
+function findPathMaze(startX, startY) {
+  let end = MAPS[2].exitPoint;
+  let ff = flowField(startX, startY, end.x, end.y, MAPS[2].buildable);
+  let path = [];
+  let cur = {x: startX, y: startY};
+  // Walk backwards from end
+  cur = end;
+  while (cur) {
+    path.unshift({x: cur.x, y: cur.y});
+    cur = ff.prev[cur.y] ? ff.prev[cur.y][cur.x] : null;
+  }
+  return path;
+}
+
+function isPathBlocked() {
+  // Check if any entry point can reach exit
+  for (let ep of MAPS[2].entryPoints) {
+    let ff = flowField(ep.x, ep.y, MAPS[2].exitPoint.x, MAPS[2].exitPoint.y, MAPS[2].buildable);
+    if (ff.dist[MAPS[2].exitPoint.y][MAPS[2].exitPoint.x] < Infinity) return false;
+  }
+  return true;
+}
+
+// ============================================================
+// TOWER CLASS
+// ============================================================
+class Tower {
+  constructor(type, col, row) {
+    this.type = type;
+    this.col = col;
+    this.row = row;
+    this.x = col * TILE + TILE/2;
+    this.y = row * TILE + TILE/2 + MAP_OY;
+    this.cooldown = 0;
+    this.upgradePath = [0, 0]; // levels for each path (0-3)
+    this.currentLevel = 0; // base level
+    this.targetingMode = 0; // 0:first, 1:last, 2:strongest, 3:closest
+    this.totalSpent = type.cost;
+    this.angle = 0;
+  }
+
+  getStats() {
+    let t = TOWER_TYPES[this.type.id];
+    let lvl = Math.min(this.currentLevel, 2);
+    let stats = {...t.levels[lvl]};
+    // Apply upgrade bonuses
+    for (let p = 0; p < 2; p++) {
+      for (let i = 0; i < this.upgradePath[p]; i++) {
+        let upg = t.upgrades[p][i];
+        if (upg.name.includes('Dmg')) stats.damage *= 1.3;
+        if (upg.name.includes('Rate')) stats.fireRate *= 0.85;
+        if (upg.name.includes('Range')) stats.range *= 1.2;
+        if (upg.name.includes('Splash')) stats.splash *= 1.3;
+        if (upg.name.includes('Slow')) stats.slow *= 1.2;
+        if (upg.name.includes('Chain')) stats.chain = (stats.chain||0) + 1;
+      }
+    }
+    return stats;
+  }
+
+  getRange() { return this.getStats().range * TILE; }
+
+  findTarget() {
+    let range = this.getRange();
+    let inRange = enemies.filter(e => {
+      let dx = e.x - this.x, dy = e.y - this.y;
+      return Math.sqrt(dx*dx+dy*dy) <= range && e.alive;
+    });
+    if (inRange.length === 0) return null;
+
+    switch(this.targetingMode) {
+      case 0: // first (furthest along path)
+        return inRange.reduce((a,b) => a.pathProgress > b.pathProgress ? a : b);
+      case 1: // last
+        return inRange.reduce((a,b) => a.pathProgress < b.pathProgress ? a : b);
+      case 2: // strongest
+        return inRange.reduce((a,b) => a.hp + (a.shield||0) > b.hp + (b.shield||0) ? a : b);
+      case 3: // closest
+        return inRange.reduce((a,b) => {
+          let da = (a.x-this.x)**2+(a.y-this.y)**2;
+          let db = (b.x-this.x)**2+(b.y-this.y)**2;
+          return da < db ? a : b;
+        });
+    }
+  }
+
+  update(dt) {
+    this.cooldown -= dt;
+    if (this.cooldown <= 0) {
+      let target = this.findTarget();
+      if (target) {
+        this.fire(target);
+        this.cooldown = this.getStats().fireRate;
+      }
+    }
+    // Update angle toward nearest enemy
+    let target = this.findTarget();
+    if (target) this.angle = Math.atan2(target.y - this.y, target.x - this.x);
+  }
+
+  fire(target) {
+    let stats = this.getStats();
+    if (stats.chain && stats.chain > 0) {
+      // Chain lightning - instant hit
+      this.chainLightning(target, stats);
+      playSound('zap');
+    } else {
+      // Projectile
+      projectiles.push(new Projectile(this.x, this.y, target, stats, this));
+      playSound('shoot');
+    }
+  }
+
+  chainLightning(startTarget, stats) {
+    let hit = [startTarget];
+    let current = startTarget;
+    let remaining = stats.chain;
+
+    while (remaining > 0) {
+      // Find nearest unhit enemy
+      let nearest = null, minD = Infinity;
+      for (let e of enemies) {
+        if (!e.alive || hit.includes(e)) continue;
+        let dx = e.x - current.x, dy = e.y - current.y;
+        let d = dx*dx+dy*dy;
+        if (d < minD) { minD = d; nearest = e; }
+      }
+      if (!nearest || minD > (TILE*3)**2) break;
+      hit.push(nearest);
+      current = nearest;
+      remaining--;
+    }
+
+    // Apply damage
+    for (let i = 0; i < hit.length; i++) {
+      let dmg = stats.damage * (1 - i * 0.15); // damage falloff
+      hit[i].takeDamage(dmg, 'energy');
+      spawnParticles(hit[i].x, hit[i].y, C.purple, 5);
+
+      // Lightning visual
+      if (i > 0) {
+        particles.push(new Particle(hit[i-1].x, hit[i-1].y, hit[i].x, hit[i].y, 'lightning'));
+      }
+    }
+  }
+
+  draw() {
+    let x = this.x, y = this.y;
+    let t = TOWER_TYPES[this.type.id];
+    let lvl = Math.min(this.currentLevel, 2);
+
+    // Base
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Range circle (when selected)
+    if (selectedTower === this) {
+      ctx.beginPath();
+      ctx.arc(0, 0, this.getRange(), 0, Math.PI*2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fill();
+    }
+
+    // Tower body
+    ctx.rotate(this.angle);
+    ctx.fillStyle = t.color;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+
+    // Different shapes per type
+    switch(this.type.id) {
+      case 0: // Bolt - triangle
+        ctx.beginPath();
+        ctx.moveTo(12, 0); ctx.lineTo(-8, -8); ctx.lineTo(-8, 8); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        break;
+      case 1: // Mortar - circle with barrel
+        ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+        ctx.fillRect(8, -3, 10, 6);
+        break;
+      case 2: // Frost - hexagon
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          let a = i * Math.PI/3;
+          ctx[i===0?'moveTo':'lineTo'](Math.cos(a)*10, Math.sin(a)*10);
+        }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        break;
+      case 3: // Tesla - diamond
+        ctx.beginPath();
+        ctx.moveTo(12,0); ctx.lineTo(0,-10); ctx.lineTo(-12,0); ctx.lineTo(0,10); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        break;
+      case 4: // Sniper - long barrel
+        ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+        ctx.fillRect(6, -2, 16, 4);
+        break;
+    }
+
+    // Level indicator
+    ctx.rotate(-this.angle);
+    if (lvl > 0) {
+      ctx.fillStyle = C.gold;
+      for (let i = 0; i < lvl; i++) {
+        ctx.fillRect(-8 + i*8, -18, 5, 5);
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// PROJECTILE CLASS
+// ============================================================
+class Projectile {
+  constructor(x, y, target, stats, tower) {
+    this.x = x; this.y = y;
+    this.target = target;
+    this.stats = stats;
+    this.tower = tower;
+    this.speed = stats.projSpeed * TILE;
+    this.alive = true;
+    this.trail = [];
+  }
+
+  update(dt) {
+    if (!this.alive || !this.target.alive) { this.alive = false; return; }
+    let dx = this.target.x - this.x, dy = this.target.y - this.y;
+    let dist = Math.sqrt(dx*dx+dy*dy);
+    if (dist < this.speed * dt) {
+      this.hit();
+      this.alive = false;
+      return;
+    }
+    this.x += (dx/dist) * this.speed * dt;
+    this.y += (dy/dist) * this.speed * dt;
+    this.trail.push({x:this.x, y:this.y});
+    if (this.trail.length > 5) this.trail.shift();
+  }
+
+  hit() {
+    let stats = this.stats;
+    let splash = stats.splash || 0;
+
+    if (splash > 0) {
+      // Splash damage
+      let splashPx = splash * TILE;
+      for (let e of enemies) {
+        if (!e.alive) continue;
+        let dx = e.x - this.target.x, dy = e.y - this.target.y;
+        if (dx*dx+dy*dy <= splashPx*splashPx) {
+          e.takeDamage(stats.damage, 'physical');
+          if (stats.slow > 0) e.applySlow(stats.slow, stats.slowDur || 2);
+        }
+      }
+      spawnExplosion(this.target.x, this.target.y, splashPx);
+      playSound('explode');
+    } else {
+      this.target.takeDamage(stats.damage, 'physical');
+      if (stats.slow > 0) this.target.applySlow(stats.slow, stats.slowDur || 2);
+      spawnParticles(this.target.x, this.target.y, '#fff', 3);
+      playSound('hit');
+    }
+  }
+
+  draw() {
+    ctx.fillStyle = this.tower.type.color;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+// ============================================================
+// ENEMY CLASS
+// ============================================================
+class Enemy {
+  constructor(type, pathIndex = 0) {
+    let def = ENEMY_TYPES[type];
+    this.type = type;
+    this.def = def;
+    this.maxHp = def.hp;
+    this.hp = def.hp;
+    this.speed = def.speed;
+    this.armor = def.armor;
+    this.baseSpeed = def.speed;
+    this.alive = true;
+    this.pathIndex = pathIndex;
+    this.pathProgress = 0;
+    this.slowTimer = 0;
+    this.slowAmount = 0;
+    this.shield = def.shield || 0;
+    this.maxShield = this.shield;
+    this.regenTimer = 0;
+    this.healTimer = 0;
+
+    // Position from path
+    let map = MAPS[selectedMap];
+    let path;
+    if (map.type === 'maze') {
+      // Use flow field path
+      let ep = map.entryPoints[pathIndex % map.entryPoints.length];
+      this.path = findPathMaze(ep.x, ep.y);
+      this.pathIdx = 0;
+    } else if (map.type === 'dual') {
+      this.path = map.paths[pathIndex % map.paths.length];
+      this.pathIdx = 0;
+    } else {
+      this.path = map.path;
+      this.pathIdx = 0;
+    }
+    this.x = this.path[0].x * TILE + TILE/2;
+    this.y = this.path[0].y * TILE + TILE/2 + MAP_OY;
+  }
+
+  update(dt) {
+    if (!this.alive) return;
+
+    // Regen
+    if (this.def.regen) {
+      this.regenTimer += dt;
+      if (this.regenTimer >= 1) {
+        this.hp = Math.min(this.maxHp, this.hp + this.def.regen);
+        this.regenTimer = 0;
+      }
+    }
+
+    // Healer logic
+    if (this.def.heals) {
+      this.healTimer += dt;
+      if (this.healTimer >= 2) {
+        this.healTimer = 0;
+        let range = this.def.healRange * TILE;
+        for (let e of enemies) {
+          if (e === this || !e.alive) continue;
+          let dx = e.x - this.x, dy = e.y - this.y;
+          if (dx*dx+dy*dy <= range*range && e.hp < e.maxHp) {
+            e.hp = Math.min(e.maxHp, e.hp + this.def.healAmt);
+            spawnParticles(e.x, e.y, C.pink, 2);
+          }
+        }
+      }
+    }
+
+    // Slow decay
+    if (this.slowTimer > 0) {
+      this.slowTimer -= dt;
+      if (this.slowTimer <= 0) this.slowAmount = 0;
+    }
+
+    // Movement
+    let speed = this.baseSpeed * (1 - this.slowAmount);
+    this.pathProgress += speed * dt / TILE;
+
+    let pathIdx = Math.floor(this.pathProgress);
+    let frac = this.pathProgress - pathIdx;
+
+    if (pathIdx >= this.path.length - 1) {
+      // Reached end
+      this.reachEnd();
+      return;
+    }
+
+    let cur = this.path[pathIdx];
+    let next = this.path[pathIdx + 1];
+    this.x = (cur.x + (next.x - cur.x) * frac) * TILE + TILE/2;
+    this.y = (cur.y + (next.y - cur.y) * frac) * TILE + TILE/2 + MAP_OY;
+  }
+
+  takeDamage(amount, type) {
+    if (!this.alive) return;
+
+    // Apply resistance
+    let resist = this.def.resist[type] || 0;
+    amount *= (1 - resist);
+
+    // Apply armor
+    if (type === 'physical') {
+      amount = Math.max(1, amount - this.armor);
+    }
+
+    // Shield absorption
+    if (this.shield > 0) {
+      let absorbed = Math.min(this.shield, amount);
+      this.shield -= absorbed;
+      amount -= absorbed;
+    }
+
+    this.hp -= amount;
+    spawnFloatingText(this.x, this.y - 20, Math.round(amount), C.red);
+
+    if (this.hp <= 0) {
+      this.die();
+    }
+  }
+
+  applySlow(amount, duration) {
+    if (amount > this.slowAmount) {
+      this.slowAmount = Math.min(0.9, amount);
+      this.slowTimer = duration;
+    }
+  }
+
+  die() {
+    this.alive = false;
+    money += this.def.reward;
+    score += this.def.reward * 10;
+    spawnExplosion(this.x, this.y, 20);
+    playSound('die');
+
+    // Split on death
+    if (this.def.splitOnDeath) {
+      for (let i = 0; i < this.def.splitOnDeath; i++) {
+        let child = new Enemy('basic', this.pathIndex);
+        child.path = this.path.slice();
+        child.pathProgress = this.pathProgress;
+        child.hp = child.maxHp = Math.floor(this.maxHp / 3);
+        enemies.push(child);
+      }
+    }
+  }
+
+  reachEnd() {
+    this.alive = false;
+    lives--;
+    screenShake = 5;
+    playSound('lose_life');
+    if (lives <= 0) {
+      gameState = 'gameover';
+      saveProgress();
+    }
+  }
+
+  draw() {
+    if (!this.alive) return;
+    let def = this.def;
+    let size = def.size * TILE;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    // Flying shadow
+    if (def.flying) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(0, size*0.5, size*0.8, size*0.3, 0, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Body
+    ctx.fillStyle = def.color;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+
+    if (def.flying) {
+      // Diamond shape for flying
+      ctx.beginPath();
+      ctx.moveTo(0, -size); ctx.lineTo(size, 0);
+      ctx.lineTo(0, size); ctx.lineTo(-size, 0); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    } else if (def.size > 0.6) {
+      // Large boss shape
+      ctx.beginPath();
+      ctx.arc(0, 0, size, 0, Math.PI*2);
+      ctx.fill(); ctx.stroke();
+      // Crown for boss
+      ctx.fillStyle = C.gold;
+      ctx.beginPath();
+      ctx.moveTo(-size*0.5, -size); ctx.lineTo(-size*0.3, -size*1.3);
+      ctx.lineTo(0, -size); ctx.lineTo(size*0.3, -size*1.3);
+      ctx.lineTo(size*0.5, -size); ctx.closePath();
+      ctx.fill();
+    } else {
+      // Circle for normal
+      ctx.beginPath();
+      ctx.arc(0, 0, size, 0, Math.PI*2);
+      ctx.fill(); ctx.stroke();
+    }
+
+    // Shield bar
+    if (this.maxShield > 0 && this.shield > 0) {
+      ctx.fillStyle = 'rgba(68,136,255,0.5)';
+      ctx.fillRect(-size, -size - 8, size*2 * (this.shield/this.maxShield), 3);
+    }
+
+    // Health bar
+    let hpPct = this.hp / this.maxHp;
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-size, -size - 5, size*2, 4);
+    ctx.fillStyle = hpPct > 0.5 ? C.green : hpPct > 0.25 ? C.gold : C.red;
+    ctx.fillRect(-size, -size - 5, size*2 * hpPct, 4);
+
+    // Slow indicator
+    if (this.slowAmount > 0) {
+      ctx.strokeStyle = C.cyan;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, size + 3, 0, Math.PI*2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// PARTICLE & EFFECTS
+// ============================================================
+class Particle {
+  constructor(x, y, tx, ty, type, color) {
+    this.x = x; this.y = y;
+    this.tx = tx; this.ty = ty;
+    this.type = type;
+    this.color = color || '#fff';
+    this.life = 1;
+    this.alive = true;
+    if (type === 'burst') {
+      this.vx = (Math.random()-0.5) * 200;
+      this.vy = (Math.random()-0.5) * 200;
+      this.life = 0.5 + Math.random() * 0.5;
+    } else if (type === 'lightning') {
+      this.life = 0.2;
+    } else if (type === 'explosion') {
+      let angle = Math.random() * Math.PI * 2;
+      let speed = 50 + Math.random() * 150;
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+      this.life = 0.3 + Math.random() * 0.4;
+    }
+  }
+
+  update(dt) {
+    this.life -= dt;
+    if (this.life <= 0) { this.alive = false; return; }
+    if (this.type === 'burst' || this.type === 'explosion') {
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.vy += 200 * dt; // gravity
+    }
+  }
+
+  draw() {
+    if (!this.alive) return;
+    let alpha = Math.max(0, this.life);
+    ctx.globalAlpha = alpha;
+
+    if (this.type === 'lightning') {
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      // Jagged lightning bolt
+      let dx = this.tx - this.x, dy = this.ty - this.y;
+      let steps = 5;
+      ctx.moveTo(this.x, this.y);
+      for (let i = 1; i < steps; i++) {
+        let t = i / steps;
+        let mx = this.x + dx*t + (Math.random()-0.5)*15;
+        let my = this.y + dy*t + (Math.random()-0.5)*15;
+        ctx.lineTo(mx, my);
+      }
+      ctx.lineTo(this.tx, this.ty);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 3 * alpha, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+class FloatingText {
+  constructor(x, y, text, color) {
+    this.x = x + (Math.random()-0.5)*20;
+    this.y = y;
+    this.text = text;
+    this.color = color;
+    this.life = 1;
+    this.alive = true;
+  }
+
+  update(dt) {
+    this.life -= dt;
+    this.y -= 30 * dt;
+    if (this.life <= 0) this.alive = false;
+  }
+
+  draw() {
+    if (!this.alive) return;
+    ctx.globalAlpha = this.life;
+    ctx.fillStyle = this.color;
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(this.text, this.x, this.y);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    particles.push(new Particle(x, y, 0, 0, 'burst', color));
+  }
+}
+
+function spawnExplosion(x, y, radius) {
+  for (let i = 0; i < 12; i++) {
+    particles.push(new Particle(x, y, 0, 0, 'explosion', C.orange));
+  }
+  // Flash
+  particles.push(new Particle(x, y, 0, 0, 'flash', C.white));
+}
+
+function spawnFloatingText(x, y, text, color) {
+  floatingTexts.push(new FloatingText(x, y, text, color));
+}
+
+// ============================================================
+// SOUND SYSTEM (Web Audio API)
+// ============================================================
+function playSound(type) {
+  if (!audioCtx) return;
+  let osc = audioCtx.createOscillator();
+  let gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  switch(type) {
+    case 'shoot':
+      osc.frequency.value = 800;
+      osc.type = 'square';
+      gain.gain.value = 0.05;
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.05);
+      break;
+    case 'hit':
+      osc.frequency.value = 200;
+      osc.type = 'sawtooth';
+      gain.gain.value = 0.05;
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.08);
+      break;
+    case 'explode':
+      osc.frequency.value = 80;
+      osc.type = 'sawtooth';
+      gain.gain.value = 0.1;
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+      break;
+    case 'zap':
+      osc.frequency.value = 1200;
+      osc.type = 'sine';
+      gain.gain.value = 0.08;
+      osc.frequency.exponentialRampToValueAtTime(200, audioCtx.currentTime + 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+      break;
+    case 'die':
+      osc.frequency.value = 300;
+      osc.type = 'triangle';
+      gain.gain.value = 0.06;
+      osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.15);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+      break;
+    case 'lose_life':
+      osc.frequency.value = 150;
+      osc.type = 'sawtooth';
+      gain.gain.value = 0.1;
+      osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.3);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+      break;
+    case 'place':
+      osc.frequency.value = 600;
+      osc.type = 'sine';
+      gain.gain.value = 0.05;
+      osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(900, audioCtx.currentTime + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+      break;
+    case 'wave':
+      osc.frequency.value = 440;
+      osc.type = 'sine';
+      gain.gain.value = 0.08;
+      osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.2);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+      break;
+  }
+}
+
+// ============================================================
+// WAVE SPAWNING
+// ============================================================
+let spawnQueue = [];
+let spawnTimer = 0;
+let waveActive = false;
+let earlyCallBonus = 0;
+
+function startWave() {
+  wave++;
+  waveActive = true;
+  spawnQueue = [];
+  spawnTimer = 0;
+
+  let waveDef = waveData[wave - 1];
+  for (let group of waveDef) {
+    for (let i = 0; i < group.count; i++) {
+      spawnQueue.push({
+        type: group.type,
+        time: i * group.delay,
+        pathIndex: Math.floor(Math.random() * 2)
+      });
+    }
+  }
+  spawnQueue.sort((a,b) => a.time - b.time);
+  totalEnemiesInWave = spawnQueue.length;
+  enemiesAlive = 0;
+  playSound('wave');
+
+  // Early call bonus
+  if (waveCooldown > 0) {
+    let bonus = Math.floor(waveCooldown * 2);
+    money += bonus;
+    score += bonus;
+    spawnFloatingText(W/2, MAP_OY + 50, '+' + bonus + ' early call!', C.gold);
+  }
+  waveCooldown = 0;
+}
+
+function updateWaveSpawning(dt) {
+  if (!waveActive) return;
+
+  spawnTimer += dt;
+  while (spawnQueue.length > 0 && spawnQueue[0].time <= spawnTimer) {
+    let spawn = spawnQueue.shift();
+    let e = new Enemy(spawn.type, spawn.pathIndex);
+    enemies.push(e);
+    enemiesAlive++;
+  }
+
+  if (spawnQueue.length === 0 && enemies.filter(e => e.alive).length === 0) {
+    waveActive = false;
+    waveCooldown = 10; // seconds until auto-start
+    score += wave * 50;
+
+    if (wave >= maxWaves) {
+      gameState = 'victory';
+      saveProgress();
+    }
+  }
+}
+
+// ============================================================
+// DRAWING HELPERS
+// ============================================================
+function drawMap() {
+  let map = MAPS[selectedMap];
+
+  // Background
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, MAP_OY, W, H - MAP_OY);
+
+  // Grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+  for (let r = 0; r <= ROWS; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r * TILE + MAP_OY);
+    ctx.lineTo(COLS * TILE, r * TILE + MAP_OY);
+    ctx.stroke();
+  }
+  for (let c = 0; c <= COLS; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c * TILE, MAP_OY);
+    ctx.lineTo(c * TILE, ROWS * TILE + MAP_OY);
+    ctx.stroke();
+  }
+
+  // Draw path
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  if (map.type === 'fixed') {
+    for (let p of map.path) {
+      ctx.fillRect(p.x * TILE, p.y * TILE + MAP_OY, TILE, TILE);
+    }
+  } else if (map.type === 'dual') {
+    for (let path of map.paths) {
+      for (let p of path) {
+        ctx.fillRect(p.x * TILE, p.y * TILE + MAP_OY, TILE, TILE);
+      }
+    }
+  } else {
+    // Maze mode - show entry/exit
+    for (let ep of map.entryPoints) {
+      ctx.fillStyle = 'rgba(255,68,68,0.3)';
+      ctx.fillRect(ep.x * TILE, ep.y * TILE + MAP_OY, TILE, TILE);
+    }
+    ctx.fillStyle = 'rgba(68,255,68,0.3)';
+    ctx.fillRect(map.exitPoint.x * TILE, map.exitPoint.y * TILE + MAP_OY, TILE, TILE);
+  }
+
+  // Hover indicator for placement
+  if (placingTower !== null) {
+    let col = Math.floor(mouseX / TILE);
+    let row = Math.floor((mouseY - MAP_OY) / TILE);
+    if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+      let canPlace = canPlaceTower(col, row);
+      ctx.fillStyle = canPlace ? 'rgba(68,255,68,0.3)' : 'rgba(255,68,68,0.3)';
+      ctx.fillRect(col * TILE, row * TILE + MAP_OY, TILE, TILE);
+
+      // Range preview
+      if (canPlace) {
+        let t = TOWER_TYPES[placingTower];
+        let range = t.levels[0].range * TILE;
+        ctx.beginPath();
+        ctx.arc(col*TILE+TILE/2, row*TILE+TILE/2+MAP_OY, range, 0, Math.PI*2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+function canPlaceTower(col, row) {
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return false;
+  if (!MAPS[selectedMap].buildable[row][col]) return false;
+
+  // Check if tower already exists there
+  for (let t of towers) {
+    if (t.col === col && t.row === row) return false;
+  }
+
+  // Maze mode: check if placing would block all paths
+  if (MAPS[selectedMap].type === 'maze') {
+    MAPS[2].buildable[row][col] = false;
+    let blocked = isPathBlocked();
+    MAPS[2].buildable[row][col] = true;
+    if (blocked) return false;
+  }
+
+  return true;
+}
+
+function placeTower(col, row) {
+  if (placingTower === null) return;
+  if (!canPlaceTower(col, row)) return;
+
+  let cost = TOWER_TYPES[placingTower].cost;
+  if (money < cost) return;
+
+  money -= cost;
+  let tower = new Tower(TOWER_TYPES[placingTower], col, row);
+  towers.push(tower);
+
+  if (MAPS[selectedMap].type === 'maze') {
+    MAPS[2].buildable[row][col] = false;
+    // Recalculate paths for existing enemies
+    for (let e of enemies) {
+      if (e.alive) {
+        let ep = MAPS[2].entryPoints[e.pathIndex % MAPS[2].entryPoints.length];
+        let newPath = findPathMaze(ep.x, ep.y);
+        if (newPath.length > 0) {
+          e.path = newPath;
+          e.pathProgress = 0;
+        }
+      }
+    }
+  }
+
+  playSound('place');
+  placingTower = null;
+}
+
+// ============================================================
+// HUD
+// ============================================================
+function drawHUD() {
+  // Top bar background
+  ctx.fillStyle = C.panel;
+  ctx.fillRect(0, 0, W, HUD_H);
+
+  // Stats
+  ctx.fillStyle = C.white;
+  ctx.font = 'bold 18px Arial';
+  ctx.textAlign = 'left';
+  ctx.fillText('❤️ ' + lives, 20, 30);
+  ctx.fillText('💰 ' + money, 120, 30);
+  ctx.fillText('🏆 ' + score, 250, 30);
+  ctx.fillText('Wave: ' + wave + '/' + maxWaves, 400, 30);
+
+  // Wave info
+  if (!waveActive && wave < maxWaves && gameState === 'playing') {
+    ctx.fillStyle = C.gold;
+    ctx.font = '14px Arial';
+    if (waveCooldown > 0) {
+      ctx.fillText('Next wave in ' + Math.ceil(waveCooldown) + 's (click to start early)', 400, 55);
+    } else {
+      ctx.fillText('Press SPACE or click here to start wave', 400, 55);
+    }
+  }
+
+  // Next wave preview
+  if (wave < maxWaves && waveData.length > 0) {
+    let nextWave = waveData[Math.min(wave, waveData.length - 1)];
+    let preview = nextWave.map(g => ENEMY_TYPES[g.type].name + '×' + g.count).join(', ');
+    ctx.fillStyle = C.dim;
+    ctx.font = '12px Arial';
+    ctx.fillText('Next: ' + preview.substring(0, 80), 20, 65);
+  }
+
+  // Speed buttons
+  ctx.textAlign = 'right';
+  for (let i = 1; i <= 3; i++) {
+    let bx = W - 120 + (i-1) * 40;
+    ctx.fillStyle = gameSpeed === i ? C.gold : C.dim;
+    ctx.font = gameSpeed === i ? 'bold 16px Arial' : '16px Arial';
+    ctx.fillText(i + 'x', bx, 30);
+  }
+
+  // Pause
+  ctx.fillStyle = gameState === 'paused' ? C.gold : C.dim;
+  ctx.fillText(gameState === 'paused' ? '▶ PLAY' : '⏸ PAUSE', W - 20, 30);
+  ctx.textAlign = 'left';
+
+  // Tower selection panel (bottom)
+  drawTowerPanel();
+}
+
+function drawTowerPanel() {
+  let panelY = H - 80;
+  ctx.fillStyle = C.panel;
+  ctx.fillRect(0, panelY, W, 80);
+
+  for (let i = 0; i < TOWER_TYPES.length; i++) {
+    let t = TOWER_TYPES[i];
+    let bx = 20 + i * 100;
+    let by = panelY + 10;
+    let isSelected = placingTower === i;
+    let canAfford = money >= t.cost;
+
+    ctx.fillStyle = isSelected ? t.color : (canAfford ? C.panelLight : '#111');
+    ctx.strokeStyle = isSelected ? '#fff' : C.dim;
+    ctx.lineWidth = isSelected ? 2 : 1;
+    ctx.fillRect(bx, by, 80, 60);
+    ctx.strokeRect(bx, by, 80, 60);
+
+    ctx.fillStyle = canAfford ? C.white : C.dim;
+    ctx.font = 'bold 11px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.name, bx + 40, by + 20);
+    ctx.font = '11px Arial';
+    ctx.fillText('$' + t.cost, bx + 40, by + 35);
+    ctx.font = '9px Arial';
+    ctx.fillStyle = C.dim;
+    ctx.fillText(t.role, bx + 40, by + 50);
+  }
+  ctx.textAlign = 'left';
+
+  // Selected tower info
+  if (selectedTower) {
+    let infoX = 550;
+    ctx.fillStyle = C.white;
+    ctx.font = 'bold 13px Arial';
+    ctx.fillText(selectedTower.type.name + ' (Lv.' + (selectedTower.currentLevel+1) + ')', infoX, panelY + 15);
+    ctx.font = '11px Arial';
+    ctx.fillStyle = C.dim;
+    let stats = selectedTower.getStats();
+    ctx.fillText('DMG:' + Math.round(stats.damage) + ' RNG:' + stats.range.toFixed(1) + ' SPD:' + stats.fireRate.toFixed(2), infoX, panelY + 30);
+
+    // Upgrade buttons
+    for (let p = 0; p < 2; p++) {
+      let upgLevel = selectedTower.upgradePath[p];
+      if (upgLevel < 3) {
+        let upg = TOWER_TYPES[selectedTower.type.id].upgrades[p][upgLevel];
+        let ubx = infoX + 200 + p * 120;
+        let ubY = panelY + 10;
+        let canUpg = money >= upg.cost;
+        ctx.fillStyle = canUpg ? C.panelLight : '#111';
+        ctx.strokeStyle = canUpg ? C.gold : C.dim;
+        ctx.fillRect(ubx, ubY, 100, 30);
+        ctx.strokeRect(ubx, ubY, 100, 30);
+        ctx.fillStyle = canUpg ? C.white : C.dim;
+        ctx.font = '10px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(upg.name + ' $' + upg.cost, ubx + 50, ubY + 15);
+        ctx.textAlign = 'left';
+      }
+    }
+
+    // Sell button
+    let sellValue = Math.floor(selectedTower.totalSpent * 0.6);
+    let sbx = infoX + 450, sby = panelY + 10;
+    ctx.fillStyle = '#441111';
+    ctx.strokeStyle = C.red;
+    ctx.fillRect(sbx, sby, 80, 30);
+    ctx.strokeRect(sbx, sby, 80, 30);
+    ctx.fillStyle = C.red;
+    ctx.font = '11px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Sell $' + sellValue, sbx + 40, sby + 15);
+    ctx.textAlign = 'left';
+
+    // Targeting mode
+    let modes = ['First', 'Last', 'Strong', 'Close'];
+    let tbx = infoX + 550, tby = panelY + 10;
+    ctx.fillStyle = C.panelLight;
+    ctx.strokeStyle = C.blue;
+    ctx.fillRect(tbx, tby, 80, 30);
+    ctx.strokeRect(tbx, tby, 80, 30);
+    ctx.fillStyle = C.blue;
+    ctx.font = '10px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Target: ' + modes[selectedTower.targetingMode], tbx + 40, tby + 15);
+    ctx.textAlign = 'left';
+  }
+}
+
+// ============================================================
+// TITLE SCREEN
+// ============================================================
+function drawTitleScreen() {
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Stars background
+  for (let i = 0; i < 100; i++) {
+    let x = (i * 137.5 + Date.now() * 0.01) % W;
+    let y = (i * 97.3) % H;
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.3 + Math.sin(Date.now()*0.001 + i)*0.2) + ')';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.gold;
+  ctx.font = 'bold 48px Arial';
+  ctx.fillText('AETHER SPIRES TD', W/2, H/3);
+
+  ctx.fillStyle = C.white;
+  ctx.font = '20px Arial';
+  ctx.fillText('Defend your spires against waves of invaders', W/2, H/3 + 50);
+
+  ctx.fillStyle = C.cyan;
+  ctx.font = '24px Arial';
+  ctx.fillText('Click to Start', W/2, H/2 + 50);
+
+  ctx.fillStyle = C.dim;
+  ctx.font = '14px Arial';
+  ctx.fillText('Controls: Click tower type → Click map to place | SPACE = next wave | 1/2/3 = speed', W/2, H - 50);
+  ctx.textAlign = 'left';
+}
+
+// ============================================================
+// MAP SELECTION SCREEN
+// ============================================================
+function drawMapSelect() {
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.gold;
+  ctx.font = 'bold 36px Arial';
+  ctx.fillText('Select Map', W/2, 80);
+
+  for (let i = 0; i < MAPS.length; i++) {
+    let map = MAPS[i];
+    let mx = 100 + i * 350;
+    let my = 150;
+    let isUnlocked = unlockedMaps[i];
+
+    ctx.fillStyle = isUnlocked ? C.panelLight : '#111';
+    ctx.strokeStyle = isUnlocked ? C.cyan : C.dim;
+    ctx.lineWidth = 2;
+    ctx.fillRect(mx, my, 300, 400);
+    ctx.strokeRect(mx, my, 300, 400);
+
+    ctx.fillStyle = isUnlocked ? C.white : C.dim;
+    ctx.font = 'bold 20px Arial';
+    ctx.fillText(map.name, mx + 150, my + 40);
+
+    ctx.font = '14px Arial';
+    ctx.fillStyle = C.dim;
+    ctx.fillText(map.desc, mx + 150, my + 70);
+
+    // Mini map preview
+    drawMiniMap(mx + 50, my + 100, 200, 200, i);
+
+    // Best score
+    let best = bestScores[i] || 0;
+    ctx.fillStyle = C.gold;
+    ctx.font = '14px Arial';
+    ctx.fillText('Best Score: ' + best, mx + 150, my + 350);
+
+    if (!isUnlocked) {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(mx, my, 300, 400);
+      ctx.fillStyle = C.dim;
+      ctx.font = '18px Arial';
+      ctx.fillText('🔒 Locked', mx + 150, my + 200);
+    }
+  }
+  ctx.textAlign = 'left';
+}
+
+function drawMiniMap(x, y, w, h, mapIdx) {
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = C.dim;
+  ctx.strokeRect(x, y, w, h);
+
+  let scale = Math.min(w / COLS, h / ROWS);
+  let map = MAPS[mapIdx];
+
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  if (map.type === 'fixed') {
+    for (let p of map.path) {
+      ctx.fillRect(x + p.x * scale, y + p.y * scale, scale, scale);
+    }
+  } else if (map.type === 'dual') {
+    for (let path of map.paths) {
+      for (let p of path) {
+        ctx.fillRect(x + p.x * scale, y + p.y * scale, scale, scale);
+      }
+    }
+  } else {
+    ctx.fillStyle = 'rgba(68,255,68,0.3)';
+    ctx.fillRect(x + map.exitPoint.x * scale, y + map.exitPoint.y * scale, scale, scale);
+    ctx.fillStyle = 'rgba(255,68,68,0.3)';
+    for (let ep of map.entryPoints) {
+      ctx.fillRect(x + ep.x * scale, y + ep.y * scale, scale, scale);
+    }
+  }
+}
+
+// ============================================================
+// GAME OVER / VICTORY
+// ============================================================
+function drawGameOver() {
+  ctx.fillStyle = 'rgba(0,0,0,0.8)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.red;
+  ctx.font = 'bold 48px Arial';
+  ctx.fillText('GAME OVER', W/2, H/3);
+
+  ctx.fillStyle = C.white;
+  ctx.font = '24px Arial';
+  ctx.fillText('Score: ' + score, W/2, H/2);
+  ctx.fillText('Waves Survived: ' + wave, W/2, H/2 + 40);
+
+  ctx.fillStyle = C.cyan;
+  ctx.font = '20px Arial';
+  ctx.fillText('Click to return to map selection', W/2, H/2 + 100);
+  ctx.textAlign = 'left';
+}
+
+function drawVictory() {
+  ctx.fillStyle = 'rgba(0,0,0,0.8)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.gold;
+  ctx.font = 'bold 48px Arial';
+  ctx.fillText('VICTORY!', W/2, H/3);
+
+  ctx.fillStyle = C.white;
+  ctx.font = '24px Arial';
+  ctx.fillText('Final Score: ' + score, W/2, H/2);
+  ctx.fillText('All ' + maxWaves + ' waves defeated!', W/2, H/2 + 40);
+
+  ctx.fillStyle = C.cyan;
+  ctx.font = '20px Arial';
+  ctx.fillText('Click to return to map selection', W/2, H/2 + 100);
+  ctx.textAlign = 'left';
+}
+
+// ============================================================
+// SAVE / LOAD
+// ============================================================
+function saveProgress() {
+  try {
+    let data = JSON.parse(localStorage.getItem('aetherSpiresTD') || '{}');
+    if (!data.bestScores) data.bestScores = {};
+    if (!data.unlockedMaps) data.unlockedMaps = [true, true, true];
+
+    if (!data.bestScores[selectedMap] || score > data.bestScores[selectedMap]) {
+      data.bestScores[selectedMap] = score;
+    }
+
+    // Unlock next map on victory
+    if (gameState === 'victory' && selectedMap < 2) {
+      data.unlockedMaps[selectedMap + 1] = true;
+    }
+
+    localStorage.setItem('aetherSpiresTD', JSON.stringify(data));
+    bestScores = data.bestScores;
+    unlockedMaps = data.unlockedMaps;
+  } catch(e) {}
+}
+
+function loadProgress() {
+  try {
+    let data = JSON.parse(localStorage.getItem('aetherSpiresTD') || '{}');
+    bestScores = data.bestScores || {};
+    unlockedMaps = data.unlockedMaps || [true, true, true];
+  } catch(e) {}
+}
+
+// ============================================================
+// GAME INIT & RESET
+// ============================================================
+function initGame() {
+  lives = 20;
+  money = 150;
+  score = 0;
+  wave = 0;
+  waveTimer = 0;
+  waveCooldown = 5;
+  enemies = [];
+  towers = [];
+  projectiles = [];
+  particles = [];
+  floatingTexts = [];
+  selectedTowerType = null;
+  selectedTower = null;
+  placingTower = null;
+  gameSpeed = 1;
+  spawnQueue = [];
+  waveActive = false;
+  screenShake = 0;
+
+  generatePaths();
+  waveData = generateWaves();
+}
+
+// ============================================================
+// MAIN GAME LOOP
+// ============================================================
+function update(dt) {
+  if (gameState !== 'playing') return;
+
+  dt *= gameSpeed;
+
+  // Wave cooldown
+  if (!waveActive && wave < maxWaves) {
+    waveCooldown -= dt;
+    if (waveCooldown <= 0) {
+      startWave();
+    }
+  }
+
+  // Update wave spawning
+  updateWaveSpawning(dt);
+
+  // Update enemies
+  for (let e of enemies) e.update(dt);
+  enemies = enemies.filter(e => e.alive);
+
+  // Update towers
+  for (let t of towers) t.update(dt);
+
+  // Update projectiles
+  for (let p of projectiles) p.update(dt);
+  projectiles = projectiles.filter(p => p.alive);
+
+  // Update particles
+  for (let p of particles) p.update(dt);
+  particles = particles.filter(p => p.alive);
+
+  // Update floating texts
+  for (let ft of floatingTexts) ft.update(dt);
+  floatingTexts = floatingTexts.filter(ft => ft.alive);
+
+  // Screen shake decay
+  if (screenShake > 0) screenShake *= 0.9;
+  if (screenShake < 0.1) screenShake = 0;
+}
+
+function draw() {
+  ctx.save();
+
+  // Screen shake
+  if (screenShake > 0) {
+    ctx.translate(
+      (Math.random()-0.5) * screenShake * 2,
+      (Math.random()-0.5) * screenShake * 2
+    );
+  }
+
+  if (gameState === 'title') {
+    drawTitleScreen();
+  } else if (gameState === 'mapselect') {
+    drawMapSelect();
+  } else if (gameState === 'playing' || gameState === 'paused') {
+    drawMap();
+    for (let t of towers) t.draw();
+    for (let e of enemies) e.draw();
+    for (let p of projectiles) p.draw();
+    for (let p of particles) p.draw();
+    for (let ft of floatingTexts) ft.draw();
+    drawHUD();
+
+    if (gameState === 'paused') {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = C.gold;
+      ctx.font = 'bold 36px Arial';
+      ctx.fillText('PAUSED', W/2, H/2);
+      ctx.textAlign = 'left';
+    }
+  } else if (gameState === 'gameover') {
+    drawGameOver();
+  } else if (gameState === 'victory') {
+    drawVictory();
+  }
+
+  ctx.restore();
+}
+
+function gameLoop(time) {
+  let dt = Math.min((time - lastTime) / 1000, 0.1);
+  lastTime = time;
+
+  update(dt);
+  draw();
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ============================================================
+// INPUT HANDLING
+// ============================================================
+canvas.addEventListener('mousemove', (e) => {
+  let rect = canvas.getBoundingClientRect();
+  let scaleX = W / rect.width;
+  let scaleY = H / rect.height;
+  mouseX = (e.clientX - rect.left) * scaleX;
+  mouseY = (e.clientY - rect.top) * scaleY;
+});
+
+canvas.addEventListener('click', (e) => {
+  ensureAudio();
+  let rect = canvas.getBoundingClientRect();
+  let scaleX = W / rect.width;
+  let scaleY = H / rect.height;
+  let cx = (e.clientX - rect.left) * scaleX;
+  let cy = (e.clientY - rect.top) * scaleY;
+
+  if (gameState === 'title') {
+    gameState = 'mapselect';
+    return;
+  }
+
+  if (gameState === 'mapselect') {
+    // Check map clicks
+    for (let i = 0; i < MAPS.length; i++) {
+      let mx = 100 + i * 350;
+      let my = 150;
+      if (cx >= mx && cx <= mx + 300 && cy >= my && cy <= my + 400) {
+        if (unlockedMaps[i]) {
+          selectedMap = i;
+          initGame();
+          gameState = 'playing';
+          return;
+        }
+      }
+    }
+    return;
+  }
+
+  if (gameState === 'gameover' || gameState === 'victory') {
+    gameState = 'mapselect';
+    return;
+  }
+
+  if (gameState === 'playing') {
+    // Check HUD clicks
+    if (cy < HUD_H) {
+      // Speed buttons
+      for (let i = 1; i <= 3; i++) {
+        let bx = W - 120 + (i-1) * 40;
+        if (cx >= bx - 15 && cx <= bx + 15 && cy >= 15 && cy <= 45) {
+          gameSpeed = i;
+          return;
+        }
+      }
+      // Pause button
+      if (cx >= W - 80 && cx <= W - 20 && cy >= 15 && cy <= 45) {
+        gameState = gameState === 'paused' ? 'playing' : 'paused';
+        return;
+      }
+      // Wave start (click on wave info area)
+      if (cx >= 400 && cx <= 800 && cy >= 40 && cy <= 70 && !waveActive && wave < maxWaves) {
+        startWave();
+        return;
+      }
+      return;
+    }
+
+    // Check tower panel clicks
+    let panelY = H - 80;
+    if (cy >= panelY) {
+      // Tower type selection
+      for (let i = 0; i < TOWER_TYPES.length; i++) {
+        let bx = 20 + i * 100;
+        let by = panelY + 10;
+        if (cx >= bx && cx <= bx + 80 && cy >= by && cy <= by + 60) {
+          if (money >= TOWER_TYPES[i].cost) {
+            placingTower = (placingTower === i) ? null : i;
+            selectedTower = null;
+          }
+          return;
+        }
+      }
+
+      // Upgrade buttons
+      if (selectedTower) {
+        for (let p = 0; p < 2; p++) {
+          let upgLevel = selectedTower.upgradePath[p];
+          if (upgLevel < 3) {
+            let upg = TOWER_TYPES[selectedTower.type.id].upgrades[p][upgLevel];
+            let ubx = 550 + 200 + p * 120;
+            let ubY = panelY + 10;
+            if (cx >= ubx && cx <= ubx + 100 && cy >= ubY && cy <= ubY + 30) {
+              if (money >= upg.cost) {
+                money -= upg.cost;
+                selectedTower.upgradePath[p]++;
+                selectedTower.currentLevel++;
+                selectedTower.totalSpent += upg.cost;
+                playSound('place');
+              }
+              return;
+            }
+          }
+        }
+
+        // Sell button
+        let sellValue = Math.floor(selectedTower.totalSpent * 0.6);
+        let sbx = 550 + 450, sby = panelY + 10;
+        if (cx >= sbx && cx <= sbx + 80 && cy >= sby && cy <= sby + 30) {
+          money += sellValue;
+          let idx = towers.indexOf(selectedTower);
+          if (idx >= 0) {
+            towers.splice(idx, 1);
+            if (MAPS[selectedMap].type === 'maze') {
+              MAPS[2].buildable[selectedTower.row][selectedTower.col] = true;
+              // Recalculate paths
+              for (let e of enemies) {
+                if (e.alive) {
+                  let ep = MAPS[2].entryPoints[e.pathIndex % MAPS[2].entryPoints.length];
+                  e.path = findPathMaze(ep.x, ep.y);
+                  e.pathProgress = 0;
+                }
+              }
+            }
+          }
+          selectedTower = null;
+          return;
+        }
+
+        // Targeting mode toggle
+        let tbx = 550 + 550, tby = panelY + 10;
+        if (cx >= tbx && cx <= tbx + 80 && cy >= tby && cy <= tby + 30) {
+          selectedTower.targetingMode = (selectedTower.targetingMode + 1) % 4;
+          return;
+        }
+      }
+      return;
+    }
+
+    // Map area click
+    if (cy >= MAP_OY && cy < H - 80) {
+      if (placingTower !== null) {
+        let col = Math.floor(cx / TILE);
+        let row = Math.floor((cy - MAP_OY) / TILE);
+        placeTower(col, row);
+      } else {
+        // Select existing tower
+        let col = Math.floor(cx / TILE);
+        let row = Math.floor((cy - MAP_OY) / TILE);
+        selectedTower = towers.find(t => t.col === col && t.row === row) || null;
+      }
+    }
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && gameState === 'playing') {
+    e.preventDefault();
+    if (!waveActive && wave < maxWaves) startWave();
+  }
+  if (e.key === '1' && gameState === 'playing') gameSpeed = 1;
+  if (e.key === '2' && gameState === 'playing') gameSpeed = 2;
+  if (e.key === '3' && gameState === 'playing') gameSpeed = 3;
+  if (e.key === 'p' && gameState === 'playing') gameState = 'paused';
+  if (e.key === 'p' && gameState === 'paused') gameState = 'playing';
+  if (e.key === 'Escape') {
+    placingTower = null;
+    selectedTower = null;
+  }
+});
+
+// ============================================================
+// START
+// ============================================================
+loadProgress();
+generatePaths();
+waveData = generateWaves();
+lastTime = performance.now();
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>

@@ -1,0 +1,1273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Masterpiece Jigsaw Puzzle</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#1a1a2e;--surface:#16213e;--surface2:#0f3460;--accent:#e94560;--text:#eee;--text2:#aab;--border:#333;--shadow:rgba(0,0,0,0.5)}
+[data-theme="light"]{--bg:#f0f0f0;--surface:#fff;--surface2:#e0e0e0;--accent:#c0392b;--text:#222;--text2:#555;--border:#ccc;--shadow:rgba(0,0,0,0.15)}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);overflow:hidden;height:100vh;width:100vw;user-select:none}
+#app{display:flex;height:100vh;width:100vw}
+#sidebar{width:280px;min-width:280px;background:var(--surface);padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--border);z-index:10}
+#sidebar h1{font-size:1.3em;color:var(--accent);text-align:center;margin-bottom:4px}
+#sidebar h2{font-size:1em;color:var(--text2);margin-top:8px}
+.painting-list{display:flex;flex-direction:column;gap:6px}
+.thumb-img{width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;border-radius:4px;display:block;margin-top:4px}
+.thumb-placeholder{width:100%;aspect-ratio:16/10;background:var(--surface2);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:.75em;color:var(--text2);margin-top:4px;text-align:center;padding:4px}
+.painting-btn:hover,.painting-btn.active{border-color:var(--accent);background:var(--surface2)}
+.size-options{display:flex;flex-wrap:wrap;gap:6px}
+.size-btn{background:var(--surface2);border:2px solid transparent;color:var(--text);padding:6px 14px;border-radius:6px;cursor:pointer;font-size:.85em;transition:all .2s}
+.size-btn:hover,.size-btn.active{border-color:var(--accent)}
+.ctrl-row{display:flex;gap:6px;flex-wrap:wrap}
+.ctrl-btn{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:.8em;transition:all .2s}
+.ctrl-btn:hover{background:var(--accent);color:#fff}
+.ctrl-btn.on{background:var(--accent);color:#fff}
+#hud{display:flex;justify-content:space-between;align-items:center;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-size:.9em;gap:16px;flex-wrap:wrap}
+#hud-left,#hud-right{display:flex;align-items:center;gap:16px}
+#timer{font-variant-numeric:tabular-nums;font-weight:bold;color:var(--accent)}
+#progress-bar{width:200px;height:8px;background:var(--surface2);border-radius:4px;overflow:hidden}
+#progress-fill{height:100%;background:var(--accent);transition:width .3s;width:0}
+#preview-container{position:relative;cursor:pointer}
+#preview-canvas{border:2px solid var(--border);border-radius:4px;max-width:120px;max-height:90px}
+#preview-large{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1000;display:none;border:4px solid var(--accent);border-radius:8px;box-shadow:0 0 40px var(--shadow)}
+#preview-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:999;display:none}
+#canvas-container{flex:1;position:relative;overflow:hidden;background:var(--bg)}
+#game-canvas{display:block;cursor:grab}
+#game-canvas.dragging{cursor:grabbing}
+#credits{margin-top:auto;padding-top:12px;border-top:1px solid var(--border);font-size:.7em;color:var(--text2);line-height:1.4}
+#credits a{color:var(--accent);text-decoration:none}
+#credits a:hover{text-decoration:underline}
+#info-card{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:20px 28px;z-index:100;display:none;max-width:500px;text-align:center;box-shadow:0 8px 32px var(--shadow);animation:fadeInUp .5s ease}
+#info-card h3{color:var(--accent);font-size:1.2em;margin-bottom:8px}
+#info-card p{font-size:.9em;line-height:1.5}
+#info-card .close-info{position:absolute;top:8px;right:12px;background:none;border:none;color:var(--text2);font-size:1.2em;cursor:pointer}
+#completion-overlay{position:fixed;inset:0;z-index:2000;display:none;justify-content:center;align-items:center;background:rgba(0,0,0,0.8)}
+#completion-content{text-align:center;animation:fadeInUp .6s ease}
+#completion-content h2{font-size:2.5em;color:var(--accent);margin-bottom:16px}
+#completion-content p{font-size:1.2em;margin-bottom:8px}
+#completion-content .play-again{margin-top:20px;padding:12px 32px;font-size:1.1em;background:var(--accent);color:#fff;border:none;border-radius:8px;cursor:pointer}
+#best-times{font-size:.8em;color:var(--text2)}
+@keyframes fadeInUp{from{opacity:0;transform:translateX(-50%) translateY(20px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+@keyframes confetti-fall{0%{transform:translateY(-10px) rotate(0deg);opacity:1}100%{transform:translateY(100vh) rotate(720deg);opacity:0}}
+.confetti{position:fixed;width:10px;height:10px;z-index:2001;pointer-events:none;animation:confetti-fall 3s ease-in forwards}
+#start-screen{position:fixed;inset:0;z-index:3000;background:var(--bg);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:20px}
+#start-screen h1{font-size:2.5em;color:var(--accent)}
+#start-screen p{color:var(--text2);font-size:1.1em}
+#loading-bar{width:300px;height:6px;background:var(--surface2);border-radius:3px;overflow:hidden}
+#loading-fill{height:100%;background:var(--accent);transition:width .3s;width:0}
+#loading-text{color:var(--text2);font-size:.9em}
+@media(max-width:768px){#sidebar{width:220px;min-width:220px;padding:10px}#sidebar h1{font-size:1.1em}}
+@media(max-width:600px){#app{flex-direction:column}#sidebar{width:100%;min-width:unset;max-height:200px;flex-direction:row;flex-wrap:wrap;border-right:none;border-bottom:1px solid var(--border)}}
+</style>
+</head>
+<body data-theme="dark">
+<div id="start-screen">
+<h1>🧩 Masterpiece Jigsaw</h1>
+<p>Loading paintings...</p>
+<div id="loading-bar"><div id="loading-fill"></div></div>
+<div id="loading-text">0 / 6 loaded</div>
+</div>
+<div id="app" style="display:none">
+<div id="sidebar">
+<h1>🧩 Masterpiece Jigsaw</h1>
+<h2>Choose Painting</h2>
+<div class="painting-list" id="painting-list"></div>
+<h2>Choose Size</h2>
+<div class="size-options" id="size-options"></div>
+<div class="ctrl-row">
+<button class="ctrl-btn" id="btn-gather" title="Gather pieces">📋 Gather</button>
+<button class="ctrl-btn" id="btn-rotate-toggle" title="Toggle rotation mode">🔄 Rotation</button>
+<button class="ctrl-btn" id="btn-ghost" title="Toggle ghost image">👻 Ghost</button>
+<button class="ctrl-btn" id="btn-edges" title="Show edges only">✏️ Edges</button>
+</div>
+<div class="ctrl-row">
+<button class="ctrl-btn" id="btn-zoom-in" title="Zoom in">➕</button>
+<button class="ctrl-btn" id="btn-zoom-out" title="Zoom out">➖</button>
+<button class="ctrl-btn" id="btn-reset-view" title="Reset view">🔲 Reset</button>
+<button class="ctrl-btn" id="btn-theme" title="Toggle theme">🌙 Theme</button>
+<button class="ctrl-btn" id="btn-save" title="Save progress">💾 Save</button>
+<button class="ctrl-btn" id="btn-load" title="Load progress">📂 Load</button>
+</div>
+<div id="best-times"></div>
+<div id="credits"></div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column">
+<div id="hud">
+<div id="hud-left">
+<span>⏱ <span id="timer">00:00</span></span>
+<span>🧩 <span id="progress-text">0 / 0</span></span>
+<div id="progress-bar"><div id="progress-fill"></div></div>
+</div>
+<div id="hud-right">
+<div id="preview-container" title="Click to enlarge">
+<canvas id="preview-canvas" width="120" height="90"></canvas>
+</div>
+</div>
+</div>
+<div id="canvas-container">
+<canvas id="game-canvas"></canvas>
+</div>
+</div>
+</div>
+<div id="preview-overlay"></div>
+<canvas id="preview-large"></canvas>
+<div id="info-card">
+<button class="close-info" onclick="document.getElementById('info-card').style.display='none'">✕</button>
+<h3 id="info-title"></h3>
+<p id="info-body"></p>
+</div>
+<div id="completion-overlay">
+<div id="completion-content">
+<h2>🎉 Puzzle Complete!</h2>
+<p id="completion-time"></p>
+<p id="completion-best"></p>
+<button class="play-again" onclick="restartPuzzle()">Play Again</button>
+</div>
+</div>
+<script>
+const PAINTINGS = [
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg/1280px-Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg',
+    title: 'Hunters in the Snow',
+    artist: 'Pieter Bruegel the Elder',
+    year: '1565',
+    desc: 'A winter landscape scene showing hunters returning with their prey through a snow-covered village. Part of a series depicting the seasons.',
+    license: 'Public domain',
+    source: 'https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_(Winter)_-_Google_Art_Project.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg/1280px-Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg',
+    title: 'A Sunday on La Grande Jatte',
+    artist: 'Georges Seurat',
+    year: '1884',
+    desc: 'A pointillist painting depicting people spending a Sunday afternoon on the bank of the Seine in Paris.',
+    license: 'Public domain',
+    source: 'https://commons.wikimedia.org/wiki/File:A_Sunday_on_La_Grande_Jatte_-_Georges_Seurat,_1884.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg/1280px-Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg',
+    title: 'The Tower of Babel',
+    artist: 'Pieter Bruegel the Elder',
+    year: '1563',
+    desc: 'A large painting depicting the biblical Tower of Babel, showing the massive construction site and the architectural ambition of the builders.',
+    license: 'Public domain',
+    source: 'https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_(Vienna)_-_Google_Art_Project_-_edited.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Tsunami_by_hokusai_19th_century.jpg/1280px-Tsunami_by_hokusai_19th_century.jpg',
+    title: 'The Great Wave off Kanagawa',
+    artist: 'Katsushika Hokusai',
+    year: 'c. 1831',
+    desc: 'A woodblock print depicting an enormous wave threatening boats off the coast of Kanagawa, with Mount Fuji in the background.',
+    license: 'Public domain',
+    source: 'https://commons.wikimedia.org/wiki/File:Tsunami_by_hokusai_19th_century.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/54/Claude_Monet%2C_Impression%2C_soleil_levant.jpg/1280px-Claude_Monet%2C_Impression%2C_soleil_levant.jpg',
+    title: 'Impression, Sunrise',
+    artist: 'Claude Monet',
+    year: '1872',
+    desc: 'An oil painting depicting the sunrise impression of Le Havre harbour. This painting inspired the name of the Impressionist movement.',
+    license: 'Public domain',
+    source: 'https://commons.wikimedia.org/wiki/File:Claude_Monet,_Impression,_soleil_levant.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/VanGogh-starry_night_ballance1.jpg/1280px-VanGogh-starry_night_ballance1.jpg',
+    title: 'The Starry Night',
+    artist: 'Vincent van Gogh',
+    year: '1889',
+    desc: 'A painting depicting the night sky above Saint-Rémy-de-Provence with swirling clouds, a crescent moon, and stars, painted from memory during van Gogh\'s stay at the asylum.',
+    license: 'Public domain',
+    source: 'https://commons.wikimedia.org/wiki/File:VanGogh-starry_night_ballance1.jpg'
+  }
+];
+
+const SIZES = [
+  { label: '24 pieces', cols: 6, rows: 4 },
+  { label: '48 pieces', cols: 8, rows: 6 },
+  { label: '96 pieces', cols: 12, rows: 8 },
+  { label: '150 pieces', cols: 15, rows: 10 },
+  { label: '300 pieces', cols: 20, rows: 15 }
+];
+
+// --- State ---
+let state = {
+  currentPainting: 0,
+  currentSize: 0,
+  pieces: [],
+  groups: [],
+  boardX: 0, boardY: 0,
+  boardW: 0, boardH: 0,
+  zoom: 1, panX: 0, panY: 0,
+  rotationMode: false,
+  ghostOn: false,
+  edgesOnly: false,
+  timerStart: 0,
+  timerElapsed: 0,
+  timerRunning: false,
+  completed: false,
+  dragging: null,
+  dragOffX: 0, dragOffY: 0,
+  panning: false,
+  panStartX: 0, panStartY: 0,
+  panStartPanX: 0, panStartPanY: 0,
+  images: [],
+  imageLoaded: 0,
+  audioCtx: null
+};
+
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+const container = document.getElementById('canvas-container');
+
+// --- Image Loading ---
+function loadImages() {
+  let loaded = 0;
+  PAINTINGS.forEach((p, i) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      state.images[i] = img;
+      loaded++;
+      document.getElementById('loading-fill').style.width = (loaded / 6 * 100) + '%';
+      document.getElementById('loading-text').textContent = loaded + ' / 6 loaded';
+      if (loaded === 6) {
+        setTimeout(() => {
+          document.getElementById('start-screen').style.display = 'none';
+          document.getElementById('app').style.display = 'flex';
+          initUI();
+          startPuzzle();
+        }, 400);
+      }
+    };
+    img.onerror = () => {
+      loaded++;
+      state.images[i] = null;
+      document.getElementById('loading-fill').style.width = (loaded / 6 * 100) + '%';
+      document.getElementById('loading-text').textContent = loaded + ' / 6 loaded';
+      if (loaded === 6) {
+        setTimeout(() => {
+          document.getElementById('start-screen').style.display = 'none';
+          document.getElementById('app').style.display = 'flex';
+          initUI();
+          startPuzzle();
+        }, 400);
+      }
+    };
+    img.src = p.url;
+  });
+}
+
+// --- UI Setup ---
+function initUI() {
+  const list = document.getElementById('painting-list');
+  PAINTINGS.forEach((p, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'painting-btn' + (i === 0 ? ' active' : '');
+    btn.innerHTML = '<span>' + p.title + ' (' + p.artist + ')</span><img class="thumb-img" src="' + p.url + '" alt="' + p.title + ' by ' + p.artist + ', ' + p.year + '" crossorigin="anonymous" onerror="this.outerHTML=\'<div class=thumb-placeholder>' + p.title + '</div>\'">';
+    btn.onclick = () => {
+      list.querySelectorAll('.painting-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.currentPainting = i;
+      startPuzzle();
+    };
+    list.appendChild(btn);
+  });
+
+  const sizeDiv = document.getElementById('size-options');
+  SIZES.forEach((s, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'size-btn' + (i === 0 ? ' active' : '');
+    btn.textContent = s.label;
+    btn.onclick = () => {
+      sizeDiv.querySelectorAll('.size-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.currentSize = i;
+      startPuzzle();
+    };
+    sizeDiv.appendChild(btn);
+  });
+
+  document.getElementById('btn-gather').onclick = gatherPieces;
+  document.getElementById('btn-rotate-toggle').onclick = toggleRotation;
+  document.getElementById('btn-ghost').onclick = toggleGhost;
+  document.getElementById('btn-edges').onclick = toggleEdges;
+  document.getElementById('btn-zoom-in').onclick = () => zoomBy(1.2);
+  document.getElementById('btn-zoom-out').onclick = () => zoomBy(1/1.2);
+  document.getElementById('btn-reset-view').onclick = resetView;
+  document.getElementById('btn-theme').onclick = toggleTheme;
+  document.getElementById('btn-save').onclick = saveProgress;
+  document.getElementById('btn-load').onclick = loadProgress;
+
+  document.getElementById('preview-container').onclick = showLargePreview;
+  document.getElementById('preview-overlay').onclick = hideLargePreview;
+  document.getElementById('preview-large').onclick = hideLargePreview;
+
+  buildCredits();
+  updateBestTimes();
+}
+
+function buildCredits() {
+  const el = document.getElementById('credits');
+  let html = '<strong>Image Credits:</strong><br>';
+  PAINTINGS.forEach(p => {
+    html += `<em>${p.title}</em> — ${p.artist}, ${p.year}. ${p.license}. <a href="${p.source}" target="_blank">Source</a><br>`;
+  });
+  el.innerHTML = html;
+}
+
+// --- Puzzle Start ---
+function startPuzzle() {
+  state.completed = false;
+  state.timerStart = 0;
+  state.timerElapsed = 0;
+  state.timerRunning = false;
+  state.pieces = [];
+  state.groups = [];
+  state.dragging = null;
+  state.zoom = 1;
+  state.panX = 0;
+  state.panY = 0;
+  state.edgesOnly = false;
+  state.ghostOn = false;
+  document.getElementById('btn-ghost').classList.remove('on');
+  document.getElementById('btn-edges').classList.remove('on');
+  document.getElementById('completion-overlay').style.display = 'none';
+  document.getElementById('info-card').style.display = 'none';
+
+  resizeCanvas();
+  generatePuzzle();
+  startTimer();
+  updateHUD();
+  updatePreview();
+  updateBestTimes();
+  requestAnimationFrame(gameLoop);
+}
+
+function resizeCanvas() {
+  const rect = container.getBoundingClientRect();
+  canvas.width = rect.width;
+  canvas.height = rect.height;
+}
+
+// --- Piece Generation ---
+function generatePuzzle() {
+  const size = SIZES[state.currentSize];
+  const img = state.images[state.currentPainting];
+  const cols = size.cols;
+  const rows = size.rows;
+
+  // Calculate board dimensions maintaining aspect ratio
+  let imgW = 800, imgH = 600;
+  if (img) {
+    const ar = img.naturalWidth / img.naturalHeight;
+    imgW = Math.min(canvas.width * 0.6, 800);
+    imgH = imgW / ar;
+    if (imgH > canvas.height * 0.7) {
+      imgH = canvas.height * 0.7;
+      imgW = imgH * ar;
+    }
+  }
+
+  const pieceW = imgW / cols;
+  const pieceH = imgH / rows;
+  const boardX = (canvas.width - imgW) / 2;
+  const boardY = (canvas.height - imgH) / 2;
+  state.boardX = boardX;
+  state.boardY = boardY;
+  state.boardW = imgW;
+  state.boardH = imgH;
+
+  // Generate edge tabs: horizontal edges and vertical edges
+  // hEdges[r][c] = top edge of piece (r,c); r=0..rows, c=0..cols-1
+  // vEdges[r][c] = left edge of piece (r,c); r=0..rows-1, c=0..cols
+  const hEdges = [];
+  for (let r = 0; r <= rows; r++) {
+    hEdges[r] = [];
+    for (let c = 0; c < cols; c++) {
+      if (r === 0 || r === rows) hEdges[r][c] = 0;
+      else hEdges[r][c] = Math.random() < 0.5 ? 1 : -1;
+    }
+  }
+  const vEdges = [];
+  for (let r = 0; r < rows; r++) {
+    vEdges[r] = [];
+    for (let c = 0; c <= cols; c++) {
+      if (c === 0 || c === cols) vEdges[r][c] = 0;
+      else vEdges[r][c] = Math.random() < 0.5 ? 1 : -1;
+    }
+  }
+
+  // Create pieces
+  const pieces = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const piece = createPiece(r, c, cols, rows, pieceW, pieceH, hEdges, vEdges, img, boardX, boardY);
+      pieces.push(piece);
+    }
+  }
+
+  // Scatter pieces
+  pieces.forEach(p => {
+    scatterPiece(p);
+  });
+
+  state.pieces = pieces;
+  state.groups = pieces.map((_, i) => i);
+}
+
+function createPiece(row, col, cols, rows, pieceW, pieceH, hEdges, vEdges, img, boardX, boardY) {
+  const tabSize = Math.min(pieceW, pieceH) * 0.2;
+
+  // Edge definitions: top, right, bottom, left
+  const topEdge = row === 0 ? 0 : -hEdges[row][col];
+  const bottomEdge = row === rows - 1 ? 0 : hEdges[row + 1][col];
+  const leftEdge = col === 0 ? 0 : -vEdges[row][col];
+  const rightEdge = col === cols - 1 ? 0 : vEdges[row][col + 1];
+
+  // Create offscreen canvas for this piece
+  const margin = tabSize * 1.5;
+  const cw = pieceW + margin * 2;
+  const ch = pieceH + margin * 2;
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = Math.ceil(cw);
+  offCanvas.height = Math.ceil(ch);
+  const offCtx = offCanvas.getContext('2d');
+
+  // Draw piece path
+  offCtx.save();
+  offCtx.translate(margin, margin);
+  buildPiecePath(offCtx, pieceW, pieceH, topEdge, rightEdge, bottomEdge, leftEdge, tabSize);
+  offCtx.clip();
+
+  // Draw image portion
+  if (img) {
+    const srcX = col * (img.naturalWidth / cols);
+    const srcY = row * (img.naturalHeight / rows);
+    const srcW = img.naturalWidth / cols;
+    const srcH = img.naturalHeight / rows;
+    offCtx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, pieceW, pieceH);
+  } else {
+    // Placeholder
+    const hue = (row * cols + col) * 7 % 360;
+    offCtx.fillStyle = `hsl(${hue}, 40%, 50%)`;
+    offCtx.fillRect(0, 0, pieceW, pieceH);
+    offCtx.fillStyle = '#fff';
+    offCtx.font = '10px sans-serif';
+    offCtx.fillText('No image', 5, pieceH / 2);
+  }
+  offCtx.restore();
+
+  // Bevel effect
+  offCtx.save();
+  offCtx.translate(margin, margin);
+  buildPiecePath(offCtx, pieceW, pieceH, topEdge, rightEdge, bottomEdge, leftEdge, tabSize);
+  offCtx.strokeStyle = 'rgba(0,0,0,0.3)';
+  offCtx.lineWidth = 1.5;
+  offCtx.stroke();
+  offCtx.strokeStyle = 'rgba(255,255,255,0.2)';
+  offCtx.lineWidth = 0.5;
+  offCtx.stroke();
+  offCtx.restore();
+
+  const targetX = boardX + col * pieceW;
+  const targetY = boardY + row * pieceH;
+
+  return {
+    row, col, pieceW, pieceH,
+    x: 0, y: 0,
+    targetX, targetY,
+    rotation: 0,
+    groupId: -1,
+    canvas: offCanvas,
+    margin,
+    placed: false,
+    locked: false
+  };
+}
+
+function buildPiecePath(ctx, w, h, top, right, bottom, left, tab) {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+
+  // Top edge
+  drawEdge(ctx, 0, 0, w, 0, top, tab, true);
+  // Right edge
+  drawEdge(ctx, w, 0, w, h, right, tab, false);
+  // Bottom edge
+  drawEdge(ctx, w, h, 0, h, bottom, tab, true);
+  // Left edge
+  drawEdge(ctx, 0, h, 0, 0, left, tab, false);
+
+  ctx.closePath();
+}
+
+function drawEdge(ctx, x1, y1, x2, y2, type, tab, horizontal) {
+  if (type === 0) {
+    ctx.lineTo(x2, y2);
+    return;
+  }
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  const nx = -dy / len;
+  const ny = dx / len;
+  const sign = type;
+
+  const t = tab * sign;
+
+  if (horizontal) {
+    const p1x = x1 + dx * 0.35;
+    const p2x = x1 + dx * 0.65;
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+
+    ctx.lineTo(p1x, y1);
+    ctx.bezierCurveTo(
+      p1x + dx * 0.05, y1 + t,
+      mx - dx * 0.1, my + t * 1.4,
+      mx, my + t * 1.4
+    );
+    ctx.bezierCurveTo(
+      mx + dx * 0.1, my + t * 1.4,
+      p2x - dx * 0.05, y1 + t,
+      p2x, y1
+    );
+    ctx.lineTo(x2, y2);
+  } else {
+    const p1y = y1 + dy * 0.35;
+    const p2y = y1 + dy * 0.65;
+    const my = (y1 + y2) / 2;
+    const mx = (x1 + x2) / 2;
+
+    ctx.lineTo(x1, p1y);
+    ctx.bezierCurveTo(
+      x1 + t, p1y + dy * 0.05,
+      mx + t * 1.4, my - dy * 0.1,
+      mx + t * 1.4, my
+    );
+    ctx.bezierCurveTo(
+      mx + t * 1.4, my + dy * 0.1,
+      x1 + t, p2y - dy * 0.05,
+      x1, p2y
+    );
+    ctx.lineTo(x2, y2);
+  }
+}
+
+function scatterPiece(piece) {
+  const margin = 100;
+  const cw = canvas.width;
+  const ch = canvas.height;
+  // Scatter around the board area but not on top of it
+  const side = Math.floor(Math.random() * 4);
+  let x, y;
+  switch(side) {
+    case 0: x = Math.random() * cw; y = -piece.pieceH - Math.random() * margin; break;
+    case 1: x = cw + Math.random() * margin; y = Math.random() * ch; break;
+    case 2: x = Math.random() * cw; y = ch + Math.random() * margin; break;
+    case 3: x = -piece.pieceW - Math.random() * margin; y = Math.random() * ch; break;
+  }
+  piece.x = x;
+  piece.y = y;
+  if (state.rotationMode) {
+    piece.rotation = Math.floor(Math.random() * 4) * 90;
+  } else {
+    piece.rotation = 0;
+  }
+}
+
+// --- Game Loop ---
+function gameLoop() {
+  render();
+  if (!state.completed) {
+    requestAnimationFrame(gameLoop);
+  }
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+
+  // Apply zoom and pan
+  ctx.translate(canvas.width / 2 + state.panX, canvas.height / 2 + state.panY);
+  ctx.scale(state.zoom, state.zoom);
+  ctx.translate(-canvas.width / 2, -canvas.height / 2);
+
+  // Draw board area
+  drawBoard();
+
+  // Draw ghost image
+  if (state.ghostOn) {
+    drawGhost();
+  }
+
+  // Draw pieces (non-dragging first, then dragging on top)
+  const dragging = state.dragging;
+  for (let i = 0; i < state.pieces.length; i++) {
+    if (i !== dragging) drawPiece(state.pieces[i]);
+  }
+  if (dragging !== null) drawPiece(state.pieces[dragging]);
+
+  ctx.restore();
+}
+
+function drawBoard() {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 4]);
+  ctx.strokeRect(state.boardX, state.boardY, state.boardW, state.boardH);
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawGhost() {
+  const img = state.images[state.currentPainting];
+  if (!img) return;
+  ctx.save();
+  ctx.globalAlpha = 0.15;
+  ctx.drawImage(img, state.boardX, state.boardY, state.boardW, state.boardH);
+  ctx.restore();
+}
+
+function drawPiece(piece) {
+  if (piece.locked) return; // locked pieces are drawn as part of board
+  ctx.save();
+  const cx = piece.x + piece.pieceW / 2;
+  const cy = piece.y + piece.pieceH / 2;
+  ctx.translate(cx, cy);
+  if (piece.rotation !== 0) {
+    ctx.rotate(piece.rotation * Math.PI / 180);
+  }
+  ctx.translate(-piece.pieceW / 2 - piece.margin, -piece.pieceH / 2 - piece.margin);
+
+  if (state.edgesOnly) {
+    // Draw only the outline
+    ctx.save();
+    ctx.translate(piece.margin, piece.margin);
+    const size = SIZES[state.currentSize];
+    const topEdge = piece.row === 0 ? 0 : -getHEdge(piece.row, piece.col);
+    const bottomEdge = piece.row === size.rows - 1 ? 0 : getHEdge(piece.row + 1, piece.col);
+    const leftEdge = piece.col === 0 ? 0 : -getVEdge(piece.row, piece.col);
+    const rightEdge = piece.col === size.cols - 1 ? 0 : getVEdge(piece.row, piece.col + 1);
+    buildPiecePath(ctx, piece.pieceW, piece.pieceH, topEdge, rightEdge, bottomEdge, leftEdge, Math.min(piece.pieceW, piece.pieceH) * 0.2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.drawImage(piece.canvas, 0, 0);
+  }
+
+  ctx.restore();
+}
+
+function getHEdge(r, c) {
+  // Recompute from stored edges - we need to store them
+  // Actually let's store edge data on pieces
+  return state.pieces._hEdges ? state.pieces._hEdges[r][c] : 0;
+}
+function getVEdge(r, c) {
+  return state.pieces._vEdges ? state.pieces._vEdges[r][c] : 0;
+}
+
+// --- Input Handling ---
+let mouseX = 0, mouseY = 0;
+let lastTap = 0;
+
+function screenToWorld(sx, sy) {
+  const wx = (sx - canvas.width / 2 - state.panX) / state.zoom + canvas.width / 2;
+  const wy = (sy - canvas.height / 2 - state.panY) / state.zoom + canvas.height / 2;
+  return [wx, wy];
+}
+
+function findPieceAt(wx, wy) {
+  // Search from top (last drawn) to bottom
+  for (let i = state.pieces.length - 1; i >= 0; i--) {
+    const p = state.pieces[i];
+    if (p.locked) continue;
+    const px = p.x;
+    const py = p.y;
+    const pw = p.rotation % 180 === 0 ? p.pieceW : p.pieceH;
+    const ph = p.rotation % 180 === 0 ? p.pieceH : p.pieceW;
+    const cx = px + p.pieceW / 2;
+    const cy = py + p.pieceH / 2;
+    // Simple bounding box check
+    if (wx >= cx - pw / 2 - 5 && wx <= cx + pw / 2 + 5 &&
+        wy >= cy - ph / 2 - 5 && wy <= cy + ph / 2 + 5) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+canvas.addEventListener('mousedown', onPointerDown);
+canvas.addEventListener('mousemove', onPointerMove);
+canvas.addEventListener('mouseup', onPointerUp);
+canvas.addEventListener('wheel', onWheel, { passive: false });
+canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+canvas.addEventListener('touchend', onTouchEnd);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+function onPointerDown(e) {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  const [wx, wy] = screenToWorld(sx, sy);
+
+  if (e.button === 1 || e.button === 2) {
+    // Middle or right click: pan
+    state.panning = true;
+    state.panStartX = e.clientX;
+    state.panStartY = e.clientY;
+    state.panStartPanX = state.panX;
+    state.panStartPanY = state.panY;
+    return;
+  }
+
+  const idx = findPieceAt(wx, wy);
+  if (idx >= 0) {
+    const p = state.pieces[idx];
+    if (state.rotationMode && !p.locked) {
+      // Check for double-click to rotate
+      const now = Date.now();
+      if (now - lastTap < 400) {
+        p.rotation = (p.rotation + 90) % 360;
+        lastTap = 0;
+        return;
+      }
+      lastTap = now;
+    }
+    state.dragging = idx;
+    state.dragOffX = wx - p.x;
+    state.dragOffY = wy - p.y;
+    canvas.classList.add('dragging');
+    if (!state.timerRunning && !state.completed) startTimer();
+  } else {
+    // Pan
+    state.panning = true;
+    state.panStartX = e.clientX;
+    state.panStartY = e.clientY;
+    state.panStartPanX = state.panX;
+    state.panStartPanY = state.panY;
+  }
+}
+
+function onPointerMove(e) {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+
+  if (state.panning) {
+    state.panX = state.panStartPanX + (e.clientX - state.panStartX);
+    state.panY = state.panStartPanY + (e.clientY - state.panStartY);
+    return;
+  }
+
+  if (state.dragging !== null) {
+    const [wx, wy] = screenToWorld(sx, sy);
+    const p = state.pieces[state.dragging];
+    p.x = wx - state.dragOffX;
+    p.y = wy - state.dragOffY;
+  }
+}
+
+function onPointerUp(e) {
+  if (state.panning) {
+    state.panning = false;
+    return;
+  }
+
+  if (state.dragging !== null) {
+    const idx = state.dragging;
+    const piece = state.pieces[idx];
+    state.dragging = null;
+    canvas.classList.remove('dragging');
+    trySnap(piece, idx);
+    checkCompletion();
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+  zoomBy(factor);
+}
+
+// Touch handling
+let touchId = null;
+let lastTouchDist = 0;
+
+function onTouchStart(e) {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    const sx = t.clientX - rect.left;
+    const sy = t.clientY - rect.top;
+    const [wx, wy] = screenToWorld(sx, sy);
+
+    const idx = findPieceAt(wx, wy);
+    if (idx >= 0) {
+      touchId = t.identifier;
+      state.dragging = idx;
+      state.dragOffX = wx - state.pieces[idx].x;
+      state.dragOffY = wy - state.pieces[idx].y;
+      if (!state.timerRunning && !state.completed) startTimer();
+    } else {
+      state.panning = true;
+      state.panStartX = t.clientX;
+      state.panStartY = t.clientY;
+      state.panStartPanX = state.panX;
+      state.panStartPanY = state.panY;
+    }
+  } else if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    lastTouchDist = Math.sqrt(dx * dx + dy * dy);
+  }
+}
+
+function onTouchMove(e) {
+  e.preventDefault();
+  if (e.touches.length === 1 && state.dragging !== null) {
+    const t = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    const sx = t.clientX - rect.left;
+    const sy = t.clientY - rect.top;
+    const [wx, wy] = screenToWorld(sx, sy);
+    const p = state.pieces[state.dragging];
+    p.x = wx - state.dragOffX;
+    p.y = wy - state.dragOffY;
+  } else if (e.touches.length === 1 && state.panning) {
+    const t = e.touches[0];
+    state.panX = state.panStartPanX + (t.clientX - state.panStartX);
+    state.panY = state.panStartPanY + (t.clientY - state.panStartY);
+  } else if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (lastTouchDist > 0) {
+      zoomBy(dist / lastTouchDist);
+    }
+    lastTouchDist = dist;
+  }
+}
+
+function onTouchEnd(e) {
+  if (state.dragging !== null) {
+    const idx = state.dragging;
+    const piece = state.pieces[idx];
+    state.dragging = null;
+    trySnap(piece, idx);
+    checkCompletion();
+  }
+  state.panning = false;
+  lastTouchDist = 0;
+}
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') {
+    if (state.dragging !== null) {
+      const p = state.pieces[state.dragging];
+      p.rotation = (p.rotation + 90) % 360;
+    }
+  }
+});
+
+// --- Snapping ---
+function trySnap(piece, idx) {
+  const snapDist = Math.min(piece.pieceW, piece.pieceH) * 0.5;
+
+  // Check if piece is near its correct position
+  const dx = piece.x - piece.targetX;
+  const dy = piece.y - piece.targetY;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  if (dist < snapDist && piece.rotation % 360 === 0) {
+    piece.x = piece.targetX;
+    piece.y = piece.targetY;
+    piece.placed = true;
+    playSnapSound();
+
+    // Check if all pieces in this area are placed
+    checkGroupCompletion();
+    updateHUD();
+    return;
+  }
+
+  // Check snapping to other placed pieces
+  for (let i = 0; i < state.pieces.length; i++) {
+    if (i === idx) continue;
+    const other = state.pieces[i];
+    if (!other.placed) continue;
+
+    // Check if this piece is a neighbor of the other
+    const adj = getAdjacency(idx, i);
+    if (adj) {
+      const expectedX = other.x + adj.dx * other.pieceW;
+      const expectedY = other.y + adj.dy * other.pieceH;
+      const sdx = piece.x - expectedX;
+      const sdy = piece.y - expectedY;
+      const sdist = Math.sqrt(sdx * sdx + sdy * sdy);
+      if (sdist < snapDist && piece.rotation % 360 === 0) {
+        piece.x = expectedX;
+        piece.y = expectedY;
+        piece.placed = true;
+        playSnapSound();
+        checkGroupCompletion();
+        updateHUD();
+        return;
+      }
+    }
+  }
+}
+
+function getAdjacency(a, b) {
+  const size = SIZES[state.currentSize];
+  const pa = state.pieces[a];
+  const pb = state.pieces[b];
+  const dr = pb.row - pa.row;
+  const dc = pb.col - pa.col;
+  if (Math.abs(dr) + Math.abs(dc) === 1) {
+    return { dx: dc, dy: dr };
+  }
+  return null;
+}
+
+function checkGroupCompletion() {
+  // Check if any row is fully placed
+  const size = SIZES[state.currentSize];
+  let allPlaced = true;
+  for (const p of state.pieces) {
+    if (!p.placed) { allPlaced = false; break; }
+  }
+  if (allPlaced && !state.completed) {
+    completePuzzle();
+  }
+}
+
+function checkCompletion() {
+  const placed = state.pieces.filter(p => p.placed).length;
+  if (placed === state.pieces.length && !state.completed) {
+    completePuzzle();
+  }
+}
+
+function completePuzzle() {
+  state.completed = true;
+  state.timerRunning = false;
+  const elapsed = state.timerElapsed;
+  const timeStr = formatTime(elapsed);
+
+  // Save best time
+  const key = `best_${state.currentPainting}_${state.currentSize}`;
+  const prev = localStorage.getItem(key);
+  let isBest = false;
+  if (!prev || elapsed < parseInt(prev)) {
+    localStorage.setItem(key, elapsed);
+    isBest = true;
+    updateBestTimes();
+  }
+
+  // Show completion
+  document.getElementById('completion-time').textContent = `Time: ${timeStr}`;
+  document.getElementById('completion-best').textContent = isBest ? '🏆 New best time!' : '';
+  document.getElementById('completion-overlay').style.display = 'flex';
+
+  // Show info card
+  const p = PAINTINGS[state.currentPainting];
+  document.getElementById('info-title').textContent = `${p.title} (${p.year})`;
+  document.getElementById('info-body').textContent = `${p.artist}. ${p.desc}`;
+  document.getElementById('info-card').style.display = 'block';
+
+  // Confetti
+  spawnConfetti();
+
+  // Play completion sound
+  playCompletionSound();
+}
+
+function spawnConfetti() {
+  const colors = ['#e94560', '#ffd700', '#00bfff', '#ff6b6b', '#48dbfb', '#ff9ff3'];
+  for (let i = 0; i < 60; i++) {
+    const el = document.createElement('div');
+    el.className = 'confetti';
+    el.style.left = Math.random() * 100 + 'vw';
+    el.style.top = '-10px';
+    el.style.background = colors[Math.floor(Math.random() * colors.length)];
+    el.style.width = (5 + Math.random() * 10) + 'px';
+    el.style.height = (5 + Math.random() * 10) + 'px';
+    el.style.borderRadius = Math.random() > 0.5 ? '50%' : '0';
+    el.style.animationDuration = (2 + Math.random() * 3) + 's';
+    el.style.animationDelay = Math.random() * 2 + 's';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 6000);
+  }
+}
+
+// --- Timer ---
+function startTimer() {
+  if (state.timerRunning) return;
+  state.timerStart = Date.now() - state.timerElapsed;
+  state.timerRunning = true;
+  updateTimerDisplay();
+}
+
+function updateTimerDisplay() {
+  if (!state.timerRunning) return;
+  state.timerElapsed = Date.now() - state.timerStart;
+  document.getElementById('timer').textContent = formatTime(state.timerElapsed);
+  requestAnimationFrame(updateTimerDisplay);
+}
+
+function formatTime(ms) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  const h = Math.floor(m / 60);
+  if (h > 0) return `${h}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// --- HUD ---
+function updateHUD() {
+  const placed = state.pieces.filter(p => p.placed).length;
+  const total = state.pieces.length;
+  document.getElementById('progress-text').textContent = `${placed} / ${total}`;
+  document.getElementById('progress-fill').style.width = (total > 0 ? placed / total * 100 : 0) + '%';
+}
+
+function updatePreview() {
+  const img = state.images[state.currentPainting];
+  const pc = document.getElementById('preview-canvas');
+  const pctx = pc.getContext('2d');
+  pc.width = 120;
+  pc.height = 90;
+  pctx.clearRect(0, 0, 120, 90);
+  if (img) {
+    const ar = img.naturalWidth / img.naturalHeight;
+    let w = 120, h = 90;
+    if (ar > w / h) { h = w / ar; } else { w = h * ar; }
+    pctx.drawImage(img, (120 - w) / 2, (90 - h) / 2, w, h);
+  } else {
+    pctx.fillStyle = '#333';
+    pctx.fillRect(0, 0, 120, 90);
+    pctx.fillStyle = '#999';
+    pctx.font = '12px sans-serif';
+    pctx.fillText('No image', 30, 50);
+  }
+}
+
+function showLargePreview() {
+  const img = state.images[state.currentPainting];
+  const lc = document.getElementById('preview-large');
+  const lctx = lc.getContext('2d');
+  if (img) {
+    lc.width = Math.min(img.naturalWidth, 800);
+    lc.height = Math.min(img.naturalHeight, 600);
+    const ar = img.naturalWidth / img.naturalHeight;
+    if (lc.width / lc.height > ar) lc.width = lc.height * ar;
+    else lc.height = lc.width / ar;
+    lctx.drawImage(img, 0, 0, lc.width, lc.height);
+  }
+  document.getElementById('preview-overlay').style.display = 'block';
+  lc.style.display = 'block';
+}
+
+function hideLargePreview() {
+  document.getElementById('preview-overlay').style.display = 'none';
+  document.getElementById('preview-large').style.display = 'none';
+}
+
+function updateBestTimes() {
+  const el = document.getElementById('best-times');
+  let html = '<strong>Best Times:</strong><br>';
+  let any = false;
+  for (let p = 0; p < PAINTINGS.length; p++) {
+    for (let s = 0; s < SIZES.length; s++) {
+      const key = `best_${p}_${s}`;
+      const val = localStorage.getItem(key);
+      if (val) {
+        any = true;
+        html += `${PAINTINGS[p].title} (${SIZES[s].label}): ${formatTime(parseInt(val))}<br>`;
+      }
+    }
+  }
+  if (!any) html += '<em>No times recorded yet</em>';
+  el.innerHTML = html;
+}
+
+// --- Controls ---
+function gatherPieces() {
+  // Sort pieces into a grid arrangement off to the side
+  const size = SIZES[state.currentSize];
+  const pieceW = state.pieces[0]?.pieceW || 50;
+  const pieceH = state.pieces[0]?.pieceH || 50;
+  const startX = 20;
+  const startY = 20;
+  const cols = Math.ceil(Math.sqrt(state.pieces.length));
+
+  state.pieces.forEach((p, i) => {
+    if (!p.placed) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      p.x = startX + col * (pieceW + 5);
+      p.y = startY + row * (pieceH + 5);
+      p.rotation = 0;
+    }
+  });
+}
+
+function toggleRotation() {
+  state.rotationMode = !state.rotationMode;
+  document.getElementById('btn-rotate-toggle').classList.toggle('on');
+  if (!state.rotationMode) {
+    state.pieces.forEach(p => { p.rotation = 0; });
+  }
+}
+
+function toggleGhost() {
+  state.ghostOn = !state.ghostOn;
+  document.getElementById('btn-ghost').classList.toggle('on');
+}
+
+function toggleEdges() {
+  state.edgesOnly = !state.edgesOnly;
+  document.getElementById('btn-edges').classList.toggle('on');
+}
+
+function zoomBy(factor) {
+  state.zoom *= factor;
+  state.zoom = Math.max(0.2, Math.min(5, state.zoom));
+}
+
+function resetView() {
+  state.zoom = 1;
+  state.panX = 0;
+  state.panY = 0;
+}
+
+function toggleTheme() {
+  const body = document.body;
+  if (body.getAttribute('data-theme') === 'dark') {
+    body.setAttribute('data-theme', 'light');
+  } else {
+    body.setAttribute('data-theme', 'dark');
+  }
+}
+
+// --- Audio ---
+function getAudioCtx() {
+  if (!state.audioCtx) {
+    state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  return state.audioCtx;
+}
+
+function playSnapSound() {
+  try {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.setValueAtTime(800, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.05);
+    osc.frequency.exponentialRampToValueAtTime(600, ctx.currentTime + 0.1);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.15);
+  } catch(e) {}
+}
+
+function playCompletionSound() {
+  try {
+    const ctx = getAudioCtx();
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0.1, ctx.currentTime + i * 0.15);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.15 + 0.4);
+      osc.start(ctx.currentTime + i * 0.15);
+      osc.stop(ctx.currentTime + i * 0.15 + 0.4);
+    });
+  } catch(e) {}
+}
+
+// --- Persistence ---
+function saveProgress() {
+  const data = {
+    painting: state.currentPainting,
+    size: state.currentSize,
+    pieces: state.pieces.map(p => ({
+      x: p.x, y: p.y, rotation: p.rotation, placed: p.placed
+    })),
+    elapsed: state.timerElapsed,
+    running: state.timerRunning
+  };
+  localStorage.setItem('jigsaw_save', JSON.stringify(data));
+  showToast('Progress saved!');
+}
+
+function loadProgress() {
+  const raw = localStorage.getItem('jigsaw_save');
+  if (!raw) { showToast('No saved progress found'); return; }
+  try {
+    const data = JSON.parse(raw);
+    if (data.painting !== undefined) state.currentPainting = data.painting;
+    if (data.size !== undefined) state.currentSize = data.size;
+    startPuzzle();
+    if (data.pieces && data.pieces.length === state.pieces.length) {
+      data.pieces.forEach((saved, i) => {
+        state.pieces[i].x = saved.x;
+        state.pieces[i].y = saved.y;
+        state.pieces[i].rotation = saved.rotation;
+        state.pieces[i].placed = saved.placed;
+      });
+    }
+    if (data.elapsed) {
+      state.timerElapsed = data.elapsed;
+      if (data.running) startTimer();
+    }
+    updateHUD();
+    showToast('Progress loaded!');
+  } catch(e) {
+    showToast('Failed to load progress');
+  }
+}
+
+function showToast(msg) {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;top:20px;right:20px;background:var(--accent);color:#fff;padding:10px 20px;border-radius:8px;z-index:5000;font-size:.9em;animation:fadeInUp .3s ease';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2000);
+}
+
+function restartPuzzle() {
+  document.getElementById('completion-overlay').style.display = 'none';
+  startPuzzle();
+}
+
+// --- Window resize ---
+window.addEventListener('resize', () => {
+  resizeCanvas();
+});
+
+// --- Init ---
+loadImages();
+</script>
+</body>
+</html>

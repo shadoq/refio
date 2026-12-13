@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interactive Transformer Visualization</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0f0e1a; color: #e0dff5; min-height: 100vh; overflow-x: hidden; }
+#app { display: grid; grid-template-columns: 320px 1fr; grid-template-rows: auto 1fr; gap: 0; height: 100vh; }
+#header { grid-column: 1 / -1; background: linear-gradient(135deg, #1a1730 0%, #2d1b69 100%); padding: 12px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 2px solid #4a3f8a; flex-wrap: wrap; }
+#header h1 { font-size: 1.3em; background: linear-gradient(90deg, #a78bfa, #60a5fa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; white-space: nowrap; }
+.ctrl-group { display: flex; align-items: center; gap: 8px; }
+.ctrl-group label { font-size: 0.8em; color: #9b8fd4; }
+button { background: #4a3f8a; color: #e0dff5; border: 1px solid #6b5faa; border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 0.85em; transition: all 0.2s; }
+button:hover { background: #6b5faa; transform: translateY(-1px); }
+button.active { background: #7c3aed; border-color: #a78bfa; }
+select, input[type="text"] { background: #1e1b3a; color: #e0dff5; border: 1px solid #4a3f8a; border-radius: 6px; padding: 6px 10px; font-size: 0.85em; }
+input[type="range"] { width: 100px; accent-color: #7c3aed; }
+.toggle-wrap { display: flex; align-items: center; gap: 6px; }
+.toggle { width: 40px; height: 22px; background: #2d2a4a; border-radius: 11px; position: relative; cursor: pointer; border: 1px solid #4a3f8a; transition: background 0.3s; }
+.toggle.on { background: #7c3aed; }
+.toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; background: #e0dff5; border-radius: 50%; transition: transform 0.3s; }
+.toggle.on::after { transform: translateX(18px); }
+#arch-panel { background: #13122a; border-right: 2px solid #2d2a4a; padding: 16px; overflow-y: auto; }
+#arch-panel h2 { font-size: 1em; color: #a78bfa; margin-bottom: 12px; text-align: center; }
+.arch-step { padding: 10px 12px; margin: 4px 0; border-radius: 8px; background: #1e1b3a; border: 1px solid #2d2a4a; font-size: 0.82em; transition: all 0.3s; cursor: pointer; position: relative; }
+.arch-step.active { background: #2d1b69; border-color: #7c3aed; box-shadow: 0 0 12px rgba(124,58,237,0.3); }
+.arch-step.completed { border-color: #4a3f8a; opacity: 0.8; }
+.arch-step .step-num { display: inline-block; width: 20px; height: 20px; background: #4a3f8a; border-radius: 50%; text-align: center; line-height: 20px; font-size: 0.75em; margin-right: 8px; }
+.arch-step.active .step-num { background: #7c3aed; }
+.arch-arrow { text-align: center; color: #4a3f8a; font-size: 1.2em; margin: 2px 0; }
+#main-panel { display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+#step-title { padding: 12px 20px; background: #1a1730; border-bottom: 1px solid #2d2a4a; font-size: 1.1em; color: #a78bfa; }
+#visualization { padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+#explanation { padding: 16px 20px; background: #1a1730; border-top: 1px solid #2d2a4a; font-size: 0.9em; line-height: 1.6; color: #c4b5fd; max-height: 150px; overflow-y: auto; }
+.viz-section { background: #1e1b3a; border-radius: 10px; padding: 16px; border: 1px solid #2d2a4a; }
+.viz-section h3 { font-size: 0.9em; color: #60a5fa; margin-bottom: 10px; }
+.token-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.token-box { background: #2d1b69; border: 1px solid #4a3f8a; border-radius: 6px; padding: 6px 12px; text-align: center; transition: all 0.3s; }
+.token-box.highlight { border-color: #7c3aed; box-shadow: 0 0 8px rgba(124,58,237,0.4); }
+.token-box .word { font-weight: bold; color: #a78bfa; }
+.token-box .tid { font-size: 0.75em; color: #6b7280; }
+.heatmap-container { overflow-x: auto; }
+.heatmap { border-collapse: collapse; font-size: 0.7em; }
+.heatmap td, .heatmap th { padding: 4px 6px; text-align: center; border: 1px solid #2d2a4a; min-width: 40px; }
+.heatmap th { background: #1a1730; color: #9b8fd4; font-weight: normal; }
+.heatmap td { transition: background 0.3s; }
+.vector-display { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0; }
+.vec-bar { width: 16px; height: 32px; border-radius: 2px; transition: all 0.3s; position: relative; }
+.vec-bar:hover::after { content: attr(data-val); position: absolute; top: -20px; left: 50%; transform: translateX(-50%); background: #000; color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 0.7em; white-space: nowrap; z-index: 10; }
+.matrix-display { overflow-x: auto; max-height: 200px; overflow-y: auto; }
+.matrix-display table { border-collapse: collapse; font-size: 0.7em; }
+.matrix-display td { padding: 3px 5px; border: 1px solid #2d2a4a; text-align: right; min-width: 45px; }
+.progress-bar { width: 100%; height: 4px; background: #2d2a4a; border-radius: 2px; margin-top: 8px; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, #7c3aed, #60a5fa); border-radius: 2px; transition: width 0.3s; }
+.head-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.head-tab { padding: 4px 10px; background: #2d2a4a; border-radius: 4px; cursor: pointer; font-size: 0.8em; transition: all 0.2s; }
+.head-tab.active { background: #7c3aed; }
+@media (max-width: 900px) { #app { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; } #arch-panel { max-height: 200px; border-right: none; border-bottom: 2px solid #2d2a4a; } }
+</style>
+</head>
+<body>
+<div id="app">
+<div id="header">
+<h1>🧠 Transformer Visualizer</h1>
+<div class="ctrl-group">
+<label>Sentence:</label>
+<select id="preset-select">
+<option value="the cat sat on mat">the cat sat on mat</option>
+<option value="a dog barked at birds">a dog barked at birds</option>
+<option value="the lazy dog slept quickly">the lazy dog slept quickly</option>
+<option value="birds ran over the quiet mat">birds ran over the quiet mat</option>
+</select>
+<input type="text" id="text-input" value="the cat sat on mat" placeholder="Type a sentence..." style="width:200px">
+</div>
+<div class="ctrl-group">
+<button id="btn-reset" title="Reset">⏮ Reset</button>
+<button id="btn-prev" title="Previous">⏪ Prev</button>
+<button id="btn-play" title="Play/Pause">▶️ Play</button>
+<button id="btn-next" title="Next">⏩ Next</button>
+</div>
+<div class="ctrl-group">
+<label>Speed:</label>
+<input type="range" id="speed-slider" min="0.5" max="3" step="0.1" value="1">
+<span id="speed-val">1.0x</span>
+</div>
+<div class="ctrl-group toggle-wrap">
+<label>Advanced:</label>
+<div class="toggle" id="mode-toggle"></div>
+</div>
+<div class="ctrl-group">
+<label>Architecture:</label>
+<select id="arch-select">
+<option value="encoder">Encoder-Only</option>
+<option value="decoder">Decoder-Only</option>
+<option value="enc-dec">Encoder-Decoder</option>
+</select>
+</div>
+</div>
+<div id="arch-panel">
+<h2>Architecture Flow</h2>
+<div id="arch-steps"></div>
+</div>
+<div id="main-panel">
+<div id="step-title">Step 1: Tokenization</div>
+<div id="visualization"></div>
+<div id="explanation"></div>
+</div>
+</div>
+<script>
+// ============ SEEDED RANDOM NUMBER GENERATOR ============
+class SeededRNG {
+constructor(seed) { this.state = seed; }
+next() { this.state = (this.state * 1664525 + 1013904223) & 0xFFFFFFFF; return (this.state >>> 0) / 0xFFFFFFFF; }
+randInt(min, max) { return Math.floor(this.next() * (max - min + 1)) + min; }
+randFloat(min, max) { return this.next() * (max - min) + min; }
+}
+
+// ============ DATA GENERATION ============
+const VOCAB = ['the', 'cat', 'sat', 'on', 'mat', 'dog', 'barked', 'at', 'moon', 'birds', 'chased', 'mice', '.', 'a', 'ran', 'quickly', 'over', 'lazy', 'sleeping', 'quiet'];
+const D = 16;
+const rng = new SeededRNG(42);
+
+function makeMatrix(rows, cols) {
+const m = [];
+for (let i = 0; i < rows; i++) {
+const row = [];
+for (let j = 0; j < cols; j++) row.push(Math.round(rng.randFloat(-2.5, 2.5) * 10000) / 10000);
+m.push(row);
+}
+return m;
+}
+
+const EMB = makeMatrix(VOCAB.length, D);
+const WQ = makeMatrix(D, D);
+const WK = makeMatrix(D, D);
+const WV = makeMatrix(D, D);
+const WFF1 = makeMatrix(D, 64);
+const WFF2 = makeMatrix(64, D);
+const WOUT = makeMatrix(D, VOCAB.length);
+
+// ============ MATH UTILITIES ============
+function matVecMul(mat, vec) {
+return mat.map(row => row.reduce((sum, val, i) => sum + val * vec[i], 0));
+}
+
+function matMul(A, B) {
+const rowsA = A.length, colsA = A[0].length, colsB = B[0].length;
+const result = [];
+for (let i = 0; i < rowsA; i++) {
+const row = new Array(colsB).fill(0);
+for (let j = 0; j < colsB; j++) {
+for (let k = 0; k < colsA; k++) row[j] += A[i][k] * B[k][j];
+}
+result.push(row);
+}
+return result;
+}
+
+function softmax(arr) {
+const maxVal = Math.max(...arr);
+const exps = arr.map(x => Math.exp(x - maxVal));
+const sum = exps.reduce((a, b) => a + b, 0);
+return exps.map(x => x / sum);
+}
+
+function layerNorm(vec) {
+const mean = vec.reduce((a, b) => a + b, 0) / vec.length;
+const std = Math.sqrt(vec.reduce((a, b) => a + (b - mean) ** 2, 0) / vec.length);
+return vec.map(x => (x - mean) / (std + 1e-8));
+}
+
+function positionalEncoding(pos, dim) {
+const result = [];
+for (let i = 0; i < dim; i++) {
+const angle = pos / Math.pow(10000, (2 * Math.floor(i / 2)) / dim);
+result.push(i % 2 === 0 ? Math.sin(angle) : Math.cos(angle));
+}
+return result;
+}
+
+function relu(vec) { return vec.map(x => Math.max(0, x)); }
+
+// ============ STATE ============
+const STEPS = [
+'tokenization', 'embeddings', 'positional_encoding', 'self_attention',
+'multi_head_attention', 'feed_forward', 'residual_connections', 'layer_normalization', 'output_probabilities'
+];
+
+const STEP_INFO = [
+{ title: 'Step 1: Tokenization', desc: 'The input text is split into individual tokens (words). Each token is assigned a unique ID from the vocabulary. This is the first step - converting human-readable text into numbers the model can process.' },
+{ title: 'Step 2: Embeddings', desc: 'Each token ID is mapped to a dense vector (embedding). These vectors are learned representations - tokens with similar meanings will have similar embeddings. The embedding dimension here is 16.' },
+{ title: 'Step 3: Positional Encoding', desc: 'Since transformers process all tokens simultaneously (not sequentially), we need to inject information about token position. Sinusoidal positional encodings are added to the embeddings, giving each position a unique signature.' },
+{ title: 'Step 4: Self-Attention (Q, K, V)', desc: 'The core innovation! Each token creates Query, Key, and Value vectors. Attention scores are computed by comparing Queries with Keys (dot product), then softmax normalizes them. This tells each token which other tokens are most relevant.' },
+{ title: 'Step 5: Multi-Head Attention', desc: 'Instead of one attention mechanism, we use multiple "heads" that learn different relationships. Each head might focus on different patterns - grammar, semantics, or positional relationships.' },
+{ title: 'Step 6: Feed-Forward Network', desc: 'After attention, each token vector passes through a two-layer feed-forward network (expand to 64 dims, then compress back to 16). This adds non-linear processing capacity.' },
+{ title: 'Step 7: Residual Connections', desc: 'Skip connections add the input back to the output of each sublayer. This helps gradients flow during training and prevents information loss in deep networks.' },
+{ title: 'Step 8: Layer Normalization', desc: 'Each token vector is normalized to have zero mean and unit variance. This stabilizes training and helps the model converge faster.' },
+{ title: 'Step 9: Output Probabilities', desc: 'The final hidden states are projected to vocabulary size via a linear layer, then softmax gives probability distribution over all possible next tokens.' }
+];
+
+let currentStep = 0;
+let isPlaying = false;
+let playInterval = null;
+let speed = 1.0;
+let advancedMode = false;
+let currentTokens = [];
+let currentTokenIds = [];
+let embeddings = [];
+let posEncoded = [];
+let attentionMatrices = [];
+let ffOutputs = [];
+let residualOutputs = [];
+let normOutputs = [];
+let outputProbs = [];
+
+// ============ COMPUTATION PIPELINE ============
+function tokenize(text) {
+const words = text.toLowerCase().split(/\s+/).filter(w => w.length > 0);
+currentTokens = words;
+currentTokenIds = words.map(w => {
+const idx = VOCAB.indexOf(w);
+return idx >= 0 ? idx : 0;
+});
+}
+
+function computeEmbeddings() {
+embeddings = currentTokenIds.map(id => [...EMB[id]]);
+}
+
+function computePositionalEncoding() {
+posEncoded = embeddings.map((emb, pos) => {
+const pe = positionalEncoding(pos, D);
+return emb.map((v, i) => v + pe[i]);
+});
+}
+
+function computeSelfAttention() {
+const n = posEncoded.length;
+if (n === 0) return;
+const Q = posEncoded.map(vec => matVecMul(WQ, vec));
+const K = posEncoded.map(vec => matVecMul(WK, vec));
+const V = posEncoded.map(vec => matVecMul(WV, vec));
+
+attentionMatrices = [];
+const attnOutput = [];
+
+for (let h = 0; h < 4; h++) {
+const scores = [];
+for (let i = 0; i < n; i++) {
+const row = [];
+for (let j = 0; j < n; j++) {
+let dot = 0;
+for (let d = 0; d < D; d++) dot += Q[i][d] * K[j][d];
+row.push(dot / Math.sqrt(D));
+}
+scores.push(softmax(row));
+}
+attentionMatrices.push(scores);
+
+const headOut = [];
+for (let i = 0; i < n; i++) {
+const vec = new Array(D).fill(0);
+for (let j = 0; j < n; j++) {
+for (let d = 0; d < D; d++) {
+vec[d] += scores[i][j] * V[j][d];
+}
+}
+headOut.push(vec);
+}
+if (h === 0) attnOutput.push(headOut);
+}
+ffOutputs = attnOutput[0].map(vec => [...vec]);
+}
+
+function computeFeedForward() {
+ffOutputs = ffOutputs.map(vec => {
+const hidden = matVecMul(WFF1, vec);
+const activated = relu(hidden);
+return matVecMul(WFF2, activated);
+});
+}
+
+function computeResidual() {
+residualOutputs = ffOutputs.map((out, i) => out.map((v, d) => v + posEncoded[i][d]));
+}
+
+function computeLayerNorm() {
+normOutputs = residualOutputs.map(vec => layerNorm(vec));
+}
+
+function computeOutput() {
+outputProbs = normOutputs.map(vec => {
+const logits = matVecMul(WOUT, vec);
+return softmax(logits);
+});
+}
+
+function runPipelineUpToStep(step) {
+tokenize(document.getElementById('text-input').value);
+computeEmbeddings();
+if (step >= 1) computePositionalEncoding();
+if (step >= 3) computeSelfAttention();
+if (step >= 5) computeFeedForward();
+if (step >= 6) computeResidual();
+if (step >= 7) computeLayerNorm();
+if (step >= 8) computeOutput();
+}
+
+// ============ UI RENDERING ============
+function renderArchPanel() {
+const container = document.getElementById('arch-steps');
+container.innerHTML = '';
+STEPS.forEach((step, i) => {
+const div = document.createElement('div');
+div.className = 'arch-step' + (i === currentStep ? ' active' : '') + (i < currentStep ? ' completed' : '');
+div.innerHTML = `<span class="step-num">${i + 1}</span>${STEP_INFO[i].title.replace(/Step \d+: /, '')}`;
+div.onclick = () => goToStep(i);
+container.appendChild(div);
+if (i < STEPS.length - 1) {
+const arrow = document.createElement('div');
+arrow.className = 'arch-arrow';
+arrow.textContent = '↓';
+container.appendChild(arrow);
+}
+});
+}
+
+function renderVisualization() {
+const viz = document.getElementById('visualization');
+viz.innerHTML = '';
+const step = STEPS[currentStep];
+
+switch (step) {
+case 'tokenization': renderTokenization(viz); break;
+case 'embeddings': renderEmbeddings(viz); break;
+case 'positional_encoding': renderPositionalEncoding(viz); break;
+case 'self_attention': renderSelfAttention(viz); break;
+case 'multi_head_attention': renderMultiHeadAttention(viz); break;
+case 'feed_forward': renderFeedForward(viz); break;
+case 'residual_connections': renderResidualConnections(viz); break;
+case 'layer_normalization': renderLayerNormalization(viz); break;
+case 'output_probabilities': renderOutputProbabilities(viz); break;
+}
+}
+
+function renderTokenization(viz) {
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>📝 Tokenized Input</h3>';
+const grid = document.createElement('div');
+grid.className = 'token-grid';
+currentTokens.forEach((token, i) => {
+const box = document.createElement('div');
+box.className = 'token-box';
+box.innerHTML = `<div class="word">${token}</div><div class="tid">ID: ${currentTokenIds[i]}</div>`;
+grid.appendChild(box);
+});
+section.appendChild(grid);
+viz.appendChild(section);
+}
+
+function renderEmbeddings(viz) {
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>🔢 Embedding Vectors (dim=16)</h3>';
+currentTokens.forEach((token, i) => {
+const label = document.createElement('div');
+label.style.cssText = 'font-size:0.8em;color:#9b8fd4;margin:8px 0 4px;';
+label.textContent = `"${token}" → [${currentTokenIds[i]}]`;
+section.appendChild(label);
+const vecDiv = document.createElement('div');
+vecDiv.className = 'vector-display';
+embeddings[i].forEach((val, d) => {
+const bar = document.createElement('div');
+bar.className = 'vec-bar';
+const intensity = Math.min(Math.abs(val) / 2.5, 1);
+const hue = val > 0 ? 250 : 200;
+bar.style.background = `hsla(${hue}, 70%, ${30 + intensity * 40}%, ${0.5 + intensity * 0.5})`;
+bar.setAttribute('data-val', val.toFixed(3));
+vecDiv.appendChild(bar);
+});
+section.appendChild(vecDiv);
+});
+viz.appendChild(section);
+}
+
+function renderPositionalEncoding(viz) {
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>📐 Positional Encoding Added</h3><p style="font-size:0.8em;color:#6b7280;margin-bottom:8px;">Sinusoidal PE added to embeddings</p>';
+currentTokens.forEach((token, i) => {
+const label = document.createElement('div');
+label.style.cssText = 'font-size:0.8em;color:#9b8fd4;margin:8px 0 4px;';
+label.textContent = `Position ${i}: "${token}"`;
+section.appendChild(label);
+const vecDiv = document.createElement('div');
+vecDiv.className = 'vector-display';
+posEncoded[i].forEach((val, d) => {
+const bar = document.createElement('div');
+bar.className = 'vec-bar';
+const intensity = Math.min(Math.abs(val) / 3, 1);
+bar.style.background = `hsla(${270 - d * 5}, 70%, ${30 + intensity * 40}%, ${0.5 + intensity * 0.5})`;
+bar.setAttribute('data-val', val.toFixed(3));
+vecDiv.appendChild(bar);
+});
+section.appendChild(vecDiv);
+});
+viz.appendChild(section);
+}
+
+function renderSelfAttention(viz) {
+if (attentionMatrices.length === 0) return;
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>🔥 Self-Attention Heatmap (Head 0)</h3>';
+const container = document.createElement('div');
+container.className = 'heatmap-container';
+const table = document.createElement('table');
+table.className = 'heatmap';
+const headerRow = document.createElement('tr');
+headerRow.appendChild(document.createElement('th'));
+currentTokens.forEach(t => {
+const th = document.createElement('th');
+th.textContent = t;
+headerRow.appendChild(th);
+});
+table.appendChild(headerRow);
+
+const attn = attentionMatrices[0];
+for (let i = 0; i < currentTokens.length; i++) {
+const row = document.createElement('tr');
+const th = document.createElement('th');
+th.textContent = currentTokens[i];
+row.appendChild(th);
+for (let j = 0; j < currentTokens.length; j++) {
+const td = document.createElement('td');
+const val = attn[i][j];
+const intensity = val;
+td.style.background = `rgba(${Math.round(124 + intensity * 131)}, ${Math.round(58 + intensity * 50)}, ${Math.round(237)}, ${0.2 + intensity * 0.8})`;
+td.textContent = val.toFixed(3);
+td.style.color = intensity > 0.5 ? '#fff' : '#c4b5fd';
+row.appendChild(td);
+}
+table.appendChild(row);
+}
+container.appendChild(table);
+section.appendChild(container);
+viz.appendChild(section);
+}
+
+function renderMultiHeadAttention(viz) {
+if (attentionMatrices.length === 0) return;
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>🎯 Multi-Head Attention (4 Heads)</h3>';
+
+attentionMatrices.forEach((attn, h) => {
+const headSection = document.createElement('div');
+headSection.style.cssText = 'margin: 12px 0;';
+const headLabel = document.createElement('div');
+headLabel.style.cssText = 'font-size:0.8em;color:#60a5fa;margin-bottom:6px;';
+headLabel.textContent = `Head ${h + 1}`;
+headSection.appendChild(headLabel);
+
+const container = document.createElement('div');
+container.className = 'heatmap-container';
+const table = document.createElement('table');
+table.className = 'heatmap';
+const headerRow = document.createElement('tr');
+headerRow.appendChild(document.createElement('th'));
+currentTokens.forEach(t => {
+const th = document.createElement('th');
+th.textContent = t;
+headerRow.appendChild(th);
+});
+table.appendChild(headerRow);
+
+for (let i = 0; i < currentTokens.length; i++) {
+const row = document.createElement('tr');
+const th = document.createElement('th');
+th.textContent = currentTokens[i];
+row.appendChild(th);
+for (let j = 0; j < currentTokens.length; j++) {
+const td = document.createElement('td');
+const val = attn[i][j];
+td.style.background = `rgba(${Math.round(50 + val * 200)}, ${Math.round(58 + val * 100)}, ${Math.round(200 - val * 100)}, ${0.3 + val * 0.7})`;
+td.textContent = val.toFixed(2);
+td.style.color = val > 0.4 ? '#fff' : '#9b8fd4';
+row.appendChild(td);
+}
+table.appendChild(row);
+}
+container.appendChild(table);
+headSection.appendChild(container);
+section.appendChild(headSection);
+});
+viz.appendChild(section);
+}
+
+function renderFeedForward(viz) {
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>⚡ Feed-Forward Network</h3><p style="font-size:0.8em;color:#6b7280;margin-bottom:8px;">16 → 64 (ReLU) → 16</p>';
+if (ffOutputs.length > 0) {
+ffOutputs.forEach((vec, i) => {
+const label = document.createElement('div');
+label.style.cssText = 'font-size:0.8em;color:#9b8fd4;margin:8px 0 4px;';
+label.textContent = `"${currentTokens[i]}" output:`;
+section.appendChild(label);
+const vecDiv = document.createElement('div');
+vecDiv.className = 'vector-display';
+vec.forEach((val, d) => {
+const bar = document.createElement('div');
+bar.className = 'vec-bar';
+const intensity = Math.min(Math.abs(val) / 5, 1);
+bar.style.background = `hsla(${180 + d * 8}, 60%, ${25 + intensity * 45}%, ${0.5 + intensity * 0.5})`;
+bar.setAttribute('data-val', val.toFixed(3));
+vecDiv.appendChild(bar);
+});
+section.appendChild(vecDiv);
+});
+}
+viz.appendChild(section);
+}
+
+function renderResidualConnections(viz) {
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>🔄 Residual Connections</h3><p style="font-size:0.8em;color:#6b7280;margin-bottom:8px;">Output = SubLayer(x) + x</p>';
+if (residualOutputs.length > 0) {
+residualOutputs.forEach((vec, i) => {
+const label = document.createElement('div');
+label.style.cssText = 'font-size:0.8em;color:#9b8fd4;margin:8px 0 4px;';
+label.textContent = `"${currentTokens[i]}" after residual:`;
+section.appendChild(label);
+const vecDiv = document.createElement('div');
+vecDiv.className = 'vector-display';
+vec.forEach((val, d) => {
+const bar = document.createElement('div');
+bar.className = 'vec-bar';
+const intensity = Math.min(Math.abs(val) / 6, 1);
+bar.style.background = `hsla(${30 + d * 10}, 70%, ${30 + intensity * 40}%, ${0.5 + intensity * 0.5})`;
+bar.setAttribute('data-val', val.toFixed(3));
+vecDiv.appendChild(bar);
+});
+section.appendChild(vecDiv);
+});
+}
+viz.appendChild(section);
+}
+
+function renderLayerNormalization(viz) {
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>📊 Layer Normalization</h3><p style="font-size:0.8em;color:#6b7280;margin-bottom:8px;">Zero mean, unit variance per token</p>';
+if (normOutputs.length > 0) {
+normOutputs.forEach((vec, i) => {
+const label = document.createElement('div');
+label.style.cssText = 'font-size:0.8em;color:#9b8fd4;margin:8px 0 4px;';
+const mean = vec.reduce((a, b) => a + b, 0) / vec.length;
+label.textContent = `"${currentTokens[i]}" (mean≈${mean.toFixed(4)})`;
+section.appendChild(label);
+const vecDiv = document.createElement('div');
+vecDiv.className = 'vector-display';
+vec.forEach((val, d) => {
+const bar = document.createElement('div');
+bar.className = 'vec-bar';
+const intensity = Math.min(Math.abs(val) / 2, 1);
+bar.style.background = `hsla(${120 + val * 60}, 60%, ${35 + intensity * 35}%, ${0.6 + intensity * 0.4})`;
+bar.setAttribute('data-val', val.toFixed(3));
+vecDiv.appendChild(bar);
+});
+section.appendChild(vecDiv);
+});
+}
+viz.appendChild(section);
+}
+
+function renderOutputProbabilities(viz) {
+const section = document.createElement('div');
+section.className = 'viz-section';
+section.innerHTML = '<h3>🎲 Output Token Probabilities</h3>';
+if (outputProbs.length > 0) {
+const lastProbs = outputProbs[outputProbs.length - 1];
+const sorted = lastProbs.map((p, i) => ({ token: VOCAB[i], prob: p })).sort((a, b) => b.prob - a.prob).slice(0, 10);
+sorted.forEach(({ token, prob }) => {
+const row = document.createElement('div');
+row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 0;';
+const name = document.createElement('span');
+name.style.cssText = 'width:80px;font-size:0.85em;color:#a78bfa;text-align:right;';
+name.textContent = token;
+row.appendChild(name);
+const barContainer = document.createElement('div');
+barContainer.style.cssText = 'flex:1;height:20px;background:#2d2a4a;border-radius:4px;overflow:hidden;';
+const barFill = document.createElement('div');
+barFill.style.cssText = `height:100%;width:${prob * 100}%;background:linear-gradient(90deg,#7c3aed,#60a5fa);border-radius:4px;transition:width 0.5s;`;
+barContainer.appendChild(barFill);
+row.appendChild(barContainer);
+const val = document.createElement('span');
+val.style.cssText = 'width:60px;font-size:0.8em;color:#6b7280;';
+val.textContent = (prob * 100).toFixed(2) + '%';
+row.appendChild(val);
+section.appendChild(row);
+});
+}
+viz.appendChild(section);
+}
+
+function updateUI() {
+document.getElementById('step-title').textContent = STEP_INFO[currentStep].title;
+document.getElementById('explanation').textContent = STEP_INFO[currentStep].desc;
+renderArchPanel();
+renderVisualization();
+}
+
+function goToStep(step) {
+currentStep = Math.max(0, Math.min(step, STEPS.length - 1));
+runPipelineUpToStep(currentStep);
+updateUI();
+}
+
+function nextStep() {
+if (currentStep < STEPS.length - 1) goToStep(currentStep + 1);
+else if (isPlaying) togglePlay();
+}
+
+function prevStep() {
+if (currentStep > 0) goToStep(currentStep - 1);
+}
+
+function reset() {
+stopPlay();
+goToStep(0);
+}
+
+function togglePlay() {
+if (isPlaying) { stopPlay(); } else { startPlay(); }
+}
+
+function startPlay() {
+isPlaying = true;
+document.getElementById('btn-play').textContent = '⏸ Pause';
+document.getElementById('btn-play').classList.add('active');
+const interval = 2000 / speed;
+playInterval = setInterval(() => {
+if (currentStep < STEPS.length - 1) nextStep();
+else stopPlay();
+}, interval);
+}
+
+function stopPlay() {
+isPlaying = false;
+document.getElementById('btn-play').textContent = '▶️ Play';
+document.getElementById('btn-play').classList.remove('active');
+if (playInterval) { clearInterval(playInterval); playInterval = null; }
+}
+
+// ============ EVENT LISTENERS ============
+document.getElementById('btn-next').addEventListener('click', nextStep);
+document.getElementById('btn-prev').addEventListener('click', prevStep);
+document.getElementById('btn-reset').addEventListener('click', reset);
+document.getElementById('btn-play').addEventListener('click', togglePlay);
+
+document.getElementById('speed-slider').addEventListener('input', (e) => {
+speed = parseFloat(e.target.value);
+document.getElementById('speed-val').textContent = speed.toFixed(1) + 'x';
+if (isPlaying) { stopPlay(); startPlay(); }
+});
+
+document.getElementById('mode-toggle').addEventListener('click', function() {
+advancedMode = !advancedMode;
+this.classList.toggle('on');
+});
+
+document.getElementById('preset-select').addEventListener('change', (e) => {
+document.getElementById('text-input').value = e.target.value;
+reset();
+});
+
+document.getElementById('text-input').addEventListener('change', () => { reset(); });
+document.getElementById('text-input').addEventListener('keyup', (e) => { if (e.key === 'Enter') reset(); });
+
+document.getElementById('arch-select').addEventListener('change', () => { reset(); });
+
+// ============ INIT ============
+goToStep(0);
+</script>
+</body>
+</html>

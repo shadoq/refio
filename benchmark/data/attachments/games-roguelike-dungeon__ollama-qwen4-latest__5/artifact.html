@@ -1,0 +1,1973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ember Loom</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a0f;color:#c8c8c8;font-family:monospace;overflow:hidden;display:flex;justify-content:center;align-items:center;height:100vh;user-select:none}
+#wrap{display:flex;gap:2px}
+canvas{display:block}
+#mapC{border:1px solid #2a2a3a;cursor:crosshair}
+#side{width:220px;display:flex;flex-direction:column;gap:2px}
+#statsC,#miniC{border:1px solid #2a2a3a}
+#logC{border:1px solid #2a2a3a}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="mapC"></canvas>
+<div id="side">
+<canvas id="statsC" width="220" height="300"></canvas>
+<canvas id="miniC" width="220" height="160"></canvas>
+<canvas id="logC" width="220" height="200"></canvas>
+</div>
+</div>
+<script>
+// ============================================================
+// EMBER LOOM — Turn-Based Roguelike
+// ============================================================
+
+// --- CONSTANTS ---
+const MW=60,MH=22,TS=16,FLOORS=10,FOV_R=8;
+const MAP_W=MW*TS,MAP_H=MH*TS;
+const T_VOID=0,T_WALL=1,T_FLOOR=2,T_DOOR=3,T_STAIRS_D=4,T_STAIRS_U=5,T_TRAP=6,T_SECRET=7,T_WATER=8,T_SHOP_FLR=9;
+
+// --- CANVAS SETUP ---
+const mapC=document.getElementById('mapC');
+mapC.width=MAP_W;mapC.height=MAP_H;
+const mctx=mapC.getContext('2d');
+const statsC=document.getElementById('statsC');
+const sctx=statsC.getContext('2d');
+const miniC=document.getElementById('miniC');
+const xctx=miniC.getContext('2d');
+const logC=document.getElementById('logC');
+const lctx=logC.getContext('2d');
+
+// --- SEEDED RNG (mulberry32) ---
+let rngState=0;
+function mulberry32(){
+  rngState|=0;rngState=rngState+0x6D2B79F5|0;
+  let t=Math.imul(rngState^rngState>>>15,1|rngState);
+  t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;
+}
+function seedRng(s){rngState=s|0}
+function rng(a,b){if(a===undefined)return mulberry32();if(b===undefined){b=a;a=0}return a+Math.floor(mulberry32()*(b-a+1))}
+function pick(arr){return arr[Math.floor(mulberry32()*arr.length)]}
+function shuffle(arr){for(let i=arr.length-1;i>0;i--){let j=Math.floor(mulberry32()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}return arr}
+
+// --- GAME STATE ---
+let G={
+  state:'title',floor:1,turn:0,kills:0,totalGold:0,
+  seed:0,player:null,map:null,explored:null,visible:null,
+  monsters:[],items:[],messages:[],
+  lookMode:false,lookX:0,lookY:0,
+  invOpen:false,shopOpen:false,shopStock:[],
+  helpOpen:false,dead:false,won:false,deathCause:'',
+  autoExplore:false,clickPath:[],
+  perkChoices:null,perkOpen:false,
+  floorSeed:0,
+  msgLog:[],
+  identified:{},
+  titleSeed:0,
+  hallOfFame:[]
+};
+
+// --- MAP CLASS ---
+class GameMap{
+  constructor(w,h){this.w=w;this.h=h;this.tiles=new Uint8Array(w*h);this.explored=new Uint8Array(w*h);this.visible=new Uint8Array(w*h)}
+  get(x,y){if(x<0||x>=this.w||y<0||y>=this.h)return T_VOID;return this.tiles[y*this.w+x]}
+  set(x,y,v){if(x>=0&&x<this.w&&y>=0&&y<this.h)this.tiles[y*this.w+x]=v}
+  isExplored(x,y){if(x<0||x>=this.w||y<0||y>=this.h)return false;return this.explored[y*this.w+x]===1}
+  isVisible(x,y){if(x<0||x>=this.w||y<0||y>=this.h)return false;return this.visible[y*this.w+x]===1}
+  setExplored(x,y){if(x>=0&&x<this.w&&y>=0&&y<this.h)this.explored[y*this.w+x]=1}
+  setVisible(x,y){if(x>=0&&x<this.w&&y>=0&&y<this.h)this.visible[y*this.w+x]=1}
+  clearVisible(){this.visible.fill(0)}
+  isWalkable(x,y){let t=this.get(x,y);return t===T_FLOOR||t===T_DOOR||t===T_STAIRS_D||t===T_STAIRS_U||t===T_TRAP||t===T_SHOP_FLR}
+  isTransparent(x,y){let t=this.get(x,y);return t!==T_WALL&&t!==T_VOID}
+}
+
+// --- ROOM STRUCTURE ---
+class Room{
+  constructor(x,y,w,h,type){this.x=x;this.y=y;this.w=w;this.h=h;this.type=type||'normal';this.cx=Math.floor(x+w/2);this.cy=Math.floor(y+h/2)}
+}
+
+// --- ITEM DEFINITIONS ---
+const ITEM_TYPES={
+  WEAPON:0,ARMOR:1,POTION:2,SCROLL:3,WAND:4,FOOD:5,GOLD:6
+};
+const WEAPON_NAMES=['Threadblade','Shuttle Edge','Warp Spike','Loom Fang','Spindle Axe','Heddle Rod','Wick Saber'];
+const ARMOR_NAMES=['Fiber Vest','Woven Mail','Tangle Plate','Net Cloak','Canvas Robe','Filament Guard'];
+const POTION_EFFECTS=['heal','str','haste','heal','heal','speed','defense'];
+const SCROLL_EFFECTS=['teleport','fireball','identify','map','teleport','fireball'];
+const WAND_TYPES=['missile','fire','slow'];
+
+// --- MONSTER DEFINITIONS ---
+const MON_DEFS=[
+  {name:'Cotton Wisp',ch:'w',color:'#aaffaa',hp:8,atk:2,def:0,speed:100,xp:5,behavior:'melee',minF:1},
+  {name:'Silk Mite',ch:'m',color:'#ffff88',hp:5,atk:1,def:0,speed:140,xp:3,behavior:'melee',minF:1},
+  {name:'Loom Beetle',ch:'B',color:'#aa8844',hp:20,atk:4,def:3,speed:60,xp:15,behavior:'melee',minF:2},
+  {name:'Thread Archer',ch:'a',color:'#ff8844',hp:10,atk:3,def:1,speed:90,xp:10,behavior:'ranged',minF:2},
+  {name:'Frayed Critter',ch:'c',color:'#88ff88',hp:6,atk:2,def:0,speed:120,xp:4,behavior:'flee',minF:1},
+  {name:'Weave Caller',ch:'C',color:'#ff44ff',hp:15,atk:3,def:1,speed:80,xp:20,behavior:'summon',minF:3},
+  {name:'Shadow Thread',ch:'s',color:'#444466',hp:12,atk:5,def:0,speed:100,xp:12,behavior:'invisible',minF:4},
+  {name:'Splitter Moth',ch:'S',color:'#8888ff',hp:10,atk:2,def:1,speed:90,xp:8,behavior:'split',minF:3},
+  {name:'Spindle Turret',ch:'T',color:'#ff4444',hp:25,atk:6,def:5,speed:50,xp:25,behavior:'turret',minF:5},
+  {name:'Acid Spinner',ch:'p',color:'#44ff44',hp:14,atk:3,def:1,speed:85,xp:14,behavior:'spitter',minF:4},
+  {name:'Ghost Shuttle',ch:'G',color:'#aaaaff',hp:8,atk:4,def:0,speed:70,xp:18,behavior:'ghost',minF:5},
+  {name:'Thread Swarm',ch:'&',color:'#ffff44',hp:4,atk:1,def:0,speed:110,xp:2,behavior:'swarm',minF:1},
+  {name:'Iron Weaver',ch:'W',color:'#cccccc',hp:30,atk:5,def:4,speed:55,xp:30,behavior:'melee',minF:6},
+  {name:'The Unwoven',ch:'Ω',color:'#ff0000',hp:120,atk:10,def:5,speed:100,xp:200,behavior:'boss',minF:10}
+];
+
+// --- MONSTER CLASS ---
+class Monster{
+  constructor(def,x,y,floor){
+    this.name=def.name;this.ch=def.ch;this.color=def.color;
+    this.hp=def.hp;this.maxHp=def.hp;this.atk=def.atk;this.def=def.def;
+    this.speed=def.speed;this.xp=def.xp;this.behavior=def.behavior;
+    this.x=x;this.y=y;this.energy=0;this.alive=true;
+    this.lastSeenX=-1;this.lastSeenY=-1;this.floor=floor;
+    this.splitGen=0;
+  }
+}
+
+// --- ITEM CLASS ---
+class Item{
+  constructor(type,x,y,floor){
+    this.type=type;this.x=x;this.y=y;this.floor=floor;this.id=Math.random()*99999|0;
+    this.known=false;
+    if(type===ITEM_TYPES.WEAPON){this.name=pick(WEAPON_NAMES);this.atkBonus=rng(1,3+Math.floor(floor/2));this.defBonus=0;this.value=5+this.atkBonus*3}
+    else if(type===ITEM_TYPES.ARMOR){this.name=pick(ARMOR_NAMES);this.atkBonus=0;this.defBonus=rng(1,3+Math.floor(floor/2));this.value=5+this.defBonus*3}
+    else if(type===ITEM_TYPES.POTION){this.effect=pick(POTION_EFFECTS);this.name=this.genName();this.value=3+rng(0,5)}
+    else if(type===ITEM_TYPES.SCROLL){this.effect=pick(SCROLL_EFFECTS);this.name=this.genName();this.value=4+rng(0,5)}
+    else if(type===ITEM_TYPES.WAND){this.wandType=pick(WAND_TYPES);this.charges=rng(2,5);this.name=this.genWandName();this.value=8+this.charges*2}
+    else if(type===ITEM_TYPES.FOOD){this.nutrition=rng(200,600);this.name='Ration';this.value=2}
+    else if(type===ITEM_TYPES.GOLD){this.amount=rng(5,20+floor*5);this.name='gold';this.value=this.amount}
+  }
+  genName(){
+    const pre=['Glop','Fizz','Murk','Vial','Draught','Essence','Brew'];
+    const suf=['of Vigor','of Power','of Speed','of Shield','of Fire','of Sight','of Fate'];
+    return pick(pre)+' '+pick(suf);
+  }
+  genWandName(){
+    return 'Wand of '+this.wandType;
+  }
+  getDesc(){
+    if(this.type===ITEM_TYPES.WEAPON)return this.name+' (atk+'+this.atkBonus+')';
+    if(this.type===ITEM_TYPES.ARMOR)return this.name+' (def+'+this.defBonus+')';
+    if(this.type===ITEM_TYPES.POTION)return this.known?this.name+' ['+this.effect+']':this.name+' (?)';
+    if(this.type===ITEM_TYPES.SCROLL)return this.known?this.name+' ['+this.effect+']':this.name+' (?)';
+    if(this.type===ITEM_TYPES.WAND)return this.name+' ('+this.charges+' charges)';
+    if(this.type===ITEM_TYPES.FOOD)return this.name+' ('+this.nutrition+' food)';
+    if(this.type===ITEM_TYPES.GOLD)return this.amount+' gold';
+    return '???';
+  }
+}
+
+// --- PLAYER CLASS ---
+class Player{
+  constructor(){
+    this.x=0;this.y=0;this.hp=30;this.maxHp=30;this.baseAtk=3;this.baseDef=1;
+    this.level=1;this.xp=0;this.xpNext=20;this.hunger=800;this.maxHunger=1000;
+    this.gold=0;this.energy=0;this.speed=100;this.fovRadius=FOV_R;
+    this.weapon=null;this.armor=null;this.inventory=[];this.maxInv=20;
+    this.strBonus=0;this.hasteBonus=0;this.hasteTurns=0;
+    this.kills=0;this.totalGoldEarned=0;
+  }
+  get atk(){return this.baseAtk+this.strBonus+(this.weapon?this.weapon.atkBonus:0)}
+  get def(){return this.baseDef+(this.armor?this.armor.defBonus:0)}
+  get effectiveSpeed(){return this.speed+(this.hasteTurns>0?30:0)}
+}
+
+// --- MESSAGES ---
+function msg(text,color){
+  G.msgLog.push({text:text,color:color||'#c8c8c8',turn:G.turn});
+  if(G.msgLog.length>200)G.msgLog.shift();
+}
+
+// --- DUNGEON GENERATION ---
+function generateFloor(floor,seed){
+  seedRng(seed+floor*1000);
+  let map=new GameMap(MW,MH);
+  let rooms=[];
+  let useBSP=floor%2===1||floor===10;
+
+  if(useBSP){
+    generateBSP(map,rooms,floor);
+  } else {
+    generateCaves(map,rooms,floor);
+  }
+
+  ensureConnectivity(map,rooms);
+  placeFeatures(map,rooms,floor);
+  return{map:map,rooms:rooms};
+}
+
+// --- BSP GENERATOR ---
+function generateBSP(map,rooms,floor){
+  let leaves=[];
+  function split(x,y,w,h,depth){
+    if(depth<=0||w<10||h<8){leaves.push({x,y,w,h});return}
+    if(mulberry32()>0.4){
+      let split_pos=Math.floor(w*0.35+mulberry32()*w*0.3);
+      if(split_pos<4)split_pos=4;if(split_pos>w-4)split_pos=w-4;
+      split(x,y,split_pos,h,depth-1);
+      split(x+split_pos,y,w-split_pos,h,depth-1);
+    } else {
+      let split_pos=Math.floor(h*0.35+mulberry32()*h*0.3);
+      if(split_pos<3)split_pos=3;if(split_pos>h-3)split_pos=h-3;
+      split(x,y,w,split_pos,depth-1);
+      split(x,y+split_pos,w,h-split_pos,depth-1);
+    }
+  }
+  split(1,1,MW-2,MH-2,5);
+
+  for(let lf of leaves){
+    let rw=Math.max(3,Math.min(lf.w-2,rng(4,lf.w-2)));
+    let rh=Math.max(3,Math.min(lf.h-2,rng(3,lf.h-2)));
+    let rx=lf.x+rng(1,Math.max(1,lf.w-rw-1));
+    let ry=lf.y+rng(1,Math.max(1,lf.h-rh-1));
+    let room=new Room(rx,ry,rw,rh,'normal');
+    rooms.push(room);
+    carveRoom(map,room);
+  }
+
+  connectRoomsMST(map,rooms);
+  addLoops(map,rooms,1+Math.floor(floor/4));
+}
+
+function carveRoom(map,room){
+  for(let y=room.y;y<room.y+room.h;y++)
+    for(let x=room.x;x<room.x+room.w;x++)
+      map.set(x,y,T_FLOOR);
+}
+
+function carveHCorridor(map,x1,x2,y){
+  let sx=Math.min(x1,x2),ex=Math.max(x1,x2);
+  for(let x=sx;x<=ex;x++){if(map.get(x,y)===T_VOID)map.set(x,y,T_FLOOR)}
+}
+function carveVCorridor(map,y1,y2,x){
+  let sy=Math.min(y1,y2),ey=Math.max(y1,y2);
+  for(let y=sy;y<=ey;y++){if(map.get(x,y)===T_VOID)map.set(x,y,T_FLOOR)}
+}
+
+function connectRoomsMST(map,rooms){
+  if(rooms.length<2)return;
+  let inMST=new Set();inMST.add(0);
+  while(inMST.size<rooms.length){
+    let bestD=Infinity,bestA=-1,bestB=-1;
+    for(let a of inMST){
+      for(let b=0;b<rooms.length;b++){
+        if(inMST.has(b))continue;
+        let d=Math.abs(rooms[a].cx-rooms[b].cx)+Math.abs(rooms[a].cy-rooms[b].cy);
+        if(d<bestD){bestD=d;bestA=a;bestB=b}
+      }
+    }
+    if(bestB<0)break;
+    inMST.add(bestB);
+    let r1=rooms[bestA],r2=rooms[bestB];
+    if(mulberry32()>0.5){
+      carveHCorridor(map,r1.cx,r2.cx,r1.cy);
+      carveVCorridor(map,r1.cy,r2.cy,r2.cx);
+    } else {
+      carveVCorridor(map,r1.cy,r2.cy,r1.cx);
+      carveHCorridor(map,r1.cx,r2.cx,r2.cy);
+    }
+  }
+}
+
+function addLoops(map,rooms,count){
+  for(let i=0;i<count&&rooms.length>2;i++){
+    let a=rng(0,rooms.length-1),b=rng(0,rooms.length-1);
+    if(a===b)continue;
+    let r1=rooms[a],r2=rooms[b];
+    carveHCorridor(map,r1.cx,r2.cx,r1.cy);
+    carveVCorridor(map,r1.cy,r2.cy,r2.cx);
+  }
+}
+
+// --- CELLULAR AUTOMATA CAVES ---
+function generateCaves(map,rooms,floor){
+  let grid=new Uint8Array(MW*MH);
+  for(let i=0;i<MW*MH;i++){
+    let x=i%MW,y=Math.floor(i/MW);
+    if(x===0||x===MW-1||y===0||y===MH-1)grid[i]=1;
+    else grid[i]=mulberry32()<0.45?1:0;
+  }
+  for(let step=0;step<4;step++){
+    let ng=new Uint8Array(MW*MH);
+    for(let y=1;y<MH-1;y++)for(let x=1;x<MW-1;x++){
+      let n=0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+        if(dx===0&&dy===0)continue;
+        n+=grid[(y+dy)*MW+(x+dx)];
+      }
+      ng[y*MW+x]=n>=5?1:(n<=3?0:grid[y*MW+x]);
+    }
+    for(let i=0;i<MW*MH;i++)grid[i]=ng[i];
+  }
+  for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+    if(grid[y*MW+x]===0)map.set(x,y,T_FLOOR);
+  }
+  // Place some rooms in open areas
+  for(let attempt=0;attempt<20;attempt++){
+    let rw=rng(4,8),rh=rng(3,5);
+    let rx=rng(2,MW-rw-2),ry=rng(2,MH-rh-2);
+    let open=true;
+    for(let y=ry-1;y<ry+rh+1&&open;y++)for(let x=rx-1;x<rx+rw+1&&open;x++){
+      if(x<0||x>=MW||y<0||y>=MH){open=false;break}
+      if(map.get(x,y)===T_VOID)open=false;
+    }
+    if(open){
+      let room=new Room(rx,ry,rw,rh,'normal');
+      rooms.push(room);
+      carveRoom(map,room);
+    }
+  }
+}
+
+// --- ENSURE CONNECTIVITY ---
+function ensureConnectivity(map,rooms){
+  // Find all floor tiles
+  let floors=[];
+  for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+    if(map.get(x,y)===T_FLOOR||map.get(x,y)===T_DOOR)floors.push({x,y});
+  }
+  if(floors.length===0)return;
+
+  // Flood fill from the LARGEST connected component (not just floors[0],
+  // which on cave floors can be a tiny isolated pocket)
+  let visited=new Uint8Array(MW*MH);
+  let bestComp=[],bestSize=0;
+  for(let seed of floors){
+    if(visited[seed.y*MW+seed.x])continue;
+    let queue=[seed];
+    visited[seed.y*MW+seed.x]=1;
+    let component=[];
+    while(queue.length>0){
+      let p=queue.shift();
+      component.push(p);
+      let dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+      for(let d of dirs){
+        let nx=p.x+d[0],ny=p.y+d[1];
+        if(nx>=0&&nx<MW&&ny>=0&&ny<MH&&!visited[ny*MW+nx]){
+          let t=map.get(nx,ny);
+          if(t!==T_VOID&&t!==T_WALL){visited[ny*MW+nx]=1;queue.push({x:nx,y:ny})}
+        }
+      }
+    }
+    if(component.length>bestSize){bestSize=component.length;bestComp=component}
+  }
+
+  // Find disconnected floor areas and connect them
+  for(let attempt=0;attempt<50;attempt++){
+    // Find unvisited floor
+    let disconnected=null;
+    for(let y=1;y<MH-1;y++)for(let x=1;x<MW-1;x++){
+      let t=map.get(x,y);
+      if((t===T_FLOOR||t===T_DOOR)&&!visited[y*MW+x]){disconnected={x,y};break}
+      if(disconnected)break;
+    }
+    if(!disconnected)break;
+
+    // BFS from disconnected to find nearest connected floor
+    let bq=[disconnected];
+    let bvis=new Uint8Array(MW*MH);
+    bvis[disconnected.y*MW+disconnected.x]=1;
+    let found=null;
+    while(bq.length>0&&!found){
+      let p=bq.shift();
+      if(visited[p.y*MW+p.x]&&map.get(p.x,p.y)!==T_VOID){found=p;break}
+      let dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+      for(let d of dirs){
+        let nx=p.x+d[0],ny=p.y+d[1];
+        if(nx>=0&&nx<MW&&ny>=0&&ny<MH&&!bvis[ny*MW+nx]){
+          bvis[ny*MW+nx]=1;
+          let t=map.get(nx,ny);
+          if(t!==T_VOID){bq.push({x:nx,y:ny})}
+          else{
+            // Carve through wall
+            map.set(nx,ny,T_FLOOR);
+            visited[ny*MW+nx]=1;
+            bq.push({x:nx,y:ny});
+          }
+        }
+      }
+    }
+    // Mark newly connected area
+    if(bq.length>0){
+      let q2=[disconnected];
+      let v2=new Uint8Array(MW*MH);
+      v2[disconnected.y*MW+disconnected.x]=1;
+      while(q2.length>0){
+        let p=q2.shift();
+        visited[p.y*MW+p.x]=1;
+        let dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+        for(let d of dirs){
+          let nx=p.x+d[0],ny=p.y+d[1];
+          if(nx>=0&&nx<MW&&ny>=0&&ny<MH&&!v2[ny*MW+nx]){
+            let t=map.get(nx,ny);
+            if(t!==T_VOID&&t!==T_WALL){v2[ny*MW+nx]=1;q2.push({x:nx,y:ny})}
+          }
+        }
+      }
+    }
+  }
+}
+
+// --- PLACE FEATURES ---
+function placeFeatures(map,rooms,floor){
+  if(rooms.length===0)return;
+  // Sort rooms by size
+  rooms.sort((a,b)=>(b.w*b.h)-(a.w*a.h));
+
+  // Player start in first room
+  G.player.x=rooms[0].cx;G.player.y=rooms[0].cy;
+
+  // Stairs down in last room (or a different room)
+  let stairsRoom=rooms[rooms.length-1];
+  map.set(stairsRoom.cx,stairsRoom.cy,T_STAIRS_D);
+
+  // Stairs up on floors > 1
+  if(floor>1&&rooms.length>1){
+    let upRoom=rooms[Math.min(1,rooms.length-1)];
+    map.set(upRoom.cx,upRoom.cy,T_STAIRS_U);
+  }
+
+  // Special rooms
+  let specialTypes=['treasure','shrine','shop'];
+  if(floor===10)specialTypes.push('boss');
+  for(let i=0;i<Math.min(specialTypes.length,rooms.length-1);i++){
+    let r=rooms[i+1];
+    r.type=specialTypes[i];
+    if(specialTypes[i]==='treasure'){
+      for(let j=0;j<3;j++){
+        let tx=rng(r.x+1,r.x+r.w-2),ty=rng(r.y+1,r.y+r.h-2);
+        if(map.get(tx,ty)===T_FLOOR){
+          let item=new Item(ITEM_TYPES.GOLD,tx,ty,floor);
+          G.items.push(item);
+        }
+      }
+      let tx=rng(r.x,r.x+r.w-1),ty=rng(r.y,r.y+r.h-1);
+      if(map.get(tx,ty)===T_FLOOR){
+        let item=new Item(pick([ITEM_TYPES.WEAPON,ITEM_TYPES.ARMOR,ITEM_TYPES.POTION]),tx,ty,floor);
+        G.items.push(item);
+      }
+    } else if(specialTypes[i]==='shrine'){
+      // Shrine: special tile effect (handled in game logic)
+    } else if(specialTypes[i]==='shop'){
+      // Shop floor
+      for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)
+        if(map.get(x,y)===T_FLOOR)map.set(x,y,T_SHOP_FLR);
+    } else if(specialTypes[i]==='boss'){
+      // Boss lair - handled when spawning monsters
+    }
+  }
+
+  // Place doors at room entrances (corridor connections)
+  for(let room of rooms){
+    placeDoors(map,room);
+  }
+
+  // Place traps
+  let trapCount=rng(2,5)+Math.floor(floor/2);
+  for(let i=0;i<trapCount;i++){
+    let tx,ty,attempts=0;
+    do{
+      tx=rng(1,MW-2);ty=rng(1,MH-2);attempts++;
+    }while(map.get(tx,ty)!==T_FLOOR&&attempts<100);
+    if(map.get(tx,ty)===T_FLOOR)map.set(tx,ty,T_TRAP);
+  }
+
+  // Place secret doors
+  let secretCount=rng(1,3);
+  for(let i=0;i<secretCount;i++){
+    let tx,ty,attempts=0;
+    do{
+      tx=rng(2,MW-3);ty=rng(2,MH-3);attempts++;
+    }while(map.get(tx,ty)!==T_WALL&&attempts<100);
+    if(map.get(tx,ty)===T_WALL){
+      map.set(tx,ty,T_SECRET);
+    }
+  }
+}
+
+function placeDoors(map,room){
+  // Place doors at room boundaries where corridors connect
+  let doorChance=0.3;
+  for(let x=room.x;x<room.x+room.w;x++){
+    if(map.get(x,room.y)===T_FLOOR&&map.get(x,room.y-1)===T_VOID&&mulberry32()<doorChance)
+      map.set(x,room.y,T_DOOR);
+    if(map.get(x,room.y+room.h-1)===T_FLOOR&&map.get(x,room.y+room.h)===T_VOID&&mulberry32()<doorChance)
+      map.set(x,room.y+room.h-1,T_DOOR);
+  }
+}
+
+// --- FOV (Shadowcasting-inspired recursive) ---
+function computeFOV(map,px,py,radius){
+  map.clearVisible();
+  map.setExplored(px,py);
+  map.setVisible(px,py);
+
+  // Simple recursive shadowcasting
+  for(let dy=-radius;dy<=radius;dy++){
+    for(let dx=-radius;dx<=radius;dx++){
+      let tx=px+dx,ty=py+dy;
+      if(tx<0||tx>=MW||ty<0||ty>=MH)continue;
+      let dist=Math.sqrt(dx*dx+dy*dy);
+      if(dist>radius)continue;
+      // Line of sight check
+      if(losClear(map,px,py,tx,ty)){
+        map.setVisible(tx,ty);
+        map.setExplored(tx,ty);
+      }
+    }
+  }
+}
+
+function losClear(map,x0,y0,x1,y1){
+  let dx=Math.abs(x1-x0),dy=Math.abs(y1-y0);
+  let sx=x0<x1?1:-1,sy=y0<y1?1:-1;
+  let err=dx-dy;
+  let cx=x0,cy=y0;
+  while(cx!==x1||cy!==y1){
+    let e2=err*2;
+    if(e2>-dy){err-=dy;cx+=sx}
+    if(e2<dx){err+=dx;cy+=sy}
+    if(cx===x1&&cy===y1)break;
+    if(map.get(cx,cy)===T_WALL||map.get(cx,cy)===T_VOID)return false;
+  }
+  return true;
+}
+
+// --- A* PATHFINDING ---
+function astar(map,sx,sy,tx,ty,maxSteps){
+  if(sx===tx&&sy===ty)return[];
+  maxSteps=maxSteps||500;
+  let open=[{x:sx,y:sy,g:0,h:0,f:0,parent:null}];
+  let closed=new Set();
+  let steps=0;
+  while(open.length>0&&steps<maxSteps){
+    steps++;
+    // Find lowest f
+    let best=0;
+    for(let i=1;i<open.length;i++)if(open[i].f<open[best].f)best=i;
+    let cur=open.splice(best,1)[0];
+    let key=cur.y*MW+cur.x;
+    if(closed.has(key))continue;
+    closed.add(key);
+    if(cur.x===tx&&cur.y===ty){
+      let path=[];
+      let node=cur;
+      while(node.parent){path.push({x:node.x,y:node.y});node=node.parent}
+      path.reverse();
+      return path;
+    }
+    let dirs=[[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+    for(let d of dirs){
+      let nx=cur.x+d[0],ny=cur.y+d[1];
+      if(nx<0||nx>=MW||ny<0||ny>=MH)continue;
+      let nk=ny*MW+nx;
+      if(closed.has(nk))continue;
+      let t=map.get(nx,ny);
+      if(t===T_WALL||t===T_VOID)continue;
+      let g=cur.g+1;
+      let h=Math.abs(nx-tx)+Math.abs(ny-ty);
+      open.push({x:nx,y:ny,g:g,h:h,f:g+h,parent:cur});
+    }
+  }
+  return[];
+}
+
+// --- SPAWN MONSTERS ---
+function spawnMonsters(map,rooms,floor){
+  let monsters=[];
+  let availableMonsters=MON_DEFS.filter(m=>m.minF<=floor&&m.behavior!=='boss');
+  let count=rng(3,6)+Math.floor(floor*0.8);
+
+  for(let i=0;i<count;i++){
+    let room=rooms.length>0?pick(rooms):null;
+    let mx,my,attempts=0;
+    if(room){
+      mx=rng(room.x+1,room.x+room.w-2);
+      my=rng(room.y+1,room.y+room.h-2);
+    } else {
+      mx=rng(1,MW-2);my=rng(1,MH-2);
+    }
+    attempts=0;
+    while(!map.isWalkable(mx,my)&&attempts<50){
+      mx=rng(1,MW-2);my=rng(1,MH-2);attempts++;
+    }
+    if(map.isWalkable(mx,my)){
+      let def=pick(availableMonsters);
+      let m=new Monster(def,mx,my,floor);
+      // Scale with floor
+      m.hp=Math.floor(m.hp*(1+floor*0.1));
+      m.maxHp=m.hp;
+      m.atk=Math.floor(m.atk*(1+floor*0.05));
+      monsters.push(m);
+    }
+  }
+
+  // Boss on floor 10
+  if(floor===10){
+    let bossRoom=rooms.find(r=>r.type==='boss')||rooms[rooms.length-1];
+    let bx=bossRoom?bossRoom.cx:MW/2|0;
+    let by=bossRoom?bossRoom.cy:MH/2|0;
+    let bossDef=MON_DEFS.find(m=>m.behavior==='boss');
+    if(bossDef){
+      let boss=new Monster(bossDef,bx,by,floor);
+      monsters.push(boss);
+    }
+  }
+
+  return monsters;
+}
+
+// --- SPAWN ITEMS ---
+function spawnItems(map,rooms,floor){
+  let items=[];
+  let count=rng(2,5);
+  for(let i=0;i<count;i++){
+    let room=rooms.length>0?pick(rooms):null;
+    let ix,iy,attempts=0;
+    if(room){ix=rng(room.x,room.x+room.w-1);iy=rng(room.y,room.y+room.h-1)}
+    else{ix=rng(1,MW-2);iy=rng(1,MH-2)}
+    attempts=0;
+    while(!map.isWalkable(ix,iy)&&attempts<50){ix=rng(1,MW-2);iy=rng(1,MH-2);attempts++}
+    if(map.isWalkable(ix,iy)){
+      let type;
+      let r=mulberry32();
+      if(r<0.2)type=ITEM_TYPES.WEAPON;
+      else if(r<0.35)type=ITEM_TYPES.ARMOR;
+      else if(r<0.55)type=ITEM_TYPES.POTION;
+      else if(r<0.7)type=ITEM_TYPES.SCROLL;
+      else if(r<0.8)type=ITEM_TYPES.WAND;
+      else if(r<0.9)type=ITEM_TYPES.FOOD;
+      else type=ITEM_TYPES.GOLD;
+      items.push(new Item(type,ix,iy,floor));
+    }
+  }
+  return items;
+}
+
+// --- INIT FLOOR ---
+function initFloor(floor){
+  G.floor=floor;
+  G.floorSeed=G.seed+floor*1000;
+  let result=generateFloor(floor,G.seed);
+  G.map=result.map;
+  G.monsters=spawnMonsters(result.map,result.rooms,floor);
+  G.items=spawnItems(result.map,result.rooms,floor);
+  G.clickPath=[];
+  G.autoExplore=false;
+
+  // Generate shop stock if shop room exists
+  let shopRoom=result.rooms.find(r=>r.type==='shop');
+  if(shopRoom){
+    G.shopStock=[];
+    for(let i=0;i<4+rng(0,3);i++){
+      let type;
+      let r=mulberry32();
+      if(r<0.25)type=ITEM_TYPES.WEAPON;
+      else if(r<0.45)type=ITEM_TYPES.ARMOR;
+      else if(r<0.65)type=ITEM_TYPES.POTION;
+      else if(r<0.8)type=ITEM_TYPES.SCROLL;
+      else type=ITEM_TYPES.FOOD;
+      let item=new Item(type,shopRoom.cx,shopRoom.cy,floor);
+      G.shopStock.push(item);
+    }
+  }
+
+  computeFOV(G.map,G.player.x,G.player.y,G.player.fovRadius);
+  msg('You enter floor '+floor+'.','#ffff88');
+  saveGame();
+}
+
+// --- SAVE/LOAD ---
+function saveGame(){
+  try{
+    let save={
+      seed:G.seed,floor:G.floor,turn:G.turn,kills:G.kills,
+      totalGold:G.totalGold,
+      player:{
+        hp:G.player.hp,maxHp:G.player.maxHp,baseAtk:G.player.baseAtk,
+        baseDef:G.player.baseDef,level:G.player.level,xp:G.player.xp,
+        xpNext:G.player.xpNext,hunger:G.player.hunger,gold:G.player.gold,
+        strBonus:G.player.strBonus,fovRadius:G.player.fovRadius,
+        weapon:G.player.weapon?{name:G.player.weapon.name,atkBonus:G.player.weapon.atkBonus,defBonus:G.player.weapon.defBonus,value:G.player.weapon.value,type:G.player.weapon.type}:null,
+        armor:G.player.armor?{name:G.player.armor.name,atkBonus:G.player.armor.atkBonus,defBonus:G.player.armor.defBonus,value:G.player.armor.value,type:G.player.armor.type}:null,
+        inventory:G.player.inventory.map(it=>({type:it.type,name:it.name,atkBonus:it.atkBonus||0,defBonus:it.defBonus||0,effect:it.effect,known:it.known,charges:it.charges,wandType:it.wandType,nutrition:it.nutrition,amount:it.amount,value:it.value})),
+        kills:G.player.kills,totalGoldEarned:G.player.totalGoldEarned
+      }
+    };
+    localStorage.setItem('emberloom_save',JSON.stringify(save));
+  }catch(e){}
+}
+
+function loadGame(){
+  try{
+    let s=localStorage.getItem('emberloom_save');
+    if(!s)return false;
+    let save=JSON.parse(s);
+    G.seed=save.seed;G.floor=save.floor;G.turn=save.turn;
+    G.kills=save.kills;G.totalGold=save.totalGold;
+    G.player=new Player();
+    let p=save.player;
+    G.player.hp=p.hp;G.player.maxHp=p.maxHp;G.player.baseAtk=p.baseAtk;
+    G.player.baseDef=p.baseDef;G.player.level=p.level;G.player.xp=p.xp;
+    G.player.xpNext=p.xpNext;G.player.hunger=p.hunger;G.player.gold=p.gold;
+    G.player.strBonus=p.strBonus;G.player.fovRadius=p.fovRadius;
+    G.player.kills=p.kills;G.player.totalGoldEarned=p.totalGoldEarned;
+    if(p.weapon){let w=new Item(ITEM_TYPES.WEAPON,0,0,1);Object.assign(w,p.weapon);G.player.weapon=w}
+    if(p.armor){let a=new Item(ITEM_TYPES.ARMOR,0,0,1);Object.assign(a,p.armor);G.player.armor=a}
+    G.player.inventory=[];
+    for(let it of p.inventory){let item=new Item(it.type,0,0,1);Object.assign(item,it);G.player.inventory.push(item)}
+    initFloor(save.floor);
+    return true;
+  }catch(e){return false}
+}
+
+function deleteSave(){
+  try{localStorage.removeItem('emberloom_save')}catch(e){}
+}
+
+// --- HALL OF FAME ---
+function loadHallOfFame(){
+  try{
+    let s=localStorage.getItem('emberloom_hof');
+    if(s)G.hallOfFame=JSON.parse(s);
+  }catch(e){G.hallOfFame=[]}
+}
+function saveHallOfFame(){
+  try{
+    G.hallOfFame.sort((a,b)=>b.score-a.score);
+    G.hallOfFame=G.hallOfFame.slice(0,10);
+    localStorage.setItem('emberloom_hof',JSON.stringify(G.hallOfFame));
+  }catch(e){}
+}
+function addToHallOfFame(){
+  let score=G.player.level*100+G.kills*10+G.totalGold+G.floor*50;
+  G.hallOfFame.push({seed:G.seed,score:score,floor:G.floor,kills:G.kills,gold:G.totalGold,level:G.player.level,turns:G.turn,won:G.won});
+  saveHallOfFame();
+}
+
+// --- GAME INIT ---
+function startNewGame(seed){
+  G.seed=seed||Date.now()&0x7FFFFFFF;
+  G.state='playing';G.floor=1;G.turn=0;G.kills=0;G.totalGold=0;
+  G.msgLog=[];G.items=[];G.monsters=[];
+  G.lookMode=false;G.invOpen=false;G.shopOpen=false;
+  G.helpOpen=false;G.dead=false;G.won=false;G.deathCause='';
+  G.autoExplore=false;G.clickPath=[];G.perkOpen=false;G.perkChoices=null;
+  G.identified={};
+  G.player=new Player();
+  initFloor(1);
+  msg('Welcome to the Ember Loom. Descend and unravel the weave.','#ff8844');
+  msg('Press ? for help.','#888888');
+}
+
+// --- PLAYER ACTIONS ---
+function playerMove(dx,dy){
+  if(G.state!=='playing'||G.perkOpen)return;
+  let nx=G.player.x+dx,ny=G.player.y+dy;
+  if(nx<0||nx>=MW||ny<0||ny>=MH)return;
+
+  // Check for monster
+  let mon=monsterAt(nx,ny);
+  if(mon){
+    playerAttack(mon);
+    endPlayerTurn();
+    return;
+  }
+
+  let tile=G.map.get(nx,ny);
+  if(tile===T_WALL||tile===T_VOID)return;
+  if(tile===T_SECRET){
+    // Reveal secret door
+    G.map.set(nx,ny,T_DOOR);
+    msg('You found a secret door!','#ffff44');
+    return;
+  }
+  if(tile===T_DOOR){
+    // Toggle door
+    G.map.set(nx,ny,T_FLOOR);
+    msg('You open a door.','#888888');
+    return;
+  }
+
+  G.player.x=nx;G.player.y=ny;
+
+  // Check traps
+  if(tile===T_TRAP){
+    triggerTrap(nx,ny);
+  }
+
+  // Check stairs
+  if(tile===T_STAIRS_D){
+    if(G.floor>=FLOORS){
+      victory();return;
+    }
+    msg('You descend the stairs...','#ffff88');
+    initFloor(G.floor+1);
+    return;
+  }
+  if(tile===T_STAIRS_U&&G.floor>1){
+    msg('You ascend the stairs...','#ffff88');
+    initFloor(G.floor-1);
+    return;
+  }
+
+  // Pick up items
+  pickupItems();
+
+  // Check shrine
+  checkShrine(nx,ny);
+
+  endPlayerTurn();
+}
+
+function triggerTrap(x,y){
+  let r=mulberry32();
+  if(r<0.4){
+    let dmg=rng(3,8)+G.floor;
+    G.player.hp-=dmg;
+    msg('A trap deals '+dmg+' damage!','#ff4444');
+    G.map.set(x,y,T_FLOOR);
+  } else if(r<0.7){
+    G.player.hasteTurns=0;
+    G.player.speed=Math.max(50,G.player.speed-10);
+    msg('A trap slows you!','#ff8844');
+    G.map.set(x,y,T_FLOOR);
+  } else {
+    // Teleport
+    let tx,ty,attempts=0;
+    do{tx=rng(1,MW-2);ty=rng(1,MH-2);attempts++}while(!G.map.isWalkable(tx,ty)&&attempts<100);
+    if(G.map.isWalkable(tx,ty)){
+      G.player.x=tx;G.player.y=ty;
+      msg('A trap teleports you!','#ff44ff');
+    }
+    G.map.set(x,y,T_FLOOR);
+  }
+  if(G.player.hp<=0)playerDeath('a trap');
+}
+
+function checkShrine(x,y){
+  let shopRoom=null;
+  // Check if we're in a shrine room
+  // Simple check: if tile is floor and random chance based on position
+  // Actually let's use a simpler approach - check room type
+  // For now, shrines are handled by the shrine room type
+}
+
+function pickupItems(){
+  let itemsHere=G.items.filter(it=>it.floor===G.floor&&it.x===G.player.x&&it.y===G.player.y);
+  for(let item of itemsHere){
+    if(item.type===ITEM_TYPES.GOLD){
+      G.player.gold+=item.amount;
+      G.totalGold+=item.amount;
+      msg('You pick up '+item.amount+' gold.','#ffff44');
+      G.items.splice(G.items.indexOf(item),1);
+    } else if(G.player.inventory.length<G.player.maxInv){
+      G.player.inventory.push(item);
+      msg('You pick up: '+item.getDesc(),'#88ff88');
+      G.items.splice(G.items.indexOf(item),1);
+    } else {
+      msg('Inventory full!','#ff4444');
+      return;
+    }
+  }
+}
+
+function playerAttack(mon){
+  let dmg=Math.max(1,G.player.atk-mon.def+rng(-1,2));
+  mon.hp-=dmg;
+  msg('You hit '+mon.name+' for '+dmg+'.','#ff8844');
+  if(mon.hp<=0){
+    killMonster(mon);
+  }
+}
+
+function killMonster(mon){
+  mon.alive=false;
+  G.monsters=G.monsters.filter(m=>m!==mon);
+  G.player.kills++;G.kills++;
+  msg('You slay '+mon.name+'!','#44ff44');
+  gainXP(mon.xp);
+
+  // Splitter behavior
+  if(mon.behavior==='split'&&mon.splitGen<2){
+    let count=2;
+    for(let i=0;i<count;i++){
+      let sx=mon.x+rng(-1,1),sy=mon.y+rng(-1,1);
+      if(G.map.isWalkable(sx,sy)){
+        let def=MON_DEFS.find(m=>m.name===mon.name)||MON_DEFS[0];
+        let child=new Monster(def,sx,sy,G.floor);
+        child.hp=Math.floor(child.maxHp*0.5);child.maxHp=child.hp;
+        child.splitGen=mon.splitGen+1;
+        G.monsters.push(child);
+      }
+    }
+    msg('It splits!','#ff44ff');
+  }
+
+  // Drop loot
+  if(mulberry32()<0.3){
+    let type;
+    let r=mulberry32();
+    if(r<0.3)type=ITEM_TYPES.POTION;
+    else if(r<0.5)type=ITEM_TYPES.GOLD;
+    else if(r<0.7)type=ITEM_TYPES.WEAPON;
+    else if(r<0.85)type=ITEM_TYPES.ARMOR;
+    else type=ITEM_TYPES.FOOD;
+    let item=new Item(type,mon.x,mon.y,G.floor);
+    G.items.push(item);
+  }
+}
+
+function gainXP(amount){
+  G.player.xp+=amount;
+  while(G.player.xp>=G.player.xpNext){
+    G.player.xp-=G.player.xpNext;
+    G.player.level++;
+    G.player.xpNext=Math.floor(G.player.xpNext*1.5);
+    msg('Level up! You are now level '+G.player.level,'#ffff44');
+    offerPerks();
+  }
+}
+
+function offerPerks(){
+  let allPerks=[
+    {name:'+5 Max HP',apply:()=>{G.player.maxHp+=5;G.player.hp=Math.min(G.player.hp+5,G.player.maxHp)}},
+    {name:'+2 Attack',apply:()=>{G.player.baseAtk+=2}},
+    {name:'+2 Defense',apply:()=>{G.player.baseDef+=2}},
+    {name:'+10 Speed',apply:()=>{G.player.speed+=10}},
+    {name:'+1 FOV',apply:()=>{G.player.fovRadius+=1}},
+    {name:'Hunger Resist',apply:()=>{G.player.maxHunger+=200}},
+    {name:'Full Heal',apply:()=>{G.player.hp=G.player.maxHp}},
+    {name:'+3 Max HP',apply:()=>{G.player.maxHp+=3;G.player.hp=Math.min(G.player.hp+3,G.player.maxHp)}},
+    {name:'+1 Attack',apply:()=>{G.player.baseAtk+=1}},
+  ];
+  shuffle(allPerks);
+  G.perkChoices=allPerks.slice(0,3);
+  G.perkOpen=true;
+}
+
+function choosePerk(idx){
+  if(G.perkChoices&&G.perkChoices[idx]){
+    G.perkChoices[idx].apply();
+    msg('You chose: '+G.perkChoices[idx].name,'#ffff44');
+  }
+  G.perkOpen=false;
+  G.perkChoices=null;
+}
+
+function playerDeath(cause){
+  G.dead=true;G.deathCause=cause;G.state='dead';
+  G.won=false;
+  deleteSave();
+  addToHallOfFame();
+  msg('You have died. Cause: '+cause,'#ff0000');
+}
+
+function victory(){
+  G.won=true;G.state='victory';
+  deleteSave();
+  addToHallOfFame();
+  msg('You have conquered the Ember Loom!','#ffff44');
+}
+
+// --- END TURN ---
+function endPlayerTurn(){
+  G.turn++;
+
+  // Hunger
+  G.player.hunger-=1;
+  if(G.player.hunger<=0){
+    G.player.hunger=0;
+    G.player.hp-=1;
+    if(G.turn%5===0)msg('You are starving!','#ff4444');
+    if(G.player.hp<=0){playerDeath('starvation');return}
+  }
+
+  // Haste
+  if(G.player.hasteTurns>0)G.player.hasteTurns--;
+
+  // Monster turns
+  processMonsterTurns();
+
+  // FOV
+  computeFOV(G.map,G.player.x,G.player.y,G.player.fovRadius);
+
+  // Check death
+  if(G.player.hp<=0){playerDeath('wounds');return}
+}
+
+// --- MONSTER TURNS ---
+function processMonsterTurns(){
+  for(let mon of G.monsters){
+    if(!mon.alive||mon.floor!==G.floor)continue;
+    mon.energy+=mon.speed;
+    while(mon.energy>=100){
+      mon.energy-=100;
+      monsterAct(mon);
+    }
+  }
+}
+
+function monsterAct(mon){
+  let dist=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+  let canSee=losClear(G.map,mon.x,mon.y,G.player.x,G.player.y);
+
+  if(canSee){
+    mon.lastSeenX=G.player.x;mon.lastSeenY=G.player.y;
+  }
+
+  let targetX=mon.lastSeenX,targetY=mon.lastSeenY;
+  let hasTarget=targetX>=0&&targetY>=0;
+
+  // Behavior-specific actions
+  switch(mon.behavior){
+    case 'melee':
+      if(dist<=1&&canSee){
+        monsterAttackPlayer(mon);
+      } else if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'ranged':
+      if(dist<=6&&canSee){
+        monsterRangedAttack(mon);
+      } else if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'flee':
+      if(mon.hp<mon.maxHp*0.3&&canSee){
+        fleeFromPlayer(mon);
+      } else if(hasTarget&&canSee){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'summon':
+      if(canSee&&mulberry32()<0.05){
+        summonMinion(mon);
+      }
+      if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'invisible':
+      if(dist<=1){
+        monsterAttackPlayer(mon);
+      } else if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'split':
+      if(dist<=1&&canSee){
+        monsterAttackPlayer(mon);
+      } else if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'turret':
+      if(dist<=8&&canSee){
+        monsterRangedAttack(mon);
+      }
+      break;
+    case 'spitter':
+      if(dist<=5&&canSee){
+        monsterSpitAttack(mon);
+      } else if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'ghost':
+      // Moves through walls slowly
+      if(hasTarget){
+        moveMonsterGhost(mon,targetX,targetY);
+      }
+      break;
+    case 'swarm':
+      if(dist<=1&&canSee){
+        monsterAttackPlayer(mon);
+      } else if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+    case 'boss':
+      // Multi-attack
+      if(dist<=1&&canSee){
+        for(let i=0;i<2;i++)monsterAttackPlayer(mon);
+      } else if(dist<=4&&canSee&&mulberry32()<0.3){
+        monsterRangedAttack(mon);
+      } else if(hasTarget){
+        moveMonsterToward(mon,targetX,targetY);
+      } else {
+        wanderMonster(mon);
+      }
+      break;
+  }
+}
+
+function monsterAttackPlayer(mon){
+  let dmg=Math.max(1,mon.atk-G.player.def+rng(-1,1));
+  G.player.hp-=dmg;
+  msg(mon.name+' hits you for '+dmg+'!','#ff4444');
+  if(G.player.hp<=0)playerDeath(mon.name);
+}
+
+function monsterRangedAttack(mon){
+  if(losClear(G.map,mon.x,mon.y,G.player.x,G.player.y)){
+    let dmg=Math.max(1,Math.floor(mon.atk*0.7)-G.player.def+rng(0,1));
+    G.player.hp-=dmg;
+    msg(mon.name+' shoots you for '+dmg+'!','#ff6644');
+    if(G.player.hp<=0)playerDeath(mon.name);
+  }
+}
+
+function monsterSpitAttack(mon){
+  if(losClear(G.map,mon.x,mon.y,G.player.x,G.player.y)){
+    let dmg=Math.max(1,Math.floor(mon.atk*0.5));
+    G.player.hp-=dmg;
+    msg(mon.name+' spits acid at you for '+dmg+'!','#44ff44');
+    if(G.player.hp<=0)playerDeath(mon.name);
+  }
+}
+
+function summonMinion(mon){
+  let available=MON_DEFS.filter(m=>m.minF<=G.floor&&m.behavior==='melee');
+  if(available.length===0)return;
+  let def=pick(available);
+  let sx=mon.x+rng(-2,2),sy=mon.y+rng(-2,2);
+  if(G.map.isWalkable(sx,sy)){
+    let m=new Monster(def,sx,sy,G.floor);
+    G.monsters.push(m);
+    msg(mon.name+' summons a '+m.name+'!','#ff44ff');
+  }
+}
+
+function moveMonsterToward(mon,tx,ty){
+  let path=astar(G.map,mon.x,mon.y,tx,ty,100);
+  if(path.length>0){
+    let next=path[0];
+    if(next.x===G.player.x&&next.y===G.player.y){
+      // Will attack next turn
+      return;
+    }
+    if(!monsterAt(next.x,next.y)||next.x===G.player.x&&next.y===G.player.y){
+      mon.x=next.x;mon.y=next.y;
+    }
+  }
+}
+
+function moveMonsterGhost(mon,tx,ty){
+  // Can move through walls
+  let dx=Math.sign(tx-mon.x),dy=Math.sign(ty-mon.y);
+  if(mulberry32()<0.3){
+    if(dx!==0)mon.x+=dx;
+    else if(dy!==0)mon.y+=dy;
+  }
+}
+
+function fleeFromPlayer(mon){
+  let dx=mon.x-G.player.x,dy=mon.y-G.player.y;
+  let nx=mon.x+Math.sign(dx),ny=mon.y+Math.sign(dy);
+  if(G.map.isWalkable(nx,ny)&&!monsterAt(nx,ny)){
+    mon.x=nx;mon.y=ny;
+  }
+}
+
+function wanderMonster(mon){
+  if(mulberry32()<0.3){
+    let dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+    let d=pick(dirs);
+    let nx=mon.x+d[0],ny=mon.y+d[1];
+    if(G.map.isWalkable(nx,ny)&&!monsterAt(nx,ny)){
+      mon.x=nx;mon.y=ny;
+    }
+  }
+}
+
+function monsterAt(x,y){
+  return G.monsters.find(m=>m.alive&&m.x===x&&m.y===y&&m.floor===G.floor);
+}
+
+// --- ITEM USE ---
+function useItem(idx){
+  if(idx<0||idx>=G.player.inventory.length)return;
+  let item=G.player.inventory[idx];
+
+  if(item.type===ITEM_TYPES.WEAPON){
+    if(G.player.weapon){G.player.inventory.push(G.player.weapon)}
+    G.player.weapon=item;
+    G.player.inventory.splice(idx,1);
+    msg('You equip '+item.name+'.','#88ff88');
+  } else if(item.type===ITEM_TYPES.ARMOR){
+    if(G.player.armor){G.player.inventory.push(G.player.armor)}
+    G.player.armor=item;
+    G.player.inventory.splice(idx,1);
+    msg('You equip '+item.name+'.','#88ff88');
+  } else if(item.type===ITEM_TYPES.POTION){
+    item.known=true;
+    applyPotionEffect(item);
+    G.player.inventory.splice(idx,1);
+    endPlayerTurn();
+  } else if(item.type===ITEM_TYPES.SCROLL){
+    item.known=true;
+    applyScrollEffect(item);
+    G.player.inventory.splice(idx,1);
+    endPlayerTurn();
+  } else if(item.type===ITEM_TYPES.WAND){
+    if(item.charges>0){
+      item.charges--;
+      applyWandEffect(item);
+      if(item.charges<=0){
+        msg('The wand crumbles to dust.','#888888');
+        G.player.inventory.splice(idx,1);
+      }
+      endPlayerTurn();
+    }
+  } else if(item.type===ITEM_TYPES.FOOD){
+    G.player.hunger=Math.min(G.player.maxHunger,G.player.hunger+item.nutrition);
+    msg('You eat the '+item.name+'. Yum.','#88ff88');
+    G.player.inventory.splice(idx,1);
+  }
+}
+
+function applyPotionEffect(item){
+  switch(item.effect){
+    case 'heal':
+      let heal=rng(10,25);
+      G.player.hp=Math.min(G.player.maxHp,G.player.hp+heal);
+      msg('You feel restored! (+'+heal+' HP)','#44ff44');
+      break;
+    case 'str':
+      G.player.strBonus+=2;
+      msg('You feel stronger!','#ff8844');
+      break;
+    case 'haste':
+      G.player.hasteTurns=20;
+      msg('You feel fast!','#ffff44');
+      break;
+    case 'speed':
+      G.player.speed+=5;
+      msg('You feel quicker!','#ffff44');
+      break;
+    case 'defense':
+      G.player.baseDef+=1;
+      msg('Your skin hardens.','#8888ff');
+      break;
+  }
+}
+
+function applyScrollEffect(item){
+  switch(item.effect){
+    case 'teleport':
+      let tx,ty,attempts=0;
+      do{tx=rng(1,MW-2);ty=rng(1,MH-2);attempts++}while(!G.map.isWalkable(tx,ty)&&attempts<200);
+      if(G.map.isWalkable(tx,ty)){G.player.x=tx;G.player.y=ty;msg('You teleport!','#ff44ff')}
+      break;
+    case 'fireball':
+      let dmg=rng(10,20);
+      let nearby=G.monsters.filter(m=>m.alive&&m.floor===G.floor&&Math.abs(m.x-G.player.x)<=3&&Math.abs(m.y-G.player.y)<=3);
+      for(let m of nearby){m.hp-=dmg;if(m.hp<=0)killMonster(m)}
+      msg('Fireball deals '+dmg+' to '+nearby.length+' monsters!','#ff4444');
+      break;
+    case 'identify':
+      let unknown=G.player.inventory.filter(it=>(it.type===ITEM_TYPES.POTION||it.type===ITEM_TYPES.SCROLL)&&!it.known);
+      for(let it of unknown)it.known=true;
+      msg('You sense the nature of unknown items.','#8888ff');
+      break;
+    case 'map':
+      for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)G.map.setExplored(x,y);
+      msg('The map reveals itself!','#ffff44');
+      break;
+  }
+}
+
+function applyWandEffect(item){
+  switch(item.wandType){
+    case 'missile':
+      let target=findNearestMonster();
+      if(target){
+        let dmg=rng(5,12);
+        target.hp-=dmg;
+        msg('Zap! '+target.name+' takes '+dmg+' damage.','#ff8844');
+        if(target.hp<=0)killMonster(target);
+      } else msg('The wand zaps wildly but hits nothing.','#888888');
+      break;
+    case 'fire':
+      let dmg2=rng(8,15);
+      let mons=G.monsters.filter(m=>m.alive&&m.floor===G.floor&&Math.abs(m.x-G.player.x)<=2&&Math.abs(m.y-G.player.y)<=2);
+      for(let m of mons){m.hp-=dmg2;if(m.hp<=0)killMonster(m)}
+      msg('Fire engulfs nearby enemies!','#ff4444');
+      break;
+    case 'slow':
+      let near=G.monsters.filter(m=>m.alive&&m.floor===G.floor&&Math.abs(m.x-G.player.x)<=4&&Math.abs(m.y-G.player.y)<=4);
+      for(let m of near)m.speed=Math.max(30,m.speed-20);
+      msg('Nearby enemies are slowed!','#8888ff');
+      break;
+  }
+}
+
+function findNearestMonster(){
+  let best=null,bestDist=Infinity;
+  for(let m of G.monsters){
+    if(!m.alive||m.floor!==G.floor)continue;
+    let d=Math.abs(m.x-G.player.x)+Math.abs(m.y-G.player.y);
+    if(d<bestDist){bestDist=d;best=m}
+  }
+  return best;
+}
+
+function dropItem(idx){
+  if(idx<0||idx>=G.player.inventory.length)return;
+  let item=G.player.inventory[idx];
+  item.x=G.player.x;item.y=G.player.y;item.floor=G.floor;
+  G.items.push(item);
+  G.player.inventory.splice(idx,1);
+  msg('You drop '+item.getDesc()+'.','#888888');
+}
+
+function throwItem(idx){
+  if(idx<0||idx>=G.player.inventory.length)return;
+  let item=G.player.inventory[idx];
+  G.player.inventory.splice(idx,1);
+  // Thrown weapon does damage to nearest monster in range
+  let target=findNearestMonster();
+  if(target&&Math.abs(target.x-G.player.x)<=5&&Math.abs(target.y-G.player.y)<=5){
+    let dmg=Math.max(1,G.player.atk-target.def);
+    target.hp-=dmg;
+    msg('You throw '+item.name+' at '+target.name+' for '+dmg+'!','#ff8844');
+    if(target.hp<=0)killMonster(target);
+  } else {
+    msg('You throw '+item.name+' but miss.','#888888');
+  }
+  // Item lands on ground
+  item.x=G.player.x+rng(-3,3);item.y=G.player.y+rng(-3,3);item.floor=G.floor;
+  if(G.map.isWalkable(item.x,item.y))G.items.push(item);
+}
+
+// --- SHOP ---
+function buyItem(idx){
+  if(idx<0||idx>=G.shopStock.length)return;
+  let item=G.shopStock[idx];
+  if(G.player.gold>=item.value){
+    G.player.gold-=item.value;
+    if(G.player.inventory.length<G.player.maxInv){
+      G.player.inventory.push(item);
+      G.shopStock.splice(idx,1);
+      msg('Bought '+item.getDesc()+'.','#88ff88');
+    } else {
+      G.player.gold+=item.value;
+      msg('Inventory full!','#ff4444');
+    }
+  } else {
+    msg('Not enough gold!','#ff4444');
+  }
+}
+
+function sellItem(idx){
+  if(idx<0||idx>=G.player.inventory.length)return;
+  let item=G.player.inventory[idx];
+  let sellPrice=Math.max(1,Math.floor(item.value*0.5));
+  G.player.gold+=sellPrice;
+  G.player.inventory.splice(idx,1);
+  msg('Sold '+item.getDesc()+' for '+sellPrice+' gold.','#ffff44');
+}
+
+// --- RENDERING ---
+const TILE_COLORS={
+  [T_VOID]:'#000000',[T_WALL]:'#3a3a4a',[T_FLOOR]:'#1a1a2a',
+  [T_DOOR]:'#8B4513',[T_STAIRS_D]:'#ffff44',[T_STAIRS_U]:'#44ffff',
+  [T_TRAP]:'#1a1a2a',[T_SECRET]:'#3a3a4a',[T_WATER]:'#0000aa',[T_SHOP_FLR]:'#2a2a1a'
+};
+const TILE_GLYPHS={
+  [T_VOID]:'',[T_WALL]:'#',[T_FLOOR]:'·',[T_DOOR]:'+',[T_STAIRS_D]:'>',
+  [T_STAIRS_U]:'<',[T_TRAP]:'·',[T_SECRET]:'#',[T_WATER]:'~',[T_SHOP_FLR]:'·'
+};
+
+function render(){
+  mctx.fillStyle='#000000';
+  mctx.fillRect(0,0,MAP_W,MAP_H);
+
+  if(G.state==='title'){renderTitle();return}
+  if(G.state==='dead'){renderDeath();return}
+  if(G.state==='victory'){renderVictory();return}
+  if(G.state==='playing'){
+    renderMap();
+    renderStats();
+    renderMinimap();
+    renderLog();
+    if(G.invOpen)renderInventory();
+    if(G.shopOpen)renderShop();
+    if(G.helpOpen)renderHelp();
+    if(G.perkOpen)renderPerkScreen();
+    if(G.lookMode)renderLookMode();
+  }
+}
+
+function renderMap(){
+  let map=G.map;
+  mctx.font=(TS-2)+'px monospace';
+  mctx.textBaseline='top';
+
+  for(let y=0;y<MH;y++){
+    for(let x=0;x<MW;x++){
+      let px=x*TS,py=y*TS;
+      let tile=map.get(x,y);
+      let visible=map.isVisible(x,y);
+      let explored=map.isExplored(x,y);
+
+      if(!explored){
+        mctx.fillStyle='#000000';
+        mctx.fillRect(px,py,TS,TS);
+        continue;
+      }
+
+      // Background
+      let bgColor=TILE_COLORS[tile]||'#000000';
+      if(visible){
+        mctx.fillStyle=bgColor;
+      } else {
+        mctx.fillStyle=dimColor(bgColor);
+      }
+      mctx.fillRect(px,py,TS,TS);
+
+      // Glyph
+      let glyph=TILE_GLYPHS[tile]||'';
+      if(glyph){
+        if(visible){
+          mctx.fillStyle=getGlyphColor(tile,'#ffffff');
+        } else {
+          mctx.fillStyle=dimColor(getGlyphColor(tile,'#ffffff'));
+        }
+        mctx.fillText(glyph,px+1,py+1);
+      }
+
+      // Items on floor
+      if(visible){
+        let itemsHere=G.items.filter(it=>it.floor===G.floor&&it.x===x&&it.y===y);
+        if(itemsHere.length>0){
+          mctx.fillStyle='#ffff44';
+          mctx.fillText('!',px+1,py+1);
+        }
+      }
+
+      // Monsters
+      if(visible){
+        let mon=monsterAt(x,y);
+        if(mon){
+          // Check if invisible
+          if(mon.behavior==='invisible'){
+            let dist=Math.abs(mon.x-G.player.x)+Math.abs(mon.y-G.player.y);
+            if(dist>1)continue; // Only show if adjacent
+          }
+          mctx.fillStyle=mon.color;
+          mctx.fillText(mon.ch,px+1,py+1);
+        }
+      }
+    }
+  }
+
+  // Player
+  let ppx=G.player.x*TS,ppy=G.player.y*TS;
+  mctx.fillStyle='#ffffff';
+  mctx.fillRect(ppx+2,ppy+2,TS-4,TS-4);
+  mctx.fillStyle='#000000';
+  mctx.fillText('@',ppx+1,ppy+1);
+
+  // Look mode cursor
+  if(G.lookMode){
+    mctx.strokeStyle='#ffffff';
+    mctx.lineWidth=2;
+    mctx.strokeRect(G.lookX*TS,G.lookY*TS,TS,TS);
+  }
+}
+
+function dimColor(hex){
+  // Darken a hex color
+  let r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
+  r=Math.floor(r*0.3);g=Math.floor(g*0.3);b=Math.floor(b*0.3);
+  return'#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+}
+
+function getGlyphColor(tile,defaultColor){
+  if(tile===T_STAIRS_D)return'#ffff44';
+  if(tile===T_STAIRS_U)return'#44ffff';
+  if(tile===T_DOOR)return'#cc8844';
+  if(tile===T_WALL)return'#6a6a7a';
+  if(tile===T_WATER)return'#4444ff';
+  return defaultColor;
+}
+
+function renderStats(){
+  sctx.fillStyle='#0a0a14';
+  sctx.fillRect(0,0,220,300);
+  sctx.font='12px monospace';
+  sctx.textBaseline='top';
+  let y=5;
+  let line=(text,color)=>{sctx.fillStyle=color||'#c8c8c8';sctx.fillText(text,5,y);y+=14};
+
+  line('═══ EMBER LOOM ═══','#ff8844');
+  line('Floor: '+G.floor+'/'+FLOORS,'#ffff44');
+  line('Turn: '+G.turn,'#888888');
+  y+=4;
+  line('HP: '+G.player.hp+'/'+G.player.maxHp,G.player.hp<G.player.maxHp*0.3?'#ff4444':'#44ff44');
+  let hpPct=G.player.hp/G.player.maxHp;
+  sctx.fillStyle='#333333';sctx.fillRect(5,y,210,8);
+  sctx.fillStyle=hpPct>0.5?'#44ff44':hpPct>0.25?'#ffff44':'#ff4444';
+  sctx.fillRect(5,y,210*hpPct,8);
+  y+=12;
+  line('ATK: '+G.player.atk+' DEF: '+G.player.def,'#c8c8c8');
+  line('LVL: '+G.player.level+' XP: '+G.player.xp+'/'+G.player.xpNext,'#ffff44');
+  let xpPct=G.player.xp/G.player.xpNext;
+  sctx.fillStyle='#333333';sctx.fillRect(5,y,210,6);
+  sctx.fillStyle='#ffff44';sctx.fillRect(5,y,210*xpPct,6);
+  y+=10;
+  line('Hunger: '+G.player.hunger+'/'+G.player.maxHunger,G.player.hunger<200?'#ff4444':'#c8c8c8');
+  line('Gold: '+G.player.gold,'#ffff44');
+  line('Speed: '+G.player.effectiveSpeed,'#88ff88');
+  y+=4;
+  line('── Equipment ──','#888888');
+  line('Weapon: '+(G.player.weapon?G.player.weapon.name:'none'),G.player.weapon?'#88ff88':'#888888');
+  line('Armor: '+(G.player.armor?G.player.armor.name:'none'),G.player.armor?'#88ff88':'#888888');
+  y+=4;
+  line('── Controls ──','#888888');
+  line('?: Help  i: Inv  .: Look','#666666');
+  line('Arrows/hjkl: Move','#666666');
+}
+
+function renderMinimap(){
+  xctx.fillStyle='#0a0a14';
+  xctx.fillRect(0,0,220,160);
+  let scale=Math.min(220/MW,160/MH);
+  let ox=(220-MW*scale)/2,oy=(160-MH*scale)/2;
+
+  for(let y=0;y<MH;y++){
+    for(let x=0;x<MW;x++){
+      if(!G.map.isExplored(x,y))continue;
+      let tile=G.map.get(x,y);
+      let visible=G.map.isVisible(x,y);
+      let c=TILE_COLORS[tile]||'#000';
+      if(!visible)c=dimColor(c);
+      xctx.fillStyle=c;
+      xctx.fillRect(ox+x*scale,oy+y*scale,Math.ceil(scale),Math.ceil(scale));
+    }
+  }
+
+  // Player dot
+  xctx.fillStyle='#ffffff';
+  xctx.fillRect(ox+G.player.x*scale-1,oy+G.player.y*scale-1,3,3);
+
+  // Monster dots
+  for(let m of G.monsters){
+    if(!m.alive||m.floor!==G.floor)continue;
+    if(G.map.isVisible(m.x,m.y)){
+      xctx.fillStyle=m.color;
+      xctx.fillRect(ox+m.x*scale,oy+m.y*scale,2,2);
+    }
+  }
+}
+
+function renderLog(){
+  lctx.fillStyle='#0a0a14';
+  lctx.fillRect(0,0,220,200);
+  lctx.font='11px monospace';
+  lctx.textBaseline='top';
+
+  let visible=G.msgLog.slice(-14);
+  for(let i=0;i<visible.length;i++){
+    lctx.fillStyle=visible[i].color;
+    let text=visible[i].text;
+    if(text.length>28)text=text.slice(0,27)+'…';
+    lctx.fillText(text,3,3+i*14);
+  }
+}
+
+function renderInventory(){
+  let ox=MAP_W/2-150,oy=MH*TS/2-200;
+  drawPanel(ox,oy,300,400,'Inventory (u:use d:drop t:throw)');
+  lctx.font='12px monospace';
+
+  for(let i=0;i<G.player.inventory.length&&i<20;i++){
+    let item=G.player.inventory[i];
+    let y=oy+30+i*16;
+    if(y>oy+380)break;
+    mctx.fillStyle=(i===G.invSel)?'#ffff44':'#c8c8c8';
+    mctx.fillText((i+1)+'. '+item.getDesc(),ox+10,y);
+  }
+  if(G.player.inventory.length===0){
+    mctx.fillStyle='#888888';
+    mctx.fillText('(empty)',ox+10,oy+30);
+  }
+}
+
+G.invSel=0;
+
+function renderShop(){
+  let ox=MAP_W/2-150,oy=MH*TS/2-200;
+  drawPanel(ox,oy,300,400,'Shop - Vess the Weaver (b:buy s:sell)');
+
+  for(let i=0;i<G.shopStock.length&&i<15;i++){
+    let item=G.shopStock[i];
+    let y=oy+30+i*16;
+    if(y>oy+380)break;
+    mctx.fillStyle='#ffff44';
+    mctx.fillText((i+1)+'. '+item.getDesc()+' ['+item.value+'g]',ox+10,y);
+  }
+  if(G.shopStock.length===0){
+    mctx.fillStyle='#888888';
+    mctx.fillText('(sold out)',ox+10,oy+30);
+  }
+}
+
+function renderHelp(){
+  let ox=MAP_W/2-180,oy=MH*TS/2-200;
+  drawPanel(ox,oy,360,400,'Ember Loom - Help');
+  let help=[
+    'Arrow keys / Numpad / hjkl / yubn: Move',
+    'Space or .: Wait a turn',
+    'i: Open inventory',
+    'l or .: Look mode',
+    '?: Toggle this help',
+    'm: Toggle minimap',
+    '',
+    'In inventory: u:use d:drop t:throw',
+    'In shop: b:buy s:sell',
+    '',
+    'Descend 10 floors to win!',
+    'Beware traps, monsters, and hunger.',
+    '',
+    'Press any key to close.'
+  ];
+  mctx.font='12px monospace';
+  for(let i=0;i<help.length;i++){
+    mctx.fillStyle='#c8c8c8';
+    mctx.fillText(help[i],ox+10,oy+30+i*16);
+  }
+}
+
+function renderPerkScreen(){
+  let ox=MAP_W/2-180,oy=MH*TS/2-100;
+  drawPanel(ox,oy,360,200,'Level Up! Choose a Perk');
+  mctx.font='14px monospace';
+  for(let i=0;i<G.perkChoices.length;i++){
+    mctx.fillStyle=(i===G.perkSel)?'#ffff44':'#c8c8c8';
+    mctx.fillText((i+1)+'. '+G.perkChoices[i].name,ox+20,oy+40+i*30);
+  }
+  G.perkSel=G.perkSel||0;
+}
+
+function renderLookMode(){
+  let ox=MAP_W/2-120,oy=MH*TS/2+MH*TS/2-60;
+  drawPanel(ox,oy,240,50,'Look Mode');
+  let tile=G.map.get(G.lookX,G.lookY);
+  let desc=describeTile(G.lookX,G.lookY);
+  mctx.font='12px monospace';
+  mctx.fillStyle='#c8c8c8';
+  mctx.fillText(desc,ox+10,oy+25);
+}
+
+function describeTile(x,y){
+  if(x<0||x>=MW||y<0||y>=MH)return'Void';
+  let mon=monsterAt(x,y);
+  if(mon&&G.map.isVisible(x,y))return mon.name+' (HP:'+mon.hp+'/'+mon.maxHp+')';
+  let items=G.items.filter(it=>it.floor===G.floor&&it.x===x&&it.y===y);
+  if(items.length>0&&G.map.isVisible(x,y))return items.map(i=>i.getDesc()).join(', ');
+  let tile=G.map.get(x,y);
+  if(!G.map.isExplored(x,y))return'Unexplored';
+  if(tile===T_WALL)return'Wall';
+  if(tile===T_FLOOR)return'Floor';
+  if(tile===T_DOOR)return'Door';
+  if(tile===T_STAIRS_D)return'Stairs down';
+  if(tile===T_STAIRS_U)return'Stairs up';
+  if(tile===T_TRAP)return'Floor (something seems off...)';
+  if(tile===T_SECRET)return'Wall (looks slightly different?)';
+  if(tile===T_WATER)return'Water';
+  if(tile===T_SHOP_FLR)return'Shop floor';
+  return'Unknown';
+}
+
+function drawPanel(x,y,w,h,title){
+  mctx.fillStyle='rgba(10,10,20,0.95)';
+  mctx.fillRect(x,y,w,h);
+  mctx.strokeStyle='#ff8844';
+  mctx.lineWidth=2;
+  mctx.strokeRect(x,y,w,h);
+  mctx.font='bold 14px monospace';
+  mctx.fillStyle='#ff8844';
+  mctx.fillText(title,x+10,y+10);
+}
+
+function renderTitle(){
+  mctx.fillStyle='#0a0a0f';
+  mctx.fillRect(0,0,MAP_W,MAP_H);
+  mctx.font='bold 36px monospace';
+  mctx.fillStyle='#ff8844';
+  mctx.textAlign='center';
+  mctx.fillText('EMBER LOOM',MAP_W/2,MAP_H/2-80);
+  mctx.font='16px monospace';
+  mctx.fillStyle='#c8c8c8';
+  mctx.fillText('A descending loom-weaving dungeon',MAP_W/2,MAP_H/2-40);
+  mctx.fillText('Press ENTER to start',MAP_W/2,MAP_H/2+20);
+  mctx.fillText('Press S to continue saved game',MAP_W/2,MAP_H/2+50);
+  mctx.fillText('Press R for random seed, or type a seed',MAP_W/2,MAP_H/2+80);
+
+  // Hall of fame
+  if(G.hallOfFame.length>0){
+    mctx.font='14px monospace';
+    mctx.fillStyle='#ffff44';
+    mctx.fillText('── Hall of Fame ──',MAP_W/2,MAP_H/2+120);
+    for(let i=0;i<Math.min(5,G.hallOfFame.length);i++){
+      let hof=G.hallOfFame[i];
+      mctx.fillStyle='#888888';
+      mctx.fillText('#'+(i+1)+' Score:'+hof.score+' Floor:'+hof.floor+' Lvl:'+hof.level+' Seed:'+hof.seed,MAP_W/2,MAP_H/2+140+i*16);
+    }
+  }
+  mctx.textAlign='left';
+}
+
+function renderDeath(){
+  mctx.fillStyle='#0a0a0f';
+  mctx.fillRect(0,0,MAP_W,MAP_H);
+  mctx.font='bold 36px monospace';
+  mctx.fillStyle='#ff0000';
+  mctx.textAlign='center';
+  mctx.fillText('YOU HAVE DIED',MAP_W/2,MAP_H/2-80);
+  mctx.font='16px monospace';
+  mctx.fillStyle='#c8c8c8';
+  mctx.fillText('Cause: '+G.deathCause,MAP_W/2,MAP_H/2-30);
+  mctx.fillText('Floor: '+G.floor+' Level: '+G.player.level+' Kills: '+G.kills,MAP_W/2,MAP_H/2);
+  mctx.fillText('Gold: '+G.totalGold+' Turns: '+G.turn,MAP_W/2,MAP_H/2+25);
+  mctx.fillText('Seed: '+G.seed,MAP_W/2,MAP_H/2+50);
+  mctx.fillText('Press ENTER to return to title',MAP_W/2,MAP_H/2+90);
+  mctx.textAlign='left';
+}
+
+function renderVictory(){
+  mctx.fillStyle='#0a0a0f';
+  mctx.fillRect(0,0,MAP_W,MAP_H);
+  mctx.font='bold 36px monospace';
+  mctx.fillStyle='#ffff44';
+  mctx.textAlign='center';
+  mctx.fillText('VICTORY!',MAP_W/2,MAP_H/2-80);
+  mctx.font='16px monospace';
+  mctx.fillStyle='#c8c8c8';
+  mctx.fillText('You have unraveled the Ember Loom!',MAP_W/2,MAP_H/2-30);
+  mctx.fillText('Level: '+G.player.level+' Kills: '+G.kills+' Gold: '+G.totalGold,MAP_W/2,MAP_H/2);
+  mctx.fillText('Turns: '+G.turn+' Seed: '+G.seed,MAP_W/2,MAP_H/2+25);
+  mctx.fillText('Press ENTER to return to title',MAP_W/2,MAP_H/2+90);
+  mctx.textAlign='left';
+}
+
+// --- INPUT ---
+let titleInput='';
+let shopBuyMode=false;
+
+document.addEventListener('keydown',function(e){
+  let key=e.key;
+
+  if(G.state==='title'){
+    if(key==='Enter'){
+      startNewGame(Date.now()&0x7FFFFFFF);
+      e.preventDefault();
+    } else if(key==='s'||key==='S'){
+      if(loadGame()){G.state='playing';msg('Game loaded.','#88ff88')}
+      else msg('No saved game found.','#ff4444');
+      e.preventDefault();
+    } else if(key==='r'||key==='R'){
+      startNewGame(Date.now()&0x7FFFFFFF);
+      e.preventDefault();
+    } else if(key.length===1){
+      titleInput+=key;
+      let num=parseInt(titleInput);
+      if(!isNaN(num)){startNewGame(num);titleInput='';e.preventDefault()}
+    }
+    return;
+  }
+
+  if(G.state==='dead'||G.state==='victory'){
+    if(key==='Enter'){G.state='title';e.preventDefault()}
+    return;
+  }
+
+  if(G.state!=='playing')return;
+
+  // Perk selection
+  if(G.perkOpen){
+    if(key==='1'||key==='2'||key==='3'){
+      choosePerk(parseInt(key)-1);
+      e.preventDefault();
+    } else if(key==='ArrowUp'){
+      G.perkSel=Math.max(0,(G.perkSel||0)-1);e.preventDefault();
+    } else if(key==='ArrowDown'){
+      G.perkSel=Math.min(2,(G.perkSel||0)+1);e.preventDefault();
+    } else if(key==='Enter'){
+      choosePerk(G.perkSel||0);e.preventDefault();
+    }
+    return;
+  }
+
+  // Help
+  if(G.helpOpen){
+    G.helpOpen=false;e.preventDefault();return;
+  }
+
+  // Inventory
+  if(G.invOpen){
+    if(key==='i'||key==='Escape'){G.invOpen=false;e.preventDefault();return}
+    if(key==='u'){useItem(G.invSel);G.invSel=Math.min(G.invSel,G.player.inventory.length-1);e.preventDefault();return}
+    if(key==='d'){dropItem(G.invSel);G.invSel=Math.min(G.invSel,Math.max(0,G.player.inventory.length-1));e.preventDefault();return}
+    if(key==='t'){throwItem(G.invSel);G.invSel=Math.min(G.invSel,Math.max(0,G.player.inventory.length-1));e.preventDefault();return}
+    if(key==='ArrowUp'||key==='k'){G.invSel=Math.max(0,G.invSel-1);e.preventDefault();return}
+    if(key==='ArrowDown'||key==='j'){G.invSel=Math.min(G.player.inventory.length-1,G.invSel+1);e.preventDefault();return}
+    return;
+  }
+
+  // Shop
+  if(G.shopOpen){
+    if(key==='Escape'||key==='q'){G.shopOpen=false;e.preventDefault();return}
+    if(key==='b'){
+      let num=parseInt(prompt('Buy item # (1-'+G.shopStock.length+'):'));
+      if(num>=1)buyItem(num-1);
+      e.preventDefault();return;
+    }
+    if(key==='s'){
+      let num=parseInt(prompt('Sell item # (1-'+G.player.inventory.length+'):'));
+      if(num>=1)sellItem(num-1);
+      e.preventDefault();return;
+    }
+    return;
+  }
+
+  // Look mode
+  if(G.lookMode){
+    if(key==='.'||key==='Escape'||key==='l'){G.lookMode=false;e.preventDefault();return}
+    let moved=false;
+    if(key==='ArrowLeft'||key==='h'){G.lookX=Math.max(0,G.lookX-1);moved=true}
+    if(key==='ArrowRight'||key==='l'){G.lookX=Math.min(MW-1,G.lookX+1);moved=true}
+    if(key==='ArrowUp'||key==='k'){G.lookY=Math.max(0,G.lookY-1);moved=true}
+    if(key==='ArrowDown'||key==='j'){G.lookY=Math.min(MH-1,G.lookY+1);moved=true}
+    if(key==='y'){G.lookX=Math.max(0,G.lookX-1);G.lookY=Math.max(0,G.lookY-1);moved=true}
+    if(key==='u'){G.lookX=Math.min(MW-1,G.lookX+1);G.lookY=Math.max(0,G.lookY-1);moved=true}
+    if(key==='b'){G.lookX=Math.max(0,G.lookX-1);G.lookY=Math.min(MH-1,G.lookY+1);moved=true}
+    if(key==='n'){G.lookX=Math.min(MW-1,G.lookX+1);G.lookY=Math.min(MH-1,G.lookY+1);moved=true}
+    if(moved)e.preventDefault();
+    return;
+  }
+
+  // Normal gameplay
+  e.preventDefault();
+
+  // Movement
+  if(key==='ArrowLeft'||key==='h')playerMove(-1,0);
+  else if(key==='ArrowRight'||key==='l')playerMove(1,0);
+  else if(key==='ArrowUp'||key==='k')playerMove(0,-1);
+  else if(key==='ArrowDown'||key==='j')playerMove(0,1);
+  else if(key==='y')playerMove(-1,-1);
+  else if(key==='u')playerMove(1,-1);
+  else if(key==='b')playerMove(-1,1);
+  else if(key==='n')playerMove(1,1);
+  else if(key===' '||key==='.')playerMove(0,0);
+  else if(key==='i'){G.invOpen=true;G.invSel=0}
+  else if(key==='?'){G.helpOpen=true}
+  else if(key==='l'){G.lookMode=true;G.lookX=G.player.x;G.lookY=G.player.y}
+  else if(key==='m'){/* minimap always shown */}
+  else if(key==='>'){
+    // Try to go down stairs
+    if(G.map.get(G.player.x,G.player.y)===T_STAIRS_D){
+      if(G.floor<FLOORS)initFloor(G.floor+1);
+    }
+  }
+  else if(key==='<'){
+    if(G.map.get(G.player.x,G.player.y)===T_STAIRS_U&&G.floor>1)initFloor(G.floor-1);
+  }
+  else if(key>='1'&&key<='9'){
+    // Quick use inventory item
+    let idx=parseInt(key)-1;
+    if(idx<G.player.inventory.length)useItem(idx);
+  }
+});
+
+// Mouse click to move
+mapC.addEventListener('click',function(e){
+  if(G.state!=='playing')return;
+  let rect=mapC.getBoundingClientRect();
+  let mx=Math.floor((e.clientX-rect.left)/TS);
+  let my=Math.floor((e.clientY-rect.top)/TS);
+  if(mx<0||mx>=MW||my<0||my>=MH)return;
+
+  if(G.lookMode){
+    G.lookX=mx;G.lookY=my;
+    return;
+  }
+
+  // Path to clicked location
+  let path=astar(G.map,G.player.x,G.player.y,mx,my,200);
+  if(path.length>0){
+    G.clickPath=path;
+  }
+});
+
+// --- GAME LOOP ---
+let lastTime=0;
+function gameLoop(time){
+  // Process click path
+  if(G.clickPath.length>0&&G.state==='playing'&&!G.perkOpen){
+    let next=G.clickPath[0];
+    let dx=next.x-G.player.x,dy=next.y-G.player.y;
+    // Normalize to single step
+    let sx=Math.sign(dx),sy=Math.sign(dy);
+    if(Math.abs(dx)>Math.abs(dy)){
+      playerMove(sx,0);
+    } else if(dy!==0){
+      playerMove(0,sy);
+    } else {
+      playerMove(sx,sy);
+    }
+    // Remove reached positions from path
+    if(G.clickPath.length>0&&G.clickPath[0].x===G.player.x&&G.clickPath[0].y===G.player.y){
+      G.clickPath.shift();
+    }
+    // Stop if path is blocked
+    if(G.clickPath.length>0){
+      let next2=G.clickPath[0];
+      if(!G.map.isWalkable(next2.x,next2.y)){
+        G.clickPath=[];
+      }
+    }
+  }
+
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+// --- INIT ---
+loadHallOfFame();
+G.state='title';
+requestAnimationFrame(gameLoop);
+
+</script>
+</body>
+</html>

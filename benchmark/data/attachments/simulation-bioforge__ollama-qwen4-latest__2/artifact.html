@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BioForge: Evolving 2D Ecosystem</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0a0e27; color: #e0e0e0; overflow: hidden; width: 100vw; height: 100vh; }
+        #app { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: 50px 1fr 180px; gap: 6px; padding: 6px; width: 100%; height: 100%; }
+        .panel { background: #1a1f3a; border: 1px solid #2a3f5f; border-radius: 6px; padding: 10px; overflow: auto; }
+        #header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; background: #1a1f3a; border: 1px solid #2a3f5f; border-radius: 6px; padding: 0 16px; }
+        h1 { font-size: 18px; color: #4a9eff; }
+        h2 { font-size: 12px; color: #6a9eff; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px; }
+        #simulation { grid-column: 1; grid-row: 2; position: relative; background: #0f1429; border: 1px solid #2a3f5f; border-radius: 6px; overflow: hidden; }
+        #canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+        #sidebar { grid-column: 2; grid-row: 2 / 4; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+        #controls { grid-column: 1; grid-row: 3; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+        .control-group { background: #141829; border: 1px solid #2a3f5f; border-radius: 4px; padding: 8px; }
+        .control-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+        .control-row:last-child { margin-bottom: 0; }
+        label { font-size: 11px; color: #a0a0a0; min-width: 70px; }
+        input[type="number"], input[type="text"], select { background: #0a0e27; border: 1px solid #2a3f5f; color: #e0e0e0; padding: 3px 6px; border-radius: 3px; font-size: 11px; }
+        input[type="range"] { flex: 1; min-width: 60px; }
+        button { background: #2a4f7f; border: 1px solid #3a6faf; color: #e0e0e0; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; transition: all 0.2s; }
+        button:hover { background: #3a6faf; }
+        button:active { background: #1a3f6f; }
+        button.danger { background: #7f2a2a; border-color: #af3a3a; }
+        button.danger:hover { background: #af3a3a; }
+        button.success { background: #2a7f2a; border-color: #3aaf3a; }
+        button.success:hover { background: #3aaf3a; }
+        #stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-size: 11px; }
+        .stat { background: #0a0e27; padding: 6px; border-radius: 3px; border: 1px solid #2a3f5f; text-align: center; }
+        .stat-label { color: #808080; font-size: 9px; text-transform: uppercase; }
+        .stat-value { color: #4a9eff; font-size: 14px; font-weight: bold; }
+        #charts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; height: 100%; }
+        .chart-container { background: #0a0e27; border: 1px solid #2a3f5f; border-radius: 3px; padding: 6px; position: relative; }
+        .chart-title { font-size: 9px; color: #808080; text-transform: uppercase; margin-bottom: 2px; }
+        canvas.chart { width: 100%; height: calc(100% - 16px); }
+        #inspector { font-size: 10px; line-height: 1.5; }
+        .inspector-row { display: flex; justify-content: space-between; padding: 1px 0; border-bottom: 1px solid #1a1f3a; }
+        .inspector-label { color: #808080; }
+        .inspector-value { color: #4a9eff; font-weight: bold; }
+        #event-log { font-size: 9px; font-family: 'Courier New', monospace; line-height: 1.3; max-height: 100%; overflow-y: auto; }
+        .log-entry { padding: 1px 0; border-bottom: 1px solid #0a0e27; }
+        .log-time { color: #606060; }
+        .log-msg { color: #a0a0a0; }
+        .log-msg.birth { color: #4aff4a; }
+        .log-msg.death { color: #ff4a4a; }
+        .log-msg.mutation { color: #ffaa4a; }
+        .log-msg.disaster { color: #ff4aff; }
+        .log-msg.info { color: #4a9eff; }
+        #genome-viewer { font-size: 9px; font-family: 'Courier New', monospace; background: #0a0e27; padding: 6px; border-radius: 3px; max-height: 120px; overflow-y: auto; }
+        .genome-gene { display: inline-block; margin-right: 6px; margin-bottom: 4px; padding: 2px 5px; background: #1a1f3a; border-radius: 3px; }
+        .genome-name { color: #808080; }
+        .genome-value { color: #4a9eff; font-weight: bold; }
+        #day-indicator { width: 16px; height: 16px; border-radius: 50%; display: inline-block; vertical-align: middle; margin-left: 8px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div id="header">
+            <h1>🧬 BioForge: Evolving Ecosystem <span id="day-indicator"></span></h1>
+            <div style="display: flex; gap: 6px; align-items: center;">
+                <input type="text" id="seed-input" placeholder="Seed" value="12345" style="width: 80px;">
+                <button id="seed-btn">Apply Seed</button>
+                <button id="reset-btn" class="danger">Reset</button>
+            </div>
+        </div>
+        <div id="simulation">
+            <canvas id="canvas"></canvas>
+        </div>
+        <div id="controls">
+            <div class="control-group">
+                <h2>Simulation Controls</h2>
+                <div class="control-row">
+                    <button id="play-pause-btn">▶ Play</button>
+                    <input type="range" id="speed-slider" min="0.1" max="5" step="0.1" value="1">
+                    <span id="speed-value" style="min-width: 35px; font-size: 11px;">1.0x</span>
+                </div>
+                <div class="control-row">
+                    <button id="spawn-herbivore-btn" class="success">Spawn Herbivore</button>
+                    <button id="spawn-carnivore-btn" class="danger">Spawn Carnivore</button>
+                    <button id="spawn-plant-btn">Spawn Plant</button>
+                    <button id="spawn-food-btn">Spawn Food</button>
+                </div>
+                <div class="control-row">
+                    <button id="disease-btn" class="danger">Disease</button>
+                    <button id="drought-btn" class="danger">Drought</button>
+                    <button id="bloom-btn" class="success">Algal Bloom</button>
+                    <button id="meteor-btn" class="danger">Meteor</button>
+                </div>
+            </div>
+            <div class="control-group">
+                <h2>Environment</h2>
+                <div id="stats">
+                    <div class="stat"><div class="stat-label">Time</div><div class="stat-value" id="time-stat">0</div></div>
+                    <div class="stat"><div class="stat-label">Temperature</div><div class="stat-value" id="temp-stat">20°C</div></div>
+                    <div class="stat"><div class="stat-label">Rainfall</div><div class="stat-value" id="rain-stat">0%</div></div>
+                    <div class="stat"><div class="stat-label">Day Phase</div><div class="stat-value" id="day-stat">Day</div></div>
+                </div>
+            </div>
+            <div class="control-group">
+                <h2>Population</h2>
+                <div id="stats">
+                    <div class="stat"><div class="stat-label">Herbivores</div><div class="stat-value" id="herbivore-stat">0</div></div>
+                    <div class="stat"><div class="stat-label">Carnivores</div><div class="stat-value" id="carnivore-stat">0</div></div>
+                    <div class="stat"><div class="stat-label">Plants</div><div class="stat-value" id="plant-stat">0</div></div>
+                    <div class="stat"><div class="stat-label">Food</div><div class="stat-value" id="food-stat">0</div></div>
+                </div>
+            </div>
+            <div class="control-group">
+                <h2>Average Traits</h2>
+                <div id="charts">
+                    <div class="chart-container">
+                        <div class="chart-title">Population Over Time</div>
+                        <canvas class="chart" id="population-chart"></canvas>
+                    </div>
+                    <div class="chart-container">
+                        <div class="chart-title">Average Speed</div>
+                        <canvas class="chart" id="speed-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="control-group">
+                <h2>Organism Inspector</h2>
+                <div id="inspector">Click an organism to inspect</div>
+                <div id="genome-viewer"></div>
+            </div>
+            <div class="control-group">
+                <h2>Event Log</h2>
+                <div id="event-log"></div>
+            </div>
+            <div class="control-group">
+                <h2>Data Management</h2>
+                <div class="control-row">
+                    <button id="save-btn">Save</button>
+                    <button id="load-btn">Load</button>
+                    <button id="export-btn">Export JSON</button>
+                    <button id="import-btn">Import JSON</button>
+                </div>
+            </div>
+        </div>
+        <div id="sidebar">
+            <div class="panel" style="flex: 1;">
+                <h2>Environment Settings</h2>
+                <div class="control-row">
+                    <label>Mutation Rate:</label>
+                    <input type="range" id="mutation-rate" min="0" max="1" step="0.01" value="0.1">
+                    <span id="mutation-rate-value" style="font-size:11px;">0.10</span>
+                </div>
+                <div class="control-row">
+                    <label>Food Spawn:</label>
+                    <input type="range" id="food-rate" min="0" max="10" step="0.5" value="2">
+                    <span id="food-rate-value" style="font-size:11px;">2.0</span>
+                </div>
+                <div class="control-row">
+                    <label>Day Speed:</label>
+                    <input type="range" id="day-speed" min="0.1" max="5" step="0.1" value="1">
+                    <span id="day-speed-value" style="font-size:11px;">1.0x</span>
+                </div>
+                <div class="control-row">
+                    <label>Gravity:</label>
+                    <input type="range" id="gravity" min="0" max="1" step="0.05" value="0">
+                    <span id="gravity-value" style="font-size:11px;">0.00</span>
+                </div>
+                <div class="control-row">
+                    <label>Obstacles:</label>
+                    <input type="range" id="obstacle-count" min="0" max="50" step="1" value="10">
+                    <span id="obstacle-count-value" style="font-size:11px;">10</span>
+                </div>
+                <div class="control-row">
+                    <label>Water Sources:</label>
+                    <input type="range" id="water-count" min="0" max="20" step="1" value="5">
+                    <span id="water-count-value" style="font-size:11px;">5</span>
+                </div>
+                <div class="control-row">
+                    <label>Disease Rate:</label>
+                    <input type="range" id="disease-rate" min="0" max="0.1" step="0.001" value="0.001">
+                    <span id="disease-rate-value" style="font-size:11px;">0.001</span>
+                </div>
+                <div class="control-row">
+                    <label>Plant Growth:</label>
+                    <input type="range" id="plant-growth" min="0" max="5" step="0.1" value="1">
+                    <span id="plant-growth-value" style="font-size:11px;">1.0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+    // Seeded random number generator (Mulberry32)
+    class SeededRandom {
+        constructor(seed) { this.state = seed; }
+        next() {
+            this.state = (this.state + 0x6D2B79F5) | 0;
+            let t = Math.imul(this.state ^ (this.state >>> 15), 1 | this.state);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+        range(min, max) { return min + this.next() * (max - min); }
+        int(min, max) { return Math.floor(this.range(min, max + 1)); }
+        pick(arr) { return arr[this.int(0, arr.length - 1)]; }
+    }
+
+    // Genome class
+    class Genome {
+        constructor(random, baseGenome = null) {
+            if (baseGenome) {
+                this.size = this.mutate(baseGenome.size, random);
+                this.speed = this.mutate(baseGenome.speed, random);
+                this.vision = this.mutate(baseGenome.vision, random);
+                this.metabolism = this.mutate(baseGenome.metabolism, random);
+                this.reproThreshold = this.mutate(baseGenome.reproThreshold, random);
+                this.aggression = this.mutate(baseGenome.aggression, random);
+                this.mutationRate = this.mutate(baseGenome.mutationRate, random);
+                this.lifespan = this.mutate(baseGenome.lifespan, random);
+            } else {
+                this.size = random.range(0.3, 2.5);
+                this.speed = random.range(0.3, 2.5);
+                this.vision = random.range(15, 120);
+                this.metabolism = random.range(0.3, 2.0);
+                this.reproThreshold = random.range(40, 180);
+                this.aggression = random.range(0, 1);
+                this.mutationRate = random.range(0.01, 0.3);
+                this.lifespan = random.range(80, 600);
+            }
+        }
+        mutate(value, random) {
+            if (random.next() < this.mutationRate) {
+                return Math.max(0.01, value * (1 + random.range(-0.3, 0.3)));
+            }
+            return value;
+        }
+        toArray() {
+            return [this.size, this.speed, this.vision, this.metabolism, this.reproThreshold, this.aggression, this.mutationRate, this.lifespan];
+        }
+        static fromArray(arr) {
+            const g = new Genome(null);
+            g.size = arr[0]; g.speed = arr[1]; g.vision = arr[2]; g.metabolism = arr[3];
+            g.reproThreshold = arr[4]; g.aggression = arr[5]; g.mutationRate = arr[6]; g.lifespan = arr[7];
+            return g;
+        }
+    }
+
+    // Food item
+    class Food {
+        constructor(x, y, energy, random) {
+            this.x = x; this.y = y; this.energy = energy; this.alive = true;
+        }
+    }
+
+    // Water source
+    class WaterSource {
+        constructor(x, y, radius) {
+            this.x = x; this.y = y; this.radius = radius;
+        }
+    }
+
+    // Obstacle
+    class Obstacle {
+        constructor(x, y, radius) {
+            this.x = x; this.y = y; this.radius = radius;
+        }
+    }
+
+    // Organism class
+    class Organism {
+        constructor(x, y, genome, type, random) {
+            this.x = x; this.y = y; this.genome = genome; this.type = type;
+            this.energy = type === 'plant' ? 80 : 60;
+            this.age = 0; this.alive = true; this.id = Math.random();
+            this.vx = random.range(-1, 1); this.vy = random.range(-1, 1);
+            this.diseased = false; this.diseaseTimer = 0;
+            this.reproduceTimer = 0;
+        }
+        update(world) {
+            if (!this.alive) return;
+            this.age++;
+            if (this.age > this.genome.lifespan) { this.die(world, 'old age'); return; }
+            let metabolismCost = this.genome.metabolism * 0.08;
+            if (this.diseased) {
+                this.diseaseTimer++;
+                metabolismCost *= 1.5;
+                if (this.diseaseTimer > 50) { this.die(world, 'disease'); return; }
+            }
+            this.energy -= metabolismCost;
+            if (this.energy <= 0) { this.die(world, 'starvation'); return; }
+            if (this.type === 'plant') {
+                this.updatePlant(world);
+            } else {
+                this.updateAnimal(world);
+            }
+        }
+        updatePlant(world) {
+            let growthRate = parseFloat(document.getElementById('plant-growth').value) * 0.05;
+            let rainBonus = world.rainfall / 100;
+            this.energy += growthRate * (1 + rainBonus * 2);
+            if (this.energy > 120 && world.random.next() < 0.008 * (1 + rainBonus)) {
+                this.reproduce(world);
+            }
+        }
+        updateAnimal(world) {
+            this.reproduceTimer++;
+            this.threatAvoidance(world);
+            this.foodSeeking(world);
+            this.move(world);
+            this.drinkWater(world);
+            if (this.energy > this.genome.reproThreshold && this.reproduceTimer > 20 && world.random.next() < 0.015) {
+                this.reproduce(world);
+                this.reproduceTimer = 0;
+            }
+        }
+        threatAvoidance(world) {
+            const vision = this.genome.vision;
+            const nearby = world.spatialHash.query(this.x, this.y, vision);
+            let avoidX = 0, avoidY = 0;
+            for (let i = 0; i < nearby.length; i++) {
+                const other = nearby[i];
+                if (other === this || !other.alive) continue;
+                if (this.type === 'herbivore' && other.type === 'carnivore') {
+                    const dx = this.x - other.x, dy = this.y - other.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < vision && dist > 0) {
+                        const force = (vision - dist) / vision;
+                        avoidX += (dx / dist) * force * 0.3;
+                        avoidY += (dy / dist) * force * 0.3;
+                    }
+                } else if (this.type === 'carnivore' && other.type === 'carnivore' && other.genome.aggression > this.genome.aggression) {
+                    const dx = this.x - other.x, dy = this.y - other.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < vision * 0.5 && dist > 0) {
+                        const force = (vision * 0.5 - dist) / (vision * 0.5);
+                        avoidX += (dx / dist) * force * 0.15;
+                        avoidY += (dy / dist) * force * 0.15;
+                    }
+                }
+            }
+            this.vx += avoidX;
+            this.vy += avoidY;
+        }
+        foodSeeking(world) {
+            const vision = this.genome.vision;
+            const nearby = world.spatialHash.query(this.x, this.y, vision);
+            let targetX = 0, targetY = 0, foundTarget = false;
+            let closestDist = Infinity;
+            for (let i = 0; i < nearby.length; i++) {
+                const other = nearby[i];
+                if (other === this || !other.alive) continue;
+                let isFood = false;
+                if (this.type === 'herbivore' && other.type === 'plant') isFood = true;
+                else if (this.type === 'carnivore' && other.type === 'herbivore') isFood = true;
+                if (isFood) {
+                    const dx = other.x - this.x, dy = other.y - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < vision && dist < closestDist) {
+                        closestDist = dist;
+                        targetX = dx; targetY = dy;
+                        foundTarget = true;
+                        if (dist < 4 + this.genome.size) {
+                            this.energy += other.energy * 0.6;
+                            other.die(world, 'eaten');
+                            foundTarget = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (foundTarget) {
+                const mag = Math.sqrt(targetX * targetX + targetY * targetY);
+                if (mag > 0) {
+                    this.vx += (targetX / mag) * 0.15 * this.genome.speed;
+                    this.vy += (targetY / mag) * 0.15 * this.genome.speed;
+                }
+            }
+            // Also check food items
+            const foodNearby = world.spatialHash.queryFood(this.x, this.y, vision);
+            for (let i = 0; i < foodNearby.length; i++) {
+                const food = foodNearby[i];
+                if (!food.alive) continue;
+                const dx = food.x - this.x, dy = food.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 4 + this.genome.size) {
+                    this.energy += food.energy;
+                    food.alive = false;
+                    break;
+                }
+                if (dist < vision) {
+                    const mag = Math.sqrt(dx * dx + dy * dy);
+                    if (mag > 0) {
+                        this.vx += (dx / mag) * 0.1;
+                        this.vy += (dy / mag) * 0.1;
+                    }
+                }
+            }
+        }
+        move(world) {
+            const speed = this.genome.speed * world.speedMultiplier;
+            this.vx += world.random.range(-0.08, 0.08);
+            this.vy += world.random.range(-0.08, 0.08);
+            this.vy += world.gravity * 0.05;
+            const mag = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+            if (mag > speed) { this.vx = (this.vx / mag) * speed; this.vy = (this.vy / mag) * speed; }
+            this.vx *= 0.95; this.vy *= 0.95;
+            this.x += this.vx; this.y += this.vy;
+            // Bounce off obstacles
+            for (let i = 0; i < world.obstacles.length; i++) {
+                const obs = world.obstacles[i];
+                const dx = this.x - obs.x, dy = this.y - obs.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const minDist = obs.radius + this.genome.size;
+                if (dist < minDist && dist > 0) {
+                    const nx = dx / dist, ny = dy / dist;
+                    this.x = obs.x + nx * minDist;
+                    this.y = obs.y + ny * minDist;
+                    this.vx = nx * Math.abs(this.vx) * 0.5;
+                    this.vy = ny * Math.abs(this.vy) * 0.5;
+                }
+            }
+            if (this.x < 0) { this.x = 0; this.vx = Math.abs(this.vx); }
+            if (this.x > world.width) { this.x = world.width; this.vx = -Math.abs(this.vx); }
+            if (this.y < 0) { this.y = 0; this.vy = Math.abs(this.vy); }
+            if (this.y > world.height) { this.y = world.height; this.vy = -Math.abs(this.vy); }
+        }
+        drinkWater(world) {
+            for (let i = 0; i < world.waterSources.length; i++) {
+                const water = world.waterSources[i];
+                const dx = this.x - water.x, dy = this.y - water.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < water.radius + 5) {
+                    this.energy = Math.min(this.energy + 0.5, this.genome.reproThreshold * 1.5);
+                    break;
+                }
+            }
+        }
+        reproduce(world) {
+            this.energy *= 0.4;
+            const mutatedGenome = new Genome(world.random, this.genome);
+            const child = new Organism(
+                this.x + world.random.range(-5, 5),
+                this.y + world.random.range(-5, 5),
+                mutatedGenome, this.type, world.random
+            );
+            child.energy = this.energy * 0.8;
+            world.addOrganism(child);
+            if (world.random.next() < 0.05) {
+                world.logEvent('birth', `${this.type} born at (${this.x.toFixed(0)},${this.y.toFixed(0)})`);
+            }
+        }
+        die(world, cause) {
+            if (!this.alive) return;
+            this.alive = false;
+            if (world.random.next() < 0.03) {
+                world.logEvent('death', `${this.type} died (${cause})`);
+            }
+        }
+        getColor() {
+            if (!this.alive) return '#333';
+            if (this.diseased) return '#ff00ff';
+            if (this.type === 'plant') {
+                const g = Math.min(255, Math.floor(80 + this.energy * 1.2));
+                return `rgb(30, ${g}, 30)`;
+            } else if (this.type === 'herbivore') {
+                const b = Math.min(255, Math.floor(80 + this.genome.vision * 1.5));
+                const e = Math.min(255, Math.floor(this.energy));
+                return `rgb(${Math.floor(e * 0.3)}, ${Math.floor(60 + e * 0.3)}, ${b})`;
+            } else {
+                const r = Math.min(255, Math.floor(120 + this.genome.aggression * 135));
+                return `rgb(${r}, ${Math.floor(30 + this.energy * 0.2)}, ${Math.floor(30 + this.energy * 0.1)})`;
+            }
+        }
+        getSize() { return 1.5 + this.genome.size * 2; }
+    }
+
+    // Spatial Hash
+    class SpatialHash {
+        constructor(cellSize) {
+            this.cellSize = cellSize;
+            this.grid = new Map();
+            this.foodGrid = new Map();
+        }
+        clear() { this.grid.clear(); this.foodGrid.clear(); }
+        getKey(x, y) { return ((Math.floor(x / this.cellSize) * 73856093) ^ (Math.floor(y / this.cellSize) * 19349663)) | 0; }
+        insert(organism) {
+            const key = this.getKey(organism.x, organism.y);
+            let cell = this.grid.get(key);
+            if (!cell) { cell = []; this.grid.set(key, cell); }
+            cell.push(organism);
+        }
+        insertFood(food) {
+            const key = this.getKey(food.x, food.y);
+            let cell = this.foodGrid.get(key);
+            if (!cell) { cell = []; this.foodGrid.set(key, cell); }
+            cell.push(food);
+        }
+        query(x, y, radius) {
+            const results = [];
+            const cellRadius = Math.ceil(radius / this.cellSize);
+            const cx = Math.floor(x / this.cellSize);
+            const cy = Math.floor(y / this.cellSize);
+            for (let dx = -cellRadius; dx <= cellRadius; dx++) {
+                for (let dy = -cellRadius; dy <= cellRadius; dy++) {
+                    const key = (((cx + dx) * 73856093) ^ ((cy + dy) * 19349663)) | 0;
+                    const cell = this.grid.get(key);
+                    if (cell) {
+                        for (let i = 0; i < cell.length; i++) results.push(cell[i]);
+                    }
+                }
+            }
+            return results;
+        }
+        queryFood(x, y, radius) {
+            const results = [];
+            const cellRadius = Math.ceil(radius / this.cellSize);
+            const cx = Math.floor(x / this.cellSize);
+            const cy = Math.floor(y / this.cellSize);
+            for (let dx = -cellRadius; dx <= cellRadius; dx++) {
+                for (let dy = -cellRadius; dy <= cellRadius; dy++) {
+                    const key = (((cx + dx) * 73856093) ^ ((cy + dy) * 19349663)) | 0;
+                    const cell = this.foodGrid.get(key);
+                    if (cell) {
+                        for (let i = 0; i < cell.length; i++) results.push(cell[i]);
+                    }
+                }
+            }
+            return results;
+        }
+    }
+
+    // World
+    class World {
+        constructor(width, height, seed) {
+            this.width = width; this.height = height; this.seed = seed;
+            this.random = new SeededRandom(seed);
+            this.organisms = []; this.foodItems = []; this.obstacles = []; this.waterSources = [];
+            this.spatialHash = new SpatialHash(60);
+            this.time = 0; this.speedMultiplier = 1; this.gravity = 0;
+            this.temperature = 20; this.rainfall = 0;
+            this.eventLog = []; this.selectedOrganism = null;
+            this.dayPhase = 0;
+            this.stats = { herbivores: 0, carnivores: 0, plants: 0, food: 0, avgSpeed: 0, avgVision: 0, avgAggression: 0, avgSize: 0, avgMetabolism: 0, avgLifespan: 0, history: [] };
+        }
+        addOrganism(organism) { this.organisms.push(organism); }
+        addFood(food) { this.foodItems.push(food); }
+        logEvent(type, message) {
+            this.eventLog.unshift({ time: this.time, type: type, message: message });
+            if (this.eventLog.length > 80) this.eventLog.pop();
+        }
+        update() {
+            this.time++;
+            this.dayPhase = (this.time * 0.002) % (Math.PI * 2);
+            this.temperature = 20 + Math.sin(this.dayPhase) * 15;
+            this.rainfall = Math.max(0, Math.sin(this.time * 0.003) * 60 + Math.sin(this.time * 0.007) * 20);
+            this.rainfall = Math.min(100, Math.max(0, this.rainfall));
+            // Spatial hash rebuild
+            this.spatialHash.clear();
+            for (let i = 0; i < this.organisms.length; i++) {
+                if (this.organisms[i].alive) this.spatialHash.insert(this.organisms[i]);
+            }
+            for (let i = 0; i < this.foodItems.length; i++) {
+                if (this.foodItems[i].alive) this.spatialHash.insertFood(this.foodItems[i]);
+            }
+            // Update organisms
+            for (let i = 0; i < this.organisms.length; i++) {
+                this.organisms[i].update(this);
+            }
+            // Remove dead
+            this.organisms = this.organisms.filter(o => o.alive);
+            this.foodItems = this.foodItems.filter(f => f.alive);
+            // Spawn
+            this.spawnResources();
+            this.checkDisease();
+            this.updateStats();
+        }
+        spawnResources() {
+            const foodRate = parseFloat(document.getElementById('food-rate').value);
+            const diseaseRate = parseFloat(document.getElementById('disease-rate').value);
+            // Spawn food items
+            if (this.random.next() < foodRate * 0.005) {
+                const x = this.random.range(0, this.width);
+                const y = this.random.range(0, this.height);
+                this.addFood(new Food(x, y, this.random.range(10, 30), this.random));
+            }
+            // Spawn plants based on rainfall
+            const plantGrowth = parseFloat(document.getElementById('plant-growth').value);
+            if (this.random.next() < 0.003 * plantGrowth * (1 + this.rainfall / 50)) {
+                const x = this.random.range(0, this.width);
+                const y = this.random.range(0, this.height);
+                const genome = new Genome(this.random);
+                this.addOrganism(new Organism(x, y, genome, 'plant', this.random));
+            }
+            // Random disease
+            if (this.random.next() < diseaseRate) {
+                const animals = this.organisms.filter(o => o.alive && o.type !== 'plant');
+                if (animals.length > 0) {
+                    const victim = animals[this.random.int(0, animals.length - 1)];
+                    if (victim && !victim.diseased) {
+                        victim.diseased = true;
+                        victim.diseaseTimer = 0;
+                        this.logEvent('disaster', `Disease spread to a ${victim.type}`);
+                    }
+                }
+            }
+        }
+        checkDisease() {
+            if (this.time % 30 !== 0) return;
+            const diseased = this.organisms.filter(o => o.alive && o.diseased);
+            if (diseased.length === 0) return;
+            for (let i = 0; i < diseased.length; i++) {
+                const d = diseased[i];
+                const nearby = this.spatialHash.query(d.x, d.y, 15);
+                for (let j = 0; j < nearby.length; j++) {
+                    const other = nearby[j];
+                    if (other !== d && other.alive && !other.diseased && other.type === d.type && this.random.next() < 0.02) {
+                        other.diseased = true;
+                        other.diseaseTimer = 0;
+                    }
+                }
+            }
+        }
+        updateStats() {
+            let h = 0, c = 0, p = 0, spd = 0, vis = 0, agg = 0, sz = 0, met = 0, ls = 0;
+            for (let i = 0; i < this.organisms.length; i++) {
+                const o = this.organisms[i];
+                if (!o.alive) continue;
+                if (o.type === 'herbivore') h++;
+                else if (o.type === 'carnivore') c++;
+                else p++;
+                if (o.type !== 'plant') {
+                    spd += o.genome.speed; vis += o.genome.vision; agg += o.genome.aggression;
+                    met += o.genome.metabolism; ls += o.genome.lifespan;
+                }
+                sz += o.genome.size;
+            }
+            const animalCount = h + c;
+            this.stats.herbivores = h; this.stats.carnivores = c; this.stats.plants = p;
+            this.stats.food = this.foodItems.length;
+            if (animalCount > 0) {
+                this.stats.avgSpeed = spd / animalCount;
+                this.stats.avgVision = vis / animalCount;
+                this.stats.avgAggression = agg / animalCount;
+                this.stats.avgMetabolism = met / animalCount;
+                this.stats.avgLifespan = ls / animalCount;
+            }
+            const total = h + c + p;
+            this.stats.avgSize = total > 0 ? sz / total : 0;
+            if (this.time % 10 === 0) {
+                this.stats.history.push({
+                    time: this.time, herbivores: h, carnivores: c, plants: p,
+                    avgSpeed: this.stats.avgSpeed, avgVision: this.stats.avgVision,
+                    avgAggression: this.stats.avgAggression, avgSize: this.stats.avgSize
+                });
+                if (this.stats.history.length > 300) this.stats.history.shift();
+            }
+        }
+        save() {
+            const data = {
+                seed: this.seed, time: this.time,
+                organisms: this.organisms.filter(o => o.alive).map(o => ({
+                    x: o.x, y: o.y, genome: o.genome.toArray(), type: o.type, energy: o.energy, age: o.age, diseased: o.diseased
+                })),
+                food: this.foodItems.filter(f => f.alive).map(f => ({ x: f.x, y: f.y, energy: f.energy })),
+                obstacles: this.obstacles.map(o => ({ x: o.x, y: o.y, radius: o.radius })),
+                water: this.waterSources.map(w => ({ x: w.x, y: w.y, radius: w.radius }))
+            };
+            localStorage.setItem('bioforge-save', JSON.stringify(data));
+            this.logEvent('info', 'Simulation saved to localStorage');
+        }
+        load() {
+            const dataStr = localStorage.getItem('bioforge-save');
+            if (!dataStr) { this.logEvent('info', 'No save found'); return; }
+            const data = JSON.parse(dataStr);
+            this.seed = data.seed; this.time = data.time;
+            this.random = new SeededRandom(this.seed);
+            this.organisms = data.organisms.map(o => {
+                const org = new Organism(o.x, o.y, Genome.fromArray(o.genome), o.type, this.random);
+                org.energy = o.energy; org.age = o.age; org.diseased = o.diseased || false;
+                return org;
+            });
+            this.foodItems = (data.food || []).map(f => new Food(f.x, f.y, f.energy, this.random));
+            this.obstacles = (data.obstacles || []).map(o => new Obstacle(o.x, o.y, o.radius));
+            this.waterSources = (data.water || []).map(w => new WaterSource(w.x, w.y, w.radius));
+            this.logEvent('info', 'Simulation loaded from localStorage');
+        }
+        exportJSON() {
+            const data = {
+                seed: this.seed, time: this.time,
+                organisms: this.organisms.filter(o => o.alive).map(o => ({
+                    x: o.x, y: o.y, genome: o.genome.toArray(), type: o.type, energy: o.energy, age: o.age
+                })),
+                food: this.foodItems.filter(f => f.alive).map(f => ({ x: f.x, y: f.y, energy: f.energy })),
+                obstacles: this.obstacles.map(o => ({ x: o.x, y: o.y, radius: o.radius })),
+                water: this.waterSources.map(w => ({ x: w.x, y: w.y, radius: w.radius }))
+            };
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'bioforge-export.json'; a.click();
+            URL.revokeObjectURL(url);
+            this.logEvent('info', 'Exported to JSON');
+        }
+        importJSON(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = JSON.parse(e.target.result);
+                this.seed = data.seed; this.time = data.time;
+                this.random = new SeededRandom(this.seed);
+                this.organisms = data.organisms.map(o => {
+                    const org = new Organism(o.x, o.y, Genome.fromArray(o.genome), o.type, this.random);
+                    org.energy = o.energy; org.age = o.age;
+                    return org;
+                });
+                this.foodItems = (data.food || []).map(f => new Food(f.x, f.y, f.energy, this.random));
+                this.obstacles = (data.obstacles || []).map(o => new Obstacle(o.x, o.y, o.radius));
+                this.waterSources = (data.water || []).map(w => new WaterSource(w.x, w.y, w.radius));
+                this.logEvent('info', 'Imported from JSON');
+            };
+            reader.readAsText(file);
+        }
+    }
+
+    // Renderer
+    class Renderer {
+        constructor(canvas, world) {
+            this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.world = world;
+            this.resize();
+            window.addEventListener('resize', () => this.resize());
+        }
+        resize() {
+            const rect = this.canvas.parentElement.getBoundingClientRect();
+            this.canvas.width = rect.width; this.canvas.height = rect.height;
+        }
+        render() {
+            const ctx = this.ctx; const world = this.world;
+            const w = this.canvas.width, h = this.canvas.height;
+            // Day/night background
+            const dayLight = Math.sin(world.dayPhase);
+            const bgR = Math.floor(10 + dayLight * 15);
+            const bgG = Math.floor(14 + dayLight * 20);
+            const bgB = Math.floor(39 + dayLight * 10);
+            ctx.fillStyle = `rgb(${bgR},${bgG},${bgB})`;
+            ctx.fillRect(0, 0, w, h);
+            // Rain effect
+            if (world.rainfall > 20) {
+                ctx.fillStyle = `rgba(100,150,255,${world.rainfall / 800})`;
+                ctx.fillRect(0, 0, w, h);
+            }
+            // Temperature overlay
+            const tempDiff = Math.abs(world.temperature - 20) / 30;
+            if (tempDiff > 0.1) {
+                ctx.fillStyle = world.temperature > 20 ? `rgba(255,50,0,${tempDiff * 0.05})` : `rgba(50,50,255,${tempDiff * 0.05})`;
+                ctx.fillRect(0, 0, w, h);
+            }
+            // Draw water sources
+            for (let i = 0; i < world.waterSources.length; i++) {
+                const water = world.waterSources[i];
+                const grad = ctx.createRadialGradient(water.x, water.y, 0, water.x, water.y, water.radius);
+                grad.addColorStop(0, 'rgba(30,100,200,0.6)');
+                grad.addColorStop(1, 'rgba(30,100,200,0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath(); ctx.arc(water.x, water.y, water.radius, 0, Math.PI * 2); ctx.fill();
+            }
+            // Draw obstacles
+            ctx.fillStyle = '#3a3a3a';
+            for (let i = 0; i < world.obstacles.length; i++) {
+                const obs = world.obstacles[i];
+                ctx.beginPath(); ctx.arc(obs.x, obs.y, obs.radius, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = '#5a5a5a'; ctx.lineWidth = 1; ctx.stroke();
+            }
+            // Draw food items
+            ctx.fillStyle = '#ffdd44';
+            for (let i = 0; i < world.foodItems.length; i++) {
+                const food = world.foodItems[i];
+                if (!food.alive) continue;
+                ctx.beginPath(); ctx.arc(food.x, food.y, 2, 0, Math.PI * 2); ctx.fill();
+            }
+            // Draw organisms
+            for (let i = 0; i < world.organisms.length; i++) {
+                const org = world.organisms[i];
+                if (!org.alive) continue;
+                ctx.fillStyle = org.getColor();
+                const size = org.getSize();
+                ctx.beginPath(); ctx.arc(org.x, org.y, size, 0, Math.PI * 2); ctx.fill();
+                if (org === world.selectedOrganism) {
+                    ctx.strokeStyle = '#ffff00'; ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(org.x, org.y, size + 3, 0, Math.PI * 2); ctx.stroke();
+                }
+            }
+        }
+    }
+
+    // Chart Renderer
+    class ChartRenderer {
+        constructor(canvas) { this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.resize(); window.addEventListener('resize', () => this.resize()); }
+        resize() {
+            const rect = this.canvas.parentElement.getBoundingClientRect();
+            this.canvas.width = rect.width - 12; this.canvas.height = Math.max(40, rect.height - 20);
+        }
+        drawLine(data, key, color) {
+            const ctx = this.ctx; const width = this.canvas.width; const height = this.canvas.height;
+            ctx.clearRect(0, 0, width, height);
+            if (data.length < 2) return;
+            const values = data.map(d => d[key]);
+            const max = Math.max(...values); const min = Math.min(...values);
+            const range = max - min || 1;
+            ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+            for (let i = 0; i < data.length; i++) {
+                const x = (i / (data.length - 1)) * width;
+                const y = height - ((values[i] - min) / range) * (height - 4) - 2;
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        }
+    }
+
+    // Main App
+    class App {
+        constructor() {
+            this.seed = 12345;
+            this.world = new World(800, 600, this.seed);
+            this.renderer = new Renderer(document.getElementById('canvas'), this.world);
+            this.populationChart = new ChartRenderer(document.getElementById('population-chart'));
+            this.speedChart = new ChartRenderer(document.getElementById('speed-chart'));
+            this.paused = true;
+            this.setupEventListeners();
+            this.initializeWorld();
+            this.gameLoop();
+        }
+        setupEventListeners() {
+            document.getElementById('play-pause-btn').addEventListener('click', () => this.togglePause());
+            document.getElementById('speed-slider').addEventListener('input', (e) => this.updateSpeed(e.target.value));
+            document.getElementById('seed-btn').addEventListener('click', () => this.applySeed());
+            document.getElementById('reset-btn').addEventListener('click', () => this.reset());
+            document.getElementById('spawn-herbivore-btn').addEventListener('click', () => this.spawnOrganism('herbivore'));
+            document.getElementById('spawn-carnivore-btn').addEventListener('click', () => this.spawnOrganism('carnivore'));
+            document.getElementById('spawn-plant-btn').addEventListener('click', () => this.spawnOrganism('plant'));
+            document.getElementById('spawn-food-btn').addEventListener('click', () => this.spawnFood());
+            document.getElementById('disease-btn').addEventListener('click', () => this.triggerDisease());
+            document.getElementById('drought-btn').addEventListener('click', () => this.triggerDrought());
+            document.getElementById('bloom-btn').addEventListener('click', () => this.triggerBloom());
+            document.getElementById('meteor-btn').addEventListener('click', () => this.triggerMeteor());
+            document.getElementById('save-btn').addEventListener('click', () => this.world.save());
+            document.getElementById('load-btn').addEventListener('click', () => this.world.load());
+            document.getElementById('export-btn').addEventListener('click', () => this.world.exportJSON());
+            document.getElementById('import-btn').addEventListener('click', () => this.importJSON());
+            document.getElementById('mutation-rate').addEventListener('input', (e) => { document.getElementById('mutation-rate-value').textContent = parseFloat(e.target.value).toFixed(2); });
+            document.getElementById('food-rate').addEventListener('input', (e) => { document.getElementById('food-rate-value').textContent = parseFloat(e.target.value).toFixed(1); });
+            document.getElementById('day-speed').addEventListener('input', (e) => { document.getElementById('day-speed-value').textContent = parseFloat(e.target.value).toFixed(1) + 'x'; });
+            document.getElementById('gravity').addEventListener('input', (e) => { this.world.gravity = parseFloat(e.target.value); document.getElementById('gravity-value').textContent = parseFloat(e.target.value).toFixed(2); });
+            document.getElementById('obstacle-count').addEventListener('input', (e) => { document.getElementById('obstacle-count-value').textContent = e.target.value; this.rebuildObstacles(); });
+            document.getElementById('water-count').addEventListener('input', (e) => { document.getElementById('water-count-value').textContent = e.target.value; this.rebuildWater(); });
+            document.getElementById('disease-rate').addEventListener('input', (e) => { document.getElementById('disease-rate-value').textContent = parseFloat(e.target.value).toFixed(3); });
+            document.getElementById('plant-growth').addEventListener('input', (e) => { document.getElementById('plant-growth-value').textContent = parseFloat(e.target.value).toFixed(1); });
+            document.getElementById('canvas').addEventListener('click', (e) => this.handleCanvasClick(e));
+        }
+        initializeWorld() {
+            this.rebuildObstacles();
+            this.rebuildWater();
+            for (let i = 0; i < 150; i++) this.spawnOrganism('plant');
+            for (let i = 0; i < 80; i++) this.spawnOrganism('herbivore');
+            for (let i = 0; i < 30; i++) this.spawnOrganism('carnivore');
+            for (let i = 0; i < 50; i++) this.spawnFood();
+        }
+        rebuildObstacles() {
+            const count = parseInt(document.getElementById('obstacle-count').value);
+            this.world.obstacles = [];
+            for (let i = 0; i < count; i++) {
+                const x = this.world.random.range(50, this.world.width - 50);
+                const y = this.world.random.range(50, this.world.height - 50);
+                const radius = this.world.random.range(10, 30);
+                this.world.obstacles.push(new Obstacle(x, y, radius));
+            }
+        }
+        rebuildWater() {
+            const count = parseInt(document.getElementById('water-count').value);
+            this.world.waterSources = [];
+            for (let i = 0; i < count; i++) {
+                const x = this.world.random.range(50, this.world.width - 50);
+                const y = this.world.random.range(50, this.world.height - 50);
+                const radius = this.world.random.range(20, 50);
+                this.world.waterSources.push(new WaterSource(x, y, radius));
+            }
+        }
+        togglePause() {
+            this.paused = !this.paused;
+            document.getElementById('play-pause-btn').textContent = this.paused ? '▶ Play' : '⏸ Pause';
+        }
+        updateSpeed(value) {
+            this.world.speedMultiplier = parseFloat(value);
+            document.getElementById('speed-value').textContent = parseFloat(value).toFixed(1) + 'x';
+        }
+        applySeed() {
+            const seedInput = document.getElementById('seed-input').value;
+            this.seed = parseInt(seedInput) || 12345;
+            this.world = new World(this.world.width, this.world.height, this.seed);
+            this.initializeWorld();
+            this.world.logEvent('info', `Seed applied: ${this.seed}`);
+        }
+        reset() {
+            this.world = new World(this.world.width, this.world.height, this.seed);
+            this.initializeWorld();
+            this.world.logEvent('info', 'Simulation reset');
+        }
+        spawnOrganism(type) {
+            const x = this.world.random.range(10, this.world.width - 10);
+            const y = this.world.random.range(10, this.world.height - 10);
+            const genome = new Genome(this.world.random);
+            this.world.addOrganism(new Organism(x, y, genome, type, this.world.random));
+        }
+        spawnFood() {
+            const x = this.world.random.range(0, this.world.width);
+            const y = this.world.random.range(0, this.world.height);
+            this.world.addFood(new Food(x, y, this.world.random.range(15, 40), this.world.random));
+        }
+        triggerDisease() {
+            const animals = this.world.organisms.filter(o => o.alive && o.type !== 'plant');
+            let count = 0;
+            for (let i = 0; i < animals.length * 0.2; i++) {
+                const idx = this.world.random.int(0, animals.length - 1);
+                if (animals[idx] && animals[idx].alive && !animals[idx].diseased) {
+                    animals[idx].diseased = true; animals[idx].diseaseTimer = 0; count++;
+                }
+            }
+            this.world.logEvent('disaster', `Disease outbreak! ${count} infected`);
+        }
+        triggerDrought() {
+            const plants = this.world.organisms.filter(o => o.alive && o.type === 'plant');
+            let count = 0;
+            for (let i = 0; i < plants.length * 0.4; i++) {
+                const idx = this.world.random.int(0, plants.length - 1);
+                if (plants[idx] && plants[idx].alive) { plants[idx].die(this.world, 'drought'); count++; }
+            }
+            this.world.rainfall = 0;
+            this.world.logEvent('disaster', `Drought! ${count} plants killed`);
+        }
+        triggerBloom() {
+            for (let i = 0; i < 60; i++) this.spawnOrganism('plant');
+            this.world.logEvent('disaster', 'Algal bloom! 60 plants spawned');
+        }
+        triggerMeteor() {
+            const cx = this.world.random.range(100, this.world.width - 100);
+            const cy = this.world.random.range(100, this.world.height - 100);
+            const radius = this.world.random.range(50, 150);
+            let killed = 0;
+            for (let i = 0; i < this.world.organisms.length; i++) {
+                const o = this.world.organisms[i];
+                if (!o.alive) continue;
+                const dx = o.x - cx, dy = o.y - cy;
+                if (Math.sqrt(dx * dx + dy * dy) < radius) { o.die(this.world, 'meteor'); killed++; }
+            }
+            this.world.obstacles.push(new Obstacle(cx, cy, radius * 0.3));
+            this.world.logEvent('disaster', `Meteor impact! ${killed} organisms killed`);
+        }
+        handleCanvasClick(e) {
+            const rect = e.target.getBoundingClientRect();
+            const x = e.clientX - rect.left; const y = e.clientY - rect.top;
+            let closest = null; let closestDist = Infinity;
+            for (let i = 0; i < this.world.organisms.length; i++) {
+                const org = this.world.organisms[i];
+                if (!org.alive) continue;
+                const dx = org.x - x, dy = org.y - y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < closestDist) { closest = org; closestDist = dist; }
+            }
+            if (closest && closestDist < 25) { this.world.selectedOrganism = closest; this.updateInspector(); }
+            else { this.world.selectedOrganism = null; this.updateInspector(); }
+        }
+        updateInspector() {
+            const inspector = document.getElementById('inspector');
+            const genomeViewer = document.getElementById('genome-viewer');
+            if (!this.world.selectedOrganism || !this.world.selectedOrganism.alive) {
+                inspector.innerHTML = 'Click an organism to inspect'; genomeViewer.innerHTML = ''; return;
+            }
+            const org = this.world.selectedOrganism;
+            inspector.innerHTML = `
+                <div class="inspector-row"><span class="inspector-label">Type:</span><span class="inspector-value">${org.type}</span></div>
+                <div class="inspector-row"><span class="inspector-label">Position:</span><span class="inspector-value">(${org.x.toFixed(1)}, ${org.y.toFixed(1)})</span></div>
+                <div class="inspector-row"><span class="inspector-label">Energy:</span><span class="inspector-value">${org.energy.toFixed(1)}</span></div>
+                <div class="inspector-row"><span class="inspector-label">Age:</span><span class="inspector-value">${org.age}</span></div>
+                <div class="inspector-row"><span class="inspector-label">Diseased:</span><span class="inspector-value">${org.diseased ? 'Yes' : 'No'}</span></div>
+                <div class="inspector-row"><span class="inspector-label">Velocity:</span><span class="inspector-value">(${org.vx.toFixed(2)}, ${org.vy.toFixed(2)})</span></div>
+            `;
+            genomeViewer.innerHTML = `
+                <span class="genome-gene"><span class="genome-name">Size:</span><span class="genome-value">${org.genome.size.toFixed(3)}</span></span>
+                <span class="genome-gene"><span class="genome-name">Speed:</span><span class="genome-value">${org.genome.speed.toFixed(3)}</span></span>
+                <span class="genome-gene"><span class="genome-name">Vision:</span><span class="genome-value">${org.genome.vision.toFixed(1)}</span></span>
+                <span class="genome-gene"><span class="genome-name">Metabolism:</span><span class="genome-value">${org.genome.metabolism.toFixed(3)}</span></span>
+                <span class="genome-gene"><span class="genome-name">Repro:</span><span class="genome-value">${org.genome.reproThreshold.toFixed(1)}</span></span>
+                <span class="genome-gene"><span class="genome-name">Aggression:</span><span class="genome-value">${org.genome.aggression.toFixed(3)}</span></span>
+                <span class="genome-gene"><span class="genome-name">MutRate:</span><span class="genome-value">${org.genome.mutationRate.toFixed(4)}</span></span>
+                <span class="genome-gene"><span class="genome-name">Lifespan:</span><span class="genome-value">${org.genome.lifespan.toFixed(0)}</span></span>
+            `;
+        }
+        updateUI() {
+            document.getElementById('time-stat').textContent = this.world.time;
+            document.getElementById('temp-stat').textContent = this.world.temperature.toFixed(1) + '°C';
+            document.getElementById('rain-stat').textContent = this.world.rainfall.toFixed(0) + '%';
+            const isDay = Math.sin(this.world.dayPhase) > 0;
+            document.getElementById('day-stat').textContent = isDay ? 'Day' : 'Night';
+            document.getElementById('day-indicator').style.background = isDay ? '#ffdd44' : '#334';
+            document.getElementById('herbivore-stat').textContent = this.world.stats.herbivores;
+            document.getElementById('carnivore-stat').textContent = this.world.stats.carnivores;
+            document.getElementById('plant-stat').textContent = this.world.stats.plants;
+            document.getElementById('food-stat').textContent = this.world.stats.food;
+            this.populationChart.drawLine(this.world.stats.history, 'herbivores', '#4a9eff');
+            this.speedChart.drawLine(this.world.stats.history, 'avgSpeed', '#4aff4a');
+            const logEl = document.getElementById('event-log');
+            logEl.innerHTML = this.world.eventLog.slice(0, 30).map(entry =>
+                `<div class="log-entry"><span class="log-time">[${entry.time}]</span> <span class="log-msg ${entry.type}">${entry.message}</span></div>`
+            ).join('');
+        }
+        gameLoop() {
+            if (!this.paused) {
+                const steps = Math.max(1, Math.round(this.world.speedMultiplier));
+                for (let i = 0; i < steps; i++) this.world.update();
+            }
+            this.renderer.render();
+            this.updateUI();
+            requestAnimationFrame(() => this.gameLoop());
+        }
+        importJSON() {
+            const input = document.createElement('input'); input.type = 'file'; input.accept = '.json';
+            input.onchange = (e) => { const file = e.target.files[0]; if (file) this.world.importJSON(file); };
+            input.click();
+        }
+    }
+    new App();
+    </script>
+</body>
+</html>

@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Masterpiece Jigsaw</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a2e;color:#e0d5c1;font-family:'Segoe UI',system-ui,sans-serif;overflow:hidden;width:100vw;height:100vh;user-select:none}
+#menuScreen{position:fixed;inset:0;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100;overflow-y:auto;padding:20px}
+#menuScreen h1{font-size:2.5em;color:#d4a574;margin-bottom:10px;text-shadow:0 2px 10px rgba(212,165,116,0.3);letter-spacing:2px}
+#menuScreen h2{font-size:1.1em;color:#8a7b6b;margin-bottom:25px;font-weight:300}
+.painting-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;max-width:800px;width:100%;margin-bottom:20px}
+.painting-card{cursor:pointer;border-radius:8px;overflow:hidden;border:2px solid #333;transition:all .3s;background:#16213e;padding:0}
+.painting-card:hover{border-color:#d4a574;transform:translateY(-3px);box-shadow:0 5px 20px rgba(212,165,116,0.3)}
+.painting-card img{width:100%;height:120px;object-fit:cover;display:block}
+.painting-card .info{padding:8px;font-size:.75em;color:#aaa;text-align:center}
+.painting-card .info .title{color:#d4a574;font-weight:bold;font-size:1.1em;margin-bottom:2px}
+.size-selector{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;justify-content:center}
+.size-btn{padding:10px 18px;border:2px solid #444;background:#16213e;color:#e0d5c1;border-radius:6px;cursor:pointer;font-size:1em;transition:all .2s}
+.size-btn:hover,.size-btn.active{border-color:#d4a574;background:#2a1a0e;color:#d4a574}
+#creditsBtn{position:fixed;bottom:10px;right:10px;padding:8px 14px;background:rgba(40,40,60,0.8);border:1px solid #444;color:#888;border-radius:4px;cursor:pointer;font-size:.8em;z-index:101}
+#creditsBtn:hover{border-color:#d4a574;color:#d4a574}
+#creditsPanel{position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:200;display:none;overflow-y:auto;padding:40px}
+#creditsPanel.show{display:flex;flex-direction:column;align-items:center}
+#creditsPanel .content{max-width:700px;width:100%;background:#16213e;border-radius:12px;padding:30px;border:1px solid #333}
+#creditsPanel h2{color:#d4a574;margin-bottom:20px}
+#creditsPanel .credit-item{margin-bottom:15px;padding:10px;background:#1a1a2e;border-radius:6px;border-left:3px solid #d4a574}
+#creditsPanel .credit-item .name{color:#d4a574;font-weight:bold}
+#creditsPanel .credit-item .detail{color:#888;font-size:.85em;margin-top:4px}
+#creditsPanel .close-btn{margin-top:20px;padding:10px 30px;background:#d4a574;color:#1a1a2e;border:none;border-radius:6px;cursor:pointer;font-size:1em;font-weight:bold}
+#gameScreen{position:fixed;inset:0;display:none;z-index:50}
+#gameCanvas{display:block;width:100%;height:100%;background:#111827}
+#hud{position:fixed;top:0;left:0;right:0;height:50px;background:rgba(20,20,40,0.92);display:flex;align-items:center;padding:0 15px;gap:15px;z-index:60;border-bottom:1px solid #333;backdrop-filter:blur(8px)}
+#hud .hud-item{display:flex;align-items:center;gap:5px;font-size:.85em;color:#aaa}
+#hud .hud-item .value{color:#d4a574;font-weight:bold}
+#hud .hud-btn{padding:5px 12px;background:#2a2a4a;border:1px solid #444;color:#ccc;border-radius:4px;cursor:pointer;font-size:.8em;transition:all .2s}
+#hud .hud-btn:hover{border-color:#d4a574;color:#d4a574}
+#hud .hud-btn.active{background:#3a2a1a;border-color:#d4a574;color:#d4a574}
+#previewThumb{position:fixed;bottom:15px;right:15px;width:120px;height:90px;border:2px solid #444;border-radius:6px;cursor:pointer;z-index:60;object-fit:cover;transition:all .3s;box-shadow:0 4px 15px rgba(0,0,0,0.5)}
+#previewThumb:hover{border-color:#d4a574;transform:scale(1.05)}
+#previewLarge{position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:150;display:none;align-items:center;justify-content:center;cursor:pointer}
+#previewLarge.show{display:flex}
+#previewLarge img{max-width:90vw;max-height:90vh;object-fit:contain;border-radius:8px;border:2px solid #d4a574}
+#completionOverlay{position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:180;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px}
+#completionOverlay.show{display:flex}
+#completionOverlay h1{color:#d4a574;font-size:2.5em;margin-bottom:10px;animation:pulse 1.5s infinite}
+#completionOverlay .stats{color:#aaa;font-size:1.1em;margin-bottom:20px;text-align:center}
+#completionOverlay .painting-info{max-width:500px;text-align:center;margin-bottom:20px}
+#completionOverlay .painting-info img{max-width:100%;max-height:300px;border-radius:8px;border:2px solid #d4a574;margin-bottom:10px}
+#completionOverlay .painting-info .meta{color:#888;font-size:.9em}
+#completionOverlay .play-again-btn{padding:12px 30px;background:#d4a574;color:#1a1a2e;border:none;border-radius:8px;cursor:pointer;font-size:1.1em;font-weight:bold;margin-top:15px;transition:all .2s}
+#completionOverlay .play-again-btn:hover{background:#e4b584;transform:scale(1.05)}
+#loadingOverlay{position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:170;display:none;flex-direction:column;align-items:center;justify-content:center}
+#loadingOverlay.show{display:flex}
+.spinner{width:40px;height:40px;border:3px solid #333;border-top-color:#d4a574;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
+#loadingOverlay p{color:#aaa;margin-top:15px;font-size:1em}
+.placeholder-img{width:100%;height:120px;background:#2a2a4a;display:flex;align-items:center;justify-content:center;color:#666;font-size:.8em}
+</style>
+</head>
+<body>
+
+<div id="menuScreen">
+<h1>Masterpiece Jigsaw</h1>
+<h2>Choose a painting and puzzle size</h2>
+<div class="painting-grid" id="paintingGrid"></div>
+<div class="size-selector" id="sizeSelector">
+<button class="size-btn" data-pieces="24">24</button>
+<button class="size-btn" data-pieces="48">48</button>
+<button class="size-btn active" data-pieces="96">96</button>
+<button class="size-btn" data-pieces="150">150</button>
+<button class="size-btn" data-pieces="300">300</button>
+</div>
+</div>
+
+<button id="creditsBtn">Credits</button>
+<div id="creditsPanel">
+<div class="content">
+<h2>Image Credits</h2>
+<div id="creditsList"></div>
+<button class="close-btn" onclick="document.getElementById('creditsPanel').classList.remove('show')">Close</button>
+</div>
+</div>
+
+<div id="gameScreen">
+<canvas id="gameCanvas"></canvas>
+</div>
+
+<div id="hud" style="display:none">
+<div class="hud-item">⏱ <span class="value" id="timerDisplay">0:00</span></div>
+<div class="hud-item">🧩 <span class="value" id="progressDisplay">0%</span></div>
+<div class="hud-item" style="margin-left:auto"></div>
+<button class="hud-btn" id="btnGhost" title="Toggle ghost image (G)">Ghost</button>
+<button class="hud-btn" id="btnEdge" title="Toggle edge filter (E)">Edges</button>
+<button class="hud-btn" id="btnRotate" title="Rotate selected piece (R)">Rotate</button>
+<button class="hud-btn" id="btnGather" title="Gather pieces">Gather</button>
+<button class="hud-btn" id="btnBack" title="Back to menu">Menu</button>
+</div>
+
+<img id="previewThumb" style="display:none" alt="Puzzle preview thumbnail">
+<div id="previewLarge"><img alt="Puzzle preview large"></div>
+<div id="completionOverlay">
+<h1>🎉 Puzzle Complete!</h1>
+<div class="stats" id="completionStats"></div>
+<div class="painting-info" id="completionPaintingInfo"></div>
+<button class="play-again-btn" onclick="goToMenu()">Play Again</button>
+</div>
+<div id="loadingOverlay">
+<div class="spinner"></div>
+<p id="loadingText">Loading image...</p>
+</div>
+
+<script>
+const PAINTINGS = [
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg/1280px-Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_%28Winter%29_-_Google_Art_Project.jpg',
+    title: 'Hunters in the Snow',
+    artist: 'Pieter Bruegel the Elder',
+    year: '1565',
+    commons: 'https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_Hunters_in_the_Snow_(Winter)_-_Google_Art_Project.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg/1280px-Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg',
+    title: 'A Sunday on La Grande Jatte',
+    artist: 'Georges Seurat',
+    year: '1884',
+    commons: 'https://commons.wikimedia.org/wiki/File:Georges_Seurat_-_A_Sunday_on_La_Grande_Jatte_--_1884_-_Google_Art_Project.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg/1280px-Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_%28Vienna%29_-_Google_Art_Project_-_edited.jpg',
+    title: 'The Tower of Babel',
+    artist: 'Pieter Bruegel the Elder',
+    year: '1563',
+    commons: 'https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_the_Elder_-_The_Tower_of_Babel_(Vienna)_-_Google_Art_Project_-_edited.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Tsunami_by_hokusai_19th_century.jpg/1280px-Tsunami_by_hokusai_19th_century.jpg',
+    title: 'The Great Wave off Kanagawa',
+    artist: 'Katsushika Hokusai',
+    year: 'c. 1831',
+    commons: 'https://commons.wikimedia.org/wiki/File:Tsunami_by_hokusai_19th_century.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/54/Claude_Monet%2C_Impression%2C_soleil_levant.jpg/1280px-Claude_Monet%2C_Impression%2C_soleil_levant.jpg',
+    title: 'Impression, Sunrise',
+    artist: 'Claude Monet',
+    year: '1872',
+    commons: 'https://commons.wikimedia.org/wiki/File:Claude_Monet,_Impression,_soleil_levant.jpg'
+  },
+  {
+    url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/VanGogh-starry_night_ballance1.jpg/1280px-VanGogh-starry_night_ballance1.jpg',
+    title: 'The Starry Night',
+    artist: 'Vincent van Gogh',
+    year: '1889',
+    commons: 'https://commons.wikimedia.org/wiki/File:VanGogh-starry_night_ballance1.jpg'
+  }
+];
+
+let selectedPainting = 0;
+let selectedPieces = 96;
+let canvas, ctx;
+let gameImage = null;
+let pieces = [];
+let groups = [];
+let dragging = null;
+let dragOffX = 0, dragOffY = 0;
+let timerStart = 0, timerInterval = null, elapsed = 0;
+let showGhost = false, showEdgeFilter = false;
+let zoom = 1, panX = 0, panY = 0;
+let isPanning = false, panStartX = 0, panStartY = 0, panStartPanX = 0, panStartPanY = 0;
+let puzzleCols, puzzleRows;
+let pieceW, pieceH;
+let imgW, imgH;
+let offCanvas, offCtx;
+let audioCtx = null;
+let completed = false;
+let selectedPiece = null;
+let bestTimes = {};
+let confettiParticles = [];
+let animFrame = null;
+
+function init() {
+  buildMenu();
+  buildCredits();
+  loadBestTimes();
+}
+
+function buildMenu() {
+  const grid = document.getElementById('paintingGrid');
+  grid.innerHTML = '';
+  PAINTINGS.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'painting-card';
+    card.onclick = () => { selectedPainting = i; startGame(); };
+    const img = document.createElement('img');
+    img.crossOrigin = 'anonymous';
+    img.alt = `${p.title} by ${p.artist}, ${p.year}`;
+    img.src = p.url;
+    img.onerror = function() {
+      this.style.display = 'none';
+      const ph = document.createElement('div');
+      ph.className = 'placeholder-img';
+      ph.textContent = p.title;
+      card.insertBefore(ph, card.firstChild);
+    };
+    const info = document.createElement('div');
+    info.className = 'info';
+    info.innerHTML = `<div class="title">${p.title}</div><div>${p.artist}, ${p.year}</div>`;
+    card.appendChild(img);
+    card.appendChild(info);
+    grid.appendChild(card);
+  });
+
+  document.querySelectorAll('.size-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.size-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedPieces = parseInt(btn.dataset.pieces);
+    };
+  });
+}
+
+function buildCredits() {
+  const list = document.getElementById('creditsList');
+  list.innerHTML = '';
+  PAINTINGS.forEach(p => {
+    const item = document.createElement('div');
+    item.className = 'credit-item';
+    item.innerHTML = `<div class="name">${p.title}</div><div class="detail">${p.artist}, ${p.year} | Public domain | <a href="${p.commons}" target="_blank" style="color:#d4a574">Wikimedia Commons</a></div>`;
+    list.appendChild(item);
+  });
+}
+
+document.getElementById('creditsBtn').onclick = () => {
+  document.getElementById('creditsPanel').classList.toggle('show');
+};
+
+function loadBestTimes() {
+  try { bestTimes = JSON.parse(localStorage.getItem('jigsaw_best_times') || '{}'); } catch(e) { bestTimes = {}; }
+}
+
+function saveBestTime(painting, pieces, time) {
+  const key = `${painting}_${pieces}`;
+  if (!bestTimes[key] || time < bestTimes[key]) {
+    bestTimes[key] = time;
+    localStorage.setItem('jigsaw_best_times', JSON.stringify(bestTimes));
+  }
+}
+
+function getBestTime(painting, pieces) {
+  const key = `${painting}_${pieces}`;
+  return bestTimes[key] || null;
+}
+
+function saveProgress() {
+  if (completed) return;
+  try {
+    const data = {
+      painting: selectedPainting,
+      pieces: selectedPieces,
+      elapsed: elapsed,
+      piecePositions: pieces.map(p => ({ x: p.x, y: p.y, placed: p.placed, rotation: p.rotation, groupId: p.groupId }))
+    };
+    localStorage.setItem('jigsaw_progress', JSON.stringify(data));
+  } catch(e) {}
+}
+
+function loadProgress() {
+  try {
+    const data = JSON.parse(localStorage.getItem('jigsaw_progress'));
+    if (data && data.painting === selectedPainting && data.pieces === selectedPieces) return data;
+  } catch(e) {}
+  return null;
+}
+
+function clearProgress() {
+  localStorage.removeItem('jigsaw_progress');
+}
+
+function startGame() {
+  document.getElementById('menuScreen').style.display = 'none';
+  document.getElementById('gameScreen').style.display = 'block';
+  document.getElementById('hud').style.display = 'flex';
+  document.getElementById('loadingOverlay').classList.add('show');
+  document.getElementById('completionOverlay').classList.remove('show');
+  completed = false;
+  showGhost = false;
+  showEdgeFilter = false;
+  zoom = 1; panX = 0; panY = 0;
+  confettiParticles = [];
+  document.getElementById('btnGhost').classList.remove('active');
+  document.getElementById('btnEdge').classList.remove('active');
+
+  canvas = document.getElementById('gameCanvas');
+  ctx = canvas.getContext('2d');
+  resizeCanvas();
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    gameImage = img;
+    imgW = img.naturalWidth;
+    imgH = img.naturalHeight;
+    setupPuzzle();
+    document.getElementById('loadingOverlay').classList.remove('show');
+    startTimer();
+    setupPreview();
+    gameLoop();
+  };
+  img.onerror = () => {
+    document.getElementById('loadingOverlay').classList.remove('show');
+    createPlaceholderImage();
+  };
+  img.src = PAINTINGS[selectedPainting].url;
+}
+
+function createPlaceholderImage() {
+  const c = document.createElement('canvas');
+  c.width = 800; c.height = 600;
+  const cx = c.getContext('2d');
+  cx.fillStyle = '#2a2a4a';
+  cx.fillRect(0, 0, 800, 600);
+  cx.fillStyle = '#d4a574';
+  cx.font = '24px sans-serif';
+  cx.textAlign = 'center';
+  cx.fillText(PAINTINGS[selectedPainting].title, 400, 280);
+  cx.fillStyle = '#888';
+  cx.font = '16px sans-serif';
+  cx.fillText('Image failed to load', 400, 320);
+  gameImage = c;
+  imgW = 800; imgH = 600;
+  setupPuzzle();
+  document.getElementById('loadingOverlay').classList.remove('show');
+  startTimer();
+  setupPreview();
+  gameLoop();
+}
+
+function setupPuzzle() {
+  const aspect = imgW / imgH;
+  const total = selectedPieces;
+  if (aspect >= 1) {
+    puzzleCols = Math.round(Math.sqrt(total * aspect));
+    puzzleRows = Math.round(total / puzzleCols);
+  } else {
+    puzzleRows = Math.round(Math.sqrt(total / aspect));
+    puzzleCols = Math.round(total / puzzleRows);
+  }
+  if (puzzleCols < 1) puzzleCols = 1;
+  if (puzzleRows < 1) puzzleRows = 1;
+
+  pieceW = imgW / puzzleCols;
+  pieceH = imgH / puzzleRows;
+
+  offCanvas = document.createElement('canvas');
+  offCanvas.width = imgW;
+  offCanvas.height = imgH;
+  offCtx = offCanvas.getContext('2d');
+  offCtx.drawImage(gameImage, 0, 0, imgW, imgH);
+
+  pieces = [];
+  groups = [];
+
+  const saved = loadProgress();
+  const W = canvas.width, H = canvas.height;
+
+  for (let r = 0; r < puzzleRows; r++) {
+    for (let c = 0; c < puzzleCols; c++) {
+      const idx = r * puzzleCols + c;
+      const piece = {
+        idx, row: r, col: c,
+        x: 0, y: 0,
+        targetX: c * pieceW,
+        targetY: r * pieceH,
+        placed: false,
+        rotation: 0,
+        groupId: -1,
+        tabSize: Math.min(pieceW, pieceH) * 0.2,
+        edges: {
+          top: r === 0 ? 0 : (Math.random() > 0.5 ? 1 : -1),
+          bottom: r === puzzleRows - 1 ? 0 : (Math.random() > 0.5 ? 1 : -1),
+          left: c === 0 ? 0 : (Math.random() > 0.5 ? 1 : -1),
+          right: c === puzzleCols - 1 ? 0 : (Math.random() > 0.5 ? 1 : -1)
+        }
+      };
+      // Ensure adjacent pieces have complementary edges
+      if (c > 0) piece.edges.left = -pieces[idx - 1].edges.right;
+      if (r > 0) piece.edges.top = -pieces[idx].edges.bottom;
+      pieces.push(piece);
+    }
+  }
+
+  // Initialize groups - each piece starts as its own group
+  for (let i = 0; i < pieces.length; i++) {
+    groups.push({ id: i, pieceIds: [i] });
+    pieces[i].groupId = i;
+  }
+
+  // Restore saved positions or scatter
+  if (saved && saved.piecePositions) {
+    saved.piecePositions.forEach((sp, i) => {
+      if (i < pieces.length) {
+        pieces[i].x = sp.x;
+        pieces[i].y = sp.y;
+        pieces[i].placed = sp.placed;
+        pieces[i].rotation = sp.rotation || 0;
+      }
+    });
+    elapsed = saved.elapsed || 0;
+  } else {
+    scatterPieces();
+  }
+
+  updateProgress();
+}
+
+function scatterPieces() {
+  const W = canvas.width, H = canvas.height;
+  const margin = 50;
+  pieces.forEach(p => {
+    if (!p.placed) {
+      p.x = margin + Math.random() * (W - 2 * margin - pieceW);
+      p.y = margin + Math.random() * (H - 2 * margin - pieceH);
+    }
+  });
+}
+
+function resizeCanvas() {
+  const W = window.innerWidth, H = window.innerHeight;
+  canvas.width = W;
+  canvas.height = H;
+}
+
+function startTimer() {
+  timerStart = Date.now() - elapsed * 1000;
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(updateTimer, 1000);
+}
+
+function updateTimer() {
+  if (completed) return;
+  elapsed = Math.floor((Date.now() - timerStart) / 1000);
+  const min = Math.floor(elapsed / 60);
+  const sec = elapsed % 60;
+  document.getElementById('timerDisplay').textContent = `${min}:${sec.toString().padStart(2, '0')}`;
+}
+
+function updateProgress() {
+  const placed = pieces.filter(p => p.placed).length;
+  const pct = Math.round(placed / pieces.length * 100);
+  document.getElementById('progressDisplay').textContent = `${pct}%`;
+}
+
+function setupPreview() {
+  const thumb = document.getElementById('previewThumb');
+  thumb.style.display = 'block';
+  thumb.src = PAINTINGS[selectedPainting].url;
+  thumb.alt = `Preview: ${PAINTINGS[selectedPainting].title}`;
+  thumb.onerror = function() {
+    this.style.display = 'none';
+  };
+}
+
+function getPointerPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX || (e.touches && e.touches[0] && e.touches[0].clientX) || 0) - rect.left;
+  const y = (e.clientY || (e.touches && e.touches[0] && e.touches[0].clientY) || 0) - rect.top;
+  return { x: (x - panX) / zoom, y: (y - panY) / zoom };
+}
+
+function findPieceAt(x, y) {
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const p = pieces[i];
+    if (p.placed) continue;
+    if (x >= p.x && x <= p.x + pieceW && y >= p.y && y <= p.y + pieceH) {
+      return p;
+    }
+  }
+  return null;
+}
+
+function findGroup(piece) {
+  return groups.find(g => g.id === piece.groupId);
+}
+
+function mergeGroups(g1, g2) {
+  if (g1.id === g2.id) return;
+  const merged = g1.pieceIds.concat(g2.pieceIds);
+  g1.pieceIds = merged;
+  merged.forEach(id => { pieces[id].groupId = g1.id; });
+  groups = groups.filter(g => g.id !== g2.id);
+}
+
+function checkSnap(piece) {
+  const snapDist = Math.min(pieceW, pieceH) * 0.4;
+  const group = findGroup(piece);
+  if (!group) return;
+
+  for (const pid of group.pieceIds) {
+    const p = pieces[pid];
+    if (p.placed) continue;
+    const dx = Math.abs(p.x - p.targetX);
+    const dy = Math.abs(p.y - p.targetY);
+    if (dx < snapDist && dy < snapDist) {
+      // Snap entire group to target
+      const offsetX = p.x - p.targetX;
+      const offsetY = p.y - p.targetY;
+      group.pieceIds.forEach(id => {
+        pieces[id].x -= offsetX;
+        pieces[id].y -= offsetY;
+        pieces[id].placed = true;
+        pieces[id].rotation = 0;
+      });
+      playSnap();
+      updateProgress();
+      checkCompletion();
+      saveProgress();
+      return;
+    }
+  }
+
+  // Check merge with adjacent groups
+  for (const otherGroup of groups) {
+    if (otherGroup.id === group.id) continue;
+    let canMerge = false;
+    for (const id1 of group.pieceIds) {
+      for (const id2 of otherGroup.pieceIds) {
+        const p1 = pieces[id1], p2 = pieces[id2];
+        if (p1.placed || p2.placed) continue;
+        const dx = Math.abs(p1.x - p2.x);
+        const dy = Math.abs(p1.y - p2.y);
+        if (dx < snapDist && dy < snapDist) {
+          // Check if they are actually adjacent
+          const colDiff = Math.abs(p1.col - p2.col);
+          const rowDiff = Math.abs(p1.row - p2.row);
+          if ((colDiff === 1 && rowDiff === 0) || (colDiff === 0 && rowDiff === 1) || (colDiff === 1 && rowDiff === 1)) {
+            canMerge = true;
+            break;
+          }
+        }
+      }
+      if (canMerge) break;
+    }
+    if (canMerge) {
+      mergeGroups(group, otherGroup);
+      playSnap();
+      return;
+    }
+  }
+}
+
+function checkCompletion() {
+  const allPlaced = pieces.every(p => p.placed);
+  if (allPlaced && !completed) {
+    completed = true;
+    clearInterval(timerInterval);
+    saveBestTime(selectedPainting, selectedPieces, elapsed);
+    clearProgress();
+    playComplete();
+    showCompletion();
+  }
+}
+
+function showCompletion() {
+  const overlay = document.getElementById('completionOverlay');
+  const stats = document.getElementById('completionStats');
+  const info = document.getElementById('completionPaintingInfo');
+  const min = Math.floor(elapsed / 60);
+  const sec = elapsed % 60;
+  const best = getBestTime(selectedPainting, selectedPieces);
+  stats.innerHTML = `Time: ${min}:${sec.toString().padStart(2, '0')} | Pieces: ${selectedPieces}${best ? `<br>Best time: ${Math.floor(best/60)}:${(best%60).toString().padStart(2,'0')}` : ''}`;
+  
+  const p = PAINTINGS[selectedPainting];
+  info.innerHTML = `<img src="${p.url}" alt="${p.title} by ${p.artist}" crossOrigin="anonymous"><div class="meta">${p.title}, ${p.year}<br>${p.artist} | Public domain</div>`;
+  overlay.classList.add('show');
+  startConfetti();
+}
+
+function startConfetti() {
+  confettiParticles = [];
+  for (let i = 0; i < 100; i++) {
+    confettiParticles.push({
+      x: Math.random() * canvas.width,
+      y: -20 - Math.random() * 200,
+      vx: (Math.random() - 0.5) * 4,
+      vy: Math.random() * 3 + 2,
+      size: Math.random() * 8 + 4,
+      color: ['#d4a574','#ffd700','#ff6b6b','#4ecdc4','#45b7d1'][Math.floor(Math.random()*5)],
+      rotation: Math.random() * 360,
+      rotSpeed: (Math.random() - 0.5) * 10
+    });
+  }
+}
+
+function updateConfetti() {
+  confettiParticles.forEach(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.05;
+    p.rotation += p.rotSpeed;
+  });
+  confettiParticles = confettiParticles.filter(p => p.y < canvas.height + 50);
+}
+
+function drawConfetti() {
+  confettiParticles.forEach(p => {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rotation * Math.PI / 180);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(-p.size/2, -p.size/4, p.size, p.size/2);
+    ctx.restore();
+  });
+}
+
+// Audio
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+
+function playSnap() {
+  try {
+    initAudio();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.05);
+    gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+    osc.start(audioCtx.currentTime);
+    osc.stop(audioCtx.currentTime + 0.15);
+  } catch(e) {}
+}
+
+function playComplete() {
+  try {
+    initAudio();
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0.12, audioCtx.currentTime + i * 0.15);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + i * 0.15 + 0.4);
+      osc.start(audioCtx.currentTime + i * 0.15);
+      osc.stop(audioCtx.currentTime + i * 0.15 + 0.4);
+    });
+  } catch(e) {}
+}
+
+// Drawing
+function drawPieceShape(cx, x, y, w, h, edges, rotation) {
+  cx.save();
+  cx.translate(x + w/2, y + h/2);
+  cx.rotate(rotation * Math.PI / 180);
+  cx.translate(-w/2, -h/2);
+  
+  const tab = Math.min(w, h) * 0.2;
+  
+  cx.beginPath();
+  cx.moveTo(0, 0);
+  
+  // Top edge
+  if (edges.top === 0) {
+    cx.lineTo(w, 0);
+  } else {
+    const dir = edges.top;
+    cx.lineTo(w * 0.35, 0);
+    cx.bezierCurveTo(w*0.35 + tab*dir*0.3, -tab*dir, w*0.65 - tab*dir*0.3, -tab*dir, w*0.65, 0);
+    cx.lineTo(w, 0);
+  }
+  
+  // Right edge
+  if (edges.right === 0) {
+    cx.lineTo(w, h);
+  } else {
+    const dir = edges.right;
+    cx.lineTo(w, h * 0.35);
+    cx.bezierCurveTo(w + tab*dir*0.3, h*0.35 + tab*dir*0.3, w + tab*dir, h*0.65 - tab*dir*0.3, w, h*0.65);
+    cx.lineTo(w, h);
+  }
+  
+  // Bottom edge
+  if (edges.bottom === 0) {
+    cx.lineTo(0, h);
+  } else {
+    const dir = edges.bottom;
+    cx.lineTo(w * 0.65, h);
+    cx.bezierCurveTo(w*0.65 - tab*dir*0.3, h + tab*dir, w*0.35 + tab*dir*0.3, h + tab*dir, w*0.35, h);
+    cx.lineTo(0, h);
+  }
+  
+  // Left edge
+  if (edges.left === 0) {
+    cx.lineTo(0, 0);
+  } else {
+    const dir = edges.left;
+    cx.lineTo(0, h * 0.65);
+    cx.bezierCurveTo(-tab*dir*0.3, h*0.65 + tab*dir*0.3, -tab*dir, h*0.35 - tab*dir*0.3, 0, h*0.35);
+    cx.lineTo(0, 0);
+  }
+  
+  cx.closePath();
+  cx.restore();
+}
+
+function drawPiece(piece) {
+  const { x, y, rotation, edges, row, col } = piece;
+  const w = pieceW, h = pieceH;
+  
+  ctx.save();
+  
+  // Create clipping path for piece shape
+  drawPieceShape(ctx, x, y, w, h, edges, rotation);
+  ctx.clip();
+  
+  if (showEdgeFilter) {
+    // Draw with edge highlighting
+    ctx.drawImage(offCanvas, 
+      col * pieceW, row * pieceH, pieceW, pieceH,
+      x, y, w, h
+    );
+    // Darken and add edge glow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fill();
+    ctx.strokeStyle = '#d4a574';
+    ctx.lineWidth = 2;
+    drawPieceShape(ctx, x, y, w, h, edges, rotation);
+    ctx.stroke();
+  } else {
+    ctx.drawImage(offCanvas,
+      col * pieceW, row * pieceH, pieceW, pieceH,
+      x, y, w, h
+    );
+  }
+  
+  ctx.restore();
+  
+  // Draw piece border
+  ctx.strokeStyle = piece.placed ? 'rgba(212,165,116,0.5)' : 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = piece === selectedPiece ? 2 : 1;
+  drawPieceShape(ctx, x, y, w, h, edges, rotation);
+  ctx.stroke();
+}
+
+function drawGhostImage() {
+  if (!showGhost || !offCanvas) return;
+  ctx.globalAlpha = 0.15;
+  ctx.drawImage(offCanvas, 0, 0, imgW * (canvas.width / imgW) * 0.5, imgH * (canvas.height / imgH) * 0.5);
+  ctx.globalAlpha = 1;
+}
+
+function gameLoop() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  
+  // Background
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  ctx.save();
+  ctx.translate(panX, panY);
+  ctx.scale(zoom, zoom);
+  
+  // Ghost image
+  if (showGhost && offCanvas) {
+    ctx.globalAlpha = 0.12;
+    ctx.drawImage(offCanvas, 0, 0, imgW, imgH);
+    ctx.globalAlpha = 1;
+  }
+  
+  // Draw placed pieces first
+  pieces.forEach(p => { if (p.placed) drawPiece(p); });
+  
+  // Draw unplaced pieces
+  pieces.forEach(p => { if (!p.placed && p !== dragging) drawPiece(p); });
+  
+  // Draw dragging piece on top
+  if (dragging) drawPiece(dragging);
+  
+  ctx.restore();
+  
+  // Confetti
+  if (confettiParticles.length > 0) {
+    updateConfetti();
+    drawConfetti();
+  }
+  
+  animFrame = requestAnimationFrame(gameLoop);
+}
+
+// Input handling
+function onPointerDown(e) {
+  if (completed) return;
+  e.preventDefault();
+  const pos = getPointerPos(e);
+  
+  // Middle click or right click for pan
+  if (e.button === 1 || e.button === 2) {
+    isPanning = true;
+    panStartX = e.clientX || (e.touches && e.touches[0] && e.touches[0].clientX) || 0;
+    panStartY = e.clientY || (e.touches && e.touches[0] && e.touches[0].clientY) || 0;
+    panStartPanX = panX;
+    panStartPanY = panY;
+    return;
+  }
+  
+  const piece = findPieceAt(pos.x, pos.y);
+  if (piece) {
+    dragging = piece;
+    dragOffX = pos.x - piece.x;
+    dragOffY = pos.y - piece.y;
+    selectedPiece = piece;
+    // Move to top
+    const idx = pieces.indexOf(piece);
+    pieces.splice(idx, 1);
+    pieces.push(piece);
+  } else {
+    // Pan with empty space
+    isPanning = true;
+    panStartX = e.clientX || (e.touches && e.touches[0] && e.touches[0].clientX) || 0;
+    panStartY = e.clientY || (e.touches && e.touches[0] && e.touches[0].clientY) || 0;
+    panStartPanX = panX;
+    panStartPanY = panY;
+    selectedPiece = null;
+  }
+}
+
+function onPointerMove(e) {
+  if (completed) return;
+  e.preventDefault();
+  
+  if (isPanning) {
+    const cx = e.clientX || (e.touches && e.touches[0] && e.touches[0].clientX) || 0;
+    const cy = e.clientY || (e.touches && e.touches[0] && e.touches[0].clientY) || 0;
+    panX = panStartPanX + (cx - panStartX);
+    panY = panStartPanY + (cy - panStartY);
+    return;
+  }
+  
+  if (dragging) {
+    const pos = getPointerPos(e);
+    const group = findGroup(dragging);
+    if (group) {
+      const dx = pos.x - dragOffX - dragging.x;
+      const dy = pos.y - dragOffY - dragging.y;
+      group.pieceIds.forEach(id => {
+        pieces[id].x += dx;
+        pieces[id].y += dy;
+      });
+    }
+  }
+}
+
+function onPointerUp(e) {
+  if (completed) return;
+  
+  if (isPanning) {
+    isPanning = false;
+    return;
+  }
+  
+  if (dragging) {
+    const group = findGroup(dragging);
+    if (group) {
+      // Check if all pieces in group are near their targets
+      const allNearTarget = group.pieceIds.every(id => {
+        const p = pieces[id];
+        return Math.abs(p.x - p.targetX) < pieceW * 0.5 && Math.abs(p.y - p.targetY) < pieceH * 0.5;
+      });
+      
+      if (allNearTarget) {
+        group.pieceIds.forEach(id => {
+          pieces[id].x = pieces[id].targetX;
+          pieces[id].y = pieces[id].targetY;
+          pieces[id].placed = true;
+          pieces[id].rotation = 0;
+        });
+        playSnap();
+        updateProgress();
+        checkCompletion();
+        saveProgress();
+      } else {
+        checkSnap(dragging);
+        saveProgress();
+      }
+    }
+    dragging = null;
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  const oldZoom = zoom;
+  const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+  zoom = Math.max(0.3, Math.min(5, zoom * zoomFactor));
+  
+  // Zoom toward mouse position
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  panX = mx - (mx - panX) * (zoom / oldZoom);
+  panY = my - (my - panY) * (zoom / oldZoom);
+}
+
+function onKeyDown(e) {
+  if (completed) return;
+  if (e.key === 'g' || e.key === 'G') {
+    showGhost = !showGhost;
+    document.getElementById('btnGhost').classList.toggle('active', showGhost);
+  } else if (e.key === 'e' || e.key === 'E') {
+    showEdgeFilter = !showEdgeFilter;
+    document.getElementById('btnEdge').classList.toggle('active', showEdgeFilter);
+  } else if (e.key === 'r' || e.key === 'R') {
+    if (selectedPiece && !selectedPiece.placed) {
+      selectedPiece.rotation = (selectedPiece.rotation + 90) % 360;
+    }
+  }
+}
+
+function gatherPieces() {
+  const W = canvas.width, H = canvas.height;
+  const margin = 80;
+  const availW = W - 2 * margin;
+  const availH = H - 2 * margin;
+  const cols = Math.ceil(Math.sqrt(pieces.length * (availW / availH)));
+  const rows = Math.ceil(pieces.length / cols);
+  const cellW = availW / cols;
+  const cellH = availH / rows;
+  
+  pieces.forEach((p, i) => {
+    if (!p.placed) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      p.x = margin + col * cellW + (cellW - pieceW) / 2;
+      p.y = margin + row * cellH + (cellH - pieceH) / 2;
+    }
+  });
+  saveProgress();
+}
+
+function goToMenu() {
+  if (timerInterval) clearInterval(timerInterval);
+  if (animFrame) cancelAnimationFrame(animFrame);
+  document.getElementById('menuScreen').style.display = 'flex';
+  document.getElementById('gameScreen').style.display = 'none';
+  document.getElementById('hud').style.display = 'none';
+  document.getElementById('previewThumb').style.display = 'none';
+  document.getElementById('completionOverlay').classList.remove('show');
+  confettiParticles = [];
+  clearProgress();
+}
+
+// Event listeners
+document.addEventListener('DOMContentLoaded', () => {
+  init();
+  
+  canvas = document.getElementById('gameCanvas');
+  ctx = canvas.getContext('2d');
+  
+  canvas.addEventListener('mousedown', onPointerDown);
+  canvas.addEventListener('mousemove', onPointerMove);
+  canvas.addEventListener('mouseup', onPointerUp);
+  canvas.addEventListener('mouseleave', onPointerUp);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  
+  canvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) onPointerDown(e.touches[0]);
+  }, { passive: false });
+  canvas.addEventListener('touchmove', e => {
+    if (e.touches.length === 1) onPointerMove(e.touches[0]);
+  }, { passive: false });
+  canvas.addEventListener('touchend', e => {
+    onPointerUp(e);
+  }, { passive: false });
+  
+  document.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', () => {
+    if (canvas && document.getElementById('gameScreen').style.display === 'block') {
+      resizeCanvas();
+    }
+  });
+  
+  document.getElementById('btnGhost').onclick = () => {
+    showGhost = !showGhost;
+    document.getElementById('btnGhost').classList.toggle('active', showGhost);
+  };
+  document.getElementById('btnEdge').onclick = () => {
+    showEdgeFilter = !showEdgeFilter;
+    document.getElementById('btnEdge').classList.toggle('active', showEdgeFilter);
+  };
+  document.getElementById('btnRotate').onclick = () => {
+    if (selectedPiece && !selectedPiece.placed) {
+      selectedPiece.rotation = (selectedPiece.rotation + 90) % 360;
+    }
+  };
+  document.getElementById('btnGather').onclick = gatherPieces;
+  document.getElementById('btnBack').onclick = goToMenu;
+  
+  // Preview thumbnail click
+  document.getElementById('previewThumb').onclick = () => {
+    const large = document.getElementById('previewLarge');
+    const img = large.querySelector('img');
+    img.src = PAINTINGS[selectedPainting].url;
+    img.alt = `Preview: ${PAINTINGS[selectedPainting].title} by ${PAINTINGS[selectedPainting].artist}`;
+    large.classList.add('show');
+  };
+  document.getElementById('previewLarge').onclick = () => {
+    document.getElementById('previewLarge').classList.remove('show');
+  };
+});
+</script>
+</body>
+</html>

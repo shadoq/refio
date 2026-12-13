@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorting Symphony — Animated Sorting Visualizer</title>
+<style>
+:root{
+  --bg:#0e1420; --panel:#151d2b; --panel2:#1b2434; --line:#26314a;
+  --text:#e6ecf5; --muted:#93a2bd; --accent:#5b9dff;
+  --c-default:#4a7fd0; --c-cmp:#f2c14e; --c-swap:#e2574c; --c-final:#3ecf8e;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  font-size:14px; line-height:1.35; -webkit-text-size-adjust:100%;
+}
+header{
+  padding:10px 14px; border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#182234,#131a27);
+  display:flex; flex-wrap:wrap; gap:8px 16px; align-items:baseline;
+}
+header h1{font-size:17px;margin:0;letter-spacing:.3px}
+header .sub{color:var(--muted);font-size:12px}
+header .keys{margin-left:auto;color:var(--muted);font-size:11px}
+kbd{background:#222c40;border:1px solid var(--line);border-radius:4px;padding:0 4px;font:inherit;font-size:11px}
+.app{display:flex;align-items:flex-start;gap:12px;padding:12px}
+.controls{
+  flex:0 0 268px; width:268px; background:var(--panel);
+  border:1px solid var(--line); border-radius:var(--radius); padding:12px;
+  position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto;
+}
+.controls h2{font-size:11px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin:14px 0 6px}
+.controls h2:first-child{margin-top:0}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+label.field{display:block;font-size:12px;color:var(--muted);margin:8px 0 2px}
+input[type=range]{width:100%;accent-color:var(--accent);background:transparent}
+select,button{
+  font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:6px;padding:6px 8px;cursor:pointer;
+}
+select{width:100%}
+button:hover{border-color:var(--accent)}
+button:active{transform:translateY(1px)}
+button.primary{background:#1d3a63;border-color:#2f5c99}
+button.on{background:#2a4a7a;border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.val{font-variant-numeric:tabular-nums;color:var(--text);font-size:12px}
+.counters{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:12px}
+.counters dt{color:var(--muted)}
+.counters dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.info{font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px}
+.info b{color:var(--text)}
+.info .cx{display:block;margin-top:4px;font-variant-numeric:tabular-nums}
+.stage{flex:1 1 auto;min-width:0}
+.single{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px}
+.single .head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin-bottom:6px}
+.single .head .name{font-size:16px;font-weight:600}
+.single .head .desc{color:var(--muted);font-size:12px}
+.single .head .cx{color:var(--muted);font-size:11px;margin-left:auto;font-variant-numeric:tabular-nums}
+.canvas-wrap{position:relative;width:100%;height:min(62vh,560px);min-height:220px}
+canvas{display:block;width:100%;height:100%;border-radius:6px;background:#0b111b}
+.race{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cell{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:8px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.cell .name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .cw{position:relative;width:100%;height:190px}
+.cell .stats{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .rank{font-size:12px;color:var(--c-final);min-height:16px}
+.cell.done{border-color:var(--c-final)}
+table.rank-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+table.rank-table th,table.rank-table td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:right}
+table.rank-table th:first-child,table.rank-table td:first-child{text-align:left}
+table.rank-table th{color:var(--muted);font-weight:500}
+.hidden{display:none !important}
+footer{padding:8px 14px 20px;color:var(--muted);font-size:11px}
+@media (max-width:900px){
+  .app{flex-direction:column;padding:8px}
+  .controls{position:static;width:100%;flex:1 1 auto;max-height:none}
+  .race{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .canvas-wrap{height:min(48vh,420px)}
+  .cell .cw{height:150px}
+  header .keys{display:none}
+}
+@media (max-width:420px){
+  .race{grid-template-columns:1fr}
+  .cell .cw{height:130px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sorting Symphony</h1>
+  <span class="sub">Eight algorithms, one dataset — watch and listen to the difference.</span>
+  <span class="keys"><kbd>Space</kbd> start/pause · <kbd>→</kbd> step · <kbd>R</kbd> reset · <kbd>M</kbd> mute</span>
+</header>
+
+<div class="app">
+  <aside class="controls" id="controls">
+    <h2>Algorithm</h2>
+    <div class="row">
+      <select id="algoSelect" aria-label="Sorting algorithm"></select>
+    </div>
+    <div class="row">
+      <select id="pivotSelect" aria-label="Quick sort pivot strategy">
+        <option value="last">Quick sort pivot: last element</option>
+        <option value="random">Quick sort pivot: random</option>
+        <option value="median3">Quick sort pivot: median of three</option>
+      </select>
+    </div>
+    <div class="row">
+      <button id="raceBtn" type="button">Race view (4×2)</button>
+      <button id="shuffleBtn" type="button" class="primary">Shuffle data</button>
+    </div>
+
+    <h2>Data</h2>
+    <label class="field" for="sizeRange">Array size: <span class="val" id="sizeVal">96</span></label>
+    <input id="sizeRange" type="range" min="16" max="512" step="1" value="96">
+    <label class="field" for="shapeSelect">Shape</label>
+    <select id="shapeSelect">
+      <option value="random">Random</option>
+      <option value="nearly">Nearly sorted (5% displaced)</option>
+      <option value="reversed">Reversed</option>
+      <option value="few">Few unique (5 distinct)</option>
+    </select>
+
+    <h2>Playback</h2>
+    <div class="row">
+      <button id="startBtn" type="button" class="primary">Start</button>
+      <button id="stepBtn" type="button">Step</button>
+      <button id="resetBtn" type="button">Reset</button>
+    </div>
+    <label class="field" for="speedRange">Speed: <span class="val" id="speedVal">200</span> ops/sec</label>
+    <input id="speedRange" type="range" min="1" max="2000" step="1" value="200">
+
+    <h2>Sound</h2>
+    <div class="row">
+      <button id="muteBtn" type="button">Mute</button>
+      <button id="audioBtn" type="button">Enable audio</button>
+    </div>
+    <label class="field" for="volRange">Volume: <span class="val" id="volVal">40%</span></label>
+    <input id="volRange" type="range" min="0" max="100" step="1" value="40">
+
+    <h2>Counters</h2>
+    <dl class="counters" id="counters">
+      <dt>Comparisons</dt><dd id="cCmp">0</dd>
+      <dt>Swaps</dt><dd id="cSwap">0</dd>
+      <dt>Writes</dt><dd id="cWrite">0</dd>
+      <dt>Array accesses</dt><dd id="cAcc">0</dd>
+      <dt>Steps played</dt><dd id="cStep">0</dd>
+      <dt>Elapsed</dt><dd id="cTime">0.00 s</dd>
+    </dl>
+
+    <h2>About</h2>
+    <div class="info" id="algoInfo"></div>
+  </aside>
+
+  <main class="stage">
+    <section class="single" id="singleView">
+      <div class="head">
+        <span class="name" id="sName">—</span>
+        <span class="desc" id="sDesc"></span>
+        <span class="cx" id="sCx"></span>
+      </div>
+      <div class="canvas-wrap"><canvas id="mainCanvas"></canvas></div>
+    </section>
+    <section class="race hidden" id="raceView"></section>
+    <div id="rankWrap"></div>
+  </main>
+</div>
+
+<footer>Bars: <span style="color:var(--c-default)">■</span> default · <span style="color:var(--c-cmp)">■</span> compared · <span style="color:var(--c-swap)">■</span> swapped/written · <span style="color:var(--c-final)">■</span> in final position. No external libraries; <code>Array.prototype.sort</code> is never used.</footer>
+
+<script>
+(function(){
+"use strict";
+
+/* ------------------------------------------------------------------ *
+ * Utilities
+ * ------------------------------------------------------------------ */
+var $ = function(id){ return document.getElementById(id); };
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function fmt(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,","); }
+function nowMs(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
+
+/* ------------------------------------------------------------------ *
+ * Operation codes
+ * ------------------------------------------------------------------ */
+var OP = { CMP:0, SWAP:1, WRITE:2, MARK:3, NOTE:4, DONE:5 };
+var OPNAME = ["compare","swap","write","final","note","done"];
+
+/* ------------------------------------------------------------------ *
+ * Sorting algorithms — each is a generator yielding operations.
+ * Every algorithm receives a copy of the data and never sorts it natively.
+ * ------------------------------------------------------------------ */
+
+function* bubbleSort(a){
+  var n=a.length, i, j, swapped;
+  for(i=0;i<n-1;i++){
+    swapped=false;
+    for(j=0;j<n-1-i;j++){
+      yield {op:OP.CMP,i:j,j:j+1};
+      if(a[j]>a[j+1]){
+        var t=a[j]; a[j]=a[j+1]; a[j+1]=t; swapped=true;
+        yield {op:OP.SWAP,i:j,j:j+1};
+      }
+    }
+    yield {op:OP.MARK,i:n-1-i};
+    if(!swapped){
+      for(j=0;j<n-1-i;j++) yield {op:OP.MARK,i:j};
+      break;
+    }
+  }
+  yield {op:OP.MARK,i:0};
+}
+
+function* insertionSort(a){
+  var n=a.length, i, j, key;
+  for(i=1;i<n;i++){
+    key=a[i]; j=i-1;
+    while(j>=0){
+      yield {op:OP.CMP,i:j,j:i};
+      if(a[j]>key){ a[j+1]=a[j]; yield {op:OP.WRITE,i:j+1}; j--; }
+      else break;
+    }
+    a[j+1]=key; yield {op:OP.WRITE,i:j+1};
+  }
+  for(i=0;i<n;i++) yield {op:OP.MARK,i:i};
+}
+
+function* selectionSort(a){
+  var n=a.length, i, j, minIdx, t;
+  for(i=0;i<n-1;i++){
+    minIdx=i;
+    for(j=i+1;j<n;j++){
+      yield {op:OP.CMP,i:j,j:minIdx};
+      if(a[j]<a[minIdx]) minIdx=j;
+    }
+    if(minIdx!==i){ t=a[i]; a[i]=a[minIdx]; a[minIdx]=t; yield {op:OP.SWAP,i:i,j:minIdx}; }
+    yield {op:OP.MARK,i:i};
+  }
+  yield {op:OP.MARK,i:n-1};
+}
+
+function* mergeSort(a){
+  var aux=new Array(a.length);
+  yield* mergeSortRange(a,aux,0,a.length-1);
+  for(var i=0;i<a.length;i++) yield {op:OP.MARK,i:i};
+}
+function* mergeSortRange(a,aux,lo,hi){
+  if(lo>=hi) return;
+  var mid=(lo+hi)>>1;
+  yield* mergeSortRange(a,aux,lo,mid);
+  yield* mergeSortRange(a,aux,mid+1,hi);
+  yield* merge(a,aux,lo,mid,hi);
+}
+function* merge(a,aux,lo,mid,hi){
+  var i=lo, j=mid+1, k=lo;
+  while(i<=mid && j<=hi){
+    yield {op:OP.CMP,i:i,j:j};
+    if(a[i]<=a[j]){ aux[k]=a[i]; yield {op:OP.WRITE,i:k}; i++; }
+    else { aux[k]=a[j]; yield {op:OP.WRITE,i:k}; j++; }
+    k++;
+  }
+  while(i<=mid){ aux[k]=a[i]; yield {op:OP.WRITE,i:k}; i++; k++; }
+  while(j<=hi){ aux[k]=a[j]; yield {op:OP.WRITE,i:k}; j++; k++; }
+  for(k=lo;k<=hi;k++){ a[k]=aux[k]; yield {op:OP.WRITE,i:k}; }
+}
+
+function* quickSort(a,pivotMode){
+  yield* qsort(a,0,a.length-1,pivotMode);
+  for(var i=0;i<a.length;i++) yield {op:OP.MARK,i:i};
+}
+function* qsort(a,lo,hi,mode){
+  if(lo>hi) return;
+  if(hi-lo<12){ yield* insertionRange(a,lo,hi); return; }
+  var p=yield* partition(a,lo,hi,mode);
+  yield* qsort(a,lo,p-1,mode);
+  yield* qsort(a,p+1,hi,mode);
+}
+function* insertionRange(a,lo,hi){
+  for(var i=lo+1;i<=hi;i++){
+    var key=a[i], j=i-1;
+    while(j>=lo){
+      yield {op:OP.CMP,i:j,j:i};
+      if(a[j]>key){ a[j+1]=a[j]; yield {op:OP.WRITE,i:j+1}; j--; }
+      else break;
+    }
+    a[j+1]=key; yield {op:OP.WRITE,i:j+1};
+  }
+}
+function* partition(a,lo,hi,mode){
+  var pivotIdx;
+  if(mode==="random"){
+    pivotIdx=lo+Math.floor(Math.random()*(hi-lo+1));
+  } else if(mode==="median3"){
+    var mid=lo+((hi-lo)>>1);
+    yield {op:OP.CMP,i:lo,j:mid};
+    if(a[mid]<a[lo]) yield* swapOps(a,lo,mid);
+    yield {op:OP.CMP,i:lo,j:hi};
+    if(a[hi]<a[lo]) yield* swapOps(a,lo,hi);
+    yield {op:OP.CMP,i:mid,j:hi};
+    if(a[hi]<a[mid]) yield* swapOps(a,mid,hi);
+    pivotIdx=mid;
+  } else {
+    pivotIdx=hi;
+  }
+  var pivot=a[pivotIdx];
+  if(pivotIdx!==hi){ yield* swapOps(a,pivotIdx,hi); }
+  var i=lo-1, j;
+  for(j=lo;j<hi;j++){
+    yield {op:OP.CMP,i:j,j:hi};
+    if(a[j]<pivot){ i++; yield* swapOps(a,i,j); }
+  }
+  yield* swapOps(a,i+1,hi);
+  yield {op:OP.MARK,i:i+1};
+  return i+1;
+}
+function* swapOps(a,i,j){
+  if(i===j) return;
+  var t=a[i]; a[i]=a[j]; a[j]=t;
+  yield {op:OP.SWAP,i:i,j:j};
+}
+
+function* heapSort(a){
+  var n=a.length, i;
+  for(i=(n>>1)-1;i>=0;i--) yield* siftDown(a,i,n);
+  for(i=n-1;i>0;i--){
+    yield* swapOps(a,0,i);
+    yield {op:OP.MARK,i:i};
+    yield* siftDown(a,0,i);
+  }
+  if(n>0) yield {op:OP.MARK,i:0};
+}
+function* siftDown(a,start,size){
+  var root=start;
+  while(true){
+    var child=2*root+1;
+    if(child>=size) break;
+    if(child+1<size){
+      yield {op:OP.CMP,i:child,j:child+1};
+      if(a[child+1]>a[child]) child++;
+    }
+    yield {op:OP.CMP,i:root,j:child};
+    if(a[root]>=a[child]) break;
+    yield* swapOps(a,root,child);
+    root=child;
+  }
+}
+
+var CIURA=[1,3,7,15,23,41,76,137,209,364,555,929,1393,2057,3079,4639,6961];
+function* shellSort(a){
+  var n=a.length, gaps=[], g, i;
+  for(i=CIURA.length-1;i>=0;i--){ if(CIURA[i]<n) gaps.push(CIURA[i]); }
+  if(gaps.indexOf(1)<0) gaps.push(1);
+  for(var gi=0; gi<gaps.length; gi++){
+    g=gaps[gi];
+    for(i=g;i<n;i++){
+      var tmp=a[i], j=i;
+      while(j>=g){
+        yield {op:OP.CMP,i:j-g,j:j};
+        if(a[j-g]>tmp){ a[j]=a[j-g]; yield {op:OP.WRITE,i:j}; j-=g; }
+        else break;
+      }
+      a[j]=tmp; yield {op:OP.WRITE,i:j};
+    }
+  }
+  for(i=0;i<n;i++) yield {op:OP.MARK,i:i};
+}
+
+function* radixSort(a){
+  var n=a.length;
+  if(n===0) return;
+  var max=0, i;
+  for(i=0;i<n;i++) if(a[i]>max) max=a[i];
+  var exp=1, pass=0;
+  while(Math.floor(max/exp)>0){
+    var buckets=new Array(10);
+    for(i=0;i<n;i++) buckets[i]=[];
+    for(i=0;i<n;i++){
+      var d=Math.floor(a[i]/exp)%10;
+      buckets[d].push(a[i]);
+    }
+    var k=0;
+    for(var b=0;b<10;b++){
+      var arr=buckets[b];
+      for(i=0;i<arr.length;i++){ a[k]=arr[i]; yield {op:OP.WRITE,i:k}; k++; }
+    }
+    yield {op:OP.NOTE,text:"pass "+(pass+1)+" (digit "+pass+") complete"};
+    exp*=10; pass++;
+  }
+  for(i=0;i<n;i++) yield {op:OP.MARK,i:i};
+}
+
+/* ------------------------------------------------------------------ *
+ * Algorithm registry
+ * ------------------------------------------------------------------ */
+var ALGOS=[
+  { id:"bubble", name:"Bubble sort",
+    desc:"Repeatedly swaps adjacent out-of-order pairs; exits early on a swap-free pass.",
+    best:"O(n)", avg:"O(n²)", worst:"O(n²)", mem:"O(1)",
+    run:function(a){ return bubbleSort(a); } },
+  { id:"insertion", name:"Insertion sort",
+    desc:"Grows a sorted prefix, shifting each new element left into place.",
+    best:"O(n)", avg:"O(n²)", worst:"O(n²)", mem:"O(1)",
+    run:function(a){ return insertionSort(a); } },
+  { id:"selection", name:"Selection sort",
+    desc:"Finds the minimum of the unsorted tail and swaps it to the front.",
+    best:"O(n²)", avg:"O(n²)", worst:"O(n²)", mem:"O(1)",
+    run:function(a){ return selectionSort(a); } },
+  { id:"merge", name:"Merge sort",
+    desc:"Top-down divide and conquer; merges two sorted halves through an auxiliary array.",
+    best:"O(n log n)", avg:"O(n log n)", worst:"O(n log n)", mem:"O(n)",
+    run:function(a){ return mergeSort(a); } },
+  { id:"quick", name:"Quick sort",
+    desc:"Lomuto partitioning; pivot strategy is selectable. Inserts small ranges.",
+    best:"O(n log n)", avg:"O(n log n)", worst:"O(n²)", mem:"O(log n)",
+    run:function(a,mode){ return quickSort(a,mode); } },
+  { id:"heap", name:"Heap sort",
+    desc:"Builds a max-heap in place, then repeatedly extracts the maximum.",
+    best:"O(n log n)", avg:"O(n log n)", worst:"O(n log n)", mem:"O(1)",
+    run:function(a){ return heapSort(a); } },
+  { id:"shell", name:"Shell sort",
+    desc:"g-sorted insertion passes using the Ciura gap sequence.",
+    best:"O(n log n)", avg:"O(n (log n)²)", worst:"O(n log² n)", mem:"O(1)",
+    run:function(a){ return shellSort(a); } },
+  { id:"radix", name:"Radix sort (LSD)",
+    desc:"Base-10 bucket distribution, one pass per decimal digit, least significant first.",
+    best:"O(n·d)", avg:"O(n·d)", worst:"O(n·d)", mem:"O(n+10)",
+    run:function(a){ return radixSort(a); } }
+];
+function algoById(id){
+  for(var i=0;i<ALGOS.length;i++) if(ALGOS[i].id===id) return ALGOS[i];
+  return ALGOS[0];
+}
+
+/* ------------------------------------------------------------------ *
+ * Data generation
+ * ------------------------------------------------------------------ */
+function makeData(n,shape){
+  var a=new Array(n), i;
+  if(shape==="reversed"){
+    for(i=0;i<n;i++) a[i]=n-i;
+    return a;
+  }
+  if(shape==="nearly"){
+    for(i=0;i<n;i++) a[i]=i+1;
+    var moves=Math.max(1,Math.round(n*0.05));
+    for(i=0;i<moves;i++){
+      var x=Math.floor(Math.random()*n), y=Math.floor(Math.random()*n);
+      var t=a[x]; a[x]=a[y]; a[y]=t;
+    }
+    return a;
+  }
+  if(shape==="few"){
+    var pool=[3,17,42,88,150];
+    for(i=0;i<n;i++) a[i]=pool[Math.floor(Math.random()*pool.length)];
+    return a;
+  }
+  for(i=0;i<n;i++) a[i]=1+Math.floor(Math.random()*n);
+  return a;
+}
+
+/* ------------------------------------------------------------------ *
+ * Audio
+ * ------------------------------------------------------------------ */
+var Audio_ = {
+  ctx:null, master:null, muted:false, volume:0.4, last:0, budget:0,
+  min:200, max:1200,
+  ensure:function(){
+    if(this.ctx) return true;
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC) return false;
+    try{
+      this.ctx=new AC();
+      this.master=this.ctx.createGain();
+      this.master.gain.value=this.muted?0:this.volume*0.5;
+      this.master.connect(this.ctx.destination);
+    }catch(e){ return false; }
+    return true;
+  },
+  resume:function(){
+    if(!this.ensure()) return false;
+    if(this.ctx.state==="suspended" && this.ctx.resume) this.ctx.resume();
+    return true;
+  },
+  setVolume:function(v){
+    this.volume=v;
+    if(this.master) this.master.gain.value=this.muted?0:v*0.5;
+  },
+  setMuted:function(m){
+    this.muted=m;
+    if(this.master) this.master.gain.value=m?0:this.volume*0.5;
+  },
+  freq:function(value,minVal,maxVal){
+    var lo=Math.log(this.min), hi=Math.log(this.max);
+    var span=Math.max(1,(maxVal-minVal));
+    var t=clamp((value-minVal)/span,0,1);
+    return Math.exp(lo+(hi-lo)*t);
+  },
+  blip:function(value,minVal,maxVal,dur,gainMul){
+    if(this.muted||this.volume<=0) return;
+    if(!this.ctx) return;
+    var t=this.ctx.currentTime;
+    if(t-this.last<0.0015) return;
+    if(this.budget>24) return;
+    this.last=t; this.budget++;
+    var osc=this.ctx.createOscillator();
+    var g=this.ctx.createGain();
+    osc.type="triangle";
+    osc.frequency.setValueAtTime(this.freq(value,minVal,maxVal),t);
+    var peak=clamp(gainMul||1,0,1)*this.volume*0.25;
+    var d=dur||0.06;
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002,peak),t+0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+d);
+    osc.connect(g); g.connect(this.master);
+    osc.start(t); osc.stop(t+d+0.02);
+    var self=this;
+    osc.onended=function(){ self.budget=Math.max(0,self.budget-1); };
+  },
+  sweep:function(values){
+    if(!values||!values.length) return;
+    if(!this.resume()) return;
+    if(this.muted||this.volume<=0) return;
+    var self=this;
+    var step=Math.max(1,Math.floor(values.length/48));
+    var i=0, idx=0;
+    (function next(){
+      if(i>=values.length) return;
+      self.blip(values[i],values[0],values[values.length-1],0.09,1);
+      i+=step; idx++;
+      if(idx<64) setTimeout(next,45);
+    })();
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * Runner: drives one algorithm's generator, tracks counters and state
+ * ------------------------------------------------------------------ */
+function Runner(algo, data, pivotMode){
+  this.algo=algo;
+  this.data=data.slice();
+  this.pivotMode=pivotMode;
+  this.gen=null;
+  this.state=new Array(data.length);
+  this.final=new Array(data.length);
+  this.counts={cmp:0,swap:0,write:0,acc:0,steps:0};
+  this.finished=false;
+  this.note="";
+  this.startT=0; this.endT=0;
+  this.reset();
+}
+Runner.prototype.reset=function(){
+  this.data=this.algo.id==="radix" ? this.data.slice() : this.data.slice();
+  this.state=new Array(this.data.length);
+  this.final=new Array(this.data.length);
+  this.counts={cmp:0,swap:0,write:0,acc:0,steps:0};
+  this.finished=false; this.note="";
+  this.startT=0; this.endT=0;
+  this.gen=null;
+};
+Runner.prototype.start=function(){
+  if(this.finished) return;
+  if(!this.gen){
+    this.gen=this.algo.run(this.data,this.pivotMode);
+    this.startT=nowMs();
+  }
+};
+Runner.prototype.elapsed=function(){
+  if(this.startT===0) return 0;
+  var end=this.endT||nowMs();
+  return (end-this.startT)/1000;
+};
+Runner.prototype.apply=function(op){
+  var c=this.counts, s=this.state, n=this.data.length;
+  switch(op.op){
+    case OP.CMP:
+      c.cmp++; c.acc+=2;
+      if(op.i>=0&&op.i<n) s[op.i]=OPNAME[0];
+      if(op.j>=0&&op.j<n) s[op.j]=OPNAME[0];
+      break;
+    case OP.SWAP:
+      c.swap++; c.acc+=4;
+      if(op.i>=0&&op.i<n) s[op.i]=OPNAME[1];
+      if(op.j>=0&&op.j<n) s[op.j]=OPNAME[1];
+      break;
+    case OP.WRITE:
+      c.write++; c.acc++;
+      if(op.i>=0&&op.i<n) s[op.i]=OPNAME[1];
+      break;
+    case OP.MARK:
+      if(op.i>=0&&op.i<n){ this.final[op.i]=true; s[op.i]=OPNAME[3]; }
+      break;
+    case OP.NOTE:
+      this.note=op.text||"";
+      break;
+    case OP.DONE:
+      this.finished=true; this.endT=nowMs();
+      break;
+  }
+  c.steps++;
+};
+Runner.prototype.step=function(){
+  if(this.finished) return false;
+  if(!this.gen){ this.start(); }
+  var r=this.gen.next();
+  if(r.done){
+    this.finished=true; this.endT=nowMs();
+    return false;
+  }
+  this.apply(r.value);
+  return true;
+};
+Runner.prototype.runAll=function(){
+  if(this.finished) return;
+  if(!this.gen) this.start();
+  var guard=this.data.length*40+100000;
+  while(!this.finished && guard-->0){
+    var r=this.gen.next();
+    if(r.done){ this.finished=true; this.endT=nowMs(); break; }
+    this.apply(r.value);
+  }
+};
+Runner.prototype.values=function(){ return this.data; };
+
+/* ------------------------------------------------------------------ *
+ * Drawing
+ * ------------------------------------------------------------------ */
+var COLORS={ default:"#4a7fd0", compare:"#f2c14e", swap:"#e2574c", final:"#3ecf8e" };
+function stateColor(name){
+  if(name===OPNAME[0]) return COLORS.compare;
+  if(name===OPNAME[1]) return COLORS.swap;
+  if(name===OPNAME[3]) return COLORS.final;
+  return COLORS.default;
+}
+function drawBars(canvas, runner, opts){
+  opts=opts||{};
+  var dpr=window.devicePixelRatio||1;
+  var w=canvas.clientWidth, h=canvas.clientHeight;
+  if(w<=0||h<=0) return;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+    canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
+  }
+  var ctx=canvas.getContext("2d");
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  if(!runner) return;
+  var data=runner.data, n=data.length;
+  if(n===0) return;
+  var maxV=1;
+  for(var i=0;i<n;i++) if(data[i]>maxV) maxV=data[i];
+  var pad=opts.pad||0;
+  var bw=w/n;
+  var gap=bw>3?1:(bw>1.5?0.5:0);
+  for(i=0;i<n;i++){
+    var v=data[i];
+    var bh=Math.max(1,(v/maxV)*(h-pad*2));
+    var x=i*bw+gap*0.5;
+    var y=h-bh;
+    ctx.fillStyle=stateColor(runner.state[i]);
+    if(bw<=1){ ctx.fillRect(x,y,Math.max(1,bw),bh); }
+    else{
+      var r=Math.min(2,bw*0.25);
+      ctx.fillRect(x,y,Math.max(1,bw-gap),bh);
+    }
+  }
+  if(runner.finished){
+    ctx.strokeStyle="rgba(62,207,142,.5)";
+    ctx.lineWidth=1;
+    ctx.strokeRect(0.5,0.5,w-1,h-1);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Application state
+ * ------------------------------------------------------------------ */
+var state={
+  data:[],
+  size:96,
+  shape:"random",
+  pivot:"last",
+  race:false,
+  running:false,
+  speed:200,
+  single:null,
+  racers:[],
+  rafId:0,
+  lastTick:0,
+  acc:0,
+  sweepDone:false
+};
+
+/* ------------------------------------------------------------------ *
+ * Controls wiring
+ * ------------------------------------------------------------------ */
+var algoSelect=$("algoSelect"), pivotSelect=$("pivotSelect"), sizeRange=$("sizeRange"),
+    sizeVal=$("sizeVal"), shapeSelect=$("shapeSelect"), speedRange=$("speedRange"),
+    speedVal=$("speedVal"), volRange=$("volRange"), volVal=$("volVal"),
+    startBtn=$("startBtn"), stepBtn=$("stepBtn"), resetBtn=$("resetBtn"),
+    shuffleBtn=$("shuffleBtn"), raceBtn=$("raceBtn"), muteBtn=$("muteBtn"), audioBtn=$("audioBtn"),
+    singleView=$("singleView"), raceView=$("raceView"), rankWrap=$("rankWrap"),
+    algoInfo=$("algoInfo"), sName=$("sName"), sDesc=$("sDesc"), sCx=$("sCx"),
+    mainCanvas=$("mainCanvas");
+
+ALGOS.forEach(function(a){
+  var o=document.createElement("option");
+  o.value=a.id; o.textContent=a.name;
+  algoSelect.appendChild(o);
+});
+algoSelect.value="bubble";
+
+function updateInfo(){
+  var a=algoById(algoSelect.value);
+  sName.textContent=a.name;
+  sDesc.textContent=a.desc;
+  sCx.textContent="best "+a.best+" · avg "+a.avg+" · worst "+a.worst+" · memory "+a.mem;
+  algoInfo.innerHTML="<b>"+a.name+"</b><br>"+a.desc+
+    "<span class='cx'>best <b>"+a.best+"</b> · average <b>"+a.avg+"</b> · worst <b>"+a.worst+"</b> · memory <b>"+a.mem+"</b></span>";
+  pivotSelect.disabled=(a.id!=="quick");
+}
+
+function regenerate(){
+  state.data=makeData(state.size,state.shape);
+  resetAll();
+}
+
+function resetAll(){
+  stopLoop();
+  state.running=false;
+  state.sweepDone=false;
+  state.single=new Runner(algoById(algoSelect.value),state.data,state.pivot);
+  buildRace();
+  updateButtons();
+  render();
+}
+
+function buildRace(){
+  raceView.innerHTML="";
+  rankWrap.innerHTML="";
+  state.racers=[];
+  if(!state.race) return;
+  ALGOS.forEach(function(a){
+    var cell=document.createElement("div");
+    cell.className="cell";
+    var name=document.createElement("div"); name.className="name"; name.textContent=a.name;
+    var cw=document.createElement("div"); cw.className="cw";
+    var cv=document.createElement("canvas");
+    cw.appendChild(cv);
+    var stats=document.createElement("div"); stats.className="stats";
+    var rank=document.createElement("div"); rank.className="rank";
+    cell.appendChild(name); cell.appendChild(cw); cell.appendChild(stats); cell.appendChild(rank);
+    raceView.appendChild(cell);
+    var runner=new Runner(a,state.data,state.pivot);
+    state.racers.push({algo:a,runner:runner,canvas:cv,stats:stats,rank:rank,cell:cell,order:0});
+  });
+}
+
+function updateButtons(){
+  startBtn.textContent=state.running?"Pause":(state.single&&state.single.finished?"Finished":"Start");
+  startBtn.disabled=!!(state.single&&state.single.finished);
+  stepBtn.disabled=!!(state.single&&state.single.finished);
+  muteBtn.textContent=Audio_.muted?"Unmute":"Mute";
+  muteBtn.className=Audio_.muted?"":"on";
+  audioBtn.textContent=Audio_.ctx?"Audio on":"Enable audio";
+  audioBtn.className=Audio_.ctx?"on":"";
+  raceBtn.textContent=state.race?"Single view":"Race view (4×2)";
+  raceBtn.className=state.race?"on":"";
+}
+
+function updateCounters(){
+  var r=state.single;
+  if(!r) return;
+  $("cCmp").textContent=fmt(r.counts.cmp);
+  $("cSwap").textContent=fmt(r.counts.swap);
+  $("cWrite").textContent=fmt(r.counts.write);
+  $("cAcc").textContent=fmt(r.counts.acc);
+  $("cStep").textContent=fmt(r.counts.steps);
+  $("cTime").textContent=r.elapsed().toFixed(2)+" s";
+}
+
+/* ------------------------------------------------------------------ *
+ * Animation loop
+ * ------------------------------------------------------------------ */
+function startLoop(){
+  if(state.rafId) return;
+  state.lastTick=nowMs();
+  state.acc=0;
+  var self=state;
+  function frame(){
+    if(!self.running){ state.rafId=0; return; }
+    var t=nowMs();
+    var dt=Math.min(250,t-state.lastTick);
+    state.lastTick=t;
+    state.acc+=dt*state.speed/1000;
+    var ops=Math.floor(state.acc);
+    if(ops>0){
+      state.acc-=ops;
+      advance(ops);
+    }
+    render();
+    state.rafId=requestAnimationFrame(frame);
+  }
+  state.rafId=requestAnimationFrame(frame);
+}
+function stopLoop(){
+  if(state.rafId){ cancelAnimationFrame(state.rafId); state.rafId=0; }
+}
+function advance(ops){
+  if(state.race){
+    var remaining=ops, i, guard=0;
+    while(remaining>0 && guard++<64){
+      var progressed=false;
+      for(i=0;i<state.racers.length;i++){
+        var r=state.racers[i];
+        if(r.runner.finished) continue;
+        var take=Math.max(1,Math.ceil(remaining/state.racers.length));
+        for(var k=0;k<take && !r.runner.finished;k++){
+          if(!r.runner.step()) break;
+          remaining--;
+          progressed=true;
+          if(remaining<=0) break;
+        }
+      }
+      if(!progressed) break;
+    }
+    checkRaceFinish();
+  } else {
+    var s=state.single;
+    for(var j=0;j<ops;j++){
+      if(!s.step()) break;
+    }
+    if(s.finished) onSingleFinished();
+  }
+}
+
+function onSingleFinished(){
+  if(state.running){ state.running=false; stopLoop(); }
+  updateButtons();
+  render();
+  if(!state.sweepDone){
+    state.sweepDone=true;
+    Audio_.sweep(state.single.values());
+  }
+}
+
+function checkRaceFinish(){
+  var allDone=true;
+  state.racers.forEach(function(r){ if(!r.runner.finished) allDone=false; });
+  if(allDone){
+    state.running=false;
+    stopLoop();
+    updateButtons();
+    renderRaceStats();
+    showRanking();
+    if(!state.sweepDone){
+      state.sweepDone=true;
+      var first=state.racers[0];
+      if(first) Audio_.sweep(first.runner.values());
+    }
+  }
+}
+
+function render(){
+  if(state.race){
+    renderRaceStats();
+  } else {
+    drawBars(mainCanvas,state.single,{pad:0});
+  }
+  updateCounters();
+}
+
+function renderRaceStats(){
+  state.racers.forEach(function(r){
+    drawBars(r.canvas,r.runner,{pad:0});
+    var c=r.runner.counts;
+    r.stats.textContent="cmp "+fmt(c.cmp)+" · swap "+fmt(c.swap)+" · write "+fmt(c.write)+
+      " · steps "+fmt(c.steps)+" · "+r.runner.elapsed().toFixed(2)+"s"+(r.runner.note?" · "+r.runner.note:"");
+    r.cell.className="cell"+(r.runner.finished?" done":"");
+  });
+}
+
+function showRanking(){
+  var done=state.racers.filter(function(r){ return r.runner.finished; });
+  done.sort(function(x,y){
+    var a=x.runner.counts.steps, b=y.runner.counts.steps;
+    if(a!==b) return a-b;
+    return x.runner.counts.cmp-y.runner.counts.cmp;
+  });
+  var ord=["1st","2nd","3rd","4th","5th","6th","7th","8th"];
+  state.racers.forEach(function(r){ r.rank.textContent=""; });
+  done.forEach(function(r,i){ r.rank.textContent=ord[i]||("#"+(i+1)); });
+  var tbl=document.createElement("table");
+  tbl.className="rank-table";
+  var thead=document.createElement("thead");
+  var hr=document.createElement("tr");
+  ["Rank","Algorithm","Steps","Comparisons","Swaps","Writes","Time"].forEach(function(t){
+    var th=document.createElement("th"); th.textContent=t; hr.appendChild(th);
+  });
+  thead.appendChild(hr); tbl.appendChild(thead);
+  var tb=document.createElement("tbody");
+  done.forEach(function(r,i){
+    var tr=document.createElement("tr");
+    var c=r.runner.counts;
+    [ord[i]||("#"+(i+1)),r.algo.name,fmt(c.steps),fmt(c.cmp),fmt(c.swap),fmt(c.write),r.runner.elapsed().toFixed(2)+" s"]
+      .forEach(function(v){ var td=document.createElement("td"); td.textContent=v; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  tbl.appendChild(tb);
+  rankWrap.innerHTML="";
+  rankWrap.appendChild(tbl);
+}
+
+/* ------------------------------------------------------------------ *
+ * Events
+ * ------------------------------------------------------------------ */
+function toggleRun(){
+  if(state.single && state.single.finished) return;
+  Audio_.resume();
+  state.running=!state.running;
+  if(state.running){
+    if(state.race){
+      var any=false;
+      state.racers.forEach(function(r){ if(!r.runner.finished) any=true; });
+      if(!any){ state.running=false; updateButtons(); return; }
+    }
+    startBtn.textContent="Pause";
+    startLoop();
+  } else {
+    stopLoop();
+  }
+  updateButtons();
+  render();
+}
+function stepOnce(){
+  Audio_.resume();
+  if(state.running){ state.running=false; stopLoop(); }
+  if(state.race){
+    state.racers.forEach(function(r){ if(!r.runner.finished) r.runner.step(); });
+    checkRaceFinish();
+  } else {
+    if(state.single.step()) { /* one op */ }
+    if(state.single.finished) onSingleFinished();
+  }
+  updateButtons();
+  render();
+}
+function doReset(){
+  state.running=false;
+  stopLoop();
+  resetAll();
+}
+function toggleMute(){
+  Audio_.setMuted(!Audio_.muted);
+  updateButtons();
+}
+
+startBtn.addEventListener("click",toggleRun);
+stepBtn.addEventListener("click",stepOnce);
+resetBtn.addEventListener("click",doReset);
+shuffleBtn.addEventListener("click",function(){ Audio_.resume(); regenerate(); });
+muteBtn.addEventListener("click",toggleMute);
+audioBtn.addEventListener("click",function(){ Audio_.resume(); updateButtons(); });
+
+document.addEventListener("keydown",function(e){
+  if(e.code==="Space"){
+    e.preventDefault();
+    toggleRun();
+  } else if(e.code==="ArrowRight"){
+    e.preventDefault();
+    stepOnce();
+  } else if(e.code==="KeyR"){
+    e.preventDefault();
+    doReset();
+  } else if(e.code==="KeyM"){
+    e.preventDefault();
+    toggleMute();
+  }
+});
+
+raceBtn.addEventListener("click",function(){
+  state.race=!state.race;
+  singleView.className=state.race?"single hidden":"single";
+  raceView.className=state.race?"race":"race hidden";
+  rankWrap.innerHTML="";
+  state.running=false; stopLoop();
+  buildRace();
+  updateButtons();
+  render();
+});
+
+algoSelect.addEventListener("change",function(){
+  state.running=false; stopLoop();
+  state.sweepDone=false;
+  state.single=new Runner(algoById(algoSelect.value),state.data,state.pivot);
+  updateInfo(); updateButtons(); render();
+});
+pivotSelect.addEventListener("change",function(){
+  state.pivot=pivotSelect.value;
+  state.running=false; stopLoop();
+  state.single=new Runner(algoById(algoSelect.value),state.data,state.pivot);
+  buildRace(); updateButtons(); render();
+});
+sizeRange.addEventListener("input",function(){
+  state.size=parseInt(sizeRange.value,10)||96;
+  sizeVal.textContent=state.size;
+  regenerate();
+});
+shapeSelect.addEventListener("change",function(){
+  state.shape=shapeSelect.value;
+  regenerate();
+});
+speedRange.addEventListener("input",function(){
+  state.speed=parseInt(speedRange.value,10)||1;
+  speedVal.textContent=state.speed;
+});
+volRange.addEventListener("input",function(){
+  var v=parseInt(volRange.value,10)/100;
+  volVal.textContent=volRange.value+"%";
+  Audio_.setVolume(v);
+});
+
+document.addEventListener("keydown",function(e){
+  var tag=(e.target&&e.target.tagName||"").toLowerCase();
+  if(tag==="input"||tag==="select"||tag==="textarea") {
+    if(e.key!=="r"&&e.key!=="R") return;
+  }
+  if(e.code==="Space"||e.key===" "){ e.preventDefault(); toggleRun(); }
+  else if(e.key==="ArrowRight"){ e.preventDefault(); stepOnce(); }
+  else if(e.key==="r"||e.key==="R"){ e.preventDefault(); doReset(); }
+  else if(e.key==="m"||e.key==="M"){ e.preventDefault(); toggleMute(); }
+});
+
+var resizeT=0;
+window.addEventListener("resize",function(){
+  clearTimeout(resizeT);
+  resizeT=setTimeout(render,120);
+});
+
+/* ------------------------------------------------------------------ *
+ * Boot
+ * ------------------------------------------------------------------ */
+updateInfo();
+sizeVal.textContent=state.size;
+speedVal.textContent=state.speed;
+volVal.textContent=volRange.value+"%";
+regenerate();
+})();
+</script>
+</body>
+</html>

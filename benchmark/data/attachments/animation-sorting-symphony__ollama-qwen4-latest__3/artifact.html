@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorting Symphony — animated &amp; audible sorting visualizer</title>
+<style>
+/* ============================== THEME ============================== */
+:root{
+  --bg:#0e1420; --bg2:#141c2b; --panel:#182131; --panel2:#1e293b;
+  --line:#2b3a52; --ink:#e8eef7; --ink-dim:#9fb0c8; --ink-faint:#6b7d97;
+  --blue:#5b8dd6; --blue-hi:#7fa9e8; --yellow:#f2c14e; --red:#e0655a; --green:#4fbf7f;
+  --accent:#8ab4f8; --shadow:0 6px 24px rgba(0,0,0,.35);
+  --radius:10px;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:radial-gradient(1200px 700px at 15% -10%,#1b2740 0%,var(--bg) 60%) fixed;
+  color:var(--ink);
+  font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-text-size-adjust:100%;
+  overflow:hidden;
+}
+button,select,input{font:inherit;color:inherit}
+
+/* ============================== HEADER ============================== */
+header{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:10px 14px;background:linear-gradient(180deg,var(--bg2),#111827);
+  border-bottom:1px solid var(--line);
+}
+header h1{
+  margin:0;font-size:17px;letter-spacing:.4px;font-weight:650;white-space:nowrap;
+  background:linear-gradient(90deg,#9fc4ff,#f2c14e 60%,#4fbf7f);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+header .sub{color:var(--ink-faint);font-size:12px;white-space:nowrap}
+.spacer{flex:1 1 auto}
+.hint{
+  color:var(--yellow);font-size:12px;font-weight:600;
+  border:1px solid #4a4020;background:#2a2413;border-radius:999px;padding:4px 10px;
+  animation:pulse 1.8s ease-in-out infinite;
+}
+.hint.hidden{display:none}
+@keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
+
+/* ============================== SHELL ============================== */
+#app{display:flex;height:calc(100% - 51px);min-height:0}
+#controls{
+  width:236px;flex:0 0 236px;overflow-y:auto;
+  background:var(--bg2);border-right:1px solid var(--line);
+  padding:12px;display:flex;flex-direction:column;gap:12px;
+}
+#main{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;padding:12px;gap:10px;overflow:hidden}
+
+.group{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px}
+.group>h2{margin:0 0 8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);font-weight:700}
+
+/* ============================== CONTROLS ============================== */
+.row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.row label.lbl{flex:0 0 auto;color:var(--ink-dim);font-size:12px;min-width:52px}
+.row .val{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--accent);font-size:12px;min-width:52px;text-align:right}
+
+select{
+  width:100%;padding:7px 8px;background:var(--panel2);border:1px solid var(--line);
+  border-radius:8px;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--ink-dim) 50%),linear-gradient(135deg,var(--ink-dim) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;
+  background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+}
+input[type=range]{
+  -webkit-appearance:none;appearance:none;flex:1 1 auto;min-width:0;height:22px;background:transparent;cursor:pointer;
+}
+input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:999px;background:linear-gradient(90deg,#3a5da0,#26344c)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;background:var(--accent);border:2px solid #0e1420;box-shadow:0 0 0 1px var(--accent)}
+input[type=range]::-moz-range-track{height:5px;border-radius:999px;background:#26344c}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border:2px solid #0e1420;border-radius:50%;background:var(--accent)}
+
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+button{
+  padding:8px 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);
+  cursor:pointer;font-size:13px;font-weight:600;transition:background .12s,border-color .12s,transform .06s;
+}
+button:hover{background:#27354b;border-color:#3d537a}
+button:active{transform:translateY(1px)}
+button.primary{background:linear-gradient(180deg,#2f6bd8,#2350a8);border-color:#3b74e0;color:#fff}
+button.primary:hover{background:linear-gradient(180deg,#3a78e8,#2a5cb8)}
+button.wide{grid-column:1 / -1}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.on{background:linear-gradient(180deg,#2f6bd8,#2350a8);border-color:#3b74e0;color:#fff}
+
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:var(--panel2);font-size:12px;padding:7px 4px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:linear-gradient(180deg,#2f6bd8,#2350a8);color:#fff}
+
+/* counters */
+.counters{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
+.counters div{display:flex;justify-content:space-between;gap:6px;font-size:12px;color:var(--ink-dim);border-bottom:1px dotted #24314a;padding:2px 0}
+.counters b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:650}
+
+/* ============================== BARS ============================== */
+#stage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+#stage.hidden,#race.hidden{display:none}
+.algo-head{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:8px 12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.algo-head h3{margin:0;font-size:16px;color:var(--blue-hi)}
+.algo-head .desc{color:var(--ink-dim);font-size:12.5px;flex:1 1 260px;min-width:180px}
+.algo-head .cx{font-size:12px;color:var(--ink-faint);font-variant-numeric:tabular-nums}
+.algo-head .cx b{color:var(--ink-dim);font-weight:600}
+.bars{
+  flex:1 1 auto;min-height:0;display:flex;align-items:flex-end;justify-content:center;
+  gap:1px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:inset 0 0 60px rgba(0,0,0,.35);
+}
+.bar{flex:1 1 0;min-width:0;border-radius:2px 2px 0 0;background:var(--blue);will-change:height,background}
+.bar.cmp{background:var(--yellow)}
+.bar.hot{background:var(--red)}
+.bar.done{background:var(--green)}
+.bar.pivot{background:#b57edc}
+
+/* ============================== RACE ============================== */
+#race{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+#raceGrid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(2,1fr);gap:8px}
+.cell{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:6px 8px;display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.cell.finished{border-color:#3f7a55}
+.cell .ch{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.cell h4{margin:0;font-size:12.5px;color:var(--blue-hi);white-space:nowrap}
+.cell .place{margin-left:auto;font-size:11px;font-weight:700;color:#0e1420;background:var(--green);border-radius:999px;padding:1px 8px;display:none}
+.cell.finished .place{display:inline-block}
+.cell .cxr{font-size:10.5px;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .bars{padding:4px;margin:4px 0;gap:0;background:#131b28;border-radius:6px}
+.cell .cx{display:grid;grid-template-columns:repeat(3,1fr);gap:0 8px;font-size:10.5px;color:var(--ink-faint);font-variant-numeric:tabular-nums}
+.cell .cx span b{color:var(--ink-dim);font-weight:600}
+#ranking{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:8px 10px;display:none;max-height:38%;overflow:auto}
+#ranking.show{display:block}
+#ranking h3{margin:0 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint)}
+#ranking table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+#ranking th,#ranking td{padding:3px 8px;text-align:right;border-bottom:1px solid #22304a}
+#ranking th:first-child,#ranking td:first-child{text-align:left}
+#ranking th{color:var(--ink-faint);font-weight:600;font-size:11px}
+#ranking td.pos{color:var(--green);font-weight:700}
+
+/* ============================== LEGEND / STATUS ============================== */
+#legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-faint);align-items:center}
+#legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#status{margin-left:auto;color:var(--ink-dim);font-size:11.5px;font-variant-numeric:tabular-nums}
+
+/* ============================== NARROW ============================== */
+@media (max-width:760px){
+  body{overflow:auto}
+  #app{flex-direction:column;height:auto;min-height:calc(100% - 51px)}
+  #controls{width:auto;flex:0 0 auto;border-right:0;border-bottom:1px solid var(--line);
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
+  #main{overflow:visible}
+  #stage,#race{min-height:320px;height:56vh}
+  #raceGrid{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(4,1fr)}
+  header h1{font-size:15px}
+}
+@media (max-width:420px){
+  #controls{grid-template-columns:1fr}
+  #raceGrid{grid-template-columns:1fr;grid-template-rows:repeat(8,minmax(120px,1fr))}
+  .cell .cx{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sorting Symphony</h1>
+  <span class="sub">eight algorithms, one dataset — see and hear the difference</span>
+  <span class="spacer"></span>
+  <span class="hint" id="hint">Press Space to start</span>
+</header>
+
+<div id="app">
+  <!-- ======================= CONTROL COLUMN ======================= -->
+  <aside id="controls">
+    <div class="group">
+      <h2>Transport</h2>
+      <div class="btns">
+        <button id="btnPlay" class="primary">▶ Start</button>
+        <button id="btnStep">⏭ Step</button>
+        <button id="btnReset">↺ Reset</button>
+        <button id="btnShuffle">🎲 Shuffle</button>
+      </div>
+      <div class="row"><label class="lbl" for="speed">Speed</label><input id="speed" type="range" min="1" max="2000" value="60"><span class="val" id="speedVal">60 op/s</span></div>
+      <div class="seg" id="viewSeg" role="group" aria-label="View">
+        <button id="btnSingle" class="on">Single view</button>
+        <button id="btnRace">Race view</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Data</h2>
+      <div class="row"><label class="lbl" for="size">Size</label><input id="size" type="range" min="16" max="512" value="96"><span class="val" id="sizeVal">96</span></div>
+      <div class="row"><label class="lbl" for="shape">Shape</label>
+        <select id="shape">
+          <option value="random">Random</option>
+          <option value="nearly">Nearly sorted (5% displaced)</option>
+          <option value="reversed">Reversed</option>
+          <option value="few">Few unique values (5)</option>
+        </select>
+      </div>
+      <div class="row"><label class="lbl" for="algo">Algorithm</label>
+        <select id="algo"></select>
+      </div>
+      <div class="row" id="pivotRow"><label class="lbl" for="pivot">Pivot</label>
+        <select id="pivot">
+          <option value="last">Last element</option>
+          <option value="median3">Median of three</option>
+          <option value="random">Random</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Sound</h2>
+      <div class="row"><label class="lbl" for="vol">Volume</label><input id="vol" type="range" min="0" max="100" value="35"><span class="val" id="volVal">35%</span></div>
+      <div class="btns"><button id="btnMute" class="wide">🔊 Sound on</button></div>
+    </div>
+
+    <div class="group">
+      <h2>Counters <span style="font-weight:400;text-transform:none;letter-spacing:0">(<span id="counterScope">this sort</span>)</span></h2>
+      <div class="counters">
+        <div><span>Compares</span><b id="cCmp">0</b></div>
+        <div><span>Swaps</span><b id="cSwap">0</b></div>
+        <div><span>Writes</span><b id="cWrite">0</b></div>
+        <div><span>Accesses</span><b id="cAcc">0</b></div>
+        <div><span>Steps</span><b id="cStep">0</b></div>
+        <div><span>Elapsed</span><b id="cTime">0.0 s</b></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ======================= MAIN AREA ======================= -->
+  <main id="main">
+    <section id="stage">
+      <div class="algo-head">
+        <h3 id="algoName">—</h3>
+        <span class="desc" id="algoDesc"></span>
+        <span class="cx" id="algoCx"></span>
+      </div>
+      <div class="bars" id="bars" aria-label="bars"></div>
+    </section>
+
+    <section id="race" class="hidden">
+      <div id="raceGrid"></div>
+      <div id="ranking"><h3>Final ranking — same input, same speed</h3><table><thead><tr><th>Algorithm</th><th>Place</th><th>Steps</th><th>Compares</th><th>Swaps</th><th>Writes</th></tr></thead><tbody id="rankBody"></tbody></table></div>
+    </section>
+
+    <div id="legend">
+      <span><i style="background:var(--blue)"></i>default</span>
+      <span><i style="background:var(--yellow)"></i>comparing</span>
+      <span><i style="background:var(--red)"></i>swap / write</span>
+      <span><i style="background:var(--green)"></i>final position</span>
+      <span><i style="background:#b57edc"></i>pivot</span>
+      <span id="status">ready</span>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   SORTING SYMPHONY — single-file animated + audible sorting visualizer
+   No external libraries. Array.prototype.sort is never used.
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   1. OPERATION LOG
+   Every algorithm is a generator that yields operations. Operations are
+   recorded into a flat array so the animation replays exactly what the
+   algorithm did (identical run every time).
+   op kinds: 'c' compare, 'r' read/access, 's' swap, 'w' write,
+             'f' final position, 'p' pivot mark, 'i' info
+--------------------------------------------------------------------- */
+const OP = {C:'c', R:'r', S:'s', W:'w', F:'f', P:'p', I:'i'};
+
+class Recorder {
+  constructor(){ this.ops = []; this.n = 0; }
+  /* compare: reads a[i] and a[j] */
+  cmp(i,j){ this.ops.push(OP.C,i,j); }
+  /* read / access without changing anything */
+  rd(i){ this.ops.push(OP.R,i); }
+  /* swap two positions (2 reads + 2 writes conceptually) */
+  swap(i,j){ this.ops.push(OP.S,i,j); }
+  /* write a value into a position */
+  wr(i){ this.ops.push(OP.W,i); }
+  /* mark index as known to be in final position */
+  fin(i){ this.ops.push(OP.F,i); }
+  /* mark pivot */
+  piv(i){ this.ops.push(OP.P,i); }
+  /* info line (radix pass number etc.) */
+  info(text){ this.ops.push(OP.I,text); }
+}
+
+/* ---------------------------------------------------------------------
+   2. ALGORITHMS — each one a generator over the recorded op list.
+   They all operate on the SAME array object `a` and push ops into `rec`.
+   Counters are derived from the op list at playback time.
+--------------------------------------------------------------------- */
+
+/* ---- 1. Bubble sort with early exit ---- */
+function* bubbleSort(a, rec){
+  const n = a.length;
+  let newBound = n;                    // elements beyond bound are already final
+  while (newBound > 1){
+    let swapped = false;
+    for (let i = 1; i < newBound; i++){
+      rec.cmp(i-1, i);
+      if (a[i-1] > a[i]){ rec.swap(i-1, i); { const t=a[i-1]; a[i-1]=a[i]; a[i]=t; } swapped = true; }
+    }
+    rec.fin(newBound-1);
+    newBound--;
+    if (!swapped) break;                // early exit: pass made no swap
+  }
+  if (n > 0) rec.fin(0);
+}
+
+/* ---- 2. Insertion sort ---- */
+function* insertionSort(a, rec){
+  const n = a.length;
+  for (let i = 1; i < n; i++){
+    const key = a[i];
+    rec.rd(i);
+    let j = i - 1;
+    while (j >= 0){
+      rec.cmp(j, j+1);
+      if (a[j] > key){ rec.wr(j+1); a[j+1] = a[j]; j--; }
+      else break;
+    }
+    rec.wr(j+1); a[j+1] = key;
+    rec.fin(i);
+  }
+}
+
+/* ---- 3. Selection sort ---- */
+function* selectionSort(a, rec){
+  const n = a.length;
+  for (let i = 0; i < n - 1; i++){
+    let min = i;
+    for (let j = i + 1; j < n; j++){
+      rec.cmp(j, min);
+      if (a[j] < a[min]) min = j;
+    }
+    if (min !== i){ rec.swap(i, min); { const t=a[i]; a[i]=a[min]; a[min]=t; } }
+    rec.fin(i);
+  }
+  if (n > 0) rec.fin(n-1);
+}
+
+/* ---- 4. Merge sort (top-down, auxiliary array, writes back) ---- */
+function* mergeSort(a, rec){
+  const n = a.length;
+  const aux = new Array(n);
+  for (let i = 0; i < n; i++) aux[i] = a[i];
+
+  function* msort(lo, hi){                // sorts a[lo..hi)
+    if (hi - lo <= 1) return;
+    const mid = (lo + hi) >> 1;
+    yield* msort(lo, mid);
+    yield* msort(mid, hi);
+    // merge aux[lo..hi) back into a[lo..hi)
+    let i = lo, j = mid, k = lo;
+    while (i < mid && j < hi){
+      rec.cmp(i, j);
+      if (aux[i] <= aux[j]){ rec.wr(k); a[k++] = aux[i++]; }
+      else { rec.wr(k); a[k++] = aux[j++]; }
+    }
+    while (i < mid){ rec.wr(k); a[k++] = aux[i++]; }
+    while (j < hi){ rec.wr(k); a[k++] = aux[j++]; }
+  }
+  yield* msort(0, n);
+  for (let i = 0; i < n; i++) rec.fin(i);
+}
+
+/* ---- 5. Quick sort (Lomuto partition) with selectable pivot ---- */
+function quickPivotIndex(a, lo, hi, mode, rec){
+  // returns index that should hold the pivot (after placing it)
+  if (mode === 'last') return hi - 1;
+  if (mode === 'random'){
+    const r = lo + Math.floor(Math.random() * (hi - lo));
+    rec.swap(lo, r); { const t=a[lo]; a[lo]=a[r]; a[r]=t; }
+    return lo;
+  }
+  // median of three: a[lo], a[mid], a[hi-1] -> median moved to a[lo]
+  const mid = lo + ((hi - lo) >> 1);
+  rec.cmp(lo, mid);
+  if (a[mid] < a[lo]) { rec.swap(lo, mid); { const t=a[lo]; a[lo]=a[mid]; a[mid]=t; } }
+  rec.cmp(lo, hi-1);
+  if (a[hi-1] < a[lo]) { rec.swap(lo, hi-1); { const t=a[lo]; a[lo]=a[hi-1]; a[hi-1]=t; } }
+  rec.cmp(mid, hi-1);
+  if (a[hi-1] < a[mid]) { rec.swap(mid, hi-1); { const t=a[mid]; a[mid]=a[hi-1]; a[hi-1]=t; } }
+  // now a[mid] is the median; put it at lo as pivot
+  if (mid !== lo){ rec.swap(lo, mid); { const t=a[lo]; a[lo]=a[mid]; a[mid]=t; } }
+  return lo;
+}
+
+function* quickSort(a, rec, mode){
+  const n = a.length;
+  function* qsort(lo, hi){                // sorts a[lo..hi)
+    if (hi - lo <= 1) return;
+    if (hi - lo < 8){                     // small ranges: insertion sort
+      for (let i = lo + 1; i < hi; i++){
+        const key = a[i]; rec.rd(i);
+        let j = i - 1;
+        while (j >= lo){ rec.cmp(j, j+1); if (a[j] > key){ rec.wr(j+1); a[j+1]=a[j]; j--; } else break; }
+        rec.wr(j+1); a[j+1] = key;
+      }
+      return;
+    }
+    const p = quickPivotIndex(a, lo, hi, mode, rec);
+    rec.piv(p);
+    const pv = a[p];
+    let i = lo, j = hi - 1;
+    while (i <= j){
+      rec.cmp(i, p); rec.cmp(j, p);
+      while (i <= j && a[i] <= pv){ rec.rd(i); i++; }
+      while (i <= j && a[j] > pv){ rec.rd(j); j--; }
+      if (i <= j){ rec.swap(i, j); { const t=a[i]; a[i]=a[j]; a[j]=t; } i++; j--; }
+    }
+    // pivot into place
+    if (p !== j + 1){ rec.swap(p, j+1); { const t=a[p]; a[p]=a[j+1]; a[j+1]=t; } }
+    rec.fin(j+1);
+    yield* qsort(lo, j + 1);
+    yield* qsort(j + 1, hi);
+  }
+  yield* qsort(0, n);
+}
+
+/* ---- 6. Heap sort (build max-heap, then extract) ---- */
+function* heapSort(a, rec){
+  const n = a.length;
+  function* sift(start, end){             // sift a[start] down within a[start..end)
+    let root = start;
+    while (true){
+      let child = 2 * root + 1;
+      if (child >= end) return;
+      if (child + 1 < end){ rec.cmp(child, child + 1); if (a[child+1] > a[child]) child++; }
+      rec.cmp(child, root);
+      if (a[child] > a[root]){
+        rec.swap(child, root);
+        const t=a[root]; a[root]=a[child]; a[child]=t;
+        root = child;
+      } else return;
+    }
+  }
+  for (let i = (n >> 1) - 1; i >= 0; i--) yield* sift(i, n);   // build heap
+  for (let end = n - 1; end > 0; end--){
+    rec.swap(0, end); { const t=a[0]; a[0]=a[end]; a[end]=t; }
+    rec.fin(end);
+    yield* sift(0, end);
+  }
+  if (n > 0) rec.fin(0);
+}
+
+/* ---- 7. Shell sort with the Ciura gap sequence ---- */
+const CIURA = [701,301,132,57,23,10,4,3,1];   // Ciura 1991, extended for n up to 512
+function* shellSort(a, rec){
+  const n = a.length;
+  let gi = 0;
+  while (gi < CIURA.length){
+    let gap = CIURA[gi++];
+    if (gap > n) continue;
+    for (let i = gap; i < n; i++){
+      const tmp = a[i]; rec.rd(i);
+      let j = i;
+      while (j >= gap){
+        rec.cmp(j - gap, j);
+        if (a[j - gap] > tmp){ rec.wr(j); a[j] = a[j - gap]; j -= gap; }
+        else break;
+      }
+      rec.wr(j); a[j] = tmp;
+    }
+  }
+  for (let i = 0; i < n; i++) rec.fin(i);
+}
+
+/* ---- 8. Radix sort, LSD, base 10 ---- */
+function* radixSort(a, rec){
+  const n = a.length;
+  if (n === 0) return;
+  let max = 0;
+  for (let i = 0; i < n; i++){ rec.rd(i); if (a[i] > max) max = a[i]; }
+  const digits = String(max).length;
+  const src = new Array(n), dst = new Array(n);
+  for (let i = 0; i < n; i++) src[i] = a[i];
+  let exp = 1;
+  for (let d = 0; d < digits; d++){
+    rec.info('pass ' + (d+1) + ' of ' + digits + ' — digit ' + ((exp % 10)) + ' (÷' + exp + ')');
+    const count = new Int32Array(10);
+    for (let i = 0; i < n; i++){ const v = src[i]; rec.rd(i); count[Math.floor(v / exp) % 10]++; }
+    let run = 0;
+    for (let b = 0; b < 10; b++){ const c = count[b]; count[b] = run; run += c; }
+    for (let i = 0; i < n; i++){
+      const v = src[i]; rec.rd(i);
+      const b = Math.floor(v / exp) % 10;
+      rec.wr(count[b]); dst[count[b]++] = v;
+    }
+    for (let i = 0; i < n; i++) a[i] = dst[i];   // copy buckets back into the main array
+    exp *= 10;
+    if (exp > max) break;
+  }
+  for (let i = 0; i < n; i++) rec.fin(i);
+}
+
+const ALGOS = [
+  { id:'bubble', name:'Bubble sort', gen:bubbleSort,
+    desc:'Repeatedly swap adjacent out-of-order pairs; stops early when a pass swaps nothing.',
+    best:'O(n)', avg:'O(n²)', worst:'O(n²)', mem:'O(1) extra' },
+  { id:'insertion', name:'Insertion sort', gen:insertionSort,
+    desc:'Take each element and slide it left into its place among the sorted prefix.',
+    best:'O(n)', avg:'O(n²)', worst:'O(n²)', mem:'O(1) extra' },
+  { id:'selection', name:'Selection sort', gen:selectionSort,
+    desc:'Scan the unsorted tail for the minimum and swap it to the front.',
+    best:'O(n²)', avg:'O(n²)', worst:'O(n²)', mem:'O(1) extra' },
+  { id:'merge', name:'Merge sort', gen:mergeSort,
+    desc:'Top-down divide & conquer: split, sort halves, merge via an auxiliary array written back.',
+    best:'O(n log n)', avg:'O(n log n)', worst:'O(n log n)', mem:'O(n) extra' },
+  { id:'quick', name:'Quick sort', gen:quickSort,
+    desc:'Lomuto partition around a chosen pivot (last / median-of-three / random).',
+    best:'O(n log n)', avg:'O(n log n)', worst:'O(n²)', mem:'O(log n) stack' },
+  { id:'heap', name:'Heap sort', gen:heapSort,
+    desc:'Build a max-heap in place, then repeatedly swap the root to the end and sift down.',
+    best:'O(n log n)', avg:'O(n log n)', worst:'O(n log n)', mem:'O(1) extra' },
+  { id:'shell', name:'Shell sort (Ciura)', gen:shellSort,
+    desc:'Insertion sort over shrinking gap sequences (Ciura 1991: 701,301,132,57,23,10,4,3,1).',
+    best:'O(n log n)', avg:'≈O(n^1.25–1.5)', worst:'O(n²)', mem:'O(1) extra' },
+  { id:'radix', name:'Radix sort (LSD, base 10)', gen:radixSort,
+    desc:'Stable counting-sort pass per decimal digit, least significant first.',
+    best:'O(d·n)', avg:'O(d·n)', worst:'O(d·n)', mem:'O(n + 10)' },
+];
+const ALGO_BY_ID = {};
+ALGOS.forEach(x => ALGO_BY_ID[x.id] = x);
+
+/* =====================================================================
+   3. DATA GENERATION
+===================================================================== */
+function makeData(n, shape){
+  const a = new Array(n);
+  if (shape === 'reversed'){
+    for (let i = 0; i < n; i++) a[i] = n - i;
+  } else if (shape === 'nearly'){
+    for (let i = 0; i < n; i++) a[i] = i + 1;
+    // displace 5% of the elements
+    const k = Math.max(1, Math.round(n * 0.05));
+    const idx = [];
+    for (let i = 0; i < n; i++) idx.push(i);
+    for (let i = 0; i < k; i++){                 // partial Fisher-Yates on indices
+      const j = i + Math.floor(Math.random() * (n - i));
+      const t = idx[i]; idx[i] = idx[j]; idx[j] = t;
+    }
+    for (let t = 0; t < k; t++){
+      const i = idx[t], j = idx[(t + 1 + Math.floor(Math.random()*(k-1))) % k];
+      const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+  } else if (shape === 'few'){
+    const distinct = [7, 42, 128, 512, 999];
+    for (let i = 0; i < n; i++) a[i] = distinct[Math.floor(Math.random() * distinct.length)];
+  } else { // random
+    for (let i = 0; i < n; i++) a[i] = 1 + Math.floor(Math.random() * 999);
+  }
+  return a;
+}
+
+/* =====================================================================
+   4. AUDIO — Web Audio API, one short oscillator per compare/write
+===================================================================== */
+const Audio_ = {
+  ctx:null, master:null, muted:false, volume:0.35,
+  lastTime:0, voices:0, maxVoices:24,
+  init(){
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try{
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : this.volume;
+      // gentle low-pass so stacked voices do not get harsh
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 5200; lp.Q.value = 0.4;
+      this.master.connect(lp); lp.connect(this.ctx.destination);
+    }catch(e){ this.ctx = null; }
+  },
+  resume(){ if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+  setVolume(v){ this.volume = v; if (this.master) this.master.gain.value = this.muted ? 0 : v; },
+  setMuted(m){ this.muted = m; if (this.master) this.master.gain.value = m ? 0 : this.volume; },
+  /* value -> 200..1200 Hz */
+  freqFor(value, maxV){
+    const v = Math.max(0, Math.min(1, maxV > 0 ? value / maxV : 0));
+    return 200 + v * 1000;
+  },
+  /* short pluck with soft attack/decay envelope */
+  tone(freq, dur, type, gain){
+    if (!this.ctx || this.muted || this.volume <= 0) return;
+    const now = this.ctx.currentTime;
+    if (this.voices > this.maxVoices) return;      // throttle at extreme speeds
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, now);
+    const peak = Math.max(0.0001, gain == null ? 0.5 : gain);
+    const atk = Math.min(0.012, dur * 0.25);
+    const rel = Math.max(0.02, dur);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(peak, now + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + atk + rel);
+    o.connect(g); g.connect(this.master);
+    this.voices++;
+    o.onended = () => { this.voices--; };
+    o.start(now);
+    o.stop(now + atk + rel + 0.02);
+  },
+  /* final sweep: rising tone across all bars */
+  sweep(n, maxV){
+    if (!this.ctx || this.muted || this.volume <= 0) return;
+    const base = 200, top = 1200;
+    for (let i = 0; i < n; i++){
+      const f = base + (top - base) * (n <= 1 ? 1 : i / (n - 1));
+      setTimeout(() => this.tone(f, 0.09, 'triangle', 0.35), Math.round(i * Math.min(18, 900 / Math.max(1,n))));
+    }
+  }
+};
+
+/* =====================================================================
+   5. PLAYBACK ENGINE
+   One "Runner" per panel. A runner owns: the data array, the recorded
+   op list (built lazily by running the generator to completion), the
+   play cursor, live counters and the DOM bars.
+===================================================================== */
+
+function ordinal(k){ // 1 -> 1st
+  const s = ['th','st','nd','rd'], v = k % 100;
+  return k + (s[(v-20)%10] || s[v] || s[0]);
+}
+
+class Runner {
+  constructor(opts){
+    this.id = opts.id;                 // algo id
+    this.mode = opts.mode || 'last';   // quick sort pivot mode
+    this.data = [];                    // working array (values)
+    this.base = [];                    // untouched copy for reset
+    this.maxV = 1;
+    this.ops = null;                   // flat op list
+    this.cursor = 0;
+    this.finished = false;
+    this.done = false;
+    this.bars = [];                    // DOM elements
+    this.barEls = null;
+    this.counters = {cmp:0, swap:0, write:0, acc:0};
+    this.stepCount = 0;
+    this.startTime = 0; this.elapsed = 0; this.running = false;
+    this.onFinish = null;
+    this.gen = null;
+    this.hotTimer = null;
+    this.hot = [];                     // indices currently highlighted red
+    this.pivotIdx = -1;
+    this.infoText = '';
+  }
+
+  /* Build the op list by running the generator fully (fast, no DOM). */
+  buildOps(){
+    const a = this.base.slice();
+    const rec = new Recorder();
+    const spec = ALGO_BY_ID[this.id];
+    const args = [a, rec];
+    if (this.id === 'quick') args.push(this.mode);
+    const g = spec.gen.apply(null, args);
+    let r = g.next();
+    while (!r.done) r = g.next();
+    this.ops = rec.ops;
+    this.data = a;
+    this.maxV = a.length ? Math.max.apply(null, a) : 1;
+  }
+
+  reset(){
+    this.buildOps();
+    this.cursor = 0;
+    this.finished = false; this.done = false;
+    this.counters = {cmp:0, swap:0, write:0, acc:0};
+    this.stepCount = 0;
+    this.startTime = 0; this.elapsed = 0; this.running = false;
+    this.pivotIdx = -1; this.infoText = '';
+    this.hot = [];
+    for (let i = 0; i < this.data.length; i++) this.data[i] = this.base[i];
+  }
+
+  start(){ if (!this.finished){ this.running = true; if (!this.startTime) this.startTime = performance.now(); } }
+  pause(){ this.running = false; }
+  toggle(){ this.running ? this.pause() : this.start(); }
+
+  /* Advance one operation. Returns true while more work remains. */
+  stepOne(){
+    if (this.finished) return false;
+    const ops = this.ops;
+    if (this.cursor >= ops.length){ this.complete(); return false; }
+    const kind = ops[this.cursor];
+    const a = this.data;
+    let soundIdx = -1;
+    switch (kind){
+      case OP.C: {
+        const i = ops[this.cursor+1], j = ops[this.cursor+2];
+        this.cursor += 3;
+        this.counters.cmp++; this.counters.acc += 2; this.stepCount++;
+        this.markHot(i); this.markHot(j);
+        soundIdx = a[i];
+        Audio_.tone(Audio_.freqFor(a[i], this.maxV), 0.035, 'sine', 0.28);
+        break;
+      }
+      case OP.R: {
+        const i = ops[this.cursor+1];
+        this.cursor += 2;
+        this.counters.acc++; this.stepCount++;
+        this.markHot(i);
+        soundIdx = a[i];
+        Audio_.tone(Audio_.freqFor(a[i], this.maxV), 0.03, 'sine', 0.18);
+        break;
+      }
+      case OP.S: {
+        const i = ops[this.cursor+1], j = ops[this.cursor+2];
+        this.cursor += 3;
+        const t = a[i]; a[i] = a[j]; a[j] = t;
+        this.counters.swap++; this.counters.acc += 4; this.stepCount++;
+        this.markHot(i); this.markHot(j);
+        soundIdx = a[i];
+        Audio_.tone(Audio_.freqFor(a[i], this.maxV), 0.05, 'triangle', 0.34);
+        break;
+      }
+      case OP.W: {
+        const i = ops[this.cursor+1];
+        this.cursor += 2;
+        this.counters.write++; this.counters.acc++; this.stepCount++;
+        this.markHot(i);
+        soundIdx = a[i];
+        Audio_.tone(Audio_.freqFor(a[i], this.maxV), 0.045, 'square', 0.16);
+        break;
+      }
+      case OP.F: {
+        const i = ops[this.cursor+1];
+        this.cursor += 2;
+        this.stepCount++;
+        this.markFinal(i);
+        break;
+      }
+      case OP.P: {
+        this.pivotIdx = ops[this.cursor+1];
+        this.cursor += 2;
+        this.stepCount++;
+        break;
+      }
+      case OP.I: {
+        this.infoText = ops[this.cursor+1];
+        this.cursor += 2;
+        this.stepCount++;
+        break;
+      }
+    }
+    if (this.cursor >= ops.length) this.complete();
+    return !this.finished;
+  }
+
+  markFinal(i){
+    if (this.barEls && this.barEls[i]) this.barEls[i].classList.add('done');
+    if (this.onFinalMark) this.onFinalMark(i);
+  }
+  markHot(i){
+    if (!this.barEls || !this.barEls[i]) return;
+    const el = this.barEls[i];
+    el.classList.add('cmp');
+    el.classList.remove('hot');
+    // force reflow-free highlight decay via a lightweight timeout pool
+    if (el._ht) clearTimeout(el._ht);
+    el._ht = setTimeout(() => { el.classList.remove('cmp'); el._ht = null; }, 260);
+    this.hotCount = (this.hotCount||0);
+  }
+
+  complete(){
+    if (this.finished) return;
+    this.finished = true; this.done = true; this.running = false;
+    this.elapsed = this.startTime ? (performance.now() - this.startTime) / 1000 : 0;
+    this.finishTime = performance.now();
+    if (this.onFinish) this.onFinish(this);
+  }
+
+  /* Paint the bars from the working array. */
+  paint(){
+    const els = this.barEls;
+    if (!els) return;
+    const a = this.data;
+    for (let i = 0; i < els.length; i++){
+      const h = this.maxV > 0 ? (a[i] / this.maxV) * 100 : 0;
+      els[i].style.height = h.toFixed(2) + '%';
+    }
+  }
+}
+
+/* =====================================================================
+   6. UI STATE
+===================================================================== */
+const $ = id => document.getElementById(id);
+const state = {
+  n: 96,
+  shape: 'random',
+  algoId: 'quick',
+  pivot: 'last',
+  view: 'single',        // 'single' | 'race'
+  speed: 60,              // ops per second
+  data: [],
+  single: null,
+  racers: [],
+  raceOrder: [],          // finish order -> places
+  rafId: 0,
+  lastTick: 0,
+  acc: 0,
+  firstGesture: false,
+  statusText: 'ready'
+};
+
+/* ---- build the algorithm dropdown ---- */
+(function initAlgoSelect(){
+  const sel = $('algo');
+  ALGOS.forEach(a => {
+    const o = document.createElement('option');
+    o.value = a.id; o.textContent = a.name;
+    sel.appendChild(o);
+  });
+  sel.value = 'quick';
+})();
+
+/* ---- bars for the single view ---- */
+function buildBars(container, n){
+  container.textContent = '';
+  const frag = document.createDocumentFragment();
+  const els = new Array(n);
+  for (let i = 0; i < n; i++){
+    const d = document.createElement('div');
+    d.className = 'bar';
+    d.style.height = '0%';
+    els[i] = d;
+    frag.appendChild(d);
+  }
+  container.appendChild(frag);
+  return els;
+}
+
+function loadData(){
+  state.data = makeData(state.n, state.shape);
+}
+
+/* ---- single view ---- */
+function setupSingle(){
+  const runner = new Runner({id: state.algoId, mode: state.pivot});
+  runner.base = state.data.slice();
+  runner.barEls = buildBars($('bars'), state.n);
+  runner.onFinish = onSingleFinish;
+  runner.reset();
+  state.single = runner;
+  const spec = ALGO_BY_ID[state.algoId];
+  $('algoName').textContent = spec.name;
+  $('algoDesc').textContent = spec.desc;
+  $('algoCx').innerHTML =
+    'best <b>' + spec.best + '</b> · avg <b>' + spec.avg + '</b> · worst <b>' + spec.worst + '</b> · memory <b>' + spec.mem + '</b>';
+  $('pivotRow').style.display = state.algoId === 'quick' ? '' : 'none';
+  $('counterScope').textContent = spec.name.toLowerCase();
+  runner.paint();
+  updateCounters();
+  setStatus('paused — press Space');
+}
+
+function onSingleFinish(r){
+  setStatus('done — ' + r.stepCount.toLocaleString() + ' steps in ' + r.elapsed.toFixed(1) + ' s');
+  $('hint').classList.add('hidden');
+  finalFlourish(r);
+  updateCounters();
+}
+
+/* Rising sweep + green from left to right */
+function finalFlourish(r){
+  Audio_.sweep(state.n, r.maxV);
+  const els = r.barEls;
+  const n = els.length;
+  const per = Math.max(4, Math.min(30, 1400 / Math.max(1, n)));
+  for (let i = 0; i < n; i++){
+    setTimeout(() => { els[i].classList.remove('cmp'); els[i].classList.add('done'); }, i * per);
+  }
+}
+
+/* ---- race view ---- */
+function setupRace(){
+  const grid = $('raceGrid');
+  grid.textContent = '';
+  $('rankBody').textContent = '';
+  $('ranking').classList.remove('show');
+  state.racers = [];
+  state.raceOrder = [];
+  ALGOS.forEach(spec => {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.innerHTML =
+      '<div class="ch"><h4></h4><span class="place"></span></div>' +
+      '<div class="cxr"></div>' +
+      '<div class="bars"></div>' +
+      '<div class="cx"><span>cmp <b>0</b></span><span>swp <b>0</b></span><span>wr <b>0</b></span>' +
+      '<span>acc <b>0</b></span><span>steps <b>0</b></span><span>time <b>0.0s</b></span></div>';
+    cell.querySelector('h4').textContent = spec.name;
+    cell.querySelector('.cxr').textContent =
+      'best ' + spec.best + ' · avg ' + spec.avg + ' · worst ' + spec.worst + ' · ' + spec.mem;
+    grid.appendChild(cell);
+
+    const runner = new Runner({id: spec.id, mode: state.pivot});
+    runner.base = state.data.slice();
+    runner.barEls = buildBars(cell.querySelector('.bars'), state.n);
+    runner.cell = cell;
+    runner.cx = cell.querySelectorAll('.cx b');
+    runner.onFinish = onRaceFinish;
+    runner.reset();
+    runner.paint();
+    state.racers.push(runner);
+  });
+  setStatus('race ready — press Space to start all eight together');
+  updateCounters();
+}
+
+function onRaceFinish(r){
+  state.raceOrder.push(r);
+  const place = state.raceOrder.length;
+  r.cell.classList.add('finished');
+  r.cell.querySelector('.place').textContent = ordinal(place);
+  r.running = false;
+  // green sweep for this panel
+  const els = r.barEls, n = els.length;
+  const per = Math.max(2, Math.min(20, 700 / Math.max(1, n)));
+  for (let i = 0; i < n; i++) setTimeout(() => { els[i].classList.remove('cmp'); els[i].classList.add('done'); }, i * per);
+  Audio_.tone(200 + place * 90, 0.12, 'triangle', 0.3);
+  if (state.raceOrder.length === ALGOS.length) showRanking();
+  const left = ALGOS.length - state.raceOrder.length;
+  setStatus(left ? (left + ' algorithm(s) still running') : 'race complete');
+}
+
+function showRanking(){
+  const body = $('rankBody');
+  body.textContent = '';
+  state.raceOrder.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    const spec = ALGO_BY_ID[r.id];
+    tr.innerHTML =
+      '<td>' + spec.name + '</td>' +
+      '<td class="pos">' + ordinal(i + 1) + '</td>' +
+      '<td>' + r.stepCount.toLocaleString() + '</td>' +
+      '<td>' + r.counters.cmp.toLocaleString() + '</td>' +
+      '<td>' + r.counters.swap.toLocaleString() + '</td>' +
+      '<td>' + r.counters.write.toLocaleString() + '</td>';
+    body.appendChild(tr);
+  });
+  $('ranking').classList.add('show');
+  $('hint').classList.add('hidden');
+}
+
+/* ---- counters / status ---- */
+function fmt(x){ return x.toLocaleString(); }
+function updateCounters(){
+  if (state.view === 'single'){
+    const r = state.single; if (!r) return;
+    $('cCmp').textContent = fmt(r.counters.cmp);
+    $('cSwap').textContent = fmt(r.counters.swap);
+    $('cWrite').textContent = fmt(r.counters.write);
+    $('cAcc').textContent = fmt(r.counters.acc);
+    $('cStep').textContent = fmt(r.stepCount);
+    $('cTime').textContent = elapsedOf(r).toFixed(1) + ' s';
+  } else {
+    // aggregate over the race
+    let c=0,s=0,w=0,ac=0,st=0;
+    state.racers.forEach(r => { c+=r.counters.cmp; s+=r.counters.swap; w+=r.counters.write; ac+=r.counters.acc; st+=r.stepCount; });
+    $('cCmp').textContent = fmt(c); $('cSwap').textContent = fmt(s);
+    $('cWrite').textContent = fmt(w); $('cAcc').textContent = fmt(ac);
+    $('cStep').textContent = fmt(st);
+    const done = state.racers.filter(r => r.finished).length;
+    $('cTime').textContent = (state.racers.length ? elapsedOf(state.racers[0]).toFixed(1) : '0.0') + ' s (' + done + '/8 done)';
+  }
+}
+function elapsedOf(r){
+  if (r.finished) return r.elapsed;
+  if (!r.startTime) return 0;
+  return (performance.now() - r.startTime) / 1000;
+}
+function setStatus(t){ state.statusText = t; $('status').textContent = t; }
+
+/* =====================================================================
+   7. MAIN LOOP — drives every runner at the chosen ops/second
+===================================================================== */
+function loop(now){
+  state.rafId = requestAnimationFrame(loop);
+  const dt = state.lastTick ? Math.min(250, now - state.lastTick) : 16;
+  state.lastTick = now;
+
+  const active = state.view === 'single'
+    ? (state.single && !state.single.finished && state.single.running ? [state.single] : [])
+    : state.racers.filter(r => !r.finished && r.running);
+
+  if (active.length === 0){ updateCounters(); return; }
+
+  // ops to run this frame: accumulate fractional amount
+  state.acc += (state.speed * dt) / 1000;
+  let budget = Math.floor(state.acc);
+  state.acc -= budget;
+  if (budget <= 0) { updateCounters(); return; }
+
+  const perRunner = state.view === 'single' ? budget : Math.max(1, Math.round(budget / active.length));
+
+  for (let k = 0; k < active.length; k++){
+    const r = active[k];
+    let n = perRunner;
+    // cap so a huge speed does not freeze the tab
+    if (n > 20000) n = 20000;
+    for (let i = 0; i < n; i++){
+      if (!r.stepOne()) break;
+    }
+    r.paint();
+    if (state.view === 'race') paintRaceCounters(r);
+  }
+  updateCounters();
+}
+
+function paintRaceCounters(r){
+  const b = r.cx;
+  b[0].textContent = fmt(r.counters.cmp);
+  b[1].textContent = fmt(r.counters.swap);
+  b[2].textContent = fmt(r.counters.write);
+  b[3].textContent = fmt(r.counters.acc);
+  b[4].textContent = fmt(r.stepCount);
+  b[5].textContent = elapsedOf(r).toFixed(1) + 's';
+  if (r.infoText){
+    const t = r.cell.querySelector('.cxr');
+    if (t) t.textContent = r.infoText;
+  }
+}
+
+/* =====================================================================
+   8. CONTROLS
+===================================================================== */
+function firstGesture(){
+  if (state.firstGesture) return;
+  state.firstGesture = true;
+  Audio_.init();
+  Audio_.resume();
+}
+
+function isRunning(){
+  return state.view === 'single' ? !!(state.single && state.single.running)
+                                  : state.racers.some(r => r.running && !r.finished);
+}
+
+function playPause(){
+  firstGesture();
+  if (state.view === 'single'){
+    const r = state.single;
+    if (r.finished) return;             // use Reset to run again
+    r.running ? r.pause() : r.start();
+    $('hint').classList.add('hidden');
+    setStatus(r.running ? 'playing' : 'paused');
+  } else {
+    const allDone = state.racers.every(r => r.finished);
+    if (allDone) return;
+    const anyRunning = state.racers.some(r => r.running);
+    state.racers.forEach(r => { if (!r.finished){ r.running ? r.pause() : r.start(); } });
+    $('hint').classList.add('hidden');
+    setStatus(anyRunning ? 'paused' : 'racing all eight');
+  }
+  $('btnPlay').textContent = isRunning() ? '❚❚ Pause' : '▶ Start';
+}
+
+function stepOnce(){
+  firstGesture();
+  if (state.view === 'single'){
+    const r = state.single;
+    if (r.finished) return;
+    r.running = false;
+    r.stepOne();
+    r.paint();
+    $('hint').classList.add('hidden');
+    setStatus('stepped (' + fmt(r.stepCount) + ')');
+    updateCounters();
+  } else {
+    state.racers.forEach(r => { if (!r.finished){ r.running = false; r.stepOne(); r.paint(); paintRaceCounters(r); } });
+    $('hint').classList.add('hidden');
+    updateCounters();
+  }
+  $('btnPlay').textContent = '▶ Start';
+}
+
+function doReset(){
+  firstGesture();
+  $('hint').classList.remove('hidden');
+  $('hint').textContent = 'Press Space to start';
+  if (state.view === 'single'){
+    state.single.reset();
+    state.single.barEls.forEach(el => { el.classList.remove('done','cmp','hot'); if (el._ht){ clearTimeout(el._ht); el._ht=null; } });
+    state.single.paint();
+    setStatus('reset — paused');
+  } else {
+    state.raceOrder = [];
+    $('ranking').classList.remove('show');
+    state.racers.forEach(r => {
+      r.reset();
+      r.cell.classList.remove('finished');
+      r.barEls.forEach(el => { el.classList.remove('done','cmp','hot'); if (el._ht){ clearTimeout(el._ht); el._ht=null; } });
+      r.paint(); paintRaceCounters(r);
+    });
+    setStatus('race reset');
+  }
+  updateCounters();
+  $('btnPlay').textContent = '▶ Start';
+}
+
+function doShuffle(){
+  firstGesture();
+  loadData();
+  doReset();
+}
+
+function setView(v){
+  if (state.view === v) return;
+  state.view = v;
+  $('btnSingle').classList.toggle('on', v === 'single');
+  $('btnRace').classList.toggle('on', v === 'race');
+  $('stage').classList.toggle('hidden', v !== 'single');
+  $('race').classList.toggle('hidden', v !== 'race');
+  $('hint').classList.remove('hidden');
+  $('hint').textContent = 'Press Space to start';
+  $('btnPlay').textContent = '▶ Start';
+  if (v === 'single') setupSingle(); else setupRace();
+  updateCounters();
+}
+
+function toggleMute(){
+  firstGesture();
+  Audio_.setMuted(!Audio_.muted);
+  $('btnMute').textContent = Audio_.muted ? '🔇 Muted' : '🔊 Sound on';
+  $('btnMute').classList.toggle('on', Audio_.muted);
+}
+
+/* ---- wire everything ---- */
+$('btnPlay').addEventListener('click', playPause);
+$('btnStep').addEventListener('click', stepOnce);
+$('btnReset').addEventListener('click', doReset);
+$('btnShuffle').addEventListener('click', doShuffle);
+$('btnSingle').addEventListener('click', () => setView('single'));
+$('btnRace').addEventListener('click', () => setView('race'));
+$('btnMute').addEventListener('click', toggleMute);
+
+$('speed').addEventListener('input', e => {
+  state.speed = +e.target.value;
+  $('speedVal').textContent = state.speed + ' op/s';
+});
+$('size').addEventListener('input', e => {
+  state.n = +e.target.value;
+  $('sizeVal').textContent = state.n;
+  loadData();
+  doReset();
+});
+$('shape').addEventListener('change', e => { state.shape = e.target.value; loadData(); doReset(); });
+$('algo').addEventListener('change', e => { state.algoId = e.target.value; doReset(); });
+$('pivot').addEventListener('change', e => { state.pivot = e.target.value; doReset(); });
+$('vol').addEventListener('input', e => {
+  const v = +e.target.value / 100;
+  Audio_.setVolume(v);
+  $('volVal').textContent = e.target.value + '%';
+  if (v > 0 && Audio_.muted) toggleMute();
+});
+
+document.addEventListener('keydown', e => {
+  const tag = (e.target && e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'select' || tag === 'textarea'){
+    if (e.key === ' ' && tag === 'select') { /* let it through */ } else return;
+  }
+  switch (e.key){
+    case ' ': case 'Spacebar': e.preventDefault(); playPause(); break;
+    case 'ArrowRight': e.preventDefault(); stepOnce(); break;
+    case 'r': case 'R': doReset(); break;
+    case 'm': case 'M': toggleMute(); break;
+  }
+});
+
+/* unlock audio on the very first pointer interaction too */
+window.addEventListener('pointerdown', firstGesture, {once:true});
+
+/* ---- boot ---- */
+loadData();
+setupSingle();
+state.rafId = requestAnimationFrame(loop);
+</script>
+</body>
+</html>

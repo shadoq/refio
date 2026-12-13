@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>N-Body Solar System Simulator</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { 
+    background: #000; 
+    color: #fff; 
+    font-family: 'Segoe UI', Tahoma, sans-serif; 
+    overflow: hidden;
+    display: flex;
+    height: 100vh;
+}
+#canvas-container {
+    flex: 1;
+    position: relative;
+}
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+#panel {
+    width: 320px;
+    background: rgba(15, 15, 25, 0.95);
+    border-left: 1px solid #333;
+    padding: 15px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.panel-section {
+    background: rgba(30, 30, 45, 0.8);
+    border-radius: 8px;
+    padding: 12px;
+    border: 1px solid #444;
+}
+.panel-section h3 {
+    font-size: 13px;
+    color: #8af;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+.control-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+.control-row label {
+    font-size: 11px;
+    color: #aaa;
+    min-width: 80px;
+}
+.control-row input[type="range"] {
+    flex: 1;
+    height: 4px;
+    -webkit-appearance: none;
+    background: #333;
+    border-radius: 2px;
+    outline: none;
+}
+.control-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #8af;
+    cursor: pointer;
+}
+.control-row .value {
+    font-size: 11px;
+    color: #fff;
+    min-width: 60px;
+    text-align: right;
+}
+button {
+    background: #2a2a4a;
+    color: #fff;
+    border: 1px solid #555;
+    padding: 8px 14px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 12px;
+    transition: all 0.2s;
+}
+button:hover {
+    background: #3a3a6a;
+    border-color: #8af;
+}
+button.active {
+    background: #4a4a8a;
+    border-color: #8af;
+}
+button.danger {
+    background: #4a2020;
+    border-color: #a44;
+}
+button.danger:hover {
+    background: #6a3030;
+}
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    padding: 3px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.stat-row .label { color: #888; }
+.stat-row .val { color: #fff; font-weight: bold; }
+.stat-row .val.warning { color: #fa5; }
+.stat-row .val.good { color: #5f5; }
+#inspector-content {
+    font-size: 11px;
+    line-height: 1.6;
+}
+#inspector-content .body-name {
+    font-size: 14px;
+    color: #8af;
+    margin-bottom: 8px;
+}
+#mission-info {
+    font-size: 11px;
+    line-height: 1.8;
+}
+#mission-info .highlight { color: #ff5; }
+.time-controls {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+.time-controls button {
+    flex: 1;
+    min-width: 50px;
+    padding: 6px 8px;
+    font-size: 11px;
+}
+#energy-bar {
+    height: 4px;
+    background: #222;
+    border-radius: 2px;
+    margin-top: 5px;
+    overflow: hidden;
+}
+#energy-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #5f5, #ff5, #f55);
+    transition: width 0.3s;
+    width: 0%;
+}
+#overlay {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    font-size: 11px;
+    color: rgba(255,255,255,0.7);
+    pointer-events: none;
+}
+#mission-status {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 24px;
+    font-weight: bold;
+    color: #ff5;
+    text-shadow: 0 0 20px rgba(255,255,0,0.5);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.5s;
+}
+#mission-status.visible { opacity: 1; }
+select {
+    background: #2a2a4a;
+    color: #fff;
+    border: 1px solid #555;
+    padding: 5px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    width: 100%;
+}
+</style>
+</head>
+<body>
+<div id="canvas-container">
+    <canvas id="canvas"></canvas>
+    <div id="overlay">
+        <div>Scroll to zoom • Drag to pan • Click body to inspect</div>
+        <div id="fps-display"></div>
+    </div>
+    <div id="mission-status"></div>
+</div>
+<div id="panel">
+    <div class="panel-section">
+        <h3>⏱ Time Control</h3>
+        <div class="time-controls">
+            <button id="btn-slower" title="Slow down">⏪</button>
+            <button id="btn-pause" title="Pause">⏸</button>
+            <button id="btn-faster" title="Speed up">⏩</button>
+            <button id="btn-reverse" title="Reverse">🔄</button>
+        </div>
+        <div class="control-row">
+            <label>Time Warp</label>
+            <input type="range" id="warp-slider" min="-3" max="3" step="0.01" value="0">
+            <span class="value" id="warp-display">1x</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Sim Time</span>
+            <span class="val" id="sim-time">0 days</span>
+        </div>
+    </div>
+
+    <div class="panel-section">
+        <h3>⚡ Energy Conservation</h3>
+        <div class="stat-row">
+            <span class="label">Total Energy</span>
+            <span class="val" id="total-energy">0</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Rel. Drift</span>
+            <span class="val good" id="energy-drift">0%</span>
+        </div>
+        <div id="energy-bar"><div id="energy-fill"></div></div>
+    </div>
+
+    <div class="panel-section">
+        <h3>🔭 Inspector</h3>
+        <select id="body-select">
+            <option value="-1">-- Select Body --</option>
+        </select>
+        <div id="inspector-content" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="panel-section">
+        <h3>⚙️ Physics</h3>
+        <div class="control-row">
+            <label>Time Step</label>
+            <input type="range" id="dt-slider" min="0.01" max="2" step="0.01" value="0.5">
+            <span class="value" id="dt-display">0.5</span>
+        </div>
+        <div class="control-row">
+            <label>G Constant</label>
+            <input type="range" id="g-slider" min="0.1" max="10" step="0.1" value="1">
+            <span class="value" id="g-display">1.0</span>
+        </div>
+        <button id="btn-chaos" class="danger">🌟 Chaos: Rogue Star</button>
+    </div>
+
+    <div class="panel-section">
+        <h3>🚀 Mission Mode</h3>
+        <div class="control-row">
+            <label>Direction °</label>
+            <input type="range" id="mission-angle" min="0" max="360" step="1" value="45">
+            <span class="value" id="mission-angle-display">45°</span>
+        </div>
+        <div class="control-row">
+            <label>Speed</label>
+            <input type="range" id="mission-speed" min="0" max="100" step="0.5" value="30">
+            <span class="value" id="mission-speed-display">30</span>
+        </div>
+        <button id="btn-launch">🚀 Launch Probe</button>
+        <button id="btn-reset-mission">↺ Reset Mission</button>
+        <div id="mission-info" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="panel-section">
+        <h3>👁 View</h3>
+        <div class="time-controls">
+            <button id="btn-view-2d" class="active">2D Top</button>
+            <button id="btn-view-3d">3D Tilted</button>
+        </div>
+        <div class="control-row">
+            <label>Follow</label>
+            <select id="follow-select">
+                <option value="-1">-- None --</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<script>
+// ============================================================
+// CONSTANTS & CONFIGURATION
+// ============================================================
+const AU = 1.496e11; // meters
+const YEAR = 365.25 * 24 * 3600; // seconds
+const DAY = 24 * 3600;
+const SOLAR_MASS = 1.989e30;
+const G_BASE = 6.674e-11;
+
+// ============================================================
+// STATE
+// ============================================================
+let bodies = [];
+let asteroids = [];
+let probe = null;
+let probeTrail = [];
+let simTime = 0;
+let timeWarp = 1; // days per second
+let timeDirection = 1;
+let paused = false;
+let gMultiplier = 1;
+let dtMultiplier = 1;
+let selectedBody = -1;
+let followBody = -1;
+let viewMode = '2d'; // '2d' or '3d'
+let tiltAngle = 0.6;
+let camera = { x: 0, y: 0, zoom: 1 };
+let isDragging = false;
+let lastMouse = { x: 0, y: 0 };
+let initialEnergy = 0;
+let starfield = [];
+let chaosActive = false;
+let missionActive = false;
+let missionSuccess = false;
+let missionStartTime = 0;
+let canvas, ctx;
+let lastFrameTime = 0;
+let fpsCounter = 0;
+let fpsTime = 0;
+let fpsDisplay = 0;
+
+// ============================================================
+// BODY CLASS
+// ============================================================
+class Body {
+    constructor(name, mass, x, y, vx, vy, radius, color, isStar = false) {
+        this.name = name;
+        this.mass = mass;
+        this.x = x;
+        this.y = y;
+        this.vx = vx;
+        this.vy = vy;
+        this.ax = 0;
+        this.ay = 0;
+        this.radius = radius;
+        this.color = color;
+        this.isStar = isStar;
+        this.trail = [];
+        this.maxTrail = 500;
+        this.parent = null;
+    }
+    
+    speed() {
+        return Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+    }
+    
+    distanceFrom(b) {
+        const dx = this.x - b.x;
+        const dy = this.y - b.y;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+    
+    distanceFromOrigin() {
+        return Math.sqrt(this.x * this.x + this.y * this.y);
+    }
+}
+
+// ============================================================
+// ORBITAL ELEMENTS TO STATE VECTOR
+// ============================================================
+function orbitalToCartesian(a, e, i, omega, Omega, mu) {
+    // Simplified: circular/in-plane approximation for stability
+    // a: semi-major axis, e: eccentricity, i: inclination, omega: arg periapsis, Omega: long asc node
+    const r_apo = a * (1 + e);
+    const r_peri = a * (1 - e);
+    
+    // Position at periapsis
+    const x = r_peri * Math.cos(omega);
+    const y = r_peri * Math.sin(omega);
+    
+    // Velocity at periapsis (vis-viva)
+    const v_peri = Math.sqrt(mu * (2 / r_peri - 1 / a));
+    
+    // Velocity direction perpendicular to radius at periapsis
+    const vx = -v_peri * Math.sin(omega);
+    const vy = v_peri * Math.cos(omega);
+    
+    return { x, y, vx, vy };
+}
+
+// ============================================================
+// INITIALIZE SOLAR SYSTEM
+// ============================================================
+function initSolarSystem() {
+    bodies = [];
+    asteroids = [];
+    probe = null;
+    probeTrail = [];
+    simTime = 0;
+    initialEnergy = 0;
+    chaosActive = false;
+    missionActive = false;
+    missionSuccess = false;
+    
+    const mu = G_BASE * SOLAR_MASS * gMultiplier;
+    
+    // Sun
+    const sun = new Body('Sun', SOLAR_MASS, 0, 0, 0, 0, 20, '#ffdd33', true);
+    bodies.push(sun);
+    
+    // Planet data: [name, mass_ratio, semi_major_AU, eccentricity, color, radius_px]
+    const planetData = [
+        ['Mercury', 0.055, 0.387, 0.206, '#aaa', 4],
+        ['Venus', 0.815, 0.723, 0.007, '#fa5', 6],
+        ['Earth', 1.0, 1.0, 0.017, '#5af', 7],
+        ['Mars', 0.107, 1.524, 0.093, '#f55', 5],
+        ['Jupiter', 317.8, 5.203, 0.049, '#fa5', 14],
+        ['Saturn', 95.2, 9.537, 0.057, '#fda', 12],
+        ['Uranus', 14.5, 19.19, 0.046, '#aff', 9],
+        ['Neptune', 17.1, 30.07, 0.010, '#55f', 9]
+    ];
+    
+    planetData.forEach((p, idx) => {
+        const [name, massRatio, a_au, e, color, radius] = p;
+        const mass = massRatio * 1.898e27; // Earth mass in kg
+        const a = a_au * AU;
+        const mu_sun = G_BASE * SOLAR_MASS * gMultiplier;
+        
+        // Start at periapsis for simplicity
+        const state = orbitalToCartesian(a, e, 0, 0, 0, mu_sun);
+        
+        // Add to system with slight offset to avoid perfect alignment
+        const angleOffset = idx * 0.3;
+        const x = state.x * Math.cos(angleOffset) - state.y * Math.sin(angleOffset);
+        const y = state.x * Math.sin(angleOffset) + state.y * Math.cos(angleOffset);
+        const vx = state.vx * Math.cos(angleOffset) - state.vy * Math.sin(angleOffset);
+        const vy = state.vx * Math.sin(angleOffset) + state.vy * Math.cos(angleOffset);
+        
+        const body = new Body(name, mass, x, y, vx, vy, radius, color);
+        bodies.push(body);
+    });
+    
+    // Moons for Earth and Jupiter
+    const earthIdx = 3; // Earth index
+    const jupiterIdx = 7; // Jupiter index
+    
+    // Earth's moon
+    const earth = bodies[earthIdx];
+    const moonDist = 3.84e8; // meters
+    const moonMass = 7.342e22;
+    const moonV = Math.sqrt(G_BASE * earth.mass / moonDist);
+    const moon = new Body('Moon', moonMass, earth.x + moonDist, earth.y, earth.vx, earth.vy + moonV, 3, '#ccc');
+    moon.parent = earth;
+    bodies.push(moon);
+    
+    // Jupiter's moons (Galilean)
+    const jupiter = bodies[jupiterIdx];
+    const galileanMoons = [
+        ['Io', 8.93e22, 4.22e8, '#ff5'],
+        ['Europa', 4.8e22, 6.71e8, '#aaf'],
+        ['Ganymede', 1.48e23, 1.07e9, '#afa'],
+        ['Callisto', 1.08e23, 1.88e9, '#999']
+    ];
+    
+    galileanMoons.forEach((m, idx) => {
+        const [name, mass, dist, color] = m;
+        const moonV = Math.sqrt(G_BASE * jupiter.mass / dist);
+        const angle = idx * Math.PI / 2;
+        const moon = new Body(name, mass, 
+            jupiter.x + dist * Math.cos(angle),
+            jupiter.y + dist * Math.sin(angle),
+            jupiter.vx - moonV * Math.sin(angle),
+            jupiter.vy + moonV * Math.cos(angle),
+            2, color);
+        moon.parent = jupiter;
+        bodies.push(moon);
+    });
+    
+    // Asteroid belt between Mars and Jupiter
+    const marsIdx = 4;
+    const jupiterMainIdx = 5;
+    const mars = bodies[marsIdx];
+    const jupiter = bodies[jupiterMainIdx];
+    
+    for (let i = 0;  i < 1200; i++) {
+        const a = (2.2 + Math.random() * 1.0) * AU;
+        const angle = Math.random() * Math.PI * 2;
+        const e = Math.random() * 0.1;
+        
+        // Circular velocity approximation
+        const r = a * (1 + e * Math.cos(angle));
+        const v = Math.sqrt(G_BASE * SOLAR_MASS / r) * gMultiplier;
+        
+        const x = r * Math.cos(angle);
+        const y = r * Math.sin(angle);
+        const vx = -v * Math.sin(angle);
+        const vy = v * Math.cos(angle);
+        
+        const asteroid = new Body('Asteroid', 1e10, x, y, vx, vy, 1, '#888');
+        asteroid.isAsteroid = true;
+        asteroids.push(asteroid);
+    }
+    
+    // Calculate initial energy
+    initialEnergy = calculateTotalEnergy();
+    
+    // Update UI
+    updateBodySelects();
+}
+
+// ============================================================
+// PHYSICS
+// ============================================================
+function computeAccelerations() {
+    const G = G_BASE * gMultiplier;
+    
+    // Reset accelerations
+    for (let b of bodies) {
+        b.ax = 0;
+        b.ay = 0;
+    }
+    
+    // N-body gravity between all major bodies
+    for (let i = 0; i < bodies.length; i++) {
+        for (let j = i + 1; j < bodies.length; j++) {
+            const bi = bodies[i];
+            const bj = bodies[j];
+            
+            const dx = bj.x - bi.x;
+            const dy = bj.y - bi.y;
+            const distSq = dx * dx + dy * dy;
+            const dist = Math.sqrt(distSq);
+            
+            // Softening to prevent singularities
+            const soft = 1e6;
+            const force = G / (distSq + soft);
+            const fx = force * dx / dist;
+            const fy = force * dy / dist;
+            
+            bi.ax += fx * bj.mass;
+            bi.ay += fy * bj.mass;
+            bj.ax -= fx * bi.mass;
+            bj.ay -= fy * bi.mass;
+        }
+    }
+    
+    // Asteroids feel star and largest planet (Jupiter) but not each other
+    const sun = bodies[0];
+    const jupiter = bodies[7]; // Jupiter
+    
+    for (let ast of asteroids) {
+        // Sun gravity
+        const dxs = sun.x - ast.x;
+        const dys = sun.y - ast.y;
+        const distSqSun = dxs * dxs + dys * dys;
+        const distSun = Math.sqrt(distSqSun);
+        const forceSun = G * SOLAR_MASS / (distSqSun + 1e10);
+        
+        ast.ax += forceSun * dxs / distSun;
+        ast.ay += forceSun * dys / distSun;
+        
+        // Jupiter gravity
+        const dxj = jupiter.x - ast.x;
+        const dyj = jupiter.y - ast.y;
+        const distSqJup = dxj * dxj + dyj * dyj;
+        const distJup = Math.sqrt(distSqJup);
+        const forceJup = G * jupiter.mass / (distSqJup + 1e10);
+        
+        ast.ax += forceJup * dxj / distJup;
+        ast.ay += forceJup * dyj / distJup;
+    }
+    
+    // Probe acceleration
+    if (probe) {
+        probe.ax = 0;
+        probe.ay = 0;
+        
+        for (let b of bodies) {
+            const dx = b.x - probe.x;
+            const dy = b.y - probe.y;
+            const distSq = dx * dx + dy * dy;
+            const dist = Math.sqrt(distSq);
+            const force = G * b.mass / (distSq + 1e8);
+            
+            probe.ax += force * dx / dist;
+            probe.ay += force * dy / dist;
+        }
+    }
+}
+
+function velocityVerletStep(dt) {
+    // Half-step velocity
+    for (let b of bodies) {
+        b.vx += 0.5 * b.ax * dt;
+        b.vy += 0.5 * b.ay * dt;
+    }
+    
+    // Full-step position
+    for (let b of bodies) {
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+    }
+    
+    // Recompute accelerations
+    computeAccelerations();
+    
+    // Half-step velocity again
+    for (let b of bodies) {
+        b.vx += 0.5 * b.ax * dt;
+        b.vy += 0.5 * b.ay * dt;
+    }
+    
+    // Update asteroids
+    for (let ast of asteroids) {
+        ast.vx += 0.5 * ast.ax * dt;
+        ast.vy += 0.5 * ast.ay * dt;
+        ast.x += ast.vx * dt;
+        ast.y += ast.vy * dt;
+        computeAsteroidAccel(ast);
+        ast.vx += 0.5 * ast.ax * dt;
+        ast.vy += 0.5 * ast.ay * dt;
+    }
+    
+    // Update probe
+    if (probe) {
+        probe.vx += 0.5 * probe.ax * dt;
+        probe.vy += 0.5 * probe.ay * dt;
+        probe.x += probe.vx * dt;
+        probe.y += probe.vy * dt;
+        computeProbeAccel(probe);
+        probe.vx += 0.5 * probe.ax * dt;
+        probe.vy += 0.5 * probe.ay * dt;
+    }
+    
+    simTime += dt;
+}
+
+function computeAsteroidAccel(ast) {
+    const G = G_BASE * gMultiplier;
+    ast.ax = 0;
+    ast.ay = 0;
+    
+    const sun = bodies[0];
+    const jupiter = bodies[7];
+    
+    const dxs = sun.x - ast.x;
+    const dys = sun.y - ast.y;
+    const distSqSun = dxs * dxs + dys * dys;
+    const distSun = Math.sqrt(distSqSun);
+    const forceSun = G * SOLAR_MASS / (distSqSun + 1e10);
+    
+    ast.ax += forceSun * dxs / distSun;
+    ast.ay += forceSun * dys / distSun;
+    
+    const dxj = jupiter.x - ast.x;
+    const dyj = jupiter.y - ast.y;
+    const distSqJup = dxj * dxj + dyj * dyj;
+    const distJup = Math.sqrt(distSqJup);
+    const forceJup = G * jupiter.mass / (distSqJup + 1e10);
+    
+    ast.ax += forceJup * dxj / distJup;
+    ast.ay += forceJup * dyj / distJup;
+}
+
+function computeProbeAccel(p) {
+    const G = G_BASE * gMultiplier;
+    p.ax = 0;
+    p.ay = 0;
+    
+    for (let b of bodies) {
+        const dx = b.x - p.x;
+        const dy = b.y - p.y;
+        const distSq = dx * dx + dy * dy;
+        const dist = Math.sqrt(distSq);
+        const force = G * b.mass / (distSq + 1e8);
+        
+        p.ax += force * dx / dist;
+        p.ay += force * dy / dist;
+    }
+}
+
+function calculateTotalEnergy() {
+    const G = G_BASE * gMultiplier;
+    let kinetic = 0;
+    let potential = 0;
+    
+    // Kinetic energy of all bodies
+    for (let b of bodies) {
+        kinetic += 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy);
+    }
+    
+    // Potential energy between all pairs
+    for (let i = 0; i < bodies.length; i++) {
+        for (let j = i + 1; j < bodies.length; j++) {
+            const dx = bodies[j].x - bodies[i].x;
+            const dy = bodies[j].y - bodies[i].y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            potential -= G * bodies[i].mass * bodies[j].mass / dist;
+        }
+    }
+    
+    // Asteroids kinetic
+    for (let ast of asteroids) {
+        kinetic += 0.5 * ast.mass * (ast.vx * ast.vx + ast.vy * ast.vy);
+    }
+    
+    return kinetic + potential;
+}
+
+// ============================================================
+// RENDERING
+// ============================================================
+function initStarfield() {
+    starfield = [];
+    for (let i = 0; i < 500; i++) {
+        starfield.push({
+            x: (Math.random() - 0.5) * 4000,
+            y: (Math.random() - 0.5) * 4000,
+            size: Math.random() * 1.5 + 0.5,
+            brightness: Math.random() * 0.5 + 0.5
+        });
+    }
+}
+
+function worldToScreen(x, y) {
+    let sx = (x - camera.x) * camera.zoom + canvas.width / 2;
+    let sy = (y - camera.y) * camera.zoom + canvas.height / 2;
+    
+    if (viewMode === '3d') {
+        // Apply tilt transformation
+        const cy = sy * Math.cos(tiltAngle) - sx * Math.sin(tiltAngle) * 0.3;
+        const cx = sx;
+        sx = cx;
+        sy = cy;
+    }
+    
+    return { x: sx, y: sy };
+}
+
+function render() {
+    ctx.fillStyle = '#000008';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    // Draw starfield
+    ctx.save();
+    for (let star of starfield) {
+        const pos = worldToScreen(star.x, star.y);
+        ctx.fillStyle = `rgba(255, 255, 255, ${star.brightness})`;
+        ctx.fillRect(pos.x, pos.y, star.size, star.size);
+    }
+    ctx.restore();
+    
+    // Draw asteroids
+    ctx.fillStyle = 'rgba(150, 150, 150, 0.6)';
+    for (let ast of asteroids) {
+        const pos = worldToScreen(ast.x, ast.y);
+        if (pos.x > -10 && pos.x < canvas.width + 10 && pos.y > -10 && pos.y < canvas.height + 10) {
+            ctx.fillRect(pos.x, pos.y, 1, 1);
+        }
+    }
+    
+    // Draw trails
+    for (let body of bodies) {
+        if (body.trail.length > 1) {
+            ctx.beginPath();
+            ctx.strokeStyle = body.color;
+            ctx.globalAlpha = 0.3;
+            ctx.lineWidth = 1;
+            
+            for (let i = 0; i < body.trail.length; i++) {
+                const pos = worldToScreen(body.trail[i].x, body.trail[i].y);
+                if (i === 0) {
+                    ctx.moveTo(pos.x, pos.y);
+                } else {
+                    ctx.lineTo(pos.x, pos.y);
+                }
+            }
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+        }
+    }
+    
+    // Draw probe trail
+    if (probeTrail.length > 1) {
+        ctx.beginPath();
+        ctx.strokeStyle = '#ff5';
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        
+        for (let i = 0; i < probeTrail.length; i++) {
+            const pos = worldToScreen(probeTrail[i].x, probeTrail[i].y);
+            if (i === 0) {
+                ctx.moveTo(pos.x, pos.y);
+            } else {
+                ctx.lineTo(pos.x, pos.y);
+            }
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+    }
+    
+    // Draw bodies
+    for (let body of bodies) {
+        const pos = worldToScreen(body.x, body.y);
+        
+        // Glow for star
+        if (body.isStar) {
+            const gradient = ctx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, body.radius * camera.zoom * 3);
+            gradient.addColorStop(0, 'rgba(255, 221, 51, 0.8)');
+            gradient.addColorStop(0.5, 'rgba(255, 150, 0, 0.3)');
+            gradient.addColorStop(1, 'rgba(255, 100, 0, 0)');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, body.radius * camera.zoom * 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // Body circle
+        const drawRadius = Math.max(2, body.radius * camera.zoom * 0.1);
+        ctx.fillStyle = body.color;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, drawRadius, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Selection indicator
+        if (bodies.indexOf(body) === selectedBody) {
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, drawRadius + 5, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        
+        // Label
+        if (camera.zoom > 0.5 || body.isStar || body.radius > 5) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.font = '10px sans-serif';
+            ctx.fillText(body.name, pos.x + drawRadius + 5, pos.y + 3);
+        }
+    }
+    
+    // Draw probe
+    if (probe) {
+        const pos = worldToScreen(probe.x, probe.y);
+        ctx.fillStyle = '#ff5';
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Probe glow
+        ctx.strokeStyle = 'rgba(255, 255, 85, 0.5)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 8, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+    
+    // Draw mission prediction
+    if (missionActive && probe) {
+        drawMissionPrediction();
+    }
+}
+
+function drawMissionPrediction() {
+    if (!probe) return;
+    
+    // Predict trajectory for next 2 years
+    const predBodies = bodies.map(b => ({ ...b }));
+    let predProbe = { ...probe };
+    const dt = DAY * 0.1; // 0.1 day steps
+    const steps = 730 * 10; // 2 years at 0.1 day steps = too many, reduce
+    const actualSteps = 200;
+    const predDt = (2 * YEAR) / actualSteps;
+    
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255, 255, 85, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 6]);
+    
+    let first = true;
+    for (let i = 0; i < actualSteps; i++) {
+        const pos = worldToScreen(predProbe.x, predProbe.y);
+        if (first) {
+            ctx.moveTo(pos.x, pos.y);
+            first = false;
+        } else {
+            ctx.lineTo(pos.x, pos.y);
+        }
+        
+        // Simple Euler for prediction (good enough for visualization)
+        let ax = 0, ay = 0;
+        const G = G_BASE * gMultiplier;
+        
+        for (let b of predBodies) {
+            const dx = b.x - predProbe.x;
+            const dy = b.y - predProbe.y;
+            const distSq = dx * dx + dy * dy;
+            const dist = Math.sqrt(distSq);
+            const force = G * b.mass / (distSq + 1e8);
+            ax += force * dx / dist;
+            ay += force * dy / dist;
+        }
+        
+        predProbe.vx += ax * predDt;
+        predProbe.vy += ay * predDt;
+        predProbe.x += predProbe.vx * predDt;
+        predProbe.y += predProbe.vy * predDt;
+    }
+    
+    ctx.stroke();
+    ctx.setLineDash([]);
+}
+
+// ============================================================
+// UI UPDATES
+// ============================================================
+function updateBodySelects() {
+    const bodySelect = document.getElementById('body-select');
+    const followSelect = document.getElementById('follow-select');
+    
+    bodySelect.innerHTML = '<option value="-1">-- Select Body --</option>';
+    followSelect.innerHTML = '<option value="-1">-- None --</option>';
+    
+    bodies.forEach((body, idx) => {
+        if (!body.isAsteroid) {
+            const opt1 = document.createElement('option');
+            opt1.value = idx;
+            opt1.textContent = body.name;
+            bodySelect.appendChild(opt1);
+            
+            const opt2 = document.createElement('option');
+            opt2.value = idx;
+            opt2.textContent = body.name;
+            followSelect.appendChild(opt2);
+        }
+    });
+}
+
+function updateInspector() {
+    const content = document.getElementById('inspector-content');
+    
+    if (selectedBody < 0 || selectedBody >= bodies.length) {
+        content.innerHTML = '<em style="color:#666">Click a body or select from dropdown</em>';
+        return;
+    }
+    
+    const body = bodies[selectedBody];
+    const distFromSun = body.distanceFromOrigin();
+    const speed = body.speed();
+    
+    // Estimate orbital period (Kepler's third law approximation)
+    const mu = G_BASE * SOLAR_MASS * gMultiplier;
+    let period = 'N/A';
+    if (distFromSun > 0 && body !== bodies[0]) {
+        const a = distFromSun; // Approximate as circular
+        const T = 2 * Math.PI * Math.sqrt(a * a * a / mu);
+        period = (T / DAY).toFixed(1) + ' days';
+    }
+    
+    content.innerHTML = `
+        <div class="body-name">${body.name}</div>
+        <div class="stat-row">
+            <span class="label">Mass</span>
+            <span class="val">${body.mass.toExponential(3)} kg</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Distance from Sun</span>
+            <span class="val">${(distFromSun / AU).toFixed(4)} AU</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Speed</span>
+            <span class="val">${(speed / 1000).toFixed(2)} km/s</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Orbital Period</span>
+            <span class="val">${period}</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Position</span>
+            <span class="val">(${(body.x / AU).toFixed(3)}, ${(body.y / AU).toFixed(3)}) AU</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Velocity</span>
+            <span class="val">(${(body.vx / 1000).toFixed(2)}, ${(body.vy / 1000).toFixed(2)}) km/s</span>
+        </div>
+    `;
+}
+
+function updateStats() {
+    const totalEnergy = calculateTotalEnergy();
+    const drift = initialEnergy !== 0 ? Math.abs((totalEnergy - initialEnergy) / initialEnergy) * 100 : 0;
+    
+    document.getElementById('total-energy').textContent = totalEnergy.toExponential(3) + ' J';
+    
+    const driftEl = document.getElementById('energy-drift');
+    driftEl.textContent = drift.toFixed(6) + '%';
+    driftEl.className = 'val ' + (drift < 0.01 ? 'good' : drift < 0.1 ? 'warning' : '');
+    
+    document.getElementById('energy-fill').style.width = Math.min(100, drift * 1000) + '%';
+    document.getElementById('sim-time').textContent = (simTime / DAY).toFixed(1) + ' days';
+    
+    const warpDisplay = document.getElementById('warp-display');
+    const daysPerSec = Math.pow(10, timeWarp);
+    if (Math.abs(daysPerSec) < 1) {
+        warpDisplay.textContent = (daysPerSec * 24).toFixed(1) + ' hr/s';
+    } else if (daysPerSec < 365) {
+        warpDisplay.textContent = daysPerSec.toFixed(1) + ' d/s';
+    } else {
+        warpDisplay.textContent = (daysPerSec / 365.25).toFixed(2) + ' y/s';
+    }
+}
+
+function updateMissionInfo() {
+    const info = document.getElementById('mission-info');
+    
+    if (!missionActive || !probe) {
+        info.innerHTML = '<em style="color:#666">Set direction and speed, then launch</em>';
+        return;
+    }
+    
+    const earth = bodies[3]; // Earth
+    const neptune = bodies[10]; // Neptune (target)
+    
+    if (!neptune) return;
+    
+    const distToTarget = probe.distanceFrom(neptune);
+    const speed = probe.speed();
+    const missionTime = (simTime - missionStartTime) / DAY;
+    
+    info.innerHTML = `
+        <div class="stat-row">
+            <span class="label">Probe Speed</span>
+            <span class="val highlight">${(speed / 1000).toFixed(2)} km/s</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Distance to Neptune</span>
+            <span class="val">${(distToTarget / AU).toFixed(3)} AU</span>
+        </div>
+        <div class="stat-row">
+            <span class="label">Mission Time</span>
+            <span class="val">${missionTime.toFixed(1)} days</span>
+        </div>
+    `;
+    
+    // Check success
+    const successThreshold = 0.5 * AU; // Within 0.5 AU of Neptune
+    if (distToTarget < successThreshold && !missionSuccess) {
+        missionSuccess = true;
+        const statusEl = document.getElementById('mission-status');
+        statusEl.textContent = '🎉 MISSION SUCCESS! Probe reached Neptune!';
+        statusEl.classList.add('visible');
+        setTimeout(() => statusEl.classList.remove('visible'), 5000);
+    }
+}
+
+// ============================================================
+// INPUT HANDLING
+// ============================================================
+function setupEventListeners() {
+    canvas.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        lastMouse = { x: e.clientX, y: e.clientY };
+    });
+    
+    canvas.addEventListener('mousemove', (e) => {
+        if (isDragging) {
+            const dx = e.clientX - lastMouse.x;
+            const dy = e.clientY - lastMouse.y;
+            camera.x -= dx / camera.zoom;
+            camera.y -= dy / camera.zoom;
+            lastMouse = { x: e.clientX, y: e.clientY };
+        }
+        
+        // Check for body hover/click
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        
+        // Find closest body
+        let closest = -1;
+        let minDist = 20;
+        bodies.forEach((body, idx) => {
+            if (body.isAsteroid) return;
+            const pos = worldToScreen(body.x, body.y);
+            const dist = Math.sqrt((mx - pos.x) ** 2 + (my - pos.y) ** 2);
+            if (dist < minDist) {
+                minDist = dist;
+                closest = idx;
+            }
+        });
+        
+        if (closest >= 0) {
+            canvas.style.cursor = 'pointer';
+        } else {
+            canvas.style.cursor = isDragging ? 'grabbing' : 'default';
+        }
+    });
+    
+    canvas.addEventListener('mouseup', (e) => {
+        if (isDragging) {
+            const rect = canvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            
+            // Check if clicked on a body
+            let clicked = -1;
+            let minDist = 15;
+            bodies.forEach((body, idx) => {
+                if (body.isAsteroid) return;
+                const pos = worldToScreen(body.x, body.y);
+                const dist = Math.sqrt((mx - pos.x) ** 2 + (my - pos.y) ** 2);
+                if (dist < minDist) {
+                    minDist = dist;
+                    clicked = idx;
+                }
+            });
+            
+            if (clicked >= 0) {
+                selectedBody = clicked;
+                document.getElementById('body-select').value = clicked;
+                updateInspector();
+            }
+        }
+        isDragging = false;
+    });
+    
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+        camera.zoom *= zoomFactor;
+        camera.zoom = Math.max(0.01, Math.min(100, camera.zoom));
+    });
+    
+    // Time controls
+    document.getElementById('btn-pause').addEventListener('click', () => {
+        paused = !paused;
+        document.getElementById('btn-pause').textContent = paused ? '▶' : '⏸';
+        document.getElementById('btn-pause').classList.toggle('active', paused);
+    });
+    
+    document.getElementById('btn-reverse').addEventListener('click', () => {
+        timeDirection *= -1;
+        document.getElementById('btn-reverse').classList.toggle('active', timeDirection < 0);
+    });
+    
+    document.getElementById('btn-slower').addEventListener('click', () => {
+        timeWarp = Math.max(-3, timeWarp - 0.5);
+        document.getElementById('warp-slider').value = timeWarp;
+    });
+    
+    document.getElementById('btn-faster').addEventListener('click', () => {
+        timeWarp = Math.min(3, timeWarp + 0.5);
+        document.getElementById('warp-slider').value = timeWarp;
+    });
+    
+    document.getElementById('warp-slider').addEventListener('input', (e) => {
+        timeWarp = parseFloat(e.target.value);
+    });
+    
+    // Physics controls
+    document.getElementById('dt-slider').addEventListener('input', (e) => {
+        dtMultiplier = parseFloat(e.target.value);
+        document.getElementById('dt-display').textContent = dtMultiplier.toFixed(2);
+    });
+    
+    document.getElementById('g-slider').addEventListener('input', (e) => {
+        gMultiplier = parseFloat(e.target.value);
+        document.getElementById('g-display').textContent = gMultiplier.toFixed(1);
+    });
+    
+    document.getElementById('btn-chaos').addEventListener('click', () => {
+        chaosActive = true;
+        
+        // Add rogue star from random direction
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 50 * AU;
+        const rogueX = dist * Math.cos(angle);
+        const rogueY = dist * Math.sin(angle);
+        
+        // Velocity toward center with some offset
+        const speed = 50000; // m/s
+        const rogueVx = -rogueX / dist * speed;
+        const rogueVy = -rogueY / dist * speed;
+        
+        const rogue = new Body('Rogue Star', SOLAR_MASS * 0.5, rogueX, rogueY, rogueVx, rogueVy, 15, '#f55', true);
+        bodies.push(rogue);
+        
+        updateBodySelects();
+        
+        // Flash button
+        const btn = document.getElementById('btn-chaos');
+        btn.style.background = '#8a3030';
+        setTimeout(() => btn.style.background = '', 300);
+    });
+    
+    // Mission controls
+    document.getElementById('mission-angle').addEventListener('input', (e) => {
+        document.getElementById('mission-angle-display').textContent = e.target.value + '°';
+    });
+    
+    document.getElementById('mission-speed').addEventListener('input', (e) => {
+        document.getElementById('mission-speed-display').textContent = e.target.value;
+    });
+    
+    document.getElementById('btn-launch').addEventListener('click', () => {
+        const angle = parseFloat(document.getElementById('mission-angle').value) * Math.PI / 180;
+        const speedSlider = parseFloat(document.getElementById('mission-speed').value);
+        
+        // Launch from Earth
+        const earth = bodies[3];
+        
+        // Speed in km/s converted to m/s, scaled for simulation
+        const launchSpeed = speedSlider * 1000; // m/s
+        
+        probe = {
+            x: earth.x,
+            y: earth.y,
+            vx: earth.vx + launchSpeed * Math.cos(angle),
+            vy: earth.vy + launchSpeed * Math.sin(angle),
+            ax: 0,
+            ay: 0,
+            mass: 1000,
+            trail: []
+        };
+        
+        probeTrail = [];
+        missionActive = true;
+        missionSuccess = false;
+        missionStartTime = simTime;
+    });
+    
+    document.getElementById('btn-reset-mission').addEventListener('click', () => {
+        probe = null;
+        probeTrail = [];
+        missionActive = false;
+        missionSuccess = false;
+        document.getElementById('mission-info').innerHTML = '<em style="color:#666">Set direction and speed, then launch</em>';
+        document.getElementById('mission-status').classList.remove('visible');
+    });
+    
+    // View controls
+    document.getElementById('btn-view-2d').addEventListener('click', () => {
+        viewMode = '2d';
+        document.getElementById('btn-view-2d').classList.add('active');
+        document.getElementById('btn-view-3d').classList.remove('active');
+    });
+    
+    document.getElementById('btn-view-3d').addEventListener('click', () => {
+        viewMode = '3d';
+        document.getElementById('btn-view-3d').classList.add('active');
+        document.getElementById('btn-view-2d').classList.remove('active');
+    });
+    
+    document.getElementById('body-select').addEventListener('change', (e) => {
+        selectedBody = parseInt(e.target.value);
+        updateInspector();
+    });
+    
+    document.getElementById('follow-select').addEventListener('change', (e) => {
+        followBody = parseInt(e.target.value);
+    });
+}
+
+// ============================================================
+// MAIN LOOP
+// ============================================================
+function resizeCanvas() {
+    const container = document.getElementById('canvas-container');
+    canvas.width = container.clientWidth;
+    canvas.height = container.clientHeight;
+}
+
+function update() {
+    if (!paused) {
+        // Time warp: days per second
+        const daysPerFrame = timeDirection * Math.pow(10, timeWarp) / 60;
+        const dt = daysPerFrame * DAY * dtMultiplier;
+        
+        // Sub-stepping for stability
+        const maxDt = DAY * 0.1; // Max 0.1 day per step
+        const steps = Math.max(1, Math.ceil(Math.abs(dt) / maxDt));
+        const subDt = dt / steps;
+        
+        for (let i = 0; i < steps; i++) {
+            velocityVerletStep(subDt);
+        }
+        
+        // Update trails
+        for (let body of bodies) {
+            body.trail.push({ x: body.x, y: body.y });
+            if (body.trail.length > body.maxTrail) {
+                body.trail.shift();
+            }
+        }
+        
+        // Update probe trail
+        if (probe) {
+            probeTrail.push({ x: probe.x, y: probe.y });
+            if (probeTrail.length > 1000) {
+                probeTrail.shift();
+            }
+        }
+    }
+    
+    // Follow body
+    if (followBody >= 0 && followBody < bodies.length) {
+        const body = bodies[followBody];
+        camera.x = body.x;
+        camera.y = body.y;
+    }
+    
+    updateStats();
+    updateMissionInfo();
+    
+    if (selectedBody >= 0) {
+        updateInspector();
+    }
+}
+
+function gameLoop(timestamp) {
+    // FPS calculation
+    fpsCounter++;
+    if (timestamp - fpsTime >= 1000) {
+        fpsDisplay = fpsCounter;
+        fpsCounter = 0;
+        fpsTime = timestamp;
+        document.getElementById('fps-display').textContent = `FPS: ${fpsDisplay}`;
+    }
+    
+    update();
+    render();
+    
+    requestAnimationFrame(gameLoop);
+}
+
+// ============================================================
+// INITIALIZATION
+// ============================================================
+function init() {
+    canvas = document.getElementById('canvas');
+    ctx = canvas.getContext('2d');
+    
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+    
+    initStarfield();
+    initSolarSystem();
+    setupEventListeners();
+    
+    // Initial camera position
+    camera.zoom = 0.5;
+    
+    gameLoop(0);
+}
+
+init();
+</script>
+</body>
+</html>

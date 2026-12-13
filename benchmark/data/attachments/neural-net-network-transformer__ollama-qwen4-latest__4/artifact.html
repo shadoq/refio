@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transformer Explainer</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111c33;
+      --panel-2: #172554;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #fb7185;
+      --border: rgba(255,255,255,.12);
+      --shadow: 0 20px 50px rgba(0,0,0,.35);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 15% 10%, rgba(56,189,248,.20), transparent 32rem),
+        radial-gradient(circle at 85% 0%, rgba(167,139,250,.18), transparent 30rem),
+        linear-gradient(135deg, #020617, var(--bg));
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+
+    header {
+      padding: 22px 24px 10px;
+      max-width: 1500px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.65rem, 3vw, 3rem);
+      letter-spacing: -0.04em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.5;
+      max-width: 1100px;
+    }
+
+    .app {
+      max-width: 1500px;
+      margin: 0 auto;
+      padding: 16px 24px 28px;
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .panel {
+      background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.025));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .controls {
+      position: sticky;
+      top: 12px;
+      align-self: start;
+      padding: 18px;
+    }
+
+    .main {
+      display: grid;
+      grid-template-rows: auto auto;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .diagram-panel, .viz-panel {
+      padding: 18px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+      color: #dbeafe;
+      letter-spacing: .01em;
+    }
+
+    label {
+      display: block;
+      color: #cbd5e1;
+      font-size: .88rem;
+      margin: 14px 0 7px;
+      font-weight: 700;
+    }
+
+    input[type="text"], select {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: rgba(2,6,23,.62);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 11px 12px;
+      outline: none;
+      font: inherit;
+    }
+
+    input[type="text"]:focus, select:focus {
+      border-color: rgba(56,189,248,.75);
+      box-shadow: 0 0 0 3px rgba(56,189,248,.16);
+    }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: rgba(15,23,42,.85);
+      border-radius: 999px;
+      padding: 10px 13px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform .12s ease, border-color .12s ease, background .12s ease;
+    }
+
+    button:hover { transform: translateY(-1px); border-color: rgba(56,189,248,.6); }
+    button:active { transform: translateY(0); }
+    button.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: rgba(255,255,255,.22); }
+    button.danger { background: rgba(127,29,29,.45); }
+    button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+
+    .speed-wrap {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .toggle-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 9px 11px;
+      background: rgba(15,23,42,.7);
+      color: var(--muted);
+      font-weight: 800;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .chip.active {
+      color: #06111f;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-color: rgba(255,255,255,.25);
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: .82rem;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 9px;
+      background: rgba(2,6,23,.45);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .dot.q { background: #38bdf8; }
+    .dot.k { background: #a78bfa; }
+    .dot.v { background: #34d399; }
+    .dot.out { background: #fbbf24; }
+
+    .diagram {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(92px, 1fr));
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    .stage-card {
+      position: relative;
+      min-height: 122px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      background: rgba(2,6,23,.42);
+      overflow: hidden;
+    }
+
+    .stage-card::after {
+      content: "";
+      position: absolute;
+      inset: auto -24px -34px auto;
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+      background: rgba(56,189,248,.10);
+    }
+
+    .stage-card.active {
+      border-color: rgba(56,189,248,.9);
+      box-shadow: 0 0 0 3px rgba(56,189,248,.14), inset 0 0 35px rgba(56,189,248,.08);
+    }
+
+    .stage-card.done {
+      border-color: rgba(52,211,153,.5);
+    }
+
+    .stage-title {
+      font-weight: 900;
+      margin-bottom: 6px;
+      color: #e0f2fe;
+      font-size: .93rem;
+    }
+
+    .stage-desc {
+      color: var(--muted);
+      font-size: .8rem;
+      line-height: 1.35;
+    }
+
+    .flow-note {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: .9rem;
+      line-height: 1.45;
+    }
+
+    .viz-grid {
+      display: grid;
+      grid-template-columns: minmax(280px, 1.05fr) minmax(280px, .95fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .box {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: rgba(2,6,23,.45);
+      padding: 14px;
+      min-width: 0;
+    }
+
+    .explain {
+      border-left: 4px solid var(--accent);
+      padding-left: 12px;
+      line-height: 1.55;
+    }
+
+    .explain strong { color: #bae6fd; }
+
+    .token-strip, .vector-strip, .prob-list, .kv-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .token-pill, .vec-cell, .prob-row {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(15,23,42,.78);
+      padding: 8px 10px;
+      min-width: 0;
+    }
+
+    .token-pill {
+      font-weight: 900;
+      color: #e0f2fe;
+    }
+
+    .vec-cell {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .82rem;
+      color: #d1fae5;
+    }
+
+    .small {
+      color: var(--muted);
+      font-size: .82rem;
+      line-height: 1.45;
+    }
+
+    .progress {
+      height: 10px;
+      background: rgba(15,23,42,.85);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 0;
+    }
+
+    .progress > div {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--good));
+      transition: width .22s ease;
+    }
+
+    .heatmap-wrap {
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(2,6,23,.55);
+      padding: 10px;
+    }
+
+    table.heatmap {
+      border-collapse: separate;
+      border-spacing: 4px;
+      width: 100%;
+      table-layout: fixed;
+      font-size: .78rem;
+    }
+
+    table.heatmap th {
+      color: #cbd5e1;
+      font-weight: 900;
+      padding: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    table.heatmap td {
+      text-align: center;
+      vertical-align: middle;
+      border-radius: 9px;
+      padding: 8px 5px;
+      color: #02111f;
+      font-weight: 900;
+      border: 1px solid rgba(255,255,255,.12);
+    }
+
+    .qkv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+    }
+
+    .qkv-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      background: rgba(15,23,42,.7);
+    }
+
+    .qkv-card h3 {
+      margin: 0 0 8px;
+      font-size: .9rem;
+    }
+
+    .bar {
+      height: 22px;
+      border-radius: 999px;
+      background: rgba(15,23,42,.8);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .bar > div {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    }
+
+    .prob-row {
+      display: grid;
+      grid-template-columns: minmax(92px, 1fr) minmax(90px, 220px) 62px;
+      gap: 10px;
+      align-items: center;
+      width: 100%;
+    }
+
+    .prob-token {
+      font-weight: 900;
+      color: #e0f2fe;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .prob-value {
+      color: #bbf7d0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      text-align: right;
+    }
+
+    .architecture-selector-note {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px dashed rgba(167,139,250,.45);
+      border-radius: 14px;
+      background: rgba(88,28,135,.12);
+      color: #ddd6fe;
+      line-height: 1.45;
+      font-size: .88rem;
+    }
+
+    .canvas-wrap {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(2,6,23,.55);
+      padding: 10px;
+    }
+
+    canvas {
+      width: 100%;
+      height: 210px;
+      display: block;
+      border-radius: 10px;
+      background: radial-gradient(circle at 50% 0%, rgba(56,189,248,.12), transparent 60%);
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #c4b5fd;
+      background: rgba(2,6,23,.7);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2px 6px;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 1180px) {
+      .app { grid-template-columns: 1fr; }
+      .controls { position: static; }
+      .diagram { grid-template-columns: repeat(4, minmax(120px, 1fr)); }
+    }
+
+    @media (max-width: 760px) {
+      header, .app { padding-left: 14px; padding-right: 14px; }
+      .diagram { grid-template-columns: 1fr 1fr; }
+      .viz-grid, .two-col { grid-template-columns: 1fr; }
+      .prob-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>How a Transformer Works</h1>
+    <p class="subtitle">
+      Type a sentence and watch the data move through tokenization, embeddings, positional encoding,
+      attention, feed-forward processing, residual connections, layer normalization, and the output head.
+      This is a simplified browser-only demonstration, not a real language model.
+    </p>
+  </header>
+
+  <main class="app">
+    <aside class="panel controls" aria-label="Controls">
+      <h2>Controls</h2>
+
+      <label for="sentenceInput">Sentence</label>
+      <input id="sentenceInput" type="text" value="The cat sat on the mat" autocomplete="off">
+      <div class="button-row" id="presetButtons"></div>
+
+      <label for="architectureSelect">Architecture</label>
+      <select id="architectureSelect">
+        <option value="encoder">Encoder-only</option>
+        <option value="decoder">Decoder-only</option>
+        <option value="encoder-decoder">Encoder-decoder</option>
+      </select>
+
+      <label>Detail level</label>
+      <div class="toggle-row">
+        <div class="chip active" id="simpleToggle">Simplified</div>
+        <div class="chip" id="advancedToggle">Advanced</div>
+      </div>
+
+      <label for="speedSlider">Animation speed</label>
+      <div class="speed-wrap">
+        <input id="speedSlider" type="range" min="1" max="10" value="5">
+        <span id="speedLabel" class="small">5×</span>
+      </div>
+
+      <div class="button-row">
+        <button class="primary" id="playBtn">Play</button>
+        <button id="pauseBtn">Pause</button>
+        <button id="prevBtn">Previous</button>
+        <button id="nextBtn">Next</button>
+        <button class="danger" id="resetBtn">Reset</button>
+      </div>
+
+      <div class="progress" aria-hidden="true"><div id="progressFill"></div></div>
+      <p class="small" id="stepCounter">Step 1</p>
+
+      <div class="legend">
+        <span><i class="dot q"></i>Query</span>
+        <span><i class="dot k"></i>Key</span>
+        <span><i class="dot v"></i>Value</span>
+        <span><i class="dot out"></i>Output</span>
+      </div>
+
+      <div class="architecture-selector-note" id="architectureNote"></div>
+    </aside>
+
+    <section class="main">
+      <div class="panel diagram-panel">
+        <h2>Persistent architecture diagram</h2>
+        <div class="diagram" id="architectureDiagram"></div>
+        <p class="flow-note">
+          The diagram stays visible at all times. The highlighted card is the current step; completed stages get a green border.
+        </p>
+      </div>
+
+      <div class="panel viz-panel">
+        <h2>Live step visualization</h2>
+        <div class="viz-grid">
+          <div class="box">
+            <h2 id="stageHeading">Current stage</h2>
+            <div class="explain" id="stageExplanation"></div>
+            <div id="stageSpecific"></div>
+          </div>
+
+          <div class="box">
+            <h2>Signal view</h2>
+            <div class="canvas-wrap">
+              <canvas id="flowCanvas" width="900" height="420"></canvas>
+            </div>
+            <div class="two-col">
+              <div>
+                <h2>Token IDs</h2>
+                <div class="token-strip" id="tokenStrip"></div>
+              </div>
+              <div>
+                <h2>Embedding vectors</h2>
+                <div class="vector-strip" id="embeddingStrip"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const presets = [
+        'The cat sat on the mat',
+        'Humans read books with attention',
+        'The animal did not understand the question',
+        'More tokens means more attention cells'
+      ];
+
+      const vocab = [
+        '[PAD]', '[UNK]', 'the', 'cat', 'sat', 'on', 'mat', 'humans', 'read',
+        'books', 'with', 'attention', 'animal', 'did', 'not', 'understand',
+        'question', 'more', 'tokens', 'means', 'attention', 'cells', 'a', 'is', '!'
+      ];
+
+      const state = {
+        stepIndex: 0,
+        playing: false,
+        timer: null,
+        advanced: false,
+        architecture: 'encoder',
+        tokens: [],
+        embeddings: [],
+        positional: [],
+        attention: [],
+        headMatrices: [],
+        ff: [],
+        residual: [],
+        norm: [],
+        logits: [],
+        probs: []
+      };
+
+      const el = {
+        sentence: document.getElementById('sentenceInput'),
+        presets: document.getElementById('presetButtons'),
+        architecture: document.getElementById('architectureSelect'),
+        architectureNote: document.getElementById('architectureNote'),
+        simple: document.getElementById('simpleToggle'),
+        advanced: document.getElementById('advancedToggle'),
+        speed: document.getElementById('speedSlider'),
+        speedLabel: document.getElementById('speedLabel'),
+        play: document.getElementById('playBtn'),
+        pause: document.getElementById('pauseBtn'),
+        prev: document.getElementById('prevBtn'),
+        next: document.getElementById('nextBtn'),
+        reset: document.getElementById('resetBtn'),
+        progress: document.getElementById('progressFill'),
+        stepCounter: document.getElementById('stepCounter'),
+        diagram: document.getElementById('architectureDiagram'),
+        stageHeading: document.getElementById('stageHeading'),
+        stageExplanation: document.getElementById('stageExplanation'),
+        stageSpecific: document.getElementById('stageSpecific'),
+        tokenStrip: document.getElementById('tokenStrip'),
+        embeddingStrip: document.getElementById('embeddingStrip'),
+        canvas: document.getElementById('flowCanvas')
+      };
+
+      function hashString(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function seeded(seed) {
+        let x = seed >>> 0;
+        return () => {
+          x ^= x << 13;
+          x ^= x >>> 17;
+          x ^= x << 5;
+          return ((x >>> 0) / 4294967295) * 2 - 1;
+        };
+      }
+
+      function tokenize(text) {
+        const clean = text.trim().toLowerCase().replace(/[^\w\s!?]/g, ' ');
+        const raw = clean.split(/\s+/).filter(Boolean);
+        return raw.slice(0, 12).map(word => {
+          const id = vocab.indexOf(word);
+          return {
+            text: word,
+            id: id >= 0 ? id : 1,
+            known: id >= 0
+          };
+        });
+      }
+
+      function makeEmbedding(token, index) {
+        const rng = seeded(hashString(token.text) + token.id * 97 + index * 31);
+        const vec = [];
+        for (let i = 0; i < 6; i++) vec.push(Number((rng() * 0.9).toFixed(3)));
+        return vec;
+      }
+
+      function positionalEncoding(index, dim) {
+        const pos = index + 1;
+        return Array.from({ length: dim }, (_, i) => {
+          const denom = i % 2 === 0
+            ? Math.pow(10000, i / dim)
+            : Math.pow(10000, (i - 1) / dim);
+          return i % 2 === 0 ? Math.sin(pos / denom) : Math.cos(pos / denom);
+        });
+      }
+
+      function addVectors(a, b) {
+        return a.map((v, i) => Number((v + b[i]).toFixed(3)));
+      }
+
+      function dot(a, b) {
+        return a.reduce((sum, v, i) => sum + v * b[i], 0);
+      }
+
+      function softmax(values) {
+        const max = Math.max(...values);
+        const exps = values.map(v => Math.exp(v - max));
+        const sum = exps.reduce((a, b) => a + b, 0);
+        return exps.map(v => v / sum);
+      }
+
+      function relu(x) { return Math.max(0, x); }
+
+      function layerNorm(vec) {
+        const mean = vec.reduce((a, b) => a + b, 0) / vec.length;
+        const variance = vec.reduce((a, b) => a + (b - mean) ** 2, 0) / vec.length;
+        const std = Math.sqrt(variance) + 1e-6;
+        return vec.map(v => Number(((v - mean) / std).toFixed(3)));
+      }
+
+      function computeModel() {
+        state.tokens = tokenize(el.sentence.value);
+        if (!state.tokens.length) state.tokens = [{ text: 'empty', id: 1, known: false }];
+
+        state.embeddings = state.tokens.map(makeEmbedding);
+        state.positional = state.embeddings.map((vec, i) => addVectors(vec, positionalEncoding(i, vec.length)));
+        state.attention = computeAttention(state.positional);
+        state.headMatrices = computeMultiHead(state.attention);
+        state.ff = state.positional.map(vec => vec.map((v, i) => Number((0.72 * v + 0.45 * Math.sin(i + v) + 0.18).toFixed(3))));
+        state.residual = state.positional.map((vec, i) => addVectors(vec, state.ff[i]));
+        state.norm = state.residual.map(layerNorm);
+        state.logits = state.norm.map(vec => vocab.slice(2, 22).map((word, i) => {
+          const score = dot(vec, state.positional[i % state.positional.length]) + 0.25 * Math.sin(i + vec[0]);
+          return { word, score };
+        }));
+        state.probs = state.logits.map(softmax);
+      }
+
+      function computeAttention(positionals) {
+        return positionals.map(q => {
+          const scores = positionals.map(k => dot(q, k) / Math.sqrt(q.length));
+          const weights = softmax(scores);
+          return { scores, weights };
+        });
+      }
+
+      function computeMultiHead(attention) {
+        const heads = 3;
+        return Array.from({ length: heads }, (_, h) => attention.map(row => {
+          const jitter = seeded(hashString('head' + h) + row.weights.length);
+          const raw = row.weights.map((w, i) => w * (0.75 + 0.45 * Math.abs(jitter(i))));
+          return softmax(raw);
+        }));
+      }
+
+      function steps() {
+        const arch = state.architecture;
+        const common = [
+          {
+            id: 'tokens',
+            title: '1. Tokenization',
+            desc: 'The sentence is split into tokens. Each token is mapped to an ID in a vocabulary.'
+          },
+          {
+            id: 'embeddings',
+            title: '2. Embeddings',
+            desc: 'Each token ID becomes a learned vector. Similar meanings often end up with similar vectors.'
+          },
+          {
+            id: 'positional',
+            title: '3. Positional encoding',
+            desc: 'Transformers do not read word order by itself, so sine/cosine position signals are added to every token vector.'
+          }
+        ];
+
+        if (arch === 'decoder') {
+          return common.concat([
+            { id: 'masked-attention', title: '4. Masked self-attention', desc: 'A decoder-only model lets each token look backward, but not at future tokens.' },
+            { id: 'multi-head', title: '5. Multi-head attention', desc: 'Several attention heads learn different relationship patterns at the same time.' },
+            { id: 'ff', title: '6. Feed-forward network', desc: 'Each token vector is transformed independently by a small neural network.' },
+            { id: 'residual', title: '7. Residual connections', desc: 'Original signals are added back to help gradients flow through deep layers.' },
+            { id: 'norm', title: '8. Layer normalization', desc: 'Each token vector is rescaled so its values have a stable mean and spread.' },
+            { id: 'output', title: '9. Output probabilities', desc: 'The final hidden states become logits, then probabilities for the next token.' }
+          ]);
+        }
+
+        if (arch === 'encoder') {
+          return common.concat([
+            { id: 'attention', title: '4. Self-attention', desc: 'Every token compares itself with every other token to decide what context matters.' },
+            { id: 'multi-head', title: '5. Multi-head attention', desc: 'Multiple attention heads learn different relationship patterns at the same time.' },
+            { id: 'ff', title: '6. Feed-forward network', desc: 'Each token vector is transformed independently by a small neural network.' },
+            { id: 'residual', title: '7. Residual connections', desc: 'Original signals are added back to help gradients flow through deep layers.' },
+            { id: 'norm', title: '8. Layer normalization', desc: 'Each token vector is rescaled so its values have a stable mean and spread.' },
+            { id: 'output', title: '9. Output head', desc: 'An encoder-only model often predicts a representation or masked-token distribution.' }
+          ]);
+        }
+
+        return common.concat([
+          { id: 'encoder-attention', title: '4. Encoder attention', desc: 'The encoder lets source tokens attend to all source tokens.' },
+          { id: 'encoder-ff', title: '5. Encoder feed-forward', desc: 'The encoder refines each token after attention and residual paths.' },
+          { id: 'decoder-cross', title: '6. Decoder cross-attention', desc: 'Decoder queries look at encoder keys/values to bring in source context.' },
+          { id: 'decoder-attention', title: '7. Masked decoder attention', desc: 'The decoder also attends causally to previously generated target tokens.' },
+          { id: 'output', title: '8. Output probabilities', desc: 'The final decoder state becomes the next-token probability distribution.' }
+        ]);
+      }
+
+      function architectureCards() {
+        const arch = state.architecture;
+        const base = [
+          ['Tokens', 'Words or subwords become discrete IDs.'],
+          ['Embeddings', 'Each ID becomes a learned vector.'],
+          ['Positional', 'Position signals preserve word order.'],
+          ['Attention', arch === 'decoder' ? 'Masked attention looks backward.' : 'Tokens exchange context.'],
+          ['Feed-forward', 'A per-token MLP transforms features.'],
+          ['Residual', 'Skip paths add signals back.'],
+          ['Normalization', 'LayerNorm stabilizes vectors.'],
+          ['Output head', arch === 'encoder' ? 'Representation or masked-token output.' : 'Next-token probabilities.']
+        ];
+
+        if (arch === 'encoder-decoder') {
+          base[3] = ['Attention', 'Encoder self + decoder cross/masked attention.'];
+          base[7] = ['Output head', 'Decoder predicts the next generated token.'];
+        }
+
+        return base;
+      }
+
+      function renderDiagram() {
+        const current = steps()[state.stepIndex];
+        const cards = architectureCards();
+        const activeIndex = {
+          tokens: 0,
+          embeddings: 1,
+          positional: 2,
+          attention: 3,
+          'masked-attention': 3,
+          'encoder-attention': 3,
+          'decoder-cross': 3,
+          'decoder-attention': 3,
+          'multi-head': 4,
+          ff: 4,
+          'encoder-ff': 4,
+          residual: 5,
+          norm: 6,
+          output: 7
+        }[current.id] ?? 0;
+
+        el.diagram.innerHTML = cards.map(([title, desc], i) => `
+          <div class="stage-card ${i === activeIndex ? 'active' : ''} ${i < activeIndex ? 'done' : ''}">
+            <div class="stage-title">${title}</div>
+            <div class="stage-desc">${desc}</div>
+          </div>
+        `).join('');
+      }
+
+      function renderStrips() {
+        el.tokenStrip.innerHTML = state.tokens.map(t => `
+          <span class="token-pill" title="id ${t.id}">${escapeHtml(t.text)}<br><span class="small">#${t.id}</span></span>
+        `).join('');
+
+        el.embeddingStrip.innerHTML = state.embeddings.slice(0, 6).map((vec, i) => `
+          <span class="vec-cell">t${i + 1}: [${vec.slice(0, 3).map(n => n.toFixed(2)).join(', ')} …]</span>
+        `).join('');
+      }
+
+      function renderStage() {
+        const allSteps = steps();
+        const current = allSteps[state.stepIndex];
+        el.stageHeading.textContent = current.title;
+        el.stageExplanation.innerHTML = advancedExplanation(current, allSteps.length);
+        el.stageSpecific.innerHTML = renderStageSpecific(current.id);
+        renderDiagram();
+        renderStrips();
+        renderControls();
+        drawFlow(current.id);
+      }
+
+      function advancedExplanation(current, total) {
+        if (!state.advanced) {
+          return `<strong>Beginner view:</strong> ${current.desc}`;
+        }
+        const extra = {
+          tokens: 'Token IDs are integers fed into an embedding table. Real systems often use subword tokens so unknown words can be split into known pieces.',
+          embeddings: 'Embedding lookup is a matrix multiplication with a one-hot vector. The table is learned during training.',
+          positional: 'The sinusoidal positional encoding uses different frequencies: sin(pos / 10000^(2i/d)) and cos(pos / 10000^(2i/d)).',
+          attention: 'Self-attention computes Attention(Q,K,V)=softmax(QKᵀ/√dₖ)V. The matrix shows how much each query token attends to each key token.',
+          'masked-attention': 'A causal mask sets future positions to -infinity before softmax, so probability on unseen future tokens becomes zero.',
+          'encoder-attention': 'Encoder self-attention is bidirectional: every source token may attend to every source token.',
+          'decoder-cross': 'Cross-attention uses queries from the decoder and keys/values from the encoder output.',
+          'decoder-attention': 'Masked decoder attention combines causal self-attention with generated target tokens.',
+          'multi-head': 'Each head projects Q, K, and V into a lower-dimensional subspace, computes attention, then all heads are concatenated.',
+          ff: 'The position-wise feed-forward network is usually FFN(x)=max(0,xW₁+b₁)W₂+b₂.',
+          residual: 'Residual connections compute x + Sublayer(x), which keeps a direct path through the block.',
+          norm: 'LayerNorm subtracts the mean and divides by standard deviation for each token vector, then applies learned gain/bias.',
+          output: 'The output head maps hidden vectors to vocabulary logits. Softmax turns scores into a probability distribution.'
+        };
+        return `<strong>Beginner view:</strong> ${current.desc}<br><strong>Advanced note:</strong> ${extra[current.id] || current.desc}`;
+      }
+
+      function renderStageSpecific(id) {
+        if (id === 'tokens') return tokenizationView();
+        if (id === 'embeddings') return embeddingView();
+        if (id === 'positional') return positionalView();
+        if (['attention', 'masked-attention', 'encoder-attention', 'decoder-attention'].includes(id)) return attentionView();
+        if (id === 'multi-head' || id === 'decoder-cross') return multiHeadView(id);
+        if (['ff', 'encoder-ff'].includes(id)) return ffView();
+        if (id === 'residual') return residualView();
+        if (id === 'norm') return normView();
+        if (id === 'output') return outputView();
+        return '';
+      }
+
+      function tokenizationView() {
+        return `
+          <div class="box">
+            <h2>Tokenization</h2>
+            <p class="small">Each word is looked up in a tiny fixed vocabulary. Unknown words would normally map to <span class="code">[UNK]</span> or be split into smaller pieces.</p>
+            <div class="token-strip">${state.tokens.map(t => `<span class="token-pill">${escapeHtml(t.text)}<br><span class="small">#${t.id}</span></span>`).join('')}</div>
+          </div>`;
+      }
+
+      function embeddingView() {
+        return `
+          <div class="box">
+            <h2>Token embeddings</h2>
+            <p class="small">A vector represents each token. In a real model these numbers are learned; here they are deterministic toy vectors.</p>
+            <div class="kv-list">${state.embeddings.map((vec, i) => `<span class="vec-cell">${escapeHtml(state.tokens[i].text)}: [${vec.map(n => n.toFixed(2)).join(', ')}]</span>`).join('')}</div>
+          </div>`;
+      }
+
+      function positionalView() {
+        const pe = positionalEncoding(0, 6);
+        return `
+          <div class="box">
+            <h2>Positional encoding</h2>
+            <p class="small">The same sine/cosine pattern is added to every token, but shifted by position. This is how the model knows which token came first.</p>
+            <div class="kv-list">
+              <span class="vec-cell">Position 0: [${pe.map(n => n.toFixed(2)).join(', ')}]</span>
+              <span class="vec-cell">Position 1: [${positionalEncoding(1, 6).map(n => n.toFixed(2)).join(', ')}]</span>
+            </div>
+            <br>
+            <div class="kv-list">${state.positional.slice(0, 5).map((vec, i) => `<span class="vec-cell">${escapeHtml(state.tokens[i].text)} after PE: [${vec.slice(0, 3).map(n => n.toFixed(2)).join(', ')} …]</span>`).join('')}</div>
+          </div>`;
+      }
+
+      function attentionView() {
+        const tokens = state.tokens;
+        const weights = state.attention.map(row => row.weights);
+        return `
+          <div class="box">
+            <h2>Live attention heatmap</h2>
+            <p class="small">Rows are query tokens. Columns are key tokens. Brighter cells mean stronger attention.</p>
+            ${heatmapTable(tokens, weights, 'Attention')}
+            <h2>Q/K/V for the first token</h2>
+            ${qkvView(0)}
+          </div>`;
+      }
+
+      function multiHeadView(id) {
+        const heads = state.headMatrices;
+        const target = id === 'decoder-cross' ? state.tokens.slice(0, 3) : state.tokens;
+        return `
+          <div class="box">
+            <h2>${id === 'decoder-cross' ? 'Cross-attention view' : 'Multi-head attention'}</h2>
+            <p class="small">Multiple heads let the model focus on different patterns, such as nearby words, grammar, or repeated concepts. Here each head gets a different toy weighting.</p>
+            ${heads.map((matrix, h) => `<h2>Head ${h + 1}</h2>${heatmapTable(target, matrix, 'Head')}`).join('')}
+          </div>`;
+      }
+
+      function ffView() {
+        return `
+          <div class="box">
+            <h2>Feed-forward layer</h2>
+            <p class="small">Attention mixes information between tokens. The feed-forward network transforms each token independently after that mixing.</p>
+            <div class="kv-list">${state.ff.slice(0, 5).map((vec, i) => `<span class="vec-cell">${escapeHtml(state.tokens[i].text)}: [${vec.slice(0, 3).map(n => n.toFixed(2)).join(', ')} …]</span>`).join('')}</div>
+          </div>`;
+      }
+
+      function residualView() {
+        return `
+          <div class="box">
+            <h2>Residual connection</h2>
+            <p class="small">Instead of replacing the original token vector, the model adds the block output back to it: <span class="code">x + Sublayer(x)</span>.</p>
+            <div class="kv-list">${state.residual.slice(0, 5).map((vec, i) => `<span class="vec-cell">${escapeHtml(state.tokens[i].text)}: [${vec.slice(0, 3).map(n => n.toFixed(2)).join(', ')} …]</span>`).join('')}</div>
+          </div>`;
+      }
+
+      function normView() {
+        return `
+          <div class="box">
+            <h2>Layer normalization</h2>
+            <p class="small">LayerNorm makes each token vector easier to train by centering and scaling its values.</p>
+            <div class="kv-list">${state.norm.slice(0, 5).map((vec, i) => `<span class="vec-cell">${escapeHtml(state.tokens[i].text)}: mean≈0, std≈1, values=[${vec.slice(0, 3).map(n => n.toFixed(2)).join(', ')} …]</span>`).join('')}</div>
+          </div>`;
+      }
+
+      function outputView() {
+        const rows = vocab.slice(2, 12).map((word, i) => {
+          const p = state.probs[0][i];
+          return `
+            <div class="prob-row">
+              <div class="prob-token">${escapeHtml(word)}</div>
+              <div class="bar"><div style="width:${Math.max(2, p * 100)}%"></div></div>
+              <div class="prob-value">${p.toFixed(3)}</div>
+            </div>`;
+        }).join('');
+        return `
+          <div class="box">
+            <h2>Final output probabilities</h2>
+            <p class="small">A real decoder samples or chooses the next token from this distribution. This toy distribution is based on deterministic score patterns.</p>
+            <div class="prob-list">${rows}</div>
+          </div>`;
+      }
+
+      function qkvView(tokenIndex) {
+        const token = state.tokens[tokenIndex] || state.tokens[0];
+        const q = state.positional[tokenIndex] || state.positional[0];
+        const k = state.positional[tokenIndex] || state.positional[0];
+        const v = state.embeddings[tokenIndex] || state.embeddings[0];
+        return `
+          <div class="qkv-grid">
+            <div class="qkv-card"><h3 style="color:#38bdf8">Query “${escapeHtml(token.text)}”</h3><div class="small">What am I looking for?</div><span class="vec-cell">[${q.slice(0, 4).map(n => n.toFixed(2)).join(', ')} …]</span></div>
+            <div class="qkv-card"><h3 style="color:#a78bfa">Key “${escapeHtml(token.text)}”</h3><div class="small">What do I advertise to other tokens?</div><span class="vec-cell">[${k.slice(0, 4).map(n => n.toFixed(2)).join(', ')} …]</span></div>
+            <div class="qkv-card"><h3 style="color:#34d399">Value “${escapeHtml(token.text)}”</h3><div class="small">What information do I pass along?</div><span class="vec-cell">[${v.slice(0, 4).map(n => n.toFixed(2)).join(', ')} …]</span></div>
+          </div>`;
+      }
+
+      function heatmapTable(tokens, matrix, label) {
+        const max = Math.max(...matrix.flat());
+        const head = `<tr><th>${label}</th>${tokens.map(t => `<th title="${escapeHtml(t.text)}">${escapeHtml(t.text)}</th>`).join('')}</tr>`;
+        const rows = matrix.map((row, i) => `
+          <tr>
+            <th title="${escapeHtml(tokens[i].text)}">${escapeHtml(tokens[i].text)}</th>
+            ${row.map(value => {
+              const norm = max === 0 ? 0 : value / max;
+              const bg = heatColor(norm);
+              return `<td style="background:${bg}">${value.toFixed(2)}</td>`;
+            }).join('')}
+          </tr>`).join('');
+        return `<div class="heatmap-wrap"><table class="heatmap">${head}${rows}</table></div>`;
+      }
+
+      function heatColor(t) {
+        const clamped = Math.max(0, Math.min(1, t));
+        const hue = 210 - 170 * clamped;
+        const light = 28 + 42 * clamped;
+        return `hsl(${hue} 92% ${light}%)`;
+      }
+
+      function drawFlow(currentId) {
+        const ctx = el.canvas.getContext('2d');
+        const w = el.canvas.width;
+        const h = el.canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(226,232,240,.88)';
+        ctx.font = '700 18px system-ui, sans-serif';
+
+        const nodes = [
+          { id: 'tokens', x: 70, y: 210, label: 'Tokens' },
+          { id: 'embeddings', x: 200, y: 210, label: 'Embeddings' },
+          { id: 'positional', x: 330, y: 210, label: 'Positional' },
+          { id: 'attention', x: 470, y: 130, label: 'Attention' },
+          { id: 'ff', x: 610, y: 210, label: 'FFN' },
+          { id: 'norm', x: 760, y: 210, label: 'Norm' },
+          { id: 'output', x: 840, y: 210, label: 'Output' }
+        ];
+
+        const map = Object.fromEntries(nodes.map(n => [n.id, n]));
+        const edges = [['tokens','embeddings'],['embeddings','positional'],['positional','attention'],['attention','ff'],['ff','norm'],['norm','output']];
+        if (state.architecture === 'decoder') edges[2] = ['positional','attention'];
+        if (state.architecture === 'encoder-decoder') {
+          ctx.fillText('Encoder', 430, 70);
+          ctx.fillText('Decoder', 690, 70);
+        }
+
+        ctx.lineWidth = 4;
+        for (const [a, b] of edges) {
+          const na = map[a];
+          const nb = map[b];
+          const active = currentId === a || currentId === b || currentId.includes('attention') || currentId.includes('ff');
+          ctx.strokeStyle = active ? 'rgba(56,189,248,.85)' : 'rgba(148,163,184,.28)';
+          ctx.beginPath();
+          ctx.moveTo(na.x + 42, na.y);
+          ctx.lineTo(nb.x - 42, nb.y);
+          ctx.stroke();
+        }
+
+        for (const n of nodes) {
+          const active = currentId === n.id || currentId.includes(n.id) || (currentId === 'multi-head' && n.id === 'attention');
+          ctx.fillStyle = active ? 'rgba(56,189,248,.9)' : 'rgba(30,41,59,.95)';
+          ctx.strokeStyle = active ? 'rgba(255,255,255,.7)' : 'rgba(148,163,184,.35)';
+          ctx.lineWidth = 2;
+          roundRect(ctx, n.x - 48, n.y - 26, 96, 52, 14);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = active ? '#02111f' : '#e5e7eb';
+          ctx.font = active ? '900 15px system-ui, sans-serif' : '800 15px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(n.label, n.x, n.y + 5);
+        }
+
+        if (currentId === 'output' || currentId.includes('attention')) {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = 'rgba(167,139,250,.9)';
+          ctx.font = '800 14px system-ui, sans-serif';
+          ctx.fillText('Q · K · V flow', 390, 315);
+        }
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function renderControls() {
+        const allSteps = steps();
+        const pct = ((state.stepIndex + 1) / allSteps.length) * 100;
+        el.progress.style.width = `${pct}%`;
+        el.stepCounter.textContent = `Step ${state.stepIndex + 1} of ${allSteps.length}`;
+        el.prev.disabled = state.stepIndex === 0;
+        el.next.disabled = state.stepIndex === allSteps.length - 1;
+        el.play.disabled = state.playing;
+        el.pause.disabled = !state.playing;
+
+        const archText = {
+          encoder: 'Encoder-only: bidirectional self-attention is good for understanding representations, like BERT-style models.',
+          decoder: 'Decoder-only: causal masked attention predicts the next token from previous tokens, like many language models.',
+          'encoder-decoder': 'Encoder-decoder: the encoder reads the input; the decoder generates output using masked attention plus cross-attention.'
+        };
+        el.architectureNote.textContent = archText[state.architecture];
+      }
+
+      function setDetail(advanced) {
+        state.advanced = advanced;
+        el.simple.classList.toggle('active', !advanced);
+        el.advanced.classList.toggle('active', advanced);
+        renderStage();
+      }
+
+      function rebuild(reset = true) {
+        computeModel();
+        if (reset) state.stepIndex = 0;
+        const max = steps().length - 1;
+        if (state.stepIndex > max) state.stepIndex = max;
+        renderStage();
+      }
+
+      function delayMs() {
+        const speed = Number(el.speed.value);
+        return Math.round(1800 / speed);
+      }
+
+      function play() {
+        if (state.playing) return;
+        state.playing = true;
+        renderControls();
+        schedule();
+      }
+
+      function schedule() {
+        clearTimeout(state.timer);
+        state.timer = setTimeout(() => {
+          const max = steps().length - 1;
+          if (state.stepIndex < max) {
+            state.stepIndex++;
+            renderStage();
+            schedule();
+          } else {
+            pause();
+          }
+        }, delayMs());
+      }
+
+      function pause() {
+        state.playing = false;
+        clearTimeout(state.timer);
+        renderControls();
+      }
+
+      function nextStep() {
+        pause();
+        const max = steps().length - 1;
+        state.stepIndex = Math.min(max, state.stepIndex + 1);
+        renderStage();
+      }
+
+      function prevStep() {
+        pause();
+        state.stepIndex = Math.max(0, state.stepIndex - 1);
+        renderStage();
+      }
+
+      function reset() {
+        pause();
+        rebuild(true);
+      }
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>'"]/g, ch => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          "'": '&#39;',
+          '"': '&quot;'
+        }[ch]));
+      }
+
+      function initPresetButtons() {
+        el.presets.innerHTML = presets.map((text, i) => `<button data-preset="${i}">${escapeHtml(text)}</button>`).join('');
+        el.presets.addEventListener('click', event => {
+          const button = event.target.closest('button[data-preset]');
+          if (!button) return;
+          el.sentence.value = presets[Number(button.dataset.preset)];
+          reset();
+        });
+      }
+
+      function bindEvents() {
+        el.sentence.addEventListener('input', () => rebuild(true));
+        el.architecture.addEventListener('change', () => {
+          state.architecture = el.architecture.value;
+          reset();
+        });
+        el.simple.addEventListener('click', () => setDetail(false));
+        el.advanced.addEventListener('click', () => setDetail(true));
+        el.speed.addEventListener('input', () => {
+          el.speedLabel.textContent = `${el.speed.value}×`;
+          if (state.playing) schedule();
+        });
+        el.play.addEventListener('click', play);
+        el.pause.addEventListener('click', pause);
+        el.next.addEventListener('click', nextStep);
+        el.prev.addEventListener('click', prevStep);
+        el.reset.addEventListener('click', reset);
+
+        window.addEventListener('keydown', event => {
+          if (event.target.matches('input, select')) return;
+          if (event.key === 'ArrowRight') nextStep();
+          if (event.key === 'ArrowLeft') prevStep();
+          if (event.key === ' ') {
+            event.preventDefault();
+            state.playing ? pause() : play();
+          }
+        });
+      }
+
+      initPresetButtons();
+      bindEvents();
+      rebuild(true);
+    })();
+  </script>
+</body>
+</html>

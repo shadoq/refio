@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transformer Neural Network - Interactive Visualization</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+--bg-primary:#0d1117;--bg-secondary:#161b22;--bg-tertiary:#21262d;--bg-card:#1c2333;
+--text-primary:#e6edf3;--text-secondary:#8b949e;--text-muted:#484f58;
+--accent-blue:#58a6ff;--accent-purple:#bc8cff;--accent-green:#3fb950;--accent-orange:#d29922;
+--accent-red:#f85149;--accent-cyan:#39d2c0;--accent-pink:#f778ba;
+--border-color:#30363d;--glow-blue:0 0 20px rgba(88,166,255,0.3);
+--glow-purple:0 0 20px rgba(188,140,255,0.3);
+}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg-primary);color:var(--text-primary);min-height:100vh;overflow-x:hidden}
+.app-container{display:grid;grid-template-rows:auto 1fr auto;height:100vh;gap:0}
+header{background:var(--bg-secondary);border-bottom:1px solid var(--border-color);padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:1.1em;background:linear-gradient(135deg,var(--accent-blue),var(--accent-purple));-webkit-background-clip:text;-webkit-text-fill-color:transparent;white-space:nowrap}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1}
+.input-group{display:flex;align-items:center;gap:6px}
+.input-group label{font-size:0.75em;color:var(--text-secondary);white-space:nowrap}
+input[type="text"]{background:var(--bg-tertiary);border:1px solid var(--border-color);color:var(--text-primary);padding:6px 12px;border-radius:6px;font-size:0.85em;width:280px;outline:none;transition:border-color 0.2s}
+input[type="text"]:focus{border-color:var(--accent-blue)}
+select{background:var(--bg-tertiary);border:1px solid var(--border-color);color:var(--text-primary);padding:6px 10px;border-radius:6px;font-size:0.8em;cursor:pointer;outline:none}
+select:focus{border-color:var(--accent-blue)}
+.btn{background:var(--bg-tertiary);border:1px solid var(--border-color);color:var(--text-primary);padding:6px 14px;border-radius:6px;cursor:pointer;font-size:0.8em;transition:all 0.2s;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-blue);background:rgba(88,166,255,0.1)}
+.btn.active{border-color:var(--accent-blue);background:rgba(88,166,255,0.15);color:var(--accent-blue)}
+.btn.primary{background:rgba(88,166,255,0.15);border-color:var(--accent-blue);color:var(--accent-blue)}
+.btn.primary:hover{background:rgba(88,166,255,0.25)}
+.speed-control{display:flex;align-items:center;gap:6px}
+.speed-control input[type="range"]{width:80px;accent-color:var(--accent-blue);cursor:pointer}
+.speed-control span{font-size:0.75em;color:var(--text-secondary);min-width:30px}
+.toggle-group{display:flex;border:1px solid var(--border-color);border-radius:6px;overflow:hidden}
+.toggle-group .btn{border:none;border-radius:0;border-right:1px solid var(--border-color)}
+.toggle-group .btn:last-child{border-right:none}
+.main-content{display:grid;grid-template-columns:260px 1fr 320px;gap:0;overflow:hidden}
+.arch-panel{background:var(--bg-secondary);border-right:1px solid var(--border-color);padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.arch-panel h2{font-size:0.85em;color:var(--accent-blue);margin-bottom:8px;text-transform:uppercase;letter-spacing:1px}
+.arch-block{padding:10px 12px;border-radius:8px;border:1px solid var(--border-color);background:var(--bg-tertiary);cursor:default;transition:all 0.4s;position:relative;font-size:0.82em}
+.arch-block.active{border-color:var(--accent-blue);background:rgba(88,166,255,0.1);box-shadow:var(--glow-blue)}
+.arch-block.completed{border-color:var(--accent-green);background:rgba(63,185,80,0.08)}
+.arch-block .block-label{font-weight:600;display:flex;align-items:center;gap:6px}
+.arch-block .block-icon{font-size:1.1em}
+.arch-block .block-desc{font-size:0.8em;color:var(--text-secondary);margin-top:4px;display:none}
+.arch-block.active .block-desc{display:block}
+.arch-arrow{text-align:center;color:var(--text-muted);font-size:1.2em;padding:2px 0;transition:color 0.3s}
+.arch-arrow.active{color:var(--accent-blue)}
+.arch-arrow.completed{color:var(--accent-green)}
+.viz-panel{display:flex;flex-direction:column;overflow:hidden;background:var(--bg-primary)}
+.step-header{padding:12px 20px;background:var(--bg-secondary);border-bottom:1px solid var(--border-color);display:flex;align-items:center;justify-content:space-between}
+.step-title{font-size:1em;font-weight:600;color:var(--accent-blue)}
+.step-counter{font-size:0.8em;color:var(--text-secondary)}
+.step-body{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+.viz-section{background:var(--bg-card);border:1px solid var(--border-color);border-radius:10px;padding:16px;transition:all 0.3s}
+.viz-section h3{font-size:0.85em;color:var(--accent-purple);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.viz-section p{font-size:0.82em;color:var(--text-secondary);line-height:1.6}
+.token-display{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.token-chip{padding:6px 14px;border-radius:20px;font-size:0.85em;font-weight:500;border:1px solid var(--border-color);background:var(--bg-tertiary);transition:all 0.3s;cursor:default}
+.token-chip.highlight{border-color:var(--accent-blue);background:rgba(88,166,255,0.15);color:var(--accent-blue);transform:scale(1.05)}
+.embedding-grid{display:grid;gap:2px;margin-top:8px;overflow-x:auto}
+.embedding-row{display:flex;align-items:center;gap:4px}
+.embedding-row .token-label{font-size:0.75em;color:var(--text-secondary);min-width:60px;text-align:right;padding-right:8px}
+.embedding-cell{width:28px;height:22px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:0.55em;color:rgba(255,255,255,0.8);transition:all 0.3s}
+.heatmap-container{margin-top:8px;overflow-x:auto}
+.heatmap-grid{display:inline-grid;gap:2px}
+.heatmap-cell{width:40px;height:32px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:0.65em;transition:all 0.4s;cursor:default;position:relative}
+.heatmap-cell:hover{transform:scale(1.15);z-index:10}
+.heatmap-label{font-size:0.7em;color:var(--text-secondary);display:flex;align-items:center;justify-content:center;padding:2px}
+.qkv-display{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:8px}
+.qkv-box{background:var(--bg-tertiary);border-radius:8px;padding:10px;border:1px solid var(--border-color)}
+.qkv-box h4{font-size:0.8em;margin-bottom:6px;display:flex;align-items:center;gap:4px}
+.qkv-box .values{font-family:'Courier New',monospace;font-size:0.7em;color:var(--text-secondary);line-height:1.5;word-break:break-all}
+.prob-bars{margin-top:8px;display:flex;flex-direction:column;gap:4px}
+.prob-bar-row{display:flex;align-items:center;gap:8px}
+.prob-bar-label{font-size:0.78em;min-width:80px;text-align:right;color:var(--text-secondary)}
+.prob-bar-track{flex:1;height:22px;background:var(--bg-tertiary);border-radius:4px;overflow:hidden;position:relative}
+.prob-bar-fill{height:100%;border-radius:4px;transition:width 0.6s ease;display:flex;align-items:center;padding-left:6px;font-size:0.65em;color:rgba(255,255,255,0.9)}
+.right-panel{background:var(--bg-secondary);border-left:1px solid var(--border-color);padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.right-panel h2{font-size:0.85em;color:var(--accent-blue);text-transform:uppercase;letter-spacing:1px}
+.explanation-box{background:var(--bg-card);border:1px solid var(--border-color);border-radius:10px;padding:14px;font-size:0.82em;line-height:1.7;color:var(--text-secondary)}
+.explanation-box strong{color:var(--text-primary)}
+.explanation-box .highlight-text{color:var(--accent-blue);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.legend-item{display:flex;align-items:center;gap:4px;font-size:0.72em;color:var(--text-secondary)}
+.legend-swatch{width:14px;height:14px;border-radius:3px}
+footer{background:var(--bg-secondary);border-top:1px solid var(--border-color);padding:8px 20px;display:flex;align-items:center;justify-content:space-between;font-size:0.75em;color:var(--text-muted)}
+.progress-bar{flex:1;height:4px;background:var(--bg-tertiary);border-radius:2px;margin:0 12px;overflow:hidden}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--accent-blue),var(--accent-purple));border-radius:2px;transition:width 0.3s}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}
+.pulsing{animation:pulse 1.5s infinite}
+@keyframes slideIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.slide-in{animation:slideIn 0.3s ease forwards}
+@media(max-width:1100px){.main-content{grid-template-columns:200px 1fr 260px}}
+@media(max-width:800px){.main-content{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}.arch-panel{flex-direction:row;flex-wrap:wrap;border-right:none;border-bottom:1px solid var(--border-color)}.right-panel{border-left:none;border-top:1px solid var(--border-color)}}
+</style>
+</head>
+<body>
+<div class="app-container">
+<header>
+<h1>🧠 Transformer Visualizer</h1>
+<div class="controls">
+<div class="input-group">
+<label>Sentence:</label>
+<input type="text" id="sentenceInput" value="The animal didn't cross the street because it was too tired" placeholder="Type a sentence...">
+<select id="presetSelect">
+<option value="">— Presets —</option>
+<option value="The animal didn't cross the street because it was too tired">Pronoun resolution</option>
+<option value="Cats are cute">Simple</option>
+<option value="I am happy">Short</option>
+<option value="The cat sat on the mat because it was tired">Longer</option>
+<option value="Language models learn representations of text">Technical</option>
+</select>
+</div>
+<button class="btn primary" id="btnPlay" onclick="togglePlay()">▶ Play</button>
+<button class="btn" id="btnPrev" onclick="prevStep()">⏮ Prev</button>
+<button class="btn" id="btnNext" onclick="nextStep()">⏭ Next</button>
+<button class="btn" id="btnReset" onclick="resetAll()">↺ Reset</button>
+<div class="speed-control">
+<label style="font-size:0.75em;color:var(--text-secondary)">Speed:</label>
+<input type="range" id="speedSlider" min="1" max="10" value="5">
+<span id="speedLabel">5x</span>
+</div>
+<div class="toggle-group">
+<button class="btn active" id="btnSimplified" onclick="setMode('simplified')">Simplified</button>
+<button class="btn" id="btnAdvanced" onclick="setMode('advanced')">Advanced</button>
+</div>
+<select id="archSelect" onchange="onArchChange()">
+<option value="encoder">Encoder-Only</option>
+<option value="decoder">Decoder-Only</option>
+<option value="enc-dec">Encoder-Decoder</option>
+</select>
+</div>
+</header>
+
+<div class="main-content">
+<div class="arch-panel" id="archPanel">
+<h2>Architecture</h2>
+<div id="archBlocks"></div>
+</div>
+
+<div class="viz-panel">
+<div class="step-header">
+<span class="step-title" id="stepTitle">Ready to Begin</span>
+<span class="step-counter" id="stepCounter">Step 0 / 0</span>
+</div>
+<div class="step-body" id="stepBody">
+<div class="viz-section" style="text-align:center;padding:40px">
+<p style="font-size:1.1em;color:var(--text-secondary)">Press <strong style="color:var(--accent-blue)">Play</strong> or <strong style="color:var(--accent-blue)">Next</strong> to begin the Transformer walkthrough.</p>
+</div>
+</div>
+</div>
+
+<div class="right-panel" id="rightPanel">
+<h2>Explanation</h2>
+<div class="explanation-box" id="explanationBox">
+<p>Enter a sentence and press Play to see how a Transformer processes text step by step.</p>
+</div>
+<div id="legendArea"></div>
+<div class="explanation-box" id="mathBox" style="display:none">
+<h3 style="font-size:0.85em;color:var(--accent-purple);margin-bottom:8px">Math Details</h3>
+<div id="mathContent" style="font-family:'Courier New',monospace;font-size:0.78em;line-height:1.8;color:var(--text-secondary)"></div>
+</div>
+</div>
+</div>
+
+<footer>
+<span id="footerLeft">Transformer Architecture Visualizer</span>
+<div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+<span id="footerRight">Ready</span>
+</footer>
+</div>
+
+<script>
+// ===== STATE =====
+let currentStep = -1;
+let playing = false;
+let playTimer = null;
+let mode = 'simplified';
+let archType = 'encoder';
+let tokens = [];
+let steps = [];
+let stepData = {};
+
+// ===== SEEDED RANDOM =====
+function hashStr(s) {
+    let h = 0;
+    for (let i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; }
+    return Math.abs(h);
+}
+function seededRandom(seed) {
+    let s = seed;
+    return function() { s = (s * 16807 + 0) % 2147483647; return (s - 1) / 2147483646; };
+}
+
+// ===== TOKENIZATION =====
+function tokenize(text) {
+    const words = text.toLowerCase().replace(/[^a-z\s']/g, '').split(/\s+/).filter(w => w.length > 0);
+    return words;
+}
+
+// ===== EMBEDDINGS =====
+function generateEmbedding(token, dim, seed) {
+    const rng = seededRandom(seed + hashStr(token));
+    const emb = [];
+    for (let i = 0; i < dim; i++) emb.push((rng() * 2 - 1));
+    return emb;
+}
+
+function positionalEncoding(pos, dim, maxLen) {
+    const pe = [];
+    for (let i = 0; i < dim; i++) {
+        if (i % 2 === 0) pe.push(Math.sin(pos / Math.pow(10000, i / dim)));
+        else pe.push(Math.cos(pos / Math.pow(10000, (i - 1) / dim)));
+    }
+    return pe;
+}
+
+// ===== ATTENTION =====
+function softmax(arr) {
+    const max = Math.max(...arr);
+    const exps = arr.map(v => Math.exp(v - max));
+    const sum = exps.reduce((a, b) => a + b, 0);
+    return exps.map(v => v / sum);
+}
+
+function computeAttention(qkv, seed) {
+    const n = qkv.Q.length;
+    const rng = seededRandom(seed);
+    const scores = [];
+    for (let i = 0; i < n; i++) {
+        scores[i] = [];
+        for (let j = 0; j < n; j++) {
+            let dot = 0;
+            for (let k = 0; k < qkv.Q[i].length; k++) {
+                dot += qkv.Q[i][k] * qkv.K[j][k] * 0.5;
+            }
+            scores[i][j] = dot + (rng() - 0.5) * 0.3;
+        }
+        scores[i] = softmax(scores[i]);
+    }
+    return scores;
+}
+
+function computeFeedForward(input, seed) {
+    const rng = seededRandom(seed + 42);
+    return input.map(row => row.map(v => Math.max(0, v * (0.8 + rng() * 0.4))));
+}
+
+function layerNorm(input) {
+    return input.map(row => {
+        const mean = row.reduce((a, b) => a + b, 0) / row.length;
+        const std = Math.sqrt(row.reduce((a, b) => a + (b - mean) ** 2, 0) / row.length) + 1e-8;
+        return row.map(v => (v - mean) / std);
+    });
+}
+
+// ===== COLOR HELPERS =====
+function heatColor(val, min, max) {
+    const t = (val - min) / (max - min + 1e-8);
+    if (t < 0.25) {
+        const f = t / 0.25;
+        return `rgba(${Math.round(30 + f * 30)},${Math.round(50 + f * 100)},${Math.round(150 + f * 105)},0.9)`;
+    } else if (t < 0.5) {
+        const f = (t - 0.25) / 0.25;
+        return `rgba(${Math.round(60 + f * 100)},${Math.round(150 + f * 50)},${Math.round(255 - f * 100)},0.9)`;
+    } else if (t < 0.75) {
+        const f = (t - 0.5) / 0.25;
+        return `rgba(${Math.round(160 + f * 80)},${Math.round(200 - f * 60)},${Math.round(155 - f * 100)},0.9)`;
+    } else {
+        const f = (t - 0.75) / 0.25;
+        return `rgba(${Math.round(240 + f * 15)},${Math.round(140 - f * 80)},${Math.round(55 - f * 30)},0.9)`;
+    }
+}
+
+function embColor(val) {
+    if (val > 0) {
+        const intensity = Math.min(Math.abs(val), 1);
+        return `rgba(88,166,255,${0.15 + intensity * 0.7})`;
+    } else {
+        const intensity = Math.min(Math.abs(val), 1);
+        return `rgba(248,81,73,${0.15 + intensity * 0.7})`;
+    }
+}
+
+// ===== ARCHITECTURE BLOCKS =====
+function getArchBlocks() {
+    const base = [
+        { id: 'input', label: 'Input Tokens', icon: '📝', desc: 'The input sentence is split into tokens (words or subwords).' },
+        { id: 'embedding', label: 'Embeddings', icon: '🔢', desc: 'Each token is mapped to a dense vector representation.' },
+        { id: 'positional', label: 'Positional Encoding', icon: '📐', desc: 'Position information is added so the model knows word order.' },
+    ];
+    if (archType === 'encoder' || archType === 'enc-dec') {
+        base.push(
+            { id: 'attention', label: 'Self-Attention', icon: '🔍', desc: 'Each token attends to all other tokens to understand context.' },
+            { id: 'multihead', label: 'Multi-Head Attention', icon: '👁️', desc: 'Multiple attention heads capture different relationships.' },
+            { id: 'residual1', label: 'Residual Connection', icon: '➕', desc: 'Original input is added back to preserve information.' },
+            { id: 'norm1', label: 'Layer Normalization', icon: '⚖️', desc: 'Normalizes activations for stable training.' },
+            { id: 'feedforward', label: 'Feed-Forward Network', icon: '🏗️', desc: 'A position-wise network processes each token independently.' },
+            { id: 'residual2', label: 'Residual Connection', icon: '➕', desc: 'Another residual connection preserves information.' },
+            { id: 'norm2', label: 'Layer Normalization', icon: '⚖️', desc: 'Final normalization before output.' },
+        );
+    }
+    if (archType === 'decoder' || archType === 'enc-dec') {
+        if (archType === 'enc-dec') {
+            base.push({ id: 'cross-attn', label: 'Cross-Attention', icon: '🔄', desc: 'Decoder attends to encoder outputs.' });
+        }
+        base.push(
+            { id: 'masked-attn', label: 'Masked Self-Attention', icon: '🎭', desc: 'Each position only attends to previous positions.' },
+        );
+    }
+    base.push(
+        { id: 'output', label: 'Output Head', icon: '🎯', desc: 'Final linear layer + softmax produces token probabilities.' }
+    );
+    return base;
+}
+
+function renderArchPanel() {
+    const blocks = getArchBlocks();
+    const container = document.getElementById('archBlocks');
+    container.innerHTML = blocks.map((b, i) => {
+        let html = `<div class="arch-block" id="arch-${b.id}" data-step="${i}">
+            <div class="block-label"><span class="block-icon">${b.icon}</span> ${b.label}</div>
+            <div class="block-desc">${b.desc}</div>
+        </div>`;
+        if (i < blocks.length - 1) html += `<div class="arch-arrow" id="arrow-${i}">▼</div>`;
+        return html;
+    }).join('');
+}
+
+// ===== BUILD STEPS =====
+function buildSteps() {
+    const sentence = document.getElementById('sentenceInput').value.trim();
+    if (!sentence) return;
+    tokens = tokenize(sentence);
+    const embDim = mode === 'advanced' ? 16 : 8;
+    const numHeads = mode === 'advanced' ? 4 : 2;
+    const seed = hashStr(sentence);
+    const rng = seededRandom(seed);
+
+    // Tokenization
+    stepData.tokens = tokens;
+    stepData.embeddings = tokens.map((t, i) => generateEmbedding(t, embDim, seed + i * 100));
+    stepData.positional = tokens.map((t, i) => positionalEncoding(i, embDim, tokens.length));
+    stepData.withPosition = stepData.embeddings.map((emb, i) => emb.map((v, j) => v + stepData.positional[i][j]));
+
+    // Q/K/V for each head
+    stepData.qkv = [];
+    for (let h = 0; h < numHeads; h++) {
+        const headSeed = seed + h * 1000;
+        const headRng = seededRandom(headSeed);
+        const Q = tokens.map((t, i) => {
+            const vec = [];
+            for (let j = 0; j < embDim; j++) vec.push(stepData.withPosition[i][j] * (0.5 + headRng() * 1.0));
+            return vec;
+        });
+        const K = tokens.map((t, i) => {
+            const vec = [];
+            for (let j = 0; j < embDim; j++) vec.push(stepData.withPosition[i][j] * (0.3 + headRng() * 0.8));
+            return vec;
+        });
+        const V = tokens.map((t, i) => {
+            const vec = [];
+            for (let j = 0; j < embDim; j++) vec.push(stepData.withPosition[i][j] * (0.6 + headRng() * 0.6));
+            return vec;
+        });
+        stepData.qkv.push({ Q, K, V });
+    }
+
+    // Attention matrices per head
+    stepData.attentionMatrices = stepData.qkv.map((qkv, h) => computeAttention(qkv, seed + h * 777));
+
+    // Feed forward
+    stepData.ffOutput = stepData.attentionMatrices[0].map(row => row.map(v => v * 2.5 + (rng() - 0.5) * 0.1));
+
+    // Layer norm
+    stepData.normOutput = layerNorm(stepData.ffOutput);
+
+    // Output probabilities
+    stepData.outputProbs = stepData.normOutput.map(row => {
+        const scaled = row.map(v => v * 3);
+        return softmax(scaled);
+    });
+
+    // Build step definitions
+    const blocks = getArchBlocks();
+    steps = blocks.map((b, i) => ({ id: b.id, label: b.label, icon: b.icon, desc: b.desc, index: i }));
+}
+
+// ===== RENDER STEP =====
+function renderStep(stepIndex) {
+    const blocks = getArchBlocks();
+    const total = blocks.length;
+
+    // Update architecture panel
+    blocks.forEach((b, i) => {
+        const el = document.getElementById('arch-' + b.id);
+        const arrow = document.getElementById('arrow-' + i);
+        if (el) {
+            el.classList.remove('active', 'completed');
+            if (i === stepIndex) el.classList.add('active');
+            else if (i < stepIndex) el.classList.add('completed');
+        }
+        if (arrow) {
+            arrow.classList.remove('active', 'completed');
+            if (i < stepIndex) arrow.classList.add('completed');
+            if (i === stepIndex) arrow.classList.add('active');
+        }
+    });
+
+    // Update header
+    document.getElementById('stepTitle').textContent = stepIndex >= 0 ? `${blocks[stepIndex].icon} ${blocks[stepIndex].label}` : 'Ready to Begin';
+    document.getElementById('stepCounter').textContent = stepIndex >= 0 ? `Step ${stepIndex + 1} / ${total}` : `Step 0 / ${total}`;
+    document.getElementById('progressFill').style.width = stepIndex >= 0 ? `${((stepIndex + 1) / total) * 100}%` : '0%';
+    document.getElementById('footerRight').textContent = stepIndex >= 0 ? blocks[stepIndex].label : 'Ready';
+
+    const body = document.getElementById('stepBody');
+    const explanation = document.getElementById('explanationBox');
+    const mathBox = document.getElementById('mathBox');
+    const mathContent = document.getElementById('mathContent');
+    const legendArea = document.getElementById('legendArea');
+
+    if (stepIndex < 0) {
+        body.innerHTML = `<div class="viz-section" style="text-align:center;padding:40px"><p style="font-size:1.1em;color:var(--text-secondary)">Press <strong style="color:var(--accent-blue)">Play</strong> or <strong style="color:var(--accent-blue)">Next</strong> to begin.</p></div>`;
+        explanation.innerHTML = '<p>Enter a sentence and press Play to see how a Transformer processes text.</p>';
+        mathBox.style.display = 'none';
+        legendArea.innerHTML = '';
+        return;
+    }
+
+    const blockId = blocks[stepIndex].id;
+    let vizHTML = '';
+    let explHTML = '';
+    let mathHTML = '';
+    let legendHTML = '';
+
+    switch (blockId) {
+        case 'input':
+            vizHTML = renderTokenization();
+            explHTML = `<p><strong>Tokenization</strong> splits the input sentence into individual tokens.</p>
+                <p>The sentence "<span class="highlight-text">${document.getElementById('sentenceInput').value}</span>" is broken into <strong>${tokens.length} tokens</strong>.</p>
+                <p>Each token will be processed independently in the next stages. In real transformers, subword tokenization (like BPE) is used to handle rare words.</p>`;
+            mathHTML = '';
+            break;
+
+        case 'embedding':
+            vizHTML = renderEmbeddings();
+            explHTML = `<p><strong>Embeddings</strong> convert each token into a dense numerical vector.</p>
+                <p>Each word becomes a vector of <strong>${mode === 'advanced' ? 16 : 8} numbers</strong>. Words with similar meanings get similar vectors.</p>
+                <p>These vectors are learned during training and capture semantic relationships between words.</p>`;
+            mathHTML = mode === 'advanced' ? `<p>Embedding lookup:<br>e(t) = E[token_id]<br>where E ∈ ℝ<sup>${tokens.length}×${mode === 'advanced' ? 16 : 8}</sup></p>` : '';
+            break;
+
+        case 'positional':
+            vizHTML = renderPositional();
+            explHTML = `<p><strong>Positional Encoding</strong> adds information about each token's position in the sequence.</p>
+                <p>Since transformers process all tokens in parallel (unlike RNNs), they need explicit position information.</p>
+                <p>The encoding uses <span class="highlight-text">sinusoidal functions</span> at different frequencies:</p>
+                <p style="font-family:monospace;font-size:0.9em;margin-top:8px">PE(pos,2i) = sin(pos/10000^(2i/d))<br>PE(pos,2i+1) = cos(pos/10000^(2i/d))</p>`;
+            mathHTML = mode === 'advanced' ? `<p>Positional encoding formula:<br>PE(pos, 2i) = sin(pos / 10000^(2i/d_model))<br>PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))<br><br>Combined: X = Embedding + PE</p>` : '';
+            break;
+
+        case 'attention':
+        case 'masked-attn':
+        case 'cross-attn':
+            vizHTML = renderAttention();
+            explHTML = `<p><strong>Self-Attention</strong> is the core innovation of the Transformer.</p>
+                <p>Each token creates three vectors: <span class="highlight-text">Query (Q)</span>, <span class="highlight-text">Key (K)</span>, and <span class="highlight-text">Value (V)</span>.</p>
+                <p>Attention scores are computed as: <strong>softmax(QK^T / √d_k)</strong></p>
+                <p>The heatmap shows how much each token "pays attention" to every other token. Brighter cells = higher attention.</p>`;
+            if (blockId === 'masked-attn') explHTML += `<p><strong>Masked</strong> attention prevents attending to future tokens (causal masking).</p>`;
+            if (blockId === 'cross-attn') explHTML += `<p><strong>Cross-attention</strong> allows the decoder to attend to encoder outputs.</p>`;
+            mathHTML = mode === 'advanced' ? `<p>Attention(Q,K,V) = softmax(QK^T / √d_k) V<br><br>Where:<br>Q = XW_Q, K = XW_K, V = XW_V<br>d_k = dimension of keys<br><br>Scale factor √d_k prevents small gradients.</p>` : '';
+            legendHTML = `<div class="legend"><div class="legend-item"><div class="legend-swatch" style="background:rgba(30,50,150,0.9)"></div>Low attention</div><div class="legend-item"><div class="legend-swatch" style="background:rgba(160,200,55,0.9)"></div>Medium</div><div class="legend-item"><div class="legend-swatch" style="background:rgba(255,140,55,0.9)"></div>High attention</div></div>`;
+            break;
+
+        case 'multihead':
+            vizHTML = renderMultiHead();
+            explHTML = `<p><strong>Multi-Head Attention</strong> runs multiple attention mechanisms in parallel.</p>
+                <p>Each head learns to focus on different types of relationships:
+                ${mode === 'advanced' ? '<br>• Head 1: syntactic relationships<br>• Head 2: semantic similarity<br>• Head 3: positional patterns<br>• Head 4: long-range dependencies' : '<br>• Some heads focus on nearby words<br>• Others capture longer-range relationships'}</p>
+                <p>The outputs from all heads are concatenated and linearly transformed.</p>`;
+            mathHTML = mode === 'advanced' ? `<p>MultiHead(Q,K,V) = Concat(head_1,...,head_h)W_O<br>where head_i = Attention(QW_Q^i, KW_K^i, VW_V^i)<br><br>Number of heads: ${mode === 'advanced' ? 4 : 2}<br>d_k = d_v = d_model / h</p>` : '';
+            legendHTML = `<div class="legend"><div class="legend-item"><div class="legend-swatch" style="background:rgba(30,50,150,0.9)"></div>Low</div><div class="legend-item"><div class="legend-swatch" style="background:rgba(255,140,55,0.9)"></div>High</div></div>`;
+            break;
+
+        case 'residual1':
+        case 'residual2':
+            vizHTML = renderResidual();
+            explHTML = `<p><strong>Residual Connections</strong> add the input of a sublayer to its output.</p>
+                <p>This helps gradient flow during training and allows the network to learn identity functions easily.</p>
+                <p>Without residual connections, very deep transformers would be extremely difficult to train.</p>
+                <p style="font-family:monospace;margin-top:8px">output = LayerNorm(x + Sublayer(x))</p>`;
+            mathHTML = mode === 'advanced' ? `<p>Residual connection:<br>output = LayerNorm(x + Sublayer(x))<br><br>This creates a "shortcut" path for gradients,<br>enabling training of very deep networks (100+ layers).</p>` : '';
+            break;
+
+        case 'norm1':
+        case 'norm2':
+            vizHTML = renderLayerNorm();
+            explHTML = `<p><strong>Layer Normalization</strong> normalizes the activations across the feature dimension.</p>
+                <p>This stabilizes the hidden state dynamics and accelerates training.</p>
+                <p style="font-family:monospace;margin-top:8px">LayerNorm(x) = γ · (x - μ) / σ + β</p>
+                <p>where μ and σ are the mean and standard deviation of the features, and γ, β are learned parameters.</p>`;
+            mathHTML = mode === 'advanced' ? `<p>Layer normalization:<br>μ = (1/d) Σ x_i<br>σ = √((1/d) Σ(x_i - μ)²)<br>y_i = γ_i · (x_i - μ) / σ + β_i<br><br>γ (scale) and β (shift) are learned.</p>` : '';
+            break;
+
+        case 'feedforward':
+            vizHTML = renderFeedForward();
+            explHTML = `<p><strong>Feed-Forward Network (FFN)</strong> is applied to each position independently.</p>
+                <p>It consists of two linear transformations with a ReLU activation in between:</p>
+                <p style="font-family:monospace;margin-top:8px">FFN(x) = max(0, xW₁ + b₁)W₂ + b₂</p>
+                <p>The hidden dimension is typically 4× the model dimension, giving the network capacity to learn complex patterns.</p>`;
+            mathHTML = mode === 'advanced' ? `<p>Position-wise FFN:<br>FFN(x) = max(0, xW₁ + b₁)W₂ + b₂<br><br>W₁ ∈ ℝ^(d_model × d_ff)<br>W₂ ∈ ℝ^(d_ff × d_model)<br>d_ff = 4 × d_model<br><br>Activation: ReLU (or GELU in modern transformers)</p>` : '';
+            break;
+
+        case 'output':
+            vizHTML = renderOutput();
+            explHTML = `<p><strong>Output Head</strong> converts the final hidden states into probabilities over the vocabulary.</p>
+                <p>A linear layer projects each position's vector to vocabulary size, then softmax gives probabilities.</p>
+                <p>The highest probability token is typically chosen (or sampled from) as the output.</p>`;
+            mathHTML = mode === 'advanced' ? `<p>Output probabilities:<br>P(token) = softmax(XW_output + b)<br><br>Where W_output ∈ ℝ^(d_model × |V|)<br>|V| = vocabulary size<br><br>For language modeling, we predict the<br>next token at each position.</p>` : '';
+            break;
+    }
+
+    body.innerHTML = vizHTML;
+    explanation.innerHTML = explHTML;
+    if (mathHTML) { mathBox.style.display = 'block'; mathContent.innerHTML = mathHTML; }
+    else { mathBox.style.display = 'none'; }
+    legendArea.innerHTML = legendHTML;
+}
+
+// ===== VIZ RENDERERS =====
+function renderTokenization() {
+    return `<div class="viz-section slide-in">
+        <h3>📝 Tokenized Input</h3>
+        <p>The sentence has been split into <strong>${tokens.length} tokens</strong>:</p>
+        <div class="token-display">${tokens.map((t, i) => `<div class="token-chip highlight" style="animation-delay:${i * 0.05}s">${t}</div>`).join('')}</div>
+        <p style="margin-top:12px;font-size:0.78em;color:var(--text-muted)">Token IDs: [${tokens.map((t, i) => hashStr(t) % 10000).join(', ')}]</p>
+    </div>`;
+}
+
+function renderEmbeddings() {
+    const embDim = stepData.embeddings[0].length;
+    let html = `<div class="viz-section slide-in"><h3>🔢 Token Embeddings</h3>
+        <p>Each token is now a vector of <strong>${embDim} dimensions</strong>:</p>
+        <div class="embedding-grid">`;
+    stepData.embeddings.forEach((emb, i) => {
+        html += `<div class="embedding-row"><span class="token-label">${tokens[i]}</span>`;
+        emb.forEach(v => {
+            html += `<div class="embedding-cell" style="background:${embColor(v)}" title="${v.toFixed(3)}">${v.toFixed(2)}</div>`;
+        });
+        html += '</div>';
+    });
+    html += '</div></div>';
+    return html;
+}
+
+function renderPositional() {
+    const embDim = stepData.positional[0].length;
+    let html = `<div class="viz-section slide-in"><h3>📐 Positional Encoding</h3>
+        <p>Position information is added to each embedding:</p>
+        <div class="embedding-grid">`;
+    stepData.positional.forEach((pe, i) => {
+        html += `<div class="embedding-row"><span class="token-label">pos ${i}</span>`;
+        pe.forEach(v => {
+            const color = v > 0 ? `rgba(63,185,80,${0.2 + Math.abs(v) * 0.6})` : `rgba(248,81,73,${0.2 + Math.abs(v) * 0.6})`;
+            html += `<div class="embedding-cell" style="background:${color}" title="${v.toFixed(3)}">${v.toFixed(2)}</div>`;
+        });
+        html += '</div>';
+    });
+    html += '</div>';
+
+    html += `<div class="viz-section slide-in" style="margin-top:12px"><h3>Combined: Embedding + Position</h3>
+        <div class="embedding-grid">`;
+    stepData.withPosition.forEach((row, i) => {
+        html += `<div class="embedding-row"><span class="token-label">${tokens[i]}</span>`;
+        row.forEach(v => {
+            html += `<div class="embedding-cell" style="background:${embColor(v)}" title="${v.toFixed(3)}">${v.toFixed(2)}</div>`;
+        });
+        html += '</div>';
+    });
+    html += '</div></div></div>';
+    return html;
+}
+
+function renderAttention() {
+    const attn = stepData.attentionMatrices[0];
+    const n = tokens.length;
+    let html = `<div class="viz-section slide-in"><h3>🔍 Attention Heatmap (Head 1)</h3>
+        <p>Each row shows how much a token attends to all other tokens:</p>
+        <div class="heatmap-container"><div class="heatmap-grid" style="grid-template-columns: 60px repeat(${n}, 40px);">`;
+    // Header row
+    html += '<div class="heatmap-label"></div>';
+    tokens.forEach(t => { html += `<div class="heatmap-label" style="font-size:0.6em;writing-mode:vertical-lr;text-orientation:mixed;height:50px">${t}</div>`; });
+    html += '</div>';
+    // Data rows
+    for (let i = 0; i < n; i++) {
+        html += `<div class="heatmap-grid" style="grid-template-columns: 60px repeat(${n}, 40px);margin-top:2px">`;
+        html += `<div class="heatmap-label">${tokens[i]}</div>`;
+        for (let j = 0; j < n; j++) {
+            const val = attn[i][j];
+            const bg = heatColor(val, 0, Math.max(...attn.flat()));
+            html += `<div class="heatmap-cell" style="background:${bg}" title="${tokens[i]} → ${tokens[j]}: ${val.toFixed(3)}">${(val * 100).toFixed(0)}%</div>`;
+        }
+        html += '</div>';
+    }
+    html += '</div></div>';
+
+    // Q/K/V display
+    const qkv = stepData.qkv[0];
+    html += `<div class="viz-section slide-in" style="margin-top:12px"><h3>Q, K, V Vectors</h3>
+        <div class="qkv-display">`;
+    ['Q', 'K', 'V'].forEach((label, li) => {
+        const colors = ['var(--accent-blue)', 'var(--accent-green)', 'var(--accent-orange)'];
+        const data = [qkv.Q, qkv.K, qkv.V][li];
+        html += `<div class="qkv-box"><h4 style="color:${colors[li]}">${label} (Query${label === 'Q' ? '' : label === 'K' ? ' / Key' : ' / Value'})</h4><div class="values">`;
+        data.forEach((vec, i) => {
+            html += `<div><strong>${tokens[i]}:</strong> [${vec.slice(0, 4).map(v => v.toFixed(2)).join(', ')}${vec.length > 4 ? ', ...' : ''}]</div>`;
+        });
+        html += '</div></div>';
+    });
+    html += '</div></div></div>';
+    return html;
+}
+
+function renderMultiHead() {
+    const numHeads = stepData.attentionMatrices.length;
+    let html = `<div class="viz-section slide-in"><h3>👁️ Multi-Head Attention (${numHeads} heads)</h3>
+        <p>Each attention head produces a different attention pattern:</p>`;
+    stepData.attentionMatrices.forEach((attn, h) => {
+        const n = tokens.length;
+        html += `<div style="margin-top:12px"><h4 style="font-size:0.8em;color:var(--accent-cyan);margin-bottom:6px">Head ${h + 1}</h4>`;
+        html += `<div class="heatmap-container"><div style="display:inline-grid;grid-template-columns:50px repeat(${n}, 32px);gap:1px">`;
+        html += '<div class="heatmap-label"></div>';
+        tokens.forEach(t => { html += `<div class="heatmap-label" style="font-size:0.55em;writing-mode:vertical-lr;text-orientation:mixed;height:40px">${t}</div>`; });
+        for (let i = 0; i < n; i++) {
+            html += `<div class="heatmap-label" style="font-size:0.6em">${tokens[i]}</div>`;
+            for (let j = 0; j < n; j++) {
+                const val = attn[i][j];
+                const bg = heatColor(val, 0, Math.max(...attn.flat()));
+                html += `<div class="heatmap-cell" style="width:32px;height:24px;background:${bg};font-size:0.55em" title="${(val * 100).toFixed(1)}%">${(val * 100).toFixed(0)}</div>`;
+            }
+        }
+        html += '</div></div></div>';
+    });
+    html += '</div>';
+    return html;
+}
+
+function renderResidual() {
+    let html = `<div class="viz-section slide-in"><h3>➕ Residual Connection</h3>
+        <p>The residual connection adds the original input back to the attention output:</p>
+        <p style="font-family:monospace;margin:12px 0;padding:12px;background:var(--bg-tertiary);border-radius:6px;text-align:center;font-size:0.9em">
+        output = LayerNorm(<span style="color:var(--accent-green)">x</span> + <span style="color:var(--accent-blue)">Sublayer(x)</span>)</p>
+        <p>This creates a "shortcut" that helps gradients flow through deep networks.</p>`;
+    // Show a simple visualization
+    html += `<div style="margin-top:12px;display:flex;align-items:center;gap:12px;justify-content:center;padding:16px">
+        <div style="text-align:center"><div style="width:60px;height:60px;border-radius:50%;border:2px solid var(--accent-green);display:flex;align-items:center;justify-content:center;font-size:0.7em">Input x</div></div>
+        <div style="font-size:1.5em;color:var(--text-muted)">→</div>
+        <div style="text-align:center"><div style="width:60px;height:60px;border-radius:8px;border:2px solid var(--accent-blue);display:flex;align-items:center;justify-content:center;font-size:0.6em;text-align:center">Attention</div></div>
+        <div style="font-size:1.5em;color:var(--text-muted)">→</div>
+        <div style="font-size:1.5em;color:var(--accent-orange)">⊕</div>
+        <div style="font-size:1.5em;color:var(--text-muted)">→</div>
+        <div style="text-align:center"><div style="width:60px;height:60px;border-radius:8px;border:2px solid var(--accent-purple);display:flex;align-items:center;justify-content:center;font-size:0.6em;text-align:center">Norm</div></div>
+        <div style="font-size:1.5em;color:var(--text-muted)">→</div>
+        <div style="text-align:center"><div style="width:60px;height:60px;border-radius:50%;border:2px solid var(--accent-cyan);display:flex;align-items:center;justify-content:center;font-size:0.7em">Output</div></div>
+    </div>`;
+    html += `<svg width="100%" height="40" style="margin-top:8px"><path d="M 30 35 Q 150 5 270 35" fill="none" stroke="var(--accent-green)" stroke-width="2" stroke-dasharray="5,5" opacity="0.6"/><text x="150" y="15" text-anchor="middle" fill="var(--text-muted)" font-size="10">residual skip</text></svg>`;
+    html += '</div>';
+    return html;
+}
+
+function renderLayerNorm() {
+    let html = `<div class="viz-section slide-in"><h3>⚖️ Layer Normalization</h3>
+        <p>Layer normalization stabilizes the output by normalizing across features:</p>
+        <p style="font-family:monospace;margin:8px 0;padding:10px;background:var(--bg-tertiary);border-radius:6px;text-align:center">
+        LN(x) = γ · (x - μ) / √(σ² + ε) + β</p>
+        <div class="embedding-grid">`;
+    stepData.normOutput.forEach((row, i) => {
+        html += `<div class="embedding-row"><span class="token-label">${tokens[i]}</span>`;
+        row.forEach(v => {
+            const intensity = Math.min(Math.abs(v), 2) / 2;
+            const color = v > 0 ? `rgba(63,185,80,${0.2 + intensity * 0.6})` : `rgba(248,81,73,${0.2 + intensity * 0.6})`;
+            html += `<div class="embedding-cell" style="background:${color}" title="${v.toFixed(3)}">${v.toFixed(2)}</div>`;
+        });
+        html += '</div>';
+    });
+    html += '</div></div></div>';
+    return html;
+}
+
+function renderFeedForward() {
+    let html = `<div class="viz-section slide-in"><h3>🏗️ Feed-Forward Network</h3>
+        <p>Each token is independently transformed through a two-layer network:</p>
+        <p style="font-family:monospace;margin:8px 0;padding:10px;background:var(--bg-tertiary);border-radius:6px;text-align:center">
+        FFN(x) = max(0, xW₁ + b₁)W₂ + b₂</p>
+        <div class="embedding-grid">`;
+    stepData.ffOutput.forEach((row, i) => {
+        html += `<div class="embedding-row"><span class="token-label">${tokens[i]}</span>`;
+        row.forEach(v => {
+            const intensity = Math.min(Math.abs(v), 3) / 3;
+            const color = v > 0 ? `rgba(188,140,255,${0.2 + intensity * 0.6})` : `rgba(247,120,186,${0.2 + intensity * 0.6})`;
+            html += `<div class="embedding-cell" style="background:${color}" title="${v.toFixed(3)}">${v.toFixed(2)}</div>`;
+        });
+        html += '</div>';
+    });
+    html += '</div></div>';
+    return html;
+}
+
+function renderOutput() {
+    const vocabSize = 10;
+    const fakeVocab = tokens.concat(['the', 'a', 'is', 'was', 'very', 'not', 'it', 'of', 'and', 'in', 'to', 'was', 'has', 'have', 'been'].slice(0, vocabSize - tokens.length));
+    let html = `<div class="viz-section slide-in"><h3>🎯 Output Token Probabilities</h3>
+        <p>The final layer produces probability distributions over the vocabulary for each position:</p>
+        <div class="prob-bars">`;
+    stepData.outputProbs.forEach((probs, i) => {
+        const topK = probs.map((p, j) => ({ p, j })).sort((a, b) => b.p - a.p).slice(0, 5);
+        html += `<div style="margin-bottom:12px"><div style="font-size:0.8em;color:var(--accent-blue);margin-bottom:4px">Position ${i}: "${tokens[i]}"</div>`;
+        topK.forEach(({ p, j }, rank) => {
+            const word = fakeVocab[j] || `tok_${j}`;
+            const hue = rank === 0 ? 'var(--accent-green)' : rank === 1 ? 'var(--accent-blue)' : 'var(--accent-purple)';
+            html += `<div class="prob-bar-row"><span class="prob-bar-label">${word}</span><div class="prob-bar-track"><div class="prob-bar-fill" style="width:${Math.max(p * 100, 1)}%;background:${hue}">${(p * 100).toFixed(1)}%</div></div></div>`;
+        });
+        html += '</div>';
+    });
+    html += '</div></div>';
+    return html;
+}
+
+// ===== CONTROLS =====
+function togglePlay() {
+    if (playing) { pausePlay(); } else { startPlay(); }
+}
+
+function startPlay() {
+    playing = true;
+    document.getElementById('btnPlay').innerHTML = '⏸ Pause';
+    document.getElementById('btnPlay').classList.add('active');
+    scheduleNext();
+}
+
+function pausePlay() {
+    playing = false;
+    document.getElementById('btnPlay').innerHTML = '▶ Play';
+    document.getElementById('btnPlay').classList.remove('active');
+    clearTimeout(playTimer);
+}
+
+function scheduleNext() {
+    if (!playing) return;
+    const speed = parseInt(document.getElementById('speedSlider').value);
+    const delay = Math.max(200, 2000 / speed);
+    playTimer = setTimeout(() => {
+        if (currentStep < steps.length - 1) {
+            nextStep();
+            scheduleNext();
+        } else {
+            pausePlay();
+        }
+    }, delay);
+}
+
+function nextStep() {
+    if (steps.length === 0) buildSteps();
+    if (currentStep < steps.length - 1) {
+        currentStep++;
+        renderStep(currentStep);
+    }
+}
+
+function prevStep() {
+    if (currentStep > 0) {
+        currentStep--;
+        renderStep(currentStep);
+    } else if (currentStep === 0) {
+        currentStep = -1;
+        renderStep(-1);
+    }
+}
+
+function resetAll() {
+    pausePlay();
+    currentStep = -1;
+    steps = [];
+    renderStep(-1);
+    renderArchPanel();
+}
+
+function setMode(m) {
+    mode = m;
+    document.getElementById('btnSimplified').classList.toggle('active', m === 'simplified');
+    document.getElementById('btnAdvanced').classList.toggle('active', m === 'advanced');
+    steps = [];
+    currentStep = -1;
+    renderStep(-1);
+    renderArchPanel();
+}
+
+function onArchChange() {
+    archType = document.getElementById('archSelect').value;
+    steps = [];
+    currentStep = -1;
+    renderArchPanel();
+    renderStep(-1);
+}
+
+// ===== PRESET SELECTOR =====
+document.getElementById('presetSelect').addEventListener('change', function() {
+    if (this.value) {
+        document.getElementById('sentenceInput').value = this.value;
+        resetAll();
+    }
+});
+
+document.getElementById('sentenceInput').addEventListener('change', function() {
+    resetAll();
+});
+
+document.getElementById('speedSlider').addEventListener('input', function() {
+    document.getElementById('speedLabel').textContent = this.value + 'x';
+});
+
+// ===== INIT =====
+renderArchPanel();
+buildSteps();
+</script>
+</body>
+</html>

@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Neural Network Visualization</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            overflow-x: hidden;
+        }
+        
+        .toolbar {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px 20px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            flex-wrap: wrap;
+        }
+        
+        .toolbar h1 {
+            font-size: 24px;
+            color: #667eea;
+            margin-right: auto;
+        }
+        
+        .toolbar select, .toolbar button {
+            padding: 8px 15px;
+            border: 2px solid #667eea;
+            background: white;
+            color: #667eea;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+        
+        .toolbar select:hover, .toolbar button:hover {
+            background: #667eea;
+            color: white;
+        }
+        
+        .toolbar button:active {
+            transform: scale(0.95);
+        }
+        
+        .main-container {
+            display: grid;
+            grid-template-columns: 250px 1fr 300px;
+            grid-template-rows: 1fr auto;
+            gap: 15px;
+            padding: 15px;
+            height: calc(100vh - 70px);
+        }
+        
+        .config-panel {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 10px;
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        
+        .config-panel h2 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+        
+        .config-section {
+            margin-bottom: 20px;
+        }
+        
+        .config-section label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            font-size: 13px;
+            color: #555;
+        }
+        
+        .config-section input[type="range"] {
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        
+        .config-section input[type="number"] {
+            width: 100%;
+            padding: 8px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        
+        .config-section input[type="number"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .workspace {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+        
+        .plane-container, .diagram-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 10px;
+            padding: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .plane-container h3, .diagram-container h3 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+        
+        #pointPlane {
+            flex: 1;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            background: #f9f9f9;
+        }
+        
+        .diagram-container svg {
+            flex: 1;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            background: #f9f9f9;
+        }
+        
+        .diagnostics-panel {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 10px;
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        
+        .diagnostics-panel h2 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+        
+        .metric {
+            background: #f0f0f0;
+            padding: 12px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+        
+        .metric-label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        
+        .metric-value {
+            font-size: 20px;
+            font-weight: bold;
+            color: #667eea;
+        }
+        
+        .analysis-panel {
+            grid-column: 1 / -1;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 10px;
+            padding: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 15px;
+            max-height: 200px;
+        }
+        
+        .analysis-section {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .analysis-section h3 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        
+        .accuracy-history {
+            flex: 1;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            background: #f9f9f9;
+            padding: 10px;
+            overflow-y: auto;
+        }
+        
+        .mistakes-list {
+            flex: 1;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            background: #f9f9f9;
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 12px;
+        }
+        
+        .log-container {
+            flex: 1;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            background: #f9f9f9;
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .xor-explanation {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            border-radius: 5px;
+            padding: 15px;
+            margin-top: 15px;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+        
+        .xor-explanation h3 {
+            color: #856404;
+            margin-bottom: 10px;
+        }
+        
+        .mistake {
+            padding: 5px;
+            margin: 3px 0;
+            background: #ffe5e5;
+            border-left: 3px solid #ff4444;
+            border-radius: 3px;
+        }
+        
+        .log-entry {
+            padding: 3px 0;
+            border-bottom: 1px solid #eee;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .animating {
+            animation: pulse 0.5s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <h1>🧠 Perceptron Visualization</h1>
+        <select id="datasetPreset">
+            <option value="separable">Linearly Separable</option>
+            <option value="nonseparable">Non-Separable (XOR)</option>
+            <option value="random">Random</option>
+        </select>
+        <button id="startBtn">▶ Start</button>
+        <button id="pauseBtn">⏸ Pause</button>
+        <button id="stepBtn">⏭ Step</button>
+        <button id="resetBtn">🔄 Reset</button>
+        <button id="randomizeBtn">🎲 Randomize</button>
+    </div>
+    
+    <div class="main-container">
+        <div class="config-panel">
+            <h2>Configuration</h2>
+            
+            <div class="config-section">
+                <label>Learning Rate: <span id="lrValue">0.1</span></label>
+                <input type="range" id="learningRate" min="0.01" max="1" step="0.01" value="0.1">
+            </div>
+            
+            <div class="config-section">
+                <label>Number of Points: <span id="pointsValue">50</span></label>
+                <input type="range" id="numPoints" min="10" max="200" step="10" value="50">
+            </div>
+            
+            <div class="config-section">
+                <label>Animation Speed (ms): <span id="speedValue">100</span></label>
+                <input type="range" id="animationSpeed" min="10" max="1000" step="10" value="100">
+            </div>
+            
+            <div class="config-section">
+                <label>Weight 1 (w₁):</label>
+                <input type="number" id="weight1" value="0" step="0.1">
+            </div>
+            
+            <div class="config-section">
+                <label>Weight 2 (w₂):</label>
+                <input type="number" id="weight2" value="0" step="0.1">
+            </div>
+            
+            <div class="config-section">
+                <label>Bias (b):</label>
+                <input type="number" id="bias" value="0" step="0.1">
+            </div>
+            
+            <div class="xor-explanation">
+                <h3>⚠ Why XOR Fails</h3>
+                <p>A single-layer perceptron cannot solve the XOR problem because XOR is <strong>not linearly separable</strong>. The decision boundary must be a single line, but XOR requires two regions to be classified as positive. This fundamental limitation requires a multi-layer neural network with hidden layers to solve.</p>
+            </div>
+        </div>
+        
+        <div class="workspace">
+            <div class="plane-container">
+                <h3>2D Point Plane with Decision Boundary</h3>
+                <canvas id="pointPlane"></canvas>
+            </div>
+            
+            <div class="diagram-container">
+                <h3>Perceptron Architecture</h3>
+                <svg id="perceptronDiagram" viewBox="0 0 400 300">
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#667eea" />
+                        </marker>
+                    </defs>
+                    
+                    <!-- Input nodes -->
+                    <circle cx="50" cy="100" r="25" fill="#e3f2fd" stroke="#667eea" stroke-width="2"/>
+                    <text x="50" y="105" text-anchor="middle" font-size="14" font-weight="bold">x₁</text>
+                    
+                    <circle cx="50" cy="200" r="25" fill="#e3f2fd" stroke="#667eea" stroke-width="2"/>
+                    <text x="50" y="205" text-anchor="middle" font-size="14" font-weight="bold">x₂</text>
+                    
+                    <!-- Neuron -->
+                    <circle cx="200" cy="150" r="40" fill="#fff" stroke="#667eea" stroke-width="3"/>
+                    <text x="200" y="155" text-anchor="middle" font-size="16" font-weight="bold">Σ</text>
+                    
+                    <!-- Output node -->
+                    <circle cx="350" cy="150" r="25" fill="#c8e6c9" stroke="#4caf50" stroke-width="2"/>
+                    <text x="350" y="155" text-anchor="middle" font-size="14" font-weight="bold">y</text>
+                    
+                    <!-- Weight connections -->
+                    <line id="weight1Line" x1="75" y1="100" x2="160" y2="150" stroke="#667eea" stroke-width="2" marker-end="url(#arrowhead)"/>
+                    <line id="weight2Line" x1="75" y1="200" x2="160" y2="150" stroke="#667eea" stroke-width="2" marker-end="url(#arrowhead)"/>
+                    <line id="outputLine" x1="240" y1="150" x2="325" y2="150" stroke="#4caf50" stroke-width="2" marker-end="url(#arrowhead)"/>
+                    
+                    <!-- Weight labels -->
+                    <text id="w1Label" x="110" y="115" font-size="12" font-weight="bold" fill="#667eea">w₁=0.00</text>
+                    <text id="w2Label" x="110" y="195" font-size="12" font-weight="bold" fill="#667eea">w₂=0.00</text>
+                    <text id="biasLabel" x="270" y="140" font-size="12" font-weight="bold" fill="#ff6b6b">b=0.00</text>
+                    
+                    <!-- Bias input -->
+                    <circle cx="200" cy="50" r="20" fill="#ffe5e5" stroke="#ff6b6b" stroke-width="2"/>
+                    <text x="200" y="55" text-anchor="middle" font-size="12" font-weight="bold">b</text>
+                    <line x1="200" y1="70" x2="200" y2="110" stroke="#ff6b6b" stroke-width="2" marker-end="url(#arrowhead)"/>
+                </svg>
+            </div>
+        </div>
+        
+        <div class="diagnostics-panel">
+            <h2>Diagnostics</h2>
+            
+            <div class="metric">
+                <div class="metric-label">Epoch</div>
+                <div class="metric-value" id="epochDisplay">0</div>
+            </div>
+            
+            <div class="metric">
+                <div class="metric-label">Accuracy</div>
+                <div class="metric-value" id="accuracyDisplay">0%</div>
+            </div>
+            
+            <div class="metric">
+                <div class="metric-label">Training Status</div>
+                <div class="metric-value" id="statusDisplay">Stopped</div>
+            </div>
+            
+            <div class="metric">
+                <div class="metric-label">Mistakes This Epoch</div>
+                <div class="metric-value" id="mistakesDisplay">0</div>
+            </div>
+            
+            <div class="metric">
+                <div class="metric-label">Current Weight 1</div>
+                <div class="metric-value" id="currentW1">0.00</div>
+            </div>
+            
+            <div class="metric">
+                <div class="metric-label">Current Weight 2</div>
+                <div class="metric-value" id="currentW2">0.00</div>
+            </div>
+            
+            <div class="metric">
+                <div class="metric-label">Current Bias</div>
+                <div class="metric-value" id="currentB">0.00</div>
+            </div>
+        </div>
+        
+        <div class="analysis-panel">
+            <div class="analysis-section">
+                <h3>Accuracy History</h3>
+                <div class="accuracy-history" id="accuracyHistory"></div>
+            </div>
+            
+            <div class="analysis-section">
+                <h3>Mistakes</h3>
+                <div class="mistakes-list" id="mistakesList"></div>
+            </div>
+            
+            <div class="analysis-section">
+                <h3>Training Log</h3>
+                <div class="log-container" id="trainingLog"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        class Perceptron {
+            constructor() {
+                this.w1 = 0;
+                this.w2 = 0;
+                this.bias = 0;
+                this.learningRate = 0.1;
+                this.epoch = 0;
+                this.mistakes = 0;
+                this.accuracyHistory = [];
+                this.trainingInterval = null;
+                this.animationSpeed = 100;
+            }
+            
+            activate(x1, x2) {
+                const sum = this.w1 * x1 + this.w2 * x2 + this.bias;
+                return sum > 0 ? 1 : 0;
+            }
+            
+            train(x1, x2, target) {
+                const prediction = this.activate(x1, x2);
+                const error = target - prediction;
+                
+                if (error !== 0) {
+                    this.mistakes++;
+                    this.w1 += this.learningRate * error * x1;
+                    this.w2 += this.learningRate * error * x2;
+                    this.bias += this.learningRate * error;
+                    return true;
+                }
+                return false;
+            }
+        }
+        
+        class DataPoint {
+            constructor(x1, x2, label) {
+                this.x1 = x1;
+                this.x2 = x2;
+                this.label = label;
+            }
+        }
+        
+        class Visualization {
+            constructor() {
+                this.perceptron = new Perceptron();
+                this.dataPoints = [];
+                this.isTraining = false;
+                this.canvas = document.getElementById('pointPlane');
+                this.ctx = this.canvas.getContext('2d');
+                
+                this.setupCanvas();
+                this.setupEventListeners();
+                this.generateDataset('separable');
+                this.render();
+            }
+            
+            setupCanvas() {
+                const resizeCanvas = () => {
+                    const container = this.canvas.parentElement;
+                    this.canvas.width = container.clientWidth - 30;
+                    this.canvas.height = container.clientHeight - 50;
+                    this.render();
+                };
+                
+                resizeCanvas();
+                window.addEventListener('resize', resizeCanvas);
+            }
+            
+            setupEventListeners() {
+                document.getElementById('datasetPreset').addEventListener('change', (e) => {
+                    this.generateDataset(e.target.value);
+                });
+                
+                document.getElementById('startBtn').addEventListener('click', () => this.startTraining());
+                document.getElementById('pauseBtn').addEventListener('click', () => this.pauseTraining());
+                document.getElementById('stepBtn').addEventListener('click', () => this.stepTraining());
+                document.getElementById('resetBtn').addEventListener('click', () => this.reset());
+                document.getElementById('randomizeBtn').addEventListener('click', () => this.generateDataset('random'));
+                
+                document.getElementById('learningRate').addEventListener('input', (e) => {
+                    this.perceptron.learningRate = parseFloat(e.target.value);
+                    document.getElementById('lrValue').textContent = e.target.value;
+                });
+                
+                document.getElementById('numPoints').addEventListener('input', (e) => {
+                    document.getElementById('pointsValue').textContent = e.target.value;
+                    this.generateDataset(document.getElementById('datasetPreset').value);
+                });
+                
+                document.getElementById('animationSpeed').addEventListener('input', (e) => {
+                    this.perceptron.animationSpeed = parseInt(e.target.value);
+                    document.getElementById('speedValue').textContent = e.target.value;
+                });
+                
+                document.getElementById('weight1').addEventListener('input', (e) => {
+                    this.perceptron.w1 = parseFloat(e.target.value) || 0;
+                    this.updateWeights();
+                });
+                
+                document.getElementById('weight2').addEventListener('input', (e) => {
+                    this.perceptron.w2 = parseFloat(e.target.value) || 0;
+                    this.updateWeights();
+                });
+                
+                document.getElementById('bias').addEventListener('input', (e) => {
+                    this.perceptron.bias = parseFloat(e.target.value) || 0;
+                    this.updateWeights();
+                });
+            }
+            
+            generateDataset(type) {
+                this.dataPoints = [];
+                const numPoints = parseInt(document.getElementById('numPoints').value);
+                
+                if (type === 'separable') {
+                    for (let i = 0; i < numPoints; i++) {
+                        const x1 = Math.random() * 2 - 1;
+                        const x2 = Math.random() * 2 - 1;
+                        const label = x1 + x2 > 0 ? 1 : 0;
+                        this.dataPoints.push(new DataPoint(x1, x2, label));
+                    }
+                } else if (type === 'nonseparable') {
+                    for (let i = 0; i < numPoints; i++) {
+                        const x1 = Math.random() > 0.5 ? 0.5 : -0.5;
+                        const x2 = Math.random() > 0.5 ? 0.5 : -0.5;
+                        const label = (x1 > 0) !== (x2 > 0) ? 1 : 0;
+                        this.dataPoints.push(new DataPoint(x1, x2, label));
+                    }
+                } else {
+                    for (let i = 0; i < numPoints; i++) {
+                        const x1 = Math.random() * 2 - 1;
+                        const x2 = Math.random() * 2 - 1;
+                        const label = Math.random() > 0.5 ? 1 : 0;
+                        this.dataPoints.push(new DataPoint(x1, x2, label));
+                    }
+                }
+                
+                this.reset();
+                this.render();
+            }
+            
+            startTraining() {
+                if (this.isTraining) return;
+                this.isTraining = true;
+                document.getElementById('statusDisplay').textContent = 'Training';
+                
+                this.trainingInterval = setInterval(() => {
+                    this.trainEpoch();
+                }, this.perceptron.animationSpeed);
+            }
+            
+            pauseTraining() {
+                this.isTraining = false;
+                document.getElementById('statusDisplay').textContent = 'Paused';
+                if (this.trainingInterval) {
+                    clearInterval(this.trainingInterval);
+                    this.trainingInterval = null;
+                }
+            }
+            
+            stepTraining() {
+                this.trainEpoch();
+            }
+            
+            trainEpoch() {
+                this.perceptron.epoch++;
+                this.perceptron.mistakes = 0;
+                
+                for (const point of this.dataPoints) {
+                    this.perceptron.train(point.x1, point.x2, point.label);
+                }
+                
+                this.updateDiagnostics();
+                this.updateWeights();
+                this.render();
+                this.logTraining();
+                
+                if (!this.isTraining) {
+                    this.pauseTraining();
+                }
+            }
+            
+            reset() {
+                this.pauseTraining();
+                this.perceptron.w1 = 0;
+                this.perceptron.w2 = 0;
+                this.perceptron.bias = 0;
+                this.perceptron.epoch = 0;
+                this.perceptron.mistakes = 0;
+                this.perceptron.accuracyHistory = [];
+                
+                document.getElementById('weight1').value = '0';
+                document.getElementById('weight2').value = '0';
+                document.getElementById('bias').value = '0';
+                
+                this.updateDiagnostics();
+                this.updateWeights();
+                this.render();
+                this.clearLogs();
+            }
+            
+            updateDiagnostics() {
+                const correct = this.dataPoints.filter(p => 
+                    this.perceptron.activate(p.x1, p.x2) === p.label
+                ).length;
+                const accuracy = (correct / this.dataPoints.length * 100).toFixed(1);
+                
+                document.getElementById('epochDisplay').textContent = this.perceptron.epoch;
+                document.getElementById('accuracyDisplay').textContent = accuracy + '%';
+                document.getElementById('mistakesDisplay').textContent = this.perceptron.mistakes;
+                document.getElementById('currentW1').textContent = this.perceptron.w1.toFixed(2);
+                document.getElementById('currentW2').textContent = this.perceptron.w2.toFixed(2);
+                document.getElementById('currentB').textContent = this.perceptron.bias.toFixed(2);
+                
+                this.perceptron.accuracyHistory.push({ epoch: this.perceptron.epoch, accuracy: parseFloat(accuracy) });
+                
+                if (this.perceptron.accuracyHistory.length > 50) {
+                    this.perceptron.accuracyHistory.shift();
+                }
+                
+                this.updateAccuracyHistory();
+            }
+            
+            updateWeights() {
+                document.getElementById('w1Label').textContent = `w₁=${this.perceptron.w1.toFixed(2)}`;
+                document.getElementById('w2Label').textContent = `w₂=${this.perceptron.w2.toFixed(2)}`;
+                document.getElementById('biasLabel').textContent = `b=${this.perceptron.bias.toFixed(2)}`;
+                
+                document.getElementById('weight1Line').setAttribute('stroke-width', Math.abs(this.perceptron.w1) * 2 + 1);
+                document.getElementById('weight2Line').setAttribute('stroke-width', Math.abs(this.perceptron.w2) * 2 + 1);
+                
+                document.getElementById('weight1').value = this.perceptron.w1.toFixed(2);
+                document.getElementById('weight2').value = this.perceptron.w2.toFixed(2);
+                document.getElementById('bias').value = this.perceptron.bias.toFixed(2);
+            }
+            
+            updateAccuracyHistory() {
+                const container = document.getElementById('accuracyHistory');
+                container.innerHTML = '';
+                
+                this.perceptron.accuracyHistory.slice(-20).forEach(entry => {
+                    const div = document.createElement('div');
+                    div.style.padding = '3px 0';
+                    div.style.borderBottom = '1px solid #eee';
+                    div.textContent = `Epoch ${entry.epoch}: ${entry.accuracy}%`;
+                    container.appendChild(div);
+                });
+                
+                container.scrollTop = container.scrollHeight;
+            }
+            
+            logTraining() {
+                const container = document.getElementById('trainingLog');
+                const entry = document.createElement('div');
+                entry.className = 'log-entry';
+                entry.textContent = `Epoch ${this.perceptron.epoch}: w₁=${this.perceptron.w1.toFixed(2)}, w₂=${this.perceptron.w2.toFixed(2)}, b=${this.perceptron.bias.toFixed(2)}, mistakes=${this.perceptron.mistakes}`;
+                container.appendChild(entry);
+                
+                if (container.children.length > 100) {
+                    container.removeChild(container.firstChild);
+                }
+                
+                container.scrollTop = container.scrollHeight;
+                
+                const mistakesContainer = document.getElementById('mistakesList');
+                if (this.perceptron.mistakes > 0) {
+                    const mistakeDiv = document.createElement('div');
+                    mistakeDiv.className = 'mistake';
+                    mistakeDiv.textContent = `Epoch ${this.perceptron.epoch}: ${this.perceptron.mistakes} mistakes`;
+                    mistakesContainer.appendChild(mistakeDiv);
+                    
+                    if (mistakesContainer.children.length > 50) {
+                        mistakesContainer.removeChild(mistakesContainer.firstChild);
+                    }
+                    
+                    mistakesContainer.scrollTop = mistakesContainer.scrollHeight;
+                }
+            }
+            
+            clearLogs() {
+                document.getElementById('accuracyHistory').innerHTML = '';
+                document.getElementById('mistakesList').innerHTML = '';
+                document.getElementById('trainingLog').innerHTML = '';
+            }
+            
+            render() {
+                this.renderPlane();
+            }
+            
+            renderPlane() {
+                const ctx = this.ctx;
+                const width = this.canvas.width;
+                const height = this.canvas.height;
+                
+                ctx.clearRect(0, 0, width, height);
+                
+                const padding = 40;
+                const plotWidth = width - 2 * padding;
+                const plotHeight = height - 2 * padding;
+                
+                ctx.save();
+                ctx.translate(padding, padding);
+                
+                // Draw axes
+                ctx.strokeStyle = '#ddd';
+                ctx.lineWidth = 1;
+                
+                // Grid
+                for (let i = 0; i <= 10; i++) {
+                    const x = (i / 10) * plotWidth;
+                    const y = (i / 10) * plotHeight;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, plotHeight);
+                    ctx.stroke();
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(plotWidth, y);
+                    ctx.stroke();
+                }
+                
+                // Draw decision boundary
+                if (this.perceptron.w1 !== 0 || this.perceptron.w2 !== 0) {
+                    ctx.strokeStyle = '#667eea';
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([5, 5]);
+                    
+                    const w1 = this.perceptron.w1;
+                    const w2 = this.perceptron.w2;
+                    const b = this.perceptron.bias;
+                    
+                    if (w1 !== 0) {
+                        const y1 = (-b - w1 * -1) / w2;
+                        const y2 = (-b - w1 * 1) / w2;
+                        
+                        ctx.beginPath();
+                        ctx.moveTo((( -1 + 1) / 2) * plotWidth, ((1 - y1) / 2) * plotHeight);
+                        ctx.lineTo((( 1 + 1) / 2) * plotWidth, ((1 - y2) / 2) * plotHeight);
+                        ctx.stroke();
+                    }
+                    
+                    ctx.setLineDash([]);
+                }
+                
+                // Draw data points
+                this.dataPoints.forEach(point => {
+                    const x = ((point.x1 + 1) / 2) * plotWidth;
+                    const y = ((1 - point.x2) / 2) * plotHeight;
+                    
+                    ctx.beginPath();
+                    ctx.arc(x, y, 5, 0, Math.PI * 2);
+                    ctx.fillStyle = point.label === 1 ? '#4caf50' : '#ff4444';
+                    ctx.fill();
+                    ctx.strokeStyle = '#333';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                });
+                
+                ctx.restore();
+            }
+        }
+        
+        // Initialize visualization
+        new Visualization();
+    </script>
+</body>
+</html>

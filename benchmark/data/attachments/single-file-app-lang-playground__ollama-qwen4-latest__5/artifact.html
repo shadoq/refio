@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Language Playground</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#1e1e2e;--bg2:#181825;--bg3:#313244;--bg4:#45475a;--text:#cdd6f4;--text2:#a6adc8;--text3:#6c7086;--blue:#89b4fa;--green:#a6e3a1;--red:#f38ba8;--yellow:#f9e2af;--mauve:#cba6f7;--peach:#fab387;--teal:#94e2d5;--border:#585b70}
+html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text)}
+#app{display:flex;flex-direction:column;height:100vh}
+header{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap}
+header h1{font-size:15px;font-weight:600;color:var(--mauve);margin-right:8px;white-space:nowrap}
+header select,header button,header input[type=range]{font-family:inherit;font-size:13px}
+header select{background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;max-width:200px}
+header button{border:none;border-radius:4px;padding:5px 14px;cursor:pointer;font-weight:600;transition:opacity .15s}
+header button:hover{opacity:.85}
+#btn-run{background:var(--green);color:var(--bg2)}
+#btn-stop{background:var(--red);color:var(--bg2)}
+#btn-ast{background:var(--blue);color:var(--bg2)}
+.speed-group{display:flex;align-items:center;gap:4px;margin-left:auto}
+.speed-group label{font-size:12px;color:var(--text2);white-space:nowrap}
+.speed-group input[type=range]{width:80px;accent-color:var(--mauve)}
+#main{display:flex;flex:1;overflow:hidden}
+#left-panel{flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--border)}
+#editor-tabs{display:flex;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+.tab-btn{padding:6px 16px;font-size:13px;border:none;background:transparent;color:var(--text2);cursor:pointer;border-bottom:2px solid transparent;font-family:inherit}
+.tab-btn.active{color:var(--text);border-bottom-color:var(--mauve);background:var(--bg)}
+#editor-container{flex:1;display:flex;overflow:hidden;position:relative}
+#editor-pane{flex:1;display:flex;overflow:hidden;position:relative}
+#editor-pane.hidden{display:none}
+#line-numbers{width:44px;background:var(--bg2);color:var(--text3);text-align:right;padding:8px 6px 8px 0;font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:13px;line-height:1.5;overflow:hidden;user-select:none;flex-shrink:0;border-right:1px solid var(--bg3)}
+#editor-wrap{flex:1;position:relative;overflow:hidden}
+#highlight-pre{position:absolute;top:0;left:0;right:0;bottom:0;margin:0;padding:8px;font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:13px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word;overflow-y:auto;color:var(--text);pointer-events:none;tab-size:4}
+#code-editor{position:absolute;top:0;left:0;width:100%;height:100%;margin:0;padding:8px;font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:13px;line-height:1.5;background:transparent;color:transparent;caret-color:var(--text);border:none;outline:none;resize:none;white-space:pre-wrap;word-wrap:break-word;overflow-y:auto;tab-size:4;z-index:1}
+#code-editor::selection{background:rgba(137,180,250,.3)}
+#ast-pane{flex:1;overflow:auto;display:none;padding:8px}
+#ast-pane.visible{display:block}
+#ast-pane pre{font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:12px;line-height:1.5;color:var(--text2);white-space:pre-wrap;word-wrap:break-word}
+#console-panel{height:160px;display:flex;flex-direction:column;border-top:1px solid var(--border);flex-shrink:0}
+#console-header{display:flex;align-items:center;justify-content:space-between;padding:4px 12px;background:var(--bg2);font-size:12px;color:var(--text2);flex-shrink:0}
+#console-output{flex:1;overflow-y:auto;padding:4px 12px;font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:12px;line-height:1.6;background:var(--bg2)}
+.console-line{white-space:pre-wrap;word-wrap:break-word}
+.console-line.error{color:var(--red);cursor:pointer;text-decoration:underline;text-decoration-style:dotted}
+.console-line.error:hover{color:#f5c2e7}
+.console-line.output{color:var(--text)}
+#canvas-panel{width:420px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg2);flex-shrink:0;position:relative}
+#turtle-canvas{background:#0d0d17;border-radius:4px;cursor:crosshair}
+#canvas-info{position:absolute;bottom:8px;font-size:11px;color:var(--text3)}
+.kw{color:var(--mauve)}.str{color:var(--green)}.num{color:var(--peach)}.cmt{color:var(--text3);font-style:italic}.bi{color:var(--blue)}.op{color:var(--teal)}.br{color:var(--yellow)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:var(--bg2)}
+::-webkit-scrollbar-thumb{background:var(--bg4);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--text3)}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<h1>⬡ MiniLang</h1>
+<select id="example-select"></select>
+<button id="btn-run" title="Run (Ctrl+Enter)">▶ Run</button>
+<button id="btn-stop" title="Stop">■ Stop</button>
+<button id="btn-ast" title="Toggle AST">AST</button>
+<div class="speed-group">
+<label>Speed:</label>
+<input type="range" id="speed-slider" min="1" max="200" value="50">
+</div>
+</header>
+<div id="main">
+<div id="left-panel">
+<div id="editor-tabs">
+<button class="tab-btn active" data-tab="editor">Editor</button>
+<button class="tab-btn" data-tab="ast">AST</button>
+</div>
+<div id="editor-container">
+<div id="editor-pane">
+<div id="line-numbers"></div>
+<div id="editor-wrap">
+<pre id="highlight-pre" aria-hidden="true"></pre>
+<textarea id="code-editor" spellcheck="false" autocomplete="off"></textarea>
+</div>
+</div>
+<div id="ast-pane"><pre id="ast-output"></pre></div>
+</div>
+<div id="console-panel">
+<div id="console-header"><span>Console</span><span id="step-counter"></span></div>
+<div id="console-output"></div>
+</div>
+</div>
+<div id="canvas-panel">
+<canvas id="turtle-canvas" width="400" height="400"></canvas>
+<div id="canvas-info"></div>
+</div>
+</div>
+</div>
+
+<script id="lang-core">
+/* ===== LANG-CORE-START ===== */
+/* This block contains NO DOM references. Extractable for Node testing. */
+
+class LangError extends Error {
+  constructor(message, line, col) {
+    super(message);
+    this.name = 'LangError';
+    this.line = line;
+    this.col = col;
+  }
+}
+
+/* ---- Tokenizer ---- */
+const KEYWORDS = new Set(['let','if','else','while','for','in','fn','return','true','false','and','or','not','nil']);
+
+function tokenize(source) {
+  const tokens = [];
+  let i = 0, line = 1, col = 1;
+  const len = source.length;
+
+  function peek() { return i < len ? source[i] : null; }
+  function advance() {
+    if (i < len) {
+      if (source[i] === '\n') { line++; col = 1; } else { col++; }
+      i++;
+    }
+  }
+
+  while (i < len) {
+    const startLine = line, startCol = col;
+    const ch = source[i];
+
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') { advance(); continue; }
+
+    if (ch === '#') {
+      while (i < len && source[i] !== '\n') advance();
+      continue;
+    }
+
+    if ((ch >= '0' && ch <= '9') || (ch === '.' && i + 1 < len && source[i+1] >= '0' && source[i+1] <= '9')) {
+      let num = '';
+      if (ch === '0' && i + 1 < len && (source[i+1] === 'x' || source[i+1] === 'X')) {
+        num = '0x'; advance(); advance();
+        while (i < len && /[0-9a-fA-F]/.test(source[i])) { num += source[i]; advance(); }
+        tokens.push({ type: 'number', value: parseInt(num, 16), line: startLine, col: startCol });
+        continue;
+      }
+      while (i < len && source[i] >= '0' && source[i] <= '9') { num += source[i]; advance(); }
+      if (i < len && source[i] === '.') { num += '.'; advance(); while (i < len && source[i] >= '0' && source[i] <= '9') { num += source[i]; advance(); } }
+      if (i < len && (source[i] === 'e' || source[i] === 'E')) {
+        num += source[i]; advance();
+        if (i < len && (source[i] === '+' || source[i] === '-')) { num += source[i]; advance(); }
+        while (i < len && source[i] >= '0' && source[i] <= '9') { num += source[i]; advance(); }
+      }
+      tokens.push({ type: 'number', value: parseFloat(num), line: startLine, col: startCol });
+      continue;
+    }
+
+    if (ch === '"') {
+      advance();
+      let str = '';
+      while (i < len && source[i] !== '"') {
+        if (source[i] === '\\') {
+          advance();
+          if (i >= len) break;
+          const esc = source[i];
+          if (esc === 'n') str += '\n';
+          else if (esc === 't') str += '\t';
+          else if (esc === '"') str += '"';
+          else if (esc === '\\') str += '\\';
+          else str += esc;
+          advance();
+        } else {
+          str += source[i];
+          advance();
+        }
+      }
+      if (i < len) advance();
+      tokens.push({ type: 'string', value: str, line: startLine, col: startCol });
+      continue;
+    }
+
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
+      let id = '';
+      while (i < len && ((source[i] >= 'a' && source[i] <= 'z') || (source[i] >= 'A' && source[i] <= 'Z') || (source[i] >= '0' && source[i] <= '9') || source[i] === '_')) {
+        id += source[i]; advance();
+      }
+      if (KEYWORDS.has(id)) {
+        tokens.push({ type: 'keyword', value: id, line: startLine, col: startCol });
+      } else {
+        tokens.push({ type: 'identifier', value: id, line: startLine, col: startCol });
+      }
+      continue;
+    }
+
+    if (i + 1 < len) {
+      const two = source[i] + source[i+1];
+      if (two === '==' || two === '!=' || two === '<=' || two === '>=' || two === '**') {
+        tokens.push({ type: 'operator', value: two, line: startLine, col: startCol });
+        advance(); advance();
+        continue;
+      }
+    }
+
+    if ('+-*/%<>='.indexOf(ch) !== -1) {
+      tokens.push({ type: 'operator', value: ch, line: startLine, col: startCol });
+      advance(); continue;
+    }
+    if ('()[]{}'.indexOf(ch) !== -1) {
+      tokens.push({ type: ch === '(' ? 'lparen' : ch === ')' ? 'rparen' : ch === '[' ? 'lbracket' : ch === ']' ? 'rbracket' : ch === '{' ? 'lbrace' : 'rbrace', value: ch, line: startLine, col: startCol });
+      advance(); continue;
+    }
+    if (ch === ',') { tokens.push({ type: 'comma', value: ',', line: startLine, col: startCol }); advance(); continue; }
+    if (ch === ':') { tokens.push({ type: 'colon', value: ':', line: startLine, col: startCol }); advance(); continue; }
+    if (ch === '.') { tokens.push({ type: 'dot', value: '.', line: startLine, col: startCol }); advance(); continue; }
+
+    throw new LangError(`Unexpected character '${ch}'`, line, col);
+  }
+
+  tokens.push({ type: 'eof', value: null, line, col });
+  return tokens;
+}
+
+/* ---- Parser ---- */
+function parse(tokens) {
+  let pos = 0;
+
+  function peek() { return tokens[pos]; }
+  function advance() { return tokens[pos++]; }
+  function check(type, value) {
+    const t = tokens[pos];
+    if (t.type !== type) return false;
+    if (value !== undefined && t.value !== value) return false;
+    return true;
+  }
+  function expect(type, value) {
+    const t = tokens[pos];
+    if (t.type !== type || (value !== undefined && t.value !== value)) {
+      throw new LangError(`Expected ${value || type} but got ${t.value !== null ? "'" + t.value + "'" : t.type}`, t.line, t.col);
+    }
+    return advance();
+  }
+
+  function parseProgram() {
+    const body = [];
+    while (!check('eof')) {
+      body.push(parseStatement());
+    }
+    return { type: 'Program', body };
+  }
+
+  function parseStatement() {
+    if (check('keyword', 'let')) return parseLet();
+    if (check('keyword', 'if')) return parseIf();
+    if (check('keyword', 'while')) return parseWhile();
+    if (check('keyword', 'for')) return parseFor();
+    if (check('keyword', 'fn')) return parseFnDecl();
+    if (check('keyword', 'return')) return parseReturn();
+    return parseExprOrAssign();
+  }
+
+  function parseLet() {
+    const tok = expect('keyword', 'let');
+    const nameTok = expect('identifier');
+    let init = null;
+    if (check('operator', '=')) {
+      advance();
+      init = parseExpression();
+    }
+    return { type: 'LetStatement', name: nameTok.value, init, line: tok.line, col: tok.col };
+  }
+
+  function parseIf() {
+    const tok = expect('keyword', 'if');
+    const test = parseExpression();
+    const consequent = parseBlock();
+    let alternate = null;
+    if (check('keyword', 'else')) {
+      advance();
+      if (check('keyword', 'if')) {
+        alternate = parseIf();
+      } else {
+        alternate = parseBlock();
+      }
+    }
+    return { type: 'IfStatement', test, consequent, alternate, line: tok.line, col: tok.col };
+  }
+
+  function parseBlock() {
+    expect('lbrace');
+    const body = [];
+    while (!check('rbrace') && !check('eof')) {
+      body.push(parseStatement());
+    }
+    expect('rbrace');
+    return { type: 'BlockStatement', body, line: body.length > 0 ? body[0].line : 0, col: 0 };
+  }
+
+  function parseWhile() {
+    const tok = expect('keyword', 'while');
+    const test = parseExpression();
+    const body = parseBlock();
+    return { type: 'WhileStatement', test, body, line: tok.line, col: tok.col };
+  }
+
+  function parseFor() {
+    const tok = expect('keyword', 'for');
+    const nameTok = expect('identifier');
+    expect('keyword', 'in');
+    const iterable = parseExpression();
+    const body = parseBlock();
+    return { type: 'ForStatement', name: nameTok.value, iterable, body, line: tok.line, col: tok.col };
+  }
+
+  function parseFnDecl() {
+    const tok = expect('keyword', 'fn');
+    const nameTok = expect('identifier');
+    expect('lparen');
+    const params = [];
+    if (!check('rparen')) {
+      do {
+        params.push(expect('identifier').value);
+      } while (check('comma') && advance());
+    }
+    expect('rparen');
+    const body = parseBlock();
+    return { type: 'FnDecl', name: nameTok.value, params, body, line: tok.line, col: tok.col };
+  }
+
+  function parseReturn() {
+    const tok = expect('keyword', 'return');
+    let argument = null;
+    if (!check('rbrace') && !check('eof') && !check('keyword', 'else') && !check('keyword', 'while') && !check('keyword', 'for') && !check('keyword', 'fn') && !check('keyword', 'let') && !check('keyword', 'if') && !check('keyword', 'return')) {
+      argument = parseExpression();
+    }
+    return { type: 'ReturnStatement', argument, line: tok.line, col: tok.col };
+  }
+
+  function parseExprOrAssign() {
+    if (check('identifier')) {
+      const nameTok = peek();
+      const nextPos = pos;
+      advance();
+      if (check('operator', '=')) {
+        advance();
+        const value = parseExpression();
+        return { type: 'AssignStatement', name: nameTok.value, value, line: nameTok.line, col: nameTok.col };
+      }
+      if (check('lbracket')) {
+        advance();
+        const index = parseExpression();
+        expect('rbracket');
+        if (check('operator', '=')) {
+          advance();
+          const value = parseExpression();
+          return { type: 'AssignIndexStatement', name: nameTok.value, index, value, line: nameTok.line, col: nameTok.col };
+        }
+        pos = nextPos;
+      }
+      pos = nextPos;
+    }
+    const expr = parseExpression();
+    return { type: 'ExprStatement', expression: expr, line: expr.line, col: expr.col };
+  }
+
+  function parseExpression() {
+    return parseOr();
+  }
+
+  function parseOr() {
+    let left = parseAnd();
+    while (check('keyword', 'or')) {
+      const tok = advance();
+      const right = parseAnd();
+      left = { type: 'BinaryExpression', operator: 'or', left, right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseAnd() {
+    let left = parseNot();
+    while (check('keyword', 'and')) {
+      const tok = advance();
+      const right = parseNot();
+      left = { type: 'BinaryExpression', operator: 'and', left, right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseNot() {
+    if (check('keyword', 'not')) {
+      const tok = advance();
+      const operand = parseNot();
+      return { type: 'UnaryExpression', operator: 'not', operand, line: tok.line, col: tok.col };
+    }
+    return parseComparison();
+  }
+
+  function parseComparison() {
+    let left = parseAdditive();
+    while (check('operator', '==') || check('operator', '!=') || check('operator', '<') || check('operator', '<=') || check('operator', '>') || check('operator', '>=')) {
+      const tok = advance();
+      const right = parseAdditive();
+      left = { type: 'BinaryExpression', operator: tok.value, left, right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseAdditive() {
+    let left = parseMultiplicative();
+    while (check('operator', '+') || check('operator', '-')) {
+      const tok = advance();
+      const right = parseMultiplicative();
+      left = { type: 'BinaryExpression', operator: tok.value, left, right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseMultiplicative() {
+    let left = parseUnary();
+    while (check('operator', '*') || check('operator', '/') || check('operator', '%')) {
+      const tok = advance();
+      const right = parseUnary();
+      left = { type: 'BinaryExpression', operator: tok.value, left, right, line: tok.line, col: tok.col };
+    }
+    return left;
+  }
+
+  function parseUnary() {
+    if (check('operator', '-')) {
+      const tok = advance();
+      const operand = parseUnary();
+      return { type: 'UnaryExpression', operator: '-', operand, line: tok.line, col: tok.col };
+    }
+    return parsePower();
+  }
+
+  function parsePower() {
+    let base = parsePostfix();
+    if (check('operator', '**')) {
+      const tok = advance();
+      const exp = parseUnary();
+      return { type: 'BinaryExpression', operator: '**', left: base, right: exp, line: tok.line, col: tok.col };
+    }
+    return base;
+  }
+
+  function parsePostfix() {
+    let expr = parsePrimary();
+    loop: while (true) {
+      if (check('lparen')) {
+        const tok = advance();
+        const args = [];
+        if (!check('rparen')) {
+          do {
+            args.push(parseExpression());
+          } while (check('comma') && advance());
+        }
+        expect('rparen');
+        expr = { type: 'CallExpression', callee: expr, args, line: tok.line, col: tok.col };
+      } else if (check('lbracket')) {
+        const tok = advance();
+        const index = parseExpression();
+        expect('rbracket');
+        expr = { type: 'IndexExpression', object: expr, index, line: tok.line, col: tok.col };
+      } else if (check('dot')) {
+        const tok = advance();
+        const property = expect('identifier');
+        expr = { type: 'MemberExpression', object: expr, property: property.value, line: tok.line, col: tok.col };
+      } else {
+        break loop;
+      }
+    }
+    return expr;
+  }
+
+  function parsePrimary() {
+    if (check('number')) {
+      const tok = advance();
+      return { type: 'NumberLiteral', value: tok.value, line: tok.line, col: tok.col };
+    }
+    if (check('string')) {
+      const tok = advance();
+      return { type: 'StringLiteral', value: tok.value, line: tok.line, col: tok.col };
+    }
+    if (check('keyword', 'true')) {
+      const tok = advance();
+      return { type: 'BooleanLiteral', value: true, line: tok.line, col: tok.col };
+    }
+    if (check('keyword', 'false')) {
+      const tok = advance();
+      return { type: 'BooleanLiteral', value: false, line: tok.line, col: tok.col };
+    }
+    if (check('keyword', 'nil')) {
+      const tok = advance();
+      return { type: 'NilLiteral', line: tok.line, col: tok.col };
+    }
+    if (check('identifier')) {
+      const tok = advance();
+      return { type: 'Identifier', name: tok.value, line: tok.line, col: tok.col };
+    }
+    if (check('lparen')) {
+      advance();
+      const expr = parseExpression();
+      expect('rparen');
+      return expr;
+    }
+    if (check('lbracket')) {
+      const tok = advance();
+      const elements = [];
+      if (!check('rbracket')) {
+        do {
+          elements.push(parseExpression());
+        } while (check('comma') && advance());
+      }
+      expect('rbracket');
+      return { type: 'ListLiteral', elements, line: tok.line, col: tok.col };
+    }
+    if (check('lbrace')) {
+      const tok = advance();
+      const properties = [];
+      if (!check('rbrace')) {
+        do {
+          let key;
+          if (check('string')) {
+            key = { type: 'StringLiteral', value: advance().value, line: peek().line, col: peek().col };
+          } else if (check('identifier')) {
+            key = { type: 'StringLiteral', value: advance().value, line: peek().line, col: peek().col };
+          } else {
+            const t = peek();
+            throw new LangError(`Expected map key`, t.line, t.col);
+          }
+          expect('colon');
+          const value = parseExpression();
+          properties.push({ key: key.value, value });
+        } while (check('comma') && advance());
+      }
+      expect('rbrace');
+      return { type: 'MapLiteral', properties, line: tok.line, col: tok.col };
+    }
+    const t = peek();
+    throw new LangError(`Unexpected token '${t.value !== null ? t.value : t.type}'`, t.line, t.col);
+  }
+
+  return parseProgram();
+}
+
+/* ---- Environment ---- */
+class Environment {
+  constructor(parent) {
+    this.vars = new Map();
+    this.parent = parent || null;
+  }
+  define(name, value) {
+    this.vars.set(name, value);
+  }
+  get(name) {
+    if (this.vars.has(name)) return this.vars.get(name);
+    if (this.parent) return this.parent.get(name);
+    return undefined;
+  }
+  has(name) {
+    if (this.vars.has(name)) return true;
+    if (this.parent) return this.parent.has(name);
+    return false;
+  }
+  set(name, value) {
+    if (this.vars.has(name)) { this.vars.set(name, value); return true; }
+    if (this.parent) return this.parent.set(name, value);
+    return false;
+  }
+}
+
+/* ---- LangFunction ---- */
+class LangFunction {
+  constructor(params, body, env) {
+    this.params = params;
+    this.body = body;
+    this.env = env;
+    this.isNative = false;
+  }
+}
+
+class ReturnSignal {
+  constructor(value) { this.value = value; }
+}
+
+/* ---- Interpreter ---- */
+const STEP_BUDGET = 5000000;
+
+class Interpreter {
+  constructor(options) {
+    options = options || {};
+    this.onPrint = options.onPrint || function() {};
+    this.onTurtle = options.onTurtle || null;
+    this.onStep = options.onStep || null;
+    this.steps = 0;
+    this.stopped = false;
+    this.globalEnv = new Environment(null);
+    this._setupBuiltins();
+  }
+
+  _setupBuiltins() {
+    const env = this.globalEnv;
+    const self = this;
+
+    function nativeFn(fn) {
+      const f = new LangFunction([], null, null);
+      f.isNative = true;
+      f.call = function(args) { return fn(args); };
+      return f;
+    }
+
+    env.define('print', nativeFn((args) => {
+      const parts = args.map(a => formatValue(a, false));
+      self.onPrint(parts.join(' '));
+      return null;
+    }));
+
+    env.define('len', nativeFn((args) => {
+      if (args.length < 1) throw new LangError('len requires 1 argument', 0, 0);
+      const v = args[0];
+      if (Array.isArray(v)) return v.length;
+      if (typeof v === 'string') return v.length;
+      if (v instanceof Map) return v.size;
+      throw new LangError('len: expected list, string, or map', 0, 0);
+    }));
+
+    env.define('push', nativeFn((args) => {
+      if (args.length < 2) throw new LangError('push requires 2 arguments', 0, 0);
+      const list = args[0];
+      if (!Array.isArray(list)) throw new LangError('push: first argument must be a list', 0, 0);
+      list.push(args[1]);
+      return list;
+    }));
+
+    env.define('range', nativeFn((args) => {
+      if (args.length === 1) {
+        const n = args[0];
+        if (typeof n !== 'number') throw new LangError('range: expected number', 0, 0);
+        const result = [];
+        for (let i = 0; i < n; i++) result.push(i);
+        return result;
+      } else if (args.length === 2) {
+        const a = args[0], b = args[1];
+        if (typeof a !== 'number' || typeof b !== 'number') throw new LangError('range: expected numbers', 0, 0);
+        const result = [];
+        for (let i = a; i < b; i++) result.push(i);
+        return result;
+      }
+      throw new LangError('range: expected 1 or 2 arguments', 0, 0);
+    }));
+
+    env.define('str', nativeFn((args) => {
+      if (args.length < 1) throw new LangError('str requires 1 argument', 0, 0);
+      return formatValue(args[0], true);
+    }));
+
+    const turtleFns = ['forward', 'back', 'left', 'right', 'penup', 'pendown', 'color'];
+    for (const name of turtleFns) {
+      env.define(name, nativeFn((args) => {
+        if (!self.onTurtle) return null;
+        if (name === 'forward' || name === 'back') {
+          const amount = args.length > 0 ? args[0] : 1;
+          self.onTurtle('move', name === 'back' ? -amount : amount);
+        } else if (name === 'left' || name === 'right') {
+          const angle = args.length > 0 ? args[0] : 90;
+          self.onTurtle('turn', name === 'left' ? -angle : angle);
+        } else if (name === 'penup') {
+          self.onTurtle('penup');
+        } else if (name === 'pendown') {
+          self.onTurtle('pendown');
+        } else if (name === 'color') {
+          const c = args.length > 0 ? args[0] : 'white';
+          self.onTurtle('color', typeof c === 'string' ? c : String(c));
+        }
+        return null;
+      }));
+    }
+  }
+
+  _checkStep() {
+    this.steps++;
+    if (this.steps > STEP_BUDGET) {
+      throw new LangError('step budget exceeded (possible infinite loop)', 0, 0);
+    }
+    if (this.steps % 10000 === 0) {
+      if (this.onStep) this.onStep(this.steps);
+      if (this.stopped) {
+        throw new LangError('stopped by user', 0, 0);
+      }
+    }
+  }
+
+  interpret(ast) {
+    return this.execBlock(ast.body, this.globalEnv);
+  }
+
+  execBlock(statements, env) {
+    for (const stmt of statements) {
+      this._checkStep();
+      const result = this.exec(stmt, env);
+      if (result instanceof ReturnSignal) return result;
+    }
+    return null;
+  }
+
+  exec(node, env) {
+    this._checkStep();
+    switch (node.type) {
+      case 'LetStatement': {
+        const value = node.init ? this.eval(node.init, env) : null;
+        env.define(node.name, value);
+        return null;
+      }
+      case 'AssignStatement': {
+        if (!env.has(node.name)) {
+          throw new LangError(`Undefined variable '${node.name}'`, node.line, node.col);
+        }
+        const value = this.eval(node.value, env);
+        env.set(node.name, value);
+        return null;
+      }
+      case 'AssignIndexStatement': {
+        if (!env.has(node.name)) {
+          throw new LangError(`Undefined variable '${node.name}'`, node.line, node.col);
+        }
+        const obj = env.get(node.name);
+        const index = this.eval(node.index, env);
+        const value = this.eval(node.value, env);
+        if (Array.isArray(obj)) {
+          if (typeof index !== 'number') throw new LangError('Index must be a number', node.line, node.col);
+          let idx = index < 0 ? obj.length + index : index;
+          if (idx < 0 || idx >= obj.length) throw new LangError(`Index ${index} out of range (length ${obj.length})`, node.line, node.col);
+          obj[idx] = value;
+        } else if (obj instanceof Map) {
+          obj.set(index, value);
+        } else {
+          throw new LangError(`Cannot index-assign into ${typeof obj}`, node.line, node.col);
+        }
+        return null;
+      }
+      case 'ExprStatement':
+        return this.eval(node.expression, env);
+      case 'IfStatement': {
+        const test = this.eval(node.test, env);
+        if (this.isTruthy(test)) {
+          return this.execBlock(node.consequent.body, new Environment(env));
+        } else if (node.alternate) {
+          if (node.alternate.type === 'BlockStatement') {
+            return this.execBlock(node.alternate.body, new Environment(env));
+          } else {
+            return this.exec(node.alternate, env);
+          }
+        }
+        return null;
+      }
+      case 'WhileStatement': {
+        while (true) {
+          this._checkStep();
+          const test = this.eval(node.test, env);
+          if (!this.isTruthy(test)) break;
+          const result = this.execBlock(node.body.body, new Environment(env));
+          if (result instanceof ReturnSignal) return result;
+        }
+        return null;
+      }
+      case 'ForStatement': {
+        const iterable = this.eval(node.iterable, env);
+        if (Array.isArray(iterable)) {
+          for (let i = 0; i < iterable.length; i++) {
+            this._checkStep();
+            const loopEnv = new Environment(env);
+            loopEnv.define(node.name, iterable[i]);
+            const result = this.execBlock(node.body.body, loopEnv);
+            if (result instanceof ReturnSignal) return result;
+          }
+        } else if (typeof iterable === 'string') {
+          for (let i = 0; i < iterable.length; i++) {
+            this._checkStep();
+            const loopEnv = new Environment(env);
+            loopEnv.define(node.name, iterable[i]);
+            const result = this.execBlock(node.body.body, loopEnv);
+            if (result instanceof ReturnSignal) return result;
+          }
+        } else if (iterable instanceof Map) {
+          for (const [k, v] of iterable) {
+            this._checkStep();
+            const loopEnv = new Environment(env);
+            loopEnv.define(node.name, [k, v]);
+            const result = this.execBlock(node.body.body, loopEnv);
+            if (result instanceof ReturnSignal) return result;
+          }
+        } else {
+          throw new LangError(`for: cannot iterate over ${typeof iterable}`, node.line, node.col);
+        }
+        return null;
+      }
+      case 'FnDecl': {
+        const fn = new LangFunction(node.params, node.body, env);
+        env.define(node.name, fn);
+        return null;
+      }
+      case 'ReturnStatement': {
+        const value = node.argument ? this.eval(node.argument, env) : null;
+        return new ReturnSignal(value);
+      }
+      case 'BlockStatement':
+        return this.execBlock(node.body, new Environment(env));
+      default:
+        throw new LangError(`Unknown statement type: ${node.type}`, node.line, node.col);
+    }
+  }
+
+  eval(node, env) {
+    this._checkStep();
+    switch (node.type) {
+      case 'NumberLiteral': return node.value;
+      case 'StringLiteral': return node.value;
+      case 'BooleanLiteral': return node.value;
+      case 'NilLiteral': return null;
+      case 'Identifier': {
+        if (env.has(node.name)) return env.get(node.name);
+        throw new LangError(`Undefined variable '${node.name}'`, node.line, node.col);
+      }
+      case 'BinaryExpression': return this.evalBinary(node, env);
+      case 'UnaryExpression': return this.evalUnary(node, env);
+      case 'CallExpression': return this.evalCall(node, env);
+      case 'ListLiteral': {
+        return node.elements.map(el => this.eval(el, env));
+      }
+      case 'MapLiteral': {
+        const map = new Map();
+        for (const prop of node.properties) {
+          const key = prop.key;
+          const value = this.eval(prop.value, env);
+          map.set(key, value);
+        }
+        return map;
+      }
+      case 'IndexExpression': {
+        const obj = this.eval(node.object, env);
+        const index = this.eval(node.index, env);
+        if (Array.isArray(obj)) {
+          if (typeof index !== 'number') throw new LangError('Index must be a number', node.line, node.col);
+          let idx = index < 0 ? obj.length + index : index;
+          if (idx < 0 || idx >= obj.length) throw new LangError(`Index ${index} out of range (length ${obj.length})`, node.line, node.col);
+          return obj[idx];
+        }
+        if (typeof obj === 'string') {
+          if (typeof index !== 'number') throw new LangError('Index must be a number', node.line, node.col);
+          let idx = index < 0 ? obj.length + index : index;
+          if (idx < 0 || idx >= obj.length) throw new LangError(`Index ${index} out of range`, node.line, node.col);
+          return obj[idx];
+        }
+        if (obj instanceof Map) {
+          if (!obj.has(index)) throw new LangError(`Key '${index}' not found in map`, node.line, node.col);
+          return obj.get(index);
+        }
+        throw new LangError(`Cannot index into ${typeof obj}`, node.line, node.col);
+      }
+      case 'MemberExpression': {
+        const obj = this.eval(node.object, env);
+        if (obj instanceof Map) {
+          if (!obj.has(node.property)) throw new LangError(`Key '${node.property}' not found in map`, node.line, node.col);
+          return obj.get(node.property);
+        }
+        throw new LangError(`Cannot access property '${node.property}' on ${typeof obj}`, node.line, node.col);
+      }
+      default:
+        throw new LangError(`Unknown expression type: ${node.type}`, node.line, node.col);
+    }
+  }
+
+  evalBinary(node, env) {
+    if (node.operator === 'and') {
+      const left = this.eval(node.left, env);
+      if (!this.isTruthy(left)) return left;
+      return this.eval(node.right, env);
+    }
+    if (node.operator === 'or') {
+      const left = this.eval(node.left, env);
+      if (this.isTruthy(left)) return left;
+      return this.eval(node.right, env);
+    }
+
+    const left = this.eval(node.left, env);
+    const right = this.eval(node.right, env);
+
+    switch (node.operator) {
+      case '+': {
+        if (typeof left === 'string' || typeof right === 'string') {
+          return String(left) + String(right);
+        }
+        if (Array.isArray(left) && Array.isArray(right)) {
+          return left.concat(right);
+        }
+        return this.numOp(left, right, node, (a, b) => a + b);
+      }
+      case '-': return this.numOp(left, right, node, (a, b) => a - b);
+      case '*': return this.numOp(left, right, node, (a, b) => a * b);
+      case '/': {
+        if (typeof right === 'number' && right === 0) throw new LangError('Division by zero', node.line, node.col);
+        return this.numOp(left, right, node, (a, b) => a / b);
+      }
+      case '%': {
+        if (typeof right === 'number' && right === 0) throw new LangError('Modulo by zero', node.line, node.col);
+        return this.numOp(left, right, node, (a, b) => a % b);
+      }
+      case '==': return left === right;
+      case '!=': return left !== right;
+      case '<': return left < right;
+      case '<=': return left <= right;
+      case '>': return left > right;
+      case '>=': return left >= right;
+      case '**': return this.numOp(left, right, node, (a, b) => Math.pow(a, b));
+      default:
+        throw new LangError(`Unknown operator '${node.operator}'`, node.line, node.col);
+    }
+  }
+
+  numOp(left, right, node, fn) {
+    if (typeof left !== 'number' || typeof right !== 'number') {
+      throw new LangError(`Expected numbers for arithmetic, got ${typeof left} and ${typeof right}`, node.line, node.col);
+    }
+    return fn(left, right);
+  }
+
+  evalUnary(node, env) {
+    const operand = this.eval(node.operand, env);
+    switch (node.operator) {
+      case '-':
+        if (typeof operand !== 'number') throw new LangError(`Unary - expects number, got ${typeof operand}`, node.line, node.col);
+        return -operand;
+      case 'not':
+        return !this.isTruthy(operand);
+      default:
+        throw new LangError(`Unknown unary operator '${node.operator}'`, node.line, node.col);
+    }
+  }
+
+  evalCall(node, env) {
+    const callee = this.eval(node.callee, env);
+    const args = node.args.map(a => this.eval(a, env));
+
+    if (callee instanceof LangFunction) {
+      if (callee.isNative) {
+        return callee.call(args);
+      }
+      const fnEnv = new Environment(callee.env);
+      for (let i = 0; i < callee.params.length; i++) {
+        fnEnv.define(callee.params[i], i < args.length ? args[i] : null);
+      }
+      const result = this.execBlock(callee.body.body, fnEnv);
+      if (result instanceof ReturnSignal) return result.value;
+      return null;
+    }
+
+    throw new LangError(`${this.typeName(callee)} is not callable`, node.line, node.col);
+  }
+
+  isTruthy(val) {
+    if (val === null || val === undefined) return false;
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'number') return val !== 0;
+    if (typeof val === 'string') return val.length > 0;
+    if (Array.isArray(val)) return val.length > 0;
+    if (val instanceof Map) return val.size > 0;
+    return true;
+  }
+
+  typeName(val) {
+    if (val === null) return 'nil';
+    if (Array.isArray(val)) return 'list';
+    if (val instanceof Map) return 'map';
+    return typeof val;
+  }
+}
+
+/* ---- formatValue ---- */
+function formatValue(val, forceQuote) {
+  if (val === null || val === undefined) return 'nil';
+  if (typeof val === 'boolean') return val ? 'true' : 'false';
+  if (typeof val === 'number') {
+    if (Number.isInteger(val)) return String(val);
+    return String(val);
+  }
+  if (typeof val === 'string') {
+    if (forceQuote) return '"' + val + '"';
+    return val;
+  }
+  if (Array.isArray(val)) {
+    return '[' + val.map(v => formatValue(v, true)).join(', ') + ']';
+  }
+  if (val instanceof Map) {
+    const parts = [];
+    for (const [k, v] of val) {
+      parts.push('"' + k + '": ' + formatValue(v, true));
+    }
+    return '{' + parts.join(', ') + '}';
+  }
+  if (val instanceof LangFunction) return '<function>';
+  return String(val);
+}
+
+/* ---- runSource (convenience) ---- */
+function runSource(source, options) {
+  options = options || {};
+  const tokens = tokenize(source);
+  const ast = parse(tokens);
+  const interp = new Interpreter(options);
+  const result = interp.interpret(ast);
+  return { ast, interp, result };
+}
+
+/* ---- Exports ---- */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { tokenize, parse, Interpreter, runSource, formatValue, LangError, Environment, LangFunction };
+}
+if (typeof globalThis !== 'undefined') {
+  globalThis.LangPlayground = { tokenize, parse, Interpreter, runSource, formatValue, LangError, Environment, LangFunction };
+}
+/* ===== LANG-CORE-END ===== */
+</script>
+
+<script id="examples">
+/* Example programs stored as text/x-lang script blocks */
+</script>
+
+<script type="text/x-lang" id="ex-fractal-tree" data-title="Fractal Tree">
+# Recursive Fractal Tree
+# Draws a branching tree using turtle graphics
+
+fn branch(length, depth) {
+  if depth == 0 {
+    return nil
+  }
+  forward(length)
+  left(25)
+  branch(length * 0.7, depth - 1)
+  right(50)
+  branch(length * 0.7, depth - 1)
+  left(25)
+  back(length)
+}
+
+color("#4a9")
+penup()
+back(150)
+right(90)
+forward(150)
+left(90)
+pendown()
+
+branch(100, 8)
+</script>
+
+<script type="text/x-lang" id="ex-koch-snowflake" data-title="Koch Snowflake">
+# Koch Snowflake
+# Recursive Koch curve drawn with turtle graphics
+
+fn koch(size, depth) {
+  if depth == 0 {
+    forward(size)
+    return nil
+  }
+  koch(size / 3, depth - 1)
+  left(60)
+  koch(size / 3, depth - 1)
+  right(120)
+  koch(size / 3, depth - 1)
+  left(60)
+  koch(size / 3, depth - 1)
+}
+
+fn draw_side(size, depth) {
+  repeat_side(size, depth)
+}
+
+fn repeat_side(size, depth) {
+  koch(size, depth)
+  right(120)
+}
+
+fn draw_snowflake(size, depth) {
+  draw_side(size, depth)
+  draw_side(size, depth)
+  draw_side(size, depth)
+}
+
+color("#89b4fa")
+penup()
+back(120)
+right(90)
+forward(120)
+left(90)
+pendown()
+
+draw_snowflake(240, 4)
+</script>
+
+<script type="text/x-lang" id="ex-spiral" data-title="Colorful Spiral">
+# Colorful Spiral
+# Draws a spiral with changing colors
+
+fn spiral(steps, max_len, color_idx) {
+  if color_idx >= steps {
+    return nil
+  }
+  color(get_color(color_idx))
+  forward(max_len)
+  right(91)
+  spiral(steps, max_len + 2, color_idx + 1)
+}
+
+fn get_color(idx) {
+  if idx % 7 == 0 {
+    return "#f38ba8"
+  }
+  if idx % 7 == 1 {
+    return "#fab387"
+  }
+  if idx % 7 == 2 {
+    return "#f9e2af"
+  }
+  if idx % 7 == 3 {
+    return "#a6e3a1"
+  }
+  if idx % 7 == 4 {
+    return "#89b4fa"
+  }
+  if idx % 7 == 5 {
+    return "#cba6f7"
+  }
+  return "#94e2d5"
+}
+
+penup()
+back(100)
+right(90)
+forward(100)
+left(90)
+pendown()
+
+spiral(120, 2, 0)
+</script>
+
+<script type="text/x-lang" id="ex-factorial" data-title="Factorial">
+# Recursive Factorial
+# Computes and prints factorial of 1..10
+
+fn factorial(n) {
+  if n <= 1 {
+    return 1
+  }
+  return n * factorial(n - 1)
+}
+
+fn fact_iter(n) {
+  let result = 1
+  let i = 1
+  while i <= n {
+    result = result * i
+    i = i + 1
+  }
+  return result
+}
+
+print("Recursive factorial:")
+for x in range(1, 11) {
+  print(str(x) + "! = " + str(factorial(x)))
+}
+
+print("")
+print("Iterative factorial:")
+for x in range(1, 11) {
+  print(str(x) + "! = " + str(fact_iter(x)))
+}
+</script>
+
+<script type="text/x-lang" id="ex-fibonacci" data-title="Fibonacci">
+# Fibonacci with memoization
+# Prints first 20 Fibonacci numbers
+
+fn make_memo() {
+  return {}
+}
+
+fn fib(n, memo) {
+  if n <= 1 {
+    return n
+  }
+  if memo[n] != nil {
+    return memo[n]
+  }
+  let result = fib(n - 1, memo) + fib(n - 2, memo)
+  memo[n] = result
+  return result
+}
+
+fn fib_recursive(n) {
+  if n <= 1 {
+    return n
+  }
+  return fib_recursive(n - 1) + fib_recursive(n - 2)
+}
+
+let memo = make_memo()
+
+print("Memoized Fibonacci (first 20):")
+for i in range(0, 20) {
+  print("fib(" + str(i) + ") = " + str(fib(i, memo)))
+}
+
+print("")
+print("Pure recursive Fibonacci (first 15):")
+for i in range(0, 15) {
+  print("fib(" + str(i) + ") = " + str(fib_recursive(i)))
+}
+</script>
+
+<script type="text/x-lang" id="ex-fizzbuzz" data-title="FizzBuzz">
+# FizzBuzz 1..30
+
+fn fizzbuzz(n) {
+  if n % 15 == 0 {
+    return "FizzBuzz"
+  }
+  if n % 3 == 0 {
+    return "Fizz"
+  }
+  if n % 5 == 0 {
+    return "Buzz"
+  }
+  return str(n)
+}
+
+print("FizzBuzz 1..30:")
+for i in range(1, 31) {
+  print(fizzbuzz(i))
+}
+</script>
+
+<script type="text/x-lang" id="ex-closures-lists" data-title="Closures & Lists">
+# Closures, Lists, Maps, and Loops
+
+fn make_counter(start) {
+  let count = start
+  fn increment() {
+    count = count + 1
+    return count
+  }
+  fn get() {
+    return count
+  }
+  return {"inc": increment, "get": get}
+}
+
+fn make_accumulator() {
+  let total = 0
+  fn add(n) {
+    total = total + n
+    return total
+  }
+  return add
+}
+
+# Counter closures
+let c1 = make_counter(0)
+let c2 = make_counter(100)
+
+print("Counter 1:")
+for i in range(0, 5) {
+  print("  count = " + str(c1["inc"]()))
+}
+
+print("Counter 2:")
+for i in range(0, 5) {
+  print("  count = " + str(c2["inc"]()))
+}
+
+# List operations
+let nums = range(1, 11)
+print("")
+print("Numbers: " + str(nums))
+print("Length: " + str(len(nums)))
+
+let evens = []
+for x in nums {
+  if x % 2 == 0 {
+    push(evens, x)
+  }
+}
+print("Evens: " + str(evens))
+
+# Accumulator closure
+let acc = make_accumulator()
+acc(10)
+acc(20)
+acc(30)
+print("Accumulator: " + str(acc()))
+
+# Map literal
+let person = {"name": "Alice", "age": 30, "city": "Wonderland"}
+print("")
+print("Person map: " + str(person))
+print("Name: " + str(person["name"]))
+print("Age: " + str(person["age"]))
+
+# String operations
+let greeting = "Hello"
+let name = "World"
+print("")
+print(greeting + ", " + name + "!")
+
+# While loop
+print("")
+print("Countdown:")
+let n = 5
+while n > 0 {
+  print(str(n) + "...")
+  n = n - 1
+}
+print("Liftoff!")
+</script>
+
+<script type="text/x-lang" id="ex-errors-demo" data-title="Error Demo">
+# This program has deliberate errors to demonstrate error reporting
+
+let x = 10
+let y = 0
+
+# This will cause a division by zero error
+print("About to divide by zero...")
+let result = x / y
+print("This line won't be reached")
+</script>
+
+<script id="ui">
+/* ===== UI CODE ===== */
+(function() {
+  'use strict';
+
+  const { tokenize, parse, Interpreter, formatValue, LangError } = globalThis.LangPlayground;
+
+  // --- DOM refs ---
+  const editor = document.getElementById('code-editor');
+  const highlightPre = document.getElementById('highlight-pre');
+  const lineNumbers = document.getElementById('line-numbers');
+  const consoleOutput = document.getElementById('console-output');
+  const exampleSelect = document.getElementById('example-select');
+  const btnRun = document.getElementById('btn-run');
+  const btnStop = document.getElementById('btn-stop');
+  const btnAst = document.getElementById('btn-ast');
+  const speedSlider = document.getElementById('speed-slider');
+  const canvas = document.getElementById('turtle-canvas');
+  const ctx = canvas.getContext('2d');
+  const astPane = document.getElementById('ast-pane');
+  const astOutput = document.getElementById('ast-output');
+  const editorPane = document.getElementById('editor-pane');
+  const stepCounter = document.getElementById('step-counter');
+  const canvasInfo = document.getElementById('canvas-info');
+
+  // --- State ---
+  let running = false;
+  let stopRequested = false;
+  let turtleState = { x: 200, y: 200, angle: -90, penDown: true, color: '#cdd6f4' };
+  let turtleQueue = [];
+  let animFrameId = null;
+  let saveTimeout = null;
+
+  // --- Examples ---
+  const exampleScripts = document.querySelectorAll('script[type="text/x-lang"]');
+  const examples = [];
+  exampleScripts.forEach(s => {
+    const id = s.id.replace('ex-', '');
+    const title = s.getAttribute('data-title') || id;
+    examples.push({ id, title, source: s.textContent.trim() });
+  });
+
+  // Populate dropdown
+  examples.forEach((ex, idx) => {
+    const opt = document.createElement('option');
+    opt.value = idx;
+    opt.textContent = ex.title;
+    exampleSelect.appendChild(opt);
+  });
+
+  // --- Syntax Highlighting ---
+  function highlight(source) {
+    const lines = source.split('\n');
+    let html = '';
+    for (let i = 0; i < lines.length; i++) {
+      html += highlightLine(lines[i]) + '\n';
+    }
+    return html;
+  }
+
+  function highlightLine(line) {
+    let result = '';
+    let i = 0;
+    const len = line.length;
+
+    while (i < len) {
+      const ch = line[i];
+
+      // Comment
+      if (ch === '#') {
+        result += '<span class="cmt">' + escHtml(line.substring(i)) + '</span>';
+        break;
+      }
+
+      // String
+      if (ch === '"') {
+        let str = '"';
+        i++;
+        while (i < len && line[i] !== '"') {
+          if (line[i] === '\\') { str += line[i]; i++; }
+          if (i < len) { str += line[i]; i++; }
+        }
+        if (i < len) { str += '"'; i++; }
+        result += '<span class="str">' + escHtml(str) + '</span>';
+        continue;
+      }
+
+      // Number
+      if (/[0-9]/.test(ch) && (i === 0 || /[\s+\-*/%<>=!([,{:]|^]/.test(line[i-1] || ' '))) {
+        let num = '';
+        if (ch === '0' && i + 1 < len && (line[i+1] === 'x' || line[i+1] === 'X')) {
+          num = '0x'; i += 2;
+          while (i < len && /[0-9a-fA-F]/.test(line[i])) { num += line[i]; i++; }
+        } else {
+          while (i < len && /[0-9.]/.test(line[i])) { num += line[i]; i++; }
+        }
+        result += '<span class="num">' + escHtml(num) + '</span>';
+        continue;
+      }
+
+      // Identifier/keyword
+      if (/[a-zA-Z_]/.test(ch)) {
+        let id = '';
+        while (i < len && /[a-zA-Z0-9_]/.test(line[i])) { id += line[i]; i++; }
+        const keywords = new Set(['let','if','else','while','for','in','fn','return','true','false','and','or','not','nil']);
+        const builtins = new Set(['print','len','push','range','str','forward','back','left','right','penup','pendown','color']);
+        if (keywords.has(id)) {
+          result += '<span class="kw">' + escHtml(id) + '</span>';
+        } else if (builtins.has(id)) {
+          result += '<span class="bi">' + escHtml(id) + '</span>';
+        } else {
+          result += escHtml(id);
+        }
+        continue;
+      }
+
+      // Operators
+      if ('+-*/%<>=!'.indexOf(ch) !== -1) {
+        let op = '';
+        while (i < len && '+-*/%<>=!'.indexOf(line[i]) !== -1) { op += line[i]; i++; }
+        result += '<span class="op">' + escHtml(op) + '</span>';
+        continue;
+      }
+
+      // Brackets
+      if ('()[]{}'.indexOf(ch) !== -1) {
+        result += '<span class="br">' + escHtml(ch) + '</span>';
+        i++;
+        continue;
+      }
+
+      result += escHtml(ch);
+      i++;
+    }
+
+    return result;
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function updateHighlight() {
+    const src = editor.value;
+    highlightPre.innerHTML = highlight(src) + '\n';
+    updateLineNumbers(src);
+  }
+
+  function updateLineNumbers(src) {
+    const lines = src.split('\n').length;
+    const nums = [];
+    for (let i = 1; i <= lines; i++) nums.push(i);
+    lineNumbers.textContent = nums.join('\n');
+  }
+
+  function syncScroll() {
+    highlightPre.scrollTop = editor.scrollTop;
+    highlightPre.scrollLeft = editor.scrollLeft;
+    lineNumbers.scrollTop = editor.scrollTop;
+  }
+
+  editor.addEventListener('input', () => {
+    updateHighlight();
+    debouncedSave();
+  });
+  editor.addEventListener('scroll', syncScroll);
+  editor.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      editor.value = editor.value.substring(0, start) + '    ' + editor.value.substring(end);
+      editor.selectionStart = editor.selectionEnd = start + 4;
+      updateHighlight();
+      debouncedSave();
+    }
+    if (e.key === 'Enter' && e.ctrlKey) {
+      e.preventDefault();
+      runCode();
+    }
+  });
+
+  // --- localStorage ---
+  function debouncedSave() {
+    if (saveTimeout) clearTimeout(saveTimeout);
+    saveTimeout = setTimeout(() => {
+      try { localStorage.setItem('minilang-editor', editor.value); } catch(e) {}
+    }, 500);
+  }
+
+  function loadSaved() {
+    try {
+      const saved = localStorage.getItem('minilang-editor');
+      if (saved !== null && saved.trim().length > 0) return saved;
+    } catch(e) {}
+    return null;
+  }
+
+  // --- Turtle Graphics ---
+  function initCanvas() {
+    ctx.fillStyle = '#0d0d17';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    turtleState = { x: canvas.width / 2, y: canvas.height / 2, angle: -90, penDown: true, color: '#cdd6f4' };
+    turtleQueue = [];
+  }
+
+  function turtleCallback(action, value) {
+    if (!running) return;
+    turtleQueue.push({ action, value });
+  }
+
+  function processTurtleQueue() {
+    const speed = parseInt(speedSlider.value);
+    const stepsPerFrame = Math.max(1, Math.floor(speed / 5));
+    let processed = 0;
+
+    while (processed < stepsPerFrame && turtleQueue.length > 0) {
+      const cmd = turtleQueue.shift();
+      processed++;
+
+      switch (cmd.action) {
+        case 'move': {
+          const oldX = turtleState.x, oldY = turtleState.y;
+          const rad = turtleState.angle * Math.PI / 180;
+          turtleState.x += cmd.value * Math.cos(rad);
+          turtleState.y += cmd.value * Math.sin(rad);
+
+          if (turtleState.penDown) {
+            ctx.strokeStyle = turtleState.color;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(oldX, oldY);
+            ctx.lineTo(turtleState.x, turtleState.y);
+            ctx.stroke();
+          }
+          break;
+        }
+        case 'turn':
+          turtleState.angle += cmd.value;
+          break;
+        case 'penup':
+          turtleState.penDown = false;
+          break;
+        case 'pendown':
+          turtleState.penDown = true;
+          break;
+        case 'color':
+          turtleState.color = cmd.value;
+          break;
+      }
+    }
+
+    drawTurtleMarker();
+
+    stepCounter.textContent = 'Steps: ' + (interpreter?.steps?.toLocaleString?.() || '');
+    canvasInfo.textContent = `pos: (${Math.round(turtleState.x)}, ${Math.round(turtleState.y)}) angle: ${Math.round(turtleState.angle)}°`;
+
+    if (running) {
+      animFrameId = requestAnimationFrame(processTurtleQueue);
+    }
+  }
+
+  function drawTurtleMarker() {
+    const { x, y, angle } = turtleState;
+    const rad = angle * Math.PI / 180;
+    const size = 6;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rad);
+    ctx.fillStyle = '#f9e2af';
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(-size * 0.7, -size * 0.5);
+    ctx.lineTo(-size * 0.7, size * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // --- Console ---
+  function clearConsole() {
+    consoleOutput.innerHTML = '';
+  }
+
+  function appendOutput(text) {
+    const div = document.createElement('div');
+    div.className = 'console-line output';
+    div.textContent = text;
+    consoleOutput.appendChild(div);
+    consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  }
+
+  function appendError(message, line, col) {
+    const div = document.createElement('div');
+    div.className = 'console-line error';
+    div.textContent = message;
+    if (line > 0) {
+      div.textContent += ` (line ${line}, col ${col})`;
+      div.dataset.line = line;
+      div.addEventListener('click', () => jumpToLine(line));
+    }
+    consoleOutput.appendChild(div);
+    consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  }
+
+  function jumpToLine(line) {
+    const lines = editor.value.split('\n');
+    let pos = 0;
+    for (let i = 0; i < line - 1 && i < lines.length; i++) {
+      pos += lines[i].length + 1;
+    }
+    editor.focus();
+    editor.setSelectionRange(pos, pos + (lines[line - 1]?.length || 0));
+
+    const lineHeight = 19.5;
+    const scrollTarget = (line - 5) * lineHeight;
+    editor.scrollTop = Math.max(0, scrollTarget);
+    syncScroll();
+  }
+
+  // --- AST Viewer ---
+  function showAst(ast) {
+    astOutput.textContent = JSON.stringify(ast, null, 2);
+  }
+
+  // --- Tab switching ---
+  let currentTab = 'editor';
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentTab = btn.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (currentTab === 'ast') {
+        editorPane.classList.add('hidden');
+        astPane.classList.add('visible');
+      } else {
+        editorPane.classList.remove('hidden');
+        astPane.classList.remove('visible');
+      }
+    });
+  });
+
+  // --- Run/Stop ---
+  let interpreter = null;
+
+  function runCode() {
+    if (running) stopCode();
+
+    running = true;
+    stopRequested = false;
+    clearConsole();
+    initCanvas();
+    turtleQueue = [];
+
+    const source = editor.value;
+
+    try {
+      const tokens = tokenize(source);
+      const ast = parse(tokens);
+      showAst(ast);
+
+      interpreter = new Interpreter({
+        onPrint: (text) => {
+          appendOutput(text);
+        },
+        onTurtle: turtleCallback,
+        onStep: (steps) => {
+          if (stopRequested) {
+            throw new LangError('stopped by user', 0, 0);
+          }
+        }
+      });
+
+      interpreter.interpret(ast);
+
+      running = false;
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+      processTurtleQueue();
+      appendOutput('--- Done ---');
+
+    } catch (e) {
+      running = false;
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+      if (e instanceof LangError) {
+        appendError(e.message, e.line, e.col);
+      } else {
+        appendError(e.message, 0, 0);
+      }
+    }
+
+    if (running) {
+      animFrameId = requestAnimationFrame(processTurtleQueue);
+    }
+  }
+
+  function stopCode() {
+    stopRequested = true;
+    running = false;
+    if (animFrameId) cancelAnimationFrame(animFrameId);
+    appendOutput('--- Stopped ---');
+  }
+
+  btnRun.addEventListener('click', runCode);
+  btnStop.addEventListener('click', stopCode);
+  btnAst.addEventListener('click', () => {
+    document.querySelector('.tab-btn[data-tab="ast"]').click();
+  });
+
+  exampleSelect.addEventListener('change', () => {
+    const idx = parseInt(exampleSelect.value);
+    if (examples[idx]) {
+      editor.value = examples[idx].source;
+      updateHighlight();
+      debouncedSave();
+    }
+  });
+
+  // --- Keyboard shortcuts ---
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F5' || (e.key === 'Enter' && e.ctrlKey)) {
+      e.preventDefault();
+      runCode();
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      stopCode();
+    }
+  });
+
+  // --- Init ---
+  function init() {
+    const saved = loadSaved();
+    if (saved !== null) {
+      editor.value = saved;
+      for (let i = 0; i < examples.length; i++) {
+        if (examples[i].source === saved.trim()) {
+          exampleSelect.value = i;
+          break;
+        }
+      }
+    } else {
+      const fractalIdx = examples.findIndex(e => e.id === 'fractal-tree');
+      if (fractalIdx >= 0) {
+        exampleSelect.value = fractalIdx;
+        editor.value = examples[fractalIdx].source;
+      }
+    }
+
+    updateHighlight();
+    initCanvas();
+
+    if (saved === null) {
+      setTimeout(() => runCode(), 100);
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

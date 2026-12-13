@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHIP-8 Workbench — ollama-qwen4-latest</title>
+<style>
+:root{--bg:#121417;--panel:#1b1f24;--panel2:#222831;--fg:#d7dde4;--dim:#8b97a3;--cyan:#4dd0e1;--amber:#ffb74d;--good:#66bb6a;--bad:#ef5350;--mono:ui-monospace,'Cascadia Mono',Menlo,Consolas,monospace;--sans:system-ui,'Segoe UI',Roboto,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:8px 12px;background:linear-gradient(180deg,#20262e,#171b20);border-bottom:1px solid #2c333b}
+header h1{font-size:17px;margin:0;color:var(--cyan);letter-spacing:.5px}
+header .tag{font-family:var(--mono);font-size:12px;color:var(--amber);border:1px solid #3a424c;padding:2px 8px;border-radius:10px;background:#171b20}
+.spacer{flex:1}
+button,select,input[type=number],input[type=text]{background:var(--panel2);color:var(--fg);border:1px solid #3a424c;border-radius:5px;padding:5px 10px;font-family:var(--sans);font-size:13px;cursor:pointer}
+button:hover{border-color:var(--cyan)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+button.primary{border-color:var(--cyan);color:var(--cyan)}
+button.warn{border-color:var(--amber);color:var(--amber)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=number]{cursor:text;width:86px}
+input[type=range]{accent-color:var(--cyan);width:170px}
+label{color:var(--dim);font-size:12px}
+#toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid #2c333b}
+#statusbar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:6px 12px;font-family:var(--mono);font-size:12px;background:#15181c;border-bottom:1px solid #2c333b}
+#statusbar .stat b{color:var(--dim);font-weight:600;margin-right:4px}
+#status-run{font-weight:700;letter-spacing:1px}
+.st-paused{color:var(--amber)}.st-running{color:var(--good)}.st-waiting{color:var(--cyan)}.st-breakpoint{color:var(--amber)}.st-fault{color:var(--bad)}
+#main{display:grid;grid-template-columns:minmax(340px,1.15fr) minmax(300px,.85fr);gap:10px;padding:10px}
+#lower{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:10px;padding:0 10px 10px}
+.panel{background:var(--panel);border:1px solid #2c333b;border-radius:8px;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.panel h2{margin:0;padding:7px 10px;font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--dim);background:var(--panel2);border-bottom:1px solid #2c333b;flex:0 0 auto}
+.panel .body{padding:8px;overflow:auto}
+#display-wrap{align-items:center;justify-content:center;background:#0b0d0f}
+#display-wrap .body{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;height:100%}
+#cvs{image-rendering:pixelated;image-rendering:crisp-edges;background:#000;border:1px solid #2c333b;touch-action:none}
+.disp-ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+table{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12.5px}
+th{color:var(--dim);font-weight:600;text-align:left;padding:2px 8px;border-bottom:1px solid #2c333b;position:sticky;top:0;background:var(--panel)}
+td{padding:2px 8px;white-space:nowrap}
+tr.hl td{background:rgba(77,208,225,.13)}
+tr.pc-row td{background:rgba(255,183,77,.16)}
+tr.last-row td{background:rgba(102,187,106,.10)}
+tr.bp-row td:first-child{border-left:3px solid var(--bad)}
+td.num{text-align:right;color:var(--cyan);cursor:pointer}
+td.num:hover{text-decoration:underline}
+td.changed{color:var(--amber);font-weight:700}
+#keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px}
+#keypad button{font-family:var(--mono);font-size:15px;padding:10px 4px;user-select:none;-webkit-user-select:none;touch-action:none}
+#keypad button.down{background:var(--cyan);color:#0b0d0f;border-color:var(--cyan)}
+#keypad .kl{display:block;font-size:10px;color:var(--dim);font-family:var(--sans)}
+#keypad button.down .kl{color:#0b0d0f}
+.tabs{display:flex;gap:4px;padding:6px 8px 0}
+.tabs button{border-radius:6px 6px 0 0;border-bottom:none;font-size:12px;padding:4px 12px}
+.tabs button.on{color:var(--cyan);border-color:var(--cyan);background:var(--panel)}
+#memtable td{padding:0 6px}
+#memtable td.bytes span{cursor:pointer;padding:1px 2px;border-radius:3px}
+#memtable td.bytes span:hover{outline:1px solid var(--cyan)}
+#memtable td.bytes span.w{background:rgba(255,183,77,.25)}
+#memtable td.bytes span.bp{color:var(--bad);font-weight:700}
+#memtable td.bytes span.font{color:var(--dim)}
+#memtable td.bytes span.rom{color:var(--fg)}
+#memtable tr.pcrow td{background:rgba(255,183,77,.14)}
+#memtable tr.irow td{background:rgba(77,208,225,.08)}
+#dis{font-family:var(--mono);font-size:12.5px;max-height:420px}
+#dis .row{display:flex;gap:0;white-space:pre}
+#dis .row>span{padding:0 6px}
+#dis .addr{color:var(--dim);cursor:pointer}
+#dis .addr:hover{text-decoration:underline}
+#dis .op{color:var(--cyan)}
+#dis .ex{color:#5f6b77;font-style:italic;overflow:hidden;text-overflow:ellipsis}
+#dis .row.pc-row .addr{color:var(--amber);font-weight:700}
+#dis .row.last-row{background:rgba(102,187,106,.10)}
+#dis .row.bp-row .addr{color:var(--bad);font-weight:700}
+#dis .row.inv .op{color:var(--bad)}
+#trace{font-family:var(--mono);font-size:12px;max-height:420px;overflow:auto}
+#trace .row{white-space:pre;border-bottom:1px solid #1e232a;padding:1px 4px}
+#trace .row.latest{background:rgba(77,208,225,.12)}
+#trace .seq{color:var(--dim)}#trace .opc{color:var(--cyan)}#trace .chg{color:var(--amber)}
+#faultbox{display:none;margin:6px 12px;padding:8px 12px;border:1px solid var(--bad);border-radius:6px;background:rgba(239,83,80,.08);color:var(--bad);font-family:var(--mono);font-size:13px}
+#dropveil{position:fixed;inset:0;background:rgba(11,13,15,.8);border:3px dashed var(--cyan);z-index:99;display:none;align-items:center;justify-content:center;color:var(--cyan);font-size:22px;pointer-events:none}
+#selftest{font-family:var(--mono);font-size:12.5px;max-height:420px;overflow:auto;white-space:pre-wrap}
+#selftest .pass{color:var(--good)}#selftest .fail{color:var(--bad)}
+#beep-led{width:12px;height:12px;border-radius:50%;background:#333;border:1px solid #3a424c;display:inline-block}
+#beep-led.on{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.compat-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+@media(max-width:1100px){#main{grid-template-columns:1fr}#lower{grid-template-columns:1fr}}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#333c46;border-radius:5px}::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<header>
+<h1>CHIP-8 Workbench</h1>
+<span class="tag">ollama-qwen4-latest</span>
+<span class="spacer"></span>
+<label>IPS <input type="range" id="ips-range" min="60" max="6000" step="1" value="600">
+<input type="number" id="ips-num" min="60" max="6000" step="1" value="600"></label>
+<label><input type="checkbox" id="chk-mute"> Mute</label>
+<label>Vol <input type="range" id="vol" min="0" max="100" value="25" style="width:80px"></label>
+<span id="beep-led" title="ST beep activity"></span>
+<button id="btn-selftest">Run Self-tests</button>
+</header>
+<div id="toolbar">
+<button id="btn-run" class="primary">&#9654; Run</button>
+<button id="btn-step">&#9656; Single Step</button>
+<button id="btn-reset" class="warn">&#8635; Reset</button>
+<button id="btn-loadrom">Load ROM…</button>
+<button id="btn-loaddemo">Load Demo</button>
+<input type="file" id="file-input" accept=".ch8,.rom,.hex,.bin" style="display:none">
+<span class="spacer"></span>
+<span class="compat-row">
+<label>Shift src
+<select id="cmp-shift"><option value="vx" selected>VX (modern)</option><option value="vy">VY (legacy)</option></select></label>
+<label>FX55/65 <select id="cmp-i"><option value="preserve" selected>preserve I</option><option value="increment">increment I</option></select></label>
+<label><select id="cmp-vf"><option value="reset" selected>logic resets VF</option><option value="keep">logic keeps VF</option></select></label>
+<label><select id="cmp-clip"><option value="clip" selected>draw: clip</option><option value="wrap">draw: wrap X/Y</option></select></label>
+</span>
+</div>
+<div id="statusbar">
+<span class="stat" id="status-run"><b>STATUS</b><span id="run-state" class="st-paused">PAUSED</span></span>
+<span class="stat"><b>ROM</b><span id="rom-info">none</span></span>
+<span class="stat"><b>PC</b><span id="st-pc" class="num">0200</span></span>
+<span class="stat"><b>I</b><span id="st-i" class="num">0000</span></span>
+<span class="stat"><b>SP</b><span id="st-sp">0</span></span>
+<span class="stat"><b>DT</b><span id="st-dt">0</span></span>
+<span class="stat"><b>ST</b><span id="st-st">0</span></span>
+<span class="stat"><b>INSTR</b><span id="st-count">0</span></span>
+<span class="stat"><b>NEXT</b><span id="st-nextop">----</span></span>
+<span class="stat"><b>KEYS</b><span id="st-keys">none</span></span>
+</div>
+<div id="faultbox"></div>
+<div id="main">
+<div class="panel" id="display-panel">
+<h2>Display — 64&times;32</h2>
+<div class="body">
+<canvas id="cvs" width="64" height="32"></canvas>
+<div class="disp-ctl">
+<label>Scale <select id="scale-sel"><option value="fit">Fit</option><option>4</option><option>6</option><option selected>8</option><option>12</option><option>16</option></select></label>
+<label><input type="checkbox" id="chk-grid"> Pixel grid</label>
+<label><select id="palette"><option value="green" selected>Green</option><option value="amber">Amber</option><option value="mono">Monochrome</option></select></label>
+<label><input type="checkbox" id="chk-scan"> Scanlines</label>
+<button id="btn-fs" title="Fullscreen">⛶</button>
+<button id="btn-png">Export PNG</button>
+</div>
+</div>
+</div>
+<div class="panel" id="cpu-panel">
+<h2>CPU &amp; Stack</h2>
+<div class="body" style="display:flex;gap:10px;flex-wrap:wrap">
+<div style="flex:1;min-width:220px">
+<table id="regtable"><tbody>
+<tr id="rrow-0"><td>V0</td><td class="num" contenteditable="false" data-reg="0">00</td><td class="dec" id="rdec-0">0</td></tr>
+<tr id="rrow-1"><td>V1</td><td class="num" contenteditable="false" data-reg="1">00</td><td class="dec" id="rdec-1">0</td></tr>
+<tr id="rrow-2"><td>V2</td><td class="num" contenteditable="false" data-reg="2">00</td><td class="dec" id="rdec-2">0</td></tr>
+<tr id="rrow-3"><td>V3</td><td class="num" contenteditable="false" data-reg="3">00</td><td class="dec" id="rdec-3">0</td></tr>
+<tr id="rrow-4"><td>V4</td><td class="num" contenteditable="false" data-reg="4">00</td><td class="dec" id="rdec-4">0</td></tr>
+<tr id="rrow-5"><td>V5</td><td class="num" contenteditable="false" data-reg="5">00</td><td class="dec" id="rdec-5">0</td></tr>
+<tr id="rrow-6"><td>V6</td><td class="num" contenteditable="false" data-reg="6">00</td><td class="dec" id="rdec-6">0</td></tr>
+<tr id="rrow-7"><td>V7</td><td class="num" contenteditable="false" data-reg="7">00</td><td class="dec" id="rdec-7">0</td></tr>
+<tr id="rrow-8"><td>V8</td><td class="num" contenteditable="false" data-reg="8">00</td><td class="dec" id="rdec-8">0</td></tr>
+<tr id="rrow-9"><td>V9</td><td class="num" contenteditable="false" data-reg="9">00</td><td class="dec" id="rdec-9">0</td></tr>
+<tr id="rrow-10"><td>VA</td><td class="num" contenteditable="false" data-reg="10">00</td><td class="dec" id="rdec-10">0</td></tr>
+<tr id="rrow-11"><td>VB</td><td class="num" contenteditable="false" data-reg="11">00</td><td class="dec" id="rdec-11">0</td></tr>
+<tr id="rrow-12"><td>VC</td><td class="num" contenteditable="false" data-reg="12">00</td><td class="dec" id="rdec-12">0</td></tr>
+<tr id="rrow-13"><td>VD</td><td class="num" contenteditable="false" data-reg="13">00</td><td class="dec" id="rdec-13">0</td></tr>
+<tr id="rrow-14"><td>VE</td><td class="num" contenteditable="false" data-reg="14">00</td><td class="dec" id="rdec-14">0</td></tr>
+<tr id="rrow-15"><td>VF</td><td class="num" contenteditable="false" data-reg="15">00</td><td class="dec" id="rdec-15">0</td></tr>
+</tbody></table>
+</div>
+<div style="flex:1;min-width:200px">
+<table id="stktable"><thead><tr><th>#</th><th>Value</th><th>Return addr</th></tr></thead><tbody>
+<tr id="srow-0"><td>0</td><td class="num" id="stkval-0">----</td><td class="num" id="stkra-0"></td></tr>
+<tr id="srow-1"><td>1</td><td class="num" id="stkval-1">----</td><td class="num" id="stkra-1"></td></tr>
+<tr id="srow-2"><td>2</td><td class="num" id="stkval-2">----</td><td class="num" id="stkra-2"></td></tr>
+<tr id="srow-3"><td>3</td><td class="num" id="stkval-3">----</td><td class="num" id="stkra-3"></td></tr>
+<tr id="srow-4"><td>4</td><td class="num" id="stkval-4">----</td><td class="num" id="stkra-4"></td></tr>
+<tr id="srow-5"><td>5</td><td class="num" id="stkval-5">----</td><td class="num" id="stkra-5"></td></tr>
+<tr id="srow-6"><td>6</td><td class="num" id="stkval-6">----</td><td class="num" id="stkra-6"></td></tr>
+<tr id="srow-7"><td>7</td><td class="num" id="stkval-7">----</td><td class="num" id="stkra-7"></td></tr>
+<tr id="srow-8"><td>8</td><td class="num" id="stkval-8">----</td><td class="num" id="stkra-8"></td></tr>
+<tr id="srow-9"><td>9</td><td class="num" id="stkval-9">----</td><td class="num" id="stkra-9"></td></tr>
+<tr id="srow-10"><td>10</td><td class="num" id="stkval-10">----</td><td class="num" id="stkra-10"></td></tr>
+<tr id="srow-11"><td>11</td><td class="num" id="stkval-11">----</td><td class="num" id="stkra-11"></td></tr>
+<tr id="srow-12"><td>12</td><td class="num" id="stkval-12">----</td><td class="num" id="stkra-12"></td></tr>
+<tr id="srow-13"><td>13</td><td class="num" id="stkval-13">----</td><td class="num" id="stkra-13"></td></tr>
+<tr id="srow-14"><td>14</td><td class="num" id="stkval-14">----</td><td class="num" id="stkra-14"></td></tr>
+<tr id="srow-15"><td>15</td><td class="num" id="stkval-15">----</td><td class="num" id="stkra-15"></td></tr>
+</tbody></table>
+<div style="margin-top:6px;display:flex;gap:6px;align-items:center">
+<label>DT <input type="number" id="ed-dt" min="0" max="255" value="0"></label>
+<label>ST <input type="number" id="ed-st" min="0" max="255" value="0"></label>
+</div>
+</div>
+</div>
+<div class="body" style="border-top:1px solid #2c333b">
+<h2 style="padding:4px 0;background:none;border:none">Keypad</h2>
+<div id="keypad">
+<button class="key" data-key="1" data-code="Digit1">1<span class="kl">1</span></button>
+<button class="key" data-key="2" data-code="Digit2">2<span class="kl">2</span></button>
+<button class="key" data-key="3" data-code="Digit3">3<span class="kl">3</span></button>
+<button class="key" data-key="C" data-code="Digit4">C<span class="kl">4</span></button>
+<button class="key" data-key="4" data-code="KeyQ">4<span class="kl">Q</span></button>
+<button class="key" data-key="5" data-code="KeyW">5<span class="kl">W</span></button>
+<button class="key" data-key="6" data-code="KeyE">6<span class="kl">E</span></button>
+<button class="key" data-key="D" data-code="KeyR">D<span class="kl">R</span></button>
+<button class="key" data-key="7" data-code="KeyA">7<span class="kl">A</span></button>
+<button class="key" data-key="8" data-code="KeyS">8<span class="kl">S</span></button>
+<button class="key" data-key="9" data-code="KeyD">9<span class="kl">D</span></button>
+<button class="key" data-key="E" data-code="KeyF">E<span class="kl">F</span></button>
+<button class="key" data-key="A" data-code="KeyZ">A<span class="kl">Z</span></button>
+<button class="key" data-key="0" data-code="KeyX">0<span class="kl">X</span></button>
+<button class="key" data-key="B" data-code="KeyC">B<span class="kl">C</span></button>
+<button class="key" data-key="F" data-code="KeyV">F<span class="kl">V</span></button>
+</div>
+</div>
+</div>
+</div>
+<div id="lower">
+<div class="panel" id="dispanel">
+<h2>Disassembly</h2>
+<div class="tabs"><button class="on" id="tab-dis">Code</button><button id="tab-sprite">Sprite @ I</button><button id="tab-tests">Self-tests</button></div>
+<div class="body" id="dis" style="flex:1"></div>
+<div class="body" id="spriteview" style="display:none"></div>
+<div class="body" id="selftest" style="display:none"></div>
+<div class="body" style="border-top:1px solid #2c333b;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+<label>Go <input type="text" id="goto-addr" placeholder="0x200" size="8"></label>
+<button id="btn-goto">Go</button>
+<button id="btn-followpc" class="primary">Follow PC</button>
+<span class="spacer"></span>
+<span id="bp-count" style="color:var(--dim);font-size:12px">0 breakpoints</span>
+<button id="btn-clearbp">Clear all breakpoints</button>
+</div>
+</div>
+<div class="panel" id="mempanel">
+<h2>Memory — 4 KB</h2>
+<div class="body" id="memtable" style="flex:1;max-height:460px"></div>
+<div class="body" style="border-top:1px solid #2c333b;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+<button id="btn-mem-pc">Jump PC row</button>
+<button id="btn-mem-i">Jump I row</button>
+<label>Byte edit: <input type="text" id="mem-edit-addr" size="7" placeholder="addr"> <input type="text" id="mem-edit-val" size="3" placeholder="hex"> <button id="btn-mem-write">Write</button></label>
+</div>
+</div>
+<div class="panel" id="tracepanel">
+<h2>Instruction Trace (last 200)</h2>
+<div class="body" id="trace" style="flex:1"></div>
+<div class="body" style="border-top:1px solid #2c333b;display:flex;gap:6px">
+<button id="btn-trace-clear">Clear trace</button>
+<label><input type="checkbox" id="chk-trace-follow" checked> Follow latest</label>
+</div>
+</div>
+</div>
+<div id="dropveil">Drop ROM file to load</div>
+<script>
+"use strict";
+
+// ============================ EMULATOR CORE ============================
+const FONT = [0xF0,0x90,0x90,0x90,0xF0,0x80,0x80,0x80,0x80,0xF0,0xF0,0x10,0xF0,0x80,0xF0,0xF0,
+0x10,0x10,0xF0,0x90,0xF0,0x90,0x90,0xF0,0xF0,0x90,0xF0,0x10,0x10,0x10,0xE0,0x90,
+0xE0,0x90,0xE0,0xF0,0x80,0xF0,0xF0,0xF0,0x90,0x90,0xF0,0xF0,0x90,0x90,0xF0,0xF0,
+0x90,0x90,0xF0,0xF0,0x90,0x90,0x90,0xE0,0xE0,0xE0,0xE0,0xE0,0xE0,0xE0,0xE0,0xE0,0xE0];
+// ^ standard font: 0-9,A-F  (16 glyphs x 5 bytes)
+
+class Chip8 {
+  constructor() {
+    this.mem = new Uint8Array(4096);
+    this.V = new Uint8Array(16);
+    this.stack = new Uint16Array(16);
+    this.sp = 0;              // stack depth
+    this.I = 0; this.pc = 0x200;
+    this.dt = 0; this.st = 0;
+    this.gfx = new Uint8Array(64*32);
+    this.keys = new Uint8Array(16);
+    this.keyFresh = new Uint8Array(16); // set on fresh press, cleared on read (FX0A)
+    this.rng = null; // deterministic RNG for tests
+    this.compat = { shiftSrc:'vx', iMode:'preserve', logicVF:'reset', clip:'clip' };
+    this.romBytes = null;      // original ROM copy for reset
+    this.romName = 'none';
+    this.waitKey = -1;         // FX0A waiting state
+    this.fault = null;         // {addr, opcode, msg}
+    this.instrCount = 0;
+    this.onFault = null;       // callback
+    this.onDraw = null;        // callback (drawing occurred)
+    this.onKeyLog = null;      // callback when FX0A completes
+    this.lastStep = null;      // {pcBefore, opcode, pcAfter, regChanges, memWrites, spBefore, spAfter}
+    this.reset();
+  }
+  reset() {
+    this.V.fill(0); this.stack.fill(0); this.sp = 0;
+    this.I = 0; this.dt = 0; this.st = 0;
+    this.keys.fill(0); this.keyFresh.fill(0);
+    this.gfx.fill(0);
+    this.waitKey = -1; this.fault = null; this.instrCount = 0;
+    this.lastStep = null;
+    this.mem.fill(0);
+    // font at 0x050..0x09F
+    for (let i = 0; i < 80; i++) this.mem[0x50 + i] = FONT[i];
+    if (this.romBytes) this.mem.set(this.romBytes, 0x200);
+    this.pc = 0x200;
+  }
+  loadRom(bytes, name) {
+    this.romBytes = Uint8Array.from(bytes);
+    this.romName = name || 'ROM';
+    this.reset();
+  }
+  keyDown(n) { if (n>=0 && n<16 && !this.keys[n]) this.keyFresh[n] = 1; this.keys[n] = 1; }
+  keyUp(n) { if (n>=0 && n<16) this.keys[n] = 0; }
+  clearKeys() { this.keys.fill(0); this.keyFresh.fill(0); }
+  rand() { return this.rng ? this.rng() : (Math.random()*256)|0; }
+
+  fail(addr, op, msg) {
+    this.fault = { addr, op, msg };
+    if (this.onFault) this.onFault(this.fault);
+  }
+
+  // Fetch one instruction. Returns opcode or -1 on fault.
+  fetch() {
+    const pc = this.pc;
+    if (pc < 0x200 || pc > 0xFFF) { this.fail(pc, -1, 'PC out of ROM range (fetch)'); return -1; }
+    const hi = this.mem[pc], lo = (pc+1 <= 0xFFF) ? this.mem[pc+1] : 0;
+    // If PC+1 crosses past 4096 that's an invalid fetch
+    if (pc+1 > 0xFFF) { this.fail(pc, (hi<<8), 'fetch crosses end of memory'); return -1; }
+    return (hi << 8) | lo;
+  }
+
+  step() {
+    if (this.fault) return false;
+    if (this.waitKey >= 0) return false; // FX0A blocks
+    const pcBefore = this.pc;
+    const op = this.fetch();
+    if (op < 0) return false;
+    const spBefore = this.sp;
+    const memBefore = this.lastStep ? this.lastStep.memWrites : null;
+    const writes = []; // track memory writes this step for debugger: {addr, val}
+    const regCh = [];  // register changes: {i, val}
+    this.instrCount++;
+    let pcAfter = pcBefore + 2;
+    const V = this.V;
+
+    const n = op & 0x000F, y = (op>>4)&0xF, x = (op>>8)&0xF;
+    const nn = op & 0x00FF, nnn = op & 0x0FFF;
+
+    const setV = (i, val) => { val &= 0xFF; if (V[i] !== val) regCh.push({i, val}); V[i] = val; };
+    const memW = (a, val) => { val &= 0xFF; writes.push({addr:a, val}); this.mem[a] = val; };
+
+    const hi4 = op >> 12;
+    if (hi4 === 0) {
+      const lo4 = op & 0x00FF;
+      if (lo4 === 0xE0) { // 00E0 CLS
+        this.gfx.fill(0); if (this.onDraw) this.onDraw();
+      } else if (lo4 === 0xEE) { // 00EE RET
+        if (this.sp === 0) { this.fail(pcBefore, op, 'stack underflow on RET'); return false; }
+        this.sp--; this.pc = this.stack[this.sp];
+      } else if (lo4 === 0xFB) { // 00FB (SCHIP) not supported
+        this.fail(pcBefore, op, 'unsupported SCHIP opcode 00FB'); return false;
+      } else if ((op & 0xF000) === 0x0000 && n === 0 && y === 0 && x === 0 && (op & 0x00FF) === 0) {
+        this.fail(pcBefore, op, 'null opcode 0000'); return false;
+      } else if ((op & 0x000F) === 0 && (op & 0x00F0) === 0 && y === 0) {
+        // 0NNN legacy SYS — only if it's 0NNN with N=0? Actually SYS is 0NNN where low nibble arbitrary... 
+        // Standard: 0NNN is CALL machine code (COSMAC VIP). We treat as unsupported.
+        this.fail(pcBefore, op, 'legacy SYS 0'+nnn.toString(16).toUpperCase()+' (COSMAC machine code call) is unsupported'); return false;
+      } else {
+        this.fail(pcBefore, op, 'unknown opcode 0'+(op&0xFFF).toString(16).toUpperCase().padStart(3,'0')); return false;
+      }
+    } else if (hi4 === 1) { // 1NNN JP
+      this.pc = nnn; return true;
+    } else if (hi4 === 2) { // 2NNN CALL
+      if (this.sp >= 16) { this.fail(pcBefore, op, 'stack overflow on CALL'); return false; }
+      this.stack[this.sp] = pcBefore + 2; this.sp++; this.pc = nnn; return true;
+    } else if (hi4 === 3) { // 3XNN SE Vx, byte
+      if (V[x] === nn) this.pc += 2;
+    } else if (hi4 === 4) { // 4XNN SNE
+      if (V[x] !== nn) this.pc += 2;
+    } else if (hi4 === 5) {
+      if ((op & 0xF) === 0) { if (V[x] === V[y]) this.pc += 2; }
+      else { this.fail(pcBefore, op, 'invalid opcode: 5XY'+(op&0xF).toString(16)+' (only 5XY0 defined)'); return false; }
+    } else if (hi4 === 6) { // 6XNN LD Vx, byte
+      setV(x, nn);
+    } else if (hi4 === 7) { // 7XNN ADD Vx, byte — does NOT set VF
+      setV(x, (V[x] + nn) & 0xFF);
+    } else if (hi4 === 8) {
+      const lo = op & 0x000F;
+      if (lo <= 0x0E && lo !== 0x2 && lo !== 0x8) {
+        // 8XY0..8XYE excluding 8XY2 and 8XY8 handled below; note 8XY2 IS defined (AND)
+        switch (lo) {
+          case 0: setV(x, V[y]); break;
+          case 1: { const r = V[x]|V[y]; setV(x, r); if (this.compat.logicVF==='reset') setV(0xF,0); break; }
+          case 2: { const r = V[x]&V[y]; setV(x, r); if (this.compat.logicVF==='reset') setV(0xF,0); break; }
+          case 3: { const r = V[x]^V[y]; setV(x, r); if (this.compat.logicVF==='reset') setV(0xF,0); break; }
+          case 4: { const s = V[x]+V[y]; setV(x, s&0xFF); setV(0xF, s>0xFF?1:0); break; }
+          case 5: { const a=V[x], b=V[y]; setV(x,(a-b)&0xFF); setV(0xF, a>=b?1:0); break; }
+          case 6: { // SHL: source per compat
+            const src = (this.compat.shiftSrc==='vy') ? V[y] : V[x];
+            const out = (src >> 7) & 1; setV(x, (src<<1)&0xFF); setV(0xF, out); break; }
+          case 7: { const a=V[x], b=V[y]; setV(x,(b-a)&0xFF); setV(0xF, b>a?1:0); break; }
+          case 0xE: { const src = (this.compat.shiftSrc==='vy') ? V[y] : V[x];
+            const out = (src & 0x80) ? 1 : 0; setV(x, ((src<<1)&0xFF) >>> 0 & 0xFF); setV(0xF, out); break; }
+        }
+        // Note: 8XY2 lo=2 handled above; 8XY8 lo=8 is invalid
+        if (lo === 8) { this.fail(pcBefore, op, 'invalid opcode 8XY8'); return false; }
+      } else {
+        this.fail(pcBefore, op, 'invalid opcode 8XY'+lo.toString(16).toUpperCase()); return false;
+      }
+    } else if (hi4 === 9) {
+      if ((op & 0xF) === 0) { if (V[x] !== V[y]) this.pc += 2; }
+      else { this.fail(pcBefore, op, 'invalid opcode: 9XY'+(op&0xF).toString(16)+' (only 9XY0 defined)'); return false; }
+    } else if (hi4 === 0xA) { // ANNN LD I, addr
+      this.I = nnn;
+    } else if (hi4 === 0xB) { // BNNN JP V0, addr
+      this.pc = (nnn + V[0]) & 0xFFFF;
+    } else if (hi4 === 0xC) { // CXNN RND
+      setV(x, this.rand() & nn);
+    } else if (hi4 === 0xD) { // DXYN DRW
+      const height = op & 0x000F;
+      if (height === 0) { setV(0xF, 0); break; }
+      // capture coords before drawing (VF set after)
+      let sx = V[x] % 64, sy = V[y] % 32;
+      let collision = 0;
+      for (let row = 0; row < height; row++) {
+        let ty = sy + row;
+        if (this.compat.clip === 'clip') { if (ty >= 32) break; }
+        else { ty %= 32; }
+        const spriteAddr = this.I + row;
+        if (spriteAddr > 0xFFF) { this.fail(pcBefore, op, 'sprite read out of bounds at I=0x'+this.I.toString(16)); return false; }
+        const byte = this.mem[spriteAddr];
+        for (let col = 0; col < 8; col++) {
+          if (!(byte & (0x80 >> col))) continue;
+          let tx = sx + col;
+          if (this.compat.clip === 'clip') { if (tx >= 64) continue; }
+          else { tx %= 64; }
+          const idx = ty*64 + tx;
+          if (this.gfx[idx]) collision = 1;
+          this.gfx[idx] ^= 1;
+        }
+      }
+      setV(0xF, collision);
+      if (this.onDraw) this.onDraw();
+    } else if ((op & 0xF0FF) === 0xE09E) { // EX9E SKP Vx
+      if (this.keys[V[x] & 0xF]) this.pc += 2;
+    } else if ((op & 0xF0FF) === 0xE0A1) { // EXA1 SKNP
+      if (!this.keys[V[x] & 0xF]) this.pc += 2;
+    } else if (hi4 === 0xF) {
+      const lo = op & 0x00FF;
+      switch (lo) {
+        case 0x07: setV(x, this.dt); break;
+        case 0x0A: { // FX0A LD Vx, K — wait for fresh key
+          this.waitKey = x; return true;
+        }
+        case 0x15: this.dt = V[x]; break;
+        case 0x18: this.st = V[x]; break;
+        case 0x1E: this.I = (this.I + V[x]) & 0xFFFF; break;
+        case 0x29: { // FX29 LD F, Vx — font digit
+          const d = V[x] & 0x0F;
+          const addr = 0x050 + 5*d;
+          if (addr + 4 > 0xFFF) { this.fail(pcBefore, op, 'font read out of bounds'); return false; }
+          this.I = addr; break;
+        }
+        case 0x33: { // FX33 BCD
+          const v = V[x];
+          memW(0x300 + ((x+1)&0xF) - 1 + 0 >= 0 ? this.bcdAddr(x) : 0x300, 0); // placeholder replaced below
+          // Real implementation below (we override with direct writes)
+          writes.length = writes.length; // no-op
+          const b0 = v % 10, b1 = ((v/10)|0) % 10, b2 = (v/100)|0;
+          // write to V[x+1], V[x+2], V[x+3] with wraparound of index? Standard writes to next registers, wrapping at F? 
+          // Common: write to V[x+1..x+3] mod 16.
+          setV((x+1)&0xF, b2); setV((x+2)&0xF, b1); setV((x+3)&0xF, b0);
+          break;
+        }
+        case 0x55: { // FX55 store V0..Vx at mem[I..I+x], preserve I by default
+          for (let i = 0; i <= x; i++) {
+            const a = this.I + i;
+            if (a > 0xFFF) { this.fail(pcBefore, op, 'FX55 write out of bounds'); return false; }
+            memW(a, V[i]);
+          }
+          if (this.compat.iMode === 'increment') this.I = (this.I + x + 1) & 0xFFFF;
+          break;
+        }
+        case 0x65: { // FX65 load
+          for (let i = 0; i <= x; i++) {
+            const a = this.I + i;
+            if (a > 0xFFF) { this.fail(pcBefore, op, 'FX65 read out of bounds'); return false; }
+            const v = this.mem[a]; if (V[i] !== v) regCh.push({i, val:v}); V[i] = v;
+          }
+          if (this.compat.iMode === 'increment') this.I = (this.I + x + 1) & 0xFFFF;
+          break;
+        }
+        default:
+          this.fail(pcBefore, op, 'invalid opcode F'+lo.toString(16).toUpperCase().padStart(2,'0')); return false;
+      }
+    } else {
+      this.fail(pcBefore, op, 'unknown opcode'); return false;
+    }
+    this.pc = pcAfter & 0xFFF;
+    this.lastStep = { pcBefore, opcode: op, pcAfter: this.pc, regCh, writes, spBefore, spAfter: this.sp };
+    return true;
+  }
+
+  bcdAddr(x) { return 0x300; } // helper stub
+
+  // Poll FX0A: returns key index if fresh key found, else -1
+  pollKey() {
+    if (this.waitKey < 0) return -1;
+    for (let k = 0; k < 16; k++) {
+      if (this.keyFresh[k]) {
+        this.keyFresh[k] = 0;
+        const x = this.waitKey;
+        this.waitKey = -1;
+        this.V[x] = k;
+        if (this.onKeyLog) this.onKeyLog(k);
+        return k;
+      }
+    }
+    return -1;
+  }
+
+  tickTimers(count) {
+    for (let t = 0; t < count; t++) {
+      if (this.dt > 0) this.dt--;
+      if (this.st > 0) this.st--;
+    }
+  }
+}
+// Demo ROM: interactive sprite movement
+// Keys: 2=up 4=left 6=right 8=down, 1=beep
+const DEMO_BYTES = [
+  // 0x200: init
+0x61,0x20,0x62,0x10,0x63,0x00,0x66,0x08,
+0x65,0x1E,0x00,0xE0,  // 0x20C: wait_start
+0xF0,0x0A,0x63,0x01,
+0xF5,0x18,0xF6,0x15,  // 0x214: main_loop
+0xF0,0x07,0x30,0x00,
+0x12,0x14,0xF6,0x15,  // 0x21C: check_down
+0x64,0x08,0xE4,0xA1,
+0x12,0x22,  // 0x222: do_down
+0x20,0x00,0x22,0x52,  // 0x226: check_up
+0x12,0x22,
+0xE4,0xA1,0x12,0x2C,  // 0x22C: do_up
+0x20,0x00,0x22,0x56,
+  // 0x230: check_left
+0x12,0x2C,0xE4,0xA1,0x12,0x36,  // 0x236: do_left
+0x20,0x00,
+0x22,0x5A,  // 0x23A: check_right
+0x12,0x36,0xE4,0xA1,0x12,0x40,
+  // 0x240: do_right
+0x20,0x00,0x22,0x5E,  // 0x244: check_beep
+0x12,0x40,0xE4,0xA1,
+0x12,0x4E,  // 0x24A: do_beep
+0xF5,0x18,0x10,0x00,  // 0x24E: draw_player
+0x12,0x4E,
+0x22,0x62,  // 0x252: move_down
+0x12,0x14,0x00,0xEE,  // 0x256: move_up
+0x72,0xFF,
+0x00,0xEE,  // 0x25A: move_left
+0x71,0xFF,0x00,0xEE,  // 0x25E: move_right
+0x71,0x01,
+0x00,0xEE,  // 0x262: draw_player_sub
+0xA3,0x80,0xD1,0x24,0x00,0xEE,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+0xF0,0xF0,0xF0,0xF0,
+];

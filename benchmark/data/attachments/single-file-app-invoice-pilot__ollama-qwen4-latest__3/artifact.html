@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Invoice Pilot - Clients & Invoices</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1e40af;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --gray-50: #f9fafb;
+      --gray-100: #f3f4f6;
+      --gray-200: #e5e7eb;
+      --gray-300: #d1d5db;
+      --gray-600: #4b5563;
+      --gray-700: #374151;
+      --gray-900: #111827;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--gray-50);
+      color: var(--gray-900);
+      line-height: 1.5;
+    }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+    header {
+      background: white;
+      border-bottom: 1px solid var(--gray-200);
+      padding: 16px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .header-content {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .logo { font-size: 24px; font-weight: 700; color: var(--primary); }
+    nav { display: flex; gap: 8px; }
+    nav a {
+      padding: 8px 16px;
+      text-decoration: none;
+      color: var(--gray-600);
+      border-radius: 6px;
+      font-weight: 500;
+      transition: all 0.2s;
+    }
+    nav a:hover, nav a.active {
+      background: var(--primary);
+      color: white;
+    }
+    .btn {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-success { background: var(--success); color: white; }
+    .btn-danger { background: var(--danger); color: white; }
+    .btn-secondary { background: var(--gray-200); color: var(--gray-700); }
+    .btn-secondary:hover { background: var(--gray-300); }
+    .card {
+      background: white;
+      border-radius: 8px;
+      padding: 24px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      margin-bottom: 20px;
+    }
+    .grid { display: grid; gap: 20px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    .stat-card {
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .stat-label { font-size: 14px; color: var(--gray-600); margin-bottom: 8px; }
+    .stat-value { font-size: 32px; font-weight: 700; color: var(--gray-900); }
+    table { width: 100%; border-collapse: collapse; }
+    thead { background: var(--gray-100); }
+    th, td { padding: 12px; text-align: left; border-bottom: 1px solid var(--gray-200); }
+    th { font-weight: 600; font-size: 14px; color: var(--gray-700); }
+    tbody tr:hover { background: var(--gray-50); }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-draft { background: var(--gray-200); color: var(--gray-700); }
+    .badge-sent { background: #dbeafe; color: var(--primary-dark); }
+    .badge-paid { background: #d1fae5; color: #065f46; }
+    .badge-overdue { background: #fee2e2; color: #991b1b; }
+    .form-group { margin-bottom: 20px; }
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: 500;
+      font-size: 14px;
+      color: var(--gray-700);
+    }
+    input, textarea, select {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--gray-300);
+      border-radius: 6px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    .error { border-color: var(--danger) !important; }
+    .error-message {
+      color: var(--danger);
+      font-size: 12px;
+      margin-top: 4px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--gray-900);
+      color: white;
+      padding: 16px 24px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      z-index: 1000;
+      animation: slideIn 0.3s ease;
+    }
+    @keyframes slideIn {
+      from { transform: translateX(400px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 500;
+    }
+    .modal {
+      background: white;
+      border-radius: 8px;
+      padding: 24px;
+      max-width: 500px;
+      width: 90%;
+      box-shadow: 0 20px 25px rgba(0,0,0,0.2);
+    }
+    .modal-header {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: flex-end;
+      margin-top: 24px;
+    }
+    .items-table {
+      width: 100%;
+      margin-top: 20px;
+    }
+    .items-table input {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid var(--gray-300);
+      border-radius: 4px;
+    }
+    .items-table th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .totals {
+      margin-top: 20px;
+      text-align: right;
+    }
+    .totals-row {
+      display: flex;
+      justify-content: flex-end;
+      gap: 40px;
+      padding: 8px 0;
+      font-size: 16px;
+    }
+    .totals-row.final {
+      font-size: 20px;
+      font-weight: 700;
+      border-top: 2px solid var(--gray-300);
+      padding-top: 12px;
+      margin-top: 8px;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--gray-600);
+    }
+    .empty-state svg {
+      width: 64px;
+      height: 64px;
+      margin-bottom: 16px;
+      opacity: 0.5;
+    }
+    @media print {
+      body * { visibility: hidden; }
+      .print-area, .print-area * { visibility: visible; }
+      .print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+      }
+      header, nav, .btn, .modal-overlay { display: none !important; }
+      @page { margin: 2cm; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-content">
+      <div class="logo">✈️ Invoice Pilot</div>
+      <nav id="nav"></nav>
+    </div>
+  </header>
+  <div class="container" id="app"></div>
+
+  <script>
+    const STORAGE_KEY = 'invoice_pilot_data';
+    
+    // State
+    let state = {
+      clients: [],
+      invoices: [],
+      settings: {
+        companyName: 'Your Company',
+        companyEmail: '',
+        companyAddress: '',
+        taxId: '',
+        currency: 'USD',
+        defaultVatRate: 23
+      }
+    };
+
+    // Initialize
+    function init() {
+      loadData();
+      renderNav();
+      handleRoute();
+      window.addEventListener('hashchange', handleRoute);
+    }
+
+    // Storage
+    function loadData() {
+      const data = localStorage.getItem(STORAGE_KEY);
+      if (data) {
+        state = JSON.parse(data);
+      } else {
+        seedDemoData();
+        saveData();
+      }
+    }
+
+    function saveData() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function seedDemoData() {
+      const clientId1 = generateId();
+      const clientId2 = generateId();
+      
+      state.clients = [
+        {
+          id: clientId1,
+          name: 'Acme Corporation',
+          email: 'contact@acme.com',
+          address: '123 Business St, New York, NY 10001',
+          taxId: 'US123456789',
+          notes: 'Long-term client since 2020'
+        },
+        {
+          id: clientId2,
+          name: 'TechStart Inc',
+          email: 'billing@techstart.io',
+          address: '456 Innovation Ave, San Francisco, CA 94105',
+          taxId: 'US987654321',
+          notes: ''
+        }
+      ];
+
+      const invoiceId1 = generateId();
+      const invoiceId2 = generateId();
+      
+      state.invoices = [
+        {
+          id: invoiceId1,
+          number: 'INV-001',
+          clientId: clientId1,
+          issueDate: '2024-01-15',
+          dueDate: '2024-02-15',
+          status: 'paid',
+          items: [
+            { description: 'Web Development Services', qty: 40, unitPrice: 150, vatRate: 23, discount: 0 },
+            { description: 'UI/UX Design', qty: 20, unitPrice: 120, vatRate: 23, discount: 0 }
+          ],
+          notes: 'Thank you for your business!'
+        },
+        {
+          id: invoiceId2,
+          number: 'INV-002',
+          clientId: clientId2,
+          issueDate: '2024-02-01',
+          dueDate: '2024-03-01',
+          status: 'sent',
+          items: [
+            { description: 'Consulting Services', qty: 10, unitPrice: 200, vatRate: 23, discount: 5 },
+            { description: 'Technical Documentation', qty: 1, unitPrice: 1500, vatRate: 23, discount: 0 }
+          ],
+          notes: ''
+        }
+      ];
+    }
+
+    // Utilities
+    function generateId() {
+      return Date.now().toString(36) + Math.random().toString(36).substr(2);
+    }
+
+    function formatCurrency(amount) {
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: state.settings.currency
+      }).format(amount);
+    }
+
+    function calculateInvoiceTotals(invoice) {
+      let net = 0;
+      let vat = 0;
+      
+      invoice.items.forEach(item => {
+        const lineNet = item.qty * item.unitPrice * (1 - item.discount / 100);
+        const lineVat = lineNet * (item.vatRate / 100);
+        net += lineNet;
+        vat += lineVat;
+      });
+      
+      return { net, vat, gross: net + vat };
+    }
+
+    function isOverdue(invoice) {
+      if (invoice.status === 'paid') return false;
+      const dueDate = new Date(invoice.dueDate);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      dueDate.setHours(0, 0, 0, 0);
+      return dueDate < today;
+    }
+
+    function getEffectiveStatus(invoice) {
+      if (isOverdue(invoice)) return 'overdue';
+      return invoice.status;
+    }
+
+    // Toast notifications
+    function showToast(message, type = 'success') {
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = message;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    // Confirm dialog
+    function confirmAction(message, callback) {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.innerHTML = `
+        <div class="modal">
+          <div class="modal-header">Confirm Action</div>
+          <p>${message}</p>
+          <div class="modal-actions">
+            <button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+            <button class="btn btn-danger" id="confirmBtn">Confirm</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      
+      document.getElementById('confirmBtn').onclick = () => {
+        overlay.remove();
+        callback();
+      };
+    }
+
+    // Navigation
+    function renderNav() {
+      const nav = document.getElementById('nav');
+      const hash = location.hash || '#/dashboard';
+      nav.innerHTML = `
+        <a href="#/dashboard" class="${hash.includes('dashboard') ? 'active' : ''}">Dashboard</a>
+        <a href="#/clients" class="${hash.includes('clients') && !hash.includes('/client/') ? 'active' : ''}">Clients</a>
+        <a href="#/invoices" class="${hash.includes('invoices') && !hash.includes('/invoice/') ? 'active' : ''}">Invoices</a>
+        <a href="#/settings" class="${hash.includes('settings') ? 'active' : ''}">Settings</a>
+      `;
+    }
+
+    // Router
+    function handleRoute() {
+      const hash = location.hash || '#/dashboard';
+      renderNav();
+      
+      if (hash === '#/dashboard' || hash === '') {
+        renderDashboard();
+      } else if (hash === '#/clients') {
+        renderClientsList();
+      } else if (hash.startsWith('#/client/')) {
+        const id = hash.split('/')[2];
+        renderClientForm(id);
+      } else if (hash === '#/invoices') {
+        renderInvoicesList();
+      } else if (hash === '#/invoice/new') {
+        renderInvoiceForm();
+      } else if (hash.startsWith('#/invoice/')) {
+        const id = hash.split('/')[2];
+        renderInvoiceForm(id);
+      } else if (hash === '#/settings') {
+        renderSettings();
+      }
+    }
+
+    // Dashboard
+    function renderDashboard() {
+      const app = document.getElementById('app');
+      const totalInvoices = state.invoices.length;
+      const paidInvoices = state.invoices.filter(i => i.status === 'paid').length;
+      const overdueInvoices = state.invoices.filter(i => isOverdue(i)).length;
+      
+      const revenue = state.invoices.reduce((sum, inv) => {
+        const totals = calculateInvoiceTotals(inv);
+        return sum + totals.gross;
+      }, 0);
+
+      app.innerHTML = `
+        <h1 style="margin-bottom: 24px;">Dashboard</h1>
+        <div class="grid grid-4">
+          <div class="stat-card">
+            <div class="stat-label">Total Clients</div>
+            <div class="stat-value">${state.clients.length}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total Invoices</div>
+            <div class="stat-value">${totalInvoices}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Paid Invoices</div>
+            <div class="stat-value">${paidInvoices}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Overdue</div>
+            <div class="stat-value" style="color: ${overdueInvoices > 0 ? 'var(--danger)' : 'inherit'}">${overdueInvoices}</div>
+          </div>
+        </div>
+        
+        <div class="card" style="margin-top: 24px;">
+          <h2 style="margin-bottom: 16px;">Total Revenue</h2>
+          <div class="stat-value">${formatCurrency(revenue)}</div>
+        </div>
+
+        <div class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2>Recent Invoices</h2>
+            <button class="btn btn-primary" onclick="location.hash='#/invoice/new'">+ New Invoice</button>
+          </div>
+          ${state.invoices.length === 0 ? renderEmptyState('No invoices yet') : renderInvoicesTable(state.invoices.slice(0, 5))}
+        </div>
+      `;
+    }
+
+    // Clients list
+    function renderClientsList() {
+      const app = document.getElementById('app');
+      app.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+          <h1>Clients</h1>
+          <button class="btn btn-primary" onclick="location.hash='#/client/new'">+ New Client</button>
+        </div>
+        <div class="card">
+          ${state.clients.length === 0 ? renderEmptyState('No clients yet') : renderClientsTable()}
+        </div>
+      `;
+    }
+
+    function renderClientsTable() {
+      return `
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Tax ID</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${state.clients.map(client => `
+              <tr>
+                <td><a href="#/client/${client.id}" style="color: var(--primary); text-decoration: none;">${client.name}</a></td>
+                <td>${client.email}</td>
+                <td>${client.taxId || '-'}</td>
+                <td>
+                  <button class="btn btn-secondary" onclick="location.hash='#/client/${client.id}'">Edit</button>
+                  <button class="btn btn-danger" onclick="deleteClient('${client.id}')">Delete</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // Client form
+    function renderClientForm(clientId = null) {
+      const app = document.getElementById('app');
+      const client = clientId ? state.clients.find(c => c.id === clientId) : null;
+      
+      app.innerHTML = `
+        <h1 style="margin-bottom: 24px;">${client ? 'Edit Client' : 'New Client'}</h1>
+        <div class="card" style="max-width: 600px;">
+          <form id="clientForm" onsubmit="saveClient(event, '${clientId || ''}')">
+            <div class="form-group">
+              <label>Name *</label>
+              <input type="text" id="clientName" required value="${client?.name || ''}">
+              <div class="error-message" id="clientNameError"></div>
+            </div>
+            <div class="form-group">
+              <label>Email *</label>
+              <input type="email" id="clientEmail" required value="${client?.email || ''}">
+              <div class="error-message" id="clientEmailError"></div>
+            </div>
+            <div class="form-group">
+              <label>Address</label>
+              <textarea id="clientAddress" rows="3">${client?.address || ''}</textarea>
+            </div>
+            <div class="form-group">
+              <label>Tax ID</label>
+              <input type="text" id="clientTaxId" value="${client?.taxId || ''}">
+            </div>
+            <div class="form-group">
+              <label>Notes</label>
+              <textarea id="clientNotes" rows="3">${client?.notes || ''}</textarea>
+            </div>
+            <div style="display: flex; gap: 12px;">
+              <button type="submit" class="btn btn-primary">Save Client</button>
+              <button type="button" class="btn btn-secondary" onclick="history.back()">Cancel</button>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
+    function saveClient(event, clientId) {
+      event.preventDefault();
+      
+      const name = document.getElementById('clientName').value.trim();
+      const email = document.getElementById('clientEmail').value.trim();
+      const address = document.getElementById('clientAddress').value.trim();
+      const taxId = document.getElementById('clientTaxId').value.trim();
+      const notes = document.getElementById('clientNotes').value.trim();
+
+      // Validation
+      document.getElementById('clientNameError').textContent = '';
+      document.getElementById('clientEmailError').textContent = '';
+      document.getElementById('clientName').classList.remove('error');
+      document.getElementById('clientEmail').classList.remove('error');
+
+      let hasError = false;
+      if (!name) {
+        document.getElementById('clientNameError').textContent = 'Name is required';
+        document.getElementById('clientName').classList.add('error');
+        hasError = true;
+      }
+      if (!email) {
+        document.getElementById('clientEmailError').textContent = 'Email is required';
+        document.getElementById('clientEmail').classList.add('error');
+        hasError = true;
+      }
+
+      if (hasError) return;
+
+      if (clientId) {
+        const client = state.clients.find(c => c.id === clientId);
+        Object.assign(client, { name, email, address, taxId, notes });
+        showToast('Client updated successfully');
+      } else {
+        state.clients.push({ id: generateId(), name, email, address, taxId, notes });
+        showToast('Client created successfully');
+      }
+
+      saveData();
+      location.hash = '#/clients';
+    }
+
+    function deleteClient(clientId) {
+      confirmAction('Are you sure you want to delete this client?', () => {
+        state.clients = state.clients.filter(c => c.id !== clientId);
+        saveData();
+        showToast('Client deleted');
+        location.hash = '#/clients';
+      });
+    }
+
+    // Invoices list
+    function renderInvoicesList() {
+      const app = document.getElementById('app');
+      app.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+          <h1>Invoices</h1>
+          <button class="btn btn-primary" onclick="location.hash='#/invoice/new'">+ New Invoice</button>
+        </div>
+        <div class="card">
+          ${state.invoices.length === 0 ? renderEmptyState('No invoices yet') : renderInvoicesTable(state.invoices)}
+        </div>
+      `;
+    }
+
+    function renderInvoicesTable(invoices) {
+      return `
+        <table>
+          <thead>
+            <tr>
+              <th>Number</th>
+              <th>Client</th>
+              <th>Issue Date</th>
+              <th>Due Date</th>
+              <th>Total</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${invoices.map(invoice => {
+              const client = state.clients.find(c => c.id === invoice.clientId);
+              const totals = calculateInvoiceTotals(invoice);
+              const status = getEffectiveStatus(invoice);
+              return `
+                <tr>
+                  <td><strong>${invoice.number}</strong></td>
+                  <td>${client?.name || 'Unknown'}</td>
+                  <td>${invoice.issueDate}</td>
+                  <td>${invoice.dueDate}</td>
+                  <td>${formatCurrency(totals.gross)}</td>
+                  <td><span class="badge badge-${status}">${status}</span></td>
+                  <td>
+                    <button class="btn btn-secondary" onclick="location.hash='#/invoice/${invoice.id}'">View</button>
+                    <button class="btn btn-danger" onclick="deleteInvoice('${invoice.id}')">Delete</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // Invoice form
+    function renderInvoiceForm(invoiceId = null) {
+      const app = document.getElementById('app');
+      const invoice = invoiceId ? state.invoices.find(i => i.id === invoiceId) : null;
+      
+      if (state.clients.length === 0) {
+        app.innerHTML = `
+          <div class="card">
+            <div class="empty-state">
+              <p>You need to create at least one client before creating an invoice.</p>
+              <button class="btn btn-primary" onclick="location.hash='#/client/new'">Create Client</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const items = invoice?.items || [{ description: '', qty: 1, unitPrice: 0, vatRate: state.settings.defaultVatRate, discount: 0 }];
+      
+      app.innerHTML = `
+        <h1 style="margin-bottom: 24px;">${invoice ? 'Edit Invoice' : 'New Invoice'}</h1>
+        <div class="card">
+          <form id="invoiceForm" onsubmit="saveInvoice(event, '${invoiceId || ''}')">
+            <div class="grid grid-2">
+              <div class="form-group">
+                <label>Invoice Number *</label>
+                <input type="text" id="invoiceNumber" required value="${invoice?.number || generateInvoiceNumber()}">
+                <div class="error-message" id="invoiceNumberError"></div>
+              </div>
+              <div class="form-group">
+                <label>Client *</label>
+                <select id="invoiceClient" required>
+                  <option value="">Select a client</option>
+                  ${state.clients.map(c => `<option value="${c.id}" ${invoice?.clientId === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
+                </select>
+                <div class="error-message" id="invoiceClientError"></div>
+              </div>
+              <div class="form-group">
+                <label>Issue Date *</label>
+                <input type="date" id="issueDate" required value="${invoice?.issueDate || new Date().toISOString().split('T')[0]}">
+                <div class="error-message" id="issueDateError"></div>
+              </div>
+              <div class="form-group">
+                <label>Due Date *</label>
+                <input type="date" id="dueDate" required value="${invoice?.dueDate || ''}">
+                <div class="error-message" id="dueDateError"></div>
+              </div>
+            </div>
+
+            <h3 style="margin: 24px 0 12px 0;">Line Items</h3>
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th style="width: 40%">Description</th>
+                  <th style="width: 10%">Qty</th>
+                  <th style="width: 15%">Unit Price</th>
+                  <th style="width: 10%">VAT %</th>
+                  <th style="width: 10%">Discount %</th>
+                  <th style="width: 10%">Action</th>
+                </tr>
+              </thead>
+              <tbody id="itemsTableBody">
+                ${items.map((item, idx) => renderItemRow(item, idx)).join('')}
+              </tbody>
+            </table>
+            <button type="button" class="btn btn-secondary" onclick="addItemRow()" style="margin-top: 12px;">+ Add Item</button>
+
+            <div class="totals" id="invoiceTotals"></div>
+
+            <div class="form-group" style="margin-top: 24px;">
+              <label>Notes</label>
+              <textarea id="invoiceNotes" rows="3">${invoice?.notes || ''}</textarea>
+            </div>
+
+            <div style="display: flex; gap: 12px; margin-top: 24px;">
+              <button type="submit" class="btn btn-primary">Save Invoice</button>
+              <button type="button" class="btn btn-secondary" onclick="history.back()">Cancel</button>
+            </div>
+          </form>
+        </div>
+      `;
+
+      updateTotals();
+    }
+
+    function renderItemRow(item, idx) {
+      return `
+        <tr>
+          <td><input type="text" class="item-desc" value="${item.description}" required></td>
+          <td><input type="number" class="item-qty" value="${item.qty}" min="0" step="0.01" required></td>
+          <td><input type="number" class="item-price" value="${item.unitPrice}" min="0" step="0.01" required></td>
+          <td><input type="number" class="item-vat" value="${item.vatRate}" min="0" max="100" step="0.1" required></td>
+          <td><input type="number" class="item-discount" value="${item.discount}" min="0" max="100" step="0.1" required></td>
+          <td><button type="button" class="btn btn-danger" onclick="removeItemRow(this)">✕</button></td>
+        </tr>
+      `;
+    }
+
+    function addItemRow() {
+      const tbody = document.getElementById('itemsTableBody');
+      const newRow = renderItemRow({ description: '', qty: 1, unitPrice: 0, vatRate: state.settings.defaultVatRate, discount: 0 }, tbody.children.length);
+      tbody.insertAdjacentHTML('beforeend', newRow);
+      updateTotals();
+    }
+
+    function removeItemRow(btn) {
+      const tbody = document.getElementById('itemsTableBody');
+      if (tbody.children.length > 1) {
+        btn.closest('tr').remove();
+        updateTotals();
+      } else {
+        showToast('At least one item is required', 'error');
+      }
+    }
+
+    function updateTotals() {
+      const tbody = document.getElementById('itemsTableBody');
+      if (!tbody) return;
+
+      let net = 0;
+      let vat = 0;
+
+      Array.from(tbody.children).forEach(row => {
+        const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
+        const price = parseFloat(row.querySelector('.item-price').value) || 0;
+        const vatRate = parseFloat(row.querySelector('.item-vat').value) || 0;
+        const discount = parseFloat(row.querySelector('.item-discount').value) || 0;
+
+        const lineNet = qty * price * (1 - discount / 100);
+        const lineVat = lineNet * (vatRate / 100);
+        
+        net += lineNet;
+        vat += lineVat;
+      });
+
+      const gross = net + vat;
+      const totalsDiv = document.getElementById('invoiceTotals');
+      totalsDiv.innerHTML = `
+        <div class="totals-row">
+          <span>Net:</span>
+          <strong style="min-width: 120px; text-align: right;">${formatCurrency(net)}</strong>
+        </div>
+        <div class="totals-row">
+          <span>VAT:</span>
+          <strong style="min-width: 120px; text-align: right;">${formatCurrency(vat)}</strong>
+        </div>
+        <div class="totals-row final">
+          <span>Gross:</span>
+          <strong style="min-width: 120px; text-align: right;">${formatCurrency(gross)}</strong>
+        </div>
+      `;
+    }
+
+    function generateInvoiceNumber() {
+      const year = new Date().getFullYear();
+      const count = state.invoices.filter(i => i.number.includes(year)).length + 1;
+      return `INV-${year}-${count.toString().padStart(3, '0')}`;
+    }
+
+    function saveInvoice(event, invoiceId) {
+      event.preventDefault();
+
+      const number = document.getElementById('invoiceNumber').value.trim();
+      const clientId = document.getElementById('invoiceClient').value;
+      const issueDate = document.getElementById('issueDate').value;
+      const dueDate = document.getElementById('dueDate').value;
+      const notes = document.getElementById('invoiceNotes').value.trim();
+
+      // Validation
+      document.getElementById('invoiceNumberError').textContent = '';
+      document.getElementById('invoiceClientError').textContent = '';
+      document.getElementById('issueDateError').textContent = '';
+      document.getElementById('dueDateError').textContent = '';
+
+      let hasError = false;
+      if (!number) {
+        document.getElementById('invoiceNumberError').textContent = 'Invoice number is required';
+        hasError = true;
+      }
+      if (!clientId) {
+        document.getElementById('invoiceClientError').textContent = 'Client is required';
+        hasError = true;
+      }
+      if (!issueDate) {
+        document.getElementById('issueDateError').textContent = 'Issue date is required';
+        hasError = true;
+      }
+      if (!dueDate) {
+        document.getElementById('dueDateError').textContent = 'Due date is required';
+        hasError = true;
+      }
+
+      if (hasError) return;
+
+      const tbody = document.getElementById('itemsTableBody');
+      const items = Array.from(tbody.children).map(row => ({
+        description: row.querySelector('.item-desc').value,
+        qty: parseFloat(row.querySelector('.item-qty').value) || 0,
+        unitPrice: parseFloat(row.querySelector('.item-price').value) || 0,
+        vatRate: parseFloat(row.querySelector('.item-vat').value) || 0,
+        discount: parseFloat(row.querySelector('.item-discount').value) || 0
+      }));
+
+      if (invoiceId) {
+        const invoice = state.invoices.find(i => i.id === invoiceId);
+        Object.assign(invoice, { number, clientId, issueDate, dueDate, items, notes });
+        showToast('Invoice updated successfully');
+      } else {
+        state.invoices.push({
+          id: generateId(),
+          number,
+          clientId,
+          issueDate,
+          dueDate,
+          status: 'draft',
+          items,
+          notes
+        });
+        showToast('Invoice created successfully');
+      }
+
+      saveData();
+      location.hash = '#/invoices';
+    }
+
+    function deleteInvoice(invoiceId) {
+      confirmAction('Are you sure you want to delete this invoice?', () => {
+        state.invoices = state.invoices.filter(i => i.id !== invoiceId);
+        saveData();
+        showToast('Invoice deleted');
+        location.hash = '#/invoices';
+      });
+    }
+
+    // Settings
+    function renderSettings() {
+      const app = document.getElementById('app');
+      app.innerHTML = `
+        <h1 style="margin-bottom: 24px;">Settings</h1>
+        <div class="card" style="max-width: 600px;">
+          <form id="settingsForm" onsubmit="saveSettings(event)">
+            <div class="form-group">
+              <label>Company Name</label>
+              <input type="text" id="companyName" value="${state.settings.companyName}">
+            </div>
+            <div class="form-group">
+              <label>Company Email</label>
+              <input type="email" id="companyEmail" value="${state.settings.companyEmail}">
+            </div>
+            <div class="form-group">
+              <label>Company Address</label>
+              <textarea id="companyAddress" rows="3">${state.settings.companyAddress}</textarea>
+            </div>
+            <div class="form-group">
+              <label>Tax ID</label>
+              <input type="text" id="companyTaxId" value="${state.settings.taxId}">
+            </div>
+            <div class="form-group">
+              <label>Currency</label>
+              <select id="currency">
+                <option value="USD" ${state.settings.currency === 'USD' ? 'selected' : ''}>USD</option>
+                <option value="EUR" ${state.settings.currency === 'EUR' ? 'selected' : ''}>EUR</option>
+                <option value="GBP" ${state.settings.currency === 'GBP' ? 'selected' : ''}>GBP</option>
+                <option value="PLN" ${state.settings.currency === 'PLN' ? 'selected' : ''}>PLN</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Default VAT Rate (%)</label>
+              <input type="number" id="defaultVatRate" value="${state.settings.defaultVatRate}" min="0" max="100" step="0.1">
+            </div>
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+          </form>
+        </div>
+
+        <div class="card" style="max-width: 600px; margin-top: 20px;">
+          <h2 style="margin-bottom: 16px;">Data Management</h2>
+          <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+            <button class="btn btn-secondary" onclick="exportData()">Export JSON</button>
+            <button class="btn btn-secondary" onclick="importData()">Import JSON</button>
+            <button class="btn btn-danger" onclick="clearAllData()">Clear All Data</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function saveSettings(event) {
+      event.preventDefault();
+      
+      state.settings.companyName = document.getElementById('companyName').value;
+      state.settings.companyEmail = document.getElementById('companyEmail').value;
+      state.settings.companyAddress = document.getElementById('companyAddress').value;
+      state.settings.taxId = document.getElementById('companyTaxId').value;
+      state.settings.currency = document.getElementById('currency').value;
+      state.settings.defaultVatRate = parseFloat(document.getElementById('defaultVatRate').value) || 0;
+      
+      saveData();
+      showToast('Settings saved successfully');
+    }
+
+    function exportData() {
+      const dataStr = JSON.stringify(state, null, 2);
+      const dataBlob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(dataBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `invoice-pilot-export-${new Date().toISOString().split('T')[0]}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast('Data exported successfully');
+    }
+
+    function importData() {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'application/json';
+      input.onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          try {
+            const imported = JSON.parse(event.target.result);
+            confirmAction('This will replace all current data. Continue?', () => {
+              state = imported;
+              saveData();
+              showToast('Data imported successfully');
+              handleRoute();
+            });
+          } catch (error) {
+            showToast('Invalid JSON file', 'error');
+          }
+        };
+        reader.readAsText(file);
+      };
+      input.click();
+    }
+
+    function clearAllData() {
+      confirmAction('This will delete all clients and invoices. This cannot be undone. Continue?', () => {
+        state.clients = [];
+        state.invoices = [];
+        saveData();
+        showToast('All data cleared');
+        location.hash = '#/dashboard';
+      });
+    }
+
+    // Empty state helper
+    function renderEmptyState(message) {
+      return `
+        <div class="empty-state">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+          </svg>
+          <p>${message}</p>
+        </div>
+      `;
+    }
+
+    // Start app
+    init();
+  </script>
+</body>
+</html>

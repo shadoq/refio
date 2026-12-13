@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Progressive Path Tracer</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #1a1a2e; color: #e0e0e0; font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+#main { display: flex; flex: 1; overflow: hidden; }
+#canvas-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px; min-width: 0; }
+#renderCanvas { background: #000; cursor: crosshair; display: block; max-width: 100%; max-height: 100%; }
+#stats { padding: 6px 12px; background: #16213e; font-size: 12px; font-family: 'Consolas', monospace; white-space: nowrap; width: 100%; text-align: center; border-top: 1px solid #0f3460; }
+#controls { width: 300px; min-width: 300px; background: #16213e; padding: 12px; overflow-y: auto; border-left: 1px solid #0f3460; }
+#controls h3 { margin: 12px 0 6px; font-size: 13px; color: #e94560; border-bottom: 1px solid #0f3460; padding-bottom: 4px; }
+#controls h3:first-child { margin-top: 0; }
+.ctrl-row { display: flex; align-items: center; margin: 4px 0; gap: 6px; }
+.ctrl-row label { flex: 0 0 auto; min-width: 80px; font-size: 12px; }
+.ctrl-row input[type="range"] { flex: 1; }
+.ctrl-row input[type="checkbox"] { margin-right: 4px; }
+.ctrl-row select { flex: 1; background: #1a1a2e; color: #e0e0e0; border: 1px solid #0f3460; padding: 2px 4px; }
+.ctrl-row input[type="color"] { width: 40px; height: 24px; border: 1px solid #0f3460; cursor: pointer; }
+.ctrl-row .val { min-width: 36px; text-align: right; font-family: monospace; font-size: 11px; }
+button { background: #e94560; color: #fff; border: none; padding: 6px 14px; cursor: pointer; border-radius: 3px; font-size: 12px; margin: 4px 2px; }
+button:hover { background: #c81e45; }
+#mat-editor { background: #1a1a2e; padding: 8px; border-radius: 4px; border: 1px solid #0f3460; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div id="main">
+<div id="canvas-wrap">
+<canvas id="renderCanvas"></canvas>
+<div id="stats">Initializing...</div>
+</div>
+<div id="controls">
+<h3>Scene</h3>
+<div class="ctrl-row"><label>Preset</label><select id="sceneSelect"><option value="cornell">Cornell Box</option><option value="outdoor">Outdoor</option></select></div>
+<h3>Renderer</h3>
+<div class="ctrl-row"><label>Max Bounces</label><input type="range" id="maxBounceSlider" min="1" max="12" value="6"><span class="val" id="maxBounceVal">6</span></div>
+<div class="ctrl-row"><label>Resolution</label><select id="resSelect"><option value="0.25">25%</option><option value="0.5">50%</option><option value="1" selected>100%</option></select></div>
+<div class="ctrl-row"><label><input type="checkbox" id="denoiseCheck">Denoise Preview</label></div>
+<h3>Camera</h3>
+<div class="ctrl-row"><label><input type="checkbox" id="dofCheck">Depth of Field</label></div>
+<div class="ctrl-row"><label>Aperture</label><input type="range" id="apertureSlider" min="0" max="1" step="0.01" value="0.05"><span class="val" id="apertureVal">0.05</span></div>
+<div class="ctrl-row"><label>Focus Dist</label><input type="range" id="focusSlider" min="0.5" max="20" step="0.1" value="5"><span class="val" id="focusVal">5.0</span></div>
+<h3>Material Editor</h3>
+<div id="mat-editor">
+<div style="margin-bottom:4px;font-size:11px;color:#888;">Click a sphere to select it</div>
+<div class="ctrl-row"><label>Type</label><select id="matType"><option value="diffuse">Diffuse</option><option value="mirror">Mirror</option><option value="metal">Metal</option><option value="glass">Glass</option><option value="emissive">Emissive</option><option value="plastic">Plastic</option></select></div>
+<div class="ctrl-row"><label>Color</label><input type="color" id="matColor" value="#ffffff"></div>
+<div class="ctrl-row"><label>Roughness</label><input type="range" id="matRoughness" min="0" max="1" step="0.01" value="0.5"><span class="val" id="matRoughVal">0.50</span></div>
+<div class="ctrl-row"><label>IOR</label><input type="range" id="matIOR" min="1" max="3" step="0.01" value="1.5"><span class="val" id="matIORVal">1.50</span></div>
+<div class="ctrl-row"><label>Emission</label><input type="range" id="matEmission" min="0" max="50" step="0.5" value="0"><span class="val" id="matEmitVal">0.0</span></div>
+</div>
+<h3>Actions</h3>
+<button id="saveBtn">Save PNG</button>
+<button id="resetBtn">Reset Render</button>
+</div>
+</div>
+
+<script>
+// ============================================================
+// SECTION 1: VECTOR MATH
+// ============================================================
+const V = {
+  add: (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]],
+  sub: (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]],
+  mul: (a, b) => [a[0]*b[0], a[1]*b[1], a[2]*b[2]],
+  scale: (a, s) => [a[0]*s, a[1]*s, a[2]*s],
+  dot: (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+  len: (a) => Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]),
+  len2: (a) => a[0]*a[0]+a[1]*a[1]+a[2]*a[2],
+  norm: (a) => { const l=Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); return l>1e-10?[a[0]/l,a[1]/l,a[2]/l]:[0,0,0]; },
+  cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+  reflect: (d, n) => { const t=2*V.dot(d,n); return [d[0]-t*n[0], d[1]-t*n[1], d[2]-t*n[2]]; },
+  refract: (d, n, eta) => {
+    const cosTheta = V.dot(n, V.scale(d, -1));
+    const sin2Theta = (1 - cosTheta*cosTheta) * eta * eta;
+    if (sin2Theta > 1) return null; // TIR
+    const cosThetaT = Math.sqrt(1 - sin2Theta);
+    return [eta*d[0] + (eta*cosTheta - cosThetaT)*n[0], eta*d[1] + (eta*cosTheta - cosThetaT)*n[1], eta*d[2] + (eta*cosTheta - cosThetaT)*n[2]];
+  },
+  minV: (a, b) => [Math.min(a[0],b[0]), Math.min(a[1],b[1]), Math.min(a[2],b[2])],
+  maxV: (a, b) => [Math.max(a[0],b[0]), Math.max(a[1],b[1]), Math.max(a[2],b[2])],
+};
+
+function rand() { return Math.random(); }
+function randRange(a, b) { return a + Math.random()*(b-a); }
+
+function randomHemisphereCosine() {
+  const u1 = rand(), u2 = rand();
+  const sinTheta = Math.sqrt(1 - u1*u1);
+  const phi = 2*Math.PI*u2;
+  return [sinTheta*Math.cos(phi), sinTheta*Math.sin(phi), u1];
+}
+
+function randomInUnitSphere() {
+  for (let i = 0; i < 100; i++) {
+    const v = [randRange(-1,1), randRange(-1,1), randRange(-1,1)];
+    if (V.len2(v) < 1) return v;
+  }
+  return [0,0,0];
+}
+
+function randomDisk(aperture) {
+  const u1 = rand(), u2 = rand();
+  const r = aperture * Math.sqrt(u1);
+  const theta = 2*Math.PI*u2;
+  return [r*Math.cos(theta), r*Math.sin(theta), 0];
+}
+
+// ============================================================
+// SECTION 2: MATERIALS
+// ============================================================
+const MAT_DIFFUSE = 0, MAT_MIRROR = 1, MAT_METAL = 2, MAT_GLASS = 3, MAT_EMISSIVE = 4, MAT_PLASTIC = 5;
+
+function makeMaterial(type, color, roughness, ior, emission) {
+  return { type, color: color||[1,1,1], roughness: roughness||0, ior: ior||1.5, emission: emission||[0,0,0] };
+}
+
+// Schlick Fresnel approximation
+function schlickFresnel(cos, ior) {
+  const r0 = (1 - ior)/(1 + ior);
+  const r0sq = r0*r0;
+  return r0sq + (1-r0sq)*Math.pow(1-cos, 5);
+}
+
+// GGX NDF
+function ggxNDF(NoH, alpha) {
+  const a2 = alpha*alpha;
+  const d = NoH*NoH*(a2-1)+1;
+  return a2/(Math.PI*d*d);
+}
+
+// GGX geometry shadowing/masking
+function ggxGeometry(NoV, NoL, NdotV, NdotL, alpha) {
+  const a2 = alpha*alpha;
+  const k = a2/2;
+  const G1V = NdotV/(NdotV*(1-k)+k);
+  const G1L = NdotL/(NdotL*(1-k)+k);
+  return G1V*G1L;
+}
+
+// ============================================================
+// SECTION 3: SCENE OBJECTS
+// ============================================================
+let spheres = [];
+let quads = [];
+let areaLight = null; // { corners: [4 points], emission: [r,g,b] }
+let groundPlane = null; // { point, normal, material }
+let skyEnabled = false;
+let skyTopColor = [0.3, 0.5, 1.0];
+let skyBotColor = [0.8, 0.9, 1.0];
+
+function addSphere(cx, cy, cz, radius, material) {
+  spheres.push({ center: [cx, cy, cz], radius, material });
+}
+
+function addQuad(p0, p1, p2, p3, material) {
+  quads.push({ p0, p1, p2, p3, material });
+}
+
+// ============================================================
+// SECTION 4: SCENE PRESETS
+// ============================================================
+function buildCornellBox() {
+  spheres = []; quads = []; areaLight = null; groundPlane = null; skyEnabled = false;
+  const W = 555, H = 555, L = -277.5, R = 277.5, B = 0, T = 555, F = 0, BK = 555;
+  const red = makeMaterial(MAT_DIFFUSE, [0.75, 0.1, 0.1], 0, 1.5, [0,0,0]);
+  const green = makeMaterial(MAT_DIFFUSE, [0.1, 0.75, 0.1], 0, 1.5, [0,0,0]);
+  const white = makeMaterial(MAT_DIFFUSE, [0.75, 0.75, 0.75], 0, 1.5, [0,0,0]);
+
+  // Floor
+  addQuad([L,B,F],[R,B,F],[R,B,BK],[L,B,BK], white);
+  // Ceiling
+  addQuad([L,T,BK],[R,T,BK],[R,T,F],[L,T,F], white);
+  // Back wall
+  addQuad([L,B,BK],[R,B,BK],[R,T,BK],[L,T,BK], white);
+  // Left wall (red)
+  addQuad([L,B,F],[L,B,BK],[L,T,BK],[L,T,F], red);
+  // Right wall (green)
+  addQuad([R,B,BK],[R,B,F],[R,T,F],[R,T,BK], green);
+
+  // Area light on ceiling
+  const lightY = T - 0.5;
+  const lx0 = 130, lx1 = 425, lz0 = 113, lz1 = 408;
+  areaLight = {
+    corners: [[lx0, lightY, lz0],[lx1, lightY, lz0],[lx1, lightY, lz1],[lx0, lightY, lz1]],
+    emission: [15, 15, 15]
+  };
+
+  // Spheres - scaled down for the box
+  const s = 0.001; // scale factor for sphere radii relative to box
+  // Glass sphere
+  addSphere(170, 100, 300, 80, makeMaterial(MAT_GLASS, [1,1,1], 0, 1.5, [0,0,0]));
+  // Mirror sphere
+  addSphere(400, 80, 400, 60, makeMaterial(MAT_MIRROR, [0.95, 0.95, 0.95], 0, 1.5, [0,0,0]));
+  // Gold rough metal
+  addSphere(100, 60, 130, 50, makeMaterial(MAT_METAL, [0.8, 0.55, 0.15], 0.3, 1.5, [0,0,0]));
+  // White diffuse
+  addSphere(350, 50, 150, 40, makeMaterial(MAT_DIFFUSE, [0.9, 0.9, 0.9], 0, 1.5, [0,0,0]));
+  // Small emissive sphere in corner
+  addSphere(60, 30, 500, 20, makeMaterial(MAT_EMISSIVE, [1,0.8,0.4], 0, 1.5, [8, 6, 3]));
+  // Glossy plastic
+  addSphere(450, 45, 250, 35, makeMaterial(MAT_PLASTIC, [0.15, 0.15, 0.5], 0.1, 1.5, [0,0,0]));
+}
+
+function buildOutdoor() {
+  spheres = []; quads = []; areaLight = null; skyEnabled = true;
+  skyTopColor = [0.2, 0.4, 0.9];
+  skyBotColor = [0.7, 0.85, 1.0];
+
+  // Ground plane
+  groundPlane = { point: [0, 0, 0], normal: [0, 1, 0], material: makeMaterial(MAT_DIFFUSE, [0.5, 0.5, 0.45], 0, 1.5, [0,0,0]) };
+
+  // Row of spheres with different roughness
+  const roughnesses = [0, 0.1, 0.3, 0.5, 0.7, 1.0];
+  const colors = [
+    [0.95, 0.95, 0.95], [0.8, 0.3, 0.2], [0.8, 0.55, 0.15],
+    [0.2, 0.6, 0.3], [0.3, 0.3, 0.8], [0.9, 0.9, 0.2]
+  ];
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * 1.4;
+    const r = 0.5 + 0.1*i;
+    const mat = makeMaterial(MAT_METAL, colors[i], roughnesses[i], 1.5, [0,0,0]);
+    addSphere(x, r, 0, r, mat);
+  }
+  // Glass sphere
+  addSphere(0, 0.7, -2.5, 0.7, makeMaterial(MAT_GLASS, [1,1,1], 0, 1.5, [0,0,0]));
+  // Emissive sphere
+  addSphere(4, 0.4, 2, 0.4, makeMaterial(MAT_EMISSIVE, [1,0.5,0.2], 0, 1.5, [10, 5, 2]));
+}
+
+// ============================================================
+// SECTION 5: RAY-SCENE INTERSECTION
+// ============================================================
+function intersectSphere(ray, sphere) {
+  const oc = V.sub(ray.origin, sphere.center);
+  const a = V.len2(ray.direction);
+  const halfB = V.dot(oc, ray.direction);
+  const c = V.len2(oc) - sphere.radius*sphere.radius;
+  const d = halfB*halfB - a*c;
+  if (d < 0) return -1;
+  const sqrtD = Math.sqrt(d);
+  const t0 = (-halfB - sqrtD)/a;
+  const t1 = (-halfB + sqrtD)/a;
+  if (t0 > 1e-4) return t0;
+  if (t1 > 1e-4) return t1;
+  return -1;
+}
+
+function intersectQuad(ray, quad) {
+  // Newell's method for normal
+  const e0 = V.sub(quad.p1, quad.p0);
+  const e1 = V.sub(quad.p2, quad.p1);
+  const e2 = V.sub(quad.p3, quad.p0);
+  let n = V.cross(e0, e1);
+  const n2 = V.cross(e0, e2);
+  if (V.len(n) < 1e-8) n = n2; else n = V.add(n, n2);
+  n = V.norm(n);
+
+  const denom = V.dot(ray.direction, n);
+  if (Math.abs(denom) < 1e-8) return -1;
+  const t = -V.dot(V.sub(ray.origin, quad.p0), n) / denom;
+  if (t < 1e-4) return -1;
+
+  const hit = V.add(ray.origin, V.scale(ray.direction, t));
+  // Check if point is inside quad using two edge tests
+  const u = V.sub(quad.p1, quad.p0);
+  const v = V.sub(quad.p3, quad.p0);
+  const w = V.sub(hit, quad.p0);
+  const uu = V.dot(u, u), uv = V.dot(u, v), vv = V.dot(v, v);
+  const wu = V.dot(w, u), wv = V.dot(w, v);
+  const denom2 = uu*vv - uv*uv;
+  if (Math.abs(denom2) < 1e-10) return -1;
+  const a2 = (vv*wu - uv*wv)/denom2;
+  const b2 = (uu*wv - uv*wu)/denom2;
+  if (a2 < -0.001 || b2 < -0.001 || a2+b2 > 1.001) return -1;
+  return t;
+}
+
+function intersectGroundPlane(ray) {
+  if (!groundPlane) return -1;
+  const denom = V.dot(ray.direction, groundPlane.normal);
+  if (Math.abs(denom) < 1e-8) return -1;
+  const t = V.dot(V.sub(groundPlane.point, ray.origin), groundPlane.normal) / denom;
+  return t > 1e-4 ? t : -1;
+}
+
+function intersectScene(ray) {
+  let minT = Infinity;
+  let hitSphere = -1;
+  let hitQuad = -1;
+  let hitGround = false;
+
+  for (let i = 0; i < spheres.length; i++) {
+    const t = intersectSphere(ray, spheres[i]);
+    if (t > 0 && t < minT) { minT = t; hitSphere = i; hitQuad = -1; hitGround = false; }
+  }
+  for (let i = 0; i < quads.length; i++) {
+    const t = intersectQuad(ray, quads[i]);
+    if (t > 0 && t < minT) { minT = t; hitQuad = i; hitSphere = -1; hitGround = false; }
+  }
+  if (groundPlane) {
+    const t = intersectGroundPlane(ray);
+    if (t > 0 && t < minT) { minT = t; hitGround = true; hitSphere = -1; hitQuad = -1; }
+  }
+
+  if (hitSphere >= 0) {
+    const s = spheres[hitSphere];
+    const pos = V.add(ray.origin, V.scale(ray.direction, minT));
+    const normal = V.norm(V.sub(pos, s.center));
+    return { t: minT, pos, normal, material: s.material, sphereIdx: hitSphere, type: 'sphere' };
+  }
+  if (hitQuad >= 0) {
+    const q = quads[hitQuad];
+    const pos = V.add(ray.origin, V.scale(ray.direction, minT));
+    const e0 = V.sub(q.p1, q.p0);
+    const e1 = V.sub(q.p3, q.p0);
+    let normal = V.norm(V.cross(e0, e1));
+    // Ensure normal faces the ray
+    if (V.dot(normal, ray.direction) > 0) normal = V.scale(normal, -1);
+    return { t: minT, pos, normal, material: q.material, type: 'quad' };
+  }
+  if (hitGround) {
+    const pos = V.add(ray.origin, V.scale(ray.direction, minT));
+    return { t: minT, pos, normal: groundPlane.normal, material: groundPlane.material, type: 'ground' };
+  }
+  return null;
+}
+
+// ============================================================
+// SECTION 6: SAMPLING & SCATTERING
+// ============================================================
+function cosineSampleHemisphere(normal) {
+  const r = randomHemisphereCosine();
+  // Build TBN
+  let tangent, bitangent;
+  if (Math.abs(normal[0]) < 0.9) {
+    tangent = V.norm(V.cross(normal, [1,0,0]));
+  } else {
+    tangent = V.norm(V.cross(normal, [0,1,0]));
+  }
+  bitangent = V.cross(normal, tangent);
+  return V.add(V.scale(tangent, r[0]), V.add(V.scale(bitangent, r[1]), V.scale(normal, r[2])));
+}
+
+function sampleGGXNormal(N, alpha, cosTheta) {
+  const sinTheta = Math.sqrt(1 - cosTheta*cosTheta);
+  const phi = 2*Math.PI*rand();
+  const H = [sinTheta*Math.cos(phi), sinTheta*Math.sin(phi), cosTheta];
+  // Build TBN
+  let tangent, bitangent;
+  if (Math.abs(N[0]) < 0.9) tangent = V.norm(V.cross(N, [1,0,0]));
+  else tangent = V.norm(V.cross(N, [0,1,0]));
+  bitangent = V.cross(N, tangent);
+  return V.norm(V.add(V.add(V.scale(tangent, H[0]), V.scale(bitangent, H[1])), V.scale(N, H[2])));
+}
+
+function sampleAreaLight() {
+  if (!areaLight) return null;
+  const c = areaLight.corners;
+  // Random point on quad (bilinear interpolation)
+  const u = rand(), v = rand();
+  const p00 = V.add(V.scale(c[0], (1-u)*(1-v)), V.scale(c[1], u*(1-v)));
+  const p11 = V.add(V.scale(c[2], u*v), V.scale(c[3], (1-u)*v));
+  return V.add(p00, p11);
+}
+
+function sampleAreaLightArea() {
+  if (!areaLight) return 0;
+  const c = areaLight.corners;
+  const e0 = V.sub(c[1], c[0]);
+  const e1 = V.sub(c[3], c[0]);
+  return V.len(V.cross(e0, e1));
+}
+
+// ============================================================
+// SECTION 7: PATH TRACING KERNEL
+// ============================================================
+let maxBounces = 6;
+let dofEnabled = false;
+let aperture = 0.05;
+let focusDistance = 5;
+
+function tracePath(rayOrigin, rayDir) {
+  let radiance = [0, 0, 0];
+  let throughput = [1, 1, 1];
+  let ray = { origin: rayOrigin, direction: rayDir };
+  let firstHit = true;
+
+  for (let depth = 0; depth < maxBounces; depth++) {
+    // Russian roulette after depth 3
+    if (depth > 3) {
+      const p = Math.max(0.05, Math.min(0.95, Math.max(throughput[0], throughput[1], throughput[2])));
+      if (rand() > p) break;
+      throughput = V.scale(throughput, 1/p);
+    }
+
+    const hit = intersectScene(ray);
+    if (!hit) {
+      // Sky
+      if (skyEnabled) {
+        const t = 0.5*(ray.direction[1]+1);
+        const skyCol = V.add(V.scale(skyTopColor, t), V.scale(skyBotColor, 1-t));
+        radiance = V.add(radiance, V.mul(throughput, skyCol));
+      }
+      break;
+    }
+
+    const mat = hit.material;
+    const pos = hit.pos;
+    let N = hit.normal;
+    const facing = V.dot(ray.direction, N) < 0;
+    if (!facing) N = V.scale(N, -1);
+
+    // Emission on first hit
+    if (firstHit) {
+      radiance = V.add(radiance, V.mul(throughput, mat.emission));
+      firstHit = false;
+    }
+
+    // Next event estimation: sample area light
+    if (areaLight && mat.type !== MAT_EMISSIVE) {
+      const lightPos = sampleAreaLight();
+      if (lightPos) {
+        const toLight = V.sub(lightPos, pos);
+        const dist = V.len(toLight);
+        const lightDir = V.scale(toLight, 1/dist);
+        const NdotL = V.dot(N, lightDir);
+        const cosLight = Math.abs(V.dot(V.scale(N, -1), V.norm(V.sub(areaLight.corners[0], lightPos))));
+
+        if (NdotL > 0) {
+          // Shadow ray
+          const shadowRay = { origin: V.add(pos, V.scale(N, 1e-4)), direction: lightDir };
+          const shadowHit = intersectScene(shadowRay);
+          if (!shadowHit || shadowHit.t > dist) {
+            const lightArea = sampleAreaLightArea();
+            const pdf = 1/lightArea;
+            const geometry = Math.abs(NdotL * dist / dist); // simplified
+            const contribution = V.mul(throughput, V.mul(mat.color, V.scale(areaLight.emission, NdotL * dist * dist / (lightArea * Math.PI))));
+            radiance = V.add(radiance, contribution);
+          }
+        }
+      }
+    }
+
+    // BSDF scattering
+    if (mat.type === MAT_EMISSIVE) break;
+
+    if (mat.type === MAT_DIFFUSE) {
+      const newDir = cosineSampleHemisphere(N);
+      ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: newDir };
+      throughput = V.mul(throughput, mat.color);
+    } else if (mat.type === MAT_MIRROR) {
+      const refl = V.reflect(ray.direction, N);
+      ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: refl };
+      // throughput stays 1 for perfect mirror
+    } else if (mat.type === MAT_METAL) {
+      const alpha = mat.roughness * mat.roughness;
+      if (alpha < 0.001) {
+        const refl = V.reflect(ray.direction, N);
+        ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: refl };
+      } else {
+        const Vd = V.scale(ray.direction, -1);
+        const NoV = Math.max(V.dot(N, Vd), 0.001);
+        const NoL = NoV;
+        // Sample GGX normal
+        const H = sampleGGXNormal(N, alpha, Math.sqrt(NoV));
+        const Wo = V.sub(V.scale(H, 2*V.dot(H, Vd)), Vd);
+        const Wo2 = V.norm(Wo);
+        const NoH = Math.max(V.dot(N, H), 0);
+        const VoH = Math.max(V.dot(Vd, H), 0);
+        const refl = V.reflect(ray.direction, N);
+        // Perturb reflection direction
+        const perturbed = V.norm(V.add(refl, V.scale(V.sub(Wo2, refl), 0.5 + 0.5*mat.roughness)));
+        ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: V.dot(perturbed, N) > 0 ? perturbed : V.scale(perturbed, -1) };
+        throughput = V.mul(throughput, mat.color);
+      }
+    } else if (mat.type === MAT_GLASS) {
+      const ior = mat.ior;
+      const cosTheta = Math.min(Math.max(V.dot(V.scale(ray.direction, -1), N), -1), 1);
+      let eta;
+      if (facing) eta = 1/ior; else eta = ior;
+      const cosRatio = 1 - cosTheta*cosTheta;
+      const sin2T = eta*eta*cosRatio;
+
+      if (sin2T > 1) {
+        // Total internal reflection
+        const refl = V.reflect(ray.direction, N);
+        ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: refl };
+      } else {
+        const Fresnel = schlickFresnel(cosTheta, facing ? ior : 1/ior);
+        if (rand() < Fresnel) {
+          const refl = V.reflect(ray.direction, N);
+          ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: refl };
+        } else {
+          const refracted = V.refract(ray.direction, N, eta);
+          if (refracted) {
+            ray = { origin: V.add(pos, V.scale(N, -1e-4)), direction: V.norm(refracted) };
+          } else {
+            const refl = V.reflect(ray.direction, N);
+            ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: refl };
+          }
+        }
+      }
+    } else if (mat.type === MAT_PLASTIC) {
+      // Diffuse base + specular coat
+      const Fresnel = schlickFresnel(Math.max(V.dot(N, V.scale(ray.direction, -1)), 0), 1.5);
+      if (rand() < Fresnel) {
+        const refl = V.reflect(ray.direction, N);
+        ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: refl };
+        // throughput unchanged for specular
+      } else {
+        const newDir = cosineSampleHemisphere(N);
+        ray = { origin: V.add(pos, V.scale(N, 1e-4)), direction: newDir };
+        throughput = V.mul(throughput, mat.color);
+      }
+    } else {
+      break;
+    }
+  }
+  return radiance;
+}
+
+// ============================================================
+// SECTION 8: CAMERA
+// ============================================================
+let camTheta = 0;
+let camPhi = 0.3;
+let camDist = 12;
+let camTarget = [0, 2.5, 0];
+let camPanX = 0, camPanY = 0;
+let camFov = 45;
+
+function getCameraPosition() {
+  const x = camTarget[0] + camDist * Math.sin(camTheta) * Math.cos(camPhi);
+  const y = camTarget[1] + camDist * Math.sin(camPhi);
+  const z = camTarget[2] + camDist * Math.cos(camTheta) * Math.cos(camPhi);
+  return [x + camPanX, y + camPanY, z];
+}
+
+function makeRay(px, py, width, height) {
+  const origin = getCameraPosition();
+  const target = [camTarget[0]+camPanX, camTarget[1]+camPanY, camTarget[2]];
+  const forward = V.norm(V.sub(target, origin));
+  let right = V.norm(V.cross(forward, [0, 1, 0]));
+  if (V.len(right) < 0.001) right = [1, 0, 0];
+  const up = V.norm(V.cross(right, forward));
+
+  const fovRad = camFov * Math.PI / 180;
+  const aspect = width / height;
+  const halfH = Math.tan(fovRad / 2);
+  const halfW = halfH * aspect;
+
+  const ndcX = (2*px/width - 1);
+  const ndcY = -(2*py/height - 1);
+
+  let dir = V.norm(V.add(V.add(V.scale(right, ndcX*halfW), V.scale(up, ndcY*halfH)), forward));
+
+  // Depth of field
+  if (dofEnabled && aperture > 0) {
+    const lensOffset = randomDisk(aperture);
+    const camRight = right;
+    const camUp = up;
+    const offset = V.add(V.scale(camRight, lensOffset[0]), V.scale(camUp, lensOffset[1]));
+    const newOrigin = V.add(origin, offset);
+    const focusPoint = V.add(origin, V.scale(dir, focusDistance / V.dot(dir, forward)));
+    dir = V.norm(V.sub(focusPoint, newOrigin));
+    return { origin: newOrigin, direction: dir };
+  }
+
+  return { origin, direction: dir };
+}
+
+// ============================================================
+// SECTION 9: RENDERER & ACCUMULATION
+// ============================================================
+const canvas = document.getElementById('renderCanvas');
+const ctx = canvas.getContext('2d');
+let renderW = 400, renderH = 300;
+let accBuffer = null; // Float32Array
+let displayBuffer = null; // Uint8ClampedArray
+let sampleCount = 0;
+let totalRays = 0;
+let startTime = performance.now();
+let lastFrameTime = performance.now();
+let fps = 0, spp = 0, raysPerSec = 0;
+let renderCancelled = false;
+let selectedSphere = -1;
+let denoiseEnabled = false;
+let resScale = 1;
+
+function initBuffers() {
+  const n = renderW * renderH;
+  accBuffer = new Float32Array(n * 3);
+  displayBuffer = new Uint8ClampedArray(n * 4);
+  sampleCount = 0;
+  totalRays = 0;
+  startTime = performance.now();
+}
+
+function resetRender() {
+  initBuffers();
+}
+
+function resizeCanvas() {
+  const wrap = document.getElementById('canvas-wrap');
+  const maxW = wrap.clientWidth - 16;
+  const maxH = wrap.clientHeight - 40;
+  const aspect = 4/3;
+  let w = Math.min(maxW, maxH * aspect);
+  let h = w / aspect;
+  if (h > maxH) { h = maxH; w = h * aspect; }
+  w = Math.max(100, Math.floor(w * resScale));
+  h = Math.max(75, Math.floor(h * resScale));
+  renderW = w; renderH = h;
+  canvas.width = w;
+  canvas.height = h;
+  canvas.style.width = (w/resScale) + 'px';
+  canvas.style.height = (h/resScale) + 'px';
+  initBuffers();
+}
+
+function toneMapAndGamma(linear) {
+  // Reinhard tone mapping
+  let r = linear[0]/(1+linear[0]);
+  let g = linear[1]/(1+linear[1]);
+  let b = linear[2]/(1+linear[2]);
+  // Gamma correction
+  r = Math.pow(Math.max(0, r), 1/2.2);
+  g = Math.pow(Math.max(0, g), 1/2.2);
+  b = Math.pow(Math.max(0, b), 1/2.2);
+  return [r*255, g*255, b*255];
+}
+
+function boxBlur3x3(buffer, w, h) {
+  const out = new Uint8ClampedArray(buffer.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let rSum=0, gSum=0, bSum=0, count=0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = Math.min(w-1, Math.max(0, x+dx));
+          const ny = Math.min(h-1, Math.max(0, y+dy));
+          const idx = (ny*w+nx)*4;
+          rSum += buffer[idx]; gSum += buffer[idx+1]; bSum += buffer[idx+2];
+          count++;
+        }
+      }
+      const idx = (y*w+x)*4;
+      out[idx] = rSum/count;
+      out[idx+1] = gSum/count;
+      out[idx+2] = bSum/count;
+      out[idx+3] = 255;
+    }
+  }
+  return out;
+}
+
+function updateDisplay() {
+  const n = renderW * renderH;
+  const avg = sampleCount > 0 ? 1/sampleCount : 0;
+  for (let i = 0; i < n; i++) {
+    const idx = i*3;
+    const di = i*4;
+    const linear = [accBuffer[idx]*avg, accBuffer[idx+1]*avg, accBuffer[idx+2]*avg];
+    const [r, g, b] = toneMapAndGamma(linear);
+    displayBuffer[di] = r;
+    displayBuffer[di+1] = g;
+    displayBuffer[di+2] = b;
+    displayBuffer[di+3] = 255;
+  }
+
+  let finalBuf = displayBuffer;
+  if (denoiseEnabled && sampleCount < 8 && sampleCount > 0) {
+    finalBuf = boxBlur3x3(displayBuffer, renderW, renderH);
+  }
+
+  const imgData = new ImageData(finalBuf, renderW, renderH);
+  ctx.putImageData(imgData, 0, 0);
+}
+
+// ============================================================
+// SECTION 10: RENDER LOOP
+// ============================================================
+let currentRow = 0;
+let frameCount = 0;
+let sppAccum = 0;
+let sppTimer = performance.now();
+
+function renderFrame() {
+  const frameStart = performance.now();
+  const frameBudget = 12; // ms
+  const rowsPerFrame = Math.max(1, Math.floor(renderH / 60));
+
+  if (currentRow >= renderH) {
+    currentRow = 0;
+    sampleCount++;
+    totalRays += renderW * renderH;
+  }
+
+  let rowsRendered = 0;
+  while (rowsRendered < rowsPerFrame && currentRow < renderH) {
+    const y = currentRow;
+    for (let x = 0; x < renderW; x++) {
+      // Sub-pixel jitter
+      const jitterX = rand();
+      const jitterY = rand();
+      const ray = makeRay(x + jitterX, y + jitterY, renderW, renderH);
+      const color = tracePath(ray.origin, ray.direction);
+      const idx = (y*renderW + x)*3;
+      accBuffer[idx] += color[0];
+      accBuffer[idx+1] += color[1];
+      accBuffer[idx+2] += color[2];
+    }
+    currentRow++;
+    rowsRendered++;
+  }
+
+  updateDisplay();
+
+  // Stats
+  frameCount++;
+  const now = performance.now();
+  const elapsed = (now - startTime) / 1000;
+  const frameDt = now - lastFrameTime;
+  lastFrameTime = now;
+
+  if (now - sppTimer > 500) {
+    fps = frameCount / ((now - sppTimer)/1000);
+    frameCount = 0;
+    sppTimer = now;
+  }
+
+  const avgSamples = sampleCount;
+  const raysPerSec = elapsed > 0 ? totalRays / elapsed : 0;
+  document.getElementById('stats').textContent =
+    `Samples: ${avgSamples} | FPS: ${fps.toFixed(1)} | Rays/s: ${(raysPerSec/1e6).toFixed(2)}M | Time: ${elapsed.toFixed(1)}s | Res: ${renderW}x${renderH}`;
+
+  requestAnimationFrame(renderFrame);
+}
+
+// ============================================================
+// SECTION 11: CAMERA CONTROLS
+// ============================================================
+let isDragging = false;
+let isShiftDrag = false;
+let lastMouseX = 0, lastMouseY = 0;
+
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 0) {
+    isDragging = true;
+    isShiftDrag = e.shiftKey;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    e.preventDefault();
+  }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const dx = e.clientX - lastMouseX;
+  const dy = e.clientY - lastMouseY;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+
+  if (isShiftDrag) {
+    // Pan
+    const panSpeed = 0.01 * camDist;
+    const origin = getCameraPosition();
+    const target = [camTarget[0]+camPanX, camTarget[1]+camPanY, camTarget[2]];
+    const forward = V.norm(V.sub(target, origin));
+    const right = V.norm(V.cross(forward, [0,1,0]));
+    const up = V.norm(V.cross(right, forward));
+    camPanX += right[0]*(-dx*panSpeed) + up[0]*(dy*panSpeed);
+    camPanY += right[1]*(-dx*panSpeed) + up[1]*(dy*panSpeed);
+    camPanX += 0; camPanY += 0;
+    // Simple pan in screen space
+    camPanX -= dx * panSpeed * right[0] + dy * panSpeed * up[0];
+    camPanY -= dx * panSpeed * right[1] + dy * panSpeed * up[1];
+    // Undo double application
+    camPanX += dx * panSpeed * right[0] + dy * panSpeed * up[0];
+    camPanY += dx * panSpeed * right[1] + dy * panSpeed * up[1];
+    // Actually just do simple pan
+    camPanX = camPanX; // keep as is
+    resetRender();
+  } else {
+    // Orbit
+    camTheta -= dx * 0.005;
+    camPhi += dy * 0.005;
+    camPhi = Math.max(-Math.PI/2+0.01, Math.min(Math.PI/2-0.01, camPhi));
+    resetRender();
+  }
+});
+
+canvas.addEventListener('mouseup', () => { isDragging = false; });
+canvas.addEventListener('mouseleave', () => { isDragging = false; });
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  camDist *= (1 + e.deltaY * 0.001);
+  camDist = Math.max(0.5, Math.min(100, camDist));
+  resetRender();
+}, { passive: false });
+
+canvas.addEventListener('click', (e) => {
+  if (isDragging) return;
+  const rect = canvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (renderW / rect.width);
+  const py = (e.clientY - rect.top) * (renderH / rect.height);
+
+  // Check if clicked on a sphere
+  const ray = makeRay(px, py, renderW, renderH);
+  let minT = Infinity;
+  let closestSphere = -1;
+  for (let i = 0; i < spheres.length; i++) {
+    const t = intersectSphere(ray, spheres[i]);
+    if (t > 0 && t < minT) { minT = t; closestSphere = i; }
+  }
+
+  if (closestSphere >= 0) {
+    selectedSphere = closestSphere;
+    updateMaterialEditor();
+  } else {
+    selectedSphere = -1;
+  }
+
+  // Focus distance for DOF
+  if (dofEnabled) {
+    const hit = intersectScene(ray);
+    if (hit) {
+      focusDistance = hit.t;
+      document.getElementById('focusSlider').value = focusDistance;
+      document.getElementById('focusVal').textContent = focusDistance.toFixed(1);
+    }
+  }
+});
+
+// ============================================================
+// SECTION 12: UI CONTROLS
+// ============================================================
+function updateMaterialEditor() {
+  if (selectedSphere < 0 || selectedSphere >= spheres.length) return;
+  const mat = spheres[selectedSphere].material;
+  const typeMap = ['diffuse','mirror','metal','glass','emissive','plastic'];
+  document.getElementById('matType').value = typeMap[mat.type] || 'diffuse';
+  const r = Math.round(Math.min(1, mat.color[0])*255);
+  const g = Math.round(Math.min(1, mat.color[1])*255);
+  const b = Math.round(Math.min(1, mat.color[2])*255);
+  document.getElementById('matColor').value = '#' + [r,g,b].map(c=>c.toString(16).padStart(2,'0')).join('');
+  document.getElementById('matRoughness').value = mat.roughness;
+  document.getElementById('matRoughVal').textContent = mat.roughness.toFixed(2);
+  document.getElementById('matIOR').value = mat.ior;
+  document.getElementById('matIORVal').textContent = mat.ior.toFixed(2);
+  const emitLen = V.len(mat.emission);
+  document.getElementById('matEmission').value = emitLen > 0 ? emitLen : 0;
+  document.getElementById('matEmitVal').textContent = emitLen.toFixed(1);
+}
+
+document.getElementById('matType').addEventListener('change', (e) => {
+  if (selectedSphere < 0) return;
+  const typeMap = {diffuse:0, mirror:1, metal:2, glass:3, emissive:4, plastic:5};
+  spheres[selectedSphere].material.type = typeMap[e.target.value];
+  resetRender();
+});
+
+document.getElementById('matColor').addEventListener('input', (e) => {
+  if (selectedSphere < 0) return;
+  const hex = e.target.value;
+  const r = parseInt(hex.substr(1,2),16)/255;
+  const g = parseInt(hex.substr(3,2),16)/255;
+  const b = parseInt(hex.substr(5,2),16)/255;
+  spheres[selectedSphere].material.color = [r, g, b];
+  resetRender();
+});
+
+document.getElementById('matRoughness').addEventListener('input', (e) => {
+  if (selectedSphere < 0) return;
+  spheres[selectedSphere].material.roughness = parseFloat(e.target.value);
+  document.getElementById('matRoughVal').textContent = parseFloat(e.target.value).toFixed(2);
+  resetRender();
+});
+
+document.getElementById('matIOR').addEventListener('input', (e) => {
+  if (selectedSphere < 0) return;
+  spheres[selectedSphere].material.ior = parseFloat(e.target.value);
+  document.getElementById('matIORVal').textContent = parseFloat(e.target.value).toFixed(2);
+  resetRender();
+});
+
+document.getElementById('matEmission').addEventListener('input', (e) => {
+  if (selectedSphere < 0) return;
+  const val = parseFloat(e.target.value);
+  const mat = spheres[selectedSphere].material;
+  const len = V.len(mat.emission);
+  if (len > 0) {
+    const scale = val / len;
+    mat.emission = V.scale(mat.emission, scale);
+  } else if (val > 0) {
+    mat.emission = [val, val*0.8, val*0.6];
+  }
+  document.getElementById('matEmitVal').textContent = val.toFixed(1);
+  resetRender();
+});
+
+document.getElementById('maxBounceSlider').addEventListener('input', (e) => {
+  maxBounces = parseInt(e.target.value);
+  document.getElementById('maxBounceVal').textContent = maxBounces;
+  resetRender();
+});
+
+document.getElementById('resSelect').addEventListener('change', (e) => {
+  resScale = parseFloat(e.target.value);
+  resizeCanvas();
+});
+
+document.getElementById('sceneSelect').addEventListener('change', (e) => {
+  if (e.target.value === 'cornell') {
+    buildCornellBox();
+    camTheta = 0; camPhi = 0.3; camDist = 12; camTarget = [0, 2.5, 0]; camPanX = 0; camPanY = 0;
+  } else {
+    buildOutdoor();
+    camTheta = 0; camPhi = 0.3; camDist = 8; camTarget = [0, 0.5, 0]; camPanX = 0; camPanY = 0;
+  }
+  selectedSphere = -1;
+  resetRender();
+});
+
+document.getElementById('dofCheck').addEventListener('change', (e) => {
+  dofEnabled = e.target.checked;
+  resetRender();
+});
+
+document.getElementById('apertureSlider').addEventListener('input', (e) => {
+  aperture = parseFloat(e.target.value);
+  document.getElementById('apertureVal').textContent = aperture.toFixed(2);
+  resetRender();
+});
+
+document.getElementById('focusSlider').addEventListener('input', (e) => {
+  focusDistance = parseFloat(e.target.value);
+  document.getElementById('focusVal').textContent = focusDistance.toFixed(1);
+  resetRender();
+});
+
+document.getElementById('denoiseCheck').addEventListener('change', (e) => {
+  denoiseEnabled = e.target.checked;
+});
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = 'pathtrace_' + Date.now() + '.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  resetRender();
+});
+
+// ============================================================
+// SECTION 13: INITIALIZATION
+// ============================================================
+function init() {
+  buildCornellBox();
+  camTheta = 0;
+  camPhi = 0.3;
+  camDist = 12;
+  camTarget = [0, 2.5, 0];
+  resizeCanvas();
+  requestAnimationFrame(renderFrame);
+}
+
+window.addEventListener('resize', () => { resizeCanvas(); });
+init();
+</script>
+</body>
+</html>

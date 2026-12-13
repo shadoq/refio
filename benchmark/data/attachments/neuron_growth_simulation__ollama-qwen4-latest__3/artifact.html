@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Neural Network Visualization</title>
+  <script src="https://cdn.jsdelivr.net/npm/dat.gui@0.7.9/build/dat.gui.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #05070f;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      font-family: 'Courier New', monospace;
+      overflow: hidden;
+    }
+
+    canvas {
+      border: 1px solid rgba(0, 229, 255, 0.08);
+      box-shadow: 0 0 40px rgba(16, 26, 58, 0.8);
+    }
+
+    .dg.ac {
+      z-index: 1000 !important;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" width="800" height="800"></canvas>
+
+  <script>
+    // ========== SETUP ==========
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    // Color palette
+    const COLORS = {
+      bg: '#05070f',
+      bgGlow: '#101a3a',
+      branch: '#00e5ff',
+      accent: '#d6ff00',
+      synapse: '#ff2bd6',
+      pulse: '#fff36a',
+      ui: '#ffd400',
+      grid: 'rgba(0, 229, 255, 0.08)'
+    };
+
+    // Parameters with defaults
+    const params = {
+      neuronCount: 4,
+      growthSpeed: 2,
+      maxDepth: 6,
+      splitChance: 0.15,
+      curvature: 0.3,
+      maxLength: 150,
+      synapseDistance: 80,
+      synapseGlow: 15,
+      pulseSpeed: 3,
+      pulseFrequency: 0.02,
+      pulseBrightness: 20,
+      bgColor: COLORS.bg,
+      branchColor: COLORS.branch,
+      accentColor: COLORS.accent,
+      synapseColor: COLORS.synapse,
+      pulseColor: COLORS.pulse,
+      paused: false
+    };
+
+    // Data structures
+    let neurons = [];
+    let branches = [];
+    let synapses = [];
+    let pulses = [];
+    let frame = 0;
+
+    // ========== GUI SETUP ==========
+    const gui = new dat.GUI();
+    
+    const growthFolder = gui.addFolder('Growth');
+    growthFolder.add(params, 'neuronCount', 3, 6, 1).onChange(regenerate);
+    growthFolder.add(params, 'growthSpeed', 0.5, 5, 0.1);
+    growthFolder.add(params, 'maxDepth', 3, 8, 1);
+    growthFolder.add(params, 'splitChance', 0, 0.5, 0.01);
+    growthFolder.add(params, 'curvature', 0, 1, 0.01);
+    growthFolder.add(params, 'maxLength', 50, 300, 1);
+    growthFolder.open();
+
+    const synapseFolder = gui.addFolder('Synapses');
+    synapseFolder.add(params, 'synapseDistance', 30, 200, 1);
+    synapseFolder.add(params, 'synapseGlow', 5, 30, 1);
+    synapseFolder.open();
+
+    const pulseFolder = gui.addFolder('Pulses');
+    pulseFolder.add(params, 'pulseSpeed', 1, 10, 0.1);
+    pulseFolder.add(params, 'pulseFrequency', 0.005, 0.1, 0.001);
+    pulseFolder.add(params, 'pulseBrightness', 10, 40, 1);
+    pulseFolder.open();
+
+    const visualFolder = gui.addFolder('Visuals');
+    visualFolder.addColor(params, 'bgColor').onChange(() => {
+      COLORS.bg = params.bgColor;
+    });
+    visualFolder.addColor(params, 'branchColor').onChange(() => {
+      COLORS.branch = params.branchColor;
+    });
+    visualFolder.addColor(params, 'accentColor').onChange(() => {
+      COLORS.accent = params.accentColor;
+    });
+    visualFolder.addColor(params, 'synapseColor').onChange(() => {
+      COLORS.synapse = params.synapseColor;
+    });
+    visualFolder.addColor(params, 'pulseColor').onChange(() => {
+      COLORS.pulse = params.pulseColor;
+    });
+    visualFolder.open();
+
+    gui.add(params, 'paused').name('Pause/Resume');
+    gui.add({ regenerate: regenerate }, 'regenerate').name('Regenerate Network');
+    gui.add({ clear: clearCanvas }, 'clear').name('Clear Canvas');
+
+    // ========== NEURON GROWTH ==========
+    class Branch {
+      constructor(x, y, angle, depth, neuronId) {
+        this.segments = [{x, y}];
+        this.angle = angle;
+        this.depth = depth;
+        this.maxLength = params.maxLength * (1 - depth * 0.1);
+        this.length = 0;
+        this.growing = true;
+        this.neuronId = neuronId;
+        this.thickness = 1 + Math.random() * 1.5;
+      }
+
+      grow() {
+        if (!this.growing || this.length > this.maxLength) {
+          this.growing = false;
+          return;
+        }
+
+        const step = params.growthSpeed;
+        this.angle += (Math.random() - 0.5) * params.curvature;
+        
+        const last = this.segments[this.segments.length - 1];
+        const newX = last.x + Math.cos(this.angle) * step;
+        const newY = last.y + Math.sin(this.angle) * step;
+        
+        this.segments.push({x: newX, y: newY});
+        this.length += step;
+
+        // Branching
+        if (this.depth < params.maxDepth && Math.random() < params.splitChance) {
+          const branchAngle = this.angle + (Math.random() - 0.5) * Math.PI * 0.8;
+          branches.push(new Branch(newX, newY, branchAngle, this.depth + 1, this.neuronId));
+        }
+      }
+
+      getTip() {
+        return this.segments[this.segments.length - 1];
+      }
+
+      draw() {
+        if (this.segments.length < 2) return;
+
+        ctx.strokeStyle = this.depth === 0 ? COLORS.branch : COLORS.accent;
+        ctx.lineWidth = this.thickness;
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = this.depth === 0 ? COLORS.branch : COLORS.accent;
+        
+        ctx.beginPath();
+        ctx.moveTo(this.segments[0].x, this.segments[0].y);
+        
+        for (let i = 1; i < this.segments.length - 1; i++) {
+          const xc = (this.segments[i].x + this.segments[i + 1].x) / 2;
+          const yc = (this.segments[i].y + this.segments[i + 1].y) / 2;
+          ctx.quadraticCurveTo(this.segments[i].x, this.segments[i].y, xc, yc);
+        }
+        
+        ctx.lineTo(this.segments[this.segments.length - 1].x, this.segments[this.segments.length - 1].y);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+    }
+
+    class Neuron {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.id = Math.random();
+        this.branches = [];
+        this.generateBranches();
+      }
+
+      generateBranches() {
+        const numBranches = 3 + Math.floor(Math.random() * 4);
+        for (let i = 0; i < numBranches; i++) {
+          const angle = (Math.PI * 2 / numBranches) * i + (Math.random() - 0.5) * 0.5;
+          const branch = new Branch(this.x, this.y, angle, 0, this.id);
+          this.branches.push(branch);
+          branches.push(branch);
+        }
+      }
+
+      draw() {
+        ctx.fillStyle = COLORS.branch;
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = COLORS.branch;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+
+    // ========== SYNAPSE DETECTION ==========
+    class Synapse {
+      constructor(branch1, branch2) {
+        this.branch1 = branch1;
+        this.branch2 = branch2;
+        this.active = false;
+        this.intensity = 0;
+      }
+
+      checkDistance() {
+        const tip1 = this.branch1.getTip();
+        const tip2 = this.branch2.getTip();
+        const dx = tip1.x - tip2.x;
+        const dy = tip1.y - tip2.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        
+        if (distance < params.synapseDistance && !this.active) {
+          this.active = true;
+        }
+      }
+
+      update() {
+        if (this.active) {
+          this.intensity = Math.min(1, this.intensity + 0.05);
+          
+          // Spawn pulses occasionally
+          if (Math.random() < params.pulseFrequency) {
+            const fromBranch = Math.random() < 0.5 ? this.branch1 : this.branch2;
+            const toBranch = fromBranch === this.branch1 ? this.branch2 : this.branch1;
+            pulses.push(new Pulse(fromBranch, toBranch));
+          }
+        }
+      }
+
+      draw() {
+        if (!this.active || this.intensity < 0.1) return;
+
+        const tip1 = this.branch1.getTip();
+        const tip2 = this.branch2.getTip();
+        
+        ctx.strokeStyle = COLORS.synapse;
+        ctx.lineWidth = 1;
+        ctx.shadowBlur = params.synapseGlow * this.intensity;
+        ctx.shadowColor = COLORS.synapse;
+        ctx.globalAlpha = this.intensity * 0.6;
+        
+        ctx.beginPath();
+        ctx.moveTo(tip1.x, tip1.y);
+        ctx.lineTo(tip2.x, tip2.y);
+        ctx.stroke();
+        
+        ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+      }
+    }
+
+    // ========== PULSE ANIMATION ==========
+    class Pulse {
+      constructor(fromBranch, toBranch) {
+        this.fromBranch = fromBranch;
+        this.toBranch = toBranch;
+        this.progress = 0;
+        this.speed = params.pulseSpeed / 100;
+      }
+
+      update() {
+        this.progress += this.speed;
+        if (this.progress >= 1) {
+          return false; // Remove when complete
+        }
+        return true;
+      }
+
+      draw() {
+        const from = this.fromBranch.getTip();
+        const to = this.toBranch.getTip();
+        
+        const x = from.x + (to.x - from.x) * this.progress;
+        const y = from.y + (to.y - from.y) * this.progress;
+        
+        ctx.fillStyle = COLORS.pulse;
+        ctx.shadowBlur = params.pulseBrightness;
+        ctx.shadowColor = COLORS.pulse;
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+
+    // ========== RENDERING ==========
+    function drawBackground() {
+      ctx.fillStyle = COLORS.bg;
+      ctx.fillRect(0, 0, W, H);
+      
+      // Vignette effect
+      const gradient = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, W/2);
+      gradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      gradient.addColorStop(1, 'rgba(0, 0, 0, 0.7)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, W, H);
+      
+      // Subtle scanlines
+      ctx.fillStyle = COLORS.grid;
+      for (let y = 0; y < H; y += 4) {
+        ctx.fillRect(0, y, W, 1);
+      }
+    }
+
+    function updateSynapses() {
+      // Check for new synapses between nearby branch tips
+      for (let i = 0; i < branches.length; i++) {
+        for (let j = i + 1; j < branches.length; j++) {
+          const tip1 = branches[i].getTip();
+          const tip2 = branches[j].getTip();
+          const dx = tip1.x - tip2.x;
+          const dy = tip1.y - tip2.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          
+          if (distance < params.synapseDistance) {
+            // Check if synapse already exists
+            const exists = synapses.some(s => 
+              (s.branch1 === branches[i] && s.branch2 === branches[j]) ||
+              (s.branch1 === branches[j] && s.branch2 === branches[i])
+            );
+            
+            if (!exists) {
+              synapses.push(new Synapse(branches[i], branches[j]));
+            }
+          }
+        }
+      }
+    }
+
+    function animate() {
+      if (!params.paused) {
+        frame++;
+        
+        // Grow branches
+        if (frame < 300) {
+          branches.forEach(b => b.grow());
+        }
+        
+        // Update synapses
+        if (frame % 10 === 0) {
+          updateSynapses();
+        }
+        
+        // Update synapses
+        synapses.forEach(s => s.update());
+        
+        // Update pulses
+        pulses = pulses.filter(p => p.update());
+      }
+      
+      // Draw
+      drawBackground();
+      
+      neurons.forEach(n => {
+        n.draw();
+      });
+      
+      branches.forEach(b => b.draw());
+      synapses.forEach(s => s.draw());
+      pulses.forEach(p => p.draw());
+      
+      requestAnimationFrame(animate);
+    }
+
+    // ========== INITIALIZATION ==========
+    function regenerate() {
+      neurons = [];
+      branches = [];
+      synapses = [];
+      pulses = [];
+      frame = 0;
+      
+      const centerX = W / 2;
+      const centerY = H / 2;
+      const spread = 100;
+      
+      for (let i = 0; i < params.neuronCount; i++) {
+        const x = centerX + (Math.random() - 0.5) * spread;
+        const y = centerY + (Math.random() - 0.5) * spread;
+        neurons.push(new Neuron(x, y));
+      }
+    }
+
+    function clearCanvas() {
+      ctx.fillStyle = COLORS.bg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Start
+    regenerate();
+    animate();
+  </script>
+</body>
+</html>

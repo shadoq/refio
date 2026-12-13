@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2D Rigid-Body Physics Sandbox</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#14161c; overflow:hidden;
+               font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  #wrap { position:relative; width:100%; height:100%; }
+  canvas { display:block; width:100%; height:100%; }
+  .panel { position:absolute; background:rgba(22,25,33,0.88); color:#dfe4ee;
+           border:1px solid #3a4152; border-radius:10px; padding:10px 12px;
+           font-size:13px; user-select:none; backdrop-filter: blur(4px); }
+  #hud { left:12px; top:12px; min-width:190px; }
+  #hud .row { display:flex; justify-content:space-between; gap:14px; line-height:1.55; }
+  #hud .val { color:#8fd3ff; font-variant-numeric:tabular-nums; }
+  #hud canvas { margin-top:6px; background:#0e1015; border:1px solid #2c3140; border-radius:4px; }
+  #toolbar { left:50%; transform:translateX(-50%); bottom:12px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #toolbar button, #scenes button { background:#2a3040; color:#dfe4ee; border:1px solid #454e63;
+           border-radius:6px; padding:6px 10px; font-size:12.5px; cursor:pointer; }
+  #toolbar button:hover, #scenes button:hover { background:#39415a; }
+  #toolbar button.active { background:#3d6ea5; border-color:#5f93cc; color:#fff; }
+  #scenes { left:12px; top:170px; display:flex; flex-direction:column; gap:6px; }
+  #scenes button { text-align:left; }
+  #scenes button.active { background:#3d6ea5; border-color:#5f93cc; color:#fff; }
+  #help { right:12px; top:12px; max-width:300px; line-height:1.5; color:#aab3c5; }
+  #help b { color:#dfe4ee; }
+  .sep { width:1px; height:22px; background:#454e63; margin:0 4px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="view"></canvas>
+<div id="hud" class="panel">
+  <div class="row"><span>Bodies</span><span class="val" id="hudBodies">0</span></div>
+  <div class="row"><span>Contacts</span><span class="val" id="hudContacts">0</span></div>
+  <div class="row"><span>Step time</span><span class="val" id="hudStep">0.00 ms</span></div>
+  <div class="row"><span>FPS</span><span class="val" id="hudFps">0</span></div>
+  <div class="row"><span>Paused</span><span class="val" id="hudPaused">no</span></div>
+  <canvas id="graph" width="190" height="46"></canvas>
+</div>
+<div id="scenes" class="panel"></div>
+<div id="toolbar" class="panel"></div>
+<div id="help" class="panel">
+  <b>Left-drag</b> a body: spring-grab it.<br>
+  <b>Right-click</b>: spawn selected shape.<br>
+  <b>Middle-drag</b> / <b>Space+drag</b>: pan. <b>Wheel</b>: zoom.<br>
+  <b>Space</b>: pause &nbsp; <b>S</b>: step &nbsp; <b>R</b>: reset scene.<br>
+  <b>1-5</b>: scenes &nbsp; <b>C</b>: contacts &nbsp; <b>B</b>: boxes<br>
+  <b>V</b>: velocities &nbsp; <b>J</b>: joints &nbsp; <b>G</b>: grey sleepers<br>
+  <b>M</b>: slow-mo (0.25x)
+</div>
+</div>
+<script>
+"use strict";
+/* =====================================================================
+   A small but real 2D rigid-body physics engine, written from scratch.
+   - Shapes: circle, box, convex polygon (3-8 verts)
+   - Integration: semi-implicit Euler, fixed dt = 1/120 s with accumulator
+   - Broad phase: uniform spatial-hash grid over AABBs
+   - Narrow phase: SAT for polygons, analytic circle-circle / circle-poly,
+     2-point manifolds via reference/incident edge clipping
+   - Solver: sequential impulses, warm starting, accumulated clamping,
+     Coulomb friction, Baumgarte positional correction with slop
+   - Sleeping, joints (distance, revolute+motor, rope chains)
+   ===================================================================== */
+
+// ---------------------------------------------------------------- math ---
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+
+function vlen(x, y) { return Math.hypot(x, y); }
+
+// ------------------------------------------------------------- material ---
+// Default surface response for new bodies.
+const MAT = { friction: 0.55, restitution: 0.08, density: 1.0 };
+
+// ---------------------------------------------------------------- body ---
+class Body {
+  constructor(opts) {
+    opts = opts || {};
+    this.x = opts.x || 0;
+    this.y = opts.y || 0;
+    this.angle = opts.angle || 0;
+    this.vx = opts.vx || 0;
+    this.vy = opts.vy || 0;
+    this.av = opts.av || 0;                 // angular velocity
+    this.fx = 0; this.fy = 0; this.torque = 0;   // accumulated forces
+    this.friction = opts.friction !== undefined ? opts.friction : MAT.friction;
+    this.restitution = opts.restitution !== undefined ? opts.restitution : MAT.restitution;
+    this.color = opts.color || "#8fb7e6";
+    this.label = opts.label || "";
+    this.shape = opts.shape || "box";       // "circle" | "poly"
+    this.radius = opts.radius || 0;
+    this.verts = null;                      // local-space polygon vertices (CCW)
+    this.isStatic = !!opts.isStatic;
+    this.noCollide = opts.noCollide || null; // mask or null
+
+    if (this.shape === "circle") {
+      this.setCircleRadius(this.radius);
+    } else {
+      this.setPolygon(opts.verts);
+    }
+    if (opts.density !== undefined) this.density = opts.density;
+    else this.density = MAT.density;
+
+    // sleeping state
+    this.sleepTimer = 0;
+    this.sleeping = false;
+    this.allowSleep = opts.allowSleep !== undefined ? opts.allowSleep : true;
+
+    // solver bookkeeping
+    this.mass = 0; this.invMass = 0;
+    this.I = 0; this.invI = 0;
+    this.aabb = { l: 0, b: 0, r: 0, t: 0 };
+    this.gridKeys = [];
+    this.updateTransform();
+    this.computeMass();
+  }
+
+  setCircleRadius(r) {
+    this.shape = "circle";
+    this.radius = r;
+    this.verts = null;
+    this.updateTransform();
+    this.computeMass();
+  }
+
+  setPolygon(verts) {
+    this.shape = "poly";
+    // ensure CCW winding in screen coords (y down): signed area > 0 means CCW
+    let a = 0;
+    for (let i = 0; i < verts.length; i++) {
+      const p = verts[i], q = verts[(i + 1) % verts.length];
+      a += p.x * q.y - q.x * p.y;
+    }
+    if (a < 0) verts = verts.slice().reverse();
+    this.verts = verts;
+    this.updateTransform();
+    this.computeMass();
+  }
+
+  // Area & inertia of the polygon about its centroid, scaled by density.
+  computeMass() {
+    if (this.isStatic) {
+      this.mass = 0; this.invMass = 0; this.I = 0; this.invI = 0;
+      return;
+    }
+    if (this.shape === "circle") {
+      const r = this.radius;
+      this.mass = this.density * Math.PI * r * r;
+      this.I = 0.5 * this.mass * r * r;   // disc about centre
+    } else {
+      // polygon mass properties via edge integrals (convex, CCW)
+      let area = 0, cx = 0, cy = 0, inertia = 0;
+      const vs = this.verts, n = vs.length;
+      for (let i = 0; i < n; i++) {
+        const p = vs[i], q = vs[(i + 1) % n];
+        const cross = p.x * q.y - q.x * p.y;
+        area += cross;
+        cx += (p.x + q.x) * cross;
+        cy += (p.y + q.y) * cross;
+        const intx = p.x * p.x + p.x * q.x + q.x * q.x;
+        const inty = p.y * p.y + p.y * q.y + q.y * q.y;
+        inertia += cross * (intx + inty);
+      }
+      area *= 0.5;
+      cx /= (6 * area); cy /= (6 * area);
+      inertia *= this.density / 12;
+      this.mass = this.density * area;
+      this.I = inertia;
+      // shift inertia to centroid (verts are given about the origin = centroid)
+      // if the caller supplied verts not centred, re-centre them:
+      if (Math.abs(cx) > 1e-9 || Math.abs(cy) > 1e-9) {
+        for (const v of this.verts) { v.x -= cx; v.y -= cy; }
+        this.x += cx * Math.cos(this.angle) - cy * Math.sin(this.angle);
+        this.y += cx * Math.sin(this.angle) + cy * Math.cos(this.angle);
+        // recompute inertia about the new centroid position
+        let area2 = 0, inertia2 = 0;
+        for (let i = 0; i < this.verts.length; i++) {
+          const p = this.verts[i], q = this.verts[(i + 1) % this.verts.length];
+          const cross = p.x * q.y - q.x * p.y;
+          area2 += cross;
+          const intx = p.x * p.x + p.x * q.x + q.x * q.x;
+          const inty = p.y * p.y + p.y * q.y + q.y * q.y;
+          inertia2 += cross * (intx + inty);
+        }
+        area2 = Math.abs(area2 * 0.5);
+        inertia2 = Math.abs(inertia2 * this.density / 12);
+        this.mass = this.density * area2;
+        this.I = inertia2;
+      }
+    }
+    // floor of inertia so a degenerate sliver still behaves
+    this.I = Math.max(this.I, 1e-6);
+    this.invMass = 1 / this.mass;
+    this.invI = 1 / this.I;
+  }
+
+  updateTransform() {
+    const c = Math.cos(this.angle), s = Math.sin(this.angle);
+    this._cos = c; this._sin = s;
+    if (this.shape === "circle") {
+      const r = this.radius;
+      this.aabb.l = this.x - r; this.aabb.r = this.x + r;
+      this.aabb.b = this.y - r; this.aabb.t = this.y + r;
+    } else {
+      let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
+      const vs = this.verts;
+      for (let i = 0; i < vs.length; i++) {
+        const wx = this.x + vs[i].x * c - vs[i].y * s;
+        const wy = this.y + vs[i].x * s + vs[i].y * c;
+        if (wx < l) l = wx; if (wx > r) r = wx;
+        if (wy < b) b = wy; if (wy > t) t = wy;
+      }
+      this.aabb.l = l; this.aabb.r = r; this.aabb.b = b; this.aabb.t = t;
+    }
+  }
+
+  toWorld(lx, ly) {
+    return { x: this.x + lx * this._cos - ly * this._sin,
+             y: this.y + lx * this._sin + ly * this._cos };
+  }
+  toLocal(wx, wy) {
+    const dx = wx - this.x, dy = wy - this.y;
+    return { x: dx * this._cos + dy * this._sin,
+             y: -dx * this._sin + dy * this._cos };
+  }
+
+  speed2() { return this.vx * this.vx + this.vy * this.vy + this.av * this.av * 0.04; }
+
+  wake() {
+    if (this.sleeping) { this.sleeping = false; this.sleepTimer = 0; }
+  }
+
+  applyImpulse(ix, iy, px, py) {
+    if (this.isStatic || this.sleeping) return;
+    this.vx += ix * this.invMass;
+    this.vy += iy * this.invMass;
+    this.av += ((px - this.x) * iy - (py - this.y) * ix) * this.invI;
+  }
+}
+
+// ------------------------------------------------------ shape factories ---
+function makeBox(w, h, opts) {
+  opts = opts || {};
+  const hw = w / 2, hh = h / 2;
+  const verts = [ {x:-hw,y:-hh}, {x:hw,y:-hh}, {x:hw,y:hh}, {x:-hw,y:hh} ];
+  return new Body(Object.assign({ shape: "poly", verts }, opts));
+}
+function makeCircle(r, opts) {
+  return new Body(Object.assign({ shape: "circle", radius: r }, opts));
+}
+function makePolygon(n, r, opts) {
+  n = clamp(n | 0, 3, 8);
+  const verts = [];
+  const rot = Math.random() * TAU;
+  for (let i = 0; i < n; i++) {
+    const a = rot + i / n * TAU;
+    const rr = r * (0.85 + Math.random() * 0.3);
+    verts.push({ x: Math.cos(a) * rr, y: Math.sin(a) * rr });
+  }
+  return new Body(Object.assign({ shape: "poly", verts }, opts));
+}
+
+// ============================================================ BROADPHASE ==
+// Uniform spatial hash grid over AABBs.
+class GridBroadphase {
+  constructor(cellSize) {
+    this.cell = cellSize;
+    this.map = new Map();
+    this.pairs = [];
+    this.seen = new Set();
+  }
+  key(cx, cy) { return cx * 73856093 ^ cy * 19349663; }
+  clear() { this.map.clear(); this.pairs.length = 0; this.seen.clear(); }
+  insert(body, idx) {
+    const cs = this.cell;
+    const l = Math.floor(body.aabb.l / cs), r = Math.floor(body.aabb.r / cs);
+    const b = Math.floor(body.aabb.b / cs), t = Math.floor(body.aabb.t / cs);
+    body.gridKeys.length = 0;
+    for (let cx = l; cx <= r; cx++) {
+      for (let cy = b; cy <= t; cy++) {
+        const k = this.key(cx, cy);
+        body.gridKeys.push(k);
+        let arr = this.map.get(k);
+        if (!arr) { arr = []; this.map.set(k, arr); }
+        arr.push(idx);
+      }
+    }
+  }
+  build(bodies) {
+    this.clear();
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.isStatic && b.sleeping) continue;   // static sleepers still need cells below
+      this.insert(b, i);
+    }
+    // static bodies that are awake OR have awake neighbours must participate:
+    // simplest correct approach: insert all dynamic + all static bodies too.
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (!b.isStatic) continue;
+      // static bodies get inserted always (cheap) so dynamic ones can hit them
+      this.insert(b, i);
+    }
+    // dedupe pairs
+    for (const arr of this.map.values()) {
+      const n = arr.length;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          let a = arr[i], b = arr[j];
+          if (a === b) continue;
+          if (a > b) { const t = a; a = b; b = t; }
+          const pk = a * 100000 + b;
+          if (this.seen.has(pk)) continue;
+          this.seen.add(pk);
+          const A = bodies[a], B = bodies[b];
+          if (A.isStatic && B.isStatic) continue;
+          if (A.sleeping && B.sleeping) continue;
+          if (A.noCollide && (A.noCollide & 1) && (B.noCollide & 2)) continue;
+          this.pairs.push([A, B]);
+        }
+      }
+    }
+  }
+}
+
+// ============================================================ NARPHASE ====
+// Contact point between two bodies.
+function makeContact() {
+  return { px: 0, py: 0, pen: 0, pn: 0, pt: 0, massN: 0, massT: 0, bias: 0, velBias: 0 };
+}
+
+// Manifold: up to 2 points, normal points from A to B.
+function makeManifold(A, B) {
+  return { A, B, nx: 0, ny: 0, count: 0,
+           p: [makeContact(), makeContact()],
+           friction: 0, restitution: 0 };
+}
+
+// --- SAT for two convex polygons. Returns {nx,ny,depth} or null.
+// Normal is oriented from A to B.
+function satPolyPoly(A, B) {
+  const va = A.verts, vb = B.verts;
+  let bestDepth = Infinity, bnx = 0, bny = 0;
+  const test = (verts, other) => {
+    const n = verts.length;
+    for (let i = 0; i < n; i++) {
+      const p = verts[i], q = verts[(i + 1) % n];
+      // outward normal of edge (y-down screen coords, CCW winding): (dy, -dx)
+      let ax = q.y - p.y, ay = -(q.x - p.x);
+      const len = Math.hypot(ax, ay);
+      if (len < 1e-12) continue;
+      ax /= len; ay /= len;
+      // project both polys on axis
+      let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+      for (let j = 0; j < n; j++) {
+        const wx = A.x + va[j].x * A._cos - va[j].y * A._sin;
+        const wy = A.y + va[j].x * A._sin + va[j].y * A._cos;
+        const d = wx * ax + wy * ay;
+        if (d < minA) minA = d; if (d > maxA) maxA = d;
+      }
+      for (let j = 0; j < other.verts.length; j++) {
+        const wx = B.x + vb[j].x * B._cos - vb[j].y * B._sin;
+        const wy = B.y + vb[j].x * B._sin + vb[j].y * B._cos;
+        const d = wx * ax + wy * ay;
+        if (d < minB) minB = d; if (d > maxB) maxB = d;
+      }
+      const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
+      if (overlap <= 0) return false;
+      if (overlap < bestDepth) { bestDepth = overlap; bnx = ax; bny = ay; }
+    }
+    return true;
+  };
+  if (!test(va, B)) return null;
+  if (!test(vb, A)) return null;
+  // orient normal from A to B
+  if ((B.x - A.x) * bnx + (B.y - A.y) * bny < 0) { bnx = -bnx; bny = -bny; }
+  return { nx: bnx, ny: bny, depth: bestDepth };
+}
+
+// --- clip a segment against a plane: keep points with normal·p + offset <= 0
+function clipSegment(pts, nx, ny, offset) {
+  // pts: [{x,y}]; returns clipped list (0..2)
+  const out = [];
+  const d0 = nx * pts[0].x + ny * pts[0].y + offset;
+  const d1 = nx * pts[1].x + ny * pts[1].y + offset;
+  if (d0 <= 0) out.push(pts[0]);
+  if (d1 <= 0) out.push(pts[1]);
+  if (d0 * d1 < 0) {
+    const t = d0 / (d0 - d1);
+    out.push({ x: pts[0].x + t * (pts[1].x - pts[0].x),
+               y: pts[0].y + t * (pts[1].y - pts[0].y) });
+  }
+  return out;
+}
+
+// Find the most anti-parallel edge of poly B to normal (nx,ny); return its endpoints in world space.
+function incidentEdge(A, B, nx, ny) {
+  const vb = B.verts, n = vb.length;
+  let minDot = Infinity, bi = 0;
+  for (let i = 0; i < n; i++) {
+    const p = vb[i], q = vb[(i + 1) % n];
+    const ex = q.x - p.x, ey = q.y - p.y;
+    const len = Math.hypot(ex, ey) || 1;
+    // outward normal of edge in B local = (ey, -ex)/len; rotate by B angle
+    const wnx = (ey * B._cos - (-ex) * B._sin) / len;
+    const wny = (ex * B._cos + (-ex) * 0 + (-ex) * B._sin) / len; // careful below
+    // recompute properly:
+    const lnx = ey / len, lny = -ex / len;
+    const rwx = lnx * B._cos - lny * B._sin;
+    const rwy = lnx * B._sin + lny * B._cos;
+    const dot = rwx * nx + rwy * ny;
+    if (dot < minDot) { minDot = dot; bi = i; }
+  }
+  const p = vb[bi], q = vb[(bi + 1) % n];
+  return [
+    { x: B.x + p.x * B._cos - p.y * B._sin, y: B.y + p.x * B._sin + p.y * B._cos },
+    { x: B.x + q.x * B._cos - q.y * B._sin, y: B.y + q.x * B._sin + q.y * B._cos },
+  ];
+}
+
+// --- manifold between a convex polygon and anything, via clipping.
+// refPoly is the polygon whose face is "reference"; incPoly the other.
+// normal returned points from refPoly toward incPoly.
+function polyPolyManifold(ref, inc, out) {
+  const res = satPolyPoly(ref, inc);
+  if (!res) { out.count = 0; return false; }
+  out.nx = res.nx; out.ny = res.ny;
+
+  // reference face of ref: the edge whose outward normal is most aligned with (nx,ny)
+  const rv = ref.verts, rn = rv.length;
+  let bestDot = -Infinity, ri = 0;
+  for (let i = 0; i < rn; i++) {
+    const p = rv[i], q = rv[(i + 1) % rn];
+    const ex = q.x - p.x, ey = q.y - p.y;
+    const len = Math.hypot(ex, ey) || 1;
+    const lnx = ey / len, lny = -ex / len;
+    const rwx = lnx * ref._cos - lny * ref._sin;
+    const rwy = lnx * ref._sin + lny * ref._cos;
+    const dot = rwx * out.nx + rwy * out.ny;
+    if (dot > bestDot) { bestDot = dot; ri = i; }
+  }
+  const r1 = rv[ri], r2 = rv[(ri + 1) % rn];
+  // world-space reference edge
+  let a1x = ref.x + r1.x * ref._cos - r1.y * ref._sin;
+  let a1y = ref.y + r1.x * ref._sin + r1.y * ref._cos;
+  let a2x = ref.x + r2.x * ref._cos - r2.y * ref._sin;
+  let a2y = ref.y + r2.x * ref._sin + r2.y * ref._cos;
+
+  // incident edge of inc (most anti-parallel to normal)
+  let incPts = incidentEdge(ref, inc, out.nx, out.ny);
+  let pts = [ {x:incPts[0].x, y:incPts[0].y}, {x:incPts[1].x, y:incPts[1].y} ];
+
+  // clip incident edge to the reference face side planes, then to the face itself
+  const ex = a2x - a1x, ey = a2y - a1y;
+  const elen = Math.hypot(ex, ey) || 1;
+  const tx = ex / elen, ty = ey / elen;
+  // side plane 1: normal = -t, through a1
+  pts = clipSegment(pts, -tx, -ty, tx * a1x + ty * a1y);
+  if (pts.length < 2) { out.count = 0; return pts.length === 1; }
+  // side plane 2: normal = +t, through a2
+  pts = clipSegment(pts, tx, ty, -(tx * a2x + ty * a2y));
+  if (pts.length === 0) { out.count = 0; return false; }
+  // keep points below the reference face plane
+  const faceOff = -(out.nx * a1x + out.ny * a1y);
+  let cnt = 0;
+  for (const p of pts) {
+    const sep = out.nx * p.x + out.ny * p.y + faceOff;
+    if (sep <= 0.01) {
+      const c = out.p[cnt++];
+      c.px = p.x; c.py = p.y;
+      c.pen = -sep;
+      c.pn = 0; c.pt = 0;
+      c.velBias = 0;
+    }
+  }
+  out.count = cnt;
+  return cnt > 0;
+}
+
+// --- circle vs circle
+function circleCircle(A, B, out) {
+  const dx = B.x - A.x, dy = B.y - A.y;
+  const d = Math.hypot(dx, dy);
+  const rsum = A.radius + B.radius;
+  if (d >= rsum) { out.count = 0; return false; }
+  let nx, ny;
+  if (d > 1e-9) { nx = dx / d; ny = dy / d; }
+  else { nx = 1; ny = 0; }
+  out.nx = nx; out.ny = ny;
+  const c = out.p[0];
+  c.px = A.x + nx * A.radius; c.py = A.y + ny * A.radius;
+  c.pen = rsum - d;
+  c.pn = 0; c.pt = 0; c.velBias = 0;
+  out.count = 1;
+  return true;
+}
+
+// --- circle (A) vs polygon (B). Returns manifold with normal A->B.
+function circlePoly(C, P, out) {
+  // closest point on polygon to circle centre
+  const vs = P.verts, n = vs.length;
+  let inside = true, minDist = Infinity, minSep = -Infinity;
+  // world verts
+  const wx = [], wy = [];
+  for (let i = 0; i < n; i++) {
+    wx.push(P.x + vs[i].x * P._cos - vs[i].y * P._sin);
+    wy.push(P.x * 0 + P.y + vs[i].x * P._sin + vs[i].y * P._cos);
+  }
+  // check point-in-polygon (convex, CCW in y-down => cross products consistently signed)
+  let sign = 0;
+  for (let i = 0; i < n; i++) {
+    const ax = wx[i], ay = wy[i];
+    const bx = wx[(i + 1) % n], by = wy[(i + 1) % n];
+    const cross = (bx - ax) * (C.y - ay) - (by - ay) * (C.x - ax);
+    if (cross > 0) { if (sign < 0) { inside = false; break; } sign = 1; }
+    else if (cross < 0) { if (sign > 0) { inside = false; break; } sign = -1; }
+  }
+  // find closest point on boundary
+  let cx = 0, cy = 0;
+  for (let i = 0; i < n; i++) {
+    const ax = wx[i], ay = wy[i];
+    const bx = wx[(i + 1) % n], by = wy[(i + 1) % n];
+    const ex = bx - ax, ey = by - ay;
+    const l2 = ex * ex + ey * ey;
+    let t = l2 > 0 ? ((C.x - ax) * ex + (C.y - ay) * ey) / l2 : 0;
+    t = clamp(t, 0, 1);
+    const qx = ax + ex * t, qy = ay + ey * t;
+    const d = Math.hypot(C.x - qx, C.y - qy);
+    if (d < minDist) { minDist = d; cx = qx; cy = qy; }
+  }
+  if (inside) {
+    // push circle out along direction from closest boundary point to centre
+    let nx = C.x - cx, ny = C.y - cy;
+    const d = Math.hypot(nx, ny);
+    if (d > 1e-9) { nx /= d; ny /= d; } else { nx = 0; ny = -1; }
+    out.nx = -nx; out.ny = -ny;  // normal from circle toward poly? we want A(circle)->B(poly)
+    // Actually normal should point from A to B: from circle centre towards polygon interior = (cx-C.x) direction
+    out.nx = nx; out.ny = ny;
+    // flip: we want normal from A(circle) to B(poly); centre->closest point is (cx-C.x,cy-C.y)
+    out.nx = -nx; out.ny = -ny;
+    const c = out.p[0];
+    c.px = cx; c.py = cy;
+    c.pen = C.radius + minDist;
+    c.pn = 0; c.pt = 0; c.velBias = 0;
+    out.count = 1;
+    return true;
+  }
+  if (minDist >= C.radius) { out.count = 0; return false; }
+  let nx = cx - C.x, ny = cy - C.y;
+  const d = Math.hypot(nx, ny);
+  if (d > 1e-9) { nx /= d; ny /= d; } else { nx = 1; ny = 0; }
+  out.nx = nx; out.ny = ny;
+  const c = out.p[0];
+  c.px = cx; c.py = cy;
+  c.pen = C.radius - minDist;
+  c.pn = 0; c.pt = 0; c.velBias = 0;
+  out.count = 1;
+  return true;
+}
+
+// Compute manifold between any two bodies; normal points from A to B.
+function computeManifold(A, B, out) {
+  out.A = A; out.B = B;
+  out.friction = Math.sqrt(A.friction * B.friction);
+  out.restitution = Math.max(A.restitution, B.restitution);
+  if (A.shape === "circle" && B.shape === "circle") return circleCircle(A, B, out);
+  if (A.shape === "circle") return circlePoly(A, B, out);
+  if (B.shape === "circle") {
+    const hit = circlePoly(B, A, out);
+    if (hit) { out.nx = -out.nx; out.ny = -out.ny; }
+    return hit;
+  }
+  return polyPolyManifold(A, B, out);
+}
+
+// ================================================================ JOINTS ==
+// Joint base: solves velocity constraints on two bodies with local anchors.
+class Joint {
+  constructor(a, b, opts) {
+    opts = opts || {};
+    this.a = a; this.b = b;
+    this.breakForce = opts.breakForce || Infinity;
+    this.dead = false;
+    // anchor points in world at creation -> store in local coords of each body
+    this.la = a.toLocal(opts.wx !== undefined ? opts.wx : a.x,
+                       opts.wy !== undefined ? opts.wy : a.y);
+    this.lb = b.toLocal(opts.wx !== undefined ? opts.wx : b.x,
+                        opts.wy !== undefined ? opts.wy : b.y);
+    this.impX = 0; this.impY = 0;   // accumulated impulse (warm start)
+  }
+  anchorA() { return this.a.toWorld(this.la.x, this.la.y); }
+  anchorB() { return this.b.toWorld(this.lb.x, this.lb.y); }
+  wakeAll() { this.a.wake(); this.b.wake(); }
+  preStep() {}
+  solve() {}
+  postStep() {}
+}
+
+// Distance joint: keeps |anchorA - anchorB| == length.
+class DistanceJoint extends Joint {
+  constructor(a, b, wx, wy, opts) {
+    super(a, b, Object.assign({ wx, wy }, opts));
+    const pa = this.anchorA(), pb = this.anchorB();
+    this.length = opts.length !== undefined ? opts.length
+      : Math.hypot(pb.x - pa.x, pb.y - pa.y);
+    this.stiffness = opts.stiffness !== undefined ? opts.stiffness : 1; // 1 = rigid
+  }
+  preStep() {
+    const a = this.a, b = this.b;
+    const pa = this.anchorA(), pb = this.anchorB();
+    let dx = pb.x - pa.x, dy = pb.y - pa.y;
+    const d = Math.hypot(dx, dy);
+    this._dx = dx; this._dy = dy; this._d = d;
+    if (d > 1e-9) { this._nx = dx / d; this._ny = dy / d; }
+    else { this._nx = 0; this._ny = 0; }
+    // effective mass along the axis
+    const rax = pa.x - a.x, ray = pa.y - a.y;
+    const rbx = pb.x - b.x, rby = pb.y - b.y;
+    const cn = a.invMass + b.invMass
+      + a.invI * (rax * this._ny - ray * this._nx) * (rax * this._ny - ray * this._nx)
+      + b.invI * (rbx * this._ny - rby * this._nx) * (rbx * this._ny - rby * this._nx);
+    this.massN = cn > 0 ? 1 / cn : 0;
+    // warm start
+    a.vx -= this._nx * this.impX * a.invMass;
+    a.vy -= this._ny * this.impX * a.invMass;
+    a.av -= (rax * (this.impY) - ray * (this.impX)) * a.invI * 0; // impulse along axis only
+    a.av -= ((rax) * (-this._ny * this.impX) - (ray) * (-this._nx * this.impX)) * a.invI;
+    b.vx += this._nx * this.impX * b.invMass;
+    b.vy += this._ny * this.impX * b.invMass;
+    b.av += ((rbx) * (this._ny * this.impX) - (rby) * (this._nx * this.impX)) * b.invI;
+  }
+  solve() {
+    const a = this.a, b = this.b;
+    const pa = this.anchorA(), pb = this.anchorB();
+    const rax = pa.x - a.x, ray = pa.y - a.y;
+    const rbx = pb.x - b.x, rby = pb.y - b.y;
+    // relative velocity along axis
+    const vax = a.vx - a.av * ray, vay = a.vy + a.av * rax;
+    const vbx = b.vx - b.av * rby, vby = b.vy + b.av * rbx;
+    const vn = (vbx - vax) * this._nx + (vby - vay) * this._ny;
+    const c = this._d - this.length;
+    const bias = 0.0; // rigid: rely on position projection below
+    let lambda = -(vn + bias * 0) * this.massN;
+    // softness via stiffness (springy distance)
+    lambda *= this.stiffness;
+    this.impX += 0; // impulse stored as scalar along axis
+    const total = lambda;
+    a.vx -= this._nx * total * a.invMass;
+    a.vy -= this._ny * total * a.invMass;
+    a.av -= (rax * (-this._ny * total) - ray * (-this._nx * total)) * a.invI;
+    b.vx += this._nx * total * b.invMass;
+    b.vy += this._ny * total * b.invMass;
+    b.av += (rbx * (this._ny * total) - rby * (this._nx * total)) * b.invI;
+    this.impX = total;
+  }
+}
+
+// Revolute (pin) joint: anchors coincide; optional motor applies torque.
+class RevoluteJoint extends Joint {
+  constructor(a, b, wx, wy, opts) {
+    super(a, b, Object.assign({ wx, wy }, opts));
+    this.motorSpeed = opts.motorSpeed || 0;   // rad/s target
+    this.motorMaxTorque = opts.motorMaxTorque !== undefined ? opts.motorMaxTorque : Infinity;
+    this.motorImpulse = 0;
+    this.enableMotor = !!opts.enableMotor;
+  }
+  preStep() {
+    // warm start: apply accumulated impulse
+    this.applyImpulsePair(this.impX, this.impY);
+  }
+  applyImpulsePair(ix, iy) {
+    const a = this.a, b = this.b;
+    const pa = this.anchorA(), pb = this.anchorB();
+    const rax = pa.x - a.x, ray = pa.y - a.y;
+    const rbx = pb.x - b.x, rby = pb.y - b.y;
+    a.vx -= ix * a.invMass; a.vy -= iy * a.invMass;
+    a.av -= (rax * iy - ray * ix) * a.invI;
+    b.vx += ix * b.invMass; b.vy += iy * b.invMass;
+    b.av += (rbx * iy - rby * ix) * b.invI;
+  }
+  solve() {
+    const a = this.a, b = this.b;
+    const pa = this.anchorA(), pb = this.anchorB();
+    const rax = pa.x - a.x, ray = pa.y - a.y;
+    const rbx = pb.x - b.x, rby = pb.y - b.y;
+    const vax = a.vx - a.av * ray, vay = a.vy + a.av * rax;
+    const vbx = b.vx - b.av * rby, vby = b.vy + b.av * rbx;
+    const rvx = vbx - vax, rvy = vby - vay;
+    // 2x2 effective mass matrix for point-to-point constraint
+    const k11 = a.invMass + b.invMass + a.invI * ray * ray + b.invI * rby * rby;
+    const k12 = -a.invI * rax * ray - b.invI * rbx * rby;
+    const k22 = a.invMass + b.invMass + a.invI * rax * rax + b.invI * rbx * rbx;
+    const det = k11 * k22 - k12 * k12;
+    let ix = 0, iy = 0;
+    if (Math.abs(det) > 1e-12) {
+      ix = -(k22 * rvx - k12 * rvy) / det;
+      iy = -(k11 * rvy - k12 * rvx) / det;
+    }
+    this.impX += ix; this.impY += iy;
+    this.applyImpulsePair(ix, iy);
+    // motor: drive relative angular velocity toward motorSpeed
+    if (this.enableMotor) {
+      const relAV = b.av - a.av;
+      const err = this.motorSpeed - relAV;
+      const inertia = 1 / (a.invI + b.invI + 1e-12);
+      let mi = err * inertia * 0.2; // relaxed drive
+      const maxImp = this.motorMaxTorque * DT * 10; // per-step cap
+      mi = clamp(mi, -maxImp, maxImp);
+      this.motorImpulse += mi;
+      a.av -= mi * a.invI;
+      b.av += mi * b.invI;
+    }
+  }
+  postStep() {
+    // decay motor impulse when motor off
+    if (!this.enableMotor) this.motorImpulse = 0;
+  }
+}
+
+// ================================================================ WORLD ====
+const DT = 1 / 120;
+
+class World {
+  constructor(opts) {
+    opts = opts || {};
+    this.bodies = [];
+    this.joints = [];
+    this.gravity = opts.gravity !== undefined ? opts.gravity : 800; // px/s^2, y down
+    this.iterations = opts.iterations !== undefined ? opts.iterations : 10;
+    this.slop = 0.5;              // penetration slop (px)
+    this.correction = 0.2;        // Baumgarte factor
+    this.maxCorrection = 4;       // max positional correction per step (px)
+    this.contactCount = 0;
+    this.lastStepMs = 0;
+    this.broadphase = new GridBroadphase(opts.cellSize || 64);
+    this.manifolds = [];          // active manifolds this step
+    this.manifoldMap = new Map(); // pair key -> manifold (for warm starting)
+    this.sleepThreshold = opts.sleepThreshold !== undefined ? opts.sleepThreshold : 12; // px/s
+    this.sleepDelay = 0.5;        // seconds below threshold before sleeping
+    this.wakeRadius = 2;
+    this.onContact = null;        // debug hook
+  }
+
+  add(b) { this.bodies.push(b); return b; }
+  addJoint(j) { this.joints.push(j); return j; }
+  remove(j) {
+    const i = this.joints.indexOf(j);
+    if (i >= 0) this.joints.splice(i, 1);
+  }
+
+  wakeBody(b) {
+    if (!b.allowSleep) return;
+    b.wake();
+    // wake neighbours via grid query
+    for (const other of this.bodies) {
+      if (other === b || other.isStatic) continue;
+      if (other.sleeping &&
+          Math.abs(other.x - b.x) < 200 && Math.abs(other.y - b.y) < 200) {
+        other.wake();
+      }
+    }
+  }
+
+  step(dt) {
+    dt = dt || DT;
+    const t0 = performance.now();
+    const bodies = this.bodies;
+    const g = this.gravity;
+
+    // 1) integrate forces (semi-implicit Euler): v += a*dt, then x += v*dt
+    for (const b of bodies) {
+      if (b.isStatic || b.sleeping) { b.fx = 0; b.fy = 0; b.torque = 0; continue; }
+      b.vx += (b.fx * b.invMass) * dt;
+      b.vy += (g + b.fy * b.invMass) * dt;
+      b.av += b.torque * b.invI * dt;
+      b.fx = 0; b.fy = 0; b.torque = 0;
+    }
+
+    // 2) broad phase
+    this.broadphase.build(bodies);
+    const pairs = this.broadphase.pairs;
+
+    // 3) narrow phase: build/reuse manifolds
+    const nextMap = new Map();
+    let contactCount = 0;
+    for (const [A, B] of pairs) {
+      // skip if both sleeping
+      if (A.sleeping && B.sleeping) continue;
+      // quick AABB reject
+      if (A.aabb.r < B.aabb.l || B.aabb.r < A.aabb.l ||
+          A.aabb.t < B.aabb.b || B.aabb.t < A.aabb.b) continue;
+      const key = A.__id < B.__id ? A.__id + "_" + B.__id : B.__id + "_" + A.__id;
+      let m = this.manifoldMap.get(key);
+      if (!m) { m = makeManifold(A, B); }
+      const hit = computeManifold(A, B, m);
+      if (hit && m.count > 0) {
+        contactCount += m.count;
+        nextMap.set(key, m);
+        // wake sleeping bodies on contact
+        if (A.sleeping !== B.sleeping) {
+          const sleeper = A.sleeping ? A : B;
+          if (sleeper.allowSleep) sleeper.wake();
+        }
+      }
+    }
+    this.manifoldMap = nextMap;
+    this.contactCount = contactCount;
+
+    // 4) prepare manifolds: restitution bias, effective masses
+    const manifolds = [];
+    for (const m of nextMap.values()) manifolds.push(m);
+    this.manifolds = manifolds;
+
+    for (const m of manifolds) {
+      const A = m.A, B = m.B;
+      const nx = m.nx, ny = m.ny;
+      const tx = -ny, ty = nx;
+      m.friction = Math.sqrt(A.friction * B.friction);
+      for (let i = 0; i < m.count; i++) {
+        const c = m.p[i];
+        const rax = c.px - A.x, ray = c.py - A.y;
+        const rbx = c.px - B.x, rby = c.py - B.y;
+        // effective mass along normal
+        const rnA = rax * ny - ray * nx;
+        const rnB = rbx * ny - rby * nx;
+        const kn = A.invMass + B.invMass + A.invI * rnA * rnA + B.invI * rnB * rnB;
+        c.massN = kn > 0 ? 1 / kn : 0;
+        const rtA = rax * ty - ray * tx;
+        const rtB = rbx * ty - rby * tx;
+        const kt = A.invMass + B.invMass + A.invI * rtA * rtA + B.invI * rtB * rtB;
+        c.massT = kt > 0 ? 1 / kt : 0;
+        // restitution: capture approach velocity at first solve prep
+        const vax = A.vx - A.av * ray, vay = A.vy + A.av * rax;
+        const vbx = B.vx - B.av * rby, vby = B.vy + B.av * rbx;
+        const vn = (vbx - vax) * nx + (vby - vay) * ny;
+        c.velBias = 0;
+        if (vn < -60 && m.restitution > 0) {
+          c.velBias = -m.restitution * vn; // target separating speed
+        }
+        // warm start
+        const px = c.pn * nx + c.pt * tx;
+        const py = c.pn * ny + c.pt * ty;
+        A.vx -= px * A.invMass; A.vy -= py * A.invMass;
+        A.av -= (rax * py - ray * px) * A.invI;
+        B.vx += px * B.invMass; B.vy += py * B.invMass;
+        B.av += (rbx * py - rby * px) * B.invI;
+      }
+    }
+
+    // 5) joints pre-step (warm start)
+    for (const j of this.joints) {
+      if (j.dead) continue;
+      if (j.a.sleeping && j.b.sleeping) continue;
+      j.preStep();
+    }
+
+    // 6) velocity solver iterations
+    for (let iter = 0; iter < this.iterations; iter++) {
+      for (const m of manifolds) this.solveManifold(m);
+      for (const j of this.joints) {
+        if (j.dead) continue;
+        if (j.a.sleeping && j.b.sleeping) continue;
+        j.solve();
+      }
+    }
+
+    // 7) integrate positions
+    for (const b of bodies) {
+      if (b.isStatic || b.sleeping) continue;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.angle += b.av * dt;
+      b.updateTransform();
+    }
+
+    // 8) positional correction (split-impulse style: pseudo velocities + integrate)
+    this.positionalCorrection(manifolds, dt);
+
+    // 9) joints post-step + sleeping bookkeeping
+    for (const j of this.joints) if (!j.dead) j.postStep();
+
+    for (const b of bodies) {
+      if (b.isStatic || !b.allowSleep) continue;
+      if (b.sleeping) continue;
+      const sp = Math.hypot(b.vx, b.vy) + Math.abs(b.av) * 20;
+      if (sp < this.sleepThreshold) {
+        b.sleepTimer += dt;
+        if (b.sleepTimer >= this.sleepDelay) {
+          b.sleeping = true;
+          b.vx = 0; b.vy = 0; b.av = 0;
+        }
+      } else {
+        b.sleepTimer = 0;
+      }
+    }
+
+    this.lastStepMs = performance.now() - t0;
+  }
+
+  solveManifold(m) {
+    const A = m.A, B = m.B;
+    const nx = m.nx, ny = m.ny;
+    const tx = -ny, ty = nx;
+    for (let i = 0; i < m.count; i++) {
+      const c = m.p[i];
+      const rax = c.px - A.x, ray = c.py - A.y;
+      const rbx = c.px - B.x, rby = c.py - B.y;
+
+      // --- normal impulse (accumulated, clamped >= 0)
+      const vax = A.vx - A.av * ray, vay = A.vy + A.av * rax;
+      const vbx = B.vx - B.av * rby, vby = B.vy + B.av * rbx;
+      const vn = (vbx - vax) * nx + (vby - vay) * ny;
+      let dLambda = -(vn - c.velBias) * c.massN;
+      // accumulate & clamp: keep total >= 0
+      const oldPn = c.pn;
+      c.pn = Math.max(oldPn + dLambda, 0);
+      dLambda = c.pn - oldPn;
+      if (dLambda !== 0) {
+        const px = dLambda * nx, py = dLambda * ny;
+        A.vx -= px * A.invMass; A.vy -= py * A.invMass;
+        A.av -= (rax * py - ray * px) * A.invI;
+        B.vx += px * B.invMass; B.vy += py * B.invMass;
+        B.av += (rbx * py - rby * px) * B.invI;
+      }
+
+      // --- friction impulse (Coulomb cone, accumulated clamp)
+      const vax2 = A.vx - A.av * ray, vay2 = A.vy + A.av * rax;
+      const vbx2 = B.vx - B.av * rby, vby2 = B.vy + B.av * rbx;
+      const vt = (vbx2 - vax2) * tx + (vby2 - vay2) * ty;
+      let dLt = -vt * c.massT;
+      const maxPt = m.friction * c.pn;
+      const oldPt = c.pt;
+      c.pt = clamp(oldPt + dLt, -maxPt, maxPt);
+      dLt = c.pt - oldPt;
+      if (dLt !== 0) {
+        const px = dLt * tx, py = dLt * ty;
+        A.vx -= px * A.invMass; A.vy -= py * A.invMass;
+        A.av -= (rax * py - ray * px) * A.invI;
+        B.vx += px * B.invMass; B.vy += py * B.invMass;
+        B.av += (rbx * py - rby * px) * B.invI;
+      }
+    }
+  }
+
+  positionalCorrection(manifolds, dt) {
+    // Baumgarte via pseudo-velocities applied to positions directly
+    for (const m of manifolds) {
+      const A = m.A, B = m.B;
+      const nx = m.nx, ny = m.ny;
+      if (A.isStatic && B.isStatic) continue;
+      for (let i = 0; i < m.count; i++) {
+        const c = m.p[i];
+        const pen = c.pen - this.slop;
+        if (pen <= 0) continue;
+        const corr = Math.min(pen * this.correction, this.maxCorrection);
+        const totalInv = A.invMass + B.invMass;
+        if (totalInv <= 0) continue;
+        const sa = corr * (A.invMass / totalInv);
+        const sb = corr * (B.invMass / totalInv);
+        A.x -= nx * sa; A.y -= ny * sa;
+        B.x += nx * sb; B.y += ny * sb;
+      }
+    }
+    // refresh transforms after positional correction
+    for (const b of this.bodies) {
+      if (!b.isStatic && !b.sleeping) b.updateTransform();
+    }
+  }
+}
+
+// assign stable ids
+let __bodyId = 0;
+const _origAdd = World.prototype.add;
+World.prototype.add = function (b) {
+  if (b.__id === undefined) b.__id = __bodyId++;
+  return _origAdd.call(this, b);
+};
+
+// =============================================================== SCENES ===
+const PALETTE = ["#e8a2a2", "#a2c8e8", "#a2e8b0", "#e8d5a2", "#c9a2e8",
+                 "#e8a2cf", "#a2e8e0", "#e8b88a", "#b8e88a", "#8ab8e8"];
+function randColor() { return PALETTE[(Math.random() * PALETTE.length) | 0]; }
+
+const SCENES = [];
+
+// ---- Scene 1: pyramid of 12 rows of boxes -------------------------------
+SCENES.push(function pyramid(world) {
+  const W = 1600;
+  world.add(makeBox(W, 40, { x: 0, y: 620, isStatic: true, friction: 0.8, color: "#4a5368" }));
+  world.add(makeBox(40, 1400, { x: -W / 2 - 20, y: 0, isStatic: true, friction: 0.6, color: "#4a5368" }));
+  world.add(makeBox(40, 1400, { x: W / 2 + 20, y: 0, isStatic: true, friction: 0.6, color: "#4a5368" }));
+  const size = 34, gap = 1.5;
+  const groundY = 600;
+  const rows = 12;
+  for (let r = 0; r < rows; r++) {
+    const count = rows - r;
+    const y = groundY - size / 2 - r * (size + gap);
+    const x0 = -(count - 1) * (size + gap) / 2;
+    for (let i = 0; i < count; i++) {
+      world.add(makeBox(size, size, {
+        x: x0 + i * (size + gap), y,
+        friction: 0.7, restitution: 0,
+        color: PALETTE[(r + i) % PALETTE.length],
+      }));
+    }
+  }
+});
+
+// ---- Scene 2: Newton's cradle of five pendulums -------------------------
+SCENES.push(function cradle(world) {
+  const n = 5, R = 26, L = 260, spacing = R * 2 + 1;
+  const beamY = -260;
+  world.add(makeBox(n * spacing + 200, 24, { x: 0, y: beamY - 12, isStatic: true, color: "#4a5368" }));
+  world.add(makeBox(2000, 40, { x: 0, y: 400, isStatic: true, color: "#4a5368" }));
+  const anchor = makeBox(10, 10, { x: 0, y: beamY, isStatic: true, noCollide: 3 });
+  world.add(anchor);
+  // one static anchor body per ball, joined by distance joints (ropes)
+  for (let i = 0; i < n; i++) {
+    const ax = (i - (n - 1) / 2) * spacing;
+    const a = makeBox(4, 4, { x: ax, y: beamY, isStatic: true, noCollide: 3 });
+    world.add(a);
+    const startAngle = i === 0 ? -Math.PI / 3.2 : 0;
+    const bx = ax + Math.sin(startAngle) * L;
+    const by = beamY + Math.cos(startAngle) * L;
+    const b = makeCircle(R, { x: bx, y: by, density: 2, friction: 0.2, restitution: 0.98,
+                              color: PALETTE[i % PALETTE.length], noCollide: 0 });
+    world.add(b);
+    const dj = new DistanceJoint(a, b, ax, beamY, { length: L });
+    dj.stiffness = 1;
+    world.addJoint(dj);
+  }
+  world.__cradle = { n, spacing, L, beamY };
+});
+
+// ---- Scene 3: chain bridge across a gap with crates ---------------------
+SCENES.push(function bridge(world) {
+  world.add(makeBox(2000, 40, { x: -620, y: 260, isStatic: true, friction: 0.8, color: "#4a5368" }));
+  world.add(makeBox(2000, 40, { x: 620, y: 260, isStatic: true, friction: 0.8, color: "#4a5368" }));
+  world.add(makeBox(2000, 40, { x: 0, y: 700, isStatic: true, color: "#3a4152" }));
+  // chain of planks across a 240 px gap, pinned end to end
+  const segs = 14, segW = 240 / segs + 2, segH = 14;
+  const y0 = 250;
+  let prev = null;
+  const leftAnchor = makeBox(8, 8, { x: -130, y: y0, isStatic: true, noCollide: 3 });
+  const rightAnchor = makeBox(8, 8, { x: 130, y: y0, isStatic: true, noCollide: 3 });
+  world.add(leftAnchor); world.add(rightAnchor);
+  for (let i = 0; i < segs; i++) {
+    const x = -130 + (i + 0.5) * (260 / segs);
+    const plank = makeBox(segW, segH, { x, y: y0, density: 0.8, friction: 0.7,
+                                        color: i % 2 ? "#b08a5e" : "#9a7748" });
+    world.add(plank);
+    const a = i === 0 ? leftAnchor : prev;
+    const jx = -130 + i * (260 / segs);
+    world.addJoint(new RevoluteJoint(a, plank, jx, y0));
+    prev = plank;
+  }
+  world.addJoint(new RevoluteJoint(prev, rightAnchor, 130, y0));
+  // crates dropped on the bridge
+  for (let i = 0; i < 6; i++) {
+    world.add(makeBox(36, 36, {
+      x: -90 + i * 36, y: -40 - i * 60, density: 1.2, friction: 0.6,
+      color: PALETTE[i % PALETTE.length],
+    }));
+  }
+});
+
+// ---- Scene 4: ragdoll figures falling down stairs -----------------------
+function makeRagdoll(world, x, y, color) {
+  // parts: head, torso, pelvis, upper/lower arms, upper/lower legs
+  const parts = {};
+  const mk = (w, h, px, py, opts) => {
+    const b = makeBox(w, h, Object.assign({ x: px, y: py, friction: 0.6, color }, opts || {}));
+    world.add(b);
+    return b;
+  };
+  parts.head = makeCircle(14, { x, y: y - 58, density: 1, color });
+  parts.torso = mk(30, 44, x, y - 22, {});
+  parts.pelvis = mk(28, 18, x, y + 8, {});
+  parts.armL = mk(9, 34, x - 22, y - 24, {});
+  parts.armR = mk(9, 34, x + 22, y - 24, {});
+  parts.legL = mk(11, 40, x - 9, y + 38, {});
+  parts.legR = mk(11, 40, x + 9, y + 38, {});
+  const pin = (a, b, wx, wy) => world.addJoint(new RevoluteJoint(a, b, wx, wy));
+  pin(parts.head, parts.torso, x, y - 44);
+  pin(parts.torso, parts.pelvis, x, y);
+  pin(parts.armL, parts.torso, x - 16, y - 40);
+  pin(parts.armR, parts.torso, x + 16, y - 40);
+  pin(parts.legL, parts.pelvis, x - 9, y + 16);
+  pin(parts.legR, parts.pelvis, x + 9, y + 16);
+  return parts;
+}
+SCENES.push(function ragdolls(world) {
+  // stairs
+  for (let i = 0; i < 8; i++) {
+    world.add(makeBox(120, 36, { x: -300 + i * 120, y: 120 + i * 36, isStatic: true,
+                                 friction: 0.7, color: "#4a5368" }));
+  }
+  world.add(makeBox(2400, 40, { x: 200, y: 560, isStatic: true, friction: 0.7, color: "#3a4152" }));
+  makeRagdoll(world, -380, -100, "#e8a2a2");
+  makeRagdoll(world, -260, -260, "#a2c8e8");
+  makeRagdoll(world, -140, -420, "#a2e8b0");
+});
+
+// ---- Scene 5: domino run of 30 ending in a ball -------------------------
+SCENES.push(function dominoes(world) {
+  world.add(makeBox(3000, 40, { x: 0, y: 320, isStatic: true, friction: 0.8, color: "#4a5368" }));
+  const dw = 10, dh = 64, spacing = 34;
+  for (let i = 0; i < 30; i++) {
+    world.add(makeBox(dw, dh, {
+      x: -500 + i * spacing, y: 300 - dh / 2,
+      density: 0.7, friction: 0.5, color: PALETTE[i % PALETTE.length],
+    }));
+  }
+  // ball at the end of the run, on a small ramp so it rolls into the last domino
+  world.add(makeCircle(26, { x: -500 + 30 * spacing + 120, y: 300 - 26 - 60,
+                             density: 1.4, friction: 0.6, restitution: 0.2, color: "#e8d5a2" }));
+  world.add(makeBox(140, 12, { x: -500 + 30 * spacing + 120, y: 300 - 6,
+                               isStatic: true, angle: 0.25, color: "#4a5368" }));
+  world.__dominoKick = { x: -500 - 20, y: 300 - dh / 2 };
+});
+
+const SCENE_NAMES = [
+  "1 · Pyramid (12 rows)",
+  "2 · Newton's cradle",
+  "3 · Chain bridge",
+  "4 · Ragdoll stairs",
+  "5 · Domino run",
+];
+</script>
+</body>
+</html>

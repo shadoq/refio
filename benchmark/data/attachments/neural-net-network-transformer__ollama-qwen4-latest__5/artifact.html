@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transformer Visualizer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #1a1a2e;
+    color: #e0e0e0;
+    min-height: 100vh;
+  }
+  h1 {
+    text-align: center;
+    padding: 16px;
+    font-size: 1.4em;
+    color: #7ec8e3;
+    letter-spacing: 1px;
+  }
+  #controls {
+    background: #16213e;
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 2px solid #0f3460;
+  }
+  #controls label { font-size: 0.85em; color: #aaa; }
+  #controls select, #controls input[type=text] {
+    background: #0f3460;
+    color: #e0e0e0;
+    border: 1px solid #7ec8e3;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 0.9em;
+  }
+  #controls input[type=text] { width: 220px; }
+  #controls button {
+    background: #0f3460;
+    color: #7ec8e3;
+    border: 1px solid #7ec8e3;
+    border-radius: 4px;
+    padding: 6px 14px;
+    cursor: pointer;
+    font-size: 0.9em;
+    transition: background 0.15s;
+  }
+  #controls button:hover { background: #7ec8e3; color: #1a1a2e; }
+  #controls button.active { background: #7ec8e3; color: #1a1a2e; }
+  #speedWrap { display: flex; align-items: center; gap: 6px; }
+  #speedSlider { width: 100px; }
+  #main {
+    display: flex;
+    gap: 0;
+    height: calc(100vh - 110px);
+  }
+  #diagramPanel {
+    width: 220px;
+    min-width: 220px;
+    background: #16213e;
+    border-right: 2px solid #0f3460;
+    padding: 12px 8px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  #vizPanel {
+    flex: 1;
+    padding: 16px;
+    overflow-y: auto;
+  }
+  .diagram-step {
+    background: #0f3460;
+    border: 1px solid #334;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 0.82em;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    position: relative;
+  }
+  .diagram-step.active { background: #1a5276; border-color: #7ec8e3; }
+  .diagram-step.done { border-color: #27ae60; }
+  .diagram-step .step-num {
+    display: inline-block;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: #7ec8e3;
+    color: #1a1a2e;
+    font-size: 0.75em;
+    text-align: center;
+    line-height: 18px;
+    margin-right: 6px;
+    font-weight: bold;
+  }
+  .diagram-step.done .step-num { background: #27ae60; color: #fff; }
+  .diagram-arrow {
+    text-align: center;
+    color: #7ec8e3;
+    font-size: 1.1em;
+    line-height: 1;
+  }
+  #stepTitle {
+    font-size: 1.15em;
+    color: #7ec8e3;
+    margin-bottom: 6px;
+  }
+  #stepExplanation {
+    background: #16213e;
+    border-left: 4px solid #7ec8e3;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    font-size: 0.9em;
+    line-height: 1.5;
+    border-radius: 0 6px 6px 0;
+  }
+  #stepContent {
+    background: #16213e;
+    border-radius: 8px;
+    padding: 14px;
+    margin-bottom: 14px;
+    min-height: 180px;
+  }
+  .token-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .token-box {
+    background: #0f3460;
+    border: 1px solid #7ec8e3;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 0.85em;
+    color: #7ec8e3;
+    font-family: monospace;
+  }
+  .vec-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 6px 0;
+    align-items: center;
+  }
+  .vec-label {
+    font-size: 0.78em;
+    color: #aaa;
+    width: 90px;
+    flex-shrink: 0;
+  }
+  .vec-cell {
+    width: 38px; height: 28px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.72em;
+    border-radius: 3px;
+    font-family: monospace;
+  }
+  table.attention-table {
+    border-collapse: collapse;
+    font-size: 0.78em;
+    margin: 8px 0;
+  }
+  table.attention-table th, table.attention-table td {
+    border: 1px solid #334;
+    padding: 4px 8px;
+    text-align: center;
+  }
+  table.attention-table th { background: #0f3460; color: #7ec8e3; }
+  .prob-bar-wrap { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .prob-bar-label { width: 80px; font-size: 0.82em; text-align: right; color: #aaa; }
+  .prob-bar-bg {
+    flex: 1;
+    background: #0f3460;
+    border-radius: 3px;
+    height: 22px;
+    position: relative;
+  }
+  .prob-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: #7ec8e3;
+    transition: width 0.4s;
+    display: flex; align-items: center;
+    padding-left: 6px;
+    font-size: 0.75em;
+    color: #1a1a2e;
+    font-weight: bold;
+  }
+  .head-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 8px 0;
+  }
+  .head-box {
+    background: #0f3460;
+    border-radius: 6px;
+    padding: 8px;
+    text-align: center;
+  }
+  .head-box .head-title { font-size: 0.75em; color: #7ec8e3; margin-bottom: 4px; }
+  .qkv-row { display: flex; gap: 6px; align-items: center; margin: 5px 0; flex-wrap: wrap; }
+  .qkv-label {
+    font-size: 0.78em;
+    width: 20px;
+    font-weight: bold;
+    padding: 2px 4px;
+    border-radius: 3px;
+    text-align: center;
+  }
+  .Q-label { background: #e74c3c; color: #fff; }
+  .K-label { background: #27ae60; color: #fff; }
+  .V-label { background: #2980b9; color: #fff; }
+  .scalar-cell {
+    width: 36px; height: 26px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.72em;
+    border-radius: 3px;
+    background: #0f3460;
+    font-family: monospace;
+  }
+  #stepCounter {
+    font-size: 0.82em;
+    color: #aaa;
+    margin-bottom: 8px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 0.72em;
+    margin-left: 6px;
+    background: #0f3460;
+    color: #7ec8e3;
+    border: 1px solid #7ec8e3;
+  }
+  .section-title { font-size: 0.9em; color: #7ec8e3; margin: 10px 0 4px; }
+  .note { font-size: 0.78em; color: #888; margin-top: 6px; font-style: italic; }
+  #modeIndicator {
+    font-size: 0.78em;
+    color: #aaa;
+    padding: 4px 8px;
+    background: #0f3460;
+    border-radius: 4px;
+  }
+  .residual-arrow {
+    color: #27ae60;
+    font-size: 1.2em;
+    margin: 0 4px;
+  }
+  .ffn-visual {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+  }
+  .ffn-layer {
+    background: #0f3460;
+    border: 1px solid #7ec8e3;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 0.78em;
+    text-align: center;
+    min-width: 60px;
+  }
+  .ffn-arrow { color: #7ec8e3; font-size: 1.2em; }
+</style>
+</head>
+<body>
+<h1>🤖 Transformer Neural Network — Interactive Visualizer</h1>
+
+<div id="controls">
+  <label>Input:</label>
+  <input type="text" id="sentenceInput" value="The cat sat on the mat" />
+  <label>Preset:</label>
+  <select id="presetSelect">
+    <option value="">— choose —</option>
+    <option value="The cat sat on the mat">The cat sat on the mat</option>
+    <option value="Transformers are powerful models">Transformers are powerful models</option>
+    <option value="Attention is all you need">Attention is all you need</option>
+    <option value="I love machine learning">I love machine learning</option>
+  </select>
+  <button id="btnPrev" title="Previous step">⏮ Prev</button>
+  <button id="btnPlayPause" title="Play / Pause">▶ Play</button>
+  <button id="btnNext" title="Next step">Next ⏭</button>
+  <button id="btnReset" title="Reset">↺ Reset</button>
+  <div id="speedWrap">
+    <label>Speed:</label>
+    <input type="range" id="speedSlider" min="200" max="3000" value="1200" step="100" />
+    <span id="speedLabel" style="font-size:0.78em;color:#aaa;">1.2s</span>
+  </div>
+  <label><input type="checkbox" id="advancedToggle" /> Advanced</label>
+  <label>Architecture:</label>
+  <select id="archSelect">
+    <option value="encoder-only">Encoder-only (BERT)</option>
+    <option value="decoder-only">Decoder-only (GPT)</option>
+    <option value="encoder-decoder">Encoder-Decoder (T5)</option>
+  </select>
+  <span id="modeIndicator">Encoder-only</span>
+</div>
+
+<div id="main">
+  <div id="diagramPanel">
+    <div style="font-size:0.8em;color:#7ec8e3;text-align:center;margin-bottom:8px;font-weight:bold;">Architecture</div>
+    <div id="diagramSteps"></div>
+  </div>
+  <div id="vizPanel">
+    <div id="stepCounter"></div>
+    <div id="stepTitle"></div>
+    <div id="stepExplanation"></div>
+    <div id="stepContent"></div>
+  </div>
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let tokens = [];
+let currentStep = 0;
+let playing = false;
+let playTimer = null;
+let speed = 1200;
+let advanced = false;
+let arch = 'encoder-only';
+
+// ─── Preset tokens (seeded pseudo-random for reproducibility) ────────────────
+function seededRandom(seed) {
+  let s = seed;
+  return function() {
+    s = (s * 1664525 + 1013904223) & 0xffffffff;
+    return (s >>> 0) / 0xffffffff;
+  };
+}
+
+function buildTokens(text) {
+  const words = text.trim().split(/\s+/);
+  const vocabSize = 100;
+  const rng = seededRandom(42);
+  const embDim = 8;
+  const tokenData = words.map((w, i) => {
+    const id = (w.length * 7 + i * 13) % vocabSize;
+    const emb = Array.from({length: embDim}, () => +(rng() * 2 - 1).toFixed(3));
+    const pos = Array.from({length: embDim}, (_, j) => {
+      const pos_val = i;
+      const denom = Math.pow(10000, (2 * Math.floor(j/2)) / embDim);
+      return j % 2 === 0
+        ? +(Math.sin(pos_val / denom)).toFixed(3)
+        : +(Math.cos(pos_val / denom)).toFixed(3);
+    });
+    return { word: w, id, emb, pos };
+  });
+  return tokenData;
+}
+
+// ─── Steps definition ─────────────────────────────────────────────────────────
+function getSteps() {
+  const isEncDec = arch === 'encoder-decoder';
+  const isDecOnly = arch === 'decoder-only';
+  const steps = [];
+
+  steps.push({
+    id: 'tokens',
+    title: '1. Tokenization',
+    explanation: advanced
+      ? 'The input sentence is split into subword tokens using a tokenizer (e.g. BPE or WordPiece). Each token is mapped to an integer ID from the vocabulary. This is the first step — the model sees only IDs, not raw text.'
+      : 'The sentence is broken into pieces called "tokens." Each token gets a unique number (its ID) from the model\'s vocabulary. Think of it like looking up each word in a dictionary to find its number.',
+    diagramLabel: 'Tokens'
+  });
+
+  steps.push({
+    id: 'embeddings',
+    title: '2. Token Embeddings',
+    explanation: advanced
+      ? 'Each token ID is looked up in an embedding matrix E ∈ ℝ^(V×d_model). The resulting dense vector encodes semantic information. Embeddings are learned during training and initialized randomly. The embedding space captures semantic similarity — similar words have similar vectors.'
+      : 'Each token number is converted into a list of decimal numbers (a "vector"). These numbers capture meaning — words that mean similar things end up with similar vectors. This is like giving each word a fingerprint made of numbers.',
+    diagramLabel: 'Embeddings'
+  });
+
+  steps.push({
+    id: 'positional',
+    title: '3. Positional Encoding',
+    explanation: advanced
+      ? 'Since self-attention is permutation-invariant, positional encodings are added to inject order information. Sinusoidal encodings use: PE(pos,2i) = sin(pos/10000^(2i/d)) and PE(pos,2i+1) = cos(pos/10000^(2i/d)). These are added element-wise to the embeddings: x = emb + pos_enc.'
+      : 'The model needs to know WHERE each word is in the sentence. We add special "position numbers" to each word\'s vector so the model can tell the difference between "cat sat on mat" and "mat sat on cat". These position signals use sine and cosine waves.',
+    diagramLabel: 'Positional'
+  });
+
+  steps.push({
+    id: 'qkv',
+    title: '4. Query, Key, Value (Q/K/V)',
+    explanation: advanced
+      ? 'Each token vector x is projected into three separate spaces via learned weight matrices: Q = xW_Q, K = xW_K, V = xW_V. Queries represent "what am I looking for?", Keys represent "what do I contain?", Values represent "what information do I carry?". These projections allow the model to compute attention scores as dot products between queries and keys.'
+      : 'Each word gets three roles: a Query (what am I looking for?), a Key (what do I offer?), and a Value (what information do I carry?). Think of a conversation: your Query is your question, someone else\'s Key is what they signal, and their Value is the actual information they share.',
+    diagramLabel: 'Q/K/V'
+  });
+
+  steps.push({
+    id: 'attention',
+    title: '5. Self-Attention',
+    explanation: advanced
+      ? 'Attention scores are computed as: Attention(Q,K,V) = softmax(QK^T / √d_k) V. The scaling factor √d_k prevents very large dot products from pushing softmax into regions with tiny gradients. The resulting attention matrix shows how much each token attends to every other token. This is the core innovation of the Transformer.'
+      : 'Each word "looks at" every other word and decides how important each one is. This produces an "attention score" — a grid showing connections between words. High scores mean one word is paying a lot of attention to another. The model uses this to understand relationships like "the cat sat" where "sat" relates back to "cat".',
+    diagramLabel: 'Attention'
+  });
+
+  steps.push({
+    id: 'multihead',
+    title: '6. Multi-Head Attention',
+    explanation: advanced
+      ? 'Instead of one attention function, the model uses h parallel attention heads (h=8 in the original paper). Each head learns different attention patterns: some focus on syntax, others on semantics, others on positional relationships. The outputs of all heads are concatenated and linearly projected: MultiHead(Q,K,V) = Concat(head_1,...,head_h) W_O.'
+      : 'Rather than one set of Q/K/V, the model uses several "heads" — like having multiple experts each looking at the sentence from a different angle. One head might track grammar, another tracks meaning, another tracks word order. All their answers are combined at the end.',
+    diagramLabel: 'Multi-Head'
+  });
+
+  steps.push({
+    id: 'ffn',
+    title: '7. Feed-Forward Network (FFN)',
+    explanation: advanced
+      ? 'After attention, each token vector passes through a position-wise feed-forward network: FFN(x) = max(0, xW_1 + b_1)W_2 + b_2. This is a two-layer MLP with an inner dimension 4× the model dimension. It applies the same transformation independently to each position, adding non-linear capacity.'
+      : 'After the attention step, each word\'s vector passes through a small neural network of its own (the same network applied to every word independently). This adds extra processing power — it\'s like each word gets a moment to "think" about what it learned from attention.',
+    diagramLabel: 'FFN'
+  });
+
+  steps.push({
+    id: 'residual',
+    title: '8. Residual Connections',
+    explanation: advanced
+      ? 'Each sub-layer (attention and FFN) is wrapped with a residual connection: output = LayerNorm(x + Sublayer(x)). Residual connections help gradient flow during training by providing shortcut paths. Without them, deep transformers are very hard to train. The residual stream acts as a "memory highway" through the network.'
+      : 'Before and after each processing step, the model adds the original input back in (like a shortcut path). This prevents information from getting lost in deep networks and helps the model learn better. Think of it as keeping a copy of the original word alongside the processed version.',
+    diagramLabel: 'Residual'
+  });
+
+  steps.push({
+    id: 'layernorm',
+    title: '9. Layer Normalization',
+    explanation: advanced
+      ? 'Layer normalization stabilizes training by normalizing activations across the feature dimension: LayerNorm(x) = γ ⊙ (x - μ) / σ + β, where μ and σ are the mean and std of the feature vector, and γ, β are learned parameters. It prevents internal covariate shift and allows higher learning rates.'
+      : 'After processing, the numbers in each word\'s vector are rescaled so they have a consistent range. This keeps the numbers from getting too large or too small as they pass through many layers — like keeping a car at a steady speed on a long journey.',
+    diagramLabel: 'Norm'
+  });
+
+  if (isEncDec) {
+    steps.push({
+      id: 'cross_attention',
+      title: '10. Cross-Attention (Encoder→Decoder)',
+      explanation: advanced
+        ? 'In encoder-decoder architectures, the decoder uses cross-attention: queries come from the decoder while keys and values come from the encoder output. This allows the decoder to "look back" at the input sequence — essential for translation tasks. The encoder output serves as a memory the decoder can query.'
+        : 'The decoder gets to "peek" at the encoder\'s understanding of the input sentence. This is like a translator reading the original text while writing the translation — they can look back at the source whenever they need to.',
+      diagramLabel: 'Cross-Attn'
+    });
+  }
+
+  steps.push({
+    id: 'output',
+    title: (isEncDec ? '11' : '10') + '. Output Probabilities',
+    explanation: advanced
+      ? 'The final hidden states are projected to vocabulary logits via a linear layer (the "output head" or "unembedding" matrix), then passed through softmax to produce a probability distribution over the vocabulary. During training, cross-entropy loss is used. During inference, decoding strategies (greedy, beam search, top-k, nucleus sampling) select the output token.'
+      : 'At the end, the model produces a score for every word it knows. These scores are converted to probabilities (they add up to 1). The word with the highest probability is chosen as the output — or the model can sample from the top candidates. This is how the model "picks" the next word.',
+    diagramLabel: 'Output'
+  });
+
+  return steps;
+}
+
+// ─── Render diagram sidebar ───────────────────────────────────────────────────
+function renderDiagram() {
+  const steps = getSteps();
+  const container = document.getElementById('diagramSteps');
+  container.innerHTML = '';
+  steps.forEach((s, i) => {
+    if (i > 0) {
+      const arrow = document.createElement('div');
+      arrow.className = 'diagram-arrow';
+      arrow.textContent = '↓';
+      container.appendChild(arrow);
+    }
+    const div = document.createElement('div');
+    div.className = 'diagram-step' + (i === currentStep ? ' active' : (i < currentStep ? ' done' : ''));
+    div.innerHTML = `<span class="step-num">${i+1}</span>${s.diagramLabel}`;
+    div.onclick = () => { goToStep(i); };
+    container.appendChild(div);
+  });
+}
+
+// ─── Render step content ──────────────────────────────────────────────────────
+function heatColor(val, min, max) {
+  // val in [min,max] → blue-to-red
+  const t = (val - min) / (max - min + 1e-9);
+  const r = Math.round(30 + t * 200);
+  const g = Math.round(30 + (1 - Math.abs(t - 0.5) * 2) * 100);
+  const b = Math.round(200 - t * 170);
+  return `rgb(${r},${g},${b})`;
+}
+
+function renderStep(stepId) {
+  const content = document.getElementById('stepContent');
+  const n = tokens.length;
+  const rng = seededRandom(42);
+
+  if (stepId === 'tokens') {
+    let html = '<div class="section-title">Input tokens:</div><div class="token-row">';
+    tokens.forEach((t, i) => {
+      html += `<div class="token-box" title="ID: ${t.id}">${t.word}<br><small style="color:#aaa">ID:${t.id}</small></div>`;
+    });
+    html += '</div>';
+    html += `<div class="note">Total tokens: ${n}. Each token maps to a unique integer ID from the vocabulary.</div>`;
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'embeddings') {
+    let html = '<div class="section-title">Embedding vectors (8 dimensions shown):</div>';
+    tokens.forEach((t, i) => {
+      html += `<div class="vec-row"><span class="vec-label">${t.word}</span>`;
+      t.emb.forEach(v => {
+        const bg = v >= 0 ? 'rgba(39,174,96,0.3)' : 'rgba(231,76,60,0.3)';
+        html += `<div class="vec-cell" style="background:${bg}">${v.toFixed(2)}</div>`;
+      });
+      html += '</div>';
+    });
+    html += '<div class="note">Green = positive, red = negative. Each word is now a vector of numbers.</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'positional') {
+    let html = '<div class="section-title">Embedding + Positional Encoding:</div>';
+    tokens.forEach((t, i) => {
+      html += `<div class="vec-row"><span class="vec-label">${t.word}</span>`;
+      t.emb.forEach((v, j) => {
+        const combined = v + t.pos[j];
+        const bg = combined >= 0 ? 'rgba(39,174,96,0.3)' : 'rgba(231,76,60,0.3)';
+        html += `<div class="vec-cell" style="background:${bg}" title="emb=${v.toFixed(3)}, pos=${t.pos[j].toFixed(3)}">${combined.toFixed(2)}</div>`;
+      });
+      html += '</div>';
+    });
+    html += '<div class="note">Each value = embedding + positional encoding. Position info is now baked in.</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'qkv') {
+    const embDim = 8;
+    let html = '<div class="section-title">Q, K, V projections (simplified, 4 dims shown):</div>';
+    html += '<div class="note" style="margin-bottom:8px">Q = "What am I looking for?" | K = "What do I contain?" | V = "What do I carry?"</div>';
+    tokens.forEach((t, i) => {
+      const q = t.emb.slice(0, 4).map(v => +(v * 0.8 + 0.1).toFixed(3));
+      const k = t.emb.slice(0, 4).map(v => +(v * 0.6 - 0.2).toFixed(3));
+      const v2 = t.emb.slice(0, 4).map(v => +(v * 0.9 + 0.05).toFixed(3));
+      html += `<div style="margin:4px 0;font-size:0.82em;color:#aaa">${t.word}</div>`;
+      [['Q', q, 'Q-label'], ['K', k, 'K-label'], ['V', v2, 'V-label']].forEach(([lbl, vec, cls]) => {
+        html += `<div class="qkv-row"><span class="qkv-label ${cls}">${lbl}</span>`;
+        vec.forEach(v => {
+          html += `<div class="scalar-cell">${v.toFixed(2)}</div>`;
+        });
+        html += '</div>';
+      });
+    });
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'attention') {
+    const n2 = tokens.length;
+    const rng2 = seededRandom(99);
+    // compute softmax attention matrix
+    const scores = Array.from({length: n2}, () => Array.from({length: n2}, () => rng2() * 2 - 1));
+    // apply softmax per row
+    const attn = scores.map(row => {
+      const exps = row.map(v => Math.exp(v * 2));
+      const sum = exps.reduce((a,b) => a+b, 0);
+      return exps.map(v => v / sum);
+    });
+    let html = '<div class="section-title">Attention Heatmap (row = query token, col = key token):</div>';
+    html += '<table class="attention-table"><tr><th></th>';
+    tokens.forEach(t => { html += `<th>${t.word}</th>`; });
+    html += '</tr>';
+    tokens.forEach((qt, i) => {
+      html += `<tr><th>${qt.word}</th>`;
+      attn[i].forEach(v => {
+        const intensity = Math.round(v * 255);
+        html += `<td style="background:rgba(126,200,227,${v.toFixed(2)});color:${v > 0.4 ? '#1a1a2e' : '#e0e0e0'}">${v.toFixed(2)}</td>`;
+      });
+      html += '</tr>';
+    });
+    html += '</table>';
+    html += '<div class="note">Brighter cells = higher attention weight. Each row sums to 1.0 (softmax).</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'multihead') {
+    const n2 = tokens.length;
+    const numHeads = 4;
+    let html = `<div class="section-title">${numHeads} Attention Heads (each learns different patterns):</div>`;
+    html += '<div class="head-grid">';
+    for (let h = 0; h < numHeads; h++) {
+      const rngH = seededRandom(100 + h * 17);
+      html += `<div class="head-box"><div class="head-title">Head ${h+1}</div>`;
+      html += '<table class="attention-table" style="font-size:0.68em">';
+      for (let i = 0; i < Math.min(n2, 5); i++) {
+        html += '<tr>';
+        for (let j = 0; j < Math.min(n2, 5); j++) {
+          const v = rngH();
+          html += `<td style="background:rgba(126,200,227,${v.toFixed(2)});color:${v>0.5?'#1a1a2e':'#e0e0e0'};width:32px;height:22px">${v.toFixed(1)}</td>`;
+        }
+        html += '</tr>';
+      }
+      html += '</table></div>';
+    }
+    html += '</div>';
+    html += '<div class="note">Each head produces its own attention matrix. Together they capture different linguistic relationships.</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'ffn') {
+    let html = '<div class="section-title">Feed-Forward Network (per token):</div>';
+    html += '<div class="ffn-visual">';
+    html += '<div class="ffn-layer">Input<br>vector</div><div class="ffn-arrow">→</div>';
+    html += '<div class="ffn-layer">Linear<br>(expand 4×)</div><div class="ffn-arrow">→</div>';
+    html += '<div class="ffn-layer">ReLU<br>activation</div><div class="ffn-arrow">→</div>';
+    html += '<div class="ffn-layer">Linear<br>(compress)</div><div class="ffn-arrow">→</div>';
+    html += '<div class="ffn-layer">Output<br>vector</div>';
+    html += '</div>';
+    html += '<div class="section-title" style="margin-top:12px">Example activation values (token 0):</div>';
+    if (tokens.length > 0) {
+      html += '<div class="vec-row"><span class="vec-label">After FFN:</span>';
+      tokens[0].emb.forEach(v => {
+        const activated = Math.max(0, v) * 1.5;
+        html += `<div class="scalar-cell" style="background:rgba(126,200,227,0.2)">${activated.toFixed(2)}</div>`;
+      });
+      html += '</div>';
+    }
+    html += '<div class="note">The FFN expands the vector 4×, applies a non-linearity (ReLU), then compresses back. This adds expressive power.</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'residual') {
+    let html = '<div class="section-title">Residual Connections:</div>';
+    html += '<div class="ffn-visual" style="margin-bottom:12px">';
+    html += '<div class="ffn-layer">x (input)</div>';
+    html += '<div class="ffn-arrow">→ [+ sublayer] →</div>';
+    html += '<div class="ffn-layer" style="border-color:#27ae60">x + sublayer(x)</div>';
+    html += '</div>';
+    html += '<div class="section-title">Example: residual sum for token 0:</div>';
+    if (tokens.length > 0) {
+      html += '<div class="vec-row"><span class="vec-label">Original:</span>';
+      tokens[0].emb.slice(0,4).forEach(v => {
+        html += `<div class="scalar-cell">${v.toFixed(2)}</div>`;
+      });
+      html += '</div><div class="vec-row"><span class="vec-label">+ FFN out:</span>';
+      tokens[0].emb.slice(0,4).forEach((v,i) => {
+        html += `<div class="scalar-cell" style="background:rgba(39,174,96,0.2)">${(v*0.3).toFixed(2)}</div>`;
+      });
+      html += '</div><div class="vec-row"><span class="vec-label">= Residual:</span>';
+      tokens[0].emb.slice(0,4).forEach(v => {
+        html += `<div class="scalar-cell" style="background:rgba(126,200,227,0.3)">${(v + v*0.3).toFixed(2)}</div>`;
+      });
+      html += '</div>';
+    }
+    html += '<div class="note">The residual connection adds the original input back — this "highway" helps gradients flow during training.</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'layernorm') {
+    let html = '<div class="section-title">Layer Normalization:</div>';
+    html += '<div class="note" style="margin-bottom:8px">Each vector is normalized: (x - mean) / std, then scaled by learned parameters γ and β.</div>';
+    if (tokens.length > 0) {
+      const vec = tokens[0].emb;
+      const mean = vec.reduce((a,b)=>a+b,0) / vec.length;
+      const std = Math.sqrt(vec.reduce((a,b)=>a+(b-mean)*(b-mean),0) / vec.length) || 1;
+      html += `<div class="vec-row"><span class="vec-label">Before:</span>`;
+      vec.slice(0,6).forEach(v => {
+        html += `<div class="scalar-cell">${v.toFixed(3)}</div>`;
+      });
+      html += `</div><div class="vec-row"><span class="vec-label">μ=${mean.toFixed(3)}, σ=${std.toFixed(3)}</span></div>`;
+      html += `<div class="vec-row"><span class="vec-label">After:</span>`;
+      vec.slice(0,6).forEach(v => {
+        const normed = (v - mean) / std;
+        html += `<div class="scalar-cell" style="background:rgba(126,200,227,0.2)">${normed.toFixed(3)}</div>`;
+      });
+      html += '</div>';
+    }
+    html += '<div class="note">Normalization keeps values in a stable range, preventing exploding/vanishing activations in deep networks.</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'cross_attention') {
+    let html = '<div class="section-title">Cross-Attention: Decoder queries Encoder</div>';
+    html += '<div class="note" style="margin-bottom:8px">In encoder-decoder models, the decoder\'s queries attend to the encoder\'s keys/values. This is how translation models "look back" at the source.</div>';
+    html += '<div class="ffn-visual">';
+    html += '<div class="ffn-layer" style="border-color:#e74c3c">Decoder Q</div>';
+    html += '<div class="ffn-arrow">× encoder K^T →</div>';
+    html += '<div class="ffn-layer">softmax</div>';
+    html += '<div class="ffn-arrow">× encoder V →</div>';
+    html += '<div class="ffn-layer" style="border-color:#27ae60">Output</div>';
+    html += '</div>';
+    html += '<div class="note">The decoder can focus on any part of the input sentence, regardless of position — enabling accurate translation.</div>';
+    content.innerHTML = html;
+  }
+
+  else if (stepId === 'output') {
+    // fake output probabilities
+    const vocab = tokens.map(t => t.word).concat(['[END]', '[PAD]', 'the', 'a', 'is', 'was']);
+    const rng3 = seededRandom(77);
+    const logits = vocab.map(() => rng3() * 3 - 1);
+    // softmax
+    const maxL = Math.max(...logits);
+    const exps = logits.map(v => Math.exp(v - maxL));
+    const sumE = exps.reduce((a,b)=>a+b,0);
+    const probs = exps.map(v => v / sumE);
+    const sorted = vocab.map((w,i) => ({w, p: probs[i]})).sort((a,b) => b.p - a.p).slice(0, 8);
+    let html = '<div class="section-title">Output probabilities (top 8 tokens):</div>';
+    sorted.forEach(({w, p}) => {
+      const pct = (p * 100).toFixed(1);
+      html += `<div class="prob-bar-wrap">
+        <div class="prob-bar-label">${w}</div>
+        <div class="prob-bar-bg"><div class="prob-bar-fill" style="width:${Math.min(p*100*3,100)}%">${pct}%</div></div>
+      </div>`;
+    });
+    html += '<div class="note">The model outputs a probability for every word in its vocabulary. The highest-probability token is typically chosen (or sampled from).</div>';
+    content.innerHTML = html;
+  }
+}
+
+// ─── Navigation ───────────────────────────────────────────────────────────────
+function goToStep(idx) {
+  const steps = getSteps();
+  currentStep = Math.max(0, Math.min(idx, steps.length - 1));
+  const step = steps[currentStep];
+  document.getElementById('stepCounter').textContent = `Step ${currentStep + 1} of ${steps.length}`;
+  document.getElementById('stepTitle').textContent = step.title;
+  document.getElementById('stepExplanation').textContent = step.explanation;
+  renderStep(step.id);
+  renderDiagram();
+}
+
+function nextStep() {
+  const steps = getSteps();
+  if (currentStep < steps.length - 1) goToStep(currentStep + 1);
+  else if (playing) stopPlaying();
+}
+
+function prevStep() {
+  if (currentStep > 0) goToStep(currentStep - 1);
+}
+
+function resetSteps() {
+  stopPlaying();
+  goToStep(0);
+}
+
+function startPlaying() {
+  if (playing) return;
+  playing = true;
+  document.getElementById('btnPlayPause').textContent = '⏸ Pause';
+  document.getElementById('btnPlayPause').classList.add('active');
+  playTimer = setInterval(() => {
+    const steps = getSteps();
+    if (currentStep < steps.length - 1) nextStep();
+    else stopPlaying();
+  }, speed);
+}
+
+function stopPlaying() {
+  playing = false;
+  clearInterval(playTimer);
+  playTimer = null;
+  document.getElementById('btnPlayPause').textContent = '▶ Play';
+  document.getElementById('btnPlayPause').classList.remove('active');
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+function init() {
+  const text = document.getElementById('sentenceInput').value;
+  tokens = buildTokens(text);
+  resetSteps();
+}
+
+document.getElementById('btnNext').onclick = nextStep;
+document.getElementById('btnPrev').onclick = prevStep;
+document.getElementById('btnReset').onclick = resetSteps;
+document.getElementById('btnPlayPause').onclick = () => { playing ? stopPlaying() : startPlaying(); };
+
+document.getElementById('speedSlider').oninput = function() {
+  speed = parseInt(this.value);
+  document.getElementById('speedLabel').textContent = (speed/1000).toFixed(1) + 's';
+  if (playing) { clearInterval(playTimer); playTimer = setInterval(nextStep, speed); }
+};
+
+document.getElementById('advancedToggle').onchange = function() {
+  advanced = this.checked;
+  goToStep(currentStep);
+};
+
+document.getElementById('archSelect').onchange = function() {
+  arch = this.value;
+  const labels = {'encoder-only':'Encoder-only','decoder-only':'Decoder-only','encoder-decoder':'Encoder-Decoder'};
+  document.getElementById('modeIndicator').textContent = labels[arch];
+  resetSteps();
+};
+
+document.getElementById('presetSelect').onchange = function() {
+  if (this.value) {
+    document.getElementById('sentenceInput').value = this.value;
+    init();
+  }
+};
+
+document.getElementById('sentenceInput').onchange = init;
+document.getElementById('sentenceInput').onkeyup = function(e) {
+  if (e.key === 'Enter') init();
+};
+
+init();
+</script>
+</body>
+</html>
