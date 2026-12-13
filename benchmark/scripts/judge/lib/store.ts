@@ -85,6 +85,27 @@ export function upsertStability(file: RawResultsFile, entry: StabilityEntry): vo
   file.stability = filtered;
 }
 
+// Find a row by id among promoted results and the review queue.
+export function findRow(file: RawResultsFile, id: string): RawResult | undefined {
+  const inbox = (file.inbox as RawResult[] | undefined) ?? [];
+  return file.results.find((r) => r.id === id) ?? inbox.find((r) => r.id === id);
+}
+
+// Read results.json again, apply one change to that fresh copy and write it back.
+// A judge run lasts hours while other writers (the bench runner appending attempts,
+// the review UI promoting rows) keep changing the file; writing back the copy loaded
+// at start would erase everything they added in between. Returns what `change`
+// returned; nothing is written when it returns false.
+export async function updateResults(
+  benchmarkDir: string,
+  change: (fresh: RawResultsFile) => boolean | void,
+): Promise<boolean> {
+  const fresh = await loadRawResults(benchmarkDir);
+  if (change(fresh) === false) return false;
+  await saveResultsAtomic(benchmarkDir, fresh);
+  return true;
+}
+
 // Validate against the full schema, back up the current file, then write.
 export async function saveResultsAtomic(
   benchmarkDir: string,

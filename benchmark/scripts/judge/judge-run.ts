@@ -16,7 +16,8 @@ import {
   upsertJudgeScore,
   recordJudgeError,
   upsertStability,
-  saveResultsAtomic,
+  updateResults,
+  findRow,
   type RawResult,
   type RawResultsFile,
 } from "./lib/store";
@@ -175,7 +176,7 @@ async function runStability(
       return;
     }
     upsertStability(file, entry);
-    await save(() => saveResultsAtomic(benchmarkDir, file));
+    await save(() => updateResults(benchmarkDir, (fresh) => upsertStability(fresh, entry)));
     computed++;
     const verdicts = entry.judges.map((j) => `${j.judgeId}=${j.value}`).join(", ");
     console.log(
@@ -210,15 +211,21 @@ async function writeNoArtifactVerdicts(
     return 0;
   }
 
-  for (const r of pending) {
+  const verdicts = pending.map((r) => {
     const verdict = buildNoArtifactVerdict(
       resolveCriteria(tasks, r.taskId),
       new Date().toISOString(),
     );
     upsertJudgeScore(r, verdict);
     console.log(`  ${r.id}/${verdict.judgeId}: avg 0.00 (no artifact)`);
-  }
-  await saveResultsAtomic(benchmarkDir, file);
+    return { id: r.id, verdict };
+  });
+  await updateResults(benchmarkDir, (fresh) => {
+    for (const { id, verdict } of verdicts) {
+      const row = findRow(fresh, id);
+      if (row) upsertJudgeScore(row, verdict);
+    }
+  });
   return pending.length;
 }
 
@@ -355,7 +362,7 @@ async function main() {
           console.warn(`  ${r.id}/${adapter.id}: missing criteria [${missing.join(", ")}]`);
         }
 
-        upsertJudgeScore(r, {
+        const set = {
           judgeId: adapter.id,
           judgeModel: verdict.judgeModel,
           judgedAt,
@@ -363,8 +370,15 @@ async function main() {
           screenshots: evidence.screenshots,
           consoleErrors: evidence.consoleErrors,
           error: null,
-        });
-        await save(() => saveResultsAtomic(benchmarkDir, file));
+        };
+        upsertJudgeScore(r, set);
+        await save(() =>
+          updateResults(benchmarkDir, (fresh) => {
+            const row = findRow(fresh, r.id);
+            if (!row) return false;
+            upsertJudgeScore(row, set);
+          }),
+        );
         judged++;
         const avg = scores.length
           ? (scores.reduce((a, s) => a + s.value, 0) / scores.length).toFixed(2)
@@ -375,7 +389,7 @@ async function main() {
         // transient CLI failure (timeout, provider usage limit) would otherwise
         // erase a good score. Only write the error - and the file - when no prior
         // successful entry for this judge exists.
-        const wrote = recordJudgeError(r, {
+        const set = {
           judgeId: adapter.id,
           judgeModel: "",
           judgedAt,
@@ -383,8 +397,16 @@ async function main() {
           screenshots: evidence.screenshots,
           consoleErrors: evidence.consoleErrors,
           error: (e as Error).message,
-        });
-        if (wrote) await save(() => saveResultsAtomic(benchmarkDir, file));
+        };
+        recordJudgeError(r, set);
+        // Decide on the fresh copy: a score written there since this run started
+        // must survive this failure too.
+        const wrote = await save(() =>
+          updateResults(benchmarkDir, (fresh) => {
+            const row = findRow(fresh, r.id);
+            return row ? recordJudgeError(row, set) : false;
+          }),
+        );
         errors++;
         const kept = wrote ? "" : " (kept prior score)";
         console.error(`  ${r.id}/${adapter.id}: ERROR${kept} ${(e as Error).message}`);
