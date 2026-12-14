@@ -101,7 +101,7 @@ Proportionality overrides every rule below. These rules set the ceiling of the p
 
 ### 13. Commits and branches
 - Do NOT commit automatically. Commit only when the user asks.
-- Message: one short imperative sentence, no body. What changed, not how hard it was.
+- Message: a type prefix as in the repo history (`feat:`, `fix:`, `test:`, `docs:`, `chore:`), then one short imperative sentence, no body. What changed, not how hard it was.
 - No trailers, no `Co-Authored-By`, no "Generated with Claude Code / Codex / any agent", no assistant attribution of any kind.
 - Rationale and investigation notes go to chat or `docs/`, never to the message.
 - Work on the branch the project names as default; if none is named, ask before branching from or merging into a long-lived branch.
