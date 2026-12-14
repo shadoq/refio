@@ -18,17 +18,17 @@ This document describes the hierarchical configuration system used in Refio.
 Refio uses a layered configuration system with the following priority (highest to lowest):
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│  5. Run-scope overrides (CLI --config)  ← Highest Priority  │
-├─────────────────────────────────────────────────────────────┤
-│  4. Task scope (per-session overrides)                      │
-├─────────────────────────────────────────────────────────────┤
-│  3. Project scope (from .refio/config.yaml)                 │
-├─────────────────────────────────────────────────────────────┤
-│  2. App scope (Settings UI + ~/.refio/config.yaml)          │
-├─────────────────────────────────────────────────────────────┤
-│  1. Built-in Defaults                   ← Lowest Priority  │
-└─────────────────────────────────────────────────────────────┘
++-------------------------------------------------------------+
+|  5. Run-scope overrides (CLI --config)  <- Highest Priority |
++-------------------------------------------------------------+
+|  4. Task scope (per-session overrides)                      |
++-------------------------------------------------------------+
+|  3. Project scope (from .refio/config.yaml)                 |
++-------------------------------------------------------------+
+|  2. App scope (Settings UI + ~/.refio/config.yaml)          |
++-------------------------------------------------------------+
+|  1. Built-in Defaults                   <- Lowest Priority  |
++-------------------------------------------------------------+
 ```
 
 ### How It Works
@@ -43,6 +43,8 @@ lands in its own scope, and the store resolves a key as TASK, then PROJECT, then
 4. **Settings UI**: writes APP scope (or TASK scope for a per-session toggle)
 5. **Run-scope overrides** (`--config key=value` in the CLI): win over everything, are read-only and
    are never written back to the database
+
+Run-scope overrides work in headless runs, `--acp` and the interactive TUI. `--config-file <file>` reads the same `key=value` pairs from a file, one per line (`#` starts a comment); a `--config` pair given on the command line wins over the same key in the file. An unknown key or a value the key does not accept stops the run with an error. `--print-config` prints the resolved configuration with the overrides applied and exits without calling a model. A few flags are shorthand for store keys: `--max-cost` sets `agent.max_cost_usd`, `--attempts` sets `attempts.count`, `--attempt-isolation` sets `attempts.isolation`, `--no-egress` sets `general.no_egress_enabled`, and `--model` sets `ui.selected_model` (an explicit `--config ui.selected_model=...` wins). `--refio-home <dir>` uses another directory instead of `~/.refio` for the database, the user `config.yaml` and the file registries.
 
 ### Files vs the Settings UI
 
@@ -511,12 +513,19 @@ rag:
   searchSemanticWeight: 0.7     # Semantic vs keyword weight
   searchIncludeContextChunks: false # Include same-file context chunks
 
-  # Directories to exclude from indexing
+  # Directories and files to exclude from indexing (this is the built-in list)
   ignoredDirectories:
     - ".git"
     - ".idea"
     - ".vscode"
     - ".gradle"
+    - ".claude"
+    - ".continue"
+    - ".github"
+    - ".refio"
+    - ".codex"
+    - ".junie"
+    - ".husky"
     - "node_modules"
     - "build"
     - "dist"
@@ -526,7 +535,19 @@ rag:
     - ".venv"
     - "*.log"
     - "*.tmp"
+    - "Agents.md"
+    - "CLAUDE.md"
+    - "GEMINI.md"
+    - ".gitignore"
+    - ".aiignore"
 ```
+
+A few RAG keys have no YAML mapping and are set as store keys, for example `--config rag.chunking_mode=line_based`:
+
+- `rag.chunking_mode` (default `semantic`; `semantic` / `line_based`) - how files are cut into chunks for indexing
+- `rag.embedding_cache_size` (default `2000`) - embeddings kept in memory
+- `rag.search.cache_ttl_seconds` (default `60`) - how long the result of an automatic `@codebase` search is reused
+- `project_analysis.max_files` (default `400`), `project_analysis.fingerprint_limit` (default `2000`), `project_analysis.cache_ttl_ms` (default `600000`) - how many files the project analysis reads, how many it looks at to notice a change, and how long its result is cached
 
 If a project-level `.aiignore` file exists, it overrides `rag.ignoredDirectories` and the default UI ignore list for RAG indexing, project analysis, and automatic searches (for example `@codebase` and `@grep`). Explicit `@file` and `@folder` selections are not filtered. The `.aiignore` syntax follows `.gitignore` patterns.
 
@@ -545,6 +566,8 @@ context:
   budgetSections:                # Per-section token caps, by section name
     recent_work: 4000
 ```
+
+Two store keys without a YAML mapping decide whether long tool output is shortened by the weak model before it goes into the context: `tool_summary.enabled` (default `true`) and `tool_summary.min_length` (default `500` characters; output up to this length is kept as is, and output up to 2048 characters is never shortened whatever the value).
 
 ### Memory
 
@@ -831,6 +854,12 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | `rag.searchHybridEnabled` | `rag.search_hybrid_enabled` | `false` |
 | `rag.searchSemanticWeight` | `rag.search_semantic_weight` | `0.7` |
 | `rag.searchIncludeContextChunks` | `rag.search_include_context_chunks` | `false` |
+| - | `rag.chunking_mode` | `semantic` (`semantic` / `line_based`) |
+| - | `rag.embedding_cache_size` | `2000` |
+| - | `rag.search.cache_ttl_seconds` | `60` |
+| - | `project_analysis.max_files` | `400` |
+| - | `project_analysis.fingerprint_limit` | `2000` |
+| - | `project_analysis.cache_ttl_ms` | `600000` |
 | - | `ui.intent_classification_enabled` | `false` |
 | `ui.selectedMode` | `ui.selected_mode` | `CHAT` |
 | `ui.selectedModel` | `ui.selected_model` | - |
@@ -843,6 +872,8 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | `context.budgetSections.<name>` | `context.budget.section.<name>` | - |
 | `tools.permissions.<tool>` | `tools.permissions` (one JSON document) | per-tool smart default |
 | - | `tools.batch_enabled` | `true` |
+| - | `tool_summary.enabled` | `true` |
+| - | `tool_summary.min_length` | `500` |
 | `verify.enabled` | `verify.enabled` | `true` |
 | `verify.command` | `verify.command` | empty (autodetect) |
 | `verify.maxRepairRounds` | `verify.max_repair_rounds` | `2` |
@@ -853,6 +884,7 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | - | `agent.prompt_layout` | `trailing` |
 | - | `agent.max_consecutive_tool_errors` | `5` |
 | - | `agent.task_verification_enabled` | `false` |
+| - | `agent.json_thinking_xml_tags` | `thinking,think` |
 | - | `agent.handoff_note` | `true` |
 | - | `agent.handoff_note_timeout_seconds` | `120` |
 | - | `long_task.max_rounds` | `12` |

@@ -46,7 +46,7 @@ Unlike tools that send entire codebases to LLMs, Refio uses **selective context 
 | **Enhanced AgentTurnLoop** | AgentTurnLoop execution + subagent profile support, caching, parallel tools |
 | **14 Context Providers** | @file, @folder, @codebase, @grep, @url, @docs, @commit, and more                     |
 | **RAG Indexing** | Automatic project indexing with language-specific analyzers                          |
-| **32 Registered Tools** | 6 functional groups; PLAN exposes the read-only subset, AGENT the full set     |
+| **36 Registered Tools** | 24 read-only + 12 write; PLAN exposes the read-only subset, AGENT the full set   |
 | **8 LLM Adapters** | Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Custom OpenAI, Z.AI        |
 | **Native Function Calling** | Provider-native tool API (Ollama, OpenAI, Anthropic, Gemini, OpenRouter, Z.AI, LM Studio, Generic OpenAI) with JSON-in-text fallback |
 | **`/goal` Autonomous Workflow** | Explicit completion condition + LLM judge (Gemini CLI `checkNextSpeaker` pattern) verifies goal is *demonstrably* met before turn closes |
@@ -72,7 +72,7 @@ Unlike tools that send entire codebases to LLMs, Refio uses **selective context 
 +-------------------------------------------------------------------------+
 |  Service Layer (Project-Scoped)                                         |
 |  SessionManager (plugin facade) -> CoreSessionService (core/session/)   |
-|  +-- SessionStateManager (16 StateFlows for reactive UI)                |
+|  +-- SessionStateManager (17 StateFlows for reactive UI)                |
 |  +-- SessionLifecycleService (session create/switch/load)               |
 |  +-- MessageDispatcher (message reload + transient/DB reconcile)        |
 |  +-- SubtaskTracker (subtask lifecycle management)                      |
@@ -83,14 +83,14 @@ Unlike tools that send entire codebases to LLMs, Refio uses **selective context 
 +-------------------------------------------------------------------------+
 |  Core Layer (In-Process API)                                            |
 |  CoreApiRouter (composition root, ~320 LOC - zero business logic)       |
-|  +-- 13 Domain Routers (Chat, Task, Subtask, Agent, Config, Prompts,    |
+|  +-- 14 Domain Routers (Chat, Task, Subtask, Agent, Config, Prompts,    |
 |  +--   Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent,        |
-|  +--   Snapshot); wiring split into core/api/modules/                   |
+|  +--   Snapshot, LongTask); wiring split into core/api/modules/         |
 |  +-- ContextService (~1230 LOC) + helpers in services/context/          |
 +-------------------------------------------------------------------------+
 |  Infrastructure Layer                                                   |
 |  +-- LLMClient (unified) -> 8 provider adapters                        |
-|  +-- ToolRegistry -> 32 registered tools (+ MCP tools) with security     |
+|  +-- ToolRegistry -> 36 registered tools (+ MCP tools) with security    |
 |  +-- MCPManager -> MCP server lifecycle (STDIO/HTTP)                    |
 |  +-- EmbeddingsService -> Ollama/OpenAI embeddings                      |
 |  +-- DatabaseFactory -> SQLite (WAL) + Exposed ORM                      |
@@ -405,7 +405,7 @@ EmbeddingsService.generateBatch()
     +-- Ollama: nomic-embed-text (768 dims)
     +-- OpenAI: text-embedding-3-small (1536 dims)
     |
-SQLite Storage
+SQLite Storage (per project: ~/.refio/data/rag/<folder>-<hash>.sqlite)
     +-- IndexFilesTable (metadata + checksum)
     +-- IndexChunksTable (content + positions)
     +-- EmbeddingsTable (vector BLOB, little-endian float32)
@@ -447,7 +447,7 @@ RagSearchResult[]
 
 ## Tools
 
-### READ_ONLY Tools (15)
+### READ_ONLY Tools (16)
 
 | Tool | Parameters | Description |
 |------|------------|-------------|
@@ -484,9 +484,9 @@ RagSearchResult[]
 | `run_process_background` | command | Start command in background, return process_id | Free |
 | `llm_call` | prompt, data?, file_path?, model? | Raw single-turn LLM call | ~$0.01 |
 
-### SYSTEM & DELEGATION Tools (6)
+### SYSTEM & DELEGATION Tools (9)
 
-These are registered on top of the read-only / write sets above (the two tables list 26, built by `ToolFactory`; these six bring the registry to 32). `rag_search` is registered in `CoreApiRouterBootstrap`, the rest (plus `invoke_subagent` and `delegate_to_strong_model`) in `SystemToolsRegistrar`. They do not write project files, so most are available in both PLAN and AGENT. MCP servers with tool exposure add further `mcp_<server>_*` tools via `MCPToolWrapper`.
+These are registered on top of the read-only / write sets above. `ToolFactory` builds 25 (14 read-only + 11 write); `invoke_subagent` and `delegate_to_strong_model` (listed with the read-only tools) and the nine below bring the registry to 36. `rag_search`, `project_memory`, `skill` and `batch` are registered in `CoreApiRouterBootstrap`, the rest (plus `invoke_subagent` and `delegate_to_strong_model`) in `SystemToolsRegistrar`. All except `project_memory` (WRITE, AGENT only) are read-only, so they are available in both PLAN and AGENT. MCP servers with tool exposure add further `mcp_<server>_*` tools via `MCPToolWrapper`.
 
 | Tool | Parameters | Description |
 |------|------------|-------------|
@@ -496,6 +496,9 @@ These are registered on top of the read-only / write sets above (the two tables 
 | `manage_subagent` | action (create / update / delete / list), name?, scope?, … | Create, update, delete or list subagent definitions |
 | `send_message` | message, type (question / info / blocker), to? (default `parent`) | Send a message to the parent or a peer agent (A2A) |
 | `answer_message` | requestId, response | Reply to a specific pending inbound request (A2A) |
+| `project_memory` | action (read / add / remove), text?, scope? (project / user) | Durable notes in `.refio/memory.md` or the user's `memory.md`, shown in every later session's prompt; off with `memory.enabled` |
+| `skill` | name | Load a skill (`SKILL.md`) with its directory and files |
+| `batch` | steps[] ({tool, args}), continue_on_error? | Up to 10 tool calls in one call, `${N}` = result of step N; each step goes through the normal permission and approval path; `tools.batch_enabled` |
 
 ### Tool Availability by Mode
 
@@ -656,9 +659,9 @@ mcp:
 
 ## Tech Stack
 
-- **Language/Platform**: Kotlin 2.3.20 compiler (apiVersion/languageVersion pinned to 1.9), JVM target 17 for `:core` / `:cli`, plugin compiled against JDK 21; IntelliJ Platform 2026.1 (IC), builds 241-261.*
+- **Language/Platform**: Kotlin 2.3.20 compiler (apiVersion/languageVersion pinned to 1.9), JVM target 17 for `:core` / `:cli`, plugin compiled against JDK 21; IntelliJ Platform 2026.1 (IC), builds 242-263.*
 - **UI**: Native IntelliJ Swing components (no webview)
-- **Core/Transport**: CoreApiRouter (composition root) + 13 domain routers; Ktor server for HTTP transport
+- **Core/Transport**: CoreApiRouter (composition root) + 14 domain routers; Ktor server for HTTP transport
 - **LLM/HTTP**: Ktor Client 2.3.7 with 8 provider adapters
 - **Database**: SQLite (WAL) via Exposed 0.46.0 + sqlite-jdbc 3.44.1.0
 - **Serialization**: Gson 2.10.1, kotlinx-serialization-json 1.6.2, KAML 0.55.0
@@ -672,7 +675,7 @@ mcp:
 
 ### Prerequisites
 
-1. **JDK 21** (the plugin compiles against it; `:core` / `:cli` target 17) and **IntelliJ IDEA** (the sandbox runs 2026.1 IC; supported builds 241-261.*)
+1. **JDK 21** (the plugin compiles against it; `:core` / `:cli` target 17) and **IntelliJ IDEA** (the sandbox runs 2026.1 IC; supported builds 242-263.*)
 2. **Ollama** from [https://ollama.com/](https://ollama.com/)
 3. Required models:
    ```bash
@@ -721,12 +724,13 @@ Available placeholders:
 |------|----------|---------|
 | User config | `~/.refio/config.yaml` | Personal settings, API keys |
 | Project config | `<project>/.refio/config.yaml` | Project-specific prompts, MCP servers |
-| Database | `~/.refio/data/database.sqlite` | Session data, messages, RAG index (shared across projects) |
+| Database | `~/.refio/data/database.sqlite` | Session data, messages, config, logs (shared across projects) |
+| RAG index | `~/.refio/data/rag/<folder>-<hash>.sqlite` | One file per project: indexed files, chunks, embeddings, documentation sources |
 | Ignore patterns | `<project>/.aiignore` | RAG indexing exclusions |
 
 ### Database
 
-`DatabaseFactory` opens the shared SQLite file in WAL mode via Exposed. Tables live in `core/db/`: `tasks` (incl. `completion_condition` for `/goal`), subtasks, chat messages, config, prompts, MCP servers, API logs, project analysis reports, snapshots + snapshot groups, multi-agent tables (`agent_sessions`, `agent_instances`, `agent_events`), and the RAG tables (`index_files`, `index_chunks`, `embeddings`, `indexing_progress`, `documentation_sources`). Schema changes go through `MigrationRunner` with versioned migrations in `core/db/migrations/` (currently V2-V6) recorded in `schema_migrations`.
+`DatabaseFactory` opens the shared SQLite file in WAL mode via Exposed. Tables live in `core/db/`: `tasks` (incl. `completion_condition` for `/goal`), subtasks, chat messages, config, prompts, MCP servers, API logs, project analysis reports, snapshots + snapshot groups, multi-agent tables (`agent_sessions`, `agent_instances`, `agent_events`) and `task_state` (a task's plan, long-task state and the process that runs it). The RAG tables (`index_files`, `index_chunks`, `embeddings`, `indexing_progress`, `documentation_sources`) live in each project's own file under `~/.refio/data/rag/` (`RagDatabases`); `RagStoreMigration` moves rows an older version kept in the shared database, and `SqliteCompaction` runs VACUUM at start when a file is mostly free pages. Schema changes go through `MigrationRunner` with versioned migrations in `core/db/migrations/` (currently V2-V10) recorded in `schema_migrations`.
 
 ### Quick Start Config
 
@@ -787,7 +791,7 @@ See [`docs/config.md`](config.md) for full configuration reference.
 ```
 core/src/main/kotlin/pl/jclab/refio/
 +-- core/                     # IDE-independent core logic
-|   +-- api/                  # CoreApiRouter (composition root) + 13 domain routers
+|   +-- api/                  # CoreApiRouter (composition root) + 14 domain routers
 |   +-- api/routers/          # Domain routers (Chat, Task, Agent, Config, RAG, Snapshot, etc.; SubagentRouter lives in subagents/)
 |   +-- api/modules/          # Wiring split out of CoreApiRouter (bootstrap, AgentTurnLoopFactory, SystemToolsRegistrar, ...)
 |   +-- agents/               # Multi-agent runner, AgentEventBus, A2A inboxes
@@ -799,9 +803,9 @@ core/src/main/kotlin/pl/jclab/refio/
 |   +-- services/             # Core services (~50 top-level files)
 |   +-- services/analysis/    # File analysis, language analyzers, EmbeddingsService
 |   +-- services/context/     # ContextService helpers (budget, compression, working memory, ...)
-|   +-- services/turn/        # AgentTurnLoop sub-components (~34 files + prompt section providers)
+|   +-- services/turn/        # AgentTurnLoop sub-components (~47 files + prompt section providers)
 |   +-- subagents/            # Subagent system
-|   +-- tools/                # Tool system (32 registered implementations), PathSandbox, tools/security/ (CommandRule, FileLimits)
+|   +-- tools/                # Tool system (36 registered tools), PathSandbox, check/ (check_code steps), tools/security/ (CommandRule, FileLimits)
 |   +-- prompts/              # Prompt templates
 +-- api/                      # Shared API models (DTOs)
 
@@ -819,12 +823,14 @@ intellij-plugin/src/main/kotlin/pl/jclab/refio/
 
 cli/src/main/kotlin/pl/jclab/refio/cli/
 +-- tui/                      # TUI application
-|   +-- state/                # TuiViewModel (coordinator) + 3 sub-ViewModels
-|   +-- input/                # Input handling (raw TTY / line mode)
-|   +-- rendering/            # Screen rendering (ANSI, buffers)
-|   +-- views/                # Tab views (Chat, Steps, RAG, Logs, etc.)
-|   +-- screens/              # Overlay screens (History, Settings)
-|   +-- components/           # Reusable TUI components
+|   +-- state/                # TuiViewModel (coordinator) + 5 sub-ViewModels
+|   +-- input/                # Input handling (raw TTY / line mode), slash actions
+|   +-- rendering/            # Screen rendering (frames, layout modes, buffers)
+|   +-- views/                # Panel views (Chat, Steps, Context, RAG, Logs, etc.)
+|   +-- screens/              # Full screens (History, Settings, Help, Rewind, Changes)
+|   +-- components/           # Status bar, sidebar, approval frame, command popup, ...
+|   +-- theme/                # Colour themes, colour depth, glyphs
++-- acp/                      # Agent Client Protocol mode (--acp)
 ```
 
 ---

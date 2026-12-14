@@ -1,7 +1,7 @@
 # Onboarding: Refio
 
-> **Last Updated:** 2026-10-11
-> **Version:** 0.0.2.1
+> **Last Updated:** 2026-12-14
+> **Version:** 0.0.2.5
 > **Status:** Active Development
 
 This guide helps new contributors get up and running. For technical reference, see [overview.md](overview.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -10,7 +10,7 @@ This guide helps new contributors get up and running. For technical reference, s
 
 ## Welcome
 
-**Refio** is a local-first AI coding assistant for IntelliJ IDEA and the terminal (CLI/TUI). Written in Kotlin, built on a modular Gradle architecture, supporting 8 LLM providers (including local models via Ollama/LM Studio), ~30 tools, 21 built-in subagents, and a full RAG system. Refio is MIT-licensed, with no telemetry and no vendor lock-in.
+**Refio** is a local-first AI coding assistant for IntelliJ IDEA and the terminal (CLI/TUI). Written in Kotlin, built on a modular Gradle architecture, supporting 8 LLM providers (including local models via Ollama/LM Studio), 36 tools, 21 built-in subagents, and a full RAG system. Refio is MIT-licensed, with no telemetry and no vendor lock-in.
 
 **Core philosophy:** Minimize LLM context through selective context injection (RAG + code analysis), reducing API cost and staying compatible with the smaller context windows of local models.
 
@@ -22,28 +22,29 @@ Refio is a Kotlin/JVM project with three Gradle modules, each with its own sourc
 
 ```
 refio/
-├── core/                    # IDE-independent core (~424 Kotlin files main)
-│   └── src/main/kotlin/pl/jclab/refio/core/
-├── cli/                     # Standalone CLI/TUI (~51 Kotlin files main)
-│   └── src/main/kotlin/pl/jclab/refio/cli/
-├── intellij-plugin/         # IntelliJ IDEA plugin (~131 Kotlin files main)
-│   └── src/main/kotlin/pl/jclab/refio/
-├── tools/e2e/               # Headless e2e harness (scenarios in test_data/e2e/)
-├── docs/                    # Documentation
-└── .github/                 # CI/CD workflows
++-- core/                    # IDE-independent core (~492 Kotlin files main)
+|   +-- src/main/kotlin/pl/jclab/refio/core/
++-- cli/                     # Standalone CLI/TUI (~84 Kotlin files main)
+|   +-- src/main/kotlin/pl/jclab/refio/cli/
++-- intellij-plugin/         # IntelliJ IDEA plugin (~133 Kotlin files main)
+|   +-- src/main/kotlin/pl/jclab/refio/
++-- tools/e2e/               # Headless e2e harness (scenarios in test_data/e2e/)
++-- tools/install/           # install.sh / install.ps1 for the standalone CLI archive
++-- docs/                    # Documentation
++-- .github/                 # CI/CD workflows (test, nightly, release)
 ```
 
-**Total:** ~912 Kotlin files (606 main + 306 tests: 244 core + 43 CLI + 19 plugin)
+**Total:** ~1124 Kotlin files (709 main + 415 tests: 319 core + 76 CLI + 20 plugin)
 
 ### Architectural Layers
 
 ```
 UI (IntelliJ Swing / TUI Mordant+JLine3)
   -> Service Layer (SessionManager, MessageDispatcher)
-    -> Domain Routers (13 routers: Task, Chat, Agent, Subtask, Config, Prompts, Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent, Snapshot)
+    -> Domain Routers (14 routers: Task, Chat, Agent, Subtask, Config, Prompts, Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent, Snapshot, LongTask)
     -> CoreApiRouter (composition root - creates dependencies, exposes routers, zero business logic)
       -> Execution (ChatService for CHAT | AgentTurnLoop for PLAN/AGENT)
-        -> LLMClient (8 adapters) + ToolRegistry (~30 tools) + ContextService (14 providers)
+        -> LLMClient (8 adapters) + ToolRegistry (36 tools) + ContextService (14 providers)
           -> Infrastructure (SQLite via Exposed ORM, Ktor HTTP, Caffeine cache)
 ```
 
@@ -58,20 +59,20 @@ UI (IntelliJ Swing / TUI Mordant+JLine3)
 
 | Package | Files | Description |
 |---------|-------|-------------|
-| `api/routers/` | ~12 | Domain routers (Task, Chat, Agent, Config, RAG, Tool, Snapshot, etc.) |
+| `api/routers/` | 13 | Domain routers (Task, Chat, Agent, Config, RAG, Tool, Snapshot, LongTask, etc.; the Subagent router lives in `subagents/`) |
 | `llm/adapters/` | 8 | LLM adapters: Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Custom OpenAI, Z.AI |
-| `tools/implementations/` | ~30 | Tools: read_file, grep_search, code_editing, http_request, run_code, invoke_subagent, rag_search, tasks, memory, send_message, etc. |
+| `tools/implementations/` | 36 | Tools: read_file, grep_search, code_editing, multi_edit, check_code, http_request, run_code, invoke_subagent, rag_search, tasks, memory, project_memory, skill, batch, send_message, etc. |
 | `tools/security/` | ~5 | CommandRule (regex ALLOW/BLOCK/ASK), CommandRuleDefaults, FileLimits, ShellCommandAnalyzer; `PathSandbox` lives in `tools/`, `NetworkPolicy` / `UrlPolicy` / `SecureLogger` in `security/` |
 | `services/` | ~50 | AgentTurnLoop, ContextService, RagIndexingService, ConfigService, ToolPermissionsService, etc. |
-| `services/turn/` | ~34 | AgentTurnLoop sub-components: TurnLLMCaller, TurnPromptBuilder, TurnToolExecutor, ToolApprovalService, guardians, ToolCallExtractor, etc. |
+| `services/turn/` | ~48 | AgentTurnLoop sub-components: TurnLLMCaller, TurnPromptBuilder, TurnToolExecutor, ToolApprovalService, guardians, ToolCallExtractor, etc. |
 | `services/context/` | ~18 | ContextBudget, WorkingMemoryService, ProjectInstructionsLoader, ToolResultCompression, **DiffCompressor** (content-aware diff body elision) |
 | `subagents/` | ~7 | Parser, router, profiles, tool filtering; definitions in `resources/subagents/*.md` (21 agents) |
 | `agents/` | ~7 | Multi-agent orchestration (EventBus, Runner, cycle detection) |
-| `db/` | ~39 | SQLite via Exposed ORM: tables, repositories, migrations |
-| `config/` | 11 | ConfigKeys (90+ keys), ConfigYaml, HierarchicalConfigLoader, RunConfigOverrides (`--config` overrides), RefioHome |
+| `db/` | ~48 | SQLite via Exposed ORM: tables, repositories, migrations |
+| `config/` | 11 | ConfigKeys (120+ keys), ConfigYaml, HierarchicalConfigLoader, RunConfigOverrides (`--config` overrides), RefioHome |
 
 - **Resources:** 14 system prompts (`resources/prompts/`), 21 subagent definitions (`resources/subagents/`)
-- **Tests:** ~244 test files (JUnit 5, MockK, Turbine)
+- **Tests:** ~319 test files (JUnit 5, MockK, Turbine)
 
 ### `:cli` - Terminal User Interface
 
@@ -82,16 +83,17 @@ UI (IntelliJ Swing / TUI Mordant+JLine3)
 | Component | Description |
 |-----------|-------------|
 | `TuiApp.kt` | Entry point - `launchTuiApp()` |
-| `TuiViewModel` | Coordinator (~1590 LOC, MVVM), 20 StateFlows, delegates to 3 sub-ViewModels |
+| `TuiViewModel` | Coordinator (~2090 LOC, MVVM), delegates to 5 sub-ViewModels (Chat, Session, Observability, Changes, Rewind) |
 | `TuiRenderer` | Full-screen compositor, split-pane layout, ANSI cursor positioning |
 | `TuiRenderBuffer` | ANSI-aware line buffer, merge side-by-side |
 | `TuiInputHandler` | Dual-mode input: raw TTY (F-keys, Ctrl+combo) / line mode (IDE terminal) |
-| `TuiSettingsScreen` | 11 settings sub-tabs (General, Providers, Models, Prompts, Context, MCP, Tools, etc.) |
-| `main.kt` | Clikt entry point (`RefioCommand`): TUI by default, headless with `--headless`, e2e pass-rate gate with `--gate` |
+| `TuiSettingsScreen` | 11 settings sub-tabs (General, Providers, Models, Prompts, Context / RAG, MCP, Docs, Tools, Subagents, Advanced, Theme) |
+| `main.kt` | Clikt entry point (`RefioCommand`): TUI by default, headless with `--headless`, ACP agent with `--acp`, e2e pass-rate gate with `--gate` |
+| `acp/` | Agent Client Protocol (v1) agent over stdin/stdout for JetBrains AI Assistant and Zed |
 | `HeadlessTurnListener` | Concise headless progress on stderr; full trace in `~/.refio/refio-cli.log` |
 
-- **Layout:** 8 tabs (F1 Help, F2-F7 tabs, F8 Files) + F9 Settings, split-pane (55%/45%), responsive
-- **Tests:** ~43 test files
+- **Layout:** F1 Help, F2 Steps, F3 Context, F4 Changes, F5 Logs, F6 Debug, F7 API, F8 Files, F9 Settings, F10 RAG; split-pane (55%/45%), responsive
+- **Tests:** ~76 test files
 
 ### `:intellij-plugin` - IntelliJ IDEA Plugin
 
@@ -102,11 +104,11 @@ UI (IntelliJ Swing / TUI Mordant+JLine3)
 | Component | Files | Description |
 |-----------|-------|-------------|
 | `ui/` | ~92 | Swing components: chat bubbles, autocomplete, toolbar, settings panels |
-| `services/` | ~14 | SessionManager (6 components), CoreConnectionManager, RAG, notification |
-| `actions/` | 9 | IDE actions |
+| `services/` | ~15 | SessionManager (6 components), CoreConnectionManager, RAG, notification |
+| `actions/` | 10 | IDE actions (including Tools > Register Refio in AI Assistant) |
 | `core/context/providers/` | 12 | IDE-dependent context providers (@current, @open_files, @terminal, @problems) |
 
-- **Tests:** ~19 files (limited due to IntelliJ Platform API dependency)
+- **Tests:** ~20 files (limited due to IntelliJ Platform API dependency)
 
 ---
 
@@ -123,7 +125,7 @@ Quick summary of what the engine supports:
 | Area | Count |
 |------|-------|
 | Execution modes | 4 (Chat, Plan, Agent, Subagent profile) |
-| Tools | ~30 across 6 groups (PLAN: read-only subset, AGENT: full set) |
+| Tools | 36 (PLAN: read-only subset, AGENT: full set) |
 | LLM providers | 8 (Ollama, LM Studio, OpenAI, Anthropic, Gemini, OpenRouter, Custom OpenAI, Z.AI) |
 | Context providers | 14 (@file, @codebase, @grep, @diff, @url, …) |
 | Built-in subagents | 21 |
@@ -141,6 +143,15 @@ Quick summary of what the engine supports:
 ---
 
 ## Development Context
+
+### Recent Areas (v0.0.2.2 - Unreleased, 2026-11/12)
+
+1. **Long tasks and attempts** - one message runs in rounds until a command passes (`/until`, `--until`) or a goal is met (`/goal`, `--goal`), with `.refio/progress.md` and `--resume`; `attempts.count` / `--attempts` / `/attempts` runs a message as several attempts (git worktrees or one after another) and keeps the best. Code in `LongTaskRouter`, `core/services/longtask/` and `core/services/attempts/`.
+2. **Sessions** - `--resume`, `--continue`, `--fork` (and `/fork`), `--new`; `/undo`, `/rewind` and `/changes` (F4) take files and conversation back to an earlier turn.
+3. **Refio in other IDEs** - `refio --acp` is an Agent Client Protocol agent for JetBrains AI Assistant and Zed (`cli/acp/`).
+4. **Extensibility** - skills (`<name>/SKILL.md`, `skill` tool, `/<skill-name>`), hooks that can block (7 events), memory across sessions (`.refio/memory.md`, `project_memory` tool), images in prompts.
+5. **Code checking** - `check_code` tool: tree-sitter syntax check, HTML pages run in a headless browser, and the project's compiler or build in AGENT mode.
+6. **Shell and storage** - `!<command>` / `!!<command>` run a shell command from the prompt; each project's RAG index lives in its own file `~/.refio/data/rag/<folder>-<hash>.sqlite`; `logs.retention_days` prunes old logs.
 
 ### Active Areas (as of v0.0.1.12, 2026-06-28)
 
@@ -162,7 +173,7 @@ Quick summary of what the engine supports:
 - **Strategy** - ChunkingStrategy, EmbeddingProvider, CommandRule validation modes
 - **Circuit Breaker** - EmbeddingCircuitBreaker (CLOSED/OPEN/HALF_OPEN)
 - **Parallel Execution** - READ_ONLY tools run concurrently (~2-3x faster)
-- **Hierarchical Config** - 4-level precedence: Database > Project YAML > User YAML > Built-in defaults
+- **Hierarchical Config** - precedence: run-scope `--config` overrides > task scope > project scope (`.refio/config.yaml`) > app scope (Settings UI + `~/.refio/config.yaml`) > built-in defaults; see [config.md](config.md)
 
 ---
 
@@ -172,10 +183,10 @@ Files that are large, structurally central, or require special care:
 
 | Area | File | Notes |
 |------|------|-------|
-| **AgentTurnLoop** | `core/services/AgentTurnLoop.kt` (~380 LOC) + `core/services/turn/TurnExecutor.kt` (~3480 LOC) | Main execution loop: `AgentTurnLoop` is the entry point, `TurnExecutor` holds the iteration logic (compaction, retry, parallel tools, working memory, guardians, native vs JSON tool path) |
-| **CoreApiRouter** | `core/api/CoreApiRouter.kt` (~320 LOC) | Composition root - creates ~35 services, must remain thin (zero logic) |
+| **AgentTurnLoop** | `core/services/AgentTurnLoop.kt` (~490 LOC) + `core/services/turn/TurnExecutor.kt` (~680 LOC) and the other ~47 files in `core/services/turn/` | Main execution loop: `AgentTurnLoop` is the entry point, `TurnExecutor` runs the loop and `TurnIterationRunner` (~1500 LOC) one iteration (compaction, retry, parallel tools, working memory, guardians, native vs JSON tool path); `TurnToolExecutor` (~2130 LOC) runs the tool calls |
+| **CoreApiRouter** | `core/api/CoreApiRouter.kt` (~360 LOC) | Composition root - creates ~35 services, must remain thin (zero logic) |
 | **ContextService** | `core/services/ContextService.kt` | Delegates to 6 sub-services, token budgeting, pruning |
-| **TuiViewModel** | `cli/tui/state/TuiViewModel.kt` (~1289 LOC) | Coordinator of 20 StateFlows, 3 sub-ViewModels |
+| **TuiViewModel** | `cli/tui/state/TuiViewModel.kt` (~2090 LOC) | Coordinator of the TUI state, 5 sub-ViewModels |
 | **TuiRenderer** | `cli/tui/rendering/TuiRenderer.kt` | ANSI rendering, split-pane, cursor management, flicker-free |
 | **ChatView** | `intellij-plugin/ui/components/chat/ChatView.kt` | Swing bubble rendering + the message render pipeline (StateFlow collection, throttling, panel cache, streaming counter patching). Subtle failure modes: a dropped emission or a stalled collector shows up as "the UI only updates when I resize" |
 
@@ -205,7 +216,7 @@ Files that are large, structurally central, or require special care:
 1. Which LLM models besides `qwen3.5:9b` are regularly tested? Is there a model compatibility matrix?
 2. What is the plan for hardening A2A messaging (per-agent inboxes are wired and integration-tested, but production-grade orchestration coverage is still incomplete)?
 4. What are the testing priorities - increasing plugin coverage (currently ~19 files) or expanding core tests?
-5. Is support for other IDEs planned beyond IntelliJ IDEA?
+5. Is support for other IDEs planned beyond IntelliJ IDEA? (Partly answered: `refio --acp` runs Refio as an ACP agent in JetBrains AI Assistant and Zed.)
 
 ---
 
@@ -254,6 +265,10 @@ ollama pull qwen3.5:9b          # Reference coding model
 # 6. Run CLI
 ./cli/build/install/cli/bin/cli --project /path/to/project
 
+# Optional: self-contained CLI archive with its own Java runtime (Gradle on JDK 21+)
+./gradlew :cli:refioArchive
+# Output: cli/build/refio-dist/refio-<ver>-<os>-<arch>.tar.gz|.zip + .sha256
+
 # 7. Run tests
 ./gradlew test                  # All modules
 ./gradlew :core:test            # Core only
@@ -261,7 +276,7 @@ ollama pull qwen3.5:9b          # Reference coding model
 
 # 8. Code quality
 ./gradlew :intellij-plugin:check  # Includes detectSensitiveLogging
-./gradlew :core:jacocoTestCoverageVerification  # Coverage gate (35% minimum)
+./gradlew :core:jacocoTestCoverageVerification  # Coverage gate (50% minimum instructions)
 ```
 
 ### Headless CLI and e2e harness
@@ -309,7 +324,9 @@ OLLAMA_BASE_URL      # Custom Ollama endpoint (default: http://localhost:11434)
 LM_STUDIO_BASE_URL   # Custom LM Studio endpoint
 LM_STUDIO_API_KEY    # LM Studio API key (optional)
 ZAI_API_KEY          # Z.AI
+ZAI_BASE_URL         # Custom Z.AI endpoint
 CUSTOM_OPENAI_API_KEY / CUSTOM_OPENAI_BASE_URL  # Custom OpenAI-compatible endpoint
+REFIO_BROWSER        # Browser executable for check_code's HTML page run (default: Chrome/Edge/Chromium found on the machine)
 ```
 
 ---
@@ -322,7 +339,7 @@ CUSTOM_OPENAI_API_KEY / CUSTOM_OPENAI_BASE_URL  # Custom OpenAI-compatible endpo
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture diagrams, component details, design decisions |
 | [overview.md](overview.md) | Full technical reference - tools, providers, security, flows (~1500 lines) |
 | [config.md](config.md) | Complete configuration reference |
-| [files.md](files.md) | Per-package file map (~537 main Kotlin files) |
+| [files.md](files.md) | Per-package file map (606 main Kotlin files as of 2026-10-11) |
 | [CHANGELOG.md](../CHANGELOG.md) | Version history |
 | [PRIVACY.md](../PRIVACY.md) | Privacy policy, no-egress mode |
 | [QUICKSTART.md](../QUICKSTART.md) | User quick start guide |

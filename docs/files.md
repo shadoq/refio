@@ -1,6 +1,6 @@
 # Package & File Reference
 
-606 main Kotlin source files: 424 in `:core`, 131 in `:intellij-plugin`, 51 in `:cli` (state as of 2026-10-11).
+729 main Kotlin source files: 492 in `:core`, 133 in `:intellij-plugin`, 84 in `:cli` (state as of 2026-12-14).
 
 ## `core/api/` - Core API Contracts
 
@@ -45,6 +45,7 @@
 - **SubtaskRouter.kt** - Subtask CRUD, approval status updates, ordering; maps `Subtask` → `SubtaskResponse`.
 - **MultiAgentRouter.kt** - Multi-agent session lifecycle: launch (YAML parse → DB session → parallel agent execution), query, list sessions.
 - **ProjectContextRouter.kt** - Project context for UI visualization: builds context, generates runtime/auxiliary prompt previews, maps to response DTOs (~870 LOC).
+- **LongTaskRouter.kt** - Long tasks (`/until`, `/goal` with `/long on`, `--until` / `--goal`) and `/attempts`: stores the task's condition and limits, runs a message as one turn or as rounds through `LongTaskRunner` under a process lease, resumes a stopped loop with its next round, and publishes `LongTaskProgress` for the status lines.
 - **SnapshotRouter.kt** - File snapshot operations (get, read file content, plan/run restore, delete by task) for rollback of AGENT-mode edits; throws when no project root (no `SnapshotService`).
 
 ## `core/config/` - Configuration System
@@ -74,9 +75,10 @@
 - **PromptsTable.kt** - System prompts, rules, slash commands with enable/disable toggle; comprehensive prompt type enum.
 - **ConfigTable.kt** - Unified configuration with scope-based precedence (APP/PROJECT/TASK); composite primary key.
 - **MCPServersTable.kt** - MCP server configs stored as JSON payloads with enable/disable toggle and per-project scoping.
-- **RagTables.kt** - RAG system: `IndexFilesTable`, `IndexChunksTable`, `EmbeddingsTable` (vector BLOB), `IndexingProgressTable`, `DocumentationSourcesTable`.
+- **RagTables.kt** - RAG system: `IndexFilesTable`, `IndexChunksTable`, `EmbeddingsTable` (vector BLOB), `IndexingProgressTable`, `DocumentationSourcesTable`; stored in each project's own RAG file (see `RagDatabases.kt`), not in the shared database.
 - **ProjectAnalysisReportsTable.kt** - Cached project analysis reports with fingerprint checksums for invalidation.
 - **AgentTables.kt** - Multi-agent: `AgentSessionsTable`, `AgentInstancesTable`, `AgentEventsTable` (event sourcing with JSON payloads).
+- **TaskStateTable.kt** - `task_state`: what a task needs to survive a restart beyond its messages, one row per task: the main agent's plan, the long task's condition, limits and rounds so far, and the pid and start time of the process running it.
 
 ### Migration System
 - **SchemaMigrationsTable.kt** - Tracks executed migration versions.
@@ -88,6 +90,8 @@
 - **V4SnapshotGroups.kt** - Introduces `snapshot_groups` and rewires snapshot/subtask foreign keys to it, migrating existing snapshots into groups.
 - **V5RenameThinkingEnabledToReasoningEffort.kt** - Migrates boolean `general.thinking_enabled` to enum `general.reasoning_effort` (true -> MEDIUM, false -> OFF).
 - **V6AddCachedTokensToTasks.kt** - Adds the `cached_tokens` column to `tasks` (cache-read input tokens per task); idempotent.
+- **V7SubtaskAgentInstance.kt** - Adds `subtasks.agent_instance_id` (which agent run produced the step, so each run's prompt is built from its own steps) and fills it for older steps from their tool result message; skips when the column exists.
+- **V8ConfigAndMcpUniqueness.kt** - Partial unique indexes on `config` and `mcp_servers` rows whose keys include nullable columns, because SQLite treats every NULL as distinct and concurrent writers could insert duplicate APP-scope or global rows.
 - **V10SharedToolOutput.kt** - Adds `subtasks.summary_is_result` and clears the copies of a tool's output in `chat_messages.raw_output` and `subtasks.summary`; repositories read `subtasks.result` in their place.
 - **V9SnapshotUndoColumns.kt** - Adds `snapshot_groups.user_message_id` and `snapshots.absent` (default false) for undo turn by turn; skips columns already present.
 
@@ -114,6 +118,7 @@
 - **AgentSessionRepository.kt** - Multi-agent session creation and status tracking with project isolation.
 - **AgentInstanceRepository.kt** - Individual agent management within sessions with status/result updates and cost tracking.
 - **AgentEventSqlRepository.kt** - Event sourcing implementation with Gson serialization and polymorphic deserialization; supports replay.
+- **TaskStateRepository.kt** - Reads and writes a task's `task_state` row (plan JSON, long-task settings and run state) and the process lease on it, so a restarted process can tell its own tasks from the ones another process still runs.
 
 ## `core/errors/` - Error Handling
 
@@ -158,6 +163,13 @@
 - **ReasoningEffort.kt** - User-selectable reasoning strength (OFF/LOW/MEDIUM/HIGH), translated per adapter to the provider's native knob; replaces the boolean thinking toggle.
 - **StreamFinishReason.kt** - Finish-reason values Refio produces itself (e.g. stream ended without its protocol terminator), chosen not to collide with provider values.
 - **LLMMessageMapper.kt** - Maps stored tool-result chat messages into `LLMMessage`s with a stable tool header (prefers subtask id over tool call id).
+
+## `core/llm/decision/` - Decision Models
+
+- **DecisionClient.kt** - Client for decision models: models that do not write text but answer typed yes/no questions about a supplied state with a probability per answer.
+- **DecisionClientFactory.kt** - Hands out one cached `DecisionClient` per provider and endpoint (each owns an HTTP engine); a changed Ollama endpoint gets a new client.
+- **OllamaDecisionClient.kt** - Ollama decision models through `POST /v1/systemone` (they answer `/api/chat` with HTTP 400); shares `OllamaRequestGate` with chat requests so a judge call waits for the main model.
+- **OpenAIDecisionClient.kt** - OpenAI Decisions API (`POST /v1/decisions`); a yes/no question is a `predicate`, only input tokens are billed; gated by `NetworkPolicy`.
 
 ## `core/llm/streaming/` - Streaming Guardrails
 
@@ -237,7 +249,7 @@
 ## `core/tools/` - Tool System
 
 ### Base Architecture
-- **Tool.kt** - Core `Tool` interface with name, description, `ToolMode` (READ_ONLY/WRITE), `ToolCategory` (DATA_PRODUCING/FILE_MODIFYING/EXECUTION); `ToolResult` data class for standardized responses; `isAvailable` lets a config switch hide a registered tool from the model.
+- **Tool.kt** - Core `Tool` interface with name, description, `ToolMode` (READ_ONLY/WRITE), `ToolCategory` (DATA_PRODUCING/FILE_MODIFYING/FILE_PRODUCING/EXECUTION/SYSTEM); `ToolResult` data class for standardized responses; `isAvailable` lets a config switch hide a registered tool from the model.
 - **ToolFactory.kt** - Factory creating and registering tools with dependency injection; separates read-only from write tools.
 - **ToolRegistry.kt** - Thread-safe `ConcurrentHashMap` registry; lookup by name, filtering by mode, permission-based availability.
 - **base/FileTool.kt** - Abstract base for sandboxed file-editing tools: `path` validation, sandbox resolution, and file lock plus re-validation before I/O.
@@ -315,7 +327,7 @@
 
 - **ProcessManager.kt** - Manages long-running background processes; `start(command, workingDir)` returns `ManagedProcess` with `processId`; `readOutput()` non-blocking line reader; `stop()`/`close()` destroy the whole process tree (self-backgrounded children included); cross-platform shell wrapping (cmd.exe/sh).
 - **ProcessTreeTracker.kt** - Retains handles of a process's descendants while it runs, so a child that backgrounds itself and reparents away can still be killed; shared by `ProcessManager` and `RunTerminalCommandTool`.
-- **AgentTurnLoop.kt** - Thin facade (~380 LOC) for the self-directing PLAN/AGENT tool loop; keeps the `runTurn` / `continueTurn` / `turnState` / `lastPromptSnapshot` surface byte-stable and delegates the loop body to `turn/TurnExecutor.kt`.
+- **AgentTurnLoop.kt** - Thin facade (~490 lines) for the self-directing PLAN/AGENT tool loop; keeps the `runTurn` / `continueTurn` / `turnState` / `lastPromptSnapshot` surface byte-stable and delegates the loop body to `turn/TurnExecutor.kt`.
 - **TurnLoopConfig.kt** - Configuration for AgentTurnLoop with factory methods for PLAN and AGENT presets (200 iterations each); includes parallel read-only tools, snapshots, retry config, working memory and budget guards.
 - **ChatService.kt** - Chat interactions with auto-optimization (conversation summarization on token threshold); builds project context via ContextService.
 - **AgentPlanService.kt** - In-memory registry of agent execution plans per task and agent (steps with PENDING/IN_PROGRESS/COMPLETED/FAILED/SKIPPED); backs the `tasks` tool and the plan prompt section.
@@ -374,7 +386,20 @@
 - **attempts/AttemptJudging.kt** - The two model calls of attempts: a different route per attempt, and a comparator that reads all diffs side by side and picks one.
 - **attempts/AttemptsRunner.kt** - Runs one message as N attempts, falls back to the next isolation when one cannot be set up, applies the chosen attempt and writes the summary.
 - **memory/ProjectMemoryStore.kt** - The two memory files (`<project>/.refio/memory.md`, `memory.md` in the Refio home): read from disk every time, appended to and pruned under a per-file lock; `describe()` feeds `/memory`.
+- **longtask/LongTaskSpec.kt** - A task that runs turn after turn until a condition holds (`until` command exits 0, or the judge finds the goal met), with its round and time limits; also the run state (`LongTaskState`, `RoundRecord`).
+- **longtask/LongTaskRunner.kt** - Runs the rounds of a long task: one turn, then the check, then the stop rules (condition met, limits, rounds without progress); `TurnRunner` and `LongTaskListener` are its seams to the router and the status lines.
+- **longtask/LongTaskCommand.kt** - Parses `/until` and `/long` (on, off, status, rounds N, hours H) the same way for the TUI and the IDE.
+- **longtask/LongTaskPrompts.kt** - The messages that start each round: the original request, the open plan steps and what the last check failed on.
+- **longtask/RoundCheck.kt** - End-of-round check: runs the `until` command in the project (exit code, error lines, output tail) or reads the judge's goal verdict.
+- **longtask/RoundProgress.kt** - Whether a round moved the task forward (a file written, more plan steps done, fewer error lines), which decides when a stuck loop gives up.
+- **longtask/DefaultRoundFacts.kt** - `RoundFacts` read from the task's tool steps, plan and snapshots (files written, plan steps done) for the progress rule.
+- **longtask/LongTaskStateCodec.kt** - Maps a `LongTaskState` to the run columns of the task's `task_state` row and back.
+- **longtask/LongTaskStatusLine.kt** - One-line state of a running long task (round, time used, condition, last check) shown under the prompt in the TUI and the IDE.
+- **longtask/ProgressFileWriter.kt** - Rewrites `.refio/progress.md` in the project after every round (goal, rounds so far, open plan steps), replacing the file in one move.
 - **longtask/RoundLedger.kt** - What a long task remembers between rounds: the `Tried:` / `Ruled out:` note of each round and the failure that keeps coming back.
+- **maintenance/TaskReconciler.kt** - At start, repairs tasks a stopped process left running (closed IDE, Ctrl+C, crash): task INCOMPLETE, long-task loop INTERRUPTED, running steps CANCELED, a result for every interrupted tool call; tasks whose owner still runs are left alone.
+- **maintenance/TaskLease.kt** - Which process works on which task (pid plus start time, so a reused pid is not taken for the owner); `LeaseStore` is backed by `task_state`.
+- **maintenance/LogRetentionService.kt** - Deletes API call logs, agent events and rolled CLI log files older than the retention period.
 - **execution/unified/ExecutionEventListener.kt** - Listener interface for step execution events so UIs can react without coupling to execution logic.
 - **execution/unified/ExecutionModels.kt** - Step plan models (`StepPlan`, `ToolPlan`) returned by the prepare phase.
 - **hooks/HookService.kt** - Runs the configured hooks of an event (filtered by `modes` and `match`), builds the stdin JSON and `REFIO_*` environment, and returns a `HookDecision` (exit code 2 or a JSON `block` blocks; first block wins); `notify` reaches the turn listener's `onHookNotice`.
@@ -390,7 +415,18 @@
 
 ## `core/services/turn/` - AgentTurnLoop Sub-Components
 
-- **TurnExecutor.kt** - Holds the actual PLAN/AGENT turn loop (`executeTurnLoop` plus its loop-only helpers and the two UI-observed StateFlows), extracted verbatim from `AgentTurnLoop` so the hottest file stays a thin facade; orchestrates the other `turn/` sub-components on each iteration.
+- **TurnExecutor.kt** - Thin coordinator of the PLAN/AGENT turn loop (plus the two UI-observed StateFlows); runs each iteration through `TurnIterationRunner` and hands a reply without tool calls to `TurnCompletionPipeline`.
+- **TurnIterationRunner.kt** - One iteration of the loop: builds the prompt, calls the model (with native-to-JSON fallbacks), handles refusals and empty replies, extracts and runs tool batches with guardrails and nudges; retries a reply cut at the output cap.
+- **TurnCompletionPipeline.kt** - The no-tool-calls branch: mid-turn user messages, repetition guards, format retries, completion guardians, post-turn verification with a bounded repair loop, finalization and saving the answer.
+- **TurnLoopState.kt** - Mutable per-turn state shared by the runner and the pipeline (`IterationOutcome`, soft-nudge counters, guardian state).
+- **TurnBudgetStatus.kt** - The turn's budget as the model sees it: iterations and minutes used and left, with a warning at half, four fifths and nineteen twentieths of the nearer limit.
+- **ChangedFiles.kt** - Files a turn's tools reported changing, in order, including writes by subagents the turn started.
+- **CostBudgets.kt** - Links the attempt tasks of one message to the user's task, so all attempts spend from one cost limit.
+- **GoalVerdicts.kt** - Last verdict of the end-of-turn judge on a task's `/goal`, kept until a long task reads it after the round.
+- **HarnessMessageTypes.kt** - Types of the SYSTEM rows the harness writes to steer the agent; such a row is sent to the model as a user message prefixed with `[harness]`.
+- **HandoffNoteWriter.kt** - Best effort: once a turn stops on a limit or a guardrail, asks the model what is done and what is left and stores the answer as a harness row the next turn sees; the question is appended to the turn's last request so a server that caches prompt prefixes reads only the question.
+- **DecisionNextSpeakerJudge.kt** - "Is the agent really done?" answered by a decision model with three narrow yes/no questions instead of a chat-model judge.
+- **SubagentConcurrencyPolicy.kt** - Whether subagents asked for in one reply may run at once: writing subagents in AGENT mode run one after another, and on Ollama only when the endpoint has more than one slot.
 - **TurnPromptBuilder.kt** - Builds system and user prompts for each turn; assembles context, tools, working memory.
 - **TurnToolExecutor.kt** - Executes tool calls from LLM responses; parallel execution for read-only tools; runs the steps of a `batch` call one by one through the same path, and returns them in `ToolResultData.batchSteps` so the turn counts their tools and changed files.
 - **ToolCallParser.kt** - Parses tool call JSON from LLM responses; handles multiple formats and streaming accumulation.
@@ -489,6 +525,7 @@
 - **events/AgentEventBus.kt** - Central event bus via `MutableSharedFlow` (200 replay buffer, DROP_OLDEST); optional persistence via repository; filtered subscriptions.
 - **events/AgentMessageInbox.kt** - Per-session, per-agent queue of incoming data requests from the bus; drops a request once a matching response appears.
 - **events/AgentInboxRegistry.kt** - Session-scoped lookup of agent inboxes keyed by (sessionId, agentName), shared by launchers, the turn loop and `answer_message`.
+- **DependencyReports.kt** - The part of a dependent agent's input that carries its dependencies' status, changed files and report (each report capped at 8 KB, start and end kept).
 
 ## `core/subagents/` - Subagent System
 
@@ -561,6 +598,8 @@ Shared by the IntelliJ plugin and the CLI TUI (previously plugin-only services).
 - **PromptParser.kt** - Parses prompt definition `.md` files with YAML frontmatter; throws `PromptParseException` on invalid input.
 - **PromptRegistry.kt** - Prompt definitions resolved Project (`.refio/prompts/`) > User (`~/.refio/prompts/`) > built-in resources.
 - **ToolDescriptionBuilder.kt** - Builds the tool description text for prompts per mode (read-only set for CHAT/PLAN, full set for AGENT), filtered by permissions and grouped into sections.
+- **PromptInputProcessor.kt** - Prompt-input preprocessing shared by the IDE and the TUI: loads the enabled slash prompts, expands `/name` templates, substitutes the 10 `{{VAR}}` variables and extracts inline `@provider[:query]` context references; also names the control commands (`goal`, `until`, `long`, `attempts`, `memory`) that are not templates.
+- **ContextMentions.kt** - Rules shared by the two meanings of `@` in a prompt (a context reference such as `@file:a.kt` and a subagent call `@reviewer ...`); a subagent may not take a context reference's word.
 
 ## `core/registry/` - File-Based Registries
 
@@ -772,6 +811,8 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **main.kt** - `RefioCommand` (Clikt): handles `--project`, `--mode`, `--headless`, `--acp`, `--prompt`, `--multi-agent`, `--config`, `--print-config` and more; implements `runAcp()`, `runHeadless()`, `runMultiAgent()`, `runMcpProbe()`, `runPrintConfig()` and `runGate()`.
 - **HeadlessResult.kt** - Exit-code contract for headless and multi-agent runs: 0 only for a delivered (SUCCESS) turn, non-zero otherwise.
 - **HeadlessTurnListener.kt** - Mirrors headless turn/tool progress to the log file and to stderr, keeping stdout for `run.json`.
+- **HeadlessRoundListener.kt** - Prints the rounds of a headless long task (`--until` / `--goal`) and the progress of attempts to stderr, next to the turn progress lines.
+- **MultiAgentSession.kt** - Runs a `--multi-agent` session; with `--auto-approve` every agent's approvals are decided by the pattern instead of waiting out the approval timeout.
 - **AutoApproveListener.kt** - Headless auto-approval: resolves pending tool approvals via `AutoApprover` so a run never blocks on the approval timeout.
 - **McpProbe.kt** - Connects the declared MCP servers and reports what they expose without any LLM call, to tell a dead server from a model that did not call its tool.
 - **SessionStart.kt** - Which task a run works in (`--resume`, `--continue`, `--fork`, `--new`, the last session by default in the TUI), with the check that the task belongs to `--project`.
@@ -788,60 +829,82 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **acp/AcpStdio.kt** - Claims stdout for the protocol and sends `System.out` to stderr.
 
 ### TUI Application
-- **tui/TuiApp.kt** - Main TUI entry: interactive (raw mode) vs simple (line-based) fallback; alternate screen buffer, resize detection, input/render loops.
-- **tui/TuiScreenManager.kt** - Manages overlay screens (History, Settings) on top of main content.
-- **tui/TuiTabBar.kt** - 8-tab header bar with F-key labels (F1 Help, F2-F7 tabs, F8 Files) and ANSI colors.
+- **tui/TuiApp.kt** - Main TUI entry: interactive (raw mode) vs simple (line-based) fallback; alternate screen buffer, resize detection (SIGWINCH plus 300 ms polling), input loop and a render loop throttled to about 30 frames per second.
+- **tui/FrameThrottle.kt** - `throttleLatest`: passes at most one state per frame interval (33 ms) and always delivers the newest one last.
 
 ### TUI Clipboard (`cli/tui/clipboard/`)
 - **tui/clipboard/ClipboardImageReader.kt** - Reads an image (or a copied image file) from the system clipboard for Ctrl+V / Alt+V / `/paste-image`: `osascript` on macOS, `wl-paste` or `xclip` on Linux, PowerShell on Windows, AWT as fallback; detects the type from the bytes and scales an image over 5 MB down.
 
 ### TUI Components
+- **tui/components/StatusBar.kt** - Bottom row of every screen: mode badge, model, what Refio is doing and the session numbers on the left, the keys of the focused pane on the right; the least useful segments drop first on a narrow terminal.
+- **tui/components/Sidebar.kt** - Left column of the wide layout: REFIO navigation with F-keys and live badges, SESSIONS (current and recent) and SYSTEM (provider, connection, session toggles).
+- **tui/components/ApprovalFrame.kt** - Approval asked for at the end of the conversation instead of in a dialog: what the tool will do, the diff with long unchanged runs folded, and the choices as keys (`y`, `a`/`t`, `d`, `n`); also used for agents of a multi-agent run.
+- **tui/components/CommandPopup.kt** - Suggestions for `/` and `@` in a frame above the prompt (name, description, key); on a wide chat the selected entry is explained on the right.
+- **tui/components/OutputLimitNotice.kt** - Shown in place of an answer stopped at the output limit, with the ways out as keys: `c` continue, `s` split the task in PLAN, `l` raise the limit (not offered when the context window was the cap), `m` switch model.
 - **tui/components/TuiCollapsible.kt** - Expandable section with arrow indicator (▼/▶).
 - **tui/components/TuiDialog.kt** - Modal confirmation dialog with bordered box and Y/N prompts.
 - **tui/components/TuiMessageBubble.kt** - Message renderer with role-based routing; parses code blocks, thinking tags, JSON, markdown.
 - **tui/components/TuiProgressBar.kt** - Text-based `[████░░░░ 45%]` with color styling.
-- **tui/components/TuiPromptInput.kt** - Prompt input showing mode, model, execution toggles, current input.
+- **tui/components/TuiPromptInput.kt** - Body of the PROMPT frame: attached context references, the long-task status line and the input (mode, model and session numbers live in the status bar).
 - **tui/components/TuiSpinner.kt** - Braille Unicode spinner with 10-frame animation.
-- **tui/components/TuiStatusBar.kt** - Bottom bar: mode, model, streaming, cost/tokens, quit hint.
 - **tui/components/TuiTable.kt** - Generic table renderer via Mordant with scrolling.
 
 ### TUI Input
 - **tui/input/TuiContextValidator.kt** - Validates @file/@folder references; 100KB file limit, depth 3.
 - **tui/input/TuiInputHandler.kt** - Dual-mode: raw (F-keys, Ctrl) for TTY, line mode (stdin) for non-interactive; slash command handlers.
 - **tui/input/TuiKeybindings.kt** - Key bindings: escape sequences, F-keys, control chars → `TuiAction` sealed class.
+- **tui/input/SlashActions.kt** - Slash commands that do what a key does (`/model` = Ctrl+O, `/new`, `/resume`, `/fork`, `/effort`, `/paste-image`, ...) plus `/mode`, `/status`, `/mcp`, `/agents`, `/skills`, `/export`, `/theme`; a prompt template of the same name wins; unknown `/word` is reported instead of sent.
 
 ### TUI Rendering
-- **tui/rendering/TuiColors.kt** - ANSI palette: role colors (user=brightGreen, assistant=brightCyan), status, log levels, per-agent color indices.
+- **tui/rendering/TuiColors.kt** - Style names the views use (roles, status, log levels, 8 per-agent colours) mapped onto the current `Theme`, so colour depth and `NO_COLOR` apply to the whole screen.
 - **tui/rendering/TuiContentParser.kt** - Parses assistant messages into segments (thinking, code, JSON, markdown) via regex.
 - **tui/rendering/TuiContentSegment.kt** - Sealed interface: Thinking, Code (with language/path), Json, Markdown.
-- **tui/rendering/TuiLayout.kt** - Split-pane dimensions (55%/45%); MIN_WIDTH=80, MIN_HEIGHT=24.
+- **tui/rendering/TuiLayout.kt** - `TuiLayoutRegions`: older split-pane geometry, still used to place the file viewer and model selector overlays (the screen columns come from `LayoutMode`).
+- **tui/rendering/LayoutMode.kt** - Layout chosen from the terminal size: Wide (180+ columns: sidebar, chat, right column), Medium (120+: chat and right column), Narrow (one pane at a time), TooSmall (below 80x24); the right column exists only while a panel is open.
+- **tui/rendering/Frame.kt** - Rounded frames with a title and meta text; the border colour says the pane's state (inactive, focused, warning, popup, dashed placeholder).
+- **tui/rendering/TextFit.kt** - Fits text to a column budget (wide glyphs count 2, escape codes 0): truncate at the end or in the middle, and word wrap.
 - **tui/rendering/TuiMarkdown.kt** - Markdown rendering wrapper using Mordant's widget.
 - **tui/rendering/TuiRenderBuffer.kt** - Fixed-width line buffer: ANSI-aware measurement, truncation, word-wrapping, side-by-side merging.
-- **tui/rendering/TuiRenderer.kt** - Full-screen framebuffer with split-pane compositor; overlays, tab bar assembly, atomic screen flushes.
+- **tui/rendering/TuiRenderer.kt** - Full-screen compositor: sidebar, chat and prompt frames, right-column panel per `LayoutMode`, status bar, then overlays (command popup, approval, file viewer, model selector); one atomic flush per frame.
 - **tui/rendering/TuiScreenBuffer.kt** - Full-screen framebuffer: ANSI-padded rows, overlay splicing, atomic flush with clear-to-EOL, cursor positioning.
 
 ### TUI Screens
-- **tui/screens/TuiHistoryScreen.kt** - Session history table (ID, Mode, Status, Date, Tokens, Cost, Name).
+- **tui/screens/TuiHistoryScreen.kt** - Session history browser (Alt+H): load, pin, delete and filter sessions.
+- **tui/screens/TuiChangesScreen.kt** - `/changes` (F4): the session and each turn with the files its tools changed on the left, the selected file's diff on the right; `r` rewinds to before the turn.
 - **tui/screens/TuiRewindScreen.kt** - `/rewind` screen: the session's turns with the files each changed, then the files to restore and the choice files and conversation / files only / conversation only.
-- **tui/screens/TuiHelpScreen.kt** - Scrollable keybindings reference and usage guide (F1 to open/close).
-- **tui/screens/TuiSettingsScreen.kt** - 11-tab settings screen with config read/write via `TuiViewModel`.
+- **tui/screens/TuiHelpScreen.kt** - Help (F1): every key and command as frames in up to three columns; `/` filters the rows.
+- **tui/screens/TuiSettingsScreen.kt** - Settings (F9): 11 sections (General ... Theme) listed on the left, each section's settings as one frame per group in up to three columns; every change is saved at once.
+- **tui/screens/ToolGroups.kt** - Groups the tools of the Tools settings section by the category the core gives each tool; unknown tools go to "Other".
 
 ### TUI State
 - **tui/state/TuiChatMessageMapper.kt** - Maps `AgentEvent` to `TuiChatMessage` with per-agent color index assignment.
 - **tui/state/TuiLogSink.kt** - `LogSink` capturing log messages into TUI state for Logs tab (max 500 entries).
 - **tui/state/TuiState.kt** - Unified state: screen, activeTab, messages, agents, steps, context, logs, approvals, sessions, mode, model, toggles.
-- **tui/state/TuiViewModel.kt** - Coordinator ViewModel (~1590 LOC): creates and wires 3 sub-VMs, manages tabs/screens/settings, lifecycle; exposes `chat`, `session`, `obs` sub-VMs.
-- **tui/state/TuiChatViewModel.kt** - Chat sub-VM (~980 LOC): messages, input, autocomplete, approvals, slash commands, sendMessage.
+- **tui/state/TuiViewModel.kt** - Coordinator ViewModel (~2090 lines): creates and wires 5 sub-VMs, manages tabs/screens/settings, lifecycle; exposes `chat`, `session`, `obs`, `rewind`, `changes`.
+- **tui/state/TuiChatViewModel.kt** - Chat sub-VM (~1210 lines): messages, input, autocomplete, approvals, slash commands, sendMessage.
 - **tui/state/TuiRewindViewModel.kt** - Rewind sub-VM: `/undo` (plan, then `/undo confirm`) and the `/rewind` screen state; applies the rewind through `CoreSessionService.rewindHistory` and puts the rewound message back in the prompt.
-- **tui/state/TuiSessionViewModel.kt** - Session sub-VM (~690 LOC): session history, execution/steps, model selector, mode cycling.
-- **tui/state/TuiObservabilityViewModel.kt** - Observability sub-VM (~1020 LOC): RAG, logs, debug, API logs, file browser, content viewer.
+- **tui/state/TuiSessionViewModel.kt** - Session sub-VM (~740 lines): session history, execution/steps, model selector, mode cycling.
+- **tui/state/TuiObservabilityViewModel.kt** - Observability sub-VM (~1050 lines): RAG, logs, debug, API logs, file browser, content viewer.
+- **tui/state/TuiChangesViewModel.kt** - `/changes` sub-VM: rows for the whole session and each turn with the files its tools wrote, and the diff of the selected file (from `SessionUndoService`).
+- **tui/state/Transcript.kt** - Pairs each tool call with its result into one transcript row (`ToolCallRow`: running, done, failed, recovered, no result) and groups rows for the chat view.
+- **tui/state/StoredChatMessages.kt** - Maps messages read from the database to chat messages in the same shape the live listener builds, so a reloaded session looks like a live one.
+- **tui/state/FolderTrustRule.kt** - Session rule "allow this tool in this folder" as an anchored pattern for the approval service; never matches arguments that contain a `..` path segment.
+- **tui/state/TuiModelOverride.kt** - Run-scope config overrides of a TUI session: `--model` becomes `ui.selected_model` for every model slot, replaced for this run by a model picked later.
+- **tui/state/BulkShowGuard.kt** - `a` / `n` on the Models settings section change every listed model; a list longer than the limit needs the key pressed twice.
 - **tui/state/TuiToolCallListener.kt** - `AbstractToolCallLifecycleListener` variant that renders tool-call lifecycle as `TuiChatMessage` entries.
 - **tui/state/TuiWorkflowListener.kt** - `WorkflowEventListener` with 500ms debounce on stream chunks; accumulates content, marks steps complete, extracts metrics.
 
+### TUI Theme (`cli/tui/theme/`)
+- **tui/theme/Theme.kt** - `ThemeColor` palette tokens with RGB, xterm-256 and 16-colour fallbacks, and `Theme`, which emits the escape codes for the terminal's colour depth.
+- **tui/theme/ThemePalette.kt** - The colour themes (default plus nord, dracula, gruvbox, tokyo-night, catppuccin, one-dark, monokai, everforest, solarized-light, github-light), chosen with `/theme` or Settings > Theme and stored as `ui.tui_theme`.
+- **tui/theme/ThemeCommand.kt** - What `/theme [name|next|prev]` does, decided without touching the config.
+- **tui/theme/ColorDepth.kt** - Truecolor, 256, 16 or no colours, taken from Mordant's detection (`NO_COLOR`, `COLORTERM`, `TERM`, ...).
+- **tui/theme/Glyphs.kt** - Status, gauge and frame glyphs, each one column wide; an ASCII set with `REFIO_ASCII=1` or a terminal without UTF-8.
+
 ### TUI Views
-- **tui/views/TuiChatView.kt** - Messages (bottom-aligned auto-scroll) and prompt input.
-- **tui/views/TuiStepsView.kt** - Subtasks with status badges (NEW/PENDING/RUNNING/COMPLETED/FAILED).
-- **tui/views/TuiContextView.kt** - Token usage: colored segmented bar with section legend and category-colored dots.
+- **tui/views/TuiChatView.kt** - The conversation: `YOU` / `REFIO` headers, answers, tool calls grouped into a nested TOOLS frame (one row per call, output expanded on demand) and the output-limit notice; Ctrl+P / Ctrl+B select messages and tool rows.
+- **tui/views/TuiStepsView.kt** - Steps of the current task, one row per stored step (status, number, tool, target, time), the selected step's details and the step actions (approve, skip, delete, move, pause, replan, cancel all).
+- **tui/views/TuiContextView.kt** - How full the context window is: used / window, a gauge split into conversation, project analysis and overhead, then the sections with the selected one's preview.
 - **tui/views/TuiDebugView.kt** - Session state display with core health indicator.
 - **tui/views/TuiLogsView.kt** - Scrollable color-coded log list (DEBUG=gray, INFO=white, WARN=yellow, ERROR=red).
 - **tui/views/TuiRagView.kt** - RAG stats: indexed files, chunks, embeddings with completion percentage.
