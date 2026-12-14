@@ -3460,34 +3460,6 @@ object ModelDefinitions {
             apiFormat = ApiFormat.CHAT_COMPLETIONS,
             active = true
         ),
-        "glm-4.6v-flashx" to ModelDefinition(
-            id = "glm-4.6v-flashx",
-            name = "GLM-4.6V FlashX",
-            provider = "zai",
-            description = "Lightweight, high-speed, affordable GLM-4.6V multimodal (vision/video) model with tool use.",
-            capabilities = listOf(
-                ModelCapability.CHAT_COMPLETION,
-                ModelCapability.TEXT_COMPLETION,
-                ModelCapability.TOOL_USE,
-                ModelCapability.REASONING,
-                ModelCapability.VISION
-            ),
-            modelType = ModelType.MULTIMODAL,
-            maxContext = 128_000,
-            maxOutputTokens = 32_768,
-            costPer1MInput = 0.04,
-            costPer1MOutput = 0.4,
-            costPer1MCachedInput = 0.004,
-            supportsVision = true,
-            supportsReasoning = true,
-            supportsStreaming = true,
-            supportsFunctionCalling = true,
-            supportsThinking = true,
-            reasoningTokensMultiplier = 2.5,
-            endpointType = ApiEndpointType.CHAT_COMPLETIONS,
-            apiFormat = ApiFormat.CHAT_COMPLETIONS,
-            active = true
-        ),
         "glm-4.5v" to ModelDefinition(
             id = "glm-4.5v",
             name = "GLM-4.5V",
