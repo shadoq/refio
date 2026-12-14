@@ -338,7 +338,7 @@ class TurnGuardrails {
             // Kept in sync with the read-only branches of [effectKey].
             private val READ_ONLY_TOOLS = setOf(
                 "read_file", "read_directory", "grep_search",
-                "file_search", "rag_search", "code_intelligence"
+                "file_search", "rag_search", "code_intelligence", "check_code"
             )
 
             /**
@@ -508,6 +508,10 @@ class TurnGuardrails {
                         ?: (args["path"] as? String)
                         ?: return null
                     "code_intelligence@$action@$target"
+                }
+                "check_code" -> {
+                    val paths = args["paths"] ?: args["path"] ?: return null
+                    "check_code@$paths"
                 }
                 else -> null
             }

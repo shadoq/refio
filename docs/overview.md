@@ -1,7 +1,7 @@
 # Refio - Technical Architecture Overview
 
-> **Last Updated:** 2026-10-11
-> **Version:** 0.0.2.1
+> **Last Updated:** 2026-12-14
+> **Version:** 0.0.2.5
 > **Status:** Active Development
 
 This document provides a comprehensive technical overview of Refio - a local-first AI coding assistant for IntelliJ IDEA and the terminal.
@@ -76,7 +76,7 @@ Refio runs in two environments sharing the same `:core` module:
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Service Layer (Project-Scoped)                                         │
 │  ├── SessionManager (facade; session components live in :core)          │
-│  │   ├── SessionStateManager (16 StateFlows for reactive UI)            │
+│  │   ├── SessionStateManager (17 StateFlows for reactive UI)            │
 │  │   ├── SessionLifecycleService (create/switch/load)                   │
 │  │   ├── MessageDispatcher (mode-specific routing)                      │
 │  │   └── SubtaskTracker (subtask CRUD)                                  │
@@ -87,15 +87,15 @@ Refio runs in two environments sharing the same `:core` module:
 │                  Standalone CLI + TUI                                    │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  TUI Layer (Mordant 3.0.1 + JLine3 3.26.3)                             │
-│  ├── TuiRenderer (full-screen compositor, split-pane layout)            │
-│  │   ├── TuiRenderBuffer (ANSI-aware line buffers)                      │
-│  │   └── 7 view renderers + Settings screen (11 sub-tabs)              │
+│  ├── TuiRenderer (full-screen compositor, frames per LayoutMode)        │
+│  │   ├── Sidebar, StatusBar, ApprovalFrame, CommandPopup                │
+│  │   └── 8 panel views + Help, History, Settings, Rewind, Changes       │
 │  ├── TuiInputHandler (raw TTY / line mode dual input)                   │
-│  │   └── TuiKeybindings (F1-F8, Ctrl+combinations)                     │
-│  ├── TuiViewModel (coordinator ~1588 LOC, delegates to 3 sub-VMs)      │
-│  │   ├── TuiChatViewModel, TuiSessionViewModel, TuiObservabilityVM    │
-│  │   └── TuiWorkflowListener (streaming bridge)                        │
-│  └── TuiColors (ANSI palette: 8 agent colors, roles, status)           │
+│  │   └── TuiKeybindings (F1-F10, Ctrl+combinations), SlashActions       │
+│  ├── TuiViewModel (coordinator ~2090 lines, delegates to 5 sub-VMs)     │
+│  │   ├── Chat, Session, Observability, Rewind, Changes                  │
+│  │   └── TuiWorkflowListener (streaming bridge)                         │
+│  └── Theme + ThemePalette (11 colour themes, colour depth detection)    │
 │  StandaloneCoreBootstrap (initializes core without IntelliJ SDK)        │
 └──────────────────────────────┬──────────────────────────────────────────┘
                                │ shared
@@ -109,13 +109,14 @@ Refio runs in two environments sharing the same `:core` module:
 │      └── ToolResultSummarizer (context optimization)                    │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Core Layer (In-Process API) - :core module                             │
-│  ├── CoreApiRouter (thin composition root ~320 LOC, 13 domain routers)   │
+│  ├── CoreApiRouter (thin composition root ~320 LOC, 14 domain routers)  │
 │  │   ├── ChatRouter → ChatService                                       │
 │  │   ├── AgentRouter → AgentTurnLoop                                    │
 │  │   ├── TaskRouter, SubtaskRouter, ConfigRouter, SnapshotRouter        │
 │  │   ├── RagRouter → RagSearchService                                   │
 │  │   ├── ToolRouter, PromptsRouter, ApiLogsRouter                       │
 │  │   ├── SubagentRouter, MultiAgentRouter, ProjectContextRouter         │
+│  │   ├── LongTaskRouter → LongTaskRunner (/until, /goal rounds)         │
 │  │   └── ContextService (delegates to 5 sub-services:                   │
 │  │       McpContextLoader, ContextReferenceResolver,                    │
 │  │       ProjectContextSummarizer, ConversationContextBuilder,          │
@@ -124,7 +125,7 @@ Refio runs in two environments sharing the same `:core` module:
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Infrastructure Layer                                                   │
 │  ├── LLMClient (unified) → 8 provider adapters                          │
-│  ├── ToolRegistry → ~30 registered tools across 6 groups                 │
+│  ├── ToolRegistry → 36 registered tools (24 read-only, 12 write)        │
 │  ├── MCPManager → MCP server lifecycle (STDIO/HTTP)                     │
 │  ├── EmbeddingsService → Ollama/OpenAI embeddings                       │
 │  └── DatabaseFactory → SQLite (WAL) + Exposed ORM                       │
@@ -144,22 +145,26 @@ Gradle modules (three separate source trees):
 
 core/src/main/kotlin/pl/jclab/refio/
 ├── core/                     # Embedded core (:core module)
-│   ├── api/                  # Router layer (13 domain routers)
+│   ├── api/                  # Router layer (14 domain routers)
 │   ├── context/              # Context providers + MCP
 │   │   ├── providers/        # 14 built-in providers
 │   │   │   └── standalone/   # 7 CLI-compatible providers (no IDE)
 │   │   └── mcp/              # Model Context Protocol
 │   ├── db/                   # Database tables & repositories
-│   ├── llm/                  # LLM integration (8 adapters)
+│   ├── llm/                  # LLM integration (8 adapters, decision/ clients)
 │   ├── services/             # Core services (RAG, context, analysis)
-│   │   └── analysis/         # Language analyzers
+│   │   ├── analysis/         # Language analyzers
+│   │   ├── turn/             # AgentTurnLoop sub-components
+│   │   ├── longtask/         # Long tasks run in rounds (/until, /goal)
+│   │   └── maintenance/      # Task reconciler, leases, log retention
 │   ├── agents/               # Multi-agent system
 │   │   └── events/           # AgentEventBus, AgentEvent sealed interface
 │   ├── subagents/            # Subagent system (21 built-in)
 │   ├── session/              # CoreSessionService, SessionStateManager, MessageDispatcher, ...
 │   ├── security/             # NetworkPolicy, UrlPolicy, SecureLogger, ExecutionSandbox
-│   ├── tools/                # Tool system (~30 registered tools)
+│   ├── tools/                # Tool system (36 registered tools)
 │   │   ├── implementations/
+│   │   ├── check/            # check_code steps (syntax, browser, compiler)
 │   │   └── security/
 │   └── prompts/              # Prompt templates
 └── api/                      # Shared API models
@@ -173,13 +178,15 @@ intellij-plugin/src/main/kotlin/pl/jclab/refio/
     └── settings/             # 12+ settings panels
 
 cli/src/main/kotlin/pl/jclab/refio/cli/
+├── acp/                      # Agent Client Protocol mode (--acp)
 └── tui/                      # Terminal User Interface
-    ├── rendering/            # TuiRenderer, TuiRenderBuffer, TuiLayout, TuiColors
-    ├── views/                # 7 tab views (Chat, Steps, Context, RAG, Logs, Debug, API)
-    ├── screens/              # Settings (11 sub-tabs), History
-    ├── components/           # MessageBubble, PromptInput, ProgressBar, Table
-    ├── input/                # TuiInputHandler, TuiKeybindings
-    └── state/                # TuiViewModel, TuiState, TuiWorkflowListener
+    ├── rendering/            # TuiRenderer, LayoutMode, Frame, TuiRenderBuffer, TuiColors
+    ├── views/                # Panel views (Chat, Steps, Context, RAG, Logs, Debug, API, Files)
+    ├── screens/              # Settings (11 sections), History, Help, Rewind, Changes
+    ├── components/           # StatusBar, Sidebar, ApprovalFrame, CommandPopup, PromptInput
+    ├── input/                # TuiInputHandler, TuiKeybindings, SlashActions
+    ├── state/                # TuiViewModel + 5 sub-VMs, TuiState, Transcript
+    └── theme/                # Theme, ThemePalette, ColorDepth, Glyphs
 ```
 
 ### Prompt TPL Variables (PromptInputPanel)
@@ -217,11 +224,11 @@ Unknown placeholders remain unchanged.
 | Mode | Executor | Tools Available | Subtasks | Use Case |
 |------|----------|-----------------|----------|----------|
 | **CHAT** | ChatService | None | No | Conversation, explanations |
-| **PLAN** | AgentTurnLoop | READ_ONLY subset (~20) | Yes | Code review, analysis |
-| **AGENT** | AgentTurnLoop | ALL (~30) | Yes | Code generation, refactoring |
+| **PLAN** | AgentTurnLoop | READ_ONLY subset (24) | Yes | Code review, analysis |
+| **AGENT** | AgentTurnLoop | ALL (36) | Yes | Code generation, refactoring |
 | **SUBAGENT** | AgentTurnLoop (`runProfile=SUBAGENT`) | Profile-filtered | Yes | Specialized delegated tasks |
 
-`ToolRegistry` has ~30 registered tools across 6 functional groups (reading & search, web & HTTP, system, editing, execution, delegation); PLAN exposes the read-only subset, AGENT the full set. `run_terminal_command` and `run_process_background` are `ASK` by default in AGENT mode and validated by `CommandRule` (regex `ALLOW` / `BLOCK` / `ASK`).
+`ToolRegistry` has 36 registered tools (24 read-only, 12 write) across reading & search, web & HTTP, system, editing, execution and delegation; PLAN exposes the read-only subset, AGENT the full set. `run_terminal_command` and `run_process_background` are `ASK` by default in AGENT mode and validated by `CommandRule` (regex `ALLOW` / `BLOCK` / `ASK`).
 `invoke_subagent` is enabled by default in PLAN and AGENT, and is displayed as `subagent` in Tools Settings.
 `delegate_to_strong_model` is registered only when `models.defaults.strong` is configured; it delegates complex tasks to a more capable model (single-shot or tool-enabled sub-agent mode).
 
@@ -250,7 +257,7 @@ User Input
     ↓
 SessionManager.sendMessage()
     ↓
-CoreSessionService.sendMessage()  (mode == PLAN/AGENT; `!name` input → SubagentRouter)
+CoreSessionService.sendMessage()  (mode == PLAN/AGENT; `@name` input → SubagentRouter, `!cmd` → UserShellCommand)
     ↓
 AgentRouter.runTurn() → AgentTurnLoop.runTurn()
     ├─ Save user message to history
@@ -683,16 +690,16 @@ interface Tool {
     val name: String
     val description: String
     val mode: ToolMode        // READ_ONLY or WRITE
-    val category: ToolCategory // DATA_PRODUCING, FILE_MODIFYING, EXECUTION
+    val category: ToolCategory // DATA_PRODUCING, FILE_MODIFYING, FILE_PRODUCING, EXECUTION, SYSTEM
 
     suspend fun execute(params: Map<String, Any>): ToolResult
     fun getParameterSchema(): Map<String, Any>  // JSON schema for LLM
 }
 ```
 
-### READ_ONLY Tools (~21)
+### READ_ONLY Tools (24)
 
-13 come from `ToolFactory.createReadOnlyTools()`; the rest are registered at bootstrap: `invoke_subagent`, `delegate_to_strong_model` (only with a strong model configured) and the system tools `tasks`, `memory`, `manage_subagent`, `send_message`, `answer_message` (`SystemToolsRegistrar`), plus `rag_search` (`CoreApiRouterBootstrap`).
+14 come from `ToolFactory.createReadOnlyTools()`; the rest are registered at bootstrap: `invoke_subagent`, `delegate_to_strong_model` (only with a strong model configured) and the system tools `tasks`, `memory`, `manage_subagent`, `send_message`, `answer_message` (`SystemToolsRegistrar`), plus `rag_search`, `skill` and `batch` (`CoreApiRouterBootstrap`). `manage_subagent`, `send_message` and `answer_message` are described in the subagent and multi-agent sections.
 
 | Tool | Parameters | Description | Limits |
 |------|------------|-------------|--------|
@@ -705,7 +712,8 @@ interface Tool {
 | `delegate_to_strong_model` | task, context?, allow_tools?, response_format? | Delegate complex task to a stronger model | - |
 | `web_search` | query, max_results? | Search the web (Brave/SerpAPI/DuckDuckGo) | 20 results max |
 | `fetch_webpage` | url, prompt, max_content_chars? | Fetch URL → Markdown → LLM processing | 50K chars max |
-| `code_intelligence` | action, symbol?, path?, language? | Find usages, definitions, list symbols, compiler diagnostics | ctags optional |
+| `code_intelligence` | action, symbol?, path?, language? | Find usages, definitions, list symbols | ctags optional |
+| `check_code` | paths, browser?, compiler? | Syntax check, HTML page run in a headless browser, project compiler/build | browser: installed Chrome/Edge/Chromium or `REFIO_BROWSER`; compiler only in AGENT |
 | `find_usages` | symbol_name, ... | Project-wide symbol usages via the refactoring engine | - |
 | `rag_search` | query, content_type? | Semantic search over the RAG index (`PROJECT_CODE` / `DOCUMENTATION`) | - |
 | `tasks` | action (plan/update/list) | Manage the turn's execution plan | - |
@@ -714,8 +722,10 @@ interface Tool {
 | `ask_user` | question, options? | Ask user a question and wait for response | 10 min timeout |
 | `sleep` | duration_ms | Pause execution | 30s max |
 | `think` | thought | Explicit reasoning slot | - |
+| `skill` | name | Load a skill (`SKILL.md`) with its directory and files | - |
+| `batch` | steps[] ({tool, args}), continue_on_error? | Several tool calls in one call, `${N}` = result of step N; each step goes through the normal permission and approval path | 10 steps; `tools.batch_enabled` |
 
-### WRITE Tools (11)
+### WRITE Tools (12)
 
 | Tool | Parameters | Description | Cost |
 |------|------------|-------------|------|
@@ -730,6 +740,7 @@ interface Tool {
 | `run_process_background` | command | Start command in background, return process_id (CommandRule-protected) | **AGENT: ASK (default)** |
 | `llm_call` | prompt, data?, file_path?, model? | Raw single-turn LLM call | ~$0.01 |
 | `rename_symbol` | file, line, old_name, new_name | Project-wide rename in one call | Free |
+| `project_memory` | action (read/add/remove), text?, scope? | Durable notes in `.refio/memory.md` or the user's `memory.md`, shown in every later session's prompt (registered by `CoreApiRouterBootstrap`) | Free; `memory.enabled` |
 
 ### Security Layers
 
@@ -1087,7 +1098,7 @@ The model itself spawns subagents through the `invoke_subagent` tool; nesting is
 |-----------|---------|
 | `SessionManager` | Plugin facade, exposes public API |
 | `CoreSessionService` | Mode routing and turn execution (CHAT → ChatRouter, PLAN/AGENT → AgentRouter.runTurn), task status updates |
-| `SessionStateManager` | 16 StateFlows for reactive UI binding |
+| `SessionStateManager` | 17 StateFlows for reactive UI binding |
 | `SessionLifecycleService` | Create/switch/load sessions |
 | `MessageDispatcher` | Mode-specific routing (CHAT vs PLAN/AGENT) |
 | `SubtaskTracker` | Subtask CRUD operations |
@@ -1105,7 +1116,7 @@ when (session.mode) {
 }
 ```
 
-### StateFlows (16)
+### StateFlows (17)
 
 - `activeSession`, `sessions`: Current session and session list
 - `messages`, `subtasks`: Conversation and tool-call steps
@@ -1115,6 +1126,7 @@ when (session.mode) {
 - `pendingContextRefs`, `pendingUserInput`: Prompt state
 - `contextSectionTokens`, `totalEstimatedTokens`: Token usage
 - `toolCallProgress`: Live tool-call progress
+- `liveThinking`: Model thinking streamed live
 
 ### Message Reconciliation
 
@@ -1183,8 +1195,8 @@ SubtasksTable "subtasks" (id, task_id, order_index, kind, status, description,
                params_json, step_plan_json, summary, requires_approval,
                approval_status, approved_at, result, error_message, error_stacktrace,
                llm_model, llm_provider, input_tokens, output_tokens, cost_usd,
-               latency_ms, snapshot_id_before_write, created_at, updated_at,
-               started_at, completed_at)
+               summary_is_result, latency_ms, snapshot_id_before_write,
+               agent_instance_id, created_at, updated_at, started_at, completed_at)
     -- status uses the same TaskStatus enum (tool steps: PENDING, RUNNING, SUCCESS, FAILED)
 
 -- Conversation
@@ -1194,9 +1206,16 @@ ChatMessagesTable "chat_messages" (id, task_id, agent_instance_id, agent_name,
                    tokens_out, cost, created_at, seq)
 
 -- File snapshots (for rollback): one group per tool execution, one row per file
-SnapshotGroupsTable "snapshot_groups" (id, task_id, subtask_id, created_at)
+SnapshotGroupsTable "snapshot_groups" (id, task_id, subtask_id, user_message_id, created_at)
 SnapshotsTable "snapshots" (id, task_id, group_id, file_path, content_hash,
-               content_compressed BLOB, original_size, compression_ratio, created_at)
+               content_compressed BLOB, original_size, compression_ratio, absent, created_at)
+    -- absent = the file did not exist before the write, so restoring it deletes the file
+
+-- What a task needs to survive a restart: plan, long-task state, owning process
+TaskStateTable "task_state" (task_id, plan_json, until_command, max_rounds, max_minutes,
+               loop_status, rounds_done, no_progress_rounds, total_iterations, active_ms,
+               rounds_json, stop_reason, last_check_tail, owner_pid, owner_started_at,
+               updated_at)
 
 -- API call logs (audit trail; NOT a stats source; secrets redacted)
 ApiLogsTable "api_logs" (id, task_id, subtask_id, provider, model, endpoint,
@@ -1212,6 +1231,8 @@ UI surfaces (`SessionStatsBar`, History panel) read the `task` row directly.
 `api_logs` is an audit trail and is no longer aggregated for live stats.
 
 ### RAG Tables
+
+These tables are not in the shared database: each project has its own file, `~/.refio/data/rag/<folder>-<hash>.sqlite` (`RagDatabases`). `RagStoreMigration` moves rows an older version kept in the shared database.
 
 ```sql
 -- Indexed files
@@ -1389,182 +1410,162 @@ Refio includes a standalone CLI with a full-screen TUI that mirrors the IntelliJ
 
 ### Headless Mode
 
-`--headless` runs a single turn without the TUI, on the same `AgentTurnLoop` path as the plugin (`agentRouter.runTurn` for PLAN/AGENT), so it can reproduce runtime behavior from a script. It needs one of `--prompt`, `--prompt-file` or `--multi-agent <file>`. Useful flags: `--output json --output-file <f>` (writes `run.json` with status, tokens, cost, iterations), `--debug-level`, `--config k=v` / `--config-file` (run-scope config overrides), `--print-config` (prints the resolved config, no LLM call), `--max-cost <usd>`, `--auto-approve "<regex>"` (approve only matching tool calls, reject the rest), `--no-egress`, `-v/--verbose`. Progress goes to stderr (`HeadlessTurnListener`); the process exit code is 0 only for `SUCCESS` (`HeadlessExit.forStatus`). In headless mode `--model` applies to every model slot, including the editing tools.
+`--headless` runs a single turn without the TUI, on the same `AgentTurnLoop` path as the plugin (`agentRouter.runTurn` for PLAN/AGENT), so it can reproduce runtime behavior from a script. It needs one of `--prompt`, `--prompt-file` or `--multi-agent <file>`. Useful flags: `--output json --output-file <f>` (writes `run.json` with status, tokens, cost, iterations), `--debug-level`, `--config k=v` / `--config-file` (run-scope config overrides), `--print-config` (prints the resolved config, no LLM call), `--max-cost <usd>`, `--auto-approve "<regex>"` (approve only matching tool calls, reject the rest), `--no-egress`, `-v/--verbose`. Progress goes to stderr (`HeadlessTurnListener`); the process exit code is 0 only for `SUCCESS` (`HeadlessExit.forStatus`). In headless mode `--model` applies to every model slot, including the editing tools. With `--until "<cmd>"` or `--goal "<condition>"` the run is a long task: rounds of AGENT turns (`LongTaskRouter`) until the command exits 0 or the judge finds the goal met, within `--max-rounds` / `--max-hours`; `HeadlessRoundListener` prints each round to stderr.
 
 ### TUI Layout Design
 
+The layout follows the terminal width (`LayoutMode`): Wide (180+ columns) shows a sidebar, the chat and a right column; Medium (120+) drops the sidebar; Narrow shows one pane at a time; below 80x24 only a message fits. The right column exists only while a panel is open, otherwise the chat takes its width.
+
 ```
-┌─F1:Help│F2:Steps│F3:Context│F4:RAG│F5:Logs│F6:Debug│F7:API│F8:Files  F9:Set  [CHAT|model] $0.02│5K tok─┐
-├────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ Chat messages (scrollable)             │ Right panel (active tab content)                                 │
-│                                        │                                                                  │
-│ [user] describe the architecture       │ Steps:                                                           │
-│                                        │   [OK] analyze_structure                                         │
-│ [assistant] The project uses a         │   [>>] generate_report      (streaming)                         │
-│ layered architecture with:             │   [ ] review_output                                              │
-│  1. API Layer (routers)                │                                                                  │
-│  2. Service Layer                      │ Context sections with token progress bars:                       │
-│  3. Domain Layer                       │   [project] 2,400/4,000 tok ████████░░░                         │
-│                                        │   [rag]     1,200/4,000 tok ████░░░░░░░                         │
-│────────────────────────────────────────│                                                                  │
-│ [CHAT] [ollama/qwen3.5:9b]      │                                                                  │
-│ > your message here_                   │                                                                  │
-└────────────────────────────────────────┴──────────────────────────────────────────────────────────────────┘
++- REFIO ------+ +- CHAT ------------------- model . state -+ +- STEPS -----------+
+| > Chat   Esc | | YOU                                      | | ok  1 read_file   |
+|   Steps   F2 | |   describe the architecture              | | >>  2 grep_search |
+|   Context F3 | | REFIO                                    | |                   |
+|   Changes F4 | |   The project uses a layered ...         | +-------------------+
+|   ...        | |   +- TOOLS ----------------------------+ | +- CONTEXT --------+
++- SESSIONS ---+ |   | ok read_file  src/App.kt     0.1s  | | | 12K / 64K ###... |
+| current      | |   +------------------------------------+ | |                   |
++- SYSTEM -----+ +------------------------------------------+ |                   |
+| ollama  ok   | +- PROMPT ---------------------------------+ |                   |
+| ^T effort    | | > your message here_                     | |                   |
++--------------+ +------------------------------------------+ +-------------------+
+ AGENT  ollama/qwen3.6:35b | thinking | ctx 12K | $0.00          Tab focus  F1 help
 ```
 
 **Key design decisions:**
-- **No separate status bar** - mode, cost, streaming indicator, and token count are displayed in the tab bar (right-aligned). The cursor always blinks at the input prompt, never at the bottom of the screen.
-- **Split-pane** when any tab is active (55% left / 45% right). **Full-width** chat when no tab is selected.
-- **Responsive** - layout adapts to terminal resize in real time (300ms polling).
+- **Frames, not tabs** - every pane is a rounded frame (`Frame`) whose border colour says its state: focused, warning (approval, output-limit notice), popup.
+- **Status bar at the bottom** (`StatusBar`) - mode badge, model, activity and session numbers on the left, the keys of the focused pane on the right; segments drop first on a narrow terminal.
+- **Approval inside the conversation** (`ApprovalFrame`) - the tool, the folded diff and the choices as keys, at the end of the chat instead of a dialog.
+- **Responsive** - resize is handled on SIGWINCH and by 300 ms polling; state changes render at most about 30 frames per second (`throttleLatest`).
 
 ### TUI Technology Stack
 
 | Component | Library | Purpose |
 |-----------|---------|---------|
-| Terminal rendering | Mordant 3.0.1 | ANSI colors, styled text, terminal size detection |
-| Raw input | JLine3 3.26.3 | F-keys, Ctrl+combinations, escape sequence parsing |
-| CLI arguments | Clikt 5.0.2 | `--project`, `--mode`, `--model`, `--no-egress`, `--headless`, ... |
-| State management | Kotlin Coroutines Flow | 20 StateFlows → merge → reactive TuiState |
+| Terminal rendering | Mordant 3.0.1 | Markdown widgets, colour depth detection (`NO_COLOR`, `COLORTERM`, ...) |
+| Raw input | JLine3 3.26.3 | F-keys, Ctrl+combinations, escape sequence parsing, terminal size and SIGWINCH |
+| CLI arguments | Clikt 5.0.2 | `--project`, `--mode`, `--model`, `--no-egress`, `--headless`, `--acp`, ... |
+| State management | Kotlin Coroutines Flow | StateFlows of the coordinator and 5 sub-ViewModels merged into one `TuiState` |
+| Colours | `Theme` + `ThemePalette` | 11 themes (`/theme`, Settings > Theme, `ui.tui_theme`); truecolor, 256 or 16 colours |
 
 ### TUI Architecture
 
 ```
 TuiApp (entry point - launchTuiApp())
-│
-├── Detects interactive mode: System.console() != null
-│   ├── Interactive: alternate screen buffer, raw JLine3 input, F-key navigation
-│   └── Non-interactive: inline rendering, line-based input (`/prompt`, `:shortcuts`)
-│
-├── Three concurrent coroutines:
-│   ├── Render loop - stateFlow.collect { renderer.render(state) }
-│   ├── Resize watcher - polls terminal.size every 300ms, forceRender on change
-│   └── Input loop - TuiInputHandler.startInputLoop(viewModel)
-│
-├── TuiViewModel (coordinator ~1588 LOC, MVVM pattern)
-│   ├── Delegates to 3 sub-ViewModels:
-│   │   ├── TuiChatViewModel (messages, streaming, autocomplete)
-│   │   ├── TuiSessionViewModel (session lifecycle, history, settings)
-│   │   └── TuiObservabilityViewModel (logs, API logs, debug state)
-│   ├── 20 MutableStateFlows (merged from coordinator + sub-ViewModels)
-│   ├── All flows merged via merge().map { buildCurrentState() }
-│   ├── Any flow change triggers stateFlow emission → re-render
-│   ├── sendMessage() → TuiChatViewModel: CHAT → chatRouter.chat(), PLAN/AGENT → agentRouter.runTurn()
-│   ├── Settings: getConfigSection(), updateConfig() via ConfigRouter
-│   └── Autocomplete: triggerAutocomplete(), updateAutocompleteFilter()
-│
-├── TuiRenderer (full-screen compositor)
-│   ├── Hash-based skip: only re-renders when state.hashCode() changes or terminal resizes
-│   ├── Cursor hidden during redraw (\u001b[?25l), shown at input after (\u001b[?25h)
-│   ├── In-place overwrite (\u001b[H) - no flicker. Full clear (\u001b[2J) only on resize.
-│   ├── renderTabBar() - tabs + right-aligned status info (mode, cost, streaming)
-│   ├── renderFullWidthChat() - chat messages buffer + prompt buffer (no split)
-│   ├── renderSplitPane() - left (chat+prompt) + right (tab view), merged side-by-side
-│   ├── renderAutocompletePopup() - ANSI cursor-positioned overlay above prompt
-│   └── positionCursorAtInput() - places cursor at "> {input}_" position
-│
-├── TuiRenderBuffer (ANSI-aware line composition)
-│   ├── visibleLength() - measures string width ignoring ANSI escape codes
-│   ├── fitToWidth() - pads or truncates preserving ANSI state
-│   ├── mergeSideBySide() - combines left + right buffers with separator column
-│   └── Each view renders into a TuiRenderBuffer → compositor merges them
-│
-├── TuiInputHandler (dual-mode input)
-│   ├── Raw mode (real TTY): JLine3 reader, single-char dispatch, escape sequence parsing
-│   ├── Line mode (IDE/pipe): BufferedReader from System.in, `/prompt`, `:tab` shortcuts
-│   ├── dispatchAction() handles: tab switching, typing, backspace, send, autocomplete
-│   └── Slash commands: /quit, /clear, /help, /mode, /history, /settings, /set section.key value
-│
-├── TuiWorkflowListener (streaming bridge)
-│   ├── synchronized(accumulatedContent) on all methods - no race conditions
-│   ├── @Volatile completed flag - prevents late chunks after onStreamComplete
-│   ├── reset() called before each new request - clears accumulated content
-│   └── Stream message identified by streamId, replaced in-place, gets UUID on completion
-│
-└── TuiColors (ANSI color palette)
-    ├── Message roles: user (bright green), assistant (bright cyan), tool (yellow), system (red)
-    ├── Agent colors: 8-color cycle (cyan, green, magenta, yellow, blue, white, red, bright cyan)
-    ├── Status: new (white), pending (yellow), running (blue), success (green), failed (red)
-    ├── Log levels: debug (gray), info (white), warn (yellow), error (red)
-    └── Context categories: project (cyan), user (green), rag (magenta), conversation (yellow)
+|
++-- Detects interactive mode: real TTY or not
+|   +-- Interactive: alternate screen buffer, raw JLine3 input, F-key navigation
+|   +-- Non-interactive: inline rendering, line-based input
+|
++-- Concurrent coroutines:
+|   +-- Render loop - stateFlow.throttleLatest(33 ms).collect { renderer.render(state) }
+|   +-- Resize - SIGWINCH handler plus a 300 ms size poll, full re-render on change
+|   +-- Input loop - TuiInputHandler.startInputLoop(viewModel)
+|
++-- TuiViewModel (coordinator ~2090 lines, MVVM pattern)
+|   +-- Sub-ViewModels:
+|   |   +-- TuiChatViewModel (messages, streaming, autocomplete, approvals, slash commands)
+|   |   +-- TuiSessionViewModel (session history, steps, model selector, mode)
+|   |   +-- TuiObservabilityViewModel (RAG, logs, debug, API logs, files, content viewer)
+|   |   +-- TuiRewindViewModel (/undo, /rewind)
+|   |   +-- TuiChangesViewModel (/changes)
+|   +-- All flows merged into one stateFlow: TuiState
+|   +-- sendMessage(): CHAT -> chatRouter.chat(), PLAN/AGENT -> agentRouter / longTaskRouter
+|   +-- Settings: config read/write via ConfigRouter
+|
++-- TuiRenderer (full-screen compositor)
+|   +-- LayoutMode.of(width, height) picks the columns
+|   +-- Sidebar | chat frame (TuiChatView) + prompt frame | right-column panel
+|   +-- StatusBar on the last row
+|   +-- Overlays: CommandPopup, ApprovalFrame, file viewer, model selector
+|   +-- TuiScreenBuffer: one atomic write per frame
+|
++-- TuiInputHandler (dual-mode input)
+|   +-- Raw mode (real TTY): JLine3 KeyMap -> TuiAction (TuiKeybindings)
+|   +-- Line mode (IDE/pipe): reads lines from System.in
+|   +-- Slash commands: SlashActions, /goal, /until, /long, /attempts, /memory, /undo, /rewind, /changes
+|   +-- `!cmd` / `!!cmd` run a shell command (UserShellCommand)
+|
++-- TuiWorkflowListener (streaming bridge, debounced stream chunks)
+|
++-- Theme / TuiColors (named styles mapped onto the current colour theme)
 ```
 
-### TUI Tabs
+### TUI Panels and Screens
 
-| Tab/Screen | Key | View | Content |
+| Panel/Screen | Key | View | Content |
 |-----|-----|------|---------|
-| Help | F1 | TuiHelpScreen | Keyboard shortcuts and command reference |
-| Steps | F2 | TuiStepsView | Subtask list with status icons and expand/collapse |
-| Context | F3 | TuiContextView | Context sections with token usage progress bars |
-| RAG | F4 | TuiRagView | RAG indexing status and search results |
-| Logs | F5 | TuiLogsView | Application log stream with level coloring |
-| Debug | F6 | TuiDebugView | Session info, core health, connection status |
-| API | F7 | TuiApiLogsView | API call table with provider, tokens, cost, totals |
-| Files | F8 | TuiFilesView | Project files browser with content viewer overlay |
-| Settings | F9 | TuiSettingsScreen | 11 sub-tabs (General, Providers, Models, Prompts, Context, MCP, Docs, Tools, Subagents, Advanced, Theme) |
+| Help | F1 | TuiHelpScreen | Every key and command in frames; `/` filters |
+| Steps | F2 | TuiStepsView | Steps of the task with status, details and step actions |
+| Context | F3 | TuiContextView | Used / window gauge in three groups, sections with preview |
+| Changes | F4 | TuiChangesScreen | Files changed per turn and for the session, with diffs; rewind to before a turn |
+| Logs | F5 | TuiLogsView | Application log stream with level filter and pause |
+| Debug | F6 | TuiDebugView | Session state, core health, API statistics, context budget |
+| API | F7 | TuiApiLogsView | API call table with provider filter and detail view |
+| Files | F8 | TuiFilesView | Project file browser with content viewer overlay |
+| Settings | F9 | TuiSettingsScreen | 11 sections (General, Providers, Models, Prompts, Context, MCP, Docs, Tools, Subagents, Advanced, Theme) |
+| RAG | F10 | TuiRagView | Index state, indexed files, chunks, search results |
+| History | Alt+H | TuiHistoryScreen | Earlier sessions: load, pin, delete, filter |
+| Rewind | `/rewind` | TuiRewindScreen | The session's turns with their files; restore files and/or conversation |
+
+A panel key pressed again closes the panel. Tab gives the open panel the keys (its letters run its actions); without focus letters go to the prompt.
 
 ### TUI Settings Screen
 
-The Settings screen provides full configuration access via `ConfigRouter`, matching the IntelliJ plugin's settings panels:
+The Settings screen provides full configuration access via `ConfigRouter`, matching the IntelliJ plugin's settings panels. Sections are listed on the left (`<-`/`->` or `1`-`0`, `-`), each section's settings are frames per group; every change is saved at once.
 
-| Sub-tab | Section | Content |
+| Section | Config | Content |
 |---------|---------|---------|
 | General | `general` | Markdown rendering, streaming, advanced view toggles |
 | Providers | `providers` | 8 providers (Ollama, Anthropic, OpenAI, OpenRouter, Gemini, LM Studio, Custom OpenAI, Z.AI) with masked API keys and status indicators |
-| Models | `models` | Model assignments: default, planning, coding, auxiliary, embeddings |
+| Models | `models` | Model slots (default, planning, coding, auxiliary, embeddings) and which models the pickers offer |
 | Prompts | `prompts` | Custom system prompts and slash prompts (reusable `/name` prompt templates) |
 | Context | `index` | RAG search tuning (similarity threshold, top-k, hybrid search) and indexing settings |
 | MCP | `mcp` | MCP server list with enable/disable and type |
 | Docs | `docs` | Documentation sources for @docs context provider |
-| Tools | `tools` | All registered tools × Plan/Agent mode permission matrix (ON/ASK/OFF) |
+| Tools | `tools` | Tools grouped by category x Plan/Agent permission (ON/ASK/OFF); `a` / `k` / `x` set a whole group |
 | Subagents | `subagents` | Enable/disable individual subagent profiles |
-| Advanced | `advanced`+`limits` | Security (no-egress, read-only), timeouts, limits, performance |
-| Theme | - | ANSI color preview (roles, status, agents, log levels) |
+| Advanced | `advanced`+`limits` | Security (no-egress, read-only), timeouts, limits, performance, attempts |
+| Theme | `ui.tui_theme` | Colour theme with live preview |
 
 ---
 
 ### TUI Keyboard Reference
 
-#### Navigation & Tabs
+The Help screen (F1) is the full, current list; the tables below cover the main keys.
+
+#### Navigation & Panels
 
 | Key | Action |
 |-----|--------|
 | F1 | Help screen |
-| F2-F7 | Switch tabs: Steps, Context, RAG, Logs, Debug, API |
-| F8 | Files tab |
-| F9 | Settings screen (←/→ switch sub-tabs, ↑/↓ navigate fields) |
-| Ctrl+S | Settings (alternative) |
+| F2, F3, F5-F8, F10 | Panels: Steps, Context, Logs, Debug, API, Files, RAG (again closes) |
+| F4 | Changes screen |
+| F9 | Settings screen |
 | Alt+H | Session history browser |
-| Tab | Toggle panel/input focus |
-| Escape | Back to main screen / dismiss popup |
+| Tab | Focus: panel or prompt |
+| Escape | Close the panel or the selection, back to the chat |
 | Ctrl+Q | Quit |
-| Arrow Up/Down | Scroll chat messages / navigate lists |
-| Page Up/Down | Scroll chat (10 lines at a time) |
+| Arrow Up/Down, PgUp/PgDn | Scroll the chat / move in lists |
 
 #### Session Management
 
 | Key | Action | Details |
 |-----|--------|---------|
-| Ctrl+W | **New session** | Starts a fresh conversation. Previous session is saved and can be restored from history. |
-| Alt+H | **History** | Browse all previous sessions. Select one and press Enter to switch. Shows mode, status, date, tokens, cost, and name. |
-| Ctrl+L | **Continue** | Resume current conversation after interruption (e.g. if agent stopped mid-task). |
-| Ctrl+D | **Summarize** | Compact long conversation history to save context window space. Uses LLM to generate a summary of older messages. |
+| Ctrl+W | **New session** | Starts a fresh conversation (`/new`, `/clear`). Previous session is saved and can be restored from history. |
+| Alt+H | **History** | Browse earlier sessions (`/resume`). Enter loads one. |
+| Ctrl+L | **Continue** | Resume the conversation after an interruption; a stopped long task gets its next round (`/continue`). |
+| Ctrl+D | **Summarize** | Compact the conversation; later turns start from the summary (`/compact`, `/summarize`). |
 
-You can also use system commands (note: these are TUI session commands, distinct from user-defined slash prompts managed in Settings → Prompts):
-- `/history` - Open session history
-- `/export <path>` - Export conversation to Markdown file
-- `/resend` - Resend last user message
-- `/rewind [N]` - Rewind to message N and resend
-- `/edit [N]` - Edit user message N (loads into input for re-editing)
-- `/copyall` - Copy entire conversation to clipboard
-- `/rate +/-` - Rate conversation quality
+`/fork` copies the session and continues in the copy; `/export [file]` writes the conversation to Markdown; `/undo` (then `/undo confirm`), `/rewind` and `/changes` undo turns and show what each turn changed.
 
 #### Mode, Model & Toggles
 
 | Key | Action | Details |
 |-----|--------|---------|
-| Shift+Tab | Cycle mode | CHAT → PLAN → AGENT → CHAT. Mode determines available tools. |
-| Ctrl+O | Select model | Opens popup with available models. Arrow keys to select, Enter to confirm. |
-| Ctrl+T | Toggle thinking | Enable/disable reasoning mode (extended thinking for supported models). |
+| Shift+Tab | Cycle mode | CHAT → PLAN → AGENT → CHAT (`/mode chat\|plan\|agent`, `/plan`). Mode determines available tools. |
+| Ctrl+O | Select model | Opens popup with available models (`/model`). Arrow keys to select, Enter to confirm. |
+| Ctrl+T | Reasoning effort | Off, low, medium, high (`/effort`). |
 | Ctrl+E | Toggle execution | AUTO (agent runs autonomously) / INTERACTIVE (step-by-step approval). |
 | Ctrl+N | Toggle no-egress | Local-only mode - blocks all cloud provider API calls. |
 
@@ -1574,6 +1575,7 @@ You can also use system commands (note: these are TUI session commands, distinct
 |-----|--------|
 | Enter | Send message |
 | Ctrl+C | Cancel current operation (streaming/agent execution) |
+| Ctrl+V / Alt+V | Attach the clipboard image, saved to `.refio/images/` (`/paste-image`) |
 | Arrow Left/Right | Move cursor within input |
 | Backspace | Delete character before cursor |
 
@@ -1585,18 +1587,33 @@ You can also use system commands (note: these are TUI session commands, distinct
 
 | Key | Action |
 |-----|--------|
-| Ctrl+P | Select previous message (move selection up) |
-| Ctrl+B | Select next message (move selection down) |
+| Ctrl+P | Select previous message or tool row |
+| Ctrl+B | Select next message or tool row |
+| Space / Enter | Expand or fold the selected tool's output |
 | Ctrl+R | Expand or fold the last tool group (the selected tool row when one is selected) |
+| o | Open the selected tool's whole output |
+| v | Show the whole selected message |
 | Ctrl+Y | Copy selected (or last) message to clipboard |
 | Ctrl+F | Cycle agent filter (multi-agent mode - filter chat by agent) |
+
+#### Approval and Cut-off Answers
+
+| Key | Action |
+|-----|--------|
+| y | Approve this call once |
+| a / t | Approve and allow the tool in this folder for the session |
+| d | Open the full diff first |
+| n | Reject; say in the prompt what to change |
+| c / s / l / m | Answer cut at the output limit: continue / split into steps in PLAN / raise the limit and continue / switch model |
+
+The keys act only while the prompt is empty.
 
 #### Autocomplete
 
 | Trigger | Action | Candidates |
 |---------|--------|------------|
 | `@` | Context and subagent autocomplete | @file, @folder, @codebase, @grep, @diff, @url, @docs, @clipboard, etc., then the subagents (`@code-reviewer <task>`) |
-| `/` | Slash prompt autocomplete | /explain, /refactor, /test, /fix, /implement, /optimize, /security-review, etc. |
+| `/` | Commands, skills and slash prompts | /model, /goal, /undo, ..., skills, /explain, /refactor, /test, /fix, etc. |
 
 When the autocomplete popup is visible:
 - **Arrow Down / Tab** - Next candidate
@@ -1622,35 +1639,40 @@ When the autocomplete popup is visible:
 | /security-review | Security vulnerability analysis |
 | /translate | Translate code to another language |
 
-**System commands** (executed locally, not sent to LLM):
+**Commands** (executed locally, not sent to LLM; a slash prompt with the same name wins for the key-like ones):
 
 | Command | Description |
 |---------|-------------|
-| /help, /? | Show help with all commands and shortcuts |
-| /quit, /q | Exit Refio |
-| /clear | Clear input buffer |
-| /history | Browse session history |
-| /history-delete \<id\> | Delete a session |
-| /export \<path\> | Export conversation to Markdown |
-| /resend | Resend last user message |
-| /rewind [N] | Rewind to message N and resend |
-| /edit [N] | Edit user message N |
-| /copyall | Copy entire conversation to clipboard |
-| /rate +/- | Rate conversation quality |
-| /prompt | Show current system prompt |
-| /add-step \<desc\> | Add a new step to the plan |
-| /snippet \<file\> [start] [end] | Add file snippet as context |
-| /open \<file\> | Open file in external editor |
-| /clearctx | Remove all @context references from input |
-| /removectx \<name\> | Remove specific @context reference |
-| /docs-add \<url\> [depth] | Add documentation source for indexing |
-| /docs-delete \<id\> | Delete documentation source |
-| /docs-reindex \<id\> | Reindex documentation source |
-| /rag-search \<query\> | Search RAG index |
-| /mcp-add \<type\> \<name\> \<cmd\> | Add MCP server (stdio/http) |
-| /mcp-edit \<id\> \<field\> \<value\> | Edit MCP server field |
-| /mcp-remove \<id\> | Remove MCP server |
-| /mcp-list | List MCP servers with status |
+| /help | Keys and commands (F1) |
+| /quit, /exit | Quit Refio (Ctrl+Q) |
+| /new, /clear | Start a new session (Ctrl+W) |
+| /resume | Open an earlier session (Alt+H) |
+| /fork | Copy this session and continue in the copy |
+| /continue | Continue the conversation, or a stopped long task with its next round (Ctrl+L) |
+| /compact, /summarize | Summarize the conversation (Ctrl+D) |
+| /model | Choose the model (Ctrl+O) |
+| /effort | Next reasoning effort (Ctrl+T) |
+| /plan, /mode chat\|plan\|agent | Switch the mode |
+| /context | Open the context panel (F3) |
+| /config, /settings | Open the settings (F9) |
+| /mcp | Open the MCP server settings |
+| /status, /cost | Model, mode, tokens, cost and context of the session |
+| /agents | List the subagents (call one with `@name`) |
+| /skills | List the skills (call one with `/name`) |
+| /export [file] | Write the conversation to a Markdown file |
+| /theme [name\|next] | List or switch the colour theme |
+| /rag-search \<query\> | Search the index; the matches show in the RAG panel (F10) and in the chat |
+| /paste-image | Attach the clipboard image |
+| /goal [condition\|clear] | Goal the completion judge checks after a turn |
+| /until \<cmd\> | Run in rounds until the command exits with 0 |
+| /long on\|off\|rounds N\|hours H | Long task on or off and its limits |
+| /attempts N\|off\|worktree\|sequential\|parallel N | Run each message as N attempts and keep the best |
+| /memory | Show the memory files and their paths |
+| /undo, /undo confirm | Undo the last turn that changed files |
+| /rewind | Pick a turn to rewind to |
+| /changes | Diffs per turn and for the session (F4) |
+
+An unknown `/word` is reported in the chat instead of being sent to the model.
 
 ---
 
@@ -1675,6 +1697,7 @@ When the autocomplete popup is visible:
 <project>/.refio/config.yaml  # Project config
 <project>/.aiignore           # RAG ignore patterns
 ~/.refio/data/database.sqlite # SQLite database (shared across projects)
+~/.refio/data/rag/<folder>-<hash>.sqlite  # RAG index, one file per project
 ```
 
 ### Key Classes
@@ -1700,8 +1723,8 @@ When the autocomplete popup is visible:
 | MCPManager | core/context/mcp/ | MCP server lifecycle |
 | SubagentRouter | core/subagents/ | Subagent operations |
 | TuiApp | cli/tui/ | TUI entry point (launchTuiApp) |
-| TuiViewModel | cli/tui/state/ | TUI coordinator (~1588 LOC, delegates to TuiChatViewModel, TuiSessionViewModel, TuiObservabilityViewModel) |
-| TuiRenderer | cli/tui/rendering/ | Full-screen split-pane compositor |
+| TuiViewModel | cli/tui/state/ | TUI coordinator (~2090 lines, delegates to TuiChatViewModel, TuiSessionViewModel, TuiObservabilityViewModel, TuiRewindViewModel, TuiChangesViewModel) |
+| TuiRenderer | cli/tui/rendering/ | Full-screen compositor (sidebar, chat, right column per `LayoutMode`) |
 | TuiRenderBuffer | cli/tui/rendering/ | ANSI-aware line buffer composition |
 | TuiInputHandler | cli/tui/input/ | Dual-mode input (raw TTY / line) |
 | StandaloneCoreBootstrap | cli/ | Core initialization without IntelliJ SDK |

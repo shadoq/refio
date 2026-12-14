@@ -40,6 +40,40 @@ class SlashActionsTest {
     }
 
     @Test
+    fun `rag-search searches the index and opens the RAG panel instead of prompting the model`() {
+        send("/rag-search token budget")
+
+        verify { viewModel.ragSearch("token budget") }
+        verify { viewModel.setActiveTab(TuiTab.RAG) }
+        verify(exactly = 0) { viewModel.sendMessage(any()) }
+    }
+
+    @Test
+    fun `a second rag-search keeps the RAG panel open`() {
+        every { viewModel.stateFlow } returns MutableStateFlow(TuiState(inputBuffer = "/rag-search cache", activeTab = TuiTab.RAG))
+        every { viewModel.liveInputBuffer() } returns "/rag-search cache"
+        every { viewModel.slashTemplateNames() } returns emptyList()
+        handler.dispatchAction(TuiAction.SendMessage, viewModel)
+
+        verify { viewModel.ragSearch("cache") }
+        verify(exactly = 0) { viewModel.setActiveTab(any()) }
+    }
+
+    @Test
+    fun `rag-search without a query explains its use and searches nothing`() {
+        send("/rag-search")
+
+        verify(exactly = 0) { viewModel.ragSearch(any()) }
+        verify { viewModel.addSystemMessage(match { it.contains("/rag-search <query>") }) }
+    }
+
+    @Test
+    fun `rag-search goes into the prompt from the list, since it needs a query`() {
+        kotlin.test.assertFalse(SlashActions.runsFromList("/rag-search", emptyList()))
+        kotlin.test.assertTrue(SlashActions.runsFromList("/status", emptyList()))
+    }
+
+    @Test
     fun `continue sends what Ctrl+L sends`() {
         send("/continue")
         verify { viewModel.continueConversation() }

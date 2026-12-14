@@ -63,7 +63,7 @@ justification "otherwise it looks dated next to cloud/PR-first" is aesthetic, no
 `OllamaRequestGate` serializes them anyway (1 concurrent/endpoint), so parallelism buys nothing.
 Value = isolation, not parallelism.
 
-**Status (2026-11-30): partial, for attempts only.** A message run as N attempts (`/attempts`, `--attempts N --attempt-isolation worktree`) gives each attempt its own git worktree (`GitWorktreeIsolation`, ignored files up to 50 MB copied in) and applies the best one back; without git, attempts run one after another and are undone from a copy (`SequentialCopyIsolation`). Ordinary tasks still run in the project directory.
+**Status (2026-11-30): partial, for attempts only.** A message run as N attempts (`/attempts`, `--attempts N --attempt-isolation worktree`) gives each attempt its own git worktree (`GitWorktreeIsolation`, git-ignored files copied in up to `attempts.max_copy_mb`, default 300 MB) and applies the best one back; without git, attempts run one after another and are undone from a copy (`SequentialCopyIsolation`). Ordinary tasks still run in the project directory.
 
 ### Internal multi-agency = subagent as a context firewall
 RefIo already has subagents (nested, max depth 3, own prompt, tool filter). On local models subagents
@@ -90,7 +90,7 @@ misrepresents the effective configuration and invites the user to overwrite thei
 Fix direction: have the section read go through the resolver instead of the repository, and mark
 YAML-sourced values as read-only in the UI so a save cannot silently move them into the database.
 
-**Status (2026-10): still open** - `ConfigRouter.getConfig` still reads `configRepository.findByScope` only.
+**Status (2026-12): partial.** `ConfigRouter.getConfig` still reads `configRepository.findByScope` only, but `ConfigRouter.getUnstoredValues` returns the value in effect (from a config file or the built-in default) for keys with no database row, and the TUI Settings show it. The IDE Settings panels do not use it yet, and YAML-sourced values are not marked read-only.
 
 ### Embedding provider resolution has silent egress paths
 `EmbeddingProviderFactory.resolve` maps a bare model name with no known Ollama match to `openai`,
@@ -99,7 +99,7 @@ the unknown *provider id* path: this one is the bare-name heuristic, which guess
 failing. Worth narrowing to an explicit provider prefix once the config surface can carry a
 deprecation.
 
-**Status (2026-10): still open.** An unknown provider id now fails (`forProvider` throws `ProviderNotConfigured` instead of falling back to OpenAI), but a bare name that is neither `text-embedding*` nor a known Ollama model still resolves to `openai` in `EmbeddingProviderFactory.resolve`.
+**Status (2026-12): still open.** An unknown provider id now fails (`forProvider` throws `ProviderNotConfigured` instead of falling back to OpenAI), but a bare name that is neither `text-embedding*` nor a known Ollama model still resolves to `openai` in `EmbeddingProviderFactory.resolve`.
 
 ---
 

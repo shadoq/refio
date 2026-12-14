@@ -15,8 +15,10 @@ that's the bar it meets today.
 - Three Gradle modules: `:core` (IDE-independent), `:intellij-plugin`, `:cli`
 - Same `:core` drives the IntelliJ plugin and a full terminal TUI
 - Pure Swing UI, no WebView
-- SQLite + Exposed ORM for sessions, snapshots, RAG index
+- SQLite + Exposed ORM for sessions, snapshots, RAG index (each project's RAG index in its own file, `~/.refio/data/rag/<folder>-<hash>.sqlite`)
 - In-process design - no HTTP bridge, no subprocess overhead
+- The same core also runs as an Agent Client Protocol agent (`refio --acp`) for JetBrains AI Assistant and Zed
+- Sessions can be resumed, continued and copied (`--resume`, `--continue`, `--fork` / `/fork`), and taken back to before any turn (`/undo`, `/rewind`, `/changes`)
 
 **Three execution modes**
 
@@ -27,6 +29,9 @@ that's the bar it meets today.
 **Tool system**
 
 - File operations, grep, terminal, HTTP, code runner, subagent invocation
+- Code checking with the `check_code` tool: tree-sitter syntax check, HTML pages run in a headless browser, and the project's compiler or build in AGENT mode
+- `batch` tool (up to 10 tool calls in one step) and `!<command>` / `!!<command>` to run a shell command straight from the prompt
+- Long tasks in rounds (`/until`, `/goal`, `--until`, `--goal`) and several attempts per message (`/attempts`, `--attempts`)
 - Per-mode permissions: `ON` / `ASK` / `OFF`
 - Session-scoped tool approval with trust rules
 - `PathSandbox` with symlink resolution + parent-chain check
@@ -101,7 +106,7 @@ Done:
   repetition aborts, noop-write detection, stream-idle ceiling, long-turn guardrails. A
   dedicated guardrail layer (turn guardians, completion + next-speaker judge, cost guard,
   response recovery) is in place.
-- E2E behavioural regression harness: a runner plus 20+ scenarios that assert on the final
+- E2E behavioural regression harness: a runner plus scenarios (382 by 2026-11) that assert on the final
   project state (content needles, real `build_cmd` runs, `file_unchanged`), split into
   HARD/SOFT tiers, with an offline self-test.
 - Public benchmark across providers to compare model behaviour on the same tasks.
@@ -216,7 +221,7 @@ proven need on a stabilized, measured base.
 Per-task worktree + branch + rollback is a sound enabler (and a prerequisite for the
 self-improvement loop in Phase 1). But on local models `OllamaRequestGate` serializes
 calls regardless, so the value here is **isolation, not parallelism**. Build it once there
-is evidence the workflow needs it.
+is evidence the workflow needs it. **Status (2026-11-30): partial.** Attempts (`attempts.isolation: worktree`) run each attempt of a message in its own git worktree and apply the chosen change; there is no per-task branch and ordinary turns still edit the project directly.
 
 ## 2026 trend review - ten recommendations
 
@@ -243,7 +248,7 @@ is evidence the workflow needs it.
    repairs regressions before ending the turn. This is the refinement loop from
    Phase 3, pulled forward - the industry consensus is that verification, not
    generation, is the new bottleneck, and the e2e gate already measures the
-   payoff. Especially valuable for weaker local models. **Status (2026-10): done.** `TurnVerifier` runs `verify.command` (or an autodetected Gradle / npm / Cargo build) after a file-writing AGENT turn, on by default (`verify.enabled`), and feeds failures back for up to `verify.max_repair_rounds` (default 2) repair rounds; a failure that existed before the turn is reported, not repaired.
+   payoff. Especially valuable for weaker local models. **Status (2026-10): done.** `TurnVerifier` runs `verify.command` (or an autodetected Gradle / npm / Cargo build) after a file-writing AGENT turn, on by default (`verify.enabled`), and feeds failures back for up to `verify.max_repair_rounds` (default 2) repair rounds; a failure that existed before the turn is reported, not repaired. Since 2026-12 the agent also checks the files it changed with the `check_code` tool (syntax, HTML pages in a headless browser, compiler or build in AGENT mode).
 4. **Context Inspector as a flagship feature (new UX, planned groundwork).** A
    panel showing exactly what entered the prompt and its token cost per section.
    No competitor exposes this; for the target user ("control, not magic") it is
@@ -306,15 +311,15 @@ the flagship deliverable - has only 8 test files for 118 source files.
    lines with deeply nested local suspend functions and a ~20-dependency
    constructor. Its collaborators in `services/turn/` were decomposed cleanly;
    the executor itself was not. Highest maintainability risk - all the
-   reliability work the e2e gate measures lives here. **Status (2026-10): still open.** Turn persistence moved into an inner `TurnPersistence` class and the loop body into `executeLoop()`, but the class has grown to ~3,500 LOC and `executeLoop()` alone spans ~1,900 lines.
+   reliability work the e2e gate measures lives here. **Status (2026-12): largely done.** The body of one iteration moved into `TurnIterationRunner` (`runIteration()`, ~1,500 LOC class) with its state in `TurnLoopState` / `TurnRunContext`; `TurnExecutor` is down to ~680 LOC. `TurnIterationRunner` and `TurnToolExecutor` are now the largest files in `services/turn/`.
 2. **`AgentTurnLoop.kt`** looks like a legacy loop coexisting with the newer
-   `turn/` package - verify and remove. **Verified (2026-10): not legacy.** `AgentTurnLoop` (~380 LOC) is the thin public facade that builds `TurnExecutor` and exposes its state flows; keep it.
+   `turn/` package - verify and remove. **Verified (2026-10): not legacy.** `AgentTurnLoop` (~490 LOC in 2026-12) is the thin public facade that builds `TurnExecutor` and exposes its state flows; keep it.
 3. **DB migrations** (`MigrationRunner.kt`) have no checksums and no rollback;
-   risky for the shared `~/.refio` database across plugin versions. **Status (2026-10): still open** - migrations V2-V6 are recorded by version only.
+   risky for the shared `~/.refio` database across plugin versions. **Status (2026-12): still open** - migrations V2-V10 are recorded by version only.
 4. ~~**`SettingsView` scope leak** - its `coroutineScope` is never cancelled on
    dispose.~~ **Fixed:** `SettingsView.dispose()` cancels the scope and the child panels, and is called from `removeNotify()` and by the owner.
 5. Secondary size hotspots: `ProjectAnalyzerService` (~2,000 LOC),
-   `ContextService` (~1,600), `TurnToolExecutor` (~1,400). **Status (2026-10):** `ProjectAnalyzerService` cut to ~810 and `ContextService` to ~1,230; `TurnToolExecutor` grew to ~1,870.
+   `ContextService` (~1,600), `TurnToolExecutor` (~1,400). **Status (2026-12):** `ProjectAnalyzerService` cut to ~810 and `ContextService` to ~1,170; `TurnToolExecutor` grew to ~2,130.
 
 What is *not* a problem (verified): no `GlobalScope` anywhere, retry/timeout
 centralized in `LLMRetryHandler` / `LLMKtorClientFactory`, `ChatView` has mature
@@ -356,8 +361,8 @@ TODO/FIXME density is near zero.
 2. Close the three security gaps above, with regression tests. **Done.**
 3. Inline diff review + visible snapshot timeline (trend review items 1-2) -
    the building blocks (`SnapshotService`, native diff viewer, approval panel)
-   already exist; what is missing is one coherent workflow. **Partial:** per-file diff and per-file restore exist, the coherent workflow does not.
-4. Refactor `TurnExecutor.execute()` before it grows further. **Still open** (see Engineering debt item 1).
+   already exist; what is missing is one coherent workflow. **Partial (2026-12):** the snapshot timeline is done (session undo, `/rewind`, Timeline in the IDE, `/changes` with per-turn diffs in the TUI); inline per-hunk review in the editor is not built.
+4. Refactor `TurnExecutor.execute()` before it grows further. **Largely done (2026-12)** (see Engineering debt item 1).
 5. Mark or refresh stale planning docs; surface Context/Debug panels as
    features, not a hidden mode.
 6. Then continue per the phases and the trend review above (memory, routing,

@@ -47,10 +47,10 @@ All modules use the Kotlin 2.3.20 compiler with `apiVersion`/`languageVersion` p
 ```
 UI (IntelliJ Swing / TUI Mordant)
   → Service Layer (SessionManager, MessageDispatcher)
-    → Domain Routers (13 routers: Task, Chat, Agent, Subtask, Config, Prompts, Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent, Snapshot)
+    → Domain Routers (14 routers: Task, Chat, Agent, Subtask, Config, Prompts, Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent, Snapshot, LongTask)
     → CoreApiRouter (composition root - creates dependencies, exposes routers, no business logic)
       → Execution (CoreSessionService → ChatService for CHAT | AgentTurnLoop → TurnExecutor for PLAN/AGENT)
-        → LLMClient (8 provider adapters) + ToolRegistry (35 tools) + ContextService (14 providers)
+        → LLMClient (8 provider adapters) + ToolRegistry (36 tools) + ContextService (14 providers)
           → Infrastructure (SQLite via Exposed ORM, Ktor HTTP, Caffeine cache)
 ```
 
@@ -60,7 +60,7 @@ Callers access domain routers directly via `coreApiRouter.taskRouter`, `coreApiR
 
 - **CHAT** - No tools. Conversation-only via ChatRouter → ChatService.
 - **PLAN** - Read-only tools (the read-only subset). AgentTurnLoop with max 200 iterations.
-- **AGENT** - Full read/write tool set (35 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
+- **AGENT** - Full read/write tool set (36 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
 
 Subagents use a nested invocation model (max depth 3) with custom system prompts and tool filtering.
 
@@ -174,7 +174,7 @@ JUnit 5 + MockK + Turbine (Flow testing). Tests mirror source structure under `s
 
 ## Important Patterns
 
-- **Thin router pattern**: CoreApiRouter is a composition root (~300 LOC) that creates dependencies and exposes 13 domain routers. Callers use domain routers directly (e.g., `coreApiRouter.taskRouter.createTask()`). No facade methods - zero business logic in CoreApiRouter.
+- **Thin router pattern**: CoreApiRouter is a composition root (~300 LOC) that creates dependencies and exposes 14 domain routers. Callers use domain routers directly (e.g., `coreApiRouter.taskRouter.createTask()`). No facade methods - zero business logic in CoreApiRouter.
 - **StateFlow reactivity**: SessionManager exposes 19 StateFlows; UI observes via `Flow.collect`.
 - **Separate source trees**: Each module has its own `src/main/kotlin`. When adding new core files, ensure they don't depend on IntelliJ Platform APIs - the `:core` module has no IntelliJ dependency.
 - **Security layers**: PathSandbox restricts file ops to project root; CommandRule (regex-based ALLOW/BLOCK/ASK, defaults in CommandRuleDefaults) governs terminal commands; FileLimits enforces size/extension restrictions; NetworkPolicy is the single egress gate consulted by `WebSearchTool`, `FetchWebpageTool`, `HttpRequestTool`, the MCP HTTP transport and the embedding providers, so `general.no_egress_enabled` blocks all outbound traffic, not just LLM providers. ToolPermissionsService provides 3-level (ON/ASK/OFF) per-mode access control. ToolApprovalService handles user approval flow with session trust rules.

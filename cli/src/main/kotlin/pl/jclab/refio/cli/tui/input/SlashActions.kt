@@ -44,7 +44,11 @@ object SlashActions {
         Action("skills", "List the skills; call one with /name", "", null),
         Action("export", "Write the conversation to a Markdown file: /export [file]", "", null),
         Action("theme", "Colour theme: list, or /theme <name> | next", "", null),
+        Action("rag-search", "Search the index and show the matches in the RAG panel: /rag-search <query>", "", null),
     )
+
+    /** Commands that need an argument, so Enter in the list puts them into the prompt instead of running them. */
+    private val NEEDS_ARGUMENT = setOf("mode", "rag-search")
 
     /** Help rows: names that do the same thing share one row, e.g. `/new /clear`. */
     fun helpRows(): List<Pair<String, String>> = (ALL + COMMANDS)
@@ -61,7 +65,7 @@ object SlashActions {
     fun runsFromList(selected: String, templateNames: Collection<String>): Boolean {
         if (find(selected, templateNames) != null) return true
         val name = selected.removePrefix("/")
-        return name != "mode" && COMMANDS.any { it.name == name } && templateNames.none { it.equals(name, ignoreCase = true) }
+        return name !in NEEDS_ARGUMENT && COMMANDS.any { it.name == name } && templateNames.none { it.equals(name, ignoreCase = true) }
     }
 
     /** Modes `/mode` accepts. */

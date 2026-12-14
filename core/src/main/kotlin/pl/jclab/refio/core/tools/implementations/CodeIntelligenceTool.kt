@@ -11,13 +11,11 @@ import pl.jclab.refio.core.security.HostExecutionSandbox
 import pl.jclab.refio.core.tools.PathSandbox
 import pl.jclab.refio.core.tools.base.Tool
 import pl.jclab.refio.core.tools.base.ToolCategory
-import pl.jclab.refio.core.tools.base.ToolInternalParams
 import pl.jclab.refio.core.tools.base.ToolMode
 import pl.jclab.refio.core.tools.base.ToolResult
 import pl.jclab.refio.core.tools.security.CommandRuleDefaults
 import pl.jclab.refio.core.tools.security.CommandRuleMatcher
 import pl.jclab.refio.core.tools.security.FileLimits
-import pl.jclab.refio.core.tools.security.RuleAction
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -33,7 +31,6 @@ private val logger = dualLogger("CodeIntelligenceTool")
  * - find_usages:    Find all uses of a symbol (method, class, variable) — internal scan
  * - find_definition: Find where a symbol is defined — uses ctags if available, else internal scan
  * - list_symbols:  List all symbols in a file or directory — requires ctags
- * - get_diagnostics: Run compiler/linter and return errors — uses language-specific CLI
  *
  * Symbol scanning is implemented in pure Kotlin (Files.walk + Regex) so it works on
  * Windows without external `grep` — previous versions shelled out to `grep` which
@@ -46,23 +43,23 @@ class CodeIntelligenceTool(
     private val executionSandbox: ExecutionSandbox = HostExecutionSandbox { ExecutionIsolationMode.AUTO }
 ) : Tool {
     override val name = "code_intelligence"
-    override val description = "Analyze code structure: find symbol usages, definitions, list symbols, get compiler diagnostics. " +
-        "Works without IntelliJ PSI — pure-Kotlin symbol scan (no external grep), optional ctags for list_symbols. " +
-        "Actions: find_usages, find_definition, list_symbols, get_diagnostics."
+    override val description = "Analyze code structure: find symbol usages, definitions, list symbols. " +
+        "Works without IntelliJ PSI - pure-Kotlin symbol scan (no external grep), optional ctags for list_symbols. " +
+        "Actions: find_usages, find_definition, list_symbols. For compiler and syntax errors use check_code."
     override val mode = ToolMode.READ_ONLY
     override val category = ToolCategory.DATA_PRODUCING
     override val selectionHint =
-        "Code navigation: find_usages, find_definition, list_symbols (ctags), get_diagnostics."
+        "Code navigation: find_usages, find_definition, list_symbols (ctags)."
 
     override fun validateParams(params: Map<String, Any>) {
         val action = params["action"] as? String
+        if (action == REMOVED_DIAGNOSTICS_ACTION)
+            throw IllegalArgumentException("'get_diagnostics' was removed: use the check_code tool with the files to check")
         if (action !in VALID_ACTIONS)
             throw IllegalArgumentException("'action' must be one of: ${VALID_ACTIONS.joinToString()}")
-        if (action != "get_diagnostics") {
-            val symbol = params["symbol"] as? String
-            if (symbol.isNullOrBlank() && action != "list_symbols")
-                throw IllegalArgumentException("'symbol' is required for action: $action")
-        }
+        val symbol = params["symbol"] as? String
+        if (symbol.isNullOrBlank() && action != "list_symbols")
+            throw IllegalArgumentException("'symbol' is required for action: $action")
     }
 
     override suspend fun execute(params: Map<String, Any>): ToolResult = withContext(Dispatchers.IO) {
@@ -76,17 +73,8 @@ class CodeIntelligenceTool(
             "find_usages" -> findUsages(symbol!!, path, startTime)
             "find_definition" -> findDefinition(symbol!!, path, language, startTime)
             "list_symbols" -> listSymbols(path, language, startTime)
-            "get_diagnostics" -> {
-                val modeStr = params[ToolInternalParams.MODE] as? String
-                if (modeStr.equals("PLAN", ignoreCase = true) || modeStr.equals("CHAT", ignoreCase = true)) {
-                    ToolResult.error(
-                        "Action 'get_diagnostics' executes external build/lint commands and is disabled in $modeStr mode. " +
-                            "Switch to AGENT mode to run compiler diagnostics."
-                    )
-                } else {
-                    getDiagnostics(path, language, startTime)
-                }
-            }
+            REMOVED_DIAGNOSTICS_ACTION ->
+                ToolResult.error("'get_diagnostics' was removed: use the check_code tool with the files to check")
             else -> ToolResult.error("Unknown action: $action")
         }
     }
@@ -236,52 +224,6 @@ class CodeIntelligenceTool(
         }
     }
 
-    private fun getDiagnostics(path: String, language: String?, startTime: Long): ToolResult {
-        val root = sandbox.resolve(path.replace('\\', '/')).toAbsolutePath()
-        val detectedLang = language ?: detectProjectLanguage(root)
-
-        val cmd: List<String> = when (detectedLang?.lowercase()) {
-            "kotlin" -> listOf("./gradlew", "--no-daemon", "compileKotlin", "--info")
-            "java" -> listOf("./gradlew", "--no-daemon", "compileJava")
-            "typescript" -> listOf("npx", "tsc", "--noEmit")
-            "javascript" -> listOf("npx", "eslint", ".")
-            "python" -> listOf("python", "-m", "py_compile")
-            else -> return ToolResult.error(
-                "Cannot determine language for diagnostics. " +
-                    "Specify 'language' parameter: kotlin, java, typescript, javascript, python"
-            )
-        }
-
-        val commandStr = cmd.joinToString(" ")
-        val ruleResult = commandRuleMatcher.match(commandStr)
-        if (ruleResult.action == RuleAction.BLOCK) {
-            return ToolResult.error(
-                "Diagnostics command blocked by security rule: ${ruleResult.matchedRule?.description?.ifBlank { commandStr } ?: commandStr}"
-            )
-        }
-
-        return try {
-            val output = runCommandWithTimeout(cmd, root, timeoutSeconds = 120, useExecutionSandbox = true)
-            val lines = output.lines()
-
-            val errors = lines.filter { line ->
-                val l = line.lowercase()
-                l.contains("error:") || l.contains("warning:") ||
-                    l.contains("exception") || l.contains("failed")
-            }
-
-            val summary = if (errors.isEmpty()) {
-                "No errors found ($detectedLang diagnostics passed)"
-            } else {
-                "Diagnostics ($detectedLang) — ${errors.size} issues:\n${errors.take(50).joinToString("\n")}"
-            }
-
-            ToolResult(success = true, output = summary, durationMs = elapsed(startTime))
-        } catch (e: Exception) {
-            ToolResult.error("get_diagnostics failed: ${e.message}")
-        }
-    }
-
     private data class ScanMatch(val file: Path, val lineNumber: Int, val line: String)
 
     /** Single-regex scan over project tree honoring sandbox + FileLimits. */
@@ -379,25 +321,8 @@ class CodeIntelligenceTool(
         }
     }
 
-    private fun detectProjectLanguage(root: java.nio.file.Path): String? {
-        return when {
-            Files.exists(root.resolve("build.gradle.kts")) || Files.exists(root.resolve("build.gradle")) -> "kotlin"
-            Files.exists(root.resolve("package.json")) && Files.exists(root.resolve("tsconfig.json")) -> "typescript"
-            Files.exists(root.resolve("package.json")) -> "javascript"
-            Files.exists(root.resolve("requirements.txt")) || Files.exists(root.resolve("pyproject.toml")) -> "python"
-            else -> null
-        }
-    }
-
     private fun runCommand(cmd: List<String>, workDir: java.io.File): String =
         runProcess(cmd, workDir.toPath(), timeoutSeconds = 30, throwOnTimeout = false, useExecutionSandbox = false)
-
-    private fun runCommandWithTimeout(
-        cmd: List<String>,
-        workDir: Path,
-        timeoutSeconds: Long,
-        useExecutionSandbox: Boolean = false
-    ): String = runProcess(cmd, workDir, timeoutSeconds, throwOnTimeout = true, useExecutionSandbox = useExecutionSandbox)
 
     private fun runProcess(
         cmd: List<String>,
@@ -465,7 +390,8 @@ class CodeIntelligenceTool(
     private fun elapsed(start: Long) = (System.currentTimeMillis() - start).toInt()
 
     companion object {
-        val VALID_ACTIONS = setOf("find_usages", "find_definition", "list_symbols", "get_diagnostics")
+        val VALID_ACTIONS = setOf("find_usages", "find_definition", "list_symbols")
+        private const val REMOVED_DIAGNOSTICS_ACTION = "get_diagnostics"
         private const val MAX_PROCESS_OUTPUT_CHARS = 256_000
     }
 
@@ -475,7 +401,7 @@ class CodeIntelligenceTool(
             "action" to mapOf(
                 "type" to "string",
                 "enum" to VALID_ACTIONS.toList(),
-                "description" to "find_usages: where is symbol used | find_definition: where is symbol defined | list_symbols: all symbols in path | get_diagnostics: compiler errors"
+                "description" to "find_usages: where is symbol used | find_definition: where is symbol defined | list_symbols: all symbols in path"
             ),
             "symbol" to mapOf(
                 "type" to "string",
