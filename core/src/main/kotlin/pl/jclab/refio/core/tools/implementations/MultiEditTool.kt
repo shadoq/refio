@@ -45,9 +45,21 @@ class MultiEditTool(
     override val category = ToolCategory.FILE_MODIFYING
     override val selectionHint = "Atomic search/replace across multiple files or multiple sites in one file."
 
+    /**
+     * The `edits` array; also when a model sent it as a JSON string holding that array, which
+     * some local models do for nested arguments.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun editsOf(params: Map<String, Any>): List<Map<String, Any>>? = when (val raw = params["edits"]) {
+        is List<*> -> raw as? List<Map<String, Any>>
+        is String -> runCatching {
+            pl.jclab.refio.core.utils.GsonInstance.gson.fromJson(raw, List::class.java) as? List<Map<String, Any>>
+        }.getOrNull()
+        else -> null
+    }
+
     override fun validateParams(params: Map<String, Any>) {
-        @Suppress("UNCHECKED_CAST")
-        val edits = params["edits"] as? List<Map<String, Any>>
+        val edits = editsOf(params)
         if (edits == null) {
             throw IllegalArgumentException("Parameter 'edits' is required (array of edit operations)")
         }
@@ -63,8 +75,7 @@ class MultiEditTool(
             validateParams(params)
 
             // Extract parameters (already validated)
-            @Suppress("UNCHECKED_CAST")
-            val edits = params["edits"] as List<Map<String, Any>>
+            val edits = editsOf(params)!!
 
             logger.info { "Applying ${edits.size} edits" }
 

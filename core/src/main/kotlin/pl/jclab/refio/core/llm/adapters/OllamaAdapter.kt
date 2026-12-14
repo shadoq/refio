@@ -181,13 +181,27 @@ class OllamaAdapter(
         messages: List<Map<String, Any>>,
         tools: List<ToolSchema>?,
     ): Int {
-        val messageChars = messages.sumOf { (it["content"]?.toString()?.length ?: 0) + 10 }
-        val toolChars = tools?.sumOf { schema ->
-            schema.name.length + schema.description.length + schema.parametersJsonSchema.toString().length
-        } ?: 0
+        val messageChars = messages.sumOf { (it["content"]?.toString()?.length ?: 0) + 10 + toolCallChars(it) }
+        val toolChars = pl.jclab.refio.core.services.PromptTokenEstimator.toolSchemaChars(tools)
         // Pass [model] so dense local tokenizers (qwen/llama ~3.2 chars/token) are not under-counted
         // by the flat 3.5 default - otherwise the overflow guard misses real num_ctx overflows.
         return pl.jclab.refio.core.services.PromptTokenEstimator.estimateBase("x".repeat(messageChars + toolChars), model)
+    }
+
+    // An earlier assistant turn's tool calls are sent with it and counted by the server: a call that
+    // wrote a whole file carries that file in its arguments.
+    private fun toolCallChars(message: Map<String, Any>): Int {
+        val calls = message["tool_calls"] as? List<*> ?: return 0
+        return calls.sumOf { call ->
+            val function = (call as? Map<*, *>)?.get("function") as? Map<*, *> ?: return@sumOf 0
+            val name = function["name"]?.toString()?.length ?: 0
+            val arguments = when (val args = function["arguments"]) {
+                null -> 0
+                is String -> args.length
+                else -> gson.toJson(args).length
+            }
+            name + arguments
+        }
     }
 
     // Get timeout from ConfigService (fallback to 120s for Ollama local models)

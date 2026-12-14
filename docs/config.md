@@ -378,7 +378,7 @@ verify:
 
 These keys have no YAML mapping. Set them as store keys, for example `--config agent.max_turn_minutes=20` in the CLI.
 
-- `agent.max_turn_minutes` (default `45`, `0` disables) - wall-clock ceiling per turn
+- `agent.max_turn_minutes` (default `60`, `0` disables) - wall-clock ceiling per turn
 - `agent.max_cost_usd` (default `0.0` = off) - per-session cost ceiling; the CLI `--max-cost` flag sets it
 - `agent.max_format_nudges` (default `2`) - how many times the loop asks for a well-formed answer before giving up
 - `agent.decision_temperature` (default `0.7`, range `0.0`-`2.0`) - sampling temperature of the PLAN/AGENT decision turn
@@ -838,7 +838,7 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | `verify.enabled` | `verify.enabled` | `true` |
 | `verify.command` | `verify.command` | empty (autodetect) |
 | `verify.maxRepairRounds` | `verify.max_repair_rounds` | `2` |
-| - | `agent.max_turn_minutes` | `45` (`0` disables) |
+| - | `agent.max_turn_minutes` | `60` (`0` disables) |
 | - | `agent.max_cost_usd` | `0.0` (disabled) |
 | - | `agent.max_format_nudges` | `2` |
 | - | `agent.decision_temperature` | `0.7` |

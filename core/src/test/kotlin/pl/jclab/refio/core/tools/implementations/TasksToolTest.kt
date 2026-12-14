@@ -148,4 +148,29 @@ class TasksToolTest {
         val result = tool.execute(mapOf("_task_id" to "task-1"))
         assertFalse(result.success)
     }
+
+    // A local model sent {"step_index":0.0,"status":"in_progress"} 44 times and
+    // {"action":"update","step_index":"1",...} 35 times in 300 benchmark attempts; every one failed,
+    // although each says plainly which step to mark.
+    @Test
+    fun `an update without action or with the step index as text still marks the step`() = runBlocking {
+        tool.execute(mapOf("_task_id" to "task-1", "action" to "plan", "steps" to listOf("Write", "Check")))
+
+        val noAction = tool.execute(mapOf("_task_id" to "task-1", "step_index" to 0.0, "status" to "completed"))
+        val indexAsText = tool.execute(mapOf("_task_id" to "task-1", "action" to "update", "step_index" to "1", "status" to "in_progress"))
+
+        assertTrue(noAction.success, noAction.error)
+        assertTrue(indexAsText.success, indexAsText.error)
+        val plan = planService.getPlan("task-1")!!
+        assertEquals(PlanStepStatus.COMPLETED, plan[0].status)
+        assertEquals(PlanStepStatus.IN_PROGRESS, plan[1].status)
+    }
+
+    @Test
+    fun `steps without action create a plan`() = runBlocking {
+        val result = tool.execute(mapOf("_task_id" to "task-1", "steps" to listOf("Write")))
+
+        assertTrue(result.success, result.error)
+        assertEquals(1, planService.getPlan("task-1")!!.size)
+    }
 }

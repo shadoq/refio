@@ -124,11 +124,32 @@ class PromptTokenEstimator {
             modelId: String? = null,
         ): Int {
             if (schemas.isNullOrEmpty()) return 0
-            val chars = schemas.sumOf { schema ->
-                schema.name.length + schema.description.length + schema.parametersJsonSchema.toString().length
-            }
-            return estimateTokensForChars(chars, modelId)
+            return estimateTokensForChars(toolSchemaChars(schemas), modelId)
         }
+
+        /** Characters of the native tool schemas as the adapters measure them on the wire. */
+        fun toolSchemaChars(schemas: List<pl.jclab.refio.core.tools.base.ToolSchema>?): Int =
+            schemas?.sumOf { schema ->
+                schema.name.length + schema.description.length + schema.parametersJsonSchema.toString().length
+            } ?: 0
+
+        /**
+         * Characters of everything a request sends that the provider counts as input: system prompt,
+         * message text, the arguments of earlier tool calls and the native tool schemas.
+         *
+         * The calibrator divides this by the provider-reported input tokens, and the adapters' pre-send
+         * estimate multiplies the resulting ratio back over the same parts. Measuring fewer parts here
+         * than the adapters estimate (tool schemas alone are tens of thousands of characters) teaches
+         * the calibrator a ratio far denser than the tokenizer's, and every later estimate overshoots:
+         * the output budget is then clamped to its floor and replies are cut off mid tool call.
+         */
+        fun requestChars(
+            systemPrompt: String,
+            messages: List<LLMMessage>,
+            nativeToolSchemas: List<pl.jclab.refio.core.tools.base.ToolSchema>?,
+        ): Int = systemPrompt.length +
+            messages.sumOf { msg -> msg.content.length + msg.toolCalls.sumOf { it.name.length + it.argumentsJson.length } } +
+            toolSchemaChars(nativeToolSchemas)
 
         /**
          * Inverse of [estimateBase] — how many characters fit in the given token budget.

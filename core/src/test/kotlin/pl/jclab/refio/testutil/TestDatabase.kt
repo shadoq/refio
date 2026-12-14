@@ -57,7 +57,7 @@ object TestDatabase {
             createTables()
         }
 
-        return database
+        return makeDefault(database)
     }
 
     /**
@@ -86,7 +86,18 @@ object TestDatabase {
             createTables()
         }
 
-        return SharedInMemoryDb(database, keepAlive)
+        return SharedInMemoryDb(makeDefault(database), keepAlive)
+    }
+
+    /**
+     * Makes [database] the one every `transaction {}` without an explicit database uses. Exposed
+     * picks the most recently connected database only until someone sets the default by hand, and
+     * opening a RAG index does that (it pins the main database), so without this a later test would
+     * keep writing into an earlier test's database.
+     */
+    private fun makeDefault(database: Database): Database {
+        TransactionManager.defaultDatabase = database
+        return database
     }
 
     /**
@@ -123,7 +134,7 @@ object TestDatabase {
             createTables()
         }
 
-        return database
+        return makeDefault(database)
     }
 
     /**
