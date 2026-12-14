@@ -140,7 +140,7 @@ class BrowserPageCheckerTest {
         listOf(
             "http://localhost:8080/", "http://app.localhost/", "ws://127.0.0.1:1/", "http://10.1.2.3/",
             "https://192.168.5.60:11434/api", "http://172.20.0.1/", "http://169.254.169.254/latest", "http://[::1]:80/",
-            "http://user@127.0.0.1/",
+            "http://user@127.0.0.1/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:7f00:1]:8080/", "http://0.0.0.0/",
         ).forEach { assertTrue(BrowserPageChecker.isLocalAddress(it), it) }
         listOf("https://cdn.example.com/lib.js", "https://172.32.0.1/", "https://unpkg.com/three")
             .forEach { assertFalse(BrowserPageChecker.isLocalAddress(it), it) }

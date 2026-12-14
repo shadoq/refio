@@ -383,7 +383,7 @@ class BrowserPageChecker(
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         )
 
-        private val LOCAL_HOST_PREFIXES = listOf("localhost", "127.", "0.", "10.", "192.168.", "169.254.", "[::1]", "[fc", "[fd", "[fe80")
+        private val IPV4_LITERAL = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
         /**
          * With the network allowed, a proxy rule sends every connection to this machine or a
@@ -396,11 +396,11 @@ class BrowserPageChecker(
               host = host.toLowerCase();
               if (host.charAt(0) == "[") host = host.substring(1, host.length - 1);
               if (host == "localhost" || dnsDomainIs(host, ".localhost")) return dead;
-              if (host.indexOf(":") >= 0) {
-                return (host == "::1" || /^(fc|fd|fe8|fe9|fea|feb)/.test(host)) ? dead : "DIRECT";
-              }
+              // Any IPv6 literal: mapped forms hide IPv4 addresses, and pages do not need them.
+              if (host.indexOf(":") >= 0) return dead;
               var ip = /^[0-9]+(\.[0-9]+){3}$/.test(host) ? host : dnsResolve(host);
-              if (!ip) return "DIRECT";
+              // A name without an IPv4 address could still lead to a local IPv6 one.
+              if (!ip) return dead;
               var nets = [["127.0.0.0", "255.0.0.0"], ["10.0.0.0", "255.0.0.0"], ["172.16.0.0", "255.240.0.0"],
                           ["192.168.0.0", "255.255.0.0"], ["169.254.0.0", "255.255.0.0"], ["0.0.0.0", "255.0.0.0"]];
               for (var i = 0; i < nets.length; i++) if (isInNet(ip, nets[i][0], nets[i][1])) return dead;
@@ -446,10 +446,14 @@ class BrowserPageChecker(
             } catch (e: Exception) {
                 return true
             }
-            if (host == "localhost" || host.startsWith("localhost:") || host.endsWith(".localhost")) return true
-            if (LOCAL_HOST_PREFIXES.drop(1).any { host.startsWith(it) }) return true
-            val octets = host.substringBefore(':').split('.')
-            return octets.size == 4 && octets[0] == "172" && octets[1].toIntOrNull() in 16..31
+            // Every IPv6 literal counts as local: mapped forms such as [::ffff:127.0.0.1] hide
+            // an IPv4 address, and a page has no need to name a public IPv6 address directly.
+            if (host.startsWith("[")) return true
+            val name = host.substringBefore(':')
+            if (name == "localhost" || name.endsWith(".localhost")) return true
+            if (!IPV4_LITERAL.matches(name)) return false
+            val address = runCatching { java.net.InetAddress.getByName(name) }.getOrNull() ?: return true
+            return address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress || address.isAnyLocalAddress
         }
 
         private val KEYS = listOf(
