@@ -98,6 +98,8 @@ class AttemptIsolationTest {
         Files.createDirectories(project)
         fun sh(vararg args: String) = assertTrue(git.run(project, args.toList()).ok, "git ${args.joinToString(" ")}")
         sh("init", "-q")
+        // A global core.autocrlf=true (common on Windows) would check the worktree out with CRLF.
+        sh("config", "core.autocrlf", "false")
         write(project, "A.txt", "committed\n")
         sh("add", "-A")
         sh("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init")

@@ -21,6 +21,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A message run as attempts continues the conversation the user had with the task, and what the
@@ -31,8 +32,9 @@ class AttemptsCoordinatorTest {
     @TempDir
     lateinit var tmp: Path
 
+    // Real SQLite and file work plus heavy class mocks: on a cold JVM this nears runTest's 10 s default.
     @Test
-    fun `each attempt starts with the conversation so far and its cost is added to the task`() = runTest {
+    fun `each attempt starts with the conversation so far and its cost is added to the task`() = runTest(timeout = 60.seconds) {
         TestDatabase.createTemporary(tmp)
         val persistence = PersistenceModule()
         val project = Files.createDirectories(tmp.resolve("project"))

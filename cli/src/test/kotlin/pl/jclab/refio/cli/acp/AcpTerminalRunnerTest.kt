@@ -40,7 +40,7 @@ class AcpTerminalRunnerTest {
             assertEquals("task-1", params.str("sessionId"))
             assertEquals("/bin/sh", params.str("command"))
             assertEquals(2, (params["args"] as JsonArray).size)
-            assertEquals("/work/app", params.str("cwd"))
+            assertEquals(Paths.get("/work/app").toAbsolutePath().toString(), params.str("cwd"))
             client.respond(create["id"]!!, buildJsonObject { put("terminalId", "term-1") })
 
             val wait = client.next()
