@@ -92,7 +92,7 @@ class BrowserPageChecker(
 
         init {
             process = ProcessBuilder(
-                listOf(browser.toString()) + (if (allowNetwork) emptyList() else NO_EGRESS_FLAGS) + listOf(
+                listOf(browser.toString()) + (if (allowNetwork) LOCAL_BLOCK_FLAGS else NO_EGRESS_FLAGS) + listOf(
                 "--headless=new",
                 "--remote-debugging-port=0",
                 "--user-data-dir=$profile",
@@ -124,8 +124,10 @@ class BrowserPageChecker(
             call("Fetch.enable", JsonObject().apply {
                 add("patterns", JsonArray().apply { add(JsonObject().apply { addProperty("urlPattern", "*") }) })
             })
-            if (!allowNetwork) {
-                // Request interception does not see WebSocket connections.
+            // Request interception does not see WebSocket connections.
+            if (allowNetwork) {
+                call("Page.addScriptToEvaluateOnNewDocument", JsonObject().apply { addProperty("source", LOCAL_WEBSOCKET_GUARD) })
+            } else {
                 call("Network.enable")
                 call("Network.setBlockedURLs", JsonObject().apply {
                     add("urls", JsonArray().apply { add("ws://*"); add("wss://*") })
@@ -243,14 +245,15 @@ class BrowserPageChecker(
                     relative == "favicon.ico" -> fulfill(requestId, 204, "image/x-icon", ByteArray(0))
                     else -> fulfill(requestId, 404, "text/plain", ByteArray(0))
                 }
-            } else if (allowNetwork || url.startsWith("data:") || url.startsWith("blob:")) {
+            } else if (url.startsWith("data:") || url.startsWith("blob:") || (allowNetwork && !isLocalAddress(url))) {
                 send("Fetch.continueRequest", JsonObject().apply { addProperty("requestId", requestId) })
             } else {
                 send("Fetch.failRequest", JsonObject().apply {
                     addProperty("requestId", requestId)
                     addProperty("errorReason", "BlockedByClient")
                 })
-                record(CodeProblem(displayPath, null, null, "request to $url blocked: no-egress mode is on"))
+                val why = if (allowNetwork) "pages may not reach this machine or the local network" else "no-egress mode is on"
+                record(CodeProblem(displayPath, null, null, "request to $url blocked: $why"))
             }
         }
 
@@ -379,6 +382,75 @@ class BrowserPageChecker(
             "--host-resolver-rules=MAP * ~NOTFOUND",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         )
+
+        private val LOCAL_HOST_PREFIXES = listOf("localhost", "127.", "0.", "10.", "192.168.", "169.254.", "[::1]", "[fc", "[fd", "[fe80")
+
+        /**
+         * With the network allowed, a proxy rule sends every connection to this machine or a
+         * private network (WebSocket included, which request interception does not see, and names
+         * that resolve to such addresses) to a port nobody listens on; the rest goes direct.
+         */
+        private val LOCAL_BLOCK_PAC = """
+            function FindProxyForURL(url, host) {
+              var dead = "PROXY 127.0.0.1:9";
+              host = host.toLowerCase();
+              if (host.charAt(0) == "[") host = host.substring(1, host.length - 1);
+              if (host == "localhost" || dnsDomainIs(host, ".localhost")) return dead;
+              if (host.indexOf(":") >= 0) {
+                return (host == "::1" || /^(fc|fd|fe8|fe9|fea|feb)/.test(host)) ? dead : "DIRECT";
+              }
+              var ip = /^[0-9]+(\.[0-9]+){3}$/.test(host) ? host : dnsResolve(host);
+              if (!ip) return "DIRECT";
+              var nets = [["127.0.0.0", "255.0.0.0"], ["10.0.0.0", "255.0.0.0"], ["172.16.0.0", "255.240.0.0"],
+                          ["192.168.0.0", "255.255.0.0"], ["169.254.0.0", "255.255.0.0"], ["0.0.0.0", "255.0.0.0"]];
+              for (var i = 0; i < nets.length; i++) if (isInNet(ip, nets[i][0], nets[i][1])) return dead;
+              return "DIRECT";
+            }
+        """.trimIndent()
+
+        /**
+         * With the network allowed, the proxy rule above does not stop WebSocket connections
+         * (checked with Edge), so the page's WebSocket refuses this machine and private networks.
+         * Code in a worker is not covered; the page under check is the agent's own, not hostile.
+         */
+        private val LOCAL_WEBSOCKET_GUARD = """
+            (() => {
+              const Native = window.WebSocket;
+              const local = /^(localhost|.*\.localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[)/i;
+              window.WebSocket = new Proxy(Native, {
+                construct(target, args) {
+                  const host = new URL(String(args[0]), location.href).hostname;
+                  if (local.test(host)) {
+                    throw new DOMException('WebSocket to ' + host + ' blocked: pages may not reach this machine or the local network', 'SecurityError');
+                  }
+                  return Reflect.construct(target, args);
+                }
+              });
+            })();
+        """.trimIndent()
+
+        private val LOCAL_BLOCK_FLAGS = listOf(
+            "--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64," +
+                Base64.getEncoder().encodeToString(LOCAL_BLOCK_PAC.toByteArray()),
+            "--proxy-bypass-list=<-loopback>",
+        )
+
+        /**
+         * True when [url] names this machine or a private network by its address, which a checked
+         * page must not reach even when the network is allowed: it could call local services or
+         * send them project files. A public name that resolves to such an address is not caught.
+         */
+        internal fun isLocalAddress(url: String): Boolean {
+            val host = try {
+                URI(url).rawAuthority?.substringAfterLast('@')?.lowercase() ?: return false
+            } catch (e: Exception) {
+                return true
+            }
+            if (host == "localhost" || host.startsWith("localhost:") || host.endsWith(".localhost")) return true
+            if (LOCAL_HOST_PREFIXES.drop(1).any { host.startsWith(it) }) return true
+            val octets = host.substringBefore(':').split('.')
+            return octets.size == 4 && octets[0] == "172" && octets[1].toIntOrNull() in 16..31
+        }
 
         private val KEYS = listOf(
             Key("Enter", "Enter", 13, "\r"),

@@ -1279,6 +1279,12 @@ class TurnToolExecutor(
                 argumentsMap.putIfAbsent(pl.jclab.refio.core.tools.base.ToolInternalParams.TASK_ID, taskId)
                 argumentsMap.putIfAbsent(pl.jclab.refio.core.tools.base.ToolInternalParams.SUBTASK_ID, subtaskId)
             }
+            if (toolCall.name == "check_code") {
+                // check_code decides from these whether it may build and reach the network;
+                // set them always, so a value the model put in its arguments never counts.
+                argumentsMap[pl.jclab.refio.core.tools.base.ToolInternalParams.TASK_ID] = taskId
+                argumentsMap[pl.jclab.refio.core.tools.base.ToolInternalParams.MODE] = mode.name
+            }
             if (isSystemOrDelegation) {
                 argumentsMap.putIfAbsent(pl.jclab.refio.core.tools.base.ToolInternalParams.MODE, mode.name)
                 argumentsMap.putIfAbsent(pl.jclab.refio.core.tools.base.ToolInternalParams.ITERATION, taskStep)

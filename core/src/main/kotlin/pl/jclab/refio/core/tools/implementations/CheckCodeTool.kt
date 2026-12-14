@@ -99,7 +99,7 @@ class CheckCodeTool(
         if (compilable.isNotEmpty()) {
             steps += when {
                 !runCompiler -> listOf(CheckStepResult.notChecked(ToolchainChecker.STEP, compilable, "compiler step turned off (compiler=false)"))
-                mode != null && mode != "AGENT" ->
+                mode != "AGENT" ->
                     listOf(CheckStepResult.notChecked(ToolchainChecker.STEP, compilable, "the compiler step runs only in AGENT mode, because builds write to the project"))
                 else -> toolchainChecker.check(compilable, compilerTimeoutSeconds(taskId))
             }

@@ -98,6 +98,18 @@ class CheckCodeToolTest {
     }
 
     @Test
+    fun `without a known mode the compiler is not run, so a plan turn cannot build`() {
+        write("main.c", "int main() { return x; }\n")
+        var commands = 0
+        val tool = tool(onPath = setOf("gcc")) { commands++; VerificationExecution(1, "main.c:1:21: error") }
+
+        val result = runBlocking { tool.execute(mapOf("paths" to listOf("main.c"))) }
+
+        assertEquals(0, commands)
+        assertTrue(result.output!!.contains("only in AGENT mode"), result.output)
+    }
+
+    @Test
     fun `a folder expands to the files it contains and skips build output`() {
         Files.createDirectories(root.resolve("src"))
         Files.createDirectories(root.resolve("node_modules/lib"))

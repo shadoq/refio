@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.tools.check
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -125,6 +126,27 @@ class BrowserPageCheckerTest {
 
     @Test
     fun `with no-egress a page cannot open a websocket or fetch, even to this machine`() {
+        assertPageCannotReachThisMachine(allowNetwork = false, host = "127.0.0.1")
+    }
+
+    @Test
+    fun `with the network allowed a page still cannot reach services on this machine`() {
+        assertPageCannotReachThisMachine(allowNetwork = true, host = "127.0.0.1")
+        assertPageCannotReachThisMachine(allowNetwork = true, host = "localhost")
+    }
+
+    @Test
+    fun `local and private network addresses are recognised`() {
+        listOf(
+            "http://localhost:8080/", "http://app.localhost/", "ws://127.0.0.1:1/", "http://10.1.2.3/",
+            "https://192.168.5.60:11434/api", "http://172.20.0.1/", "http://169.254.169.254/latest", "http://[::1]:80/",
+            "http://user@127.0.0.1/",
+        ).forEach { assertTrue(BrowserPageChecker.isLocalAddress(it), it) }
+        listOf("https://cdn.example.com/lib.js", "https://172.32.0.1/", "https://unpkg.com/three")
+            .forEach { assertFalse(BrowserPageChecker.isLocalAddress(it), it) }
+    }
+
+    private fun assertPageCannotReachThisMachine(allowNetwork: Boolean, host: String) {
         requireBrowser()
         java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress()).use { server ->
             server.soTimeout = 200
@@ -137,16 +159,16 @@ class BrowserPageCheckerTest {
             val port = server.localPort
             val file = page("leak.html", """
                 <!DOCTYPE html><html><body><script>
-                try { new WebSocket('ws://127.0.0.1:$port/'); } catch (e) {}
-                fetch('http://127.0.0.1:$port/x').catch(() => {});
+                try { new WebSocket('ws://$host:$port/'); } catch (e) {}
+                fetch('http://$host:$port/x').catch(() => {});
                 </script></body></html>
             """.trimIndent())
 
-            BrowserPageChecker(root).check(file, "leak.html", allowNetwork = false)
+            BrowserPageChecker(root).check(file, "leak.html", allowNetwork = allowNetwork)
 
             server.close()
             listener.join(1000)
-            assertEquals(0, connections.get(), "the page reached a server despite no-egress")
+            assertEquals(0, connections.get(), "the page reached $host (network allowed: $allowNetwork)")
         }
     }
 
