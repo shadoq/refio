@@ -35,4 +35,8 @@ export const layout = {
   localAll: "All",
   localOnly: "Local",
   localHint: "Show every model, or only models run locally. Applies to every page.",
+  taskScopeAll: "All tasks",
+  taskScopeCommon: "Common",
+  taskScopeHint:
+    "Every task, or only the {count} tasks most models have run, so the models are compared on the same ground. Applies to every page.",
 } satisfies Messages;

@@ -6,6 +6,7 @@ import { ThemeSwitcher } from "./ThemeSwitcher";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { RefioModeSwitcher } from "./RefioModeSwitcher";
 import { LocalOnlySwitcher } from "./LocalOnlySwitcher";
+import { TaskScopeSwitcher } from "./TaskScopeSwitcher";
 import { useT } from "@/i18n/LanguageProvider";
 import { GlobalFilters } from "@/components/filters/GlobalFilters";
 import type { ThemeId } from "@/theme/palettes";
@@ -52,6 +53,7 @@ export function AppShell({ children, themeId, onThemeChange }: AppShellProps) {
         <ThemeSwitcher value={themeId} onChange={onThemeChange} />
         <span className="header-switches">
           <LocalOnlySwitcher />
+          <TaskScopeSwitcher />
           <RefioModeSwitcher />
           <LanguageSwitcher />
         </span>

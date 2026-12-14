@@ -84,3 +84,35 @@ describe("local-only filtering", () => {
     expect(kept.map((r) => r.id)).toEqual(["local"]);
   });
 });
+
+describe("task scope filtering", () => {
+  beforeEach(() => {
+    useFilters.getState().clear();
+    useFilters.getState().setLocalOnly(false);
+    useFilters.getState().setTaskScope("all");
+    useFilters.getState().setCommonTaskIds(["snake"]);
+  });
+
+  const commonRow = row("common", "refio");
+  const extraRow = { ...row("extra", "refio"), taskId: "games-chess-engine" };
+
+  it("keeps every task while the full set is shown", () => {
+    const kept = applyFilters([commonRow, extraRow], useFilters.getState());
+    expect(kept.map((r) => r.id)).toEqual(["common", "extra"]);
+  });
+
+  // One model run on fifty tasks must not be ranked against models run on six:
+  // the common scope leaves only the tasks most models have.
+  it("drops tasks outside the common set when the common scope is on", () => {
+    useFilters.getState().setTaskScope("common");
+    const kept = applyFilters([commonRow, extraRow], useFilters.getState());
+    expect(kept.map((r) => r.id)).toEqual(["common"]);
+  });
+
+  it("survives clearing the other filters", () => {
+    useFilters.getState().setTaskScope("common");
+    useFilters.getState().clear();
+    const kept = applyFilters([commonRow, extraRow], useFilters.getState());
+    expect(kept.map((r) => r.id)).toEqual(["common"]);
+  });
+});

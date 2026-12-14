@@ -36,4 +36,8 @@ export const layout: Translation<typeof en> = {
   localAll: "Wszystkie",
   localOnly: "Lokalne",
   localHint: "Wszystkie modele albo tylko te uruchamiane lokalnie. Działa na każdej stronie.",
+  taskScopeAll: "Wszystkie zadania",
+  taskScopeCommon: "Wspólne",
+  taskScopeHint:
+    "Wszystkie zadania albo tylko {count} zadań, które ma większość modeli, żeby porównywać modele na tych samych zadaniach. Działa na każdej stronie.",
 };

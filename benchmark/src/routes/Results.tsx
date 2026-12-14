@@ -26,7 +26,7 @@ import {
   formatTokensPerSecond,
 } from "@/lib/format";
 import { normalizeResult, visibleTasks } from "@/lib/stats";
-import { DEFAULT_HARNESS_IDS } from "@/store/filters";
+import { DEFAULT_HARNESS_IDS, inTaskScope, useFilters } from "@/store/filters";
 import {
   aggregateJudgeScores,
   maxSharedDivergence,
@@ -70,6 +70,9 @@ export default function Results() {
   // here exactly as it is on the leaderboard; the agents page is where they are shown.
   const [harnessFilter, setHarnessFilter] = useState<string[]>(DEFAULT_HARNESS_IDS);
   const [searchText, setSearchText] = useState("");
+  const taskScope = useFilters((s) => s.taskScope);
+  const commonTaskIds = useFilters((s) => s.commonTaskIds);
+  const scope = useMemo(() => ({ taskScope, commonTaskIds }), [taskScope, commonTaskIds]);
   const [detailResult, setDetailResult] = useState<Result | null>(null);
 
   const taskById = useMemo(
@@ -99,6 +102,7 @@ export default function Results() {
 
         // Hidden tasks are excluded from the public results view entirely.
         if (task?.hidden) return false;
+        if (!inTaskScope(result.taskId, scope)) return false;
         if (modelFilter.length > 0 && !modelFilter.includes(result.modelId)) return false;
         if (harnessFilter.length > 0 && !harnessFilter.includes(result.harnessId)) return false;
         if (taskFilter.length > 0 && !taskFilter.includes(result.taskId)) return false;
@@ -152,6 +156,7 @@ export default function Results() {
     modelById,
     modelFilter,
     resultsData,
+    scope,
     searchText,
     taskById,
     taskFilter,
@@ -374,7 +379,9 @@ export default function Results() {
             placeholder={t("results.filterTasks")}
             value={taskFilter}
             onChange={setTaskFilter}
-            options={visibleTasks(tasksData.tasks).map((task) => ({
+            options={visibleTasks(tasksData.tasks)
+              .filter((task) => inTaskScope(task.id, scope))
+              .map((task) => ({
               value: task.id,
               label: task.name,
             }))}

@@ -7,7 +7,7 @@ import { useTasks } from "@/data/queries";
 import { useResults } from "@/data/queries";
 import { leaderboard, localRowsOnly, visibleTasks, withRefioMode } from "@/lib/stats";
 import { formatDuration } from "@/lib/format";
-import { applyFilters, useFilters } from "@/store/filters";
+import { applyFilters, inTaskScope, useFilters } from "@/store/filters";
 import { useRefioMode } from "@/store/refioMode";
 import { useT } from "@/i18n/LanguageProvider";
 
@@ -308,7 +308,9 @@ export default function Landing() {
       {tasksData && visibleTasks(tasksData.tasks).length > 0 && (
         <Card className="glass-card" title={t("landing.tasksTitle")}>
           <div className="task-link-grid">
-            {visibleTasks(tasksData.tasks).map((task) => (
+            {visibleTasks(tasksData.tasks)
+              .filter((task) => inTaskScope(task.id, filters))
+              .map((task) => (
               <Link className="task-link-card" key={task.id} to={`/tasks/${task.id}`}>
                 <span>{task.name}</span>
                 <small>{task.id}</small>

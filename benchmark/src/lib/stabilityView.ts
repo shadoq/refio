@@ -1,4 +1,5 @@
 import type { StabilityEntry } from "@/schema/results";
+import { inTaskScope, type TaskScope } from "@/store/filters";
 
 // Same ceiling as the leaderboard reliability score: a mean deviation of half the
 // scale between attempts (3 points on the 0-6 scale every criterion uses) already
@@ -85,6 +86,8 @@ export interface StabilityFilters {
   taskIds: string[];
   environmentIds: string[];
   harnessIds: string[];
+  taskScope?: TaskScope;
+  commonTaskIds?: string[];
 }
 
 // Stability entries have no run date, so only the identity filters apply.
@@ -96,6 +99,7 @@ export function filterStabilityEntries(
   return entries.filter(
     (e) =>
       !hiddenTaskIds.has(e.taskId) &&
+      inTaskScope(e.taskId, f) &&
       (f.modelIds.length === 0 || f.modelIds.includes(e.modelId)) &&
       (f.taskIds.length === 0 || f.taskIds.includes(e.taskId)) &&
       (f.environmentIds.length === 0 || f.environmentIds.includes(e.environmentId)) &&

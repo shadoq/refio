@@ -31,7 +31,8 @@ export default function TaskDetail() {
   const filteredResults = useMemo(() => {
     if (!resultsData || !taskId) return [];
     const taskResults = resultsData.results.filter((r) => r.taskId === taskId);
-    return applyFilters(taskResults, { ...filters, taskIds: [] }); // don't filter by taskId here
+    // A task opened by hand is shown whatever the task filters say.
+    return applyFilters(taskResults, { ...filters, taskIds: [], taskScope: "all" });
   }, [resultsData, taskId, filters]);
 
   const modelNames = useMemo(

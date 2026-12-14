@@ -15,7 +15,7 @@ import type { ColumnsType } from "antd/es/table";
 import { useSearchParams } from "react-router-dom";
 import { useTasks } from "@/data/queries";
 import { useResults } from "@/data/queries";
-import { useFilters, applyFilters } from "@/store/filters";
+import { useFilters, applyFilters, inTaskScope } from "@/store/filters";
 import { COMPARE_SELECT_PARAM, useCompareSelection } from "@/store/compareSelection";
 import { RadarCompare } from "@/components/charts/RadarCompare";
 import { JudgeRadarCompare } from "@/components/charts/JudgeRadarCompare";
@@ -167,7 +167,9 @@ export default function Compare() {
   // Per-task breakdown: for each task, show scores per model
   const taskBreakdown = useMemo(() => {
     if (!tasksData || compare.modelIds.length === 0) return [];
-    return visibleTasks(tasksData.tasks).map((task) => {
+    return visibleTasks(tasksData.tasks)
+      .filter((task) => inTaskScope(task.id, filters))
+      .map((task) => {
       const taskResults = filteredResults.filter((r) => r.taskId === task.id);
       const modelScores: Record<string, number | null> = {};
       for (const modelId of compare.modelIds) {
@@ -190,7 +192,7 @@ export default function Compare() {
       }
       return { taskId: task.id, taskName: task.name, modelScores };
     }).filter((row) => Object.values(row.modelScores).some((v) => v !== null));
-  }, [tasksData, filteredResults, compare.modelIds]);
+  }, [tasksData, filteredResults, compare.modelIds, filters]);
 
   // Comparison table columns
   const comparisonColumns: ColumnsType<CompareRow> = [

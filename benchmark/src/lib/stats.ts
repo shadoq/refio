@@ -59,6 +59,31 @@ export function visibleTasks<T extends { hidden?: boolean }>(tasks: T[]): T[] {
   return tasks.filter((task) => task.hidden !== true);
 }
 
+// The tasks more than half of the models have run, in task file order: the ground on
+// which they can be compared. A majority rather than every model, so one model that
+// skipped a task does not drop it for all, and a task run on one model alone stays
+// out. Each (model, environment) pair counts on its own, as it is its own leaderboard
+// row. Only the Refio track counts: external agents are a reference run
+// on a few tasks and would otherwise shrink the set for every model.
+export function commonTaskIds(
+  results: { modelId: string; environmentId: string; harnessId: string; taskId: string }[],
+  tasks: { id: string; hidden?: boolean }[],
+): string[] {
+  const byRow = new Map<string, Set<string>>();
+  for (const r of results) {
+    if (r.harnessId !== "refio") continue;
+    const key = `${r.modelId}|${r.environmentId}`;
+    const set = byRow.get(key) ?? new Set<string>();
+    set.add(r.taskId);
+    byRow.set(key, set);
+  }
+  if (byRow.size === 0) return [];
+  const rows = [...byRow.values()];
+  return visibleTasks(tasks)
+    .map((t) => t.id)
+    .filter((id) => rows.filter((set) => set.has(id)).length * 2 > rows.length);
+}
+
 // Drop results whose task is hidden so leaderboards and charts never count them.
 // A result whose taskId is unknown is kept - only known-hidden tasks are excluded.
 export function excludeHiddenResults(results: Result[], tasks: TasksFile): Result[] {
