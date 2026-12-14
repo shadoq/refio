@@ -167,7 +167,7 @@ val refioPackageName = "refio-${project.version}-$refioOs-$refioArch"
 // extra charsets and zip file systems that libraries load by name at run time.
 val refioRuntimeModules = listOf(
     "java.base", "java.compiler", "java.desktop", "java.instrument", "java.management", "java.naming",
-    "java.security.jgss", "java.sql", "jdk.unsupported", "jdk.xml.dom", "jdk.crypto.ec", "jdk.charsets", "jdk.zipfs",
+    "java.net.http", "java.security.jgss", "java.sql", "jdk.unsupported", "jdk.xml.dom", "jdk.crypto.ec", "jdk.charsets", "jdk.zipfs",
 )
 
 val refioRuntime = tasks.register<Exec>("refioRuntime") {

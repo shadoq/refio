@@ -705,7 +705,8 @@ interface Tool {
 | `delegate_to_strong_model` | task, context?, allow_tools?, response_format? | Delegate complex task to a stronger model | - |
 | `web_search` | query, max_results? | Search the web (Brave/SerpAPI/DuckDuckGo) | 20 results max |
 | `fetch_webpage` | url, prompt, max_content_chars? | Fetch URL → Markdown → LLM processing | 50K chars max |
-| `code_intelligence` | action, symbol?, path?, language? | Find usages, definitions, list symbols, compiler diagnostics | ctags optional |
+| `code_intelligence` | action, symbol?, path?, language? | Find usages, definitions, list symbols | ctags optional |
+| `check_code` | paths, browser?, compiler? | Syntax check, HTML page run in a headless browser, project compiler/build | browser: installed Chrome/Edge/Chromium or `REFIO_BROWSER`; compiler only in AGENT |
 | `find_usages` | symbol_name, ... | Project-wide symbol usages via the refactoring engine | - |
 | `rag_search` | query, content_type? | Semantic search over the RAG index (`PROJECT_CODE` / `DOCUMENTATION`) | - |
 | `tasks` | action (plan/update/list) | Manage the turn's execution plan | - |

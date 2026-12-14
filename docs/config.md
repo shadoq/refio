@@ -374,6 +374,14 @@ verify:
   maxRepairRounds: 2             # Repair rounds before the turn ends as VERIFICATION_FAILED
 ```
 
+### Checking Code (`check_code`)
+
+`check_code` is a tool the agent calls on files it changed; the AGENT system prompt tells it to do so once after writing code and again after fixing what it reported. It runs up to three steps per file, and each step reports errors, clean, or not checked with the reason. A file no step could check is never reported as clean.
+
+- **Syntax** - always available, inside Refio: JavaScript, TypeScript, CSS, HTML (with its inline `<script>` and `<style>`, in the page's line numbers), Java, C, C++, Rust, Go, Python. Kotlin is left to the compiler. For C and C++ the parser does not expand macros, so its findings are dropped whenever a compiler checked the same file.
+- **Browser** - HTML pages only. The page runs in the Chrome, Edge or Chromium installed on the machine (headless, its own temporary profile), the arrow keys, Space and Enter are pressed and the middle of the page is clicked; uncaught exceptions, `console.error` and files that failed to load are reported. The browser is looked for in the usual install places and on `PATH`; the environment variable `REFIO_BROWSER` (the browser's executable) overrides that. With no browser the step is not checked. Requests to other sites go through only when outbound traffic is allowed: with `general.no_egress_enabled` on, a page that loads a script, style or module from the internet is not run at all, because it could not work as written.
+- **Compiler** - AGENT mode only, because builds write to the project. A build of the project wins over a single file: Gradle (`gradlew` / `gradlew.bat testClasses`, or `gradle`), Maven (`mvnw` / `mvn test-compile`), `cargo check`, `go vet ./...`, `tsc --noEmit` (only with a `tsconfig.json` and TypeScript in `node_modules`). A file outside a build is checked alone: `gcc`/`clang`, `g++`/`clang++` (`-fsyntax-only`), `javac`, `kotlinc`, `rustc`, `go vet`, `node --check`, `python -m py_compile`. The verdict is the exit code; a program that is not installed makes the step not checked. Commands run in the agent's terminal shell under the same command rules, with the time limit `limits.tool_execution_timeout`.
+
 ### Agent Turn Limits
 
 These keys have no YAML mapping. Set them as store keys, for example `--config agent.max_turn_minutes=20` in the CLI.

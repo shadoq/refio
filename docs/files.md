@@ -264,13 +264,21 @@
 - **ViewDiffTool.kt** - Compares two files or file vs content using line-by-line diff; unified diff format with add/remove/unchanged counts.
 - **WebSearchTool.kt** - Web search via Brave Search, SerpAPI, or DuckDuckGo Instant Answers; configurable provider/API key via `tools.web_search.*` config; returns titles, URLs, snippets.
 - **FetchWebpageTool.kt** - Fetches URL, converts HTML to Markdown via Jsoup (strips nav/ads/scripts), processes with weak LLM model using user prompt; 50K char content limit.
-- **CodeIntelligenceTool.kt** - IDE-independent code intelligence: `find_usages` (grep), `find_definition` (ctags/grep), `list_symbols` (ctags), `get_diagnostics` (compiler CLI); works in CLI without IntelliJ PSI.
+- **CodeIntelligenceTool.kt** - IDE-independent code intelligence: `find_usages` (grep), `find_definition` (ctags/grep), `list_symbols` (ctags); works in CLI without IntelliJ PSI.
+- **CheckCodeTool.kt** - `check_code`: checks files in three steps (syntax, browser run of HTML pages, project compiler) and reports each as errors, clean or not checked; never calls a file clean that no step checked. Steps live in `core/tools/check/`.
 - **MonitorProcessTool.kt** - Reads stdout from a background process by `process_id` (`action="read"`, default) or kills it (`action="stop"`); returns lines and running status; auto-removes processes whose whole tree has finished.
 - **AskUserTool.kt** - Asks user a question with optional predefined choices; suspends agent loop via `UserQuestionService`; 10-minute timeout.
 - **SleepTool.kt** - Pauses agent execution for up to 30 seconds; uses coroutine `delay()`.
 - **FindUsagesTool.kt** - `find_usages`: lists every location where a symbol is used; engine injected (IDE find-usages in the plugin, text search otherwise).
 - **RagSearchTool.kt** - `rag_search`: on-demand semantic search over the project's RAG index, as an alternative to automatic RAG injection.
 - **ThinkTool.kt** - `think`: no-op reasoning slot where the model writes down its reasoning between tool calls.
+
+### Code Checking (`core/tools/check/`)
+
+- **CheckModels.kt** - `CheckStatus` (ERRORS, CLEAN, NOT_CHECKED), `CodeProblem`, `CheckStepResult`.
+- **SyntaxChecker.kt** - In-process syntax check with tree-sitter for JS, TS, CSS, HTML (with inline scripts and styles in page line numbers), Java, C, C++, Rust, Go, Python; no Kotlin grammar (too many false errors).
+- **BrowserPageChecker.kt** - Runs an HTML page in the installed Chrome, Edge or Chromium over the DevTools protocol, served from a made-up origin by request interception; presses keys, clicks, and reports uncaught exceptions, `console.error` and failed loads. `BrowserLocator` finds the browser (`REFIO_BROWSER` first).
+- **ToolchainChecker.kt** - Picks and runs the compiler or build for the files (Gradle, Maven, Cargo, go vet, tsc, gcc/g++, javac, kotlinc, rustc, node --check, py_compile) through the agent's shell; verdict from the exit code.
 
 ### Write Tools
 - **CreateNewFileTool.kt** - Creates files with content validation, size limits, file lock; hard-fails if the file already exists; auto-creates parent dirs.

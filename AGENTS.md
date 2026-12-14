@@ -50,7 +50,7 @@ UI (IntelliJ Swing / TUI Mordant)
     → Domain Routers (13 routers: Task, Chat, Agent, Subtask, Config, Prompts, Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent, Snapshot)
     → CoreApiRouter (composition root - creates dependencies, exposes routers, no business logic)
       → Execution (CoreSessionService → ChatService for CHAT | AgentTurnLoop → TurnExecutor for PLAN/AGENT)
-        → LLMClient (8 provider adapters) + ToolRegistry (35 tools) + ContextService (14 providers)
+        → LLMClient (8 provider adapters) + ToolRegistry (36 tools) + ContextService (14 providers)
           → Infrastructure (SQLite via Exposed ORM, Ktor HTTP, Caffeine cache)
 ```
 
@@ -60,7 +60,7 @@ Callers access domain routers directly via `coreApiRouter.taskRouter`, `coreApiR
 
 - **CHAT** - No tools. Conversation-only via ChatRouter → ChatService.
 - **PLAN** - Read-only tools (the read-only subset). AgentTurnLoop with max 200 iterations.
-- **AGENT** - Full read/write tool set (35 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
+- **AGENT** - Full read/write tool set (36 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
 
 Subagents use a nested invocation model (max depth 3) with custom system prompts and tool filtering.
 

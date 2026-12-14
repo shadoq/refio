@@ -29,10 +29,10 @@ import pl.jclab.refio.core.services.ProcessManager
 import pl.jclab.refio.core.tools.PathSandbox
 import pl.jclab.refio.core.tools.base.ToolInternalParams
 import pl.jclab.refio.core.tools.base.ToolMode
-import pl.jclab.refio.core.tools.implementations.CodeIntelligenceTool
 import pl.jclab.refio.core.tools.implementations.HttpRequestTool
 import pl.jclab.refio.core.tools.implementations.MonitorProcessTool
 import java.net.InetAddress
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -61,17 +61,28 @@ class SecurityHardeningRegressionTest {
     }
 
     @Test
-    fun `CodeIntelligenceTool blocks get_diagnostics in PLAN mode`(@TempDir tempDir: Path) = runBlocking {
-        val tool = CodeIntelligenceTool(PathSandbox(tempDir))
-        val result = tool.execute(
-            mapOf(
-                "action" to "get_diagnostics",
-                "language" to "kotlin",
-                ToolInternalParams.MODE to "PLAN"
-            )
+    fun `CheckCodeTool does not run the project build in PLAN mode`(@TempDir tempDir: Path) = runBlocking {
+        Files.writeString(tempDir.resolve("build.gradle.kts"), "")
+        Files.writeString(tempDir.resolve("gradlew.bat"), "")
+        Files.writeString(tempDir.resolve("gradlew"), "")
+        Files.writeString(tempDir.resolve("Main.java"), "class Main {}")
+        val commands = mutableListOf<String>()
+        val runner = object : pl.jclab.refio.core.services.turn.VerificationCommandRunner {
+            override fun run(command: String, workingDir: java.io.File, timeoutSeconds: Int) =
+                pl.jclab.refio.core.services.turn.VerificationExecution(0, "").also { commands += command }
+        }
+        val tool = pl.jclab.refio.core.tools.implementations.CheckCodeTool(
+            projectRoot = tempDir,
+            sandbox = PathSandbox(tempDir),
+            toolchainChecker = pl.jclab.refio.core.tools.check.ToolchainChecker(
+                tempDir, pl.jclab.refio.core.tools.security.CommandRuleDefaults.createDefaultMatcher(), runner,
+                isOnPath = { true },
+            ),
         )
-        assertFalse(result.success)
-        assertTrue(result.error?.contains("disabled in PLAN mode", ignoreCase = true) == true)
+        val result = tool.execute(mapOf("paths" to listOf("Main.java"), ToolInternalParams.MODE to "PLAN"))
+        assertTrue(result.success)
+        assertTrue(commands.isEmpty(), "no command may run in PLAN mode, ran: $commands")
+        assertTrue(result.output!!.contains("runs only in AGENT mode"))
     }
 
     @Test

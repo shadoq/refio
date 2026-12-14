@@ -39,7 +39,7 @@ class ToolRegistry {
     val toolGroups = listOf(
         ToolGroup("Reading & Search", listOf(
             "read_file", "read_directory", "file_search", "grep_search", "view_diff",
-            "code_intelligence", "rag_search"
+            "code_intelligence", "rag_search", "check_code"
         )),
         ToolGroup("Web & HTTP", listOf(
             "web_search", "fetch_webpage", "http_request"

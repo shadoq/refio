@@ -460,7 +460,8 @@ RagSearchResult[]
 | `delegate_to_strong_model` | task, context?, allow_tools?, response_format? | Delegate complex task to a stronger model (single-shot or tool-enabled sub-agent). Only registered when `models.defaults.strong` is configured. |
 | `web_search` | query, max_results? | Search the web (Brave/SerpAPI/DuckDuckGo) |
 | `fetch_webpage` | url, prompt, max_content_chars? | Fetch URL, convert to Markdown, process with LLM |
-| `code_intelligence` | action, symbol?, path?, language? | Find usages/definitions, list symbols, get diagnostics |
+| `code_intelligence` | action, symbol?, path?, language? | Find usages/definitions, list symbols |
+| `check_code` | paths, browser?, compiler? | Syntax errors (tree-sitter), HTML pages run in a headless Chrome/Edge (uncaught exceptions, `console.error`, failed loads), the project's compiler or build (AGENT only); each step reports errors, clean or not checked |
 | `find_usages` | symbol_name, max_results? | List every usage of a symbol via `StructuralRefactorer` (PSI in the IDE, word-boundary text search in CLI/headless) |
 | `monitor_process` | process_id, max_lines? | Read output from background process |
 | `ask_user` | question, options? | Ask the user a question and wait for response |

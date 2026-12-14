@@ -11,6 +11,7 @@ import pl.jclab.refio.core.services.ProcessManager
 import pl.jclab.refio.core.services.PromptsService
 import pl.jclab.refio.core.services.turn.UserQuestionService
 import pl.jclab.refio.core.tools.PathSandbox
+import pl.jclab.refio.core.tools.check.ToolchainChecker
 import pl.jclab.refio.core.tools.implementations.*
 import pl.jclab.refio.core.tools.refactor.StructuralRefactorer
 import pl.jclab.refio.core.tools.refactor.TextStructuralRefactorer
@@ -130,6 +131,16 @@ class ToolFactory(
             // Code intelligence
             CodeIntelligenceTool(sandbox, fileLimits, CommandRuleDefaults.createDefaultMatcher(), executionSandbox),
             FindUsagesTool(refactorer),
+
+            // Error checking: syntax, HTML pages in a headless browser, the project's compiler
+            CheckCodeTool(
+                projectRoot = projectRoot,
+                sandbox = sandbox,
+                limits = fileLimits,
+                toolchainChecker = ToolchainChecker(projectRoot, CommandRuleDefaults.createDefaultMatcher()),
+                networkAllowed = { taskId -> !networkPolicy.isNoEgressEnabled(taskId) },
+                compilerTimeoutSeconds = { taskId -> configService.getTyped(ConfigKeys.TOOL_EXECUTION_TIMEOUT, taskId) },
+            ),
 
             // Process monitoring (read-only — only reads output)
             MonitorProcessTool(processManager),

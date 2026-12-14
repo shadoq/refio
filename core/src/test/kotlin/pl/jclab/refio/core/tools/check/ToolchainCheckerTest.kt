@@ -1,0 +1,155 @@
+package pl.jclab.refio.core.tools.check
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import pl.jclab.refio.core.services.turn.VerificationCommandRunner
+import pl.jclab.refio.core.services.turn.VerificationExecution
+import pl.jclab.refio.core.tools.security.CommandRuleDefaults
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+
+class ToolchainCheckerTest {
+
+    @TempDir
+    lateinit var root: Path
+
+    private class FakeRunner(private val reply: (String) -> VerificationExecution) : VerificationCommandRunner {
+        val commands = mutableListOf<Pair<String, File>>()
+        override fun run(command: String, workingDir: File, timeoutSeconds: Int): VerificationExecution {
+            commands += command to workingDir
+            return reply(command)
+        }
+    }
+
+    private fun checker(runner: VerificationCommandRunner, onPath: Set<String>, windows: Boolean = false) =
+        ToolchainChecker(root, CommandRuleDefaults.createDefaultMatcher(), runner, isOnPath = { it in onPath }, isWindows = windows)
+
+    private fun write(path: String, text: String = "") {
+        val file = root.resolve(path)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, text)
+    }
+
+    @Test
+    fun `a failing compiler is an error with the compiler's own lines, whatever words they use`() {
+        write("main.c", "int main() { return 0 }")
+        val runner = FakeRunner {
+            VerificationExecution(1, "main.c: In function 'main':\nmain.c:1:23: error: expected ';' before '}' token\n")
+        }
+
+        val results = checker(runner, setOf("gcc")).check(listOf("main.c"), 60)
+
+        val step = results.single()
+        assertEquals(CheckStatus.ERRORS, step.status)
+        assertTrue(step.problems.any { it.message.contains("expected ';'") }, "problems: ${step.problems}")
+        assertTrue(runner.commands.single().first.contains("-fsyntax-only"))
+    }
+
+    @Test
+    fun `exit code zero is clean even when the output mentions errors`() {
+        write("app.py", "print('error: none')")
+        val runner = FakeRunner { VerificationExecution(0, "error: this is just program output") }
+
+        val step = checker(runner, setOf("python3")).check(listOf("app.py"), 60).single()
+
+        assertEquals(CheckStatus.CLEAN, step.status)
+    }
+
+    @Test
+    fun `a missing compiler is not checked, never clean`() {
+        write("main.rs", "fn main() {}")
+        val runner = FakeRunner { error("must not run") }
+
+        val step = checker(runner, emptySet()).check(listOf("main.rs"), 60).single()
+
+        assertEquals(CheckStatus.NOT_CHECKED, step.status)
+        assertTrue(step.note!!.contains("rustc"))
+        assertTrue(runner.commands.isEmpty())
+    }
+
+    @Test
+    fun `a command that cannot start is not checked`() {
+        write("app.js", "const a = 1;")
+        val runner = object : VerificationCommandRunner {
+            override fun run(command: String, workingDir: File, timeoutSeconds: Int): VerificationExecution = throw IOException("boom")
+        }
+
+        val step = checker(runner, setOf("node")).check(listOf("app.js"), 60).single()
+
+        assertEquals(CheckStatus.NOT_CHECKED, step.status)
+    }
+
+    @Test
+    fun `a timeout is not checked`() {
+        write("app.js", "const a = 1;")
+        val runner = FakeRunner { VerificationExecution(-1, "", timedOut = true) }
+
+        val step = checker(runner, setOf("node")).check(listOf("app.js"), 5).single()
+
+        assertEquals(CheckStatus.NOT_CHECKED, step.status)
+    }
+
+    @Test
+    fun `kotlin and java files of a gradle multi-module build run one build from the wrapper's folder`() {
+        write("gradlew.bat")
+        write("settings.gradle.kts")
+        write("app/build.gradle.kts")
+        write("app/src/main/kotlin/A.kt", "class A")
+        write("app/src/main/java/B.java", "class B {}")
+        val runner = FakeRunner { VerificationExecution(0, "") }
+
+        val results = checker(runner, emptySet(), windows = true)
+            .check(listOf("app/src/main/kotlin/A.kt", "app/src/main/java/B.java"), 60)
+
+        val (command, dir) = runner.commands.single()
+        assertEquals(root.toFile().canonicalPath, dir.canonicalPath)
+        assertTrue(command.startsWith("& '.\\gradlew.bat' testClasses"), command)
+        assertEquals(listOf("app/src/main/kotlin/A.kt", "app/src/main/java/B.java"), results.single().files)
+    }
+
+    @Test
+    fun `cargo project uses cargo check from the crate folder`() {
+        write("crate/Cargo.toml")
+        write("crate/src/main.rs", "fn main() {}")
+        val runner = FakeRunner { VerificationExecution(101, "error[E0425]: cannot find value `y` in this scope\n  --> src/main.rs:2:5") }
+
+        val step = checker(runner, setOf("cargo")).check(listOf("crate/src/main.rs"), 60).single()
+
+        assertEquals(CheckStatus.ERRORS, step.status)
+        assertTrue(runner.commands.single().first.contains("cargo' check"))
+        assertTrue(runner.commands.single().second.path.endsWith("crate"))
+    }
+
+    @Test
+    fun `typescript without a tsconfig is not checked instead of guessing compiler options`() {
+        write("app.ts", "const a: number = 1;")
+
+        val step = checker(FakeRunner { error("must not run") }, setOf("npx")).check(listOf("app.ts"), 60).single()
+
+        assertEquals(CheckStatus.NOT_CHECKED, step.status)
+    }
+
+    @Test
+    fun `file paths are quoted for the shell`() {
+        write("my dir/it's.py", "x = 1")
+        val runner = FakeRunner { VerificationExecution(0, "") }
+
+        checker(runner, setOf("python3")).check(listOf("my dir/it's.py"), 60)
+
+        assertTrue(runner.commands.single().first.contains("'\\''"), runner.commands.single().first)
+    }
+
+    @Test
+    fun `error lines skip warnings and fall back to the end of the output`() {
+        assertEquals(listOf("main.c:3:1: error: x"), ToolchainChecker.errorLines("main.c:2:1: warning: y\nmain.c:3:1: error: x\n"))
+        assertEquals(listOf("something went wrong"), ToolchainChecker.errorLines("\nsomething went wrong\n"))
+        assertEquals(
+            listOf("C:\\p\\app.js:2", "SyntaxError: Unexpected token ';'"),
+            ToolchainChecker.errorLines("C:\\p\\app.js:2\nconst b = [1, 2;\n               ^\n\nSyntaxError: Unexpected token ';'\n    at wrapSafe (node:internal)\n"),
+        )
+    }
+}

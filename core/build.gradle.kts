@@ -60,6 +60,20 @@ dependencies {
     implementation("org.htmlunit:htmlunit:4.20.0")
     implementation("org.apache.pdfbox:pdfbox:2.0.30")
 
+    // Syntax checking for check_code: tree-sitter with prebuilt native grammars (MIT).
+    // No Kotlin grammar: on this repo's own sources it reports errors in 4.5% of valid files.
+    implementation("io.github.bonede:tree-sitter:0.26.6")
+    implementation("io.github.bonede:tree-sitter-javascript:0.25.0")
+    implementation("io.github.bonede:tree-sitter-typescript:0.23.2")
+    implementation("io.github.bonede:tree-sitter-html:0.23.2")
+    implementation("io.github.bonede:tree-sitter-css:0.25.0")
+    implementation("io.github.bonede:tree-sitter-java:0.23.5")
+    implementation("io.github.bonede:tree-sitter-c:0.24.1")
+    implementation("io.github.bonede:tree-sitter-cpp:0.23.4")
+    implementation("io.github.bonede:tree-sitter-rust:0.24.0")
+    implementation("io.github.bonede:tree-sitter-go:0.25.0")
+    implementation("io.github.bonede:tree-sitter-python:0.25.0")
+
     // Caching
     implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
 
