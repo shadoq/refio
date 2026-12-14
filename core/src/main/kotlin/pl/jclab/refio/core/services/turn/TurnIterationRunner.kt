@@ -145,6 +145,23 @@ internal class TurnIterationRunner(
                     "before a complete tool call (reason=${extraction.reason}). " +
                     "Response length: ${llmResponse.content.length} chars"
             }
+            // One reply that hit the output cap is not the end of the task: the model can still reach
+            // the same result in smaller steps. Tell it what happened and let it try again, a bounded
+            // number of times so a model that keeps overrunning the cap still ends.
+            if (state.truncationRetries < MAX_TRUNCATION_RETRIES) {
+                state.truncationRetries++
+                logger.warn {
+                    "[TRUNCATION_RETRY] taskId=${ctx.taskId}, iteration=${state.iteration}, " +
+                        "retry=${state.truncationRetries}/$MAX_TRUNCATION_RETRIES, outputTokens=${llmResponse.usage.outputTokens}"
+                }
+                ctx.turnPersistence.persist(
+                    role = MessageRole.SYSTEM,
+                    content = truncationNotice(llmResponse.usage.outputTokens),
+                    metadata = HarnessMessageTypes.metadataFor(HarnessMessageTypes.FORMAT_NUDGE),
+                    toolCalls = null,
+                )
+                return IterationOutcome.Continue
+            }
             val result = state.buildResult(
                 success = false,
                 response = "The agent's response was truncated due to output length limits and could not be completed.\n\n" +
@@ -237,7 +254,11 @@ internal class TurnIterationRunner(
             state.lastStreamedAssistantText = iterationAssistantText
         }
 
-        val promptChars = prompt.systemPrompt.length + prompt.messages.sumOf { it.content.length }
+        val promptChars = PromptTokenEstimator.requestChars(
+            prompt.systemPrompt,
+            prompt.messages,
+            state.activeNativeToolSchemas,
+        )
         TokenRatioCalibrator.observe(
             ctx.effectiveModel,
             promptChars,
@@ -1464,5 +1485,12 @@ internal class TurnIterationRunner(
         private const val REGENERATION_NUDGE_THRESHOLD = 3
         private const val MAX_REGENERATION_NUDGES = 1
         private const val NATIVE_TOOLS_DEMOTE_AFTER_IGNORES = 2
+        internal const val MAX_TRUNCATION_RETRIES = 2
+
+        internal fun truncationNotice(outputTokens: Int): String =
+            "Your previous reply was cut off at the output limit ($outputTokens tokens) before it finished " +
+                "a tool call, so none of it was applied. Do not send the same reply again in one piece. " +
+                "Split the work into smaller tool calls: write a large file as a short skeleton first, then " +
+                "add its parts with separate edits, and keep each call's arguments well under that limit."
     }
 }

@@ -1,7 +1,13 @@
 package pl.jclab.refio.core.llm.adapters
 
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import pl.jclab.refio.core.llm.LLMMessage
+import pl.jclab.refio.core.llm.LLMToolCall
 import pl.jclab.refio.core.services.PromptTokenEstimator
+import pl.jclab.refio.core.services.TokenRatioCalibrator
+import pl.jclab.refio.core.tools.base.ToolSchema
+import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -32,5 +38,50 @@ class OllamaAdapterInputEstimateTest {
         // assertion below actually distinguishes the buggy (flat) path from the fixed (model) path.
         assertTrue(modelAware > flatDefault, "qwen ratio must over-count vs the flat default")
         assertEquals(modelAware, adapter.estimateOllamaInputTokens(messages, null))
+    }
+
+    @AfterEach
+    fun forgetCalibration() {
+        TokenRatioCalibrator.reset()
+    }
+
+    /**
+     * Measured on 300 benchmark attempts of a local model: the calibrator learned its ratio from the
+     * system prompt and message text only, while the estimate below also counts ~30k characters of
+     * native tool schemas. The learned ratio came out far denser than the tokenizer, every later
+     * estimate overshot the real prompt 1.4-2x, num_predict was clamped to its 512 floor, and 57 of
+     * 300 attempts ended with a reply cut off before its tool call. Calibrating on one request must
+     * make the estimate of that same request match what the server reported.
+     */
+    @Test
+    fun `after calibrating on a request with tool schemas the estimate of that request matches the real count`() {
+        val model = "calibration-fixture-model"
+        val adapter = OllamaAdapter(model = model)
+        val system = "s".repeat(4_000)
+        val user = "u".repeat(6_000)
+        val tools = listOf(ToolSchema("write_file", "d".repeat(500), mapOf("schema" to "p".repeat(29_000))))
+        val realTokens = 10_800
+
+        val requestChars = PromptTokenEstimator.requestChars(system, listOf(LLMMessage("user", user)), tools)
+        TokenRatioCalibrator.observe(model, requestChars, realTokens, truncationSuspected = false)
+
+        val estimate = adapter.estimateOllamaInputTokens(
+            adapter.toOllamaMessages(listOf(system), listOf(LLMMessage("user", user))),
+            tools,
+        )
+        assertTrue(abs(estimate - realTokens) < realTokens * 0.02, "estimate $estimate vs real $realTokens")
+    }
+
+    @Test
+    fun `the arguments of earlier tool calls count toward the input estimate`() {
+        val adapter = OllamaAdapter(model = "qwen-fixture-coder-7b")
+        val fileBody = "x".repeat(20_000)
+        val call = LLMToolCall("1", "create_new_file", """{"path":"a.html","content":"$fileBody"}""")
+        val withCall = adapter.toOllamaMessages(emptyList(), listOf(LLMMessage("assistant", "", toolCalls = listOf(call))))
+        val withoutCall = adapter.toOllamaMessages(emptyList(), listOf(LLMMessage("assistant", "")))
+
+        val difference = adapter.estimateOllamaInputTokens(withCall, null) - adapter.estimateOllamaInputTokens(withoutCall, null)
+
+        assertTrue(difference >= PromptTokenEstimator.estimateBase(fileBody, "qwen-fixture-coder-7b"), "difference $difference")
     }
 }

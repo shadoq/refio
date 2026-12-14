@@ -832,6 +832,58 @@ class AgentTurnLoopTest {
 
             assertTrue(result.response.contains("Too many tool errors"), "expected the error-rate abort: ${result.response}")
         }
+
+        // What the measured runs looked like: a few words of prose on the native tool channel, no
+        // call, and the server reporting that the output cap was hit.
+        private fun cutOffReply() = createLLMResponse("Now I will write the whole application file.")
+            .copy(finishReason = "length", nativeToolCalls = emptyList())
+
+        private fun stubReplies(replies: List<pl.jclab.refio.core.llm.LLMResponse>) {
+            coEvery {
+                llmClient.complete(
+                    provider = any(), model = any(), messages = any(), systemPrompt = any(),
+                    maxTokens = any(), temperature = any(), responseFormat = any(), thinking = any(),
+                    noEgressEnabled = any(), stream = any(), onChunk = any(), taskId = any(),
+                    subtaskId = any(), source = any(), kwargs = any()
+                )
+            } returnsMany replies
+        }
+
+        @Test
+        fun `a reply cut off at the output limit is retried in smaller steps instead of ending the task`() = runTest {
+            // 57 of 300 benchmark attempts of a local model ended on their first cut-off reply, none of
+            // them passing, although the model could have written the same file in parts.
+            val notices = mutableListOf<String>()
+            every {
+                chatMessageRepository.create(
+                    taskId = any(), role = MessageRole.SYSTEM, content = any(), thinking = any(), metadata = any(),
+                    toolCalls = any(), toolCallId = any(), subtaskId = any(), isSummarized = any(),
+                    rawOutput = any(), tokensIn = any(), tokensOut = any(), cost = any(),
+                    agentInstanceId = any(), agentName = any(), agentDepth = any()
+                )
+            } answers {
+                notices += arg<String>(2)
+                createMockMessage()
+            }
+            stubReplies(listOf(cutOffReply(), createLLMResponse("""{"actions":[],"response":"Done in smaller steps."}""")))
+
+            val result = agentTurnLoop.runTurn(taskId = testTaskId, userInput = "Build the app", mode = TaskMode.PLAN)
+
+            assertEquals("Done in smaller steps.", result.response)
+            assertEquals(2, result.iterations)
+            assertTrue(notices.any { it.contains("cut off at the output limit") }, "no retry notice in $notices")
+        }
+
+        @Test
+        fun `a model that keeps overrunning the output limit still ends the task`() = runTest {
+            stubReplies(List(5) { cutOffReply() })
+
+            val result = agentTurnLoop.runTurn(taskId = testTaskId, userInput = "Build the app", mode = TaskMode.PLAN)
+
+            assertFalse(result.success)
+            assertTrue(result.response.contains("truncated due to output length"), result.response)
+            assertEquals(3, result.iterations)
+        }
     }
 
     @Nested

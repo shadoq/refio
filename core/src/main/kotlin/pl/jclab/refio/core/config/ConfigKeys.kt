@@ -942,11 +942,14 @@ object ConfigKeys {
      * hosted one and pays ~80s per step, so 30 minutes cut off turns that were making steady
      * progress rather than stuck (e2e pixel-plumber: 23 productive model calls, killed at the
      * ceiling). The point of the bound is to catch a turn that is waiting, not one that is slow.
+     *
+     * 60, not 45: whole single-file applications built by a local model take longer still; in 300
+     * such attempts 6 turns ended on the 45-minute ceiling with their application unfinished.
      */
     val AGENT_MAX_TURN_MINUTES = ConfigKey(
         key = "agent.max_turn_minutes",
         parser = String::toLongOrNull,
-        default = 45L,
+        default = 60L,
         validator = { it >= 0L }
     )
 

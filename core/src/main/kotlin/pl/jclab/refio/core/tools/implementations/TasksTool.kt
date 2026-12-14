@@ -73,7 +73,14 @@ The plan is visible to the orchestrating agent."""
     )
 
     override suspend fun execute(params: Map<String, Any>): ToolResult {
+        // Weak models leave out `action` when the other arguments already say which one they mean:
+        // `steps` only makes sense for plan, `step_index` only for update.
         val action = params["action"] as? String
+            ?: when {
+                params.containsKey("steps") -> "plan"
+                params.containsKey("step_index") -> "update"
+                else -> null
+            }
             ?: return ToolResult.error("action required. Use one of: plan, update, list")
 
         return when (action) {
@@ -124,7 +131,12 @@ The plan is visible to the orchestrating agent."""
         val taskId = params[ToolInternalParams.TASK_ID] as? String
             ?: return ToolResult.error("No task context")
         val agentId = params[ToolInternalParams.AGENT_ID] as? String
-        val stepIndex = (params["step_index"] as? Number)?.toInt()
+        // A number sent as text ("1") is still the step the model means.
+        val stepIndex = when (val raw = params["step_index"]) {
+            is Number -> raw.toInt()
+            is String -> raw.trim().toDoubleOrNull()?.toInt()
+            else -> null
+        }
             ?: return ToolResult.error("step_index required for update action")
         val status = PlanStepStatus.fromString(params["status"] as? String ?: "")
             ?: return ToolResult.error("Invalid status. Use: in_progress, completed, failed, skipped")

@@ -190,6 +190,7 @@ internal class TurnLoopState(
     var fileWriteToolsExecutedInTurn: Int = 0
     var verificationToolsExecutedAfterWrite: Int = 0
     var noopWriteCount: Int = 0
+    var truncationRetries: Int = 0
 
     var consecutiveIdenticalFailures: Int = 0
     var lastFailureSignature: String? = null

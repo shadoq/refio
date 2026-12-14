@@ -60,9 +60,9 @@ class RunCodeTool(
         "Prefer over run_terminal_command for cross-platform logic — no shell quoting issues."
 
     override fun validateParams(params: Map<String, Any>) {
-        val language = params["language"] as? String
+        val language = languageOf(params)
         if (language.isNullOrBlank()) {
-            throw IllegalArgumentException("Parameter 'language' is required")
+            throw IllegalArgumentException(MISSING_LANGUAGE)
         }
         if (language.lowercase() !in SUPPORTED_LANGUAGES) {
             throw IllegalArgumentException(
@@ -75,11 +75,17 @@ class RunCodeTool(
         }
     }
 
+    /** The `language` argument, or when the call left it out, the language the code is plainly written in. */
+    private fun languageOf(params: Map<String, Any>): String? {
+        if (params.containsKey("language")) return params["language"] as? String
+        return (params["code"] as? String)?.let(::inferLanguage)
+    }
+
     override suspend fun execute(params: Map<String, Any>): ToolResult = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
 
-        val language = (params["language"] as? String)?.lowercase()
-            ?: return@withContext ToolResult.error("Missing required parameter: 'language'")
+        val language = languageOf(params)?.lowercase()
+            ?: return@withContext ToolResult.error(MISSING_LANGUAGE)
         val code = params["code"] as? String
             ?: return@withContext ToolResult.error("Missing required parameter: 'code'")
 
@@ -383,11 +389,52 @@ class RunCodeTool(
         const val LARGE_OUTPUT_HEAD_CHARS = 4_000
         const val LARGE_OUTPUT_TAIL_CHARS = 2_000
 
+        private const val MISSING_LANGUAGE =
+            "Missing required parameter: 'language' (python, javascript or kotlin); it could not be told from the code"
+
         private const val READER_CHUNK_CHARS = 8192
         /** How long the reader may keep flushing after the script exits before survivors are killed. */
         private const val READER_DRAIN_GRACE_MS = 2000L
         /** How long to wait for the reader once the process tree has been killed. */
         private const val READER_FINAL_GRACE_MS = 3000L
+
+        private val LANGUAGE_SIGNS = mapOf(
+            "python" to listOf(
+                Regex("""^\s*import [\w.]+(\s+as \w+)?(\s*,\s*[\w.]+)*\s*$""", RegexOption.MULTILINE),
+                Regex("""^\s*from [\w.]+ import """, RegexOption.MULTILINE),
+                Regex("""^\s*def \w+\(.*\)\s*(->.*)?:\s*$""", RegexOption.MULTILINE),
+                Regex("""\bprint\("""),
+                Regex("""\bwith open\("""),
+                Regex("""^\s*(elif|except)\b""", RegexOption.MULTILINE),
+            ),
+            "javascript" to listOf(
+                Regex("""\bconsole\.\w+\("""),
+                Regex("""\brequire\("""),
+                Regex("""\b(const|let)\s+\w+\s*="""),
+                Regex("""=>"""),
+                Regex("""\bfunction\b"""),
+                Regex("""\b(document|process)\."""),
+            ),
+            "kotlin" to listOf(
+                Regex("""\bfun \w+\("""),
+                Regex("""\bprintln\("""),
+                Regex("""\bval \w+\s*[=:]"""),
+            ),
+        )
+
+        /**
+         * The language [code] is written in, when its own syntax says so unambiguously; null otherwise.
+         *
+         * Weak local models often send only `code` (92 of 300 benchmark attempts of one model failed a
+         * call this way, nearly all of them plain Python), and the call then fails on a parameter
+         * the code already answers.
+         */
+        fun inferLanguage(code: String): String? {
+            val scores = LANGUAGE_SIGNS.mapValues { (_, signs) -> signs.count { it.containsMatchIn(code) } }
+            val best = scores.maxByOrNull { it.value } ?: return null
+            if (best.value == 0 || scores.count { it.value == best.value } > 1) return null
+            return best.key
+        }
 
         val SUPPORTED_LANGUAGES = mapOf(
             "python" to LanguageConfig(

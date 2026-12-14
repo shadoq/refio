@@ -752,4 +752,18 @@ class MultiEditToolTest {
             assertEquals("val a = 1\nval b = 2\n", readFileContent(tempDir, "Main.kt"))
         }
     }
+
+    // Some local models send nested arguments as a JSON string; the edits it holds are unambiguous.
+    @Test
+    fun `edits sent as a JSON string are applied`() = kotlinx.coroutines.runBlocking {
+        java.nio.file.Files.writeString(tempDir.resolve("app.html"), "<h1>Old</h1>")
+
+        val result = tool.execute(mapOf(
+            "path" to "app.html",
+            "edits" to """[{"old_string": "Old", "new_string": "New"}]""",
+        ))
+
+        assertToolSuccess(result)
+        kotlin.test.assertEquals("<h1>New</h1>", readFileContent(tempDir, "app.html"))
+    }
 }

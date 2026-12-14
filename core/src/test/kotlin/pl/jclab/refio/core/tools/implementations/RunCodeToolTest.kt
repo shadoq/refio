@@ -69,10 +69,29 @@ class RunCodeToolTest {
     inner class ParameterValidationTests {
 
         @Test
-        fun `should reject missing language parameter`() {
+        fun `should reject missing language when the code does not tell it`() {
             assertFailsWith<IllegalArgumentException> {
-                tool.validateParams(mapOf("code" to "print('hello')"))
+                tool.validateParams(mapOf("code" to "x = 1"))
             }
+        }
+
+        // Weak local models often send only the code; failing on a parameter the code already answers
+        // cost one model 92 wasted calls in 300 benchmark attempts.
+        @Test
+        fun `a call without language runs in the language the code is plainly written in`() {
+            val python = "import re\nwith open('app.html') as f:\n    src = f.read()\nprint(len(re.findall('<div', src)))"
+            val javascript = "const fs = require('fs');\nconst src = fs.readFileSync('app.html', 'utf8');\nconsole.log(src.length);"
+            val kotlin = "fun main() {\n    val n = 3\n    println(n)\n}"
+
+            assertEquals("python", RunCodeTool.inferLanguage(python))
+            assertEquals("javascript", RunCodeTool.inferLanguage(javascript))
+            assertEquals("kotlin", RunCodeTool.inferLanguage(kotlin))
+            tool.validateParams(mapOf("code" to python))
+        }
+
+        @Test
+        fun `an ES module import is not mistaken for python`() {
+            assertEquals("javascript", RunCodeTool.inferLanguage("import fs from 'fs';\nconsole.log(fs.existsSync('a'));"))
         }
 
         @Test
