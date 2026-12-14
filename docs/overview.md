@@ -1661,6 +1661,7 @@ When the autocomplete popup is visible:
 | /skills | List the skills (call one with `/name`) |
 | /export [file] | Write the conversation to a Markdown file |
 | /theme [name\|next] | List or switch the colour theme |
+| /rag-search \<query\> | Search the index; the matches show in the RAG panel (F10) and in the chat |
 | /paste-image | Attach the clipboard image |
 | /goal [condition\|clear] | Goal the completion judge checks after a turn |
 | /until \<cmd\> | Run in rounds until the command exits with 0 |

@@ -254,7 +254,7 @@ RefIo ships a standalone CLI with a full-screen TUI that mirrors the IntelliJ pl
 | `!<command>` | Run a shell command in the project directory without the model; the command and its output join the conversation (BLOCK rules still apply) |
 | `!!<command>` | Same as `!<command>`, then ask the model about the output at once |
 | `/continue` `/compact` (`/summarize`) `/context` `/plan` `/model` `/new` (`/clear`) `/resume` `/effort` `/config` (`/settings`) `/help` `/quit` (`/exit`) | Same as Ctrl+L, Ctrl+D, F3, PLAN mode, Ctrl+O, Ctrl+W, Alt+H, Ctrl+T, F9, F1, Ctrl+Q (a prompt template with the same name wins) |
-| `/mode chat\|plan\|agent` `/status` (`/cost`) `/mcp` `/agents` `/skills` `/export [file]` `/theme [name\|next\|prev]` | Switch mode; model, tokens, cost and context; MCP settings; list subagents; list skills; conversation to Markdown; colour theme |
+| `/mode chat\|plan\|agent` `/status` (`/cost`) `/mcp` `/agents` `/skills` `/export [file]` `/theme [name\|next\|prev]` `/rag-search <query>` | Switch mode; model, tokens, cost and context; MCP settings; list subagents; list skills; conversation to Markdown; colour theme; search the index, matches in the RAG panel |
 | `/changes` `/rewind` `/undo` `/fork` `/memory` | Files changed per turn and in the session (F4); go back to an earlier turn; undo the last turn that changed files; continue in a copy of the session; show the memory files |
 | `/init` | Template: the agent writes or updates AGENTS.md for the project |
 | `/<unknown>` | Reported as an unknown command instead of being sent to the model |

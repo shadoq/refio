@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `check_code` tool: syntax check with tree-sitter (JS, TS, HTML, CSS, Java, C/C++, Rust, Go, Python), HTML pages run in headless Chrome/Edge/Chromium (`REFIO_BROWSER`), and in AGENT mode the project's compiler or build.
 - Model definitions for Qwen 4, GLM 5.4 and GLM 5.2 cloud and about 70 more Ollama models (Inkling 2, Flint, Ornith 1.5, Bonsai 2, LFM3, MedGemma 2 and others).
+- TUI `/rag-search <query>` searches the index and shows the matches in the RAG panel (F10); `q` in that panel points to it.
 - TUI colour themes: ten besides the default, chosen with `/theme <name>|next|prev` or Settings > Theme and saved as `ui.tui_theme`; the background stays the terminal's own.
 - TUI `@` suggestions tag each entry as `context` or `agent`, with agents shown in their own colour.
 - TUI Ctrl+R expands or folds the last tool group (or the tool row selected with Ctrl+P); the bottom bar and help (F1) list the tool row keys.
@@ -47,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Token estimates count earlier tool-call arguments and the tool schemas, so replies are no longer cut mid tool call by a squeezed output budget.
 - A reply cut at the output cap is retried a limited number of times with a note to work in smaller steps, instead of ending the task.
 - `run_code` without `language` uses the language the code is plainly written in; `tasks` infers a missing `action` and accepts a step number sent as text.
+- TUI: the MCP settings no longer list `/mcp-add`, `/mcp-edit`, `/mcp-remove` and `/mcp-list`, which did nothing; they say where servers are added (IDE settings, `mcp.servers` in config.yaml, `--mcp-server`).
 - TUI: tables fit the chat column instead of the whole terminal, and an emoji selector after a one-column symbol is no longer sent to the terminal.
 - TUI: while an agent works, the text of each step starts a new paragraph instead of running on from the previous one.
 - TUI: a turn that fails on an internal error shows the error and frees the prompt instead of staying busy.

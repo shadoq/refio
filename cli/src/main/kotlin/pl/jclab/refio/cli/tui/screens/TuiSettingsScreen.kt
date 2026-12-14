@@ -834,10 +834,9 @@ object TuiSettingsScreen {
                 items.add(TextItem("$status $name (${type.uppercase()}) ${TuiColors.muted(id.take(8))}"))
             }
         }
-        items.add(HeaderItem("Commands"))
-        items.add(TextItem(TuiColors.muted("/mcp-add stdio <name> <command> [args...]")))
-        items.add(TextItem(TuiColors.muted("/mcp-add http <name> <url>")))
-        items.add(TextItem(TuiColors.muted("/mcp-list  /mcp-edit <id> <field> <value>  /mcp-remove <id>")))
+        items.add(HeaderItem("Adding servers"))
+        items.add(TextItem(TuiColors.muted("Add or change servers in the IDE settings or under mcp.servers in ~/.refio/config.yaml or .refio/config.yaml.")))
+        items.add(TextItem(TuiColors.muted("For one run: refio --mcp-server <file.json>")))
         return items
     }
 

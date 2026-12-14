@@ -490,7 +490,7 @@ class TuiInputHandler(
                 'c' -> { viewModel.ragClearPressed(); return true }
                 'v' -> { viewModel.ragViewSelectedChunks(); return true }
                 'q' -> {
-                    viewModel.addSystemMessage("Type search query in the chat input and press Enter, or use /rag-search <query>")
+                    viewModel.addSystemMessage("Search with /rag-search <query> (the matches show here), or add @codebase:<query> to a message")
                     return true
                 }
             }
@@ -885,7 +885,7 @@ class TuiInputHandler(
         return true
     }
 
-    /** `/mode`, `/status`, `/cost`, `/mcp`, `/agents`, `/skills`, `/export`, `/theme`; true when [input] was one of them. */
+    /** `/mode`, `/status`, `/cost`, `/mcp`, `/agents`, `/skills`, `/export`, `/theme`, `/rag-search`; true when [input] was one of them. */
     private fun handleArgumentCommand(input: String, viewModel: TuiViewModel): Boolean {
         val name = input.removePrefix("/").substringBefore(' ').lowercase()
         if (!input.startsWith("/") || SlashActions.COMMANDS.none { it.name == name }) return false
@@ -904,6 +904,15 @@ class TuiInputHandler(
             "skills" -> viewModel.showSkills()
             "export" -> viewModel.exportConversationTo(arg.ifBlank { null })
             "theme" -> viewModel.themeCommand(arg)
+            "rag-search" ->
+                if (arg.isBlank()) {
+                    viewModel.addSystemMessage("Usage: /rag-search <query> - the matches show in the RAG panel (F10)")
+                } else {
+                    viewModel.ragSearch(arg)
+                    viewModel.setScreen(TuiScreen.MAIN)
+                    // setActiveTab toggles: a second search must not close the panel it shows in.
+                    if (viewModel.stateFlow.value.activeTab != TuiTab.RAG) viewModel.setActiveTab(TuiTab.RAG)
+                }
         }
         return true
     }
