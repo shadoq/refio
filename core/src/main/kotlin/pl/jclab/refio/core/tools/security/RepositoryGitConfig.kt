@@ -77,12 +77,17 @@ object RepositoryGitConfig {
      */
     fun gitCommandRunsRepositoryPrograms(command: String, projectRoot: Path?): Boolean {
         if (projectRoot == null) return false
+        // The raw line split at every operator and quote, so nothing the unit split normalizes
+        // away (leading assignments, grouping) or keeps whole (an operator inside quotes) hides.
+        val rawWords = command.split(RAW_SEPARATORS).filter { it.isNotEmpty() }
+        if (rawWords.none { isGit(it) }) return false
+        if (rawWords.any { setsVariable(it) || changesFolder(it) }) return true
         val units = ShellCommandAnalyzer.commandUnits(command)
             .filterNot { ShellCommandAnalyzer.hasCommandChainingOperators(it) }
             .map { unitWords(it) }
             .filter { it.isNotEmpty() }
-        if (units.none { words -> words.any { isGit(it) } }) return false
-        if (units.any { words -> words.any { setsVariable(it) || changesFolder(it) } }) return true
+        // Git the unit split could not isolate as a command of its own: its form is unknown.
+        if (units.none { words -> words.any { isGit(it) } }) return true
         if (units.any { words -> words.drop(1).any { isGit(it) } }) return true
         if (units.any { words -> isGit(words.first()) && !plainGit(words) }) return true
         return runsPrograms(projectRoot)
@@ -104,6 +109,7 @@ object RepositoryGitConfig {
     private fun plainGit(words: List<String>): Boolean =
         words.drop(1).takeWhile { it.startsWith("-") }.all { it in HARMLESS_GLOBAL_OPTIONS }
 
+    private val RAW_SEPARATORS = Regex("[\\s;&|`()<>{}\"']+")
     private val VARIABLE_ASSIGNMENT = Regex("^[A-Za-z_][A-Za-z0-9_]*=")
     private val SETS_VARIABLES = setOf("export", "set", "setx", "declare", "typeset", "local", "readonly", "source", ".", "set-item", "set-variable", "env")
     private val HARMLESS_GLOBAL_OPTIONS = setOf("--no-pager", "-P", "--no-optional-locks")

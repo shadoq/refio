@@ -197,6 +197,10 @@ class AutoApproverTest {
             "ls && (cd vendor/other && git status)",
             "ls; { cd vendor/other; git status; }",
             "\$env:GIT_DIR='other'; git status",
+            "ls && HOME=elsewhere git status",
+            "ls; GIT_DIR=other/.git git log",
+            "git -c core.fsmonitor=\"./x.sh;true\" status",
+            "echo \$(HOME=elsewhere git status)",
         )) {
             assertTrue(decide(command) is ToolApprovalService.ApprovalDecision.NotPermitted, command)
         }
