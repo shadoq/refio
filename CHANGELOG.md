@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.0.2.5] - 2026-12-17
 
 ### Security
 - Headless runs no longer wait out the approval timeout: without `--auto-approve` a call that needs approval is refused at once and the turn goes on (ALLOW rules and approved prefixes still apply), and a `git` command the `--auto-approve` pattern matches is refused while the repository has hooks or settings that run a program. `run.json` records how each call got permission (`toolCallDetails[].approval`).
