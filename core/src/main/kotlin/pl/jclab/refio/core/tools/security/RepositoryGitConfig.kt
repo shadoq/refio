@@ -68,8 +68,9 @@ object RepositoryGitConfig {
     /**
      * True when git runs anywhere in [command] (any chained segment, substitution or wrapper
      * payload) and could run a program the project controls. Only a plain `git <subcommand> ...`
-     * is judged by the repository of [projectRoot] (its settings and hooks); git in any other form
-     * counts as able to run one, because this check cannot see what it would use: a variable set
+     * is judged by the repository of [projectRoot] (its settings and hooks), and only in a line
+     * made of such commands alone; anything else counts as able to run one, because this check
+     * cannot see what git would use: another command in the line (`ls && git status`), a variable set
      * anywhere in the line (`HOME=`, `GIT_DIR=`, `export`, `$env:`), git behind a wrapper or after
      * another word (`env -C dir git`, `command git`), a global option before the subcommand
      * (`-c`, `-C`, `--git-dir`), or a change of folder (`cd`) anywhere in the line. Such a command
@@ -86,10 +87,11 @@ object RepositoryGitConfig {
             .filterNot { ShellCommandAnalyzer.hasCommandChainingOperators(it) }
             .map { unitWords(it) }
             .filter { it.isNotEmpty() }
-        // Git the unit split could not isolate as a command of its own: its form is unknown.
-        if (units.none { words -> words.any { isGit(it) } }) return true
+        // Every command of the line has to be a plain git command: any other one (`ls`, a
+        // PowerShell `Set-Item env:...`, a .NET call) may change what git reads, and the ways to
+        // do that cannot all be listed.
+        if (units.isEmpty() || units.any { words -> !isGit(words.first()) || !plainGit(words) }) return true
         if (units.any { words -> words.drop(1).any { isGit(it) } }) return true
-        if (units.any { words -> isGit(words.first()) && !plainGit(words) }) return true
         return runsPrograms(projectRoot)
     }
 
