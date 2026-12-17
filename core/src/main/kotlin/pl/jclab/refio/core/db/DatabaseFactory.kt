@@ -37,6 +37,11 @@ object DatabaseFactory {
         // Synchronized to prevent double initialization from concurrent callers
         synchronized(initLock) {
             if (initialized) {
+                // Any later Database.connect (a test's own database) becomes Exposed's default;
+                // a caller asking for the database again gets the one opened here back.
+                mainDatabase?.let { main ->
+                    if (TransactionManager.defaultDatabase !== main) TransactionManager.defaultDatabase = main
+                }
                 logger.info { "Database already initialized, skipping" }
                 return
             }

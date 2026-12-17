@@ -305,7 +305,8 @@ class RunTerminalCommandToolTest {
 
         @Test
         fun `should enforce command timeout`() = runBlocking {
-            val strictLimits = CommandLimits(timeoutSeconds = 1)
+            // On Windows the command runs through PowerShell, whose start alone can take over a second.
+            val strictLimits = CommandLimits(timeoutSeconds = 10)
             val strictTool = RunTerminalCommandTool(sandbox, strictLimits, allowAllMatcher())
 
             val result = strictTool.execute(mapOf("command" to "echo quick"))
