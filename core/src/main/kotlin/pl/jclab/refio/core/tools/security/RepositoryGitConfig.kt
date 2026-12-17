@@ -66,14 +66,48 @@ object RepositoryGitConfig {
     private val KEY = Regex("""^\s*([A-Za-z][A-Za-z0-9-]*)\s*(=.*)?$""")
 
     /**
-     * True when [command] is a git command and the repository of [projectRoot] names a program in
-     * its own settings; such a command is not run by an ALLOW rule or an approved prefix.
+     * True when git runs anywhere in [command] (any chained segment, substitution or wrapper
+     * payload) and could run a program the project controls. Only a plain `git <subcommand> ...`
+     * is judged by the repository of [projectRoot] (its settings and hooks); git in any other form
+     * counts as able to run one, because this check cannot see what it would use: a variable set
+     * anywhere in the line (`HOME=`, `GIT_DIR=`, `export`, `$env:`), git behind a wrapper or after
+     * another word (`env -C dir git`, `command git`), a global option before the subcommand
+     * (`-c`, `-C`, `--git-dir`), or a change of folder (`cd`) anywhere in the line. Such a command
+     * is not run by an ALLOW rule, an approved prefix or the headless approval pattern.
      */
     fun gitCommandRunsRepositoryPrograms(command: String, projectRoot: Path?): Boolean {
         if (projectRoot == null) return false
-        if (CommandPrefixPolicy.programOf(command) != "git") return false
+        val units = ShellCommandAnalyzer.commandUnits(command)
+            .filterNot { ShellCommandAnalyzer.hasCommandChainingOperators(it) }
+            .map { unitWords(it) }
+            .filter { it.isNotEmpty() }
+        if (units.none { words -> words.any { isGit(it) } }) return false
+        if (units.any { words -> words.any { setsVariable(it) || changesFolder(it) } }) return true
+        if (units.any { words -> words.drop(1).any { isGit(it) } }) return true
+        if (units.any { words -> isGit(words.first()) && !plainGit(words) }) return true
         return runsPrograms(projectRoot)
     }
+
+    private fun unitWords(unit: String): List<String> =
+        unit.trim().split(Regex("\\s+")).map { it.trim('"', '\'', '(', ')', '{', '}') }.filter { it.isNotEmpty() }
+
+    private fun isGit(word: String): Boolean = CommandPrefixPolicy.programOf(word) == "git"
+
+    private fun setsVariable(word: String): Boolean =
+        VARIABLE_ASSIGNMENT.containsMatchIn(word) || word.contains("\$env:", ignoreCase = true) ||
+            word.lowercase() in SETS_VARIABLES
+
+    private fun changesFolder(word: String): Boolean =
+        CommandPrefixPolicy.programOf(word) in CHANGES_FOLDER
+
+    /** `git` followed straight by its subcommand, with at most an option that only turns paging or locks off. */
+    private fun plainGit(words: List<String>): Boolean =
+        words.drop(1).takeWhile { it.startsWith("-") }.all { it in HARMLESS_GLOBAL_OPTIONS }
+
+    private val VARIABLE_ASSIGNMENT = Regex("^[A-Za-z_][A-Za-z0-9_]*=")
+    private val SETS_VARIABLES = setOf("export", "set", "setx", "declare", "typeset", "local", "readonly", "source", ".", "set-item", "set-variable", "env")
+    private val HARMLESS_GLOBAL_OPTIONS = setOf("--no-pager", "-P", "--no-optional-locks")
+    private val CHANGES_FOLDER = setOf("cd", "pushd", "popd", "chdir", "set-location", "sl", "push-location")
 
     fun runsPrograms(projectRoot: Path): Boolean = try {
         val root = projectRoot.normalize()

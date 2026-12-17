@@ -172,4 +172,36 @@ class AutoApproverTest {
         assertTrue(refused is ToolApprovalService.ApprovalDecision.NotPermitted)
         assertTrue(refused.reason!!.contains("git"), refused.reason)
     }
+
+    @Test
+    fun `git anywhere in the line, pointed at other settings or another folder, is checked too`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        val gitDir = java.nio.file.Files.createDirectories(project.resolve(".git"))
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfilemode = false\n")
+        val pattern = Regex(".*")
+        fun decide(command: String) = AutoApprover.decide("run_terminal_command", mapOf("command" to command), pattern, project)
+
+        assertTrue(decide("ls && git status") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "an ordinary repository")
+        assertTrue(decide("git --no-pager log -1") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "paging off only")
+        for (command in listOf(
+            "git -c core.fsmonitor=./x.sh status",
+            "git -C vendor/other status",
+            "git --git-dir=other/.git status",
+            "GIT_DIR=other/.git git status",
+            "env GIT_CONFIG_GLOBAL=x.cfg git status",
+            "cd vendor/other && git status",
+            "HOME=elsewhere git status",
+            "XDG_CONFIG_HOME=elsewhere git status",
+            "export HOME=elsewhere; git status",
+            "env -C vendor/other git status",
+            "command git status",
+            "ls && (cd vendor/other && git status)",
+            "ls; { cd vendor/other; git status; }",
+            "\$env:GIT_DIR='other'; git status",
+        )) {
+            assertTrue(decide(command) is ToolApprovalService.ApprovalDecision.NotPermitted, command)
+        }
+
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfsmonitor = ./x.sh\n")
+        assertTrue(decide("ls && git status") is ToolApprovalService.ApprovalDecision.NotPermitted, "git after another command")
+    }
 }
