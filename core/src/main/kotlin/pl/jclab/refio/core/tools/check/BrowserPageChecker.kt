@@ -555,15 +555,17 @@ object BrowserLocator {
         exists: (Path) -> Boolean = { Files.isRegularFile(it) && Files.isExecutable(it) },
     ): Path? {
         env("REFIO_BROWSER")?.takeIf { it.isNotBlank() }?.let { configured ->
-            return Path.of(configured).takeIf(exists)
+            return pathOrNull(configured)?.takeIf(exists)
         }
         val os = osName.lowercase()
         val candidates = mutableListOf<Path>()
         if (os.contains("windows")) {
             listOfNotNull(env("ProgramFiles"), env("ProgramFiles(x86)"), env("LOCALAPPDATA")).forEach { base ->
-                candidates.add(Path.of(base, "Google", "Chrome", "Application", "chrome.exe"))
-                candidates.add(Path.of(base, "Microsoft", "Edge", "Application", "msedge.exe"))
-                candidates.add(Path.of(base, "Chromium", "Application", "chrome.exe"))
+                candidates.addAll(listOfNotNull(
+                    pathOrNull(base, "Google", "Chrome", "Application", "chrome.exe"),
+                    pathOrNull(base, "Microsoft", "Edge", "Application", "msedge.exe"),
+                    pathOrNull(base, "Chromium", "Application", "chrome.exe"),
+                ))
             }
         } else if (os.contains("mac")) {
             candidates.add(Path.of("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
@@ -573,10 +575,15 @@ object BrowserLocator {
         val names = listOf("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "chrome", "msedge")
         env("PATH")?.split(File.pathSeparatorChar)?.filter { it.isNotBlank() }?.forEach { dir ->
             names.forEach { name ->
-                candidates.add(Path.of(dir, name))
-                if (os.contains("windows")) candidates.add(Path.of(dir, "$name.exe"))
+                pathOrNull(dir, name)?.let { candidates.add(it) }
+                if (os.contains("windows")) pathOrNull(dir, "$name.exe")?.let { candidates.add(it) }
             }
         }
         return candidates.firstOrNull(exists)
     }
+
+    // PATH and the other variables may hold entries no Path accepts (a `\\?\` prefix, a stray
+    // character); such an entry names no browser and must not end the search.
+    private fun pathOrNull(first: String, vararg more: String): Path? =
+        try { Path.of(first, *more) } catch (e: java.nio.file.InvalidPathException) { null }
 }

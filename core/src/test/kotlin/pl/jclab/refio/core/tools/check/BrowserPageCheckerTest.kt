@@ -222,4 +222,15 @@ class BrowserPageCheckerTest {
         )
         assertEquals(custom, found)
     }
+
+    @Test
+    fun `a PATH entry that is not a valid path is skipped instead of breaking the search`() {
+        val good = Path.of("/opt/browsers")
+        val found = BrowserLocator.find(
+            env = { if (it == "PATH") "/bad\u0000dir" + java.io.File.pathSeparator + good else null },
+            osName = "Linux",
+            exists = { it == good.resolve("chromium") },
+        )
+        assertEquals(good.resolve("chromium"), found)
+    }
 }
