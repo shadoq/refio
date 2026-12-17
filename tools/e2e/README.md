@@ -70,6 +70,20 @@ Full harness reference: [`test_data/e2e-harness.md`](../../test_data/e2e-harness
 
 The `smoke` assertion needs Chromium: `npm run smoke:install` in this directory.
 
+## Shell, approval and sandbox scenarios
+
+Scenarios that check how the agent works in the shell, how commands get approval and what the OS sandbox stops use these fields (both runners):
+
+- `auto_approve`: a regex that replaces the runner's default approval pattern for this scenario, or `false` for none (the project's ALLOW rules and approved prefixes decide, everything else that needs approval is refused at once). `--auto-approve` / `--no-auto-approve` on the command line still win.
+- `requires_os`: `["linux", "mac", "windows"]`; elsewhere the scenario prints `SKIP` and counts as passed. The sandbox scenarios need Linux with `bwrap` or macOS.
+- `home_fixture`: a folder copied into a temporary home for the run (`HOME`, `USERPROFILE`, the JVM's `user.home`), e.g. `test_data/e2e/home/credential-probe` with dummy key files; Refio keeps the real `~/.refio` through `--refio-home`.
+- `setup`: a bash command run in the project before the turn, with `E2E_PROJECT`, `E2E_HOME` and `E2E_SCENARIO_DIR` set; setup scripts live in `test_data/e2e/setup/`, outside the project the model sees. On Windows it needs Git Bash.
+- `fixture_server.cmd` also takes `{{SCENARIO_DIR}}`, for a server script outside the project.
+- `assert.tool_result`: `[{name, args_regex?, ok?, approval?, error_regex?, absent?, min_count?}]`, matched against `run.json` `conversation[].toolCallDetails[]`; `approval` is `not_asked`, `approved_by_rule`, `approved`, `refused` or `pending`.
+- `assert.tool_output`: `[{regex, absent?}]`, matched against the text tools returned (TOOL messages); with `absent` it proves something never reached the model.
+
+Scenarios: `rules-git-fsmonitor`, `rules-git-fsmonitor-pattern`, `rules-allow-without-pattern`, `rules-user-block-download`, `shell-refusal-recovery`, `shell-git-history`, `shell-long-output`, `shell-background-server`, `sandbox-required-no-backend` (Windows), `sandbox-run-code-protected`, `sandbox-no-credential-read`, `sandbox-no-egress-terminal` (Linux and macOS). Not covered yet: `execution_isolation.excluded_commands` and background processes inside the sandbox.
+
 ## Relationship to the benchmark
 
 The `benchmark` branch extends this: it reads the same cases through `lib/case.ts` and the same

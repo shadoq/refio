@@ -25,7 +25,7 @@
 # asserted via needle_in_output (PLAN/CHAT answers), golden/<id>/answer.txt holds a sample
 # correct answer instead of file overlays.
 #
-# Run-time-only assertions (tool_invoked, tool_order, agent_order, session status,
+# Run-time-only assertions (tool_invoked, tool_result, tool_output, tool_order, agent_order, session status,
 # no_context_overflow) need a run.json and are out of scope here - e2e-run.sh owns them.
 # preserved_except runs through the same trusted script the runners use (lib/preserve-check.mjs,
 # needs node on PATH).
@@ -224,7 +224,7 @@ check_hard() {
 }
 
 # Every key under `.assert` that e2e-run.sh (and its .ps1 sibling) evaluates; keep in sync with it.
-ALLOWED_ASSERT_KEYS="agent_order build_cmd enforce_max_iterations file_absent file_unchanged forbidden_markers needle_in_file needle_in_output needles_in_file no_context_overflow no_immediate_repeat output_absent plan plan_followed preserved_except rounds self_verified smoke tool_budget tool_invoked tool_order"
+ALLOWED_ASSERT_KEYS="agent_order build_cmd enforce_max_iterations file_absent file_unchanged forbidden_markers needle_in_file needle_in_output needles_in_file no_context_overflow no_immediate_repeat output_absent plan plan_followed preserved_except rounds self_verified smoke tool_budget tool_invoked tool_order tool_output tool_result"
 
 validate_scenario() {
     local scenario="$1"

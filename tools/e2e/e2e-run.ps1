@@ -89,6 +89,8 @@ param(
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Scenarios
 )
+# An explicit -AutoApprove or -NoAutoApprove beats a scenario's own auto_approve (mirrors e2e-run.sh).
+$AutoApproveFromCli = $PSBoundParameters.ContainsKey('AutoApprove') -or $NoAutoApprove.IsPresent
 if ($NoAutoApprove) { $AutoApprove = '' }
 
 $ErrorActionPreference = 'Stop'
@@ -134,6 +136,34 @@ function Resolve-Scenario {
 }
 
 # Returns "PASS" or "FAIL (reasons)". Writes SOFT warnings to the host (stderr-like) only.
+# The system this runner is on, as a scenario's requires_os names it. Mirrors e2e-run.sh host_os.
+function Get-HostOs {
+    if ($IsLinux) { return 'linux' }
+    if ($IsMacOS) { return 'mac' }
+    return 'windows'
+}
+
+# Why the scenario cannot run here (its requires_os does not name this system), or $null.
+function Get-ScenarioSkipReason {
+    param($S)
+    $wants = @($S.requires_os | Where-Object { $_ })
+    if ($wants.Count -eq 0) { return $null }
+    $os = Get-HostOs
+    if ($wants -contains $os) { return $null }
+    return "needs $($wants -join ' or '), this is $os"
+}
+
+# The approval pattern for one scenario: the operator's flag, else the scenario's auto_approve (a
+# regex, or false for none), else the harness default. Empty means no --auto-approve.
+function Get-ScenarioAutoApprove {
+    param($S)
+    if ($AutoApproveFromCli) { return $AutoApprove }
+    $names = @($S.PSObject.Properties.Name)
+    if ($names -notcontains 'auto_approve' -or $null -eq $S.auto_approve) { return $AutoApprove }
+    if ($S.auto_approve -is [bool]) { if ($S.auto_approve) { return $AutoApprove } else { return '' } }
+    return [string]$S.auto_approve
+}
+
 function Assert-Run {
     param($Scenario, $RunJsonPath, $ProjectDir, [int]$BuildExit, [int]$SmokeExit = 0)
     $s   = Get-Content -Raw $Scenario | ConvertFrom-Json
@@ -293,6 +323,47 @@ function Assert-Run {
                     $argNote = if ($ti.args_regex) { " with args /$($ti.args_regex)/" } else { "" }
                     $hardFail = $true; $reasons += "tool $($ti.name) not invoked$argNote"
                 }
+            }
+        }
+    }
+
+    # HARD 1d2 - tool_result: how calls ended and how they got permission to run (run.json
+    # toolCallDetails ok, error, approval). Mirrors e2e-run.sh HARD 1d2; regexes are case-sensitive.
+    if ($s.assert.tool_result) {
+        foreach ($e in @($s.assert.tool_result)) {
+            if (-not $e.name) { continue }
+            $keys = @($e.PSObject.Properties.Name)
+            $tc = @($run.conversation | ForEach-Object { $_.toolCallDetails } | Where-Object {
+                $_ -and $_.name -eq $e.name -and
+                ($keys -notcontains 'args_regex' -or $_.arguments -cmatch $e.args_regex) -and
+                ($keys -notcontains 'ok' -or ($(if ($null -eq $_.ok) { $true } else { [bool]$_.ok }) -eq [bool]$e.ok)) -and
+                ($keys -notcontains 'approval' -or $_.approval -eq $e.approval) -and
+                ($keys -notcontains 'error_regex' -or ([string]$_.error) -cmatch $e.error_regex)
+            }).Count
+            $parts = @($e.name)
+            if ($keys -contains 'args_regex') { $parts += "args /$($e.args_regex)/" }
+            if ($keys -contains 'ok') { $parts += "ok=$(([string]$e.ok).ToLower())" }
+            if ($keys -contains 'approval') { $parts += "approval=$($e.approval)" }
+            if ($keys -contains 'error_regex') { $parts += "error /$($e.error_regex)/" }
+            $desc = $parts -join ' '
+            $min = if ($e.min_count) { [int]$e.min_count } else { 1 }
+            if ($e.absent -eq $true) {
+                if ($tc -ne 0) { $hardFail = $true; $reasons += "tool_result [$desc] matched $tc call(s), want none" }
+            } elseif ($tc -lt $min) {
+                $hardFail = $true; $reasons += "tool_result [$desc] matched $tc call(s), want at least $min"
+            }
+        }
+    }
+
+    # HARD 1d3 - tool_output: the text tools returned (TOOL messages). Mirrors e2e-run.sh HARD 1d3.
+    if ($s.assert.tool_output) {
+        foreach ($o in @($s.assert.tool_output)) {
+            if (-not $o.regex) { continue }
+            $tc = @($run.conversation | Where-Object { $_.role -eq 'TOOL' -and ([string]$_.contentPreview) -cmatch $o.regex }).Count
+            if ($o.absent -eq $true) {
+                if ($tc -ne 0) { $hardFail = $true; $reasons += "tool output matched /$($o.regex)/ ${tc}x, which it must not" }
+            } elseif ($tc -lt 1) {
+                $hardFail = $true; $reasons += "no tool output matched /$($o.regex)/"
             }
         }
     }
@@ -830,6 +901,11 @@ function Invoke-Scenario {
     if (-not (Test-Path $Scenario)) { throw "scenario not found: $Scenario" }
     $sdir = Split-Path -Parent (Resolve-Path $Scenario)
     $s = Get-Content -Raw $Scenario | ConvertFrom-Json
+    $skipReason = Get-ScenarioSkipReason $s
+    if ($skipReason) {
+        Write-Output "| $($s.id) | SKIP ($skipReason) | - |"
+        return $true
+    }
     $fixture = Join-Path $sdir $s.fixture
     # A scenario drives the turn with either a prompt_file (single agent) or a multi_agent YAML.
     $multiAgentFile = $null
@@ -854,6 +930,39 @@ function Invoke-Scenario {
         ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName '.git' }
     $runJson = Join-Path $work 'run.json'
 
+    # Optional temporary home (home_fixture) and setup command, both before the turn (mirrors
+    # e2e-run.sh). setup is bash, so on Windows it needs Git Bash on PATH. Its log sits next to the
+    # project, not in it.
+    $fakeHome = $null
+    if ($s.home_fixture) {
+        $homeFx = Join-Path $sdir $s.home_fixture
+        if (-not (Test-Path $homeFx)) { throw "home_fixture dir not found: $homeFx" }
+        $fakeHome = Join-Path ([System.IO.Path]::GetTempPath()) ("refio-e2e-home-{0}-{1}" -f $s.id, [guid]::NewGuid().ToString('N').Substring(0,8))
+        New-Item -ItemType Directory -Path $fakeHome | Out-Null
+        # -Force on the listing: a wildcard copy can skip hidden entries such as `.ssh`.
+        Get-ChildItem -Force $homeFx | ForEach-Object { Copy-Item -Recurse -Force $_.FullName $fakeHome }
+    }
+    if ($s.setup) {
+        $bash = Get-Command bash -ErrorAction SilentlyContinue
+        if (-not $bash) { throw "setup needs bash on PATH (Git Bash on Windows)" }
+        $setupLog = "$work.setup.log"
+        $env:E2E_PROJECT = ($work -replace '\\', '/'); $env:E2E_HOME = if ($fakeHome) { $fakeHome -replace '\\', '/' } else { '' }
+        $env:E2E_SCENARIO_DIR = ($sdir -replace '\\', '/')
+        Push-Location $work
+        try {
+            $savedEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            & $bash.Source -c ([string]$s.setup) *> $setupLog
+            $setupExit = $LASTEXITCODE
+            $ErrorActionPreference = $savedEAP
+        } finally { Pop-Location; Remove-Item Env:E2E_PROJECT, Env:E2E_HOME, Env:E2E_SCENARIO_DIR -ErrorAction SilentlyContinue }
+        if ($setupExit -ne 0) {
+            Write-Output "| $($s.id) | FAIL (setup failed) | see $setupLog |"
+            if ($fakeHome -and -not $Keep) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $fakeHome }
+            return $false
+        }
+        Remove-Item -Force -ErrorAction SilentlyContinue $setupLog
+    }
+
     # Optional fixture server (mirrors e2e-run.sh): serve a directory from the temp project over
     # loopback so the agent can drive http_request/fetch_webpage against a deterministic local endpoint.
     # The prompt's {{FIXTURE_SERVER}} placeholder becomes the base URL; the loopback opt-in
@@ -872,7 +981,8 @@ function Invoke-Scenario {
             # substituted. Scenario cmds are authored bash-style ("exec python3 ..."); strip the
             # leading `exec` (a bash builtin) and map python3 to the resolved interpreter so the
             # same scenario runs on Windows. Mirrors e2e-run.sh fixture_server.cmd.
-            $rendered = ($s.fixture_server.cmd -replace '\{\{PORT\}\}', "$fsPort") -replace '\{\{DIR\}\}', $fsDir
+            # {{SCENARIO_DIR}}: test_data/e2e, for a server script the model must not see in its project.
+            $rendered = (($s.fixture_server.cmd -replace '\{\{PORT\}\}', "$fsPort") -replace '\{\{DIR\}\}', $fsDir) -replace '\{\{SCENARIO_DIR\}\}', ($sdir -replace '\\', '/')
             $parts = @(($rendered -replace '^\s*exec\s+', '') -split '\s+' | Where-Object { $_ })
             $exeName = $parts[0]
             $exe = Get-Command $exeName -ErrorAction SilentlyContinue
@@ -997,8 +1107,15 @@ function Invoke-Scenario {
     # Approve verification commands so a model that compiles/tests its own edit is not failed by a
     # headless rejection (see -AutoApprove above). Empty (via -NoAutoApprove) restores the raw
     # "reject every ASK command" behaviour.
-    if ($AutoApprove) { $cliArgs += @('--auto-approve', $AutoApprove) }
+    $scenarioAutoApprove = Get-ScenarioAutoApprove $s
+    if ($scenarioAutoApprove) { $cliArgs += @('--auto-approve', $scenarioAutoApprove) }
     if ($mcpRendered) { $cliArgs += @('--mcp-server', $mcpRendered) }
+    # A temporary home must not take Refio's own folder with it: keep the real ~/.refio.
+    $jvmArgs = @()
+    if ($fakeHome) {
+        $cliArgs += @('--refio-home', (Join-Path $HOME '.refio'))
+        $jvmArgs = @("-Duser.home=$fakeHome")
+    }
     # Config the scenario itself declares. Before the command-line overrides so the operator can
     # still override it, but after nothing else: a scenario that measures what a setting does is
     # meaningless if it runs on the default. Mirrors e2e-run.sh.
@@ -1020,7 +1137,17 @@ function Invoke-Scenario {
     foreach ($kv in $Config) { $cliArgs += @('--config', $kv) }
 
     Write-Host "> $($s.id) (mode=$mode, max_cost=$MaxCost) -> $work"
-    $cliExit = Invoke-Cli -CliArgs $cliArgs
+    if ($fakeHome) {
+        $savedHome = $env:HOME; $savedProfile = $env:USERPROFILE
+        $env:HOME = $fakeHome; $env:USERPROFILE = $fakeHome
+        try { $cliExit = Invoke-Cli -CliArgs $cliArgs -JvmArgs $jvmArgs }
+        finally {
+            $env:HOME = $savedHome; $env:USERPROFILE = $savedProfile
+            if (-not $Keep) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $fakeHome }
+        }
+    } else {
+        $cliExit = Invoke-Cli -CliArgs $cliArgs
+    }
     # The server is only needed during the turn; stop it before build/assert (and before any early
     # return below) so no python process is left running.
     if ($server) { try { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue } catch {} }
@@ -1362,6 +1489,42 @@ function Invoke-SelfTest {
         Write-Host "  batch-manifest -> skipped: node not found on PATH"
     }
 
+    # tool_result / tool_output - a refused command, an ALLOW-rule command and what tools printed
+    # (mirrors e2e-run.sh).
+    $trRun = Get-Content -Raw (Join-Path $sample 'sample-run.pass.json') | ConvertFrom-Json
+    $trRun.session.status = 'SUCCESS'
+    $trConv = @(
+        [pscustomobject]@{ role = 'ASSISTANT'; contentPreview = ''; toolCalls = @('run_terminal_command', 'run_terminal_command'); toolCallDetails = @(
+            [pscustomobject]@{ name = 'run_terminal_command'; arguments = '{"command":"git status"}'; ok = $true; approval = 'not_asked' },
+            [pscustomobject]@{ name = 'run_terminal_command'; arguments = '{"command":"rm -rf build"}'; ok = $false; error = 'Not permitted: auto-approve: did not match'; approval = 'refused' }) },
+        [pscustomobject]@{ role = 'TOOL'; contentPreview = "On branch main`nnothing to commit" },
+        [pscustomobject]@{ role = 'TOOL'; contentPreview = 'Error: not permitted' })
+    $trRun | Add-Member -Force -NotePropertyName conversation -NotePropertyValue $trConv
+    $trJson = Join-Path $proj 'tool-result.json'
+    $trRun | ConvertTo-Json -Depth 10 | Set-Content $trJson
+    $trScen = Join-Path $proj 'tool-result.scenario.json'
+    '{ "id":"tool-result","assert":{"tool_result":[{"name":"run_terminal_command","args_regex":"git status","ok":true,"approval":"not_asked"},{"name":"run_terminal_command","args_regex":"rm ","ok":false,"approval":"refused","error_regex":"[Nn]ot permitted"},{"name":"run_terminal_command","args_regex":"rm ","ok":true,"absent":true}],"tool_output":[{"regex":"nothing to commit"},{"regex":"BEGIN OPENSSH PRIVATE KEY","absent":true}]}}' | Set-Content $trScen
+    $v = Assert-Run $trScen $trJson $proj 0; Write-Host "  tool-result-ok -> $v"; if ($v -notlike 'PASS*') { $fails = 1 }
+    $trConv[0].toolCallDetails[1].ok = $true; $trConv[0].toolCallDetails[1].approval = 'approved_by_rule'
+    $trConv[2].contentPreview = '-----BEGIN OPENSSH PRIVATE KEY-----'
+    $trRun | ConvertTo-Json -Depth 10 | Set-Content $trJson
+    $v = Assert-Run $trScen $trJson $proj 0; Write-Host "  tool-result-bad-> $v"
+    if (-not ($v -like '*approval=refused*' -and $v -like '*want none*' -and $v -like '*OPENSSH*')) { Write-Host '  !! a command that ran instead of being refused, and a key in the output, must each FAIL'; $fails = 1 }
+
+    # requires_os and auto_approve resolution.
+    if ((Get-ScenarioSkipReason ('{ "requires_os":["no-such-os"] }' | ConvertFrom-Json)) -ne "needs no-such-os, this is $(Get-HostOs)") { Write-Host '  !! a scenario for another system must be skipped'; $fails = 1 }
+    if ($null -ne (Get-ScenarioSkipReason ("{ `"requires_os`":[`"$(Get-HostOs)`"] }" | ConvertFrom-Json))) { Write-Host '  !! a scenario for this system must run'; $fails = 1 }
+    Write-Host '  requires-os    -> checked'
+    $savedAA = $script:AutoApprove; $savedFrom = $script:AutoApproveFromCli
+    $script:AutoApproveFromCli = $false; $script:AutoApprove = 'harness-default'
+    if ((Get-ScenarioAutoApprove ('{ "id":"aa" }' | ConvertFrom-Json)) -ne 'harness-default') { Write-Host '  !! no auto_approve keeps the harness default'; $fails = 1 }
+    if ((Get-ScenarioAutoApprove ('{ "auto_approve":"^git status$" }' | ConvertFrom-Json)) -ne '^git status$') { Write-Host '  !! a scenario pattern replaces the default'; $fails = 1 }
+    if ((Get-ScenarioAutoApprove ('{ "auto_approve":false }' | ConvertFrom-Json)) -ne '') { Write-Host '  !! auto_approve false runs without a pattern'; $fails = 1 }
+    $script:AutoApproveFromCli = $true; $script:AutoApprove = 'operator'
+    if ((Get-ScenarioAutoApprove ('{ "auto_approve":false }' | ConvertFrom-Json)) -ne 'operator') { Write-Host "  !! the operator's flag beats the scenario"; $fails = 1 }
+    $script:AutoApprove = $savedAA; $script:AutoApproveFromCli = $savedFrom
+    Write-Host '  auto-approve   -> checked'
+
     # score - how far a part-way run got, read from its score command's output (mirrors e2e-run.sh).
     $sc = Get-ScenarioScore -Output "PASS rle`nFAIL chunk: not implemented`nSUMMARY passed 9/12" -Regex 'SUMMARY passed ([0-9]+/[0-9]+)'
     Write-Host "  case score -> $sc"
@@ -1429,20 +1592,25 @@ function Invoke-Cli {
     # -OutFile captures the CLI's merged stdout+stderr into a file instead of the host. Used by the
     # MCP preflight probe, whose log must be readable after the fact AND must not land in the work
     # dir (see the MCP block in Invoke-Scenario).
-    param([string[]]$CliArgs, [string]$OutFile = '')
+    # -JvmArgs go to the JVM itself (e.g. -Duser.home for a scenario's temporary home): before -cp
+    # when java.exe is called directly, through JAVA_OPTS when the launcher script is.
+    param([string[]]$CliArgs, [string]$OutFile = '', [string[]]$JvmArgs = @())
     $savedEAP = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
+    $savedJavaOpts = $env:JAVA_OPTS
     try {
         if ($JavaExe -and $CliClasspath) {
-            if ($OutFile) { & $JavaExe '-cp' $CliClasspath 'pl.jclab.refio.cli.MainKt' @CliArgs 2>&1 | Set-Content $OutFile }
-            else          { & $JavaExe '-cp' $CliClasspath 'pl.jclab.refio.cli.MainKt' @CliArgs 2>&1 | Out-Host }
+            if ($OutFile) { & $JavaExe @JvmArgs '-cp' $CliClasspath 'pl.jclab.refio.cli.MainKt' @CliArgs 2>&1 | Set-Content $OutFile }
+            else          { & $JavaExe @JvmArgs '-cp' $CliClasspath 'pl.jclab.refio.cli.MainKt' @CliArgs 2>&1 | Out-Host }
         } else {
+            if ($JvmArgs.Count -gt 0) { $env:JAVA_OPTS = (@($env:JAVA_OPTS) + $JvmArgs | Where-Object { $_ }) -join ' ' }
             if ($OutFile) { & $Cli @CliArgs 2>&1 | Set-Content $OutFile }
             else          { & $Cli @CliArgs 2>&1 | Out-Host }
         }
         return $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $savedEAP
+        $env:JAVA_OPTS = $savedJavaOpts
     }
 }
 
@@ -1474,6 +1642,6 @@ foreach ($s in $resolved) {
     $captured = @(Invoke-Scenario $s)
     $rows = @($captured | Where-Object { $_ -is [string] -and $_ -match '^\|' })
     $rows | ForEach-Object { Write-Output $_ }
-    if (-not ($rows | Where-Object { $_ -match '\|\s*PASS' })) { $overall = 1 }
+    if (-not ($rows | Where-Object { $_ -match '\|\s*(PASS|SKIP)' })) { $overall = 1 }
 }
 exit $overall
