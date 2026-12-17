@@ -353,6 +353,13 @@ object CommandPrefixPolicy {
         return program.split('/').none { it == ".." }
     }
 
+    /**
+     * The program [command] starts, split the way the other checks split it, without quotes, path
+     * or executable suffix (`"C:\\Git\\git.exe" status` gives `git`); null for a blank line.
+     */
+    fun programOf(command: String): String? =
+        words(command).firstOrNull()?.trim('"', '\'')?.replace('\\', '/')?.let { programName(it) }
+
     private fun programName(program: String): String {
         val name = program.substringAfterLast('/').lowercase()
         return EXECUTABLE_SUFFIXES.fold(name) { acc, suffix -> acc.removeSuffix(suffix) }

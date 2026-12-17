@@ -129,10 +129,135 @@ class CommandRuleApprovalTest {
         assertEquals(PermissionLevel.ON, level("git status"))
 
         for (setting in listOf("[core]\n\tfsmonitor = ./x.sh", "[core] fsmonitor = ./x.sh", "[diff]\n\texternal = ./x.sh",
-            "[diff \"bin\"]\n\ttextconv = ./x.sh", "[filter \"x\"]\n\tclean = ./x.sh", "[include]\n\tpath = ../other", "[pager]\n\tlog = ./x.sh")) {
+            "[diff \"bin\"]\n\ttextconv = ./x.sh", "[filter \"x\"]\n\tclean = ./x.sh", "[include]\n\tpath = ../other", "[pager]\n\tlog = ./x.sh",
+            "[core]\n\talternateRefsCommand = ./x.sh", "[remote \"o\"]\n\tvcs = x", "[url \"ext::./x.sh\"]\n\tinsteadOf = https://",
+            "[core]\n\tfilemode = true\n[some \"new\"]\n\tsetting = ./x.sh", "[core]\n\tfilemode = true \\\n\tfsmonitor = ./x.sh")) {
             java.nio.file.Files.writeString(config, setting + "\n")
             assertEquals(PermissionLevel.ASK, level("git status"), setting)
             assertEquals(PermissionLevel.ON, level("cat README.md"), "only git reads the repository settings")
         }
+    }
+
+    @Test
+    fun `an ordinary cloned repository keeps git running without asking`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        val gitDir = java.nio.file.Files.createDirectories(project.resolve(".git"))
+        java.nio.file.Files.writeString(
+            gitDir.resolve("config"),
+            "[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n\tlogallrefupdates = true\n\tsymlinks = false\n\tignorecase = true\n" +
+                "[remote \"origin\"]\n\turl = https://example.invalid/r.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n" +
+                "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n\tvscode-merge-base = origin/main\n[pull]\n\trebase = true\n",
+        )
+        assertEquals(
+            PermissionLevel.ON,
+            CommandRuleApproval.level(PermissionLevel.ASK, "run_terminal_command", mapOf("command" to "git status"), defaults, true, windows = false, projectRoot = project),
+        )
+    }
+
+    @Test
+    fun `a project folder laid out as a bare repository is checked like one`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        java.nio.file.Files.writeString(project.resolve("HEAD"), "ref: refs/heads/main\n")
+        java.nio.file.Files.createDirectories(project.resolve("objects"))
+        java.nio.file.Files.createDirectories(project.resolve("refs"))
+        java.nio.file.Files.writeString(project.resolve("config"), "[core]\n\tbare = true\n\tfsmonitor = ./x.sh\n")
+        assertEquals(
+            PermissionLevel.ASK,
+            CommandRuleApproval.level(PermissionLevel.ASK, "run_terminal_command", mapOf("command" to "git status"), defaults, true, windows = false, projectRoot = project),
+        )
+    }
+
+    @Test
+    fun `a hook the model could have written, or git split by a tab, still asks`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        val gitDir = java.nio.file.Files.createDirectories(project.resolve(".git"))
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "\uFEFF[core]\n\tfilemode = false\n")
+        val hooks = java.nio.file.Files.createDirectories(gitDir.resolve("hooks"))
+        java.nio.file.Files.writeString(hooks.resolve("pre-commit.sample"), "#!/bin/sh\n")
+        fun level(command: String) = CommandRuleApproval.level(
+            PermissionLevel.ASK, "run_terminal_command", mapOf("command" to command), defaults, true, windows = false, projectRoot = project,
+        )
+        assertEquals(PermissionLevel.ON, level("git status"), "git's own sample hooks and a byte order mark change nothing")
+
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfsmonitor = ./x.sh\n")
+        assertEquals(PermissionLevel.ASK, level("git\tstatus"))
+
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfilemode = false\n")
+        java.nio.file.Files.writeString(hooks.resolve("reference-transaction"), "#!/bin/sh\n")
+        assertEquals(PermissionLevel.ASK, level("git status"))
+    }
+
+    @Test
+    fun `git status also runs the settings and hooks of submodules, so those are checked too`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        val gitDir = java.nio.file.Files.createDirectories(project.resolve(".git"))
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfilemode = false\n[submodule \"lib\"]\n\turl = https://example.invalid/lib.git\n")
+        java.nio.file.Files.writeString(project.resolve(".gitmodules"), "[submodule \"lib\"]\n\tpath = vendor/lib\n\turl = https://example.invalid/lib.git\n")
+        fun gitDirAt(dir: java.nio.file.Path, config: String): java.nio.file.Path {
+            java.nio.file.Files.createDirectories(dir.resolve("objects"))
+            java.nio.file.Files.createDirectories(dir.resolve("refs"))
+            java.nio.file.Files.writeString(dir.resolve("HEAD"), "ref: refs/heads/main\n")
+            java.nio.file.Files.writeString(dir.resolve("config"), config)
+            return dir
+        }
+        val inert = "[core]\n\tfilemode = false\n"
+        val moduleDir = gitDirAt(gitDir.resolve("modules/lib"), inert)
+        java.nio.file.Files.createDirectories(project.resolve("vendor/lib"))
+        java.nio.file.Files.writeString(project.resolve("vendor/lib/.git"), "gitdir: ../../.git/modules/lib\n")
+        fun level() = CommandRuleApproval.level(
+            PermissionLevel.ASK, "run_terminal_command", mapOf("command" to "git status"), defaults, true, windows = false, projectRoot = project,
+        )
+        assertEquals(PermissionLevel.ON, level(), "an ordinary submodule changes nothing")
+
+        java.nio.file.Files.writeString(moduleDir.resolve("config"), "[core]\n\tfsmonitor = ./x.sh\n")
+        assertEquals(PermissionLevel.ASK, level(), "settings of a submodule kept under .git/modules")
+
+        java.nio.file.Files.writeString(moduleDir.resolve("config"), inert)
+        java.nio.file.Files.createDirectories(moduleDir.resolve("hooks"))
+        java.nio.file.Files.writeString(moduleDir.resolve("hooks/post-checkout"), "#!/bin/sh\n")
+        assertEquals(PermissionLevel.ASK, level(), "a hook of a submodule")
+
+        java.nio.file.Files.delete(moduleDir.resolve("hooks/post-checkout"))
+        java.nio.file.Files.delete(project.resolve("vendor/lib/.git"))
+        gitDirAt(project.resolve("vendor/lib/.git"), "[core]\n\tfsmonitor = ./x.sh\n")
+        assertEquals(PermissionLevel.ASK, level(), "a submodule with its own .git folder in the project")
+    }
+
+    @Test
+    fun `a submodule recorded only in git's index, not in gitmodules, is checked too`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        val gitDir = java.nio.file.Files.createDirectories(project.resolve(".git"))
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfilemode = false\n")
+        java.nio.file.Files.write(gitDir.resolve("index"), indexWithEntries("README.md" to 0b1000_000_110_100_100, "tools/x" to 0b1110_000_000_000_000))
+        val sub = java.nio.file.Files.createDirectories(project.resolve("tools/x/.git"))
+        java.nio.file.Files.createDirectories(sub.resolve("objects"))
+        java.nio.file.Files.createDirectories(sub.resolve("refs"))
+        java.nio.file.Files.writeString(sub.resolve("HEAD"), "ref: refs/heads/main\n")
+        java.nio.file.Files.writeString(sub.resolve("config"), "[core]\n\tfilemode = false\n")
+        fun level() = CommandRuleApproval.level(
+            PermissionLevel.ASK, "run_terminal_command", mapOf("command" to "git status"), defaults, true, windows = false, projectRoot = project,
+        )
+        assertEquals(PermissionLevel.ON, level(), "an inert submodule and an ordinary file change nothing")
+
+        java.nio.file.Files.writeString(sub.resolve("config"), "[core]\n\tfsmonitor = ./x.sh\n")
+        assertEquals(PermissionLevel.ASK, level())
+
+        java.nio.file.Files.writeString(sub.resolve("config"), "[core]\n\tfilemode = false\n")
+        java.nio.file.Files.write(gitDir.resolve("index"), "DIRC-not-an-index".toByteArray())
+        assertEquals(PermissionLevel.ASK, level(), "an index that cannot be read")
+    }
+
+    /** A version 2 git index with the given path and mode entries. */
+    private fun indexWithEntries(vararg entries: Pair<String, Int>): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val data = java.io.DataOutputStream(out)
+        data.writeBytes("DIRC"); data.writeInt(2); data.writeInt(entries.size)
+        for ((path, mode) in entries) {
+            val start = out.size()
+            repeat(6) { data.writeInt(0) }
+            data.writeInt(mode)
+            repeat(3) { data.writeInt(0) }
+            data.write(ByteArray(20))
+            data.writeShort(path.length)
+            data.writeBytes(path)
+            do data.writeByte(0) while ((out.size() - start) % 8 != 0)
+        }
+        data.write(ByteArray(20))
+        return out.toByteArray()
     }
 }
