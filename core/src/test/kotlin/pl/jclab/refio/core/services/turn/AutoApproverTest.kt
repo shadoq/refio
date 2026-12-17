@@ -182,6 +182,8 @@ class AutoApproverTest {
 
         assertTrue(decide("git status && git diff") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "an ordinary repository")
         assertTrue(decide("git --no-pager log -1") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "paging off only")
+        assertTrue(decide("git log --format=\"%h;%s\" -3") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "an operator inside quotes")
+        assertTrue(decide("git config user.name") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "one git command alone")
         for (command in listOf(
             "git -c core.fsmonitor=./x.sh status",
             "git -C vendor/other status",
@@ -198,6 +200,10 @@ class AutoApproverTest {
             "ls; { cd vendor/other; git status; }",
             "\$env:GIT_DIR='other'; git status",
             "ls && git status",
+            "git status && ni env:GIT_DIR -Value \"x;y\"; git status",
+            "git config core.fsmonitor ./x.sh && git status",
+            "git log -1 > .git/hooks/post-checkout; git status",
+            "git status > out.txt",
             "Set-Item env:GIT_DIR other; git status",
             "[Environment]::SetEnvironmentVariable('HOME','x'); git status",
             "git log > out.txt; ni env:HOME -Value x; git status",

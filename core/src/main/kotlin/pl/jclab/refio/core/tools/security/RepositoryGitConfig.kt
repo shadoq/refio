@@ -70,7 +70,8 @@ object RepositoryGitConfig {
      * payload) and could run a program the project controls. Only a plain `git <subcommand> ...`
      * is judged by the repository of [projectRoot] (its settings and hooks), and only in a line
      * made of such commands alone; anything else counts as able to run one, because this check
-     * cannot see what git would use: another command in the line (`ls && git status`), a variable set
+     * cannot see what git would use: another command in the line (`ls && git status`), a redirect,
+     * a second git command that is not read-only (`git config ... && git status`), a variable set
      * anywhere in the line (`HOME=`, `GIT_DIR=`, `export`, `$env:`), git behind a wrapper or after
      * another word (`env -C dir git`, `command git`), a global option before the subcommand
      * (`-c`, `-C`, `--git-dir`), or a change of folder (`cd`) anywhere in the line. Such a command
@@ -83,8 +84,13 @@ object RepositoryGitConfig {
         val rawWords = command.split(RAW_SEPARATORS).filter { it.isNotEmpty() }
         if (rawWords.none { isGit(it) }) return false
         if (rawWords.any { setsVariable(it) || changesFolder(it) }) return true
-        val units = ShellCommandAnalyzer.commandUnits(command)
-            .filterNot { ShellCommandAnalyzer.hasCommandChainingOperators(it) }
+        // A redirect can write into `.git` (settings, hooks) before a later git command reads it.
+        if (command.contains('>') || command.contains('<')) return true
+        val allUnits = ShellCommandAnalyzer.commandUnits(command)
+        // The split stops at a fixed number of units; what lies past it was never looked at.
+        if (allUnits.size >= MAX_SPLIT_UNITS) return true
+        // The first unit is the raw line itself; once the line was split its pieces stand for it.
+        val units = (if (allUnits.size > 1 && ShellCommandAnalyzer.hasCommandChainingOperators(command)) allUnits.drop(1) else allUnits)
             .map { unitWords(it) }
             .filter { it.isNotEmpty() }
         // Every command of the line has to be a plain git command: any other one (`ls`, a
@@ -92,6 +98,9 @@ object RepositoryGitConfig {
         // do that cannot all be listed.
         if (units.isEmpty() || units.any { words -> !isGit(words.first()) || !plainGit(words) }) return true
         if (units.any { words -> words.drop(1).any { isGit(it) } }) return true
+        // The repository is read once, before the line runs: an earlier git command of the same
+        // line (`git config core.fsmonitor ...`) could change what a later one runs.
+        if (units.size > 1 && units.any { words -> subcommand(words) !in READ_ONLY_SUBCOMMANDS }) return true
         return runsPrograms(projectRoot)
     }
 
@@ -111,6 +120,14 @@ object RepositoryGitConfig {
     private fun plainGit(words: List<String>): Boolean =
         words.drop(1).takeWhile { it.startsWith("-") }.all { it in HARMLESS_GLOBAL_OPTIONS }
 
+    private fun subcommand(words: List<String>): String? =
+        words.drop(1).firstOrNull { !it.startsWith("-") }?.lowercase()
+
+    private const val MAX_SPLIT_UNITS = 64
+    private val READ_ONLY_SUBCOMMANDS = setOf(
+        "status", "diff", "log", "show", "blame", "rev-parse", "ls-files", "ls-tree", "grep",
+        "describe", "shortlog", "cat-file", "rev-list", "name-rev"
+    )
     private val RAW_SEPARATORS = Regex("[\\s;&|`()<>{}\"']+")
     private val VARIABLE_ASSIGNMENT = Regex("^[A-Za-z_][A-Za-z0-9_]*=")
     private val SETS_VARIABLES = setOf("export", "set", "setx", "declare", "typeset", "local", "readonly", "source", ".", "set-item", "set-variable", "env")
