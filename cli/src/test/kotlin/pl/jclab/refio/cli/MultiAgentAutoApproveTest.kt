@@ -64,4 +64,31 @@ class MultiAgentAutoApproveTest {
 
         assertTrue(decision is ApprovalDecision.NotPermitted, "--auto-approve is the only gate of a headless run: $decision")
     }
+
+    @Test
+    fun `without a pattern a headless run refuses at once what needs approval and keeps the approved prefixes`() = runBlocking {
+        // Nobody can answer a prompt in a headless run. Waiting out the timeout ended the whole turn
+        // as failed; a refusal tells the model and lets the turn go on.
+        val approvals = ToolApprovalService(approvalTimeoutMs = 60_000)
+        approvals.commandPrefixes = object : CommandPrefixGate {
+            override fun approvingPrefix(command: String) = listOf("npm", "run", "build").takeIf { command.startsWith("npm run build") }
+            override fun derivePrefix(command: String): List<String>? = null
+            override fun addApprovedPrefix(prefix: List<String>) = false
+            override fun blockMatcher() = CommandPrefixPolicy.builtInBlockMatcher
+        }
+        val listener = AutoApproveListener(approvals, null, this)
+
+        val started = System.currentTimeMillis()
+        val refused = approvals.requestApproval(
+            ApprovalRequest("r1", "t1", "run_terminal_command", mapOf("command" to "rm -rf build"), "clean up")
+        )
+        val prefixed = approvals.requestApproval(
+            ApprovalRequest("r2", "t1", "run_terminal_command", mapOf("command" to "npm run build"), "build")
+        )
+        listener.job.cancel()
+
+        assertTrue(refused is ApprovalDecision.NotPermitted, "refused: $refused")
+        assertTrue(System.currentTimeMillis() - started < 10_000, "refused without waiting for the timeout")
+        assertTrue(prefixed is ApprovalDecision.ApprovedByRule, "a prefix the user approved still applies: $prefixed")
+    }
 }

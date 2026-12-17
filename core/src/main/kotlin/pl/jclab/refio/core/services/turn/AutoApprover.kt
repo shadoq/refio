@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.services.turn
 
+import pl.jclab.refio.core.tools.security.RepositoryGitConfig
 import pl.jclab.refio.core.tools.security.ShellCommandAnalyzer
 
 /**
@@ -45,6 +46,7 @@ object AutoApprover {
         toolName: String,
         arguments: Map<String, Any>,
         autoApprove: Regex,
+        projectRoot: java.nio.file.Path? = null,
     ): ToolApprovalService.ApprovalDecision {
         // Only a real command argument is split into units. The fallback text is a dump of whatever
         // a non-command tool was handed (file content, URLs, JSON), where `;` and `|` are ordinary
@@ -54,6 +56,13 @@ object AutoApprover {
             val unapproved = ShellCommandAnalyzer.commandUnits(command)
                 .filterNot { isNotAProgram(it) }
                 .firstOrNull { !autoApprove.containsMatchIn(it) }
+            // The pattern vets the command line, not what git reads from the repository: a setting
+            // or hook the model wrote there would run under a `git status` the pattern approves.
+            if (unapproved == null && RepositoryGitConfig.gitCommandRunsRepositoryPrograms(command, projectRoot)) {
+                return ToolApprovalService.ApprovalDecision.NotPermitted(
+                    "auto-approve: the git repository of the project has hooks or settings that run a program, so '$command' needs a person's approval"
+                )
+            }
             return if (unapproved == null) {
                 ToolApprovalService.ApprovalDecision.ApprovedByRule(RULE)
             } else {

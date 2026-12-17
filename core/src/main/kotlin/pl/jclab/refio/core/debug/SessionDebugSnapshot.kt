@@ -285,6 +285,13 @@ data class SessionDebugSnapshot(
         val ok: Boolean = true,
         /** The call's error text, truncated like every other content preview. Null when [ok]. */
         val error: String? = null,
+        /**
+         * How the call got permission to run: `not_asked` (its tool level let it run, an ALLOW rule
+         * included), `approved_by_rule` (an approved prefix, a session trust rule or the headless
+         * `--auto-approve` pattern), `approved` (a person), `refused`, `pending`. Null when the
+         * call has no step of its own (it never reached the executor). Additive field.
+         */
+        val approval: String? = null,
     )
 
     /** One subagent run, read from the result its caller received. */

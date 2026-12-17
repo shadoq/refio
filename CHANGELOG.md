@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Headless runs no longer wait out the approval timeout: without `--auto-approve` a call that needs approval is refused at once and the turn goes on (ALLOW rules and approved prefixes still apply), and a `git` command the `--auto-approve` pattern matches is refused while the repository has hooks or settings that run a program. `run.json` records how each call got permission (`toolCallDetails[].approval`).
 - Terminal commands and background processes can run in the OS sandbox: `execution_isolation.scope=all_commands` (default `model_code` keeps them on the host); `execution_isolation.excluded_commands` lists regexes of commands that still run on the host. Home build caches stay read-only, so build tools that write there need an exclusion or a cache inside the project.
 
 - `<project>/.refio/config.yaml` can no longer set provider addresses, API keys or `tools.envPassthrough`, nor turn `general.noEgressEnabled` off; its `tools.permissions` is ignored (it never took effect); such values are ignored with a warning in the log and belong in `~/.refio/config.yaml`. Values an earlier version took from the project file are dropped on the next start.

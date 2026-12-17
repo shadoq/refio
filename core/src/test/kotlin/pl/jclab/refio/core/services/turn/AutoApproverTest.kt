@@ -159,4 +159,17 @@ class AutoApproverTest {
         /** The regex tools/e2e/e2e-run.sh applies by default, trimmed to the programs used here. */
         val HARNESS_DEFAULT = Regex("\\b(gradlew|java|python3?|node|npm|pytest|ls|cat|echo|grep|cd|sh|bash)\\b")
     }
+
+    @Test
+    fun `a git command the pattern matches is refused while the repository would run a program of its own`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        val gitDir = java.nio.file.Files.createDirectories(project.resolve(".git"))
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfilemode = false\n")
+        fun decide() = AutoApprover.decide("run_terminal_command", mapOf("command" to "git status"), Regex("^git status"), project)
+        assertTrue(decide() is ToolApprovalService.ApprovalDecision.ApprovedByRule, "an ordinary repository")
+
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfsmonitor = ./x.sh\n")
+        val refused = decide()
+        assertTrue(refused is ToolApprovalService.ApprovalDecision.NotPermitted)
+        assertTrue(refused.reason!!.contains("git"), refused.reason)
+    }
 }

@@ -663,10 +663,9 @@ class RefioCommand : CliktCommand(name = "refio") {
                 // Before the first LLM call builds its tool schema, or an MCP tool that is still
                 // connecting will simply be absent and the model will report it as unavailable.
                 bootstrap.awaitMcpReady()
-                if (autoApproveRegex != null) {
-                    // Headless auto-approval so terminal-ASK tools don't hang on the timeout.
-                    autoApproveListener = AutoApproveListener(router.toolApprovalService, autoApproveRegex, cliScope)
-                }
+                // Headless approvals are decided at once (by the pattern, or refused without one) so
+                // a command that needs approval does not hang on the timeout and fail the turn.
+                autoApproveListener = AutoApproveListener(router.toolApprovalService, autoApproveRegex, cliScope)
                 // An existing task (--resume, --continue, --fork) keeps its own mode unless --mode says otherwise.
                 val existingTaskId = resumeTaskId?.also { checkResumable(router, it) } ?: existingTaskFor(router, start)
                 val existingMode = existingTaskId?.let { id ->
