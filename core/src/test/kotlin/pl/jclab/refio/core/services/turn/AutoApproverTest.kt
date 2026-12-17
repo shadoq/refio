@@ -180,7 +180,7 @@ class AutoApproverTest {
         val pattern = Regex(".*")
         fun decide(command: String) = AutoApprover.decide("run_terminal_command", mapOf("command" to command), pattern, project)
 
-        assertTrue(decide("git status && git diff") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "an ordinary repository")
+        assertTrue(decide("git status") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "an ordinary repository")
         assertTrue(decide("git --no-pager log -1") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "paging off only")
         assertTrue(decide("git log --format=\"%h;%s\" -3") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "an operator inside quotes")
         assertTrue(decide("git config user.name") is ToolApprovalService.ApprovalDecision.ApprovedByRule, "one git command alone")
@@ -204,6 +204,9 @@ class AutoApproverTest {
             "git config core.fsmonitor ./x.sh && git status",
             "git log -1 > .git/hooks/post-checkout; git status",
             "git status > out.txt",
+            "git diff --output=.git/config && git status",
+            "git grep -Ox.sh foo; git status",
+            "git log \"a\\\"; ni env:GIT_DIR -Value x; git status\"",
             "Set-Item env:GIT_DIR other; git status",
             "[Environment]::SetEnvironmentVariable('HOME','x'); git status",
             "git log > out.txt; ni env:HOME -Value x; git status",
@@ -216,6 +219,6 @@ class AutoApproverTest {
         }
 
         java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\n\tfsmonitor = ./x.sh\n")
-        assertTrue(decide("git status && git diff") is ToolApprovalService.ApprovalDecision.NotPermitted, "a repository that runs a program")
+        assertTrue(decide("git status") is ToolApprovalService.ApprovalDecision.NotPermitted, "a repository that runs a program")
     }
 }

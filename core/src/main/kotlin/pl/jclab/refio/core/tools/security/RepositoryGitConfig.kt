@@ -71,7 +71,7 @@ object RepositoryGitConfig {
      * is judged by the repository of [projectRoot] (its settings and hooks), and only in a line
      * made of such commands alone; anything else counts as able to run one, because this check
      * cannot see what git would use: another command in the line (`ls && git status`), a redirect,
-     * a second git command that is not read-only (`git config ... && git status`), a variable set
+     * a second git command (`git config ... && git status`), a variable set
      * anywhere in the line (`HOME=`, `GIT_DIR=`, `export`, `$env:`), git behind a wrapper or after
      * another word (`env -C dir git`, `command git`), a global option before the subcommand
      * (`-c`, `-C`, `--git-dir`), or a change of folder (`cd`) anywhere in the line. Such a command
@@ -99,8 +99,12 @@ object RepositoryGitConfig {
         if (units.isEmpty() || units.any { words -> !isGit(words.first()) || !plainGit(words) }) return true
         if (units.any { words -> words.drop(1).any { isGit(it) } }) return true
         // The repository is read once, before the line runs: an earlier git command of the same
-        // line (`git config core.fsmonitor ...`) could change what a later one runs.
-        if (units.size > 1 && units.any { words -> subcommand(words) !in READ_ONLY_SUBCOMMANDS }) return true
+        // line could change what a later one runs, even one that reads (`git diff --output=`).
+        if (units.size > 1) return true
+        // An operator this split saw inside quotes, next to an escaped quote: cmd.exe and
+        // PowerShell do not escape with a backslash, so for them the quote may end there.
+        if (units.any { ShellCommandAnalyzer.hasCommandChainingOperators(it.joinToString(" ")) } &&
+            (command.contains("\\\"") || command.contains("\\'"))) return true
         return runsPrograms(projectRoot)
     }
 
@@ -120,14 +124,7 @@ object RepositoryGitConfig {
     private fun plainGit(words: List<String>): Boolean =
         words.drop(1).takeWhile { it.startsWith("-") }.all { it in HARMLESS_GLOBAL_OPTIONS }
 
-    private fun subcommand(words: List<String>): String? =
-        words.drop(1).firstOrNull { !it.startsWith("-") }?.lowercase()
-
     private const val MAX_SPLIT_UNITS = 64
-    private val READ_ONLY_SUBCOMMANDS = setOf(
-        "status", "diff", "log", "show", "blame", "rev-parse", "ls-files", "ls-tree", "grep",
-        "describe", "shortlog", "cat-file", "rev-list", "name-rev"
-    )
     private val RAW_SEPARATORS = Regex("[\\s;&|`()<>{}\"']+")
     private val VARIABLE_ASSIGNMENT = Regex("^[A-Za-z_][A-Za-z0-9_]*=")
     private val SETS_VARIABLES = setOf("export", "set", "setx", "declare", "typeset", "local", "readonly", "source", ".", "set-item", "set-variable", "env")
