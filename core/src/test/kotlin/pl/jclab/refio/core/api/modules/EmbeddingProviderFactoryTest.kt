@@ -104,22 +104,27 @@ class EmbeddingProviderFactoryTest {
         assertEquals("ollama" to "nomic-embed-text", factory.resolve("ollama/nomic-embed-text"))
     }
 
+    // The factories below are built before runTest: the first mockk() of ConfigService in the test JVM
+    // takes several seconds, and inside runTest that counts against its 10 s limit.
+
     @Test
-    fun `infergenic embedding provider posts to the daemon v1 embeddings`() = runTest {
+    fun `infergenic embedding provider posts to the daemon v1 embeddings`() {
         var requestUrl: String? = null
         val factory = EmbeddingProviderFactory(
             infergenicConfig(endpoint = "http://127.0.0.1:18737"),
             httpClientOverride = embeddingClient { url -> requestUrl = url },
         )
 
-        val vector = factory.create("infergenic/nomic-embed-text:latest").generateEmbedding("hello", "nomic-embed-text:latest")
+        runTest {
+            val vector = factory.create("infergenic/nomic-embed-text:latest").generateEmbedding("hello", "nomic-embed-text:latest")
 
-        assertEquals("http://127.0.0.1:18737/v1/embeddings", requestUrl)
-        assertEquals(2, vector.size)
+            assertEquals("http://127.0.0.1:18737/v1/embeddings", requestUrl)
+            assertEquals(2, vector.size)
+        }
     }
 
     @Test
-    fun `infergenic embeddings on a LAN address are blocked under no-egress`() = runTest {
+    fun `infergenic embeddings on a LAN address are blocked under no-egress`() {
         // A LAN address passes no-egress for Ollama, but an Infergenic daemon off loopback runs on
         // another machine, and the indexed project must not go there.
         var called = false
@@ -128,14 +133,16 @@ class EmbeddingProviderFactoryTest {
             httpClientOverride = embeddingClient { called = true },
         )
 
-        assertFailsWith<NoEgressViolationException> {
-            factory.create("infergenic/nomic-embed-text:latest").generateEmbedding("hello", "nomic-embed-text:latest")
+        runTest {
+            assertFailsWith<NoEgressViolationException> {
+                factory.create("infergenic/nomic-embed-text:latest").generateEmbedding("hello", "nomic-embed-text:latest")
+            }
+            assertFalse(called, "nothing may be sent before the gate decides")
         }
-        assertFalse(called, "nothing may be sent before the gate decides")
     }
 
     @Test
-    fun `wrong_task explains that the model is a conversation model`() = runTest {
+    fun `wrong_task explains that the model is a conversation model`() {
         val client = HttpClient(MockEngine {
             respond(
                 content = """{"error":{"message":"model qwen3:4b has the task conversation; this route serves embedding","type":"invalid_request_error","param":"model","code":"wrong_task"}}""",
@@ -145,14 +152,16 @@ class EmbeddingProviderFactoryTest {
         }) { install(ContentNegotiation) { gson() } }
         val factory = EmbeddingProviderFactory(infergenicConfig(endpoint = "http://127.0.0.1:18738"), httpClientOverride = client)
 
-        val error = assertFailsWith<Exception> {
-            factory.create("infergenic/qwen3:4b").generateEmbedding("hello", "qwen3:4b")
-        }
+        runTest {
+            val error = assertFailsWith<Exception> {
+                factory.create("infergenic/qwen3:4b").generateEmbedding("hello", "qwen3:4b")
+            }
 
-        assertTrue(
-            error.message.orEmpty().contains("not an embedding model"),
-            "the user must learn the model is the wrong kind, got: ${error.message}"
-        )
+            assertTrue(
+                error.message.orEmpty().contains("not an embedding model"),
+                "the user must learn the model is the wrong kind, got: ${error.message}"
+            )
+        }
     }
 
     private fun embeddingClient(onRequest: (String) -> Unit) = HttpClient(MockEngine { request ->
