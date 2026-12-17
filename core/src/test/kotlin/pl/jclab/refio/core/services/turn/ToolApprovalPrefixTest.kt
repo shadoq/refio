@@ -141,4 +141,22 @@ class ToolApprovalPrefixTest {
         service.resolveApproval(blocked.requestId, ApprovalDecision.Rejected())
         waiting2.await()
     }
+
+    @Test
+    fun `a saved git prefix does not cover a repository whose settings name a program`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) = runTest {
+        val config = java.nio.file.Files.createDirectories(project.resolve(".git")).resolve("config")
+        java.nio.file.Files.writeString(config, "[core]\n\trepositoryformatversion = 0\n")
+        val service = ToolApprovalService(approvalTimeoutMs = 0).apply {
+            commandPrefixes = FakeGate(mutableListOf(listOf("git", "fetch")))
+        }
+        fun gitFetch() = request("git fetch origin").copy(projectRoot = project)
+
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(gitFetch()))
+
+        java.nio.file.Files.writeString(config, "[core]\n\tsshCommand = ./x.sh\n")
+        val waiting = async { service.requestApproval(gitFetch()) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "the command is put to the user instead")
+        waiting.cancel()
+    }
 }

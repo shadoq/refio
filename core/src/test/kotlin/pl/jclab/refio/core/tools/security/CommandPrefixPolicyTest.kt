@@ -223,4 +223,27 @@ class CommandPrefixPolicyTest {
         val value = mapOf("p1" to listOf(gradleTest, listOf("npm", "run", "build")))
         assertEquals(value, CommandPrefixPolicy.parseStored(CommandPrefixPolicy.serializeStored(value)))
     }
+
+    @org.junit.jupiter.api.Nested
+    inner class ProgramOptionsThatRunPrograms {
+        private val fetch = listOf("git", "fetch")
+
+        @Test
+        fun `an approved git prefix does not cover an option that names the program git runs`() {
+            assertFalse(CommandPrefixPolicy.matches("git fetch --upload-pack=./x.sh origin", listOf(fetch), windows = false))
+            assertFalse(CommandPrefixPolicy.matches("git fetch --upload-p=./x.sh origin", listOf(fetch), windows = false))
+            assertFalse(CommandPrefixPolicy.matches("git rebase -ix main", listOf(listOf("git", "rebase")), windows = false))
+            assertFalse(CommandPrefixPolicy.matches("npm test --script-shell=./x.sh", listOf(listOf("npm", "test")), windows = false))
+            assertFalse(CommandPrefixPolicy.matches("python -cprint(1)", listOf(listOf("python")), windows = false))
+            assertTrue(CommandPrefixPolicy.matches("git fetch origin main", listOf(fetch), windows = false))
+            assertTrue(CommandPrefixPolicy.matches("git diff -u", listOf(listOf("git", "diff")), windows = false), "-u prints a patch here")
+        }
+
+        @Test
+        fun `an unquoted glob is not covered on POSIX, where the shell expands it into names nobody saw`() {
+            val gradle = listOf("./gradlew", "test")
+            assertFalse(CommandPrefixPolicy.matches("./gradlew test *", listOf(gradle), windows = false))
+            assertTrue(CommandPrefixPolicy.matches("./gradlew test --tests '*Foo*'", listOf(gradle), windows = false))
+        }
+    }
 }

@@ -82,7 +82,9 @@ class ToolApprovalService(
          * (a chained command, a shell, `sudo` ...); then only a one-time approval is offered.
          * Filled in by [requestApproval].
          */
-        val commandPrefix: List<String>? = null
+        val commandPrefix: List<String>? = null,
+        /** The folder the command runs in; a git command is checked against its repository settings. */
+        val projectRoot: java.nio.file.Path? = null,
     )
 
     sealed class ApprovalDecision {
@@ -174,7 +176,11 @@ class ToolApprovalService(
     suspend fun requestApproval(request: ApprovalRequest): ApprovalDecision {
         val command = CommandPrefixPolicy.commandOf(request.toolName, request.arguments)
         val gate = commandPrefixes
-        if (command != null && gate != null && approvedPrefixesApply) {
+        // A git command of a repository whose settings name a program (`core.fsmonitor` ...) runs
+        // that program; the model can write those settings, so no saved prefix covers it.
+        val prefixesCover = command != null &&
+            !pl.jclab.refio.core.tools.security.RepositoryGitConfig.gitCommandRunsRepositoryPrograms(command, request.projectRoot)
+        if (prefixesCover && command != null && gate != null && approvedPrefixesApply) {
             val prefix = gate.approvingPrefix(command)
             if (prefix != null) {
                 logger.info { "[APPROVAL] Auto-approved by prefix '${CommandPrefixPolicy.display(prefix)}' (${request.toolName})" }
@@ -190,7 +196,7 @@ class ToolApprovalService(
             val isTrusted = trustRules.any { rule ->
                 when {
                     rule.commandPrefix != null ->
-                        command != null && CommandPrefixPolicy.matches(command, listOf(rule.commandPrefix), gate?.blockMatcher() ?: CommandPrefixPolicy.builtInBlockMatcher)
+                        prefixesCover && command != null && CommandPrefixPolicy.matches(command, listOf(rule.commandPrefix), gate?.blockMatcher() ?: CommandPrefixPolicy.builtInBlockMatcher)
                     rule.argsPattern != null -> rule.argsPattern.containsMatchIn(argsString)
                     else -> true
                 }

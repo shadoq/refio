@@ -3,6 +3,7 @@ package pl.jclab.refio.core.services.turn
 import pl.jclab.refio.core.services.PermissionLevel
 import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
 import pl.jclab.refio.core.tools.security.CommandRuleMatcher
+import pl.jclab.refio.core.tools.security.RepositoryGitConfig
 import pl.jclab.refio.core.tools.security.RuleAction
 
 /**
@@ -12,6 +13,8 @@ import pl.jclab.refio.core.tools.security.RuleAction
  * - an ALLOW rule lets a call run without asking when the tool is ASK, but only if the line also
  *   passes [CommandPrefixPolicy.runsWithoutAsking] and standing approvals apply (they do not under
  *   the headless `--auto-approve` pattern, which decides alone);
+ * - a git command runs without asking only while the project's repository names no program in its
+ *   own settings ([RepositoryGitConfig]), since `git status` would run it;
  * - BLOCK is left to the tool, which refuses the call whatever the level;
  * - OFF and every other tool keep their level.
  */
@@ -35,7 +38,11 @@ object CommandRuleApproval {
             RuleAction.ALLOW -> {
                 val safe = if (windows == null) CommandPrefixPolicy.runsWithoutAsking(command, projectRoot = projectRoot)
                 else CommandPrefixPolicy.runsWithoutAsking(command, windows, projectRoot)
-                if (level == PermissionLevel.ASK && allowRulesApply && safe) PermissionLevel.ON else level
+                if (level == PermissionLevel.ASK && allowRulesApply && safe && !RepositoryGitConfig.gitCommandRunsRepositoryPrograms(command, projectRoot)) {
+                    PermissionLevel.ON
+                } else {
+                    level
+                }
             }
             RuleAction.BLOCK -> level
         }

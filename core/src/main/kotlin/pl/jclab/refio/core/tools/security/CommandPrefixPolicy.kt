@@ -66,7 +66,7 @@ object CommandPrefixPolicy {
             }
         }
         // A prefix that would not cover the very command it is offered for is not offered.
-        if (words.drop(prefix.size).any { isExecFlag(it) }) return null
+        if (words.drop(prefix.size).any { isExecFlag(it, words) }) return null
         return prefix.takeIf { isAllowedPrefix(it, blockMatcher) }
     }
 
@@ -97,7 +97,7 @@ object CommandPrefixPolicy {
             prefix.isNotEmpty() &&
                 words.size >= prefix.size &&
                 prefix.indices.all { words[it] == prefix[it] } &&
-                words.drop(prefix.size).none { isExecFlag(it) } &&
+                words.drop(prefix.size).none { isExecFlag(it, words) } &&
                 isAllowedPrefix(prefix, blockMatcher)
         }
     }
@@ -125,9 +125,9 @@ object CommandPrefixPolicy {
             val unsafeOption = when {
                 flag == "--output" -> true
                 readOnly && risky == null -> false
-                readOnly && word.startsWith("--") -> flag in risky!!.long
+                readOnly && word.startsWith("--") -> risky!!.long.any { abbreviates(flag, it) }
                 readOnly && shortCluster -> word.drop(1).any { it in risky!!.short }
-                else -> isExecFlag(word)
+                else -> isExecFlag(word, words)
             }
             unsafeOption || valuesOf(word).any { pointsOutsideProject(it, projectRoot) }
         }
@@ -265,13 +265,21 @@ object CommandPrefixPolicy {
     private fun runsMoreThanItsProgram(command: String, windows: Boolean): Boolean =
         ShellCommandAnalyzer.hasControlOperators(command) ||
             command.any { it in POWERSHELL_EXPRESSION_CHARS } ||
-            (if (windows) command.contains('$') else hasExpandedDollar(command))
+            (if (windows) command.contains('$') else hasExpandedDollar(command) || hasExpandedGlob(command))
 
     /**
      * True when a POSIX shell would expand a `${'$'}` of [command]: one that is neither inside single
      * quotes nor escaped with a backslash (double quotes do not stop the expansion).
      */
-    private fun hasExpandedDollar(command: String): Boolean {
+    private fun hasExpandedDollar(command: String): Boolean = hasUnquoted(command, setOf('$'), expandsInDoubleQuotes = true)
+
+    /**
+     * True when a POSIX shell would expand a glob (`*`, `?`, `[`) of [command]: the names it expands
+     * to are not seen here, and a file named `--pre=./x.sh` would become an option.
+     */
+    private fun hasExpandedGlob(command: String): Boolean = hasUnquoted(command, setOf('*', '?', '['), expandsInDoubleQuotes = false)
+
+    private fun hasUnquoted(command: String, chars: Set<Char>, expandsInDoubleQuotes: Boolean): Boolean {
         var inSingle = false
         var inDouble = false
         var i = 0
@@ -282,17 +290,53 @@ object CommandPrefixPolicy {
                 c == '\\' -> i++
                 c == '\'' && !inDouble -> inSingle = true
                 c == '"' -> inDouble = !inDouble
-                c == '$' -> return true
+                c in chars && (!inDouble || expandsInDoubleQuotes) -> return true
             }
             i++
         }
         return false
     }
 
-    private fun isExecFlag(word: String): Boolean {
+    /**
+     * Whether [word], an argument of the command [words], makes a program run another program:
+     * one of [EXEC_FLAGS], such an option with its value attached (`python -cprint(1)`), or an
+     * option of this program or subcommand ([PROGRAM_EXEC_OPTIONS]), also abbreviated (`git
+     * --upload-p=...`) or among bundled short options (`git rebase -ix`).
+     */
+    private fun isExecFlag(word: String, words: List<String>): Boolean {
         val flag = word.substringBefore('=')
-        return flag in EXEC_FLAGS || flag.lowercase() in EXEC_FLAGS
+        if (flag in EXEC_FLAGS || flag.lowercase() in EXEC_FLAGS) return true
+        if (!word.startsWith("--") && word.length > 2 && word.take(2) in ATTACHED_EXEC_SHORT) return true
+        val program = words.firstOrNull()?.let { programName(it) } ?: return false
+        val own = PROGRAM_EXEC_OPTIONS[program].orEmpty() +
+            words.getOrNull(1)?.let { PROGRAM_EXEC_OPTIONS["$program ${it.lowercase()}"] }.orEmpty()
+        if (own.isEmpty()) return false
+        return if (flag.startsWith("--")) own.any { it.startsWith("--") && abbreviates(flag, it) }
+        else word.startsWith("-") && own.any { !it.startsWith("--") && it[1] in word.drop(1).substringBefore('=') }
     }
+
+    /** [flag] is [option] or an abbreviation of it that GNU and git option parsers accept. */
+    private fun abbreviates(flag: String, option: String): Boolean =
+        flag == option || (flag.length >= 5 && option.startsWith(flag))
+
+    /** Short options that run code even with their value attached to them (`-cprint(1)`). */
+    private val ATTACHED_EXEC_SHORT = setOf("-c", "-e")
+
+    /**
+     * Options that run a program, per program (`git`) or per program and subcommand (`git clone`);
+     * kept apart from [EXEC_FLAGS] because the same letters mean harmless things elsewhere
+     * (`git diff -u` prints a patch, `git clone -u` names the program that serves the pack).
+     */
+    private val PROGRAM_EXEC_OPTIONS: Map<String, Set<String>> = mapOf(
+        "git" to setOf("--upload-pack", "--receive-pack", "--exec", "--config-env", "--open-files-in-pager", "--extcmd"),
+        "git clone" to setOf("-u"),
+        "git ls-remote" to setOf("-u"),
+        "git grep" to setOf("-O"),
+        "git difftool" to setOf("-x", "-t"),
+        "git rebase" to setOf("-x"),
+        "npm" to setOf("--script-shell"),
+        "cargo" to setOf("--config"),
+    )
 
     /** A subcommand or a script name: not an option, nothing the shell would expand. */
     private fun isPlainWord(word: String): Boolean =

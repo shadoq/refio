@@ -1128,7 +1128,8 @@ class TurnToolExecutor(
                     toolName = toolCall.name,
                     arguments = argumentsMap,
                     description = buildToolDescription(toolCall),
-                    proposedChange = proposedChangeBuilder?.build(toolCall.name, argumentsMap)
+                    proposedChange = proposedChangeBuilder?.build(toolCall.name, argumentsMap),
+                    projectRoot = projectRoot,
                 )
 
                 val decision = approvalService.requestApproval(request)

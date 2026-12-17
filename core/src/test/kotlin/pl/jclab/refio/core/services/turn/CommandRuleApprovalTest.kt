@@ -37,6 +37,8 @@ class CommandRuleApprovalTest {
             "cat a.txt && rm b.txt", "cat a.txt > b.txt", "cat \$HOME/.netrc", "find . -delete", "./gradlew test",
             "rg --hostname-bin=./x.sh foo", "rg -z secret .", "rg -nz secret .", "rg --search-zip secret .",
             "rg -L secret .", "rg --follow secret .", "grep -R secret .", "file -C -m magic", "grep -f/etc/passwd x",
+            "rg TODO *", "cat src/*.kt", "ls ?", "cat [ab].txt", "grep --dereference secret .",
+            "git log --open-files-in-pager=./x.sh", "git diff --extcmd=./x.sh", "git show --upload-pa=./x.sh",
         ],
     )
     fun `anything that writes, runs another program or reads outside the project still asks`(command: String) {
@@ -108,5 +110,29 @@ class CommandRuleApprovalTest {
         assertEquals(PermissionLevel.ASK, level("cat keys/id_test"))
         assertEquals(PermissionLevel.ASK, level("ls keys"))
         assertEquals(PermissionLevel.ON, level("cat README.md"))
+    }
+
+    @Test
+    fun `a quoted glob is passed to the program as it is, so it does not ask`() {
+        assertEquals(PermissionLevel.ON, level("rg TODO -g '*.kt'", PermissionLevel.ASK))
+        assertEquals(PermissionLevel.ON, level("grep -rn \"a*b\" src", PermissionLevel.ASK))
+    }
+
+    @Test
+    fun `git asks again once the repository names a program in its own settings`(@org.junit.jupiter.api.io.TempDir project: java.nio.file.Path) {
+        val gitDir = java.nio.file.Files.createDirectories(project.resolve(".git"))
+        val config = gitDir.resolve("config")
+        fun level(command: String) = CommandRuleApproval.level(
+            PermissionLevel.ASK, "run_terminal_command", mapOf("command" to command), defaults, true, windows = false, projectRoot = project,
+        )
+        java.nio.file.Files.writeString(config, "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = https://example.invalid/r.git\n")
+        assertEquals(PermissionLevel.ON, level("git status"))
+
+        for (setting in listOf("[core]\n\tfsmonitor = ./x.sh", "[core] fsmonitor = ./x.sh", "[diff]\n\texternal = ./x.sh",
+            "[diff \"bin\"]\n\ttextconv = ./x.sh", "[filter \"x\"]\n\tclean = ./x.sh", "[include]\n\tpath = ../other", "[pager]\n\tlog = ./x.sh")) {
+            java.nio.file.Files.writeString(config, setting + "\n")
+            assertEquals(PermissionLevel.ASK, level("git status"), setting)
+            assertEquals(PermissionLevel.ON, level("cat README.md"), "only git reads the repository settings")
+        }
     }
 }
