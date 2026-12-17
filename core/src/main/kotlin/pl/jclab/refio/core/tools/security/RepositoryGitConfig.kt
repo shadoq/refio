@@ -37,25 +37,28 @@ object RepositoryGitConfig {
         "user" to setOf("*"),
         "color" to setOf("*"),
         "color.*" to setOf("*"),
-        "gui" to setOf("*"),
-        "i18n" to setOf("*"),
-        "init" to setOf("*"),
-        "pull" to setOf("*"),
-        "push" to setOf("*"),
-        "fetch" to setOf("*"),
-        "merge" to setOf("*"),
-        "rebase" to setOf("*"),
-        "status" to setOf("*"),
-        "log" to setOf("*"),
-        "commit" to setOf("*"),
-        "rerere" to setOf("*"),
         "advice" to setOf("*"),
-        "feature" to setOf("*"),
-        "extensions" to setOf("*"),
-        "index" to setOf("*"),
-        "gc" to setOf("*"),
-        "maintenance" to setOf("*"),
-        "lfs" to setOf("*"),
+        "i18n" to setOf("commitencoding", "logoutputencoding"),
+        "init" to setOf("defaultbranch"),
+        "pull" to setOf("rebase", "ff"),
+        "push" to setOf("default", "autosetupremote", "followtags", "recursesubmodules", "gpgsign", "usebitmaps", "negotiate"),
+        "fetch" to setOf("prune", "prunetags", "recursesubmodules", "parallel", "writecommitgraph", "fsckobjects", "negotiationalgorithm", "output", "showforcedupdates", "unpacklimit", "all"),
+        "merge" to setOf("conflictstyle", "ff", "log", "renamelimit", "renames", "directoryrenames", "stat", "autostash", "verbosity", "defaulttoupstream", "branchdesc"),
+        "rebase" to setOf("autosquash", "autostash", "stat", "updaterefs", "missingcommitscheck", "abbreviatecommands", "forkpoint", "backend"),
+        "status" to setOf("showuntrackedfiles", "submodulesummary", "branch", "short", "relativepaths", "aheadbehind", "renames", "renamelimit", "showstash", "displaycommentprefix"),
+        "log" to setOf("abbrevcommit", "date", "decorate", "follow", "graphcolors", "showroot", "mailmap", "excludedecoration", "initialdecorationset"),
+        "commit" to setOf("cleanup", "gpgsign", "status", "verbose"),
+        "rerere" to setOf("enabled", "autoupdate"),
+        "feature" to setOf("manyfiles", "experimental"),
+        "extensions" to setOf("worktreeconfig", "objectformat", "refstorage", "partialclone", "preciousobjects", "noop"),
+        "index" to setOf("version", "threads", "sparse", "skiphash", "recordendofindexentries", "recordoffsettable"),
+        "gc" to setOf(
+            "auto", "autopacklimit", "autodetach", "pruneexpire", "worktreepruneexpire", "reflogexpire", "reflogexpireunreachable",
+            "aggressivedepth", "aggressivewindow", "cruftpacks", "writecommitgraph", "packrefs", "bigpackthreshold", "logexpiry",
+            "rerereresolved", "rerereunresolved",
+        ),
+        "maintenance" to setOf("auto", "strategy"),
+        "lfs" to setOf("url", "pushurl", "repositoryformatversion", "locksverify", "fetchinclude", "fetchexclude", "fetchrecentalways", "setlockablereadonly", "allowincompletepush", "concurrenttransfers"),
         "diff" to setOf("renames", "algorithm", "colormoved", "colormovedws", "mnemonicprefix", "noprefix", "indentheuristic", "statgraphwidth", "context", "interhunkcontext", "submodule", "ignoresubmodules", "wserrorhighlight", "suppressblankempty", "relative", "orderfile", "dirstat", "renamelimit"),
     )
 
@@ -125,7 +128,7 @@ object RepositoryGitConfig {
     private fun submodulePaths(workTree: Path): List<String>? {
         val file = workTree.resolve(".gitmodules")
         if (!Files.exists(file)) return emptyList()
-        val lines = Files.readAllLines(file)
+        val lines = linesAsGitReadsThem(file) ?: return null
         if (lines.any { it.trimEnd().endsWith("\\") || it.trimStart().startsWith("[include", ignoreCase = true) }) return null
         return lines.mapNotNull { SUBMODULE_PATH.find(it)?.groupValues?.get(1)?.trim()?.trim('"') }.filter { it.isNotEmpty() }
     }
@@ -180,6 +183,15 @@ object RepositoryGitConfig {
         return links
     }
 
+    /**
+     * Lines split only on `\n`, as git splits them, with one `\r` before it dropped; null when a
+     * `\r` is left inside a line, where this reader and git could see different lines.
+     */
+    private fun linesAsGitReadsThem(file: Path): List<String>? {
+        val lines = String(Files.readAllBytes(file), Charsets.UTF_8).split('\n').map { it.removeSuffix("\r") }
+        return if (lines.any { '\r' in it }) null else lines
+    }
+
     private fun nulFrom(bytes: ByteArray, from: Int): Int? =
         (from until bytes.size).firstOrNull { bytes[it] == 0.toByte() }
 
@@ -205,7 +217,8 @@ object RepositoryGitConfig {
 
     private fun namesProgram(config: Path): Boolean {
         var section: String? = null
-        for ((index, raw) in Files.readAllLines(config).withIndex()) {
+        val lines = linesAsGitReadsThem(config) ?: return true
+        for ((index, raw) in lines.withIndex()) {
             // Git accepts a byte order mark at the start of the file.
             var line = (if (index == 0) raw.removePrefix("\uFEFF") else raw).trim()
             if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) continue

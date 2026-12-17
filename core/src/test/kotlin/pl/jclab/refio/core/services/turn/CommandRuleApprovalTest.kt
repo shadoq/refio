@@ -131,7 +131,8 @@ class CommandRuleApprovalTest {
         for (setting in listOf("[core]\n\tfsmonitor = ./x.sh", "[core] fsmonitor = ./x.sh", "[diff]\n\texternal = ./x.sh",
             "[diff \"bin\"]\n\ttextconv = ./x.sh", "[filter \"x\"]\n\tclean = ./x.sh", "[include]\n\tpath = ../other", "[pager]\n\tlog = ./x.sh",
             "[core]\n\talternateRefsCommand = ./x.sh", "[remote \"o\"]\n\tvcs = x", "[url \"ext::./x.sh\"]\n\tinsteadOf = https://",
-            "[core]\n\tfilemode = true\n[some \"new\"]\n\tsetting = ./x.sh", "[core]\n\tfilemode = true \\\n\tfsmonitor = ./x.sh")) {
+            "[core]\n\tfilemode = true\n[some \"new\"]\n\tsetting = ./x.sh", "[core]\n\tfilemode = true \\\n\tfsmonitor = ./x.sh",
+            "[gc]\n\trecentObjectsHook = ./x.sh", "[init]\n\ttemplateDir = ./t", "[merge]\n\ttool = x", "[core]\n\t# note\r\tfilemode = false")) {
             java.nio.file.Files.writeString(config, setting + "\n")
             assertEquals(PermissionLevel.ASK, level("git status"), setting)
             assertEquals(PermissionLevel.ON, level("cat README.md"), "only git reads the repository settings")
@@ -150,6 +151,12 @@ class CommandRuleApprovalTest {
         assertEquals(
             PermissionLevel.ON,
             CommandRuleApproval.level(PermissionLevel.ASK, "run_terminal_command", mapOf("command" to "git status"), defaults, true, windows = false, projectRoot = project),
+        )
+        java.nio.file.Files.writeString(gitDir.resolve("config"), "[core]\r\n\tfilemode = false\r\n[gc]\r\n\tauto = 0\r\n")
+        assertEquals(
+            PermissionLevel.ON,
+            CommandRuleApproval.level(PermissionLevel.ASK, "run_terminal_command", mapOf("command" to "git status"), defaults, true, windows = false, projectRoot = project),
+            "Windows line endings are read as git reads them",
         )
     }
 
