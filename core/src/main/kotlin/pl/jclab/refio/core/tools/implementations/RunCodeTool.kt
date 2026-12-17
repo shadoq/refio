@@ -7,14 +7,18 @@ import pl.jclab.refio.core.services.ProcessTreeTracker
 import pl.jclab.refio.core.tools.PathSandbox
 import pl.jclab.refio.core.tools.base.Tool
 import pl.jclab.refio.core.tools.base.ToolCategory
+import pl.jclab.refio.core.tools.base.ToolInternalParams
 import pl.jclab.refio.core.tools.base.ToolMode
 import pl.jclab.refio.core.tools.base.ToolResult
+import pl.jclab.refio.core.security.ChildEnvironment
 import pl.jclab.refio.core.security.ExecutionIntent
 import pl.jclab.refio.core.security.ExecutionIsolationMode
 import pl.jclab.refio.core.security.ExecutionIsolationUnavailable
 import pl.jclab.refio.core.security.ExecutionPolicy
 import pl.jclab.refio.core.security.ExecutionSandbox
 import pl.jclab.refio.core.security.HostExecutionSandbox
+import pl.jclab.refio.core.security.IsolationLevel
+import pl.jclab.refio.core.security.sandbox.SandboxDenialHint
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -35,7 +39,10 @@ private val logger = dualLogger("RunCodeTool")
  * 4. Cleans up temporary file
  *
  * Security:
- * - Runs within project sandbox
+ * - Under an OS sandbox where [executionSandbox] provides one (macOS `sandbox-exec`, Linux `bwrap`):
+ *   writes only in the project and a private temp dir, credentials unreadable, network only
+ *   when no-egress is off
+ * - Otherwise runs with the user's rights; secret-looking variables are removed from its environment
  * - Timeout enforced (120s default)
  * - Output size limited (200KB)
  */
@@ -48,16 +55,31 @@ class RunCodeTool(
      */
     private val executionSandbox: ExecutionSandbox = HostExecutionSandbox { ExecutionIsolationMode.OFF },
     private val timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS,
-    private val maxOutputSize: Int = DEFAULT_MAX_OUTPUT_SIZE
+    private val maxOutputSize: Int = DEFAULT_MAX_OUTPUT_SIZE,
+    /** Takes secret-looking variables out of the script's environment. */
+    private val childEnvironment: ChildEnvironment = ChildEnvironment(),
+    /** Extra directories the user lets sandboxed code write to; read on every call. */
+    private val extraWritableRoots: () -> List<java.nio.file.Path> = { emptyList() },
+    /** Whether the script may reach the network for this task; false when no-egress is on. */
+    private val networkAllowed: (taskId: String?) -> Boolean = { true },
 ) : Tool {
 
     override val name = "run_code"
     override val description = "Execute Python, JavaScript, or Kotlin script inline."
     override val mode = ToolMode.WRITE
     override val category = ToolCategory.DATA_PRODUCING
-    override val selectionHint =
-        "Sandboxed data processing/calculations/API calls (Python/JS/Kotlin). " +
-        "Prefer over run_terminal_command for cross-platform logic — no shell quoting issues."
+    // Worked out once per session: the backend of a machine does not change while Refio runs, and a
+    // hint that changes between turns would only confuse the model.
+    override val selectionHint: String by lazy {
+        if (executionSandbox.isolationLevel == IsolationLevel.OS_SANDBOX) {
+            "Data processing and calculations (Python/JS/Kotlin) in a sandbox: writes only inside the " +
+                "project. " +
+                "Prefer over run_terminal_command for cross-platform logic - no shell quoting issues."
+        } else {
+            "Data processing and calculations (Python/JS/Kotlin), run without isolation with the " +
+                "user's rights. Prefer over run_terminal_command for cross-platform logic - no shell quoting issues."
+        }
+    }
 
     override fun validateParams(params: Map<String, Any>) {
         val language = languageOf(params)
@@ -113,167 +135,199 @@ class RunCodeTool(
             val command = langConfig.buildCommand(tempFileName)
             val shellCommand = getShellCommand(command)
 
-            val processBuilder = executionSandbox.newProcessBuilder(
+            val prepared = executionSandbox.prepare(
                 shellCommand,
-                ExecutionPolicy(
-                    intent = ExecutionIntent.MODEL_AUTHORED,
-                    workingDirectory = workingDir,
-                    writableRoots = listOf(workingDir),
-                    networkAllowed = false,
+                ExecutionPolicy.forModelCode(
+                    workingDir,
+                    extraWritableRoots = extraWritableRoots(),
+                    networkAllowed = networkAllowed(params[ToolInternalParams.TASK_ID] as? String),
                 ),
-            ).redirectErrorStream(true)
-            // Force UTF-8 stdio so non-ASCII (e.g. Polish) output is not mangled by the platform
-            // default code page (Windows uses CP1250/CP852; the JVM reads UTF-8 since JEP 400).
-            // PYTHONUTF8 additionally makes Python read source/data files as UTF-8 by default.
-            processBuilder.environment().apply {
-                put("PYTHONUTF8", "1")
-                put("PYTHONIOENCODING", "utf-8")
-            }
-            val process = processBuilder.start()
+            )
+            // Closing deletes the run's private temp dir, also after a timeout or a failed start.
+            prepared.use {
+                val confinement = prepared.confinement
+                val processBuilder = prepared.processBuilder.redirectErrorStream(true)
+                // Force UTF-8 stdio so non-ASCII (e.g. Polish) output is not mangled by the platform
+                // default code page (Windows uses CP1250/CP852; the JVM reads UTF-8 since JEP 400).
+                // PYTHONUTF8 additionally makes Python read source/data files as UTF-8 by default.
+                processBuilder.environment().apply {
+                    put("PYTHONUTF8", "1")
+                    put("PYTHONIOENCODING", "utf-8")
+                }
+                val removedVariables = childEnvironment.scrub(processBuilder.environment())
+                if (removedVariables.isNotEmpty()) {
+                    logger.debug { "Removed from the script's environment: ${removedVariables.joinToString(", ")}" }
+                }
+                val process = processBuilder.start()
 
-            // The script runs under a shell, and anything it spawns inherits stdout. Killing only
-            // the shell leaves that child holding the pipe open, so retain the descendant tree.
-            val processTree = ProcessTreeTracker(process, threadName = "run-code-descendants")
+                // The script runs under a shell, and anything it spawns inherits stdout. Killing only
+                // the shell leaves that child holding the pipe open, so retain the descendant tree.
+                val processTree = ProcessTreeTracker(process, threadName = "run-code-descendants")
 
-            // Drain on a plain daemon thread: a blocking pipe read ignores coroutine cancellation,
-            // and as a child coroutine it would keep this withContext from ever returning.
-            val outputBuffer = StringBuilder()
-            val hardBufferCap = (maxOutputSize + 4096).coerceAtLeast(16_384)
-            val reader = thread(isDaemon = true, name = "run-code-reader") {
-                try {
-                    process.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
-                        val buffer = CharArray(READER_CHUNK_CHARS)
-                        while (true) {
-                            val read = br.read(buffer)
-                            if (read < 0) {
-                                break
-                            }
-                            synchronized(outputBuffer) {
-                                val remaining = hardBufferCap - outputBuffer.length
-                                if (remaining > 0) {
-                                    outputBuffer.append(buffer, 0, minOf(read, remaining))
+                // Drain on a plain daemon thread: a blocking pipe read ignores coroutine cancellation,
+                // and as a child coroutine it would keep this withContext from ever returning.
+                val outputBuffer = StringBuilder()
+                val hardBufferCap = (maxOutputSize + 4096).coerceAtLeast(16_384)
+                val reader = thread(isDaemon = true, name = "run-code-reader") {
+                    try {
+                        process.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
+                            val buffer = CharArray(READER_CHUNK_CHARS)
+                            while (true) {
+                                val read = br.read(buffer)
+                                if (read < 0) {
+                                    break
+                                }
+                                synchronized(outputBuffer) {
+                                    val remaining = hardBufferCap - outputBuffer.length
+                                    if (remaining > 0) {
+                                        outputBuffer.append(buffer, 0, minOf(read, remaining))
+                                    }
                                 }
                             }
                         }
+                    } catch (streamClosed: Exception) {
+                        // Stream was closed (e.g. process tree destroyed) - stop draining.
                     }
-                } catch (streamClosed: Exception) {
-                    // Stream was closed (e.g. process tree destroyed) - stop draining.
                 }
-            }
 
-            fun snapshotOutput(): String = synchronized(outputBuffer) { outputBuffer.toString() }
+                fun snapshotOutput(): String = synchronized(outputBuffer) { outputBuffer.toString() }
 
-            val completed = process.waitFor(effectiveTimeout, TimeUnit.SECONDS)
-            processTree.close()
+                val completed = process.waitFor(effectiveTimeout, TimeUnit.SECONDS)
+                processTree.close()
 
-            if (!completed) {
-                processTree.destroyTree()
-                reader.join(READER_FINAL_GRACE_MS)
-                // Capture partial output instead of discarding it
-                val partialOutput = snapshotOutput()
+                if (!completed) {
+                    processTree.destroyTree()
+                    reader.join(READER_FINAL_GRACE_MS)
+                    // Capture partial output instead of discarding it
+                    val partialOutput = snapshotOutput()
+                    val duration = (System.currentTimeMillis() - startTime).toInt()
+
+                    logger.warn { "Code execution timed out after ${effectiveTimeout}s, partial output=${partialOutput.length} chars" }
+
+                    val truncatedPartial = if (partialOutput.length > maxOutputSize) {
+                        partialOutput.take(maxOutputSize) + "\n\n... (output truncated)"
+                    } else {
+                        partialOutput
+                    }
+
+                    val removedOnTimeout = prepared.removeCreatedProtectedEntries()
+                    val message = buildString {
+                        append("Code execution timed out after $effectiveTimeout seconds.")
+                        if (truncatedPartial.isNotBlank()) {
+                            append("\n\nPartial output before timeout:\n")
+                            append(truncatedPartial)
+                        }
+                        SandboxDenialHint.removedEntriesNote(removedOnTimeout)?.let { append("\n\n").append(it) }
+                    }
+
+                    return@withContext ToolResult(
+                        success = false,
+                        output = message,
+                        exitCode = -1,
+                        durationMs = duration,
+                        metadata = mapOf(
+                            "language" to language,
+                            "timed_out" to true,
+                            "timeout_seconds" to effectiveTimeout,
+                            "partial_output_length" to partialOutput.length,
+                            "sandboxed" to (confinement != null),
+                        )
+                    )
+                }
+
+                // The script exited, but a child it left running may still hold stdout open.
+                reader.join(READER_DRAIN_GRACE_MS)
+                if (reader.isAlive) {
+                    logger.warn { "Code exited but left a child holding stdout open; killing surviving process tree" }
+                    processTree.destroyTree()
+                    reader.join(READER_FINAL_GRACE_MS)
+                }
+
+                val output = snapshotOutput()
+                val exitCode = process.exitValue()
+                val removedProtected = prepared.removeCreatedProtectedEntries()
+                if (removedProtected.isNotEmpty()) {
+                    logger.warn { "[EXECUTION_ISOLATION] Model code created protected entries, removed: $removedProtected" }
+                }
+                val sandboxNotes = listOfNotNull(
+                    SandboxDenialHint.note(confinement, exitCode, output),
+                    SandboxDenialHint.removedEntriesNote(removedProtected),
+                )
                 val duration = (System.currentTimeMillis() - startTime).toInt()
 
-                logger.warn { "Code execution timed out after ${effectiveTimeout}s, partial output=${partialOutput.length} chars" }
-
-                val truncatedPartial = if (partialOutput.length > maxOutputSize) {
-                    partialOutput.take(maxOutputSize) + "\n\n... (output truncated)"
-                } else {
-                    partialOutput
-                }
-
-                val message = buildString {
-                    append("Code execution timed out after $effectiveTimeout seconds.")
-                    if (truncatedPartial.isNotBlank()) {
-                        append("\n\nPartial output before timeout:\n")
-                        append(truncatedPartial)
-                    }
-                }
-
-                return@withContext ToolResult(
-                    success = false,
-                    output = message,
-                    exitCode = -1,
-                    durationMs = duration,
-                    metadata = mapOf(
-                        "language" to language,
-                        "timed_out" to true,
-                        "timeout_seconds" to effectiveTimeout,
-                        "partial_output_length" to partialOutput.length
+                // For large outputs: persist the FULL stdout to a file inside the project
+                // sandbox and feed only a head/tail snippet back to the LLM. This stops the
+                // summarizer from collapsing structured outputs to useless prose and gives
+                // the model an explicit way to retrieve more via read_file.
+                var savedPath: String? = null
+                var savedFullSize: Int? = null
+                val shownOutput = if (output.length > maxOutputSize) {
+                    // Hard cap (200 KB) — save full output, return head only.
+                    val snapshot = saveOutputSnapshot(workingDir, output)
+                    savedPath = snapshot
+                    savedFullSize = output.length
+                    buildLargeOutputMessage(
+                        head = output.take(LARGE_OUTPUT_HEAD_CHARS),
+                        tail = output.takeLast(LARGE_OUTPUT_TAIL_CHARS),
+                        fullSize = output.length,
+                        path = snapshot,
+                        capExceeded = true
                     )
-                )
-            }
-
-            // The script exited, but a child it left running may still hold stdout open.
-            reader.join(READER_DRAIN_GRACE_MS)
-            if (reader.isAlive) {
-                logger.warn { "Code exited but left a child holding stdout open; killing surviving process tree" }
-                processTree.destroyTree()
-                reader.join(READER_FINAL_GRACE_MS)
-            }
-
-            val output = snapshotOutput()
-            val exitCode = process.exitValue()
-            val duration = (System.currentTimeMillis() - startTime).toInt()
-
-            // For large outputs: persist the FULL stdout to a file inside the project
-            // sandbox and feed only a head/tail snippet back to the LLM. This stops the
-            // summarizer from collapsing structured outputs to useless prose and gives
-            // the model an explicit way to retrieve more via read_file.
-            var savedPath: String? = null
-            var savedFullSize: Int? = null
-            val displayOutput = if (output.length > maxOutputSize) {
-                // Hard cap (200 KB) — save full output, return head only.
-                val snapshot = saveOutputSnapshot(workingDir, output)
-                savedPath = snapshot
-                savedFullSize = output.length
-                buildLargeOutputMessage(
-                    head = output.take(LARGE_OUTPUT_HEAD_CHARS),
-                    tail = output.takeLast(LARGE_OUTPUT_TAIL_CHARS),
-                    fullSize = output.length,
-                    path = snapshot,
-                    capExceeded = true
-                )
-            } else if (output.length > LARGE_OUTPUT_AUTOSAVE_THRESHOLD) {
-                // Soft threshold (8 KB) — save full output but ALSO return everything,
-                // so the model can use it directly OR re-read later. The summarizer is
-                // told not to crush this since the file path is already in the message.
-                val snapshot = saveOutputSnapshot(workingDir, output)
-                savedPath = snapshot
-                savedFullSize = output.length
-                output + buildString {
-                    append("\n\n[NOTE: full output (${output.length} chars) also saved to ")
-                    append("`$snapshot`. If this gets summarised later, re-read with ")
-                    append("read_file(path=\"$snapshot\") to recover the raw data.]")
+                } else if (output.length > LARGE_OUTPUT_AUTOSAVE_THRESHOLD) {
+                    // Soft threshold (8 KB) — save full output but ALSO return everything,
+                    // so the model can use it directly OR re-read later. The summarizer is
+                    // told not to crush this since the file path is already in the message.
+                    val snapshot = saveOutputSnapshot(workingDir, output)
+                    savedPath = snapshot
+                    savedFullSize = output.length
+                    output + buildString {
+                        append("\n\n[NOTE: full output (${output.length} chars) also saved to ")
+                        append("`$snapshot`. If this gets summarised later, re-read with ")
+                        append("read_file(path=\"$snapshot\") to recover the raw data.]")
+                    }
+                } else {
+                    output
                 }
-            } else {
-                output
-            }
+                val displayOutput = if (sandboxNotes.isEmpty()) {
+                    shownOutput
+                } else {
+                    shownOutput + "\n\n" + sandboxNotes.joinToString("\n")
+                }
 
-            logger.info {
-                "Code execution completed: language=$language, exitCode=$exitCode, " +
-                    "output=${output.length} chars, ${duration}ms" +
-                    if (savedPath != null) ", saved=$savedPath" else ""
-            }
+                logger.info {
+                    "Code execution completed: language=$language, exitCode=$exitCode, " +
+                        "output=${output.length} chars, ${duration}ms" +
+                        if (savedPath != null) ", saved=$savedPath" else ""
+                }
 
-            val metadata = mutableMapOf<String, Any>(
-                "language" to language,
-                "exit_code" to exitCode,
-                "code_length" to code.length,
-                "output_length" to output.length,
-                "truncated" to (output.length > maxOutputSize)
-            )
-            if (savedPath != null) {
-                metadata["output_saved_path"] = savedPath
-                metadata["output_full_size"] = savedFullSize ?: output.length
-            }
+                val metadata = mutableMapOf<String, Any>(
+                    "language" to language,
+                    "exit_code" to exitCode,
+                    "code_length" to code.length,
+                    "output_length" to output.length,
+                    "truncated" to (output.length > maxOutputSize)
+                )
+                if (savedPath != null) {
+                    metadata["output_saved_path"] = savedPath
+                    metadata["output_full_size"] = savedFullSize ?: output.length
+                }
+                metadata["sandboxed"] = confinement != null
+                if (confinement != null) {
+                    metadata["sandbox_backend"] = confinement.backend
+                    metadata["sandbox_denial_likely"] = SandboxDenialHint.note(confinement, exitCode, output) != null
+                }
+                if (removedProtected.isNotEmpty()) {
+                    metadata["protected_entries_removed"] = removedProtected.map { it.toString() }
+                }
 
-            ToolResult(
-                success = exitCode == 0,
-                output = displayOutput,
-                exitCode = exitCode,
-                durationMs = duration,
-                metadata = metadata
-            )
+                ToolResult(
+                    success = exitCode == 0,
+                    output = displayOutput,
+                    exitCode = exitCode,
+                    durationMs = duration,
+                    metadata = metadata
+                )
+            }
 
         } catch (e: ExecutionIsolationUnavailable) {
             // Not a failure of the code: a deliberate refusal to run it. Say so plainly, or the

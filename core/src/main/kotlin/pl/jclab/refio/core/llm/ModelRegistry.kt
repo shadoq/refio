@@ -11,6 +11,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import pl.jclab.refio.core.llm.adapters.AnthropicAdapter
 import pl.jclab.refio.core.llm.adapters.GenericOpenAIAdapter
 import pl.jclab.refio.core.llm.adapters.GeminiAdapter
+import pl.jclab.refio.core.llm.adapters.InfergenicAdapter
 import pl.jclab.refio.core.llm.adapters.LMStudioAdapter
 import pl.jclab.refio.core.llm.adapters.OllamaAdapter
 import pl.jclab.refio.core.llm.adapters.OpenAIAdapter
@@ -158,11 +159,11 @@ private var modelsCache: Map<String, List<ModelConfig>>? = null
 private var cacheTimestamp: Long = 0L
 private const val CACHE_TTL_MS = 300_000L // 5 minutes
 private const val LIST_MODELS_TIMEOUT_MS = 15_000L // 15s per-provider timeout for cloud providers
-private const val LIST_MODELS_TIMEOUT_LOCAL_MS = 3_000L // 3s for local providers (ollama, lmstudio)
+private const val LIST_MODELS_TIMEOUT_LOCAL_MS = 3_000L // 3s for local providers (ollama, lmstudio, infergenic)
 private val modelsCacheMutex = Mutex()
 
 private fun listModelsTimeoutFor(provider: String): Long = when (provider) {
-    "ollama", "lmstudio" -> LIST_MODELS_TIMEOUT_LOCAL_MS
+    "ollama", "lmstudio", "infergenic" -> LIST_MODELS_TIMEOUT_LOCAL_MS
     else -> LIST_MODELS_TIMEOUT_MS
 }
 
@@ -187,6 +188,7 @@ private suspend fun listModelsAndClose(
         "openrouter" -> OpenRouterAdapter(configService = configService).let { a -> a to suspend { a.listModels() } }
         "gemini" -> GeminiAdapter(configService = configService).let { a -> a to suspend { a.listModels() } }
         "lmstudio" -> LMStudioAdapter(configService = configService).let { a -> a to suspend { a.listModels() } }
+        "infergenic" -> InfergenicAdapter(configService = configService).let { a -> a to suspend { a.listModels() } }
         "generic_openai" -> GenericOpenAIAdapter(
             model = configService?.getTyped(ConfigKeys.PROVIDER_CUSTOM_OPENAI_MODEL) ?: "custom-openai",
             providerName = "generic_openai",
@@ -331,9 +333,15 @@ suspend fun getAllModels(
         val genericOpenAiConfigured = configService
             ?.getTyped(ConfigKeys.PROVIDER_CUSTOM_OPENAI_BASE_URL)
             ?.isNotBlank() == true
+        // Infergenic only when it is in use: asking an absent daemon costs the 3 s timeout per refresh.
+        val infergenicInUse = InfergenicAdapter.isInUse(configService)
+        if (!infergenicInUse) {
+            logger.debug { "[ModelRegistry] Infergenic not configured and its daemon never ran here - not asking it" }
+        }
         val providerNames = buildList {
             add("ollama"); add("openai"); add("anthropic"); add("openrouter")
             add("gemini"); add("lmstudio"); add("zai")
+            if (infergenicInUse) add("infergenic")
             if (genericOpenAiConfigured) add("generic_openai")
         }
 
@@ -443,6 +451,17 @@ suspend fun getModelConfig(
  */
 fun getModelConfigFromCache(modelId: String): ModelConfig? {
     return modelsCache?.values?.flatten()?.find { it.id == modelId }
+}
+
+/**
+ * Like [getModelConfigFromCache] but only among [provider]'s models. Needed where two providers
+ * list the same name: Infergenic serves the models of the Ollama store under their Ollama names.
+ */
+fun getProviderModelFromCache(provider: String, modelId: String): ModelConfig? {
+    return modelsCache?.entries
+        ?.firstOrNull { it.key.equals(provider, ignoreCase = true) }
+        ?.value
+        ?.find { it.id == modelId }
 }
 
 /**

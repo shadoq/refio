@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeout
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.security.RegexSafetyValidator
+import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
 import java.util.concurrent.ConcurrentHashMap
 
 private val logger = dualLogger("ToolApprovalService")
@@ -17,7 +18,12 @@ private val logger = dualLogger("ToolApprovalService")
  *
  * When a tool requires approval, TurnToolExecutor calls [requestApproval] which suspends
  * until the UI resolves via [resolveApproval]. Session-level trust rules allow auto-approval
- * for previously trusted tool+pattern combinations.
+ * for previously trusted tool+pattern combinations, and the command prefixes the user approved
+ * for the project ([commandPrefixes]) let matching terminal commands through without a prompt.
+ *
+ * A terminal command is never trusted as a whole tool: "trust" for `run_terminal_command` or
+ * `run_process_background` trusts the command's prefix only (`./gradlew test`), since one click
+ * used to let every later command of the session run unseen.
  */
 class ToolApprovalService(
     /**
@@ -33,6 +39,35 @@ class ToolApprovalService(
         const val DEFAULT_TIMEOUT_MS = 5 * 60 * 1000L // 5 minutes
     }
 
+    /**
+     * The command prefixes approved for this service's project; null when there is no project (or
+     * in tests that do not need them). Settable for the same reason as [approvalTimeoutMs]: the
+     * router builds this service before the configuration it reads from.
+     */
+    @Volatile var commandPrefixes: CommandPrefixGate? = null
+
+    /**
+     * False when another gate decides alone, as the headless `--auto-approve` pattern does: the
+     * prefixes the user approved in the IDE or the TUI, and the ALLOW command rules, then let
+     * nothing through.
+     */
+    @Volatile var approvedPrefixesApply: Boolean = true
+
+    /**
+     * The level a call is handled at once the command rules are applied to the tool's [level]:
+     * an ASK rule asks even when the tool is ON, an ALLOW rule runs a safe command of a tool set
+     * to ASK without asking (see [CommandRuleApproval]).
+     */
+    fun approvalLevel(
+        toolName: String,
+        arguments: Map<String, Any?>,
+        level: pl.jclab.refio.core.services.PermissionLevel,
+        projectRoot: java.nio.file.Path? = null,
+    ): pl.jclab.refio.core.services.PermissionLevel =
+        CommandRuleApproval.level(
+            level, toolName, arguments, commandPrefixes?.decisionMatcher(), approvedPrefixesApply, projectRoot = projectRoot,
+        )
+
     data class ApprovalRequest(
         val requestId: String,
         val taskId: String,
@@ -40,15 +75,43 @@ class ToolApprovalService(
         val arguments: Map<String, Any>,
         val description: String,
         /** Concrete file change for editing tools, so the UI can show a diff before the write. */
-        val proposedChange: ProposedChange? = null
+        val proposedChange: ProposedChange? = null,
+        /**
+         * For a terminal command: the prefix "trust" and "always allow in this project" would
+         * approve, shown to the user word for word. Null when no prefix can be offered safely
+         * (a chained command, a shell, `sudo` ...); then only a one-time approval is offered.
+         * Filled in by [requestApproval].
+         */
+        val commandPrefix: List<String>? = null
     )
 
     sealed class ApprovalDecision {
-        /** One-time approval — next time we ask again */
+        /** One-time approval by a person — next time we ask again */
         data object Approved : ApprovalDecision()
 
-        /** Approve + remember pattern for session. null pattern = trust all usages of this tool */
-        data class Trusted(val toolName: String, val argsPattern: Regex? = null) : ApprovalDecision()
+        /**
+         * Approved without asking anyone: a session trust rule, an approved command prefix or the
+         * headless `--auto-approve` pattern. Kept apart from [Approved] so the record of the call
+         * says no person looked at it.
+         */
+        data class ApprovedByRule(val rule: String) : ApprovalDecision()
+
+        /**
+         * Approve + remember for the session. [commandPrefix] limits the rule to terminal commands
+         * starting with those words; otherwise [argsPattern] is matched against the arguments, and
+         * with neither every usage of the tool is trusted (refused for terminal commands).
+         */
+        data class Trusted(
+            val toolName: String,
+            val argsPattern: Regex? = null,
+            val commandPrefix: List<String>? = null,
+        ) : ApprovalDecision()
+
+        /**
+         * Approve this call and keep approving commands that start with [prefix] in this project,
+         * in later sessions too.
+         */
+        data class ApprovedPrefix(val prefix: List<String>) : ApprovalDecision()
 
         /** Reject — stops the agent loop, returns to user prompt */
         data class Rejected(val reason: String? = null) : ApprovalDecision()
@@ -70,9 +133,13 @@ class ToolApprovalService(
 
     /**
      * A session trust rule as a UI lists it. [argsPattern] is the regex source matched against the
-     * call's arguments rendered as `key=value` pairs; null means every call of the tool is trusted.
+     * call's arguments rendered as `key=value` pairs; [commandPrefix] the words a trusted command
+     * starts with; both null means every call of the tool is trusted.
      */
-    data class TrustRuleView(val toolName: String, val argsPattern: String?)
+    data class TrustRuleView(val toolName: String, val argsPattern: String?, val commandPrefix: List<String>? = null)
+
+    /** One session trust rule; see [ApprovalDecision.Trusted]. */
+    private data class SessionTrustRule(val argsPattern: Regex?, val commandPrefix: List<String>?)
 
     private data class PendingEntry(
         val request: ApprovalRequest,
@@ -92,8 +159,8 @@ class ToolApprovalService(
     private val pending = LinkedHashMap<String, PendingEntry>()
     private val pendingLock = Any()
 
-    /** Session-level trust rules: toolName → list of Regex patterns (null = unconditional trust) */
-    private val sessionTrustRules = ConcurrentHashMap<String, MutableList<Regex?>>()
+    /** Session-level trust rules: toolName → rules (no pattern and no prefix = unconditional trust) */
+    private val sessionTrustRules = ConcurrentHashMap<String, MutableList<SessionTrustRule>>()
     private val sessionTrustRulesLock = Any()
 
     private val _pendingRequests = MutableStateFlow<List<ApprovalRequest>>(emptyList())
@@ -101,31 +168,52 @@ class ToolApprovalService(
 
     /**
      * Request approval from the user. Suspends until [resolveApproval] is called.
-     * If the tool is already trusted in this session, returns Approved immediately.
+     * If a command prefix approved for the project or a session trust rule covers the call,
+     * returns [ApprovalDecision.ApprovedByRule] immediately.
      */
     suspend fun requestApproval(request: ApprovalRequest): ApprovalDecision {
-        val trustPatterns = synchronized(sessionTrustRulesLock) {
+        val command = CommandPrefixPolicy.commandOf(request.toolName, request.arguments)
+        val gate = commandPrefixes
+        if (command != null && gate != null && approvedPrefixesApply) {
+            val prefix = gate.approvingPrefix(command)
+            if (prefix != null) {
+                logger.info { "[APPROVAL] Auto-approved by prefix '${CommandPrefixPolicy.display(prefix)}' (${request.toolName})" }
+                return ApprovalDecision.ApprovedByRule("approved command prefix: ${CommandPrefixPolicy.display(prefix)}")
+            }
+        }
+
+        val trustRules = synchronized(sessionTrustRulesLock) {
             sessionTrustRules[request.toolName]?.toList().orEmpty()
         }
-        if (trustPatterns.isNotEmpty()) {
+        if (trustRules.isNotEmpty()) {
             val argsString = serializeArgs(request.arguments)
-            val isTrusted = trustPatterns.any { pattern ->
-                pattern == null || pattern.containsMatchIn(argsString)
+            val isTrusted = trustRules.any { rule ->
+                when {
+                    rule.commandPrefix != null ->
+                        command != null && CommandPrefixPolicy.matches(command, listOf(rule.commandPrefix), gate?.blockMatcher() ?: CommandPrefixPolicy.builtInBlockMatcher)
+                    rule.argsPattern != null -> rule.argsPattern.containsMatchIn(argsString)
+                    else -> true
+                }
             }
             if (isTrusted) {
                 logger.info { "[APPROVAL] Auto-approved ${request.toolName} (session trust)" }
-                return ApprovalDecision.Approved
+                return ApprovalDecision.ApprovedByRule("session trust")
             }
         }
 
+        val shown = if (command != null && request.commandPrefix == null) {
+            request.copy(commandPrefix = gate?.derivePrefix(command) ?: CommandPrefixPolicy.derive(command))
+        } else {
+            request
+        }
         val deferred = CompletableDeferred<ApprovalDecision>()
-        val entry = PendingEntry(request, deferred)
+        val entry = PendingEntry(shown, deferred)
         synchronized(pendingLock) {
-            pending[request.requestId] = entry
+            pending[shown.requestId] = entry
             publishPending()
         }
 
-        logger.info { "[APPROVAL] Waiting for user decision on ${request.toolName} (requestId=${request.requestId})" }
+        logger.info { "[APPROVAL] Waiting for user decision on ${shown.toolName} (requestId=${shown.requestId})" }
 
         return try {
             // Concurrent tool calls (parallel subagents) queue up, but only the head is rendered.
@@ -138,11 +226,11 @@ class ToolApprovalService(
                 deferred.await()
             }
         } catch (_: TimeoutCancellationException) {
-            logger.warn { "[APPROVAL] Timeout after ${approvalTimeoutMs}ms for ${request.toolName}" }
+            logger.warn { "[APPROVAL] Timeout after ${approvalTimeoutMs}ms for ${shown.toolName}" }
             ApprovalDecision.Rejected("Approval timeout (${approvalTimeoutMs / 1000}s)")
         } finally {
             synchronized(pendingLock) {
-                pending.remove(request.requestId)
+                pending.remove(shown.requestId)
                 publishPending()
             }
         }
@@ -164,12 +252,27 @@ class ToolApprovalService(
     fun resolveApproval(requestId: String, decision: ApprovalDecision) {
         if (decision is ApprovalDecision.Trusted) {
             decision.argsPattern?.pattern?.let { RegexSafetyValidator.validate(it) }
-            synchronized(sessionTrustRulesLock) {
-                sessionTrustRules
-                    .getOrPut(decision.toolName) { mutableListOf() }
-                    .add(decision.argsPattern)
+            val wholeTool = decision.argsPattern == null && decision.commandPrefix == null
+            if (wholeTool && decision.toolName in CommandPrefixPolicy.COMMAND_TOOLS) {
+                // Approved once: trusting every command for the rest of the session is not offered.
+                logger.warn { "[APPROVAL] Not trusting every ${decision.toolName} call; approved once" }
+            } else {
+                synchronized(sessionTrustRulesLock) {
+                    sessionTrustRules
+                        .getOrPut(decision.toolName) { mutableListOf() }
+                        .add(SessionTrustRule(decision.argsPattern, decision.commandPrefix))
+                }
+                val scope = decision.commandPrefix?.let { CommandPrefixPolicy.display(it) } ?: decision.argsPattern?.pattern ?: "*"
+                logger.info { "[APPROVAL] Trusted ${decision.toolName} for $scope" }
             }
-            logger.info { "[APPROVAL] Trusted ${decision.toolName} pattern=${decision.argsPattern?.pattern ?: "*"}" }
+        }
+        if (decision is ApprovalDecision.ApprovedPrefix) {
+            val saved = commandPrefixes?.addApprovedPrefix(decision.prefix) ?: false
+            if (saved) {
+                logger.info { "[APPROVAL] Approved prefix '${CommandPrefixPolicy.display(decision.prefix)}' for the project" }
+            } else {
+                logger.warn { "[APPROVAL] Prefix '${CommandPrefixPolicy.display(decision.prefix)}' not saved; approved once" }
+            }
         }
 
         val entry = synchronized(pendingLock) {
@@ -227,7 +330,7 @@ class ToolApprovalService(
     fun activeTrustRules(): List<TrustRuleView> = synchronized(sessionTrustRulesLock) {
         sessionTrustRules.entries
             .sortedBy { it.key }
-            .flatMap { (toolName, patterns) -> patterns.map { TrustRuleView(toolName, it?.pattern) } }
+            .flatMap { (toolName, rules) -> rules.map { TrustRuleView(toolName, it.argsPattern?.pattern, it.commandPrefix) } }
             .distinct()
     }
 

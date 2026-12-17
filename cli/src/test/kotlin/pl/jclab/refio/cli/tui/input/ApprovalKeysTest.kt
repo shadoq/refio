@@ -38,6 +38,18 @@ class ApprovalKeysTest {
     }
 
     @Test
+    fun `p approves the command's prefix for the project, and does nothing for a command without one`() {
+        val prefix = listOf("./gradlew", "test")
+        given(TuiState(pendingToolApproval = TuiToolApprovalRequest("r3", "run_terminal_command", "Run", mapOf("command" to "./gradlew test"), commandPrefix = prefix)))
+        handler.dispatchAction(TuiAction.TypeChar('p'), viewModel)
+        verify { viewModel.approveCommandPrefix("r3", prefix) }
+
+        given(TuiState(pendingToolApproval = TuiToolApprovalRequest("r4", "run_terminal_command", "Run", mapOf("command" to "a && b"))))
+        handler.dispatchAction(TuiAction.TypeChar('p'), viewModel)
+        verify(exactly = 0) { viewModel.approveCommandPrefix("r4", any()) }
+    }
+
+    @Test
     fun `n rejects and leaves the prompt ready for what to change`() {
         given(TuiState(pendingToolApproval = write))
         handler.dispatchAction(TuiAction.TypeChar('n'), viewModel)
@@ -51,6 +63,39 @@ class ApprovalKeysTest {
         verify { viewModel.openApprovalDiff() }
         verify(exactly = 0) { viewModel.approveToolExecution(any()) }
         verify(exactly = 0) { viewModel.rejectToolExecution(any()) }
+    }
+
+    private val trustQuestion = pl.jclab.refio.core.security.ProjectTrust(
+        state = pl.jclab.refio.core.security.ProjectTrustState.UNTRUSTED,
+        fingerprint = "sha256:synthetic",
+        items = listOf("verify.command - ./check.sh"),
+        skipped = listOf("verify.command"),
+    )
+
+    @Test
+    fun `typing at start does not answer the trust question, the letters go to the prompt`() {
+        given(TuiState(pendingProjectTrust = trustQuestion))
+        "test the parser".forEach { handler.dispatchAction(TuiAction.TypeChar(it), viewModel) }
+
+        verify(exactly = 0) { viewModel.decideProjectTrust(any()) }
+        verify { viewModel.insertAtCursor('t') }
+    }
+
+    @Test
+    fun `a stray enter on the trust question keeps the project untrusted`() {
+        given(TuiState(pendingProjectTrust = trustQuestion))
+        handler.dispatchAction(TuiAction.SendMessage, viewModel)
+
+        verify { viewModel.decideProjectTrust(pl.jclab.refio.core.security.ProjectTrustDecision.DISTRUST) }
+        verify(exactly = 0) { viewModel.decideProjectTrust(pl.jclab.refio.core.security.ProjectTrustDecision.TRUST) }
+    }
+
+    @Test
+    fun `the project is trusted only by moving to that answer and confirming it`() {
+        given(TuiState(pendingProjectTrust = trustQuestion, approvalChoice = 2))
+        handler.dispatchAction(TuiAction.SendMessage, viewModel)
+
+        verify { viewModel.decideProjectTrust(pl.jclab.refio.core.security.ProjectTrustDecision.TRUST) }
     }
 
     @Test

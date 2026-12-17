@@ -13,6 +13,7 @@ import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.llm.LLMClient
 import pl.jclab.refio.core.llm.LLMMessage
+import pl.jclab.refio.core.llm.decision.DecisionModelMissingException
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ConfigService
 
@@ -397,6 +398,13 @@ class NextSpeakerJudgeGuardian(
             judge.judge(providerName, modelId, state, context.taskId)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: DecisionModelMissingException) {
+            // The client already logged the warning once; tell the user once too, then stay quiet.
+            if (e.firstReport) {
+                context.listener?.onNotice(context.taskId, "${e.message} The completion judge uses the LLM judge instead.")
+            }
+            logger.debug { "[JUDGE] taskId=${context.taskId} backend=$backend: decision model missing - falling back to the LLM judge" }
+            return callJudge(context, response)
         } catch (e: Exception) {
             logger.warn {
                 "[JUDGE] taskId=${context.taskId} backend=$backend failed " +

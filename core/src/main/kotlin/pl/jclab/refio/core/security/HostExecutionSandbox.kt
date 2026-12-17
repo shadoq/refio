@@ -32,11 +32,12 @@ enum class ExecutionIsolationMode {
 }
 
 /**
- * The backend that exists today: the process runs on the host with the user's own rights.
+ * The host backend: the process runs with the user's own rights. Used for the user's toolchain
+ * everywhere, and for code the model wrote where no OS sandbox exists (see
+ * `sandbox.IsolatingExecutionSandbox`).
  *
- * It enforces nothing, and says so through [isolationLevel]. Its whole job is to keep behaviour
- * identical to what it was before the seam existed, so introducing the seam changes nothing on its
- * own, plus to honour [ExecutionIsolationMode.REQUIRED] by refusing to run what it cannot contain.
+ * It enforces nothing, and says so through [isolationLevel]. It honours
+ * [ExecutionIsolationMode.REQUIRED] by refusing to run what it cannot contain.
  */
 class HostExecutionSandbox(
     private val mode: () -> ExecutionIsolationMode,
@@ -53,11 +54,13 @@ class HostExecutionSandbox(
             ExecutionIsolationMode.REQUIRED ->
                 // The user's own build and their own MCP servers keep running: they asked for those
                 // to be exercised, and an image without their toolchain could not do it honestly.
-                // A script the model invented has no such claim, so it is refused.
-                if (policy.intent == ExecutionIntent.MODEL_AUTHORED) {
+                // A script the model invented has no such claim, so it is refused, and so is a
+                // command the user asked to be confined.
+                if (policy.intent != ExecutionIntent.PROJECT_TOOLCHAIN) {
+                    val what = if (policy.intent == ExecutionIntent.MODEL_AUTHORED) "model-authored code" else "this command"
                     throw ExecutionIsolationUnavailable(
                         "general.execution_isolation=required, but no execution isolation backend is " +
-                            "available on this platform, so model-authored code cannot be contained. " +
+                            "available on this platform, so $what cannot be contained. " +
                             "Refusing to run it. Set general.execution_isolation=auto to run it on the " +
                             "host anyway, at your own risk."
                     )

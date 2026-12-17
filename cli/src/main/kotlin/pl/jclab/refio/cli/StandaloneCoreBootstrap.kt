@@ -9,6 +9,9 @@ import pl.jclab.refio.core.context.providers.ClipboardContextProvider
 import pl.jclab.refio.core.context.providers.UrlContextProvider
 import pl.jclab.refio.core.context.providers.standalone.*
 import pl.jclab.refio.core.project.StandaloneProjectHandle
+import pl.jclab.refio.core.security.ProjectTrust
+import pl.jclab.refio.core.security.ProjectTrustDecision
+import pl.jclab.refio.core.security.ProjectTrustService
 import pl.jclab.refio.core.utils.ProjectIdGenerator
 import pl.jclab.refio.core.logging.dualLogger
 import java.io.File
@@ -45,9 +48,19 @@ class StandaloneCoreBootstrap(
      */
     private val runScopeMcpServers: List<MCPServerConfig> = emptyList(),
     /** Where `run_terminal_command` runs its commands (an ACP client's terminal); null = local processes. */
-    private val commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null
+    private val commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null,
+    /** `--trust` (true) or `--no-trust` (false) for this run only; null when neither was given. */
+    private val trustOverride: Boolean? = null,
 ) {
     private var appRouter: CoreApiRouter? = null
+
+    /** Decides whether the project's own commands run; created in [initialize], after `--refio-home` applied. */
+    var trustService: ProjectTrustService? = null
+        private set
+
+    /** The project's trust as it was when the core started. */
+    var projectTrust: ProjectTrust = ProjectTrust.NOT_NEEDED
+        private set
     private var projectRouter: CoreApiRouter? = null
     private var mcpProjectId: String? = null
 
@@ -65,7 +78,7 @@ class StandaloneCoreBootstrap(
      * 5. Create project-level router with tools
      */
     fun initialize(): CoreApiRouter {
-        val absolutePath = projectPath.toAbsolutePath().normalize()
+        val absolutePath = projectRoot
         logger.info { "Initializing standalone core for project: $absolutePath" }
 
         val projectHandle = StandaloneProjectHandle(absolutePath)
@@ -116,7 +129,15 @@ class StandaloneCoreBootstrap(
         }
         ContextProviderRegistry.initialize(isIdeEnvironment = false)
 
-        // 6. Project-level router with tools (via CoreApiRouter.createProjectRouter)
+        // 6. The project's own commands (hooks, verify.command, MCP servers from its config file,
+        //    the verification of its build) run only when the user trusts the project. Attached
+        //    before the project router reads its config, so nothing of it runs before the decision.
+        val trust = ProjectTrustService(runOverride = trustOverride)
+        trustService = trust
+        projectTrust = trust.attach(absolutePath)
+        logger.info { "Project trust: ${projectTrust.state} (${projectTrust.skipped.size} commands withheld)" }
+
+        // 7. Project-level router with tools (via CoreApiRouter.createProjectRouter)
         val projectRouter = appRouter.createProjectRouter(
             projectRoot = absolutePath,
             projectHandle = projectHandle,
@@ -126,7 +147,7 @@ class StandaloneCoreBootstrap(
         projectRouter.initialize(dbPath)
         this.projectRouter = projectRouter
 
-        // 7. MCP manager (optional, may fail if no configs).
+        // 8. MCP manager (optional, may fail if no configs).
         //    Pass the project ToolRegistry so TOOLS-mode MCP servers actually register their
         //    tools for the agent — without it the CLI connected servers but never exposed tools.
         try {
@@ -139,6 +160,34 @@ class StandaloneCoreBootstrap(
 
         logger.info { "Standalone core initialized" }
         return projectRouter
+    }
+
+    private val projectRoot: Path get() = projectPath.toAbsolutePath().normalize()
+
+    /** The project's trust as it is now (the file or a saved decision may have changed since start). */
+    fun currentTrust(): ProjectTrust =
+        (trustService ?: throw IllegalStateException("Not initialized. Call initialize() first.")).resolve(projectRoot)
+            .also { projectTrust = it }
+
+    /**
+     * Records the user's answer and applies it from the next turn on: the merged config and the
+     * project-scoped values are read again, so hooks and verification follow without a restart.
+     *
+     * @throws IllegalStateException when the decisions file cannot be read and is therefore not overwritten.
+     */
+    fun decideTrust(decision: ProjectTrustDecision): ProjectTrust {
+        val service = trustService ?: throw IllegalStateException("Not initialized. Call initialize() first.")
+        projectTrust = service.decide(projectRoot, decision)
+        router.configService.reapplyProjectConfig()
+        return projectTrust
+    }
+
+    /** Forgets the answer for this project (saved and for this session) and applies that at once. */
+    fun revokeTrust(): ProjectTrust {
+        val service = trustService ?: throw IllegalStateException("Not initialized. Call initialize() first.")
+        projectTrust = service.revoke(projectRoot)
+        router.configService.reapplyProjectConfig()
+        return projectTrust
     }
 
     /**

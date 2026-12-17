@@ -7,6 +7,8 @@ import pl.jclab.refio.core.api.TurnRequest
 import pl.jclab.refio.core.api.routers.AttemptsEntry
 import pl.jclab.refio.core.api.routers.LongTaskRouter
 import pl.jclab.refio.core.config.ConfigKeys
+import pl.jclab.refio.core.config.HierarchicalConfigLoader
+import pl.jclab.refio.core.security.ProjectTrustService
 import pl.jclab.refio.core.db.ChatMessage
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.TaskMode
@@ -113,7 +115,13 @@ internal class AttemptsCoordinator(
                 val router = if (inProject) {
                     localRouter()
                 } else {
-                    siblings.computeIfAbsent(dir) { path -> siblingRouter!!(path).also { it.configService.materializeProjectConfig() } }.longTaskRouter
+                    siblings.computeIfAbsent(dir) { path ->
+                        // A worktree is the same project in another directory: it keeps the
+                        // project's trust, but only while its own commands are the trusted ones.
+                        HierarchicalConfigLoader.getInstance(path)
+                            .inheritTrustFrom(configService.yamlLoader, ProjectTrustService::fingerprintOf)
+                        siblingRouter!!(path).also { it.configService.materializeProjectConfig() }
+                    }.longTaskRouter
                 }
                 val childId = "$taskId-attempt-$number-${UUID.randomUUID().toString().take(6)}"
                 persistence.taskRepository.create(

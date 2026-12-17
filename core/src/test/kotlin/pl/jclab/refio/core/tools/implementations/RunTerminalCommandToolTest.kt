@@ -4,9 +4,23 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
+import pl.jclab.refio.core.security.ChildEnvironment
+import pl.jclab.refio.core.security.ExecutionIntent
+import pl.jclab.refio.core.security.ExecutionIsolationMode
+import pl.jclab.refio.core.security.ExecutionIsolationScope
+import pl.jclab.refio.core.security.sandbox.CommandIsolationPolicy
+import pl.jclab.refio.core.security.sandbox.IsolatingExecutionSandbox
+import pl.jclab.refio.core.security.sandbox.SandboxDetection
+import pl.jclab.refio.core.tools.CommandRunResult
+import pl.jclab.refio.core.tools.CommandRunRequest
+import pl.jclab.refio.core.tools.CommandRunner
+import pl.jclab.refio.core.security.ExecutionPolicy
+import pl.jclab.refio.core.security.ExecutionSandbox
+import pl.jclab.refio.core.security.IsolationLevel
 import pl.jclab.refio.core.tools.PathSandbox
 import pl.jclab.refio.core.tools.base.ToolCategory
 import pl.jclab.refio.core.tools.base.ToolMode
@@ -360,6 +374,26 @@ class RunTerminalCommandToolTest {
         }
 
         @Test
+        @DisabledOnOs(OS.WINDOWS)
+        fun `long output keeps its first and its last lines`() = runBlocking {
+            // A long build prints its errors last; cutting only the end used to drop them.
+            val strictLimits = CommandLimits(maxOutputSize = 2000)
+            val strictTool = RunTerminalCommandTool(sandbox, strictLimits, allowAllMatcher())
+
+            val result = strictTool.execute(
+                mapOf("command" to "echo FIRST-LINE; seq 1 5000; echo LAST-LINE-ERROR")
+            )
+
+            assertTrue(result.success)
+            val output = result.output!!
+            assertTrue(output.startsWith("FIRST-LINE"), output.take(100))
+            assertTrue(output.trimEnd().endsWith("LAST-LINE-ERROR"), output.takeLast(100))
+            assertTrue(output.contains("characters cut from the middle of the output"))
+            assertEquals(true, result.metadata!!["truncated"])
+            assertTrue((result.metadata!!["output_length"] as Int) > 2000)
+        }
+
+        @Test
         fun `should indicate truncation in metadata`() = runBlocking {
             val strictLimits = CommandLimits(maxOutputSize = 10)
             val strictTool = RunTerminalCommandTool(sandbox, strictLimits, allowAllMatcher())
@@ -458,6 +492,149 @@ class RunTerminalCommandToolTest {
 
             val required = schema["required"] as List<*>
             assertTrue(required.contains("command"))
+        }
+    }
+
+    /**
+     * A command the model runs inherits Refio's environment, where the user's API keys usually
+     * live. Those are taken out unless the user named them in `tools.env_passthrough`.
+     */
+    @Nested
+    @DisabledOnOs(OS.WINDOWS)
+    inner class SecretEnvironmentTests {
+
+        private val secretName = "REFIO_TEST_API_KEY"
+        private val secretValue = "synthetic-value-123"
+
+        /** Stands in for a Refio process that was started with a key in its environment. */
+        private val inheritingSandbox = object : ExecutionSandbox {
+            override val isolationLevel = IsolationLevel.NONE
+            override fun newProcessBuilder(command: List<String>, policy: ExecutionPolicy): ProcessBuilder =
+                ProcessBuilder().command(command).directory(policy.workingDirectory.toFile())
+                    .also { it.environment()[secretName] = secretValue }
+        }
+
+        @Test
+        fun `terminal command environment has no api keys`() = runBlocking {
+            val tool = RunTerminalCommandTool(sandbox, limits, allowAllMatcher(), inheritingSandbox)
+
+            val result = tool.execute(mapOf("command" to "echo \"[\$$secretName]\""))
+
+            assertTrue(result.success, "output was: ${result.output}")
+            assertEquals("[]", result.output!!.trim())
+        }
+
+        @Test
+        fun `passthrough list from user config keeps a named variable`() = runBlocking {
+            val tool = RunTerminalCommandTool(
+                sandbox, limits, allowAllMatcher(), inheritingSandbox,
+                childEnvironment = ChildEnvironment { listOf(secretName) },
+            )
+
+            val result = tool.execute(mapOf("command" to "echo \"[\$$secretName]\""))
+
+            assertTrue(result.success, "output was: ${result.output}")
+            assertEquals("[$secretValue]", result.output!!.trim())
+        }
+    }
+
+    /**
+     * With `execution_isolation.scope=all_commands` a terminal command goes to the OS sandbox,
+     * except the user's excluded commands; by default nothing changes. The sandbox is replaced by a
+     * recorder, so these tests run the same on every machine.
+     */
+    @Nested
+    @DisabledOnOs(OS.WINDOWS)
+    inner class SandboxScopeTests {
+
+        private val policies = mutableListOf<ExecutionPolicy>()
+        private val delegated = mutableListOf<CommandRunRequest>()
+
+        /** Runs every process on the host, but records the policy and stays local for a confined one, like a real backend. */
+        private val recordingSandbox = object : ExecutionSandbox {
+            override val isolationLevel = IsolationLevel.OS_SANDBOX
+            override fun newProcessBuilder(command: List<String>, policy: ExecutionPolicy): ProcessBuilder {
+                policies += policy
+                return ProcessBuilder().command(command).directory(policy.workingDirectory.toFile())
+            }
+            override fun requiresLocalProcess(policy: ExecutionPolicy) = policy.intent != ExecutionIntent.PROJECT_TOOLCHAIN
+        }
+
+        /** Stands in for the terminal of an IDE connected over ACP. */
+        private val ideTerminal = CommandRunner { request ->
+            delegated += request
+            CommandRunResult(output = "ran in the ide", exitCode = 0)
+        }
+
+        private fun isolation(scope: ExecutionIsolationScope, excluded: List<String> = emptyList()) =
+            CommandIsolationPolicy(
+                projectRoot = tempDir,
+                scope = { scope },
+                excludedCommands = { excluded },
+                home = tempDir.resolve("home"),
+            )
+
+        private fun tool(isolation: CommandIsolationPolicy?, execution: ExecutionSandbox = recordingSandbox, runner: CommandRunner? = null) =
+            RunTerminalCommandTool(sandbox, limits, allowAllMatcher(), execution, runner, commandIsolationPolicy = isolation)
+
+        @Test
+        fun `by default a terminal command runs on the host as the user's toolchain`() = runBlocking {
+            val result = tool(isolation(ExecutionIsolationScope.MODEL_CODE)).execute(mapOf("command" to "echo hi"))
+
+            assertTrue(result.success, "output was: ${result.output}")
+            assertEquals(ExecutionIntent.PROJECT_TOOLCHAIN, policies.single().intent)
+            assertFalse(result.metadata.orEmpty().containsKey("sandboxed"), "a host run keeps its old metadata: ${result.metadata}")
+        }
+
+        @Test
+        fun `all_commands routes a terminal command through the sandbox`() = runBlocking {
+            val result = tool(isolation(ExecutionIsolationScope.ALL_COMMANDS)).execute(mapOf("command" to "echo hi"))
+
+            assertTrue(result.success, "output was: ${result.output}")
+            assertEquals(ExecutionIntent.CONFINED_TOOLCHAIN, policies.single().intent)
+        }
+
+        @Test
+        fun `a confined command runs locally instead of in the ide terminal`() = runBlocking {
+            val result = tool(isolation(ExecutionIsolationScope.ALL_COMMANDS), runner = ideTerminal)
+                .execute(mapOf("command" to "echo local"))
+
+            assertTrue(delegated.isEmpty(), "the ide terminal would run it on the host")
+            assertEquals("local", result.output!!.trim())
+        }
+
+        @Test
+        fun `an excluded command runs on the host and may still use the ide terminal`() = runBlocking {
+            val result = tool(isolation(ExecutionIsolationScope.ALL_COMMANDS, listOf("^echo hi$")), runner = ideTerminal)
+                .execute(mapOf("command" to "echo hi"))
+
+            assertEquals("ran in the ide", result.output!!.trim())
+            assertEquals(1, delegated.size)
+        }
+
+        @Test
+        fun `a chained command does not ride out of the sandbox on an exclusion`() = runBlocking {
+            tool(isolation(ExecutionIsolationScope.ALL_COMMANDS, listOf("^echo.*"))).execute(mapOf("command" to "echo hi && echo there"))
+
+            assertEquals(ExecutionIntent.CONFINED_TOOLCHAIN, policies.single().intent)
+        }
+
+        @Test
+        fun `required mode without a backend refuses a terminal command and says why`() = runBlocking {
+            val noBackend = IsolatingExecutionSandbox(
+                { ExecutionIsolationMode.REQUIRED },
+                { SandboxDetection(null, null, "bubblewrap is not installed") },
+            )
+            val marker = tempDir.resolve("ran.txt")
+
+            val result = tool(isolation(ExecutionIsolationScope.ALL_COMMANDS), execution = noBackend, runner = ideTerminal)
+                .execute(mapOf("command" to "touch '$marker'"))
+
+            assertFalse(result.success)
+            assertTrue(result.error!!.contains("execution_isolation=required"), "${result.error}")
+            assertTrue(result.error!!.contains("bubblewrap is not installed"), "${result.error}")
+            assertFalse(java.nio.file.Files.exists(marker), "the command must not run")
+            assertTrue(delegated.isEmpty(), "nor be handed to the ide terminal")
         }
     }
 }

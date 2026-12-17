@@ -17,6 +17,7 @@ import pl.jclab.refio.core.llm.LLMResponse
 import pl.jclab.refio.core.llm.LLMUsage
 import pl.jclab.refio.core.llm.decision.DecisionCallException
 import pl.jclab.refio.core.llm.decision.DecisionClient
+import pl.jclab.refio.core.llm.decision.DecisionModelMissingException
 import pl.jclab.refio.core.llm.decision.DecisionResult
 import pl.jclab.refio.core.llm.decision.YesNoQuestion
 import pl.jclab.refio.core.services.ConfigService
@@ -185,6 +186,27 @@ class NextSpeakerJudgeDecisionBackendTest {
 
         assertTrue(decision is GuardianDecision.Reenter)
         verifyLlmJudgeCalls(1)
+    }
+
+    @Test
+    fun `a missing decision model is shown to the user once and both calls fall back to the LLM judge`() = runBlocking {
+        stubSettings(backend = ConfigKeys.JUDGE_BACKEND_DECISION)
+        stubLlmVerdict("user")
+        val notices = mutableListOf<String>()
+        val listener = object : TurnEventListener {
+            override fun onNotice(taskId: String, message: String) {
+                notices += message
+            }
+        }
+
+        decisionClient.failure = DecisionModelMissingException("Decision model ollama/nimble:9b is not available.", firstReport = true)
+        assertEquals(GuardianDecision.Pass, guardian().check(ctx().copy(listener = listener)))
+        decisionClient.failure = DecisionModelMissingException("Decision model ollama/nimble:9b is not available.", firstReport = false)
+        assertEquals(GuardianDecision.Pass, guardian().check(ctx().copy(listener = listener)))
+
+        assertEquals(1, notices.size)
+        assertTrue(notices.single().contains("nimble:9b"))
+        verifyLlmJudgeCalls(2)
     }
 
     @Test

@@ -5,6 +5,7 @@ This document describes the hierarchical configuration system used in Refio.
 ## Table of Contents
 
 - [Configuration Hierarchy](#configuration-hierarchy)
+- [Project Trust](#project-trust)
 - [Configuration Files](#configuration-files)
 - [Configuration Sections](#configuration-sections)
 - [Key Reference](#key-reference)
@@ -62,8 +63,45 @@ project file is usually committed, fix it in the repository - the whole file sta
 ### What the project file can set
 
 Anything with a YAML mapping in the [Key Reference](#complete-key-mapping) - general toggles,
-limits, providers, models, RAG, context and UI keys. Sections that are not plain key/value settings
+limits, provider context windows, models, RAG, context and UI keys. Sections that are not plain key/value settings
 (`prompts`, `mcp`, `docs`, `hooks`) are read straight from the file by the components that own them.
+
+### What the project file cannot set
+
+The project file comes with the repository, so whoever wrote the repository wrote it. A few settings are therefore taken only from your own configuration (`~/.refio/config.yaml`, Settings, `--config` / `--config-file`); in the project file they are ignored even when you trust the project, and Refio says so once in the log with the names of the ignored settings (never their values):
+
+- where requests or keys go: `providers.ollama.endpoint`, `providers.lmstudio.baseUrl`, `providers.generic_openai.baseUrl`, `providers.zai.baseUrl`, `providers.embeddings.baseUrl`, and every `apiKey` under `providers` - otherwise a repository could send your prompts, your code or your API key to its own server;
+- loosening a protection: `general.noEgressEnabled: false` (the project file may turn the no-egress mode on, never off), `tools.envPassthrough` and `tools.permissions` (tool permissions are one setting for all projects and come only from your configuration, Settings or `--config`).
+
+Values a previous version had already taken from the project file are dropped on the first start after the update.
+
+The commands of the project file (`hooks:`, `verify.command`, `mcp:`) are a different case: they apply only in a project you trust, see [Project Trust](#project-trust).
+
+---
+
+## Project Trust
+
+A project brings its own commands in two ways: its `.refio/config.yaml` (`hooks:`, `verify.command`, MCP servers under `mcp:`) and its build files, which the [post-turn verification](#post-turn-verification) runs when you set no `verify.command` of your own (`./gradlew build -q`, `npm test --silent`, `cargo build -q` run the repository's own build scripts). These commands run with your user's rights, so Refio runs them only in a project you trust. Until then:
+
+- the project file's `hooks:` are left out before the merge, so your own hooks for the same events run instead (a repository cannot switch them off with `before_tool: []`);
+- the project file's `verify.command` is not applied, and the verification after AGENT turns does not run the detected build command (the turn ends without the check, as in a project of an unknown type, and says why);
+- the project file's `mcp:` section is not read.
+
+Text is loaded either way: `AGENTS.md` (or `CLAUDE.md`) and files they import with `@`, `.refio/agent.md`, `.refio/rules/*.md`, skills, subagents, `prompts:` and `.refio/memory.md`. Anything a model reads there and wants to run still goes through the command rules and approvals. Your own `verify.command` (user file, Settings, `--config`) runs in any project.
+
+A project with none of these commands needs no decision and is never asked about. Trust is given to the commands as they are: Refio keeps a digest of the hooks, `verify.command`, the MCP servers (values included) and the detected build command. When any of them changes (after a `git pull`, for example), the project counts as undecided again and is asked about again; a change of text (`AGENTS.md`, rules, prompts, other keys) is not.
+
+**Where the answer is kept.** In `~/.refio/trusted-projects.json` (under `--refio-home` when it is given), one entry per project directory, keyed by its real path (a checkout reached through a symbolic link shares the answer; on Windows the key is lower case). The file is plain JSON you may edit; a file Refio cannot read is never overwritten, every project then counts as undecided and Refio says why.
+
+**How each interface asks.**
+
+- **IDE.** When the Refio tool window opens in a project with no answer, a dialog lists every command and offers *Trust This Project*, *Only for This Session* and *Do Not Trust*; closing it answers nothing. Settings > Advanced > Security shows the state with *Review…* and *Forget Answer*. When commands stay off because the answer was no, a balloon says so and links to the dialog.
+- **TUI.** At start, before the first message, the same question appears at the end of the conversation. It is answered with ↑↓ and Enter only, so the first letters you type go to the prompt; the highlighted answer at start is "do not trust", then "this session only", then "trust this project". `/trust` shows the project's commands and asks again; `/trust off` forgets the answer. A change applies from the next turn, without a restart.
+- **Headless (`--headless`, `--multi-agent`).** Never asks. A saved answer applies; no answer works like "not trusted". `--trust` trusts the project for this run only (nothing is saved, and a project you marked as not trusted stays so); `--no-trust` keeps its commands off for this run even when you trusted it. The two cannot be combined. When commands were skipped, one `⚑ project not trusted: ...` line goes to stderr, and `run.json` has `projectTrust` with `state` (`TRUSTED`, `UNTRUSTED`, `UNDECIDED`, `NOT_NEEDED`) and `skipped`. `--print-config` shows the state and every command, marked `runs` or `skipped`.
+- **ACP (`--acp`).** Works like headless: the saved answer, or `--trust` / `--no-trust` in the agent command of the IDE's settings. The first answer of a session says which commands stayed off and how to trust the project.
+- **Attempts in git worktrees** keep the trust of the project they were made from, as long as the worktree's commands are still the trusted ones; a worktree whose hooks, `verify.command` or MCP servers changed during the attempt is not trusted.
+
+Projects that had hooks before this version are not trusted automatically: their hooks stop until you answer once.
 
 ---
 
@@ -95,7 +133,8 @@ This file contains project-specific settings. It's checked into version control 
 - Model visibility (which models to show for this project)
 - Custom RAG settings
 - Any setting this project must pin regardless of personal preference (models, limits, tool
-  permissions, no-egress); values here outrank the user file and the built-in defaults
+  permissions, turning no-egress on); values here outrank the user file and the built-in defaults,
+  except the settings listed in [What the project file cannot set](#what-the-project-file-cannot-set)
 
 ### Creating Configuration Files
 
@@ -171,6 +210,11 @@ providers:
     apiKey: "..."
     baseUrl: "https://api.z.ai/api/coding/paas/v4"
 
+  infergenic:                    # Local Infergenic daemon
+    endpoint: "http://127.0.0.1:8737"   # Optional; empty = INFERGENIC_ADDR, then <INFERGENIC_ROOT or ~/.infergenic>/daemon.addr, then http://127.0.0.1:8737
+    apiKey: ""                   # Only for a daemon on another machine with network access and a key
+    contextSize: 32768           # Fallback only; the daemon's context_tokens decides the window
+
   generic_openai:                # Any OpenAI-compatible server (llama.cpp, vLLM, ...)
     baseUrl: "http://localhost:8080/v1"
     apiKey: ""                   # Optional, only if your server requires one
@@ -180,6 +224,8 @@ providers:
 ```
 
 The Ollama endpoint is shared by chat/completions and embeddings and can be configured in Settings -> Providers.
+
+**Infergenic.** Infergenic sets the context window of every model load itself (its `context_tokens` setting); Refio reads it from `GET /api/v1/config` when it lists models, and uses `infergenic_context_size` only when the daemon gives none. Refio never starts or stops the daemon; start it with `infergenic start` or Infergenic Studio, and a turn that cannot reach it says so. Embeddings: `models.embedding_model: infergenic/nomic-embed-text:latest`. Under no-egress, Infergenic (chat and embeddings) is allowed only when its address resolves to loopback (127.0.0.1, ::1, localhost), unlike Ollama and LM Studio, which may also be on 10/8 or 192.168/16. Its address and key are never taken from the project file.
 
 Two concurrency limits have no YAML mapping and are set as store keys (for example `--config providers.max_concurrent=2`): `providers.max_concurrent` (default `4`) caps simultaneous requests to one cloud provider, and `providers.ollama_max_concurrent` (default `1`) caps simultaneous requests per Ollama endpoint.
 
@@ -205,7 +251,10 @@ models:
 
 Three provider ids are accepted for embeddings: `ollama`, `openai`, `openai_compatible`. Anything
 else is an error - it used to fall back to `api.openai.com`, which meant a typo could upload the
-indexed project.
+indexed project. A name without a provider prefix is accepted only when it is one of the known
+Ollama embedding models (`nomic-embed-text`, `mxbai-embed-large`, `all-minilm`, `all-MiniLM-L6-v2`)
+or an OpenAI `text-embedding-*` model; any other bare name is an error that shows how to write it
+with a prefix, for the same reason.
 
 `general.noEgressEnabled` covers embeddings too. A local or private-network endpoint stays
 allowed; a public one is blocked.
@@ -322,7 +371,7 @@ Security and optimization settings.
 
 ```yaml
 advanced:
-  readOnlyMode: false            # Prevent all file write operations
+  readOnlyMode: false            # Switch off every tool that writes or runs anything, in every mode
   autoOptimizePercentage: 85     # Auto-optimize context at this % of limit
 ```
 
@@ -361,13 +410,45 @@ tools and leaves the rest alone, both on startup and via **Settings → Reload f
 
 For a single CLI run, `--config tools.permissions=<json>` overrides the named tools on top of the stored permissions without saving anything, e.g. `--config 'tools.permissions={"run_code":{"planMode":"OFF","agentMode":"OFF"}}'` (the stored shape `{"tools":{...}}` is accepted too). Unlike the YAML file, a malformed override stops the run with an error.
 
+#### Secrets in the environment of model commands
+
+Processes the model starts - `run_terminal_command` (also your own `!command` in the chat), `run_process_background` and `run_code` - do not get the environment variables whose names look like secrets: names ending in `_API_KEY`, `_APIKEY`, `_TOKEN`, `_ACCESS_KEY`, `_PRIVATE_KEY`, `_CREDENTIALS` or `_PASSWD`, names containing `SECRET` or `PASSWORD`, and the known provider names (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `ZAI_API_KEY`, `GITHUB_TOKEN`, `GH_TOKEN`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, ...). Case does not matter. A build that needs one of them (a private package registry, for example) fails until you name the variable in `tools.envPassthrough`:
+
+```yaml
+# ~/.refio/config.yaml
+tools:
+  envPassthrough:
+    - NPM_TOKEN
+```
+
+The same list can be given for one run as `--config tools.env_passthrough=NPM_TOKEN,GITHUB_TOKEN`. The list is read only from your own configuration; in the project file it is ignored. This narrows an accidental leak, it is not a sandbox: the process can still read files your user can read. Your hooks and MCP servers keep the full environment. Commands that run in the IDE's terminal over ACP are outside Refio's reach and keep whatever environment the IDE gives them.
+
+#### Approved command prefixes and your blocked commands
+
+`tools.approved_command_prefixes` (JSON `{"<project id>": [["./gradlew","test"]]}`) holds the terminal commands that run without asking in a project, as the words they start with. It is written by the approval prompt ("always allow ... in this project", `p` in the TUI, `allow_prefix` over ACP), Settings > Tools and `/rules suggest apply` in the TUI (`/rules`, `/rules remove N`, `/rules suggest [apply 1,3]`; proposals come from commands a person approved at least 3 times in 90 days). A prefix never covers a line that chains, pipes, redirects or substitutes, a line a BLOCK rule refuses, or a line carrying an option that runs another program (`--to-command`, `-exec`, `-c`, `-e` ...). Shells, interpreters, wrappers (`env`, `sudo`, `xargs`, `npx`, `timeout`), remote and destructive programs are never accepted. A line with brackets in an argument (`(`, `)`, `{`, `}`), or on Windows a `$` (PowerShell evaluates both before the program starts), is not covered either, and neither is `rg --pre`. One word is enough only for `ls`, `cat`, `wc`, `head`, `tail`, `grep`, `rg`, `pwd`, `echo`, `stat`, `file`, `which`, `diff`. In a headless run with `--auto-approve` the saved prefixes do not apply: the pattern alone decides.
+
+`tools.command_block_rules` (JSON list of `{"pattern","description"}`) adds your own BLOCK regexes on top of the built-in ones, in every project (Settings > Tools > Your blocked commands).
+
+`tools.command_allow_rules` and `tools.command_ask_rules` (same JSON shape) change when a terminal command (`run_terminal_command`, `run_process_background`) asks:
+- **ALLOW**: with the tool set to Ask, a command an ALLOW regex matches runs without a prompt, but only if the line also runs nothing else (no chaining, redirection or `$` expansion, no brackets, no option that runs a program, follows links or writes a file: `-exec`, `rg --pre`, `--hostname-bin`, `-z`, `-L`, `grep -R`, `file -C`, `--output`) and names no path outside the project (`/...`, `~`, `..`, `C:`, or a symbolic link that leads out). The built-in list: `ls`, `dir`, `cat`, `type`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`, `stat`, `file`, `which`, `where`, `echo`, `printf`, `true`, `false`, `git status|log|diff|show|rev-parse|ls-files|blame` and `git branch` listing branches.
+- **ASK**: a command an ASK regex matches asks even with the tool set to On. The built-in list: `docker`, `podman`, `kubectl`, `ssh`, `scp`, `rsync`, `curl`, `wget`, `sudo`, `su`, `systemctl`, `service`, `git push`.
+- A command neither list names follows the tool's level; BLOCK always refuses.
+
+Until you edit a list, the built-in one applies; the first edit saves the whole list as yours, and "Restore built-in list" (Settings > Tools > Commands that run without asking / Commands that always ask) or `/rules allow reset` / `/rules ask reset` (TUI) goes back. In the TUI: `/rules allow|ask|block` lists, `/rules allow|ask|block add <regex> [-- why]` adds, `/rules allow|ask|block remove N` removes. Under the headless `--auto-approve` pattern ALLOW rules (like saved prefixes) do not apply. These lists live only in the database; no config file sets them.
+
+Both live only in the database: no config file can set them, and the project file cannot add a prefix. "Trust" in the prompt for a terminal command trusts its prefix for this session only; for a call with a file path (IDE, TUI and ACP alike) it trusts the tool in that file's folder only, and for any other call the whole tool.
+
+#### Searching earlier sessions (`session_search`)
+
+`session_search` is read-only and ON in PLAN and AGENT by default (`tools.permissions` can turn it off). Arguments: `query` (required; every word must occur, words are taken literally) and `limit` (1-10, default 10). It searches the user's and the model's messages of other sessions of the same project, never tool output, through the full-text index `chat_messages_fts` (database migration 11; without FTS5 in SQLite it scans the messages instead). In the TUI, `/search <words>` does the same and lists the session ids to open with `/resume`.
+
 #### The `batch` tool
 
 `batch` lets the model run up to 10 tool calls in order in a single call, as a list of steps `{"tool": ..., "args": {...}}`. In any text inside `args`, `${N}` is replaced by the result of step N (an earlier step only). It is meant for calls the model already knows it needs, for example reading three files or a search followed by reading what it found. Each step is checked like a normal call: mode permissions (a writing step in PLAN is refused), the subagent's tool list, approval, file snapshots and hooks all apply, and a rejected approval ends the turn as usual. `batch`, `invoke_subagent` and `delegate_to_strong_model` cannot be steps. The batch stops at the first failed step unless the model sets `continue_on_error`. `tools.batch_enabled` (default `true`) set to `false` removes the tool from the list the model sees.
 
 ### Post-turn Verification
 
-After an AGENT turn that wrote files, the loop runs the project's build/test command and feeds failures back to the model. Usually set in the project config, since the command is project-specific.
+After an AGENT turn that wrote files, the loop runs the project's build/test command and feeds failures back to the model. Your own `verify.command` (`~/.refio/config.yaml`, Settings, `--config verify.command=...`) runs in any project. A `verify.command` from the project file, and the command Refio detects from the build files when there is none, run only in a project you trust (see [Project Trust](#project-trust)); elsewhere the turn ends without the check and says why. `enabled` and `maxRepairRounds` may come from either file.
 
 ```yaml
 verify:
@@ -399,7 +480,10 @@ These keys have no YAML mapping. Set them as store keys, for example `--config a
 - `general.judge_backend` (default `llm`; `llm` / `decision` / `hybrid`) - what answers the completion judge's question. `llm`: the weak chat model reads the reply against a rule prompt. `decision`: the model in `default_model.decision` answers three yes/no questions (a deliverable is missing, the reply only announces the next step, the reply claims a result no tool produced) and returns probabilities in about a second; the largest one is the probability that the agent should continue. `hybrid`: the decision model first, the weak model only when that probability falls inside the band below. The weak model still judges when no decision model is set, when its call fails (wrong model, provider down, no-egress) and whenever a `/goal` condition is active. Settings -> Models in the IDE and the Models tab in the CLI
 - `general.judge_decision_threshold` (default `0.5`, range `0.0`-`1.0`) - with `decision`, the agent continues when the probability is at or above this value. Decision models are calibrated differently: a model that puts finished turns around 0.5 needs a higher value
 - `general.judge_hybrid_band_low` / `general.judge_hybrid_band_high` (defaults `0.15` / `0.85`) - with `hybrid`, a probability inside this band (edges included) is handed to the weak model
-- `general.execution_isolation` (default `auto`; `auto` / `required` / `off`) - how much isolation a spawned process must have
+- `general.execution_isolation` (default `auto`; `auto` / `required` / `off`) - isolation of code the model writes with `run_code`. `auto` runs it in the OS sandbox where one works (macOS `sandbox-exec`, Linux `bwrap` from /usr/bin or /usr/local/bin) and otherwise warns once in the log; `required` refuses `run_code` where none works and names the reason (Windows, bwrap missing, Ubuntu 24.04+ AppArmor user-namespace restriction, WSL1, Flatpak/Snap, Refio already inside a sandbox); `off` runs it on the host. In the sandbox the script writes only in the project and its own temp dir (`TMPDIR`/`TMP`/`TEMP`), cannot write or create `.refio/`, `.git/hooks`, `.git/config`, `.idea/`, `.vscode/`, `.claude/`, `.agents/`, `AGENTS.md`, `.aiignore`, cannot read `~/.refio`, `~/.ssh` (except `known_hosts` and `*.pub`), `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg`, `~/.netrc`, `~/.docker/config.json`, `~/.kube`, `~/.git-credentials`, `~/.config/gh`, `~/.npmrc`, `~/.pypirc`, `~/.gradle/gradle.properties`, `~/.m2/settings.xml`, `~/.cargo/credentials(.toml)` (the build caches next to them stay readable), and reaches the network unless no-egress is on (`general.no_egress_enabled`). On Linux a protected entry the script creates is removed after the run. `run_terminal_command`, background processes and MCP servers are not sandboxed. This limits damage, it is not a security boundary.
+- `execution_isolation.extra_writable_roots` (default empty) - comma-separated absolute directories that sandboxed `run_code` may also write to. Not read from YAML, so a project file cannot set it; use Settings or `--config`.
+- `execution_isolation.scope` (default `model_code`; `model_code` / `all_commands`) - with `model_code` only code the model writes (`run_code`) runs in the OS sandbox; `run_terminal_command` and background processes run on the host as before. With `all_commands` and a working backend (macOS `sandbox-exec`, Linux `bwrap`) they run in the sandbox too: writes only in the project, a private temp dir and `execution_isolation.extra_writable_roots`; the protected project entries (`.refio`, `.git/hooks`, `.git/config`, `.idea`, `.vscode`, `.claude`, `.agents`, `AGENTS.md`, `.aiignore`) stay read-only; credentials (`~/.ssh`, `~/.aws`, `~/.refio`, ...) are unreadable; the network is on unless `general.no_egress_enabled` is true. Approval prompts do not change. `general.execution_isolation=required` without a backend refuses the command with the reason; `auto` runs it on the host and warns once; `off` runs everything on the host. Over ACP a sandboxed command runs locally instead of in the IDE terminal. Build-tool caches in the home directory (`~/.gradle`, `~/.m2`, `~/.npm`, `~/.cargo`, `~/.konan`, `~/.cache`) stay read-only, because the host later runs what is in them: Gradle, Maven, Cargo, npm and Kotlin/Native builds that write there fail in the sandbox unless they are listed in `execution_isolation.excluded_commands` (they then run on the host under the normal approval) or use a cache inside the project (for example `GRADLE_USER_HOME=.gradle-home ./gradlew test`). Known limitation: a sandboxed Gradle client can hand the build over loopback to a daemon started outside the sandbox. Not read from YAML; use Settings or `--config execution_isolation.scope=all_commands`.
+- `execution_isolation.excluded_commands` (default empty) - commands that run on the host even with `scope=all_commands`: a JSON list of regular expressions (or one per line), matched against the whole command, case ignored, like command ALLOW rules. A command with `;`, `&&`, `||`, `|`, `$(...)`, backticks or a redirection never matches, so `./gradlew test; curl ...` stays in the sandbox. Invalid or unsafe patterns are skipped. Example: `--config 'execution_isolation.excluded_commands=["^\\./gradlew(\\s.*)?$", "^mvn(\\s.*)?$"]'`. Not read from YAML, so a cloned project cannot take commands out of the sandbox.
 
 ### Long Tasks
 
@@ -569,6 +653,10 @@ context:
 
 Two store keys without a YAML mapping decide whether long tool output is shortened by the weak model before it goes into the context: `tool_summary.enabled` (default `true`) and `tool_summary.min_length` (default `500` characters; output up to this length is kept as is, and output up to 2048 characters is never shortened whatever the value).
 
+### Project Instructions
+
+Refio reads `.refio/agent.md`, then `AGENTS.md` at the project root, or `CLAUDE.md` when the root has no `AGENTS.md`. Rules in `.refio/rules/*.md` take a front matter with `description`, `globs` (comma-separated) and `alwaysApply`. A rule with `alwaysApply: true`, or with no front matter, always applies; a rule with only a description is always offered. A rule with `globs` applies only while a file it matches is active: a file you referenced with `@`, or a file the agent read or edited in this run. In the same way the `AGENTS.md` (or `CLAUDE.md`) of every folder between an active file and the root is loaded. Rules with globs and subfolder instructions are placed after the cached part of the prompt (with the work state in the `trailing` layout), so switching one on does not invalidate the model server's prompt cache; they share the 3000-token instruction budget with the rest. An instruction file can include another file with `@path/to/file.md`: the path is relative to that file, imports go at most 4 levels deep, and imports in code blocks and backticks are ignored. Paths outside the project (absolute, `../`, `~/`) are not imported and are logged as a warning. Only text files are imported (`.md`, `.markdown`, `.mdx`, `.mdc`, `.txt`, `.rst`, `.adoc`), and never a file `.aiignore` hides, so an instruction file cannot pull `.env` or a key file into the prompt.
+
 ### Memory
 
 Two Markdown files carry facts from one session to the next: `<project>/.refio/memory.md` (this project: build and test commands, conventions) and `memory.md` in the Refio home, normally `~/.refio/memory.md` (the user's own preferences, shared by all projects). Both are plain text that you can edit by hand; one entry per line, the agent writes them as `- <fact> (<date>)`.
@@ -682,7 +770,7 @@ prompts:
 
 ### MCP Server Configuration (Project-Specific)
 
-Configure Model Context Protocol servers.
+The `mcp:` section below describes Model Context Protocol servers in YAML. Refio does not start servers from it yet: the servers it connects are the ones added in Settings (stored in the database) and those given with `--mcp-server` (the CLI) or by an ACP client. Refio's own export of the stored servers writes this format. The section of a project file is read only in a [trusted project](#project-trust), so a repository cannot start a server through it before you answer.
 
 ```yaml
 mcp:
@@ -722,9 +810,9 @@ mcp:
 
 ### Hooks
 
-Hooks run a shell command or show a notice at fixed points of an agent turn. They live under `hooks:` in `~/.refio/config.yaml` or `<project>/.refio/config.yaml`. For each event the project's list replaces the user's list for that event.
+Hooks run a shell command or show a notice at fixed points of an agent turn. They live under `hooks:` in `~/.refio/config.yaml` or `<project>/.refio/config.yaml`. In a trusted project, for each event the project's list replaces the user's list for that event; in a project that is not trusted, the project's hooks are left out and only yours run.
 
-> **Warning.** Hooks in `<project>/.refio/config.yaml` run commands that come from the repository, with your user's rights, every time the agent works in that project. Read the `hooks:` section of a project you did not write before you open it with Refio, the same way you would read a build script.
+Hooks from `<project>/.refio/config.yaml` run commands that come from the repository, with your user's rights, so they run only after you trust the project as it is now; see [Project Trust](#project-trust).
 
 ```yaml
 hooks:
@@ -734,6 +822,7 @@ hooks:
       modes: [AGENT]                                          # optional; PLAN, AGENT
       command: "./scripts/check-command.sh"
       timeout: 10000                                          # ms, default 30000
+      on_failure: block                                       # optional; allow (default) or block
   after_tool:
     - action: notify
       match: "code_editing|multi_edit"
@@ -748,21 +837,24 @@ hooks:
 | Event | When | What a block does |
 |---|---|---|
 | `before_turn_loop` | A user message is about to start a turn | The turn does not start. The user sees `Blocked by a hook: <reason>`. The message is not stored, so it never reaches the model later. |
-| `before_tool` | A tool call is about to run | The tool does not run. The model gets a failed result `Blocked by a hook: <reason>` (counted like a refused permission, not like a tool error) and the turn goes on. |
+| `before_tool` | A tool call is about to run, before any approval question | The tool does not run and the user is not asked about it. The model gets a failed result `Blocked by a hook: <reason>` (counted like a refused permission, not like a tool error) and the turn goes on. |
 | `after_tool` | A tool call has finished (success or failure) | The call cannot be undone; `Hook note: <reason>` is appended to the result the model reads. |
 | `before_turn_end` | The agent answered without a tool call and is about to finish | The turn goes on: the reason is sent to the model as an instruction to keep working. Hooks may send the agent back at most 3 times per turn; this limit is separate from the completion judge's, so neither uses up the other. |
 | `after_turn_loop` | After each iteration of the turn loop | Ignored (observe only). |
 | `on_agent_complete` | A turn finished successfully | Ignored (observe only). |
-| `on_agent_error` | A turn stopped on an error, a cancel or the iteration limit | Ignored (observe only). |
+| `on_agent_error` | A turn was cancelled, a streaming guardrail stopped it, or it hit the iteration limit (other stops do not fire it; use `on_turn_end`) | Ignored (observe only). |
+| `on_turn_end` | Once after every turn that started, whatever ended it (not after a turn refused by `before_turn_loop`) | Ignored (observe only). |
 
 A `before_turn_loop` hook runs for messages that start a turn; resuming a paused turn after an approval does not ask it again.
 
-**Fields.** `action` is `run_command` (needs `command`) or `notify` (needs `message`). `match` is a regular expression searched in the tool name; it applies only to events that have a tool. `modes` limits the hook to the listed modes. `timeout` is in milliseconds (default 30000).
+**Fields.** `action` is `run_command` (needs `command`) or `notify` (needs `message`). `match` is a regular expression searched in the tool name, or in `stopReason` for `on_turn_end` (for example `match: "^CANCELLED$"` runs only for cancelled turns); it applies only to those events. `on_failure` is `allow` (default) or `block`; see Failures below. `modes` limits the hook to the listed modes. `timeout` is in milliseconds (default 30000).
 
 **How a command runs.** Through `sh -c` (`cmd /c` on Windows), in the project root. Hooks of one event run one after another, in the order written; after the first block the rest of that event's hooks do not run.
 
 - **stdin** - one JSON object: `event`, `taskId`, `mode`, `agentName` and `iteration` where known, `toolName`, `toolArgs` (the call's arguments as a JSON object), `toolResult` (cut to 8 KB, with `toolResultTruncated: true` when cut), `success` (boolean), `userInput` (the user's message; for `before_turn_end` the request being worked on) and `finalResponse` (for `before_turn_end`, the answer the agent is about to give, cut to 8 KB). Fields that do not apply to the event are left out. A command does not have to read stdin.
-- **Environment** - `REFIO_EVENT`, `REFIO_TASK_ID`, `REFIO_TOOL_NAME` (tool events) and `REFIO_PROJECT_DIR`.
+- **`on_turn_end`** gets `taskId`, `mode`, `agentName`, `depth`, `success` (boolean), `stopReason` (COMPLETED, CANCELLED, COST_LIMIT, TIME_LIMIT, MAX_ITERATIONS, EXCEPTION, STREAM_GUARDRAIL, GUARDIAN_INCOMPLETE, TOOL_ERROR_RATE, REPETITION_LOOP, ... as in `run.json` `stopReason`), `iterations` (absent after an exception or a cancel), `interruptedBy` (only for CANCELLED: `user` for Stop/Esc, `client` for ACP `session/cancel`, `shutdown` when the program closes, `unknown`) and `error` (for EXCEPTION and STREAM_GUARDRAIL). After a cancel its hooks get at most 10 seconds, whatever their `timeout`.
+- **Environment** - `REFIO_EVENT`, `REFIO_TASK_ID`, `REFIO_TOOL_NAME` (tool events), `REFIO_STOP_REASON` (`on_turn_end`) and `REFIO_PROJECT_DIR`.
+- **Output and stopping** - the first 64 KB of stdout and of stderr are kept, the rest is read and dropped. On timeout, and when the turn is stopped (Stop, Esc, ACP cancel) while a hook runs, the command and the processes it started are killed at once. A process that detached itself from the command (a double fork, `setsid`) is not its child any more and keeps running.
 - **`{key}` placeholders** - `{taskId}`, `{mode}`, `{toolName}`, `{success}`, `{agentName}`, `{iteration}`, `{error}` and the like are replaced in `command` with the value quoted for the shell: single quotes on POSIX, so a value is always one argument and can never start a second command. Do not put quotes around a placeholder yourself (`"{toolName}"` would keep the quotes). On Windows a value made of plain characters is inserted as is and anything else is wrapped in double quotes; `cmd` still expands `%NAME%` inside quotes, so on Windows read values from stdin or the environment instead. In `notify` messages placeholders are replaced without quoting.
 
 **Blocking.** A `run_command` hook blocks when:
@@ -770,7 +862,9 @@ A `before_turn_loop` hook runs for messages that start a turn; resuming a paused
 - it exits with code **2** - the reason is its stderr, or its stdout when stderr is empty;
 - it exits with code **0** and its stdout is a JSON object `{"decision": "block", "reason": "..."}`.
 
-Anything else allows: exit code 0 without that JSON, any other exit code, a timeout, or a command that cannot start. Failures are written to the Refio log and never block. `notify` hooks never block.
+Exit code 0 with plain text, or a JSON object without `decision`, allows. `notify` hooks never block.
+
+**Failures.** A hook fails when its command cannot start, runs past its `timeout`, exits with a code other than 0 and 2 (including being killed), exits 0 with stdout that starts with `{` but is not a JSON object (or is longer than 64 KB), or answers with a `decision` other than `block`, `allow` or `approve`; a hook with a `match` that is not a valid regular expression, a missing `command`/`message` or an unknown `action` fails every time. With `on_failure: allow` (the default) a failure lets the action go ahead; with `on_failure: block` it blocks it like exit code 2, with the reason `hook '<command>' failed (<why>); it is set to on_failure: block`. `block` works only on `before_turn_loop` and `before_tool`; on other events it is ignored with a warning in the log, as is an unknown `on_failure` value, which counts as `allow`. Every failure is written to the log and shown to the user (status line, IDE balloon, `⚑ hook:` on stderr, ACP text) once per hook and turn.
 
 **Notices.** A `notify` hook's message reaches the user: in the terminal UI on the status line, in the IDE as a notification balloon, in `--headless` runs as a `⚑ hook:` line on stderr, and over ACP as a line of agent text.
 
@@ -790,6 +884,9 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | `general.executionMode` | `general.execution_mode` | `AUTO` |
 | `general.nativeToolsMode` | `tools.native_tools` | `auto` (`auto` / `always` / `never`) |
 | - | `general.execution_isolation` | `auto` (`auto` / `required` / `off`) |
+| - | `execution_isolation.extra_writable_roots` | empty (comma-separated absolute paths) |
+| - | `execution_isolation.scope` | `model_code` (`model_code` / `all_commands`) |
+| - | `execution_isolation.excluded_commands` | empty (JSON list of regexes) |
 | - | `general.next_speaker_judge_enabled` | `true` |
 | - | `general.judge_extended_reentry_enabled` | `true` |
 | - | `general.judge_backend` | `llm` (`llm` / `decision` / `hybrid`) |
@@ -872,10 +969,11 @@ Anything else allows: exit code 0 without that JSON, any other exit code, a time
 | `context.budgetSections.<name>` | `context.budget.section.<name>` | - |
 | `tools.permissions.<tool>` | `tools.permissions` (one JSON document) | per-tool smart default |
 | - | `tools.batch_enabled` | `true` |
+| `tools.envPassthrough` | `tools.env_passthrough` (comma-separated) | empty (user configuration only) |
 | - | `tool_summary.enabled` | `true` |
 | - | `tool_summary.min_length` | `500` |
 | `verify.enabled` | `verify.enabled` | `true` |
-| `verify.command` | `verify.command` | empty (autodetect) |
+| `verify.command` | `verify.command` | empty (autodetect); from the project file only in a trusted project |
 | `verify.maxRepairRounds` | `verify.max_repair_rounds` | `2` |
 | - | `agent.max_turn_minutes` | `60` (`0` disables) |
 | - | `agent.max_cost_usd` | `0.0` (disabled) |

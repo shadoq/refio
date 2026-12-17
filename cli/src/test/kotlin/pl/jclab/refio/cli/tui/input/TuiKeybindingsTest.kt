@@ -114,4 +114,25 @@ class TuiKeybindingsTest {
         val action = TuiKeybindings.resolveEscapeSequence("\u001b[99~")
         assertNull(action)
     }
+
+    @Test
+    fun `Alt+Enter puts a new line in the prompt while Enter still sends`() {
+        val keys = "\u001b\rx\r".toByteArray()
+        // A plain in-memory terminal: a builder could pick a real pty in a developer's shell.
+        val terminal = org.jline.terminal.impl.DumbTerminal(
+            "test", "dumb", java.io.ByteArrayInputStream(keys), java.io.ByteArrayOutputStream(), Charsets.UTF_8,
+        )
+        terminal.use {
+            val reader = org.jline.keymap.BindingReader(it.reader())
+            val keyMap = TuiKeybindings.buildKeyMap(it)
+            val read = List(3) { reader.readBinding(keyMap) }
+            assertEquals(listOf(TuiAction.NewLine, TuiAction.TypeChar('x'), TuiAction.SendMessage), read)
+        }
+    }
+
+    @Test
+    fun `Alt+Enter resolves to a new line in the legacy key path`() {
+        assertEquals(TuiAction.NewLine, TuiKeybindings.resolveEscapeSequence("\u001b\r"))
+        assertEquals(TuiAction.NewLine, TuiKeybindings.resolveEscapeSequence("\u001b\n"))
+    }
 }

@@ -92,6 +92,32 @@ class TurnToolExecutorHookTest {
     }
 
     @Test
+    fun `a call a before_tool hook refuses is never put to the user for approval`() {
+        val approvals = mockk<ToolApprovalService>()
+        val permissions = mockk<pl.jclab.refio.core.services.ToolPermissionsService>()
+        every { permissions.getPermission("run_terminal_command", TaskMode.AGENT, "t1") } returns
+            pl.jclab.refio.core.services.PermissionLevel.ASK
+        executor = TurnToolExecutor(
+            toolExecutor = toolExecutor,
+            toolRegistry = toolRegistry,
+            subtaskRepository = subtaskRepository,
+            toolResultSummarizer = mockk<ToolResultSummarizer>(relaxed = true),
+            snapshotService = mockk<SnapshotService>(relaxed = true),
+            hookService = hookService,
+            approvalService = approvals,
+            permissionsService = permissions,
+        )
+        coEvery { hookService.decide("before_tool", any(), any(), any()) } returns
+            HookDecision(blocked = true, reason = "force push is not allowed")
+
+        val result = run()
+
+        assertTrue(result.notPermitted, result.content)
+        coVerify(exactly = 0) { approvals.requestApproval(any()) }
+        coVerify(exactly = 0) { toolExecutor.executeTool(any(), any()) }
+    }
+
+    @Test
     fun `a blocking after_tool hook adds its note to the result`() {
         coEvery { toolExecutor.executeTool(any(), any()) } returns ToolResult(success = true, output = "pushed")
         coEvery { hookService.decide("after_tool", any(), any(), any()) } returns

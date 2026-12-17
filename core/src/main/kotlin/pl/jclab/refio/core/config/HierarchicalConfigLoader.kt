@@ -26,6 +26,49 @@ class HierarchicalConfigLoader private constructor(
     private val logger = dualLogger("HierarchicalConfigLoader")
 
     /**
+     * Whether the user trusts this project's commands. Until a trust service attaches to the
+     * loader, the project counts as not trusted: its hooks, `verify.command` and MCP servers are
+     * held back.
+     */
+    @Volatile
+    private var trustProvider: () -> Boolean = { false }
+
+    /**
+     * Digest of the project's commands the current trust is bound to; null when unknown. A worktree
+     * inherits trust only while its own commands have this digest.
+     */
+    @Volatile
+    private var trustedFingerprint: () -> String? = { null }
+
+    /** Whether the project file's commands are applied now. */
+    fun isProjectTrusted(): Boolean = projectRoot != null && trustProvider()
+
+    /**
+     * Makes this loader filter by the trust of [source]: a worktree of an attempt is another
+     * directory of the same project and must not ask again or lose its hooks. The model may edit the
+     * worktree's config during the attempt, so the worktree is trusted only while [source] is trusted
+     * and the worktree's own commands, digested by [fingerprintOf], are the ones the user trusted.
+     */
+    fun inheritTrustFrom(source: HierarchicalConfigLoader, fingerprintOf: (Path) -> String?) {
+        val root = projectRoot
+        if (root == null) {
+            setTrustProvider({ false })
+            return
+        }
+        setTrustProvider(
+            provider = { source.isProjectTrusted() && fingerprintOf(root) == source.trustedFingerprint() },
+            fingerprint = { source.trustedFingerprint() },
+        )
+    }
+
+    private fun setTrustProvider(provider: () -> Boolean, fingerprint: () -> String? = { null }) {
+        trustProvider = provider
+        trustedFingerprint = fingerprint
+        cachedConfig = null
+        cacheTimestamp = 0
+    }
+
+    /**
      * Cached merged configuration (user + project files).
      * Lazily loaded on first access.
      */
@@ -89,8 +132,24 @@ class HierarchicalConfigLoader private constructor(
             null
         }
 
+        // Settings that send data or keys elsewhere or loosen a protection are never taken from
+        // the repository's file; its commands only when the user trusts the project.
+        val gated = projectConfig?.let { ProjectConfigGate.filter(it, trusted = isProjectTrusted()) }
+        gated?.let { warnAboutIgnored(it.ignored, it.withheld) }
+
         // Merge: project config overrides user config
-        return ConfigYaml.merge(userConfig, projectConfig)
+        return ConfigYaml.merge(userConfig, gated?.config)
+    }
+
+    /** Paths last reported, so the 30-second reload does not repeat the same warning. */
+    private var lastIgnoredPaths: List<String> = emptyList()
+
+    private fun warnAboutIgnored(ignored: List<IgnoredProjectSetting>, withheld: List<String>) {
+        val paths = ignored.map { it.yamlPath } + withheld
+        if (paths == lastIgnoredPaths) return
+        lastIgnoredPaths = paths
+        ProjectConfigGate.userNotice(ignored)?.let { notice -> logger.warn { notice } }
+        ProjectConfigGate.trustNotice(withheld)?.let { notice -> logger.warn { notice } }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════════
@@ -130,6 +189,9 @@ class HierarchicalConfigLoader private constructor(
     fun getLMStudioApiKey(): String? = getConfig().providers?.lmstudio?.apiKey
     fun getLMStudioBaseUrl(): String? = getConfig().providers?.lmstudio?.baseUrl
     fun getLMStudioContextSize(): Int? = getConfig().providers?.lmstudio?.contextSize
+    fun getInfergenicEndpoint(): String? = getConfig().providers?.infergenic?.endpoint
+    fun getInfergenicApiKey(): String? = getConfig().providers?.infergenic?.apiKey
+    fun getInfergenicContextSize(): Int? = getConfig().providers?.infergenic?.contextSize
     fun getGenericOpenAIApiKey(): String? = getConfig().providers?.genericOpenai?.apiKey
     fun getGenericOpenAIBaseUrl(): String? = getConfig().providers?.genericOpenai?.baseUrl
     fun getGenericOpenAIModel(): String? = getConfig().providers?.genericOpenai?.model
@@ -190,6 +252,8 @@ class HierarchicalConfigLoader private constructor(
     fun getAllToolPermissions(): Map<String, ToolPermissionConfig>? {
         return getConfig().tools?.permissions
     }
+
+    fun getToolsEnvPassthrough(): List<String>? = getConfig().tools?.envPassthrough
 
     // ═══════════════════════════════════════════════════════════════════════════════
     // RAG Settings
@@ -264,6 +328,19 @@ class HierarchicalConfigLoader private constructor(
                 HierarchicalConfigLoader(projectRoot)
             }
         }
+
+        /**
+         * The loader for [projectRoot], filtering the project file by [trustProvider] from now on;
+         * [trustedFingerprint] is the digest of the commands that trust is bound to. Replaces the
+         * providers of an existing instance and drops its cached merge.
+         */
+        @Synchronized
+        fun getInstance(
+            projectRoot: Path,
+            trustProvider: () -> Boolean,
+            trustedFingerprint: () -> String? = { null },
+        ): HierarchicalConfigLoader =
+            getInstance(projectRoot).also { it.setTrustProvider(trustProvider, trustedFingerprint) }
 
         /**
          * Read-only view over one already-parsed config, bypassing file loading, merging and the

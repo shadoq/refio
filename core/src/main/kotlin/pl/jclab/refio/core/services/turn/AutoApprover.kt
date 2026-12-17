@@ -11,7 +11,9 @@ import pl.jclab.refio.core.tools.security.ShellCommandAnalyzer
  * (`AutoApproveListener`); only TUI/interactive runs ever ask a human.
  *
  * A denial is [ToolApprovalService.ApprovalDecision.NotPermitted], never `Rejected`: the gate is
- * refusing one call, not relaying a human's decision to stop the turn.
+ * refusing one call, not relaying a human's decision to stop the turn. An approval is
+ * [ToolApprovalService.ApprovalDecision.ApprovedByRule]: no person looked at the call, so it is not
+ * recorded as a person's approval.
  *
  * The match is a substring match by design - the documented usage (`--auto-approve "^git "`) and
  * the e2e harness both rely on it. That makes the regex a statement about *part* of the command
@@ -30,6 +32,9 @@ import pl.jclab.refio.core.tools.security.ShellCommandAnalyzer
  * automatic ALLOW, because the approval prompt shows the full command line to a human anyway.
  */
 object AutoApprover {
+
+    /** How an approval by the `--auto-approve` pattern is named in the decision. */
+    const val RULE = "auto-approve"
 
     /** The text matched against the regex: the command argument if present, else a best-effort fallback. */
     fun candidateText(toolName: String, arguments: Map<String, Any>): String =
@@ -50,7 +55,7 @@ object AutoApprover {
                 .filterNot { isNotAProgram(it) }
                 .firstOrNull { !autoApprove.containsMatchIn(it) }
             return if (unapproved == null) {
-                ToolApprovalService.ApprovalDecision.Approved
+                ToolApprovalService.ApprovalDecision.ApprovedByRule(RULE)
             } else {
                 ToolApprovalService.ApprovalDecision.NotPermitted(
                     "auto-approve: '$unapproved' did not match /${autoApprove.pattern}/"
@@ -60,7 +65,7 @@ object AutoApprover {
 
         val text = candidateText(toolName, arguments)
         return if (autoApprove.containsMatchIn(text)) {
-            ToolApprovalService.ApprovalDecision.Approved
+            ToolApprovalService.ApprovalDecision.ApprovedByRule(RULE)
         } else {
             ToolApprovalService.ApprovalDecision.NotPermitted(
                 "auto-approve: '$text' did not match /${autoApprove.pattern}/"

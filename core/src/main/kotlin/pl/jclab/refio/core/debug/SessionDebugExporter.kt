@@ -108,6 +108,7 @@ class SessionDebugExporter(
                         baseline = it.baseline,
                         attributionUncertain = it.attributionUncertain,
                         notRunReason = it.notRunReason,
+                        note = it.note,
                     )
                 },
                 guardrails = TurnGuardrailStatsTracker.statsFor(taskId).let {

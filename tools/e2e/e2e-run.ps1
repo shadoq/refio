@@ -405,7 +405,18 @@ function Assert-Run {
         $expected = @($s.assert.tool_order)
         $actual   = @($run.conversation | ForEach-Object { $_.toolCalls } | Where-Object { $_ })
         $i = 0
-        foreach ($t in $actual) { if ($i -lt $expected.Count -and $t -eq $expected[$i]) { $i++ } }
+        # An expected tool matches itself, any `a|b` alternative, and for an edit tool any edit tool:
+        # which of the four edit tools a model picks is its style, not a wrong order of work.
+        $editTools = @('advance_code_editing', 'code_editing', 'multi_edit', 'multi_line_editor')
+        $matchesTool = {
+            param($want, $got)
+            foreach ($alt in ($want -split '\|')) {
+                if ($alt -eq $got) { return $true }
+                if (($editTools -contains $alt) -and ($editTools -contains $got)) { return $true }
+            }
+            return $false
+        }
+        foreach ($t in $actual) { if ($i -lt $expected.Count -and (& $matchesTool $expected[$i] $t)) { $i++ } }
         if ($i -lt $expected.Count) {
             Write-Host "  WARN [soft] tool_order not satisfied: expected subsequence [$($expected -join ', ')], saw [$($actual -join ', ')]"
         }
@@ -966,7 +977,7 @@ function Invoke-Scenario {
     $assertKeys = if ($s.assert) { $s.assert.PSObject.Properties.Name } else { @() }
     $debugLevel = if ($assertKeys -contains 'plan' -or $assertKeys -contains 'plan_followed') { 'full' } else { 'standard' }
     $cliArgs = @(
-        '--headless', '-p', $work, '--mode', $mode,
+        '--headless', '-p', $work, '--mode', $mode, '--trust',
         '--output', 'json', '--output-file', $runJson,
         '--debug-level', $debugLevel,
         '--max-cost', $MaxCost

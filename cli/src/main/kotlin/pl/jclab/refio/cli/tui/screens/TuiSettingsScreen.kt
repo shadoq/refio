@@ -597,6 +597,14 @@ object TuiSettingsScreen {
             ProviderFieldDef("lmstudio.lmstudio_api_key", "API Key"),
             ProviderFieldDef("lmstudio.lmstudio_context_size", "Context size")
         ),
+        "Infergenic" to listOf(
+            ProviderFieldDef(
+                "infergenic.infergenic_endpoint", "Address (empty: INFERGENIC_ADDR, daemon.addr, 127.0.0.1:8737)",
+                credential = true
+            ),
+            ProviderFieldDef("infergenic.infergenic_api_key", "API Key (daemon on another machine only)"),
+            ProviderFieldDef("infergenic.infergenic_context_size", "Context size (used when the daemon gives none)")
+        ),
         "Custom OpenAI" to listOf(
             ProviderFieldDef("generic_openai.generic_openai_base_url", "Base URL", credential = true),
             ProviderFieldDef("generic_openai.generic_openai_api_key", "API Key"),
@@ -742,7 +750,7 @@ object TuiSettingsScreen {
     }
 
     /** Providers whose models run on this machine. */
-    private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio")
+    private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio", "infergenic")
 
     /** Cached model list (loaded on demand via [F] key). */
     private var cachedModels: List<CachedModelEntry>? = null

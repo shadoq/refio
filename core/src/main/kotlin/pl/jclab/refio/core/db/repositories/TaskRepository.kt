@@ -40,7 +40,7 @@ class TaskRepository {
         planVersion: Int? = null,
         id: String? = null
     ): Task {
-        return transaction {
+        return DatabaseFactory.writeTransaction {
             val taskId = TasksTable.insert {
                 if (id != null) {
                     it[TasksTable.id] = id
@@ -125,8 +125,8 @@ class TaskRepository {
         uiState: String? = null,
         rate: Int? = null
     ): Task? {
-        return transaction {
-            findById(id) ?: return@transaction null
+        return DatabaseFactory.writeTransaction {
+            findById(id) ?: return@writeTransaction null
 
             TasksTable.update({ TasksTable.id eq id }) {
                 name?.let { value -> it[TasksTable.name] = value }
@@ -159,7 +159,7 @@ class TaskRepository {
         costUsd: Double,
         cachedTokens: Int = 0
     ): Task? {
-        return transaction {
+        return DatabaseFactory.writeTransaction {
             // Atomic in-database increment - avoids the read-modify-write race
             // when multiple LLM calls finish concurrently.
             val updated = TasksTable.update({ TasksTable.id eq id }) {
@@ -171,7 +171,7 @@ class TaskRepository {
                 }
                 it[updatedAt] = System.currentTimeMillis()
             }
-            if (updated == 0) return@transaction null
+            if (updated == 0) return@writeTransaction null
 
             logger.info { "Incremented task metrics: id=$id, +$tokensIn/$tokensOut tokens, +\$${"%.6f".format(costUsd)}" }
 

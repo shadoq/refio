@@ -221,6 +221,46 @@ class SubtaskRepository {
     }
 
     /**
+     * Record who let a tool call run (or that it was refused): [ApprovalStatus.APPROVED] for a
+     * person, [ApprovalStatus.AUTO_APPROVED] for a rule, [ApprovalStatus.SKIPPED] for a refusal.
+     * [decidedAt] is stored as the approval time for both kinds of approval.
+     */
+    fun recordApproval(id: String, approvalStatus: ApprovalStatus, decidedAt: Long = System.currentTimeMillis()): Subtask? {
+        return transaction {
+            SubtasksTable.update({ SubtasksTable.id eq id }) {
+                it[requiresApproval] = true
+                it[SubtasksTable.approvalStatus] = approvalStatus
+                it[approvedAt] = if (approvalStatus == ApprovalStatus.APPROVED || approvalStatus == ApprovalStatus.AUTO_APPROVED) decidedAt else null
+                it[updatedAt] = System.currentTimeMillis()
+            }
+            findById(id)
+        }
+    }
+
+    /**
+     * The arguments (JSON) of the calls of [kinds] that a person approved in the tasks of
+     * [projectId] at or after [since], newest first, at most [limit]. Calls let through by a rule
+     * are AUTO_APPROVED and are not returned.
+     */
+    fun findPersonApprovedParams(projectId: String, kinds: Set<SubtaskKind>, since: Long, limit: Int): List<String> {
+        if (kinds.isEmpty() || limit <= 0) return emptyList()
+        return transaction {
+            SubtasksTable
+                .innerJoin(TasksTable, { SubtasksTable.taskId }, { TasksTable.id })
+                .selectAll()
+                .where {
+                    (TasksTable.projectId eq projectId) and
+                        (SubtasksTable.approvalStatus eq ApprovalStatus.APPROVED) and
+                        (SubtasksTable.kind inList kinds) and
+                        (SubtasksTable.approvedAt greaterEq since)
+                }
+                .orderBy(SubtasksTable.approvedAt to SortOrder.DESC)
+                .limit(limit)
+                .mapNotNull { it[SubtasksTable.paramsJson] }
+        }
+    }
+
+    /**
      * Update subtask step plan
      */
     fun updateStepPlan(id: String, stepPlanJson: String): Subtask? {

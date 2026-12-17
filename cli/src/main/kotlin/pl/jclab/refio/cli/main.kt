@@ -26,7 +26,6 @@ import pl.jclab.refio.cli.acp.StandaloneAcpBackend
 import pl.jclab.refio.cli.tui.launchTuiApp
 import pl.jclab.refio.core.api.CreateTaskRequest
 import pl.jclab.refio.core.api.MultiAgentSessionRequest
-import pl.jclab.refio.core.api.TurnRequest
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.config.ConfigPrintView
 import pl.jclab.refio.core.config.RefioHome
@@ -39,8 +38,9 @@ import pl.jclab.refio.core.utils.ProjectIdGenerator
 import pl.jclab.refio.core.debug.SESSION_DEBUG_SCHEMA_VERSION
 import pl.jclab.refio.core.debug.SessionDebugOptions
 import pl.jclab.refio.core.debug.StabilizationGate
-import pl.jclab.refio.core.models.api.ChatRequest
-import pl.jclab.refio.core.models.api.LLMParams
+import pl.jclab.refio.core.session.MessageTurn
+import pl.jclab.refio.core.session.MessageTurnHooks
+import pl.jclab.refio.core.session.MessageTurnOutcome
 import pl.jclab.refio.core.services.longtask.LongTaskCommand
 import java.nio.file.Path
 import kotlin.io.path.exists
@@ -209,10 +209,20 @@ class RefioCommand : CliktCommand(name = "refio") {
         "--new",
         help = "TUI: start a new session instead of reopening the last one."
     ).flag()
+    val trust by option(
+        "--trust",
+        help = "Let the project's own commands run for this run only: hooks, verify.command and MCP servers from its .refio/config.yaml, and the build check after AGENT turns. Not saved; a project you marked as not trusted stays so."
+    ).flag()
+    val noTrust by option(
+        "--no-trust",
+        help = "Keep the project's own commands off for this run, even when you trusted the project. Not saved."
+    ).flag()
 
     /** Parsed once in [run] so a broken file fails before any heavy initialization. */
     private var runScopeMcpServers: List<MCPServerConfig> = emptyList()
     private var contextRefs: List<ContextReference> = emptyList()
+    /** `--trust` / `--no-trust`, checked in [run]. */
+    private var trustOverride: Boolean? = null
 
     override fun run() {
         // Before anything reads a path: the database, the user config.yaml and the file-based
@@ -239,6 +249,12 @@ class RefioCommand : CliktCommand(name = "refio") {
             if (!check.isValid) {
                 throw UsageError("--context-ref: ${check.warning}")
             }
+        }
+
+        trustOverride = try {
+            parseTrustFlags(trust, noTrust)
+        } catch (e: IllegalArgumentException) {
+            throw UsageError(e.message ?: "--trust and --no-trust cannot be combined")
         }
 
         // Parse run-scope config overrides up front so a bad key/value fails loud (non-zero exit)
@@ -325,16 +341,17 @@ class RefioCommand : CliktCommand(name = "refio") {
             // Run-scope overrides apply to the interactive TUI too, so a user can point Ollama /
             // LM Studio at a different endpoint (or tweak any config key) for one session without
             // editing config.yaml or building a synthetic config. Same validated map as headless.
-            launchTuiApp(project, mode, model, noEgress, effectiveOverrides, sessionStart(SessionStart.Last))
+            launchTuiApp(project, mode, model, noEgress, effectiveOverrides, sessionStart(SessionStart.Last), trustOverride)
         }
     }
 
     private fun runMultiAgent(runConfigOverrides: Map<String, String>, autoApproveRegex: Regex?) {
         var exitCode = HeadlessExit.SUCCESS
         runBlocking {
-            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides, runScopeMcpServers)
+            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides, runScopeMcpServers, trustOverride = trustOverride)
             try {
                 val router = bootstrap.initialize()
+                projectTrustLine(bootstrap.projectTrust)?.let { echo(it, err = true) }
                 bootstrap.awaitMcpReady()
                 val yamlContent = multiAgent!!.readText()
                 val definition = pl.jclab.refio.core.agents.MultiAgentTaskParser.parse(yamlContent)
@@ -382,7 +399,7 @@ class RefioCommand : CliktCommand(name = "refio") {
                     val level = SessionDebugOptions.levelFromString(debugLevel)
                     val snapshot = router.sessionDebugExporter.exportMultiAgent(
                         result, model, SessionDebugOptions.forLevel(level)
-                    )
+                    ).copy(projectTrust = projectTrustInfo(bootstrap.projectTrust))
                     val json = router.sessionDebugExporter.toJson(snapshot)
                     val target = outputFile
                     if (target != null) {
@@ -412,7 +429,7 @@ class RefioCommand : CliktCommand(name = "refio") {
     private fun runMcpProbe(runConfigOverrides: Map<String, String>) {
         var exitCode = HeadlessExit.SUCCESS
         runBlocking {
-            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides, runScopeMcpServers)
+            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides, runScopeMcpServers, trustOverride = trustOverride)
             try {
                 val router = bootstrap.initialize()
                 val projectId = ProjectIdGenerator.generate(project.toAbsolutePath())
@@ -438,7 +455,7 @@ class RefioCommand : CliktCommand(name = "refio") {
 
     private fun runPrintConfig(runConfigOverrides: Map<String, String>) {
         runBlocking {
-            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides)
+            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides, trustOverride = trustOverride)
             try {
                 val router = bootstrap.initialize()
                 val entries = ConfigKeys.allKeys()
@@ -451,6 +468,7 @@ class RefioCommand : CliktCommand(name = "refio") {
                         )
                     }
                 println(ConfigPrintView.render(entries))
+                println(projectTrustReport(bootstrap.projectTrust))
             } catch (e: Exception) {
                 echo("Error: ${e.message}", err = true)
             } finally {
@@ -589,7 +607,7 @@ class RefioCommand : CliktCommand(name = "refio") {
             TaskMode.PLAN -> pl.jclab.refio.core.db.TaskMode.PLAN
             TaskMode.AGENT, null -> pl.jclab.refio.core.db.TaskMode.AGENT
         }
-        val backend = StandaloneAcpBackend(runConfigOverrides, selectedModel, selectedProvider, runScopeMcpServers)
+        val backend = StandaloneAcpBackend(runConfigOverrides, selectedModel, selectedProvider, runScopeMcpServers, trustOverride)
         runBlocking {
             val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
             val peer = AcpPeer(System.`in`, protocolOut, scope)
@@ -632,7 +650,7 @@ class RefioCommand : CliktCommand(name = "refio") {
         var exitCode = HeadlessExit.SUCCESS
         runBlocking {
             val cliScope = this
-            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides, runScopeMcpServers)
+            val bootstrap = StandaloneCoreBootstrap(project, runConfigOverrides, runScopeMcpServers, trustOverride = trustOverride)
             var autoApproveListener: AutoApproveListener? = null
             // Hoisted so the catch block can still emit an emergency run.json when the turn throws
             // (e.g. the LLM stream aborts on the first call) instead of leaving --output json empty.
@@ -641,6 +659,7 @@ class RefioCommand : CliktCommand(name = "refio") {
             try {
                 val router = bootstrap.initialize()
                 routerRef = router
+                projectTrustLine(bootstrap.projectTrust)?.let { echo(it, err = true) }
                 // Before the first LLM call builds its tool schema, or an MCP tool that is still
                 // connecting will simply be absent and the model will report it as unavailable.
                 bootstrap.awaitMcpReady()
@@ -670,7 +689,7 @@ class RefioCommand : CliktCommand(name = "refio") {
                 echo("Task: $taskId (continue it with --resume $taskId)", err = true)
 
                 // Route exactly like the interactive TUI / IntelliJ plugin: PLAN/AGENT go through
-                // the AgentTurnLoop (agentRouter.runTurn) — the full agentic loop that actually
+                // the AgentTurnLoop (via the message runner) - the full agentic loop that actually
                 // runs tools and writes files. CHAT goes through ChatService. The previous headless
                 // path used WorkflowOrchestrator, whose AGENT branch only produced a plan and stopped
                 // (one createPlan call, no execution), so headless runs never did the work.
@@ -694,64 +713,43 @@ class RefioCommand : CliktCommand(name = "refio") {
                     if (verbose) { System.err.print(chunk.delta); System.err.flush() }
                 }
 
-                val output: String = when (coreMode) {
-                    pl.jclab.refio.core.db.TaskMode.CHAT -> {
-                        val response = router.chatRouter.chat(
-                            ChatRequest(
-                                taskId = taskId,
-                                mode = coreMode,
-                                input = promptText,
-                                contextRefs = contextRefs,
-                                params = LLMParams(model = selectedModel, provider = selectedProvider)
-                            ),
-                            stream = true,
-                            onChunk = tokenStream
-                        )
-                        response.output
-                    }
-                    pl.jclab.refio.core.db.TaskMode.PLAN,
-                    pl.jclab.refio.core.db.TaskMode.AGENT -> {
-                        applyLongTaskFlags(router, taskId)
-                        val turnRequest = TurnRequest(
-                            taskId = taskId,
-                            userInput = promptText,
-                            mode = coreMode,
-                            executionMode = pl.jclab.refio.core.db.ExecutionMode.AUTO,
-                            model = selectedModel,
-                            provider = selectedProvider,
-                            userContextRefs = contextRefs
-                        )
-                        // A single turn, or rounds until --until / --goal holds: the same entry point
-                        // the TUI and the IDE use when the user sets /until or /long on. --resume
-                        // goes on with a stopped loop's next round instead.
-                        val result = if (resumeTaskId != null) {
-                            router.longTaskRouter.resume(turnRequest, tokenStream, turnListener, HeadlessRoundListener())
-                                ?: throw UsageError("Task $taskId has no stopped long task to continue")
-                        } else {
-                            router.longTaskRouter.runTurnOrLoop(
-                                turnRequest,
-                                streamCallback = tokenStream,
-                                listener = turnListener,
-                                longTaskListener = HeadlessRoundListener()
-                            )
-                        }
-                        val loop = router.longTaskRouter.state(taskId)
-                        loop?.let {
+                if (coreMode != pl.jclab.refio.core.db.TaskMode.CHAT) {
+                    applyLongTaskFlags(router, taskId)
+                }
+                // A single turn, or rounds until --until / --goal holds, through the same runner the
+                // TUI, the IDE and ACP use; it also keeps the task's status (RUNNING, then the
+                // outcome) so the exported run.json reports what really happened. --resume goes on
+                // with a stopped loop's next round instead.
+                val outcome = router.messageTurnRunner.run(
+                    MessageTurn(
+                        taskId = taskId,
+                        mode = coreMode,
+                        input = promptText,
+                        contextRefs = contextRefs,
+                        model = selectedModel,
+                        provider = selectedProvider,
+                        resume = resumeTaskId != null,
+                    ),
+                    MessageTurnHooks(
+                        streamCallback = tokenStream,
+                        turnListener = turnListener,
+                        longTaskListener = HeadlessRoundListener(),
+                    ),
+                )
+                val output: String = when (outcome) {
+                    is MessageTurnOutcome.Chat -> outcome.response.output
+                    MessageTurnOutcome.NothingToResume -> throw UsageError("Task $taskId has no stopped long task to continue")
+                    is MessageTurnOutcome.Turn -> {
+                        outcome.loop?.let {
                             echo("■ long task ${it.status.name.lowercase()} after ${it.roundsDone} rounds" + (it.stopReason?.let { why -> ": $why" } ?: ""), err = true)
                         }
                         if (router.longTaskRouter.canResume(taskId)) {
                             echo("  continue it with: --resume $taskId", err = true)
                         }
-                        // Headless bypasses CoreSessionService, which is what normally promotes the
-                        // task off NEW. Mirror its mapping here so the exported run.json reports the
-                        // real outcome (SUCCESS / INCOMPLETE / FAILED) instead of a permanent NEW that
-                        // hides whether the agent actually delivered; a loop's own outcome decides.
-                        val finalStatus = headlessStatus(result, loop)
-                        runCatching { router.taskRepository.update(id = taskId, status = finalStatus) }
-                        // Exit code mirrors the turn outcome so a CI step gating on $? sees a
-                        // FAILED / INCOMPLETE run as a failure instead of a silent success.
-                        exitCode = HeadlessExit.forStatus(finalStatus)
-                        result.response
+                        // Exit code mirrors the outcome so a CI step gating on $? sees a FAILED /
+                        // INCOMPLETE run (or a loop that did not reach its condition) as a failure.
+                        exitCode = HeadlessExit.forStatus(outcome.status)
+                        outcome.result.response
                     }
                 }
 
@@ -759,6 +757,7 @@ class RefioCommand : CliktCommand(name = "refio") {
                 if (jsonMode) {
                     val level = SessionDebugOptions.levelFromString(debugLevel)
                     val snapshot = router.sessionDebugExporter.export(taskId, SessionDebugOptions.forLevel(level))
+                        .copy(projectTrust = projectTrustInfo(bootstrap.projectTrust))
                     val json = router.sessionDebugExporter.toJson(snapshot)
                     val target = outputFile
                     if (target != null) {

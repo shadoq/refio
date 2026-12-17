@@ -7,6 +7,16 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.api.Assertions.assertThrows
+import pl.jclab.refio.core.security.ExecutionIsolationMode
+import pl.jclab.refio.core.security.ExecutionIsolationScope
+import pl.jclab.refio.core.security.ExecutionIsolationUnavailable
+import pl.jclab.refio.core.security.ExecutionPolicy
+import pl.jclab.refio.core.security.sandbox.CommandIsolationPolicy
+import pl.jclab.refio.core.security.sandbox.IsolatingExecutionSandbox
+import pl.jclab.refio.core.security.sandbox.SandboxDetection
+import pl.jclab.refio.core.security.ExecutionSandbox
+import pl.jclab.refio.core.security.IsolationLevel
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -174,6 +184,91 @@ class ProcessManagerTest {
             assertTrue(shortLivedManager.get(managed.processId) == null)
         } finally {
             shortLivedManager.close()
+        }
+    }
+
+    /**
+     * `run_process_background` used to build its own process and hand the model's command the
+     * whole environment of Refio, API keys included.
+     */
+    @Test
+    @Timeout(30)
+    @DisabledOnOs(OS.WINDOWS)
+    fun `background process environment has no api keys`() {
+        val inheritingSandbox = object : ExecutionSandbox {
+            override val isolationLevel = IsolationLevel.NONE
+            override fun newProcessBuilder(command: List<String>, policy: ExecutionPolicy): ProcessBuilder =
+                ProcessBuilder().command(command).directory(policy.workingDirectory.toFile())
+                    .also { it.environment()["REFIO_TEST_API_KEY"] = "synthetic-value-123" }
+        }
+        val localManager = ProcessManager(executionSandbox = inheritingSandbox)
+        try {
+            val managed = localManager.start("echo \"[\$REFIO_TEST_API_KEY]\"", workDir)
+            assertTrue(managed.process.waitFor(10, TimeUnit.SECONDS))
+            Thread.sleep(200)
+
+            val (lines, _) = runBlocking { localManager.readOutput(managed.processId) }
+
+            assertTrue(lines.contains("[]"), "output was: $lines")
+        } finally {
+            localManager.close()
+        }
+    }
+
+    /**
+     * A background command the user asked to sandbox is refused, not quietly started on the host,
+     * when `required` mode finds no backend.
+     */
+    @Test
+    @Timeout(30)
+    @DisabledOnOs(OS.WINDOWS)
+    fun `background process honours required isolation mode`() {
+        val marker = File(workDir, "refio-bg-required-${System.nanoTime()}.txt")
+        val localManager = ProcessManager(
+            executionSandbox = IsolatingExecutionSandbox(
+                { ExecutionIsolationMode.REQUIRED },
+                { SandboxDetection(null, null, "bubblewrap is not installed") },
+            ),
+            commandIsolationPolicy = CommandIsolationPolicy(
+                projectRoot = workDir.toPath(),
+                scope = { ExecutionIsolationScope.ALL_COMMANDS },
+            ),
+        )
+        try {
+            val error = assertThrows(ExecutionIsolationUnavailable::class.java) {
+                localManager.start("touch '${marker.absolutePath}'", workDir)
+            }
+
+            assertTrue(error.message!!.contains("bubblewrap is not installed"), "${error.message}")
+            assertTrue(localManager.listRunning().isEmpty())
+            assertFalse(marker.exists(), "the command must not run")
+        } finally {
+            localManager.close()
+            marker.delete()
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    @DisabledOnOs(OS.WINDOWS)
+    fun `a background command the user excluded still starts on the host in required mode`() {
+        val localManager = ProcessManager(
+            executionSandbox = IsolatingExecutionSandbox(
+                { ExecutionIsolationMode.REQUIRED },
+                { SandboxDetection(null, null, "bubblewrap is not installed") },
+            ),
+            commandIsolationPolicy = CommandIsolationPolicy(
+                projectRoot = workDir.toPath(),
+                scope = { ExecutionIsolationScope.ALL_COMMANDS },
+                excludedCommands = { listOf("^echo excluded$") },
+            ),
+        )
+        try {
+            val managed = localManager.start("echo excluded", workDir)
+
+            assertTrue(managed.process.waitFor(10, TimeUnit.SECONDS))
+        } finally {
+            localManager.close()
         }
     }
 }

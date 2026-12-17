@@ -213,6 +213,29 @@ class ProvidersSettingsPanel(
 
         providersPanel.add(
             createProviderCard(
+                providerName = "Infergenic",
+                fields = listOf(
+                    ProviderField("Daemon Address", FieldType.TEXT, "infergenic_endpoint"),
+                    ProviderField("API Key", FieldType.PASSWORD, "infergenic_api_key"),
+                    ProviderField(
+                        label = "Context Size (fallback)",
+                        type = FieldType.DROPDOWN,
+                        key = "infergenic_context_size",
+                        defaultValue = DEFAULT_CONTEXT_SIZE.toString(),
+                        dropdownOptions = ContextSizeOptions.INFERGENIC
+                    )
+                ),
+                initialStatus = ProviderStatus.NEEDS_CONFIG,
+                description = "Local Infergenic daemon. Refio only connects to it: start it with \"infergenic start\" " +
+                    "or Infergenic Studio. An empty address uses INFERGENIC_ADDR, then the address the daemon " +
+                    "announces, then http://127.0.0.1:8737. The API key is needed only for a daemon on another " +
+                    "machine. The daemon sets the context window; the size here is used only when it gives none."
+            )
+        )
+
+
+        providersPanel.add(
+            createProviderCard(
                 providerName = "generic_openai",
                 fields = listOf(
                     ProviderField("API Key", FieldType.PASSWORD, "generic_openai_api_key"),
@@ -554,6 +577,12 @@ class ProvidersSettingsPanel(
                 "context_size" to getFieldValue(fields["lmstudio_context_size"]).ifEmpty { DEFAULT_CONTEXT_SIZE.toString() }
             )
 
+            "infergenic" -> mapOf(
+                "api_key" to getFieldValue(fields["infergenic_api_key"]),
+                "base_url" to getFieldValue(fields["infergenic_endpoint"]),
+                "context_size" to getFieldValue(fields["infergenic_context_size"]).ifEmpty { DEFAULT_CONTEXT_SIZE.toString() }
+            )
+
             "generic_openai" -> mapOf(
                 "api_key" to getFieldValue(fields["generic_openai_api_key"]),
                 "base_url" to getFieldValue(fields["generic_openai_base_url"]),
@@ -728,6 +757,7 @@ class ProvidersSettingsPanel(
             "OpenRouter" -> "openrouter"
             "Gemini" -> "gemini"
             "LMStudio" -> "lmstudio"
+            "Infergenic" -> "infergenic"
             "ZAI" -> "zai"
             "generic_openai" -> "generic_openai"
             else -> providerName.lowercase()
@@ -766,6 +796,7 @@ class ProvidersSettingsPanel(
         val CONTEXT_SIZE_FIELD_KEYS = setOf(
             "ollama_context_size",
             "lmstudio_context_size",
+            "infergenic_context_size",
             "generic_openai_context_size"
         )
     }

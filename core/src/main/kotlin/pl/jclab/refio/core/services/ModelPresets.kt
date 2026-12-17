@@ -203,7 +203,7 @@ object ModelVisibilityDefaults {
         val id = modelId.lowercase()
         val total = pricing?.let { it.inputPer1MTokens + it.outputPer1MTokens }
         val byName = when (provider.lowercase()) {
-            "ollama", "lmstudio", "generic_openai" -> return true
+            "ollama", "lmstudio", "generic_openai", "infergenic" -> return true
             "openai" -> id.contains("gpt-4o") || id.contains("gpt-3.5") || id.contains("mini") || id.contains("nano")
             "anthropic" -> id.contains("haiku") || id.contains("sonnet") || id.contains("opus")
             "gemini", "google" -> id.contains("flash")

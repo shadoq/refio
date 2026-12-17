@@ -3,14 +3,14 @@ package pl.jclab.refio.cli
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.db.TaskStatus
-import pl.jclab.refio.core.debug.TurnStopReason
-import pl.jclab.refio.core.services.TurnResult
-import pl.jclab.refio.core.services.longtask.LongTaskSpec
-import pl.jclab.refio.core.services.longtask.LongTaskState
-import pl.jclab.refio.core.services.longtask.LongTaskStatus
+import pl.jclab.refio.core.security.ProjectTrust
+import pl.jclab.refio.core.security.ProjectTrustState
 
 class HeadlessResultTest {
 
@@ -89,21 +89,51 @@ class HeadlessResultTest {
         assertEquals("80", result["agent.max_consecutive_tool_errors"])
         assertEquals("ollama/qwen3.5:9b", result[ConfigKeys.UI_SELECTED_MODEL.key])
     }
-    // With --until or --goal the run's outcome is the loop's: the last turn ending cleanly says
-    // nothing when the tests still fail, so only a loop that reached its condition exits 0.
-    @Test
-    fun `exit code is zero only when the loop succeeded`() {
-        val cleanTurn = TurnResult(success = true, response = "Done.", iterations = 5, tokensIn = 0, tokensOut = 0, cost = 0.0, stopReason = TurnStopReason.COMPLETED)
-        val spec = LongTaskSpec(untilCommand = "npm test", goal = null, maxRounds = 12, maxMinutes = 240, maxNoProgressRounds = 3, checkTimeoutSeconds = 600)
+    private fun trust(state: ProjectTrustState, skipped: List<String>, changed: Boolean = false) =
+        ProjectTrust(state = state, fingerprint = "sha256:synthetic", items = skipped, skipped = skipped, changed = changed)
 
-        LongTaskStatus.values().forEach { status ->
-            val exit = HeadlessExit.forStatus(headlessStatus(cleanTurn, LongTaskState(taskId = "t1", spec = spec, status = status)))
-            if (status == LongTaskStatus.SUCCEEDED) {
-                assertEquals(HeadlessExit.SUCCESS, exit)
-            } else {
-                assertNotEquals(HeadlessExit.SUCCESS, exit, "loop $status must fail the run")
-            }
-        }
-        assertEquals(HeadlessExit.SUCCESS, HeadlessExit.forStatus(headlessStatus(cleanTurn, loop = null)), "a single turn keeps its own outcome")
+    @Test
+    fun `trust and no-trust flags cannot be combined`() {
+        assertThrows(IllegalArgumentException::class.java) { parseTrustFlags(trust = true, noTrust = true) }
+    }
+
+    @Test
+    fun `each trust flag alone sets the override for this run and neither leaves it unset`() {
+        assertEquals(true, parseTrustFlags(trust = true, noTrust = false))
+        assertEquals(false, parseTrustFlags(trust = false, noTrust = true))
+        assertNull(parseTrustFlags(trust = false, noTrust = false))
+    }
+
+    @Test
+    fun `an undecided project gets one stderr line naming what was skipped and the flag`() {
+        val line = projectTrustLine(trust(ProjectTrustState.UNDECIDED, listOf("hook before_tool - run_command: touch /tmp/x", "verify.command - make")))!!
+
+        assertTrue(line.contains("project not trusted"), line)
+        assertTrue(line.contains("2 command(s)"), line)
+        assertTrue(line.contains("touch /tmp/x"), line)
+        assertTrue(line.contains("--trust"), line)
+        assertEquals(1, line.lines().size)
+    }
+
+    @Test
+    fun `a project marked as not trusted is not told that --trust helps`() {
+        val line = projectTrustLine(trust(ProjectTrustState.UNTRUSTED, listOf("verify.command - make")))!!
+
+        assertFalse(line.contains("--trust"), line)
+        assertTrue(line.contains("/trust"), line)
+    }
+
+    @Test
+    fun `a trusted project or one without commands prints no trust line`() {
+        assertNull(projectTrustLine(trust(ProjectTrustState.TRUSTED, emptyList())))
+        assertNull(projectTrustLine(ProjectTrust.NOT_NEEDED))
+    }
+
+    @Test
+    fun `run json carries the trust state and the skipped commands`() {
+        val info = projectTrustInfo(trust(ProjectTrustState.UNDECIDED, listOf("verify.command - make")))
+
+        assertEquals("UNDECIDED", info.state)
+        assertEquals(listOf("verify.command - make"), info.skipped)
     }
 }

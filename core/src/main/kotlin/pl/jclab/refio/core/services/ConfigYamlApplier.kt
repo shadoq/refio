@@ -107,6 +107,8 @@ class ConfigYamlApplier(
             applyKey(ConfigKeys.PROVIDER_GEMINI_API_KEY.key, p.gemini?.apiKey, "Gemini API key")
             applyKey(ConfigKeys.PROVIDER_LM_STUDIO_API_KEY.key, p.lmstudio?.apiKey, "LM Studio API key")
             applyKey(ConfigKeys.PROVIDER_LM_STUDIO_BASE_URL.key, p.lmstudio?.baseUrl, "LM Studio base URL")
+            applyKey(ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT.key, p.infergenic?.endpoint, "Infergenic endpoint")
+            applyKey(ConfigKeys.PROVIDER_INFERGENIC_API_KEY.key, p.infergenic?.apiKey, "Infergenic API key")
             applyKey(ConfigKeys.PROVIDER_CUSTOM_OPENAI_API_KEY.key, p.genericOpenai?.apiKey, "Custom OpenAI API key")
             applyKey(ConfigKeys.PROVIDER_CUSTOM_OPENAI_BASE_URL.key, p.genericOpenai?.baseUrl, "Custom OpenAI base URL")
             applyKey(ConfigKeys.PROVIDER_CUSTOM_OPENAI_MODEL.key, p.genericOpenai?.model, "Custom OpenAI model")

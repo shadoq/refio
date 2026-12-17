@@ -20,6 +20,12 @@ class AutoApproveListener(
 ) {
     private val handled = HashSet<String>()
 
+    init {
+        // The pattern is the only gate of the run, as `--auto-approve` promises: prefixes saved in
+        // the IDE or the TUI for this project must not approve what the pattern does not.
+        toolApprovalService.approvedPrefixesApply = false
+    }
+
     val job: Job = scope.launch {
         toolApprovalService.pendingRequests.collect { pending ->
             pending.forEach { req ->

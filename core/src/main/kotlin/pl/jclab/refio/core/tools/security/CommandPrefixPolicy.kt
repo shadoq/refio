@@ -1,0 +1,402 @@
+package pl.jclab.refio.core.tools.security
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
+
+/**
+ * Command prefixes a person approved once so that the same kind of command stops asking.
+ *
+ * A prefix is a list of words, not a regular expression: `["./gradlew", "test"]` covers
+ * `./gradlew test` and `./gradlew test --info`, and nothing else. A list of words can be shown to
+ * the person exactly as it will be matched, which a pattern cannot.
+ *
+ * What a prefix covers is deliberately narrow:
+ *  - one word is enough only for a short list of programs that read and print ([BARE_PROGRAMS]);
+ *    any other program needs its subcommand (`cargo build`), and `make` or `git` alone never do;
+ *  - an option that runs another command (`--to-command`, `-exec`, `-c`, `-e` ...) anywhere after
+ *    the prefix takes the line out of what the prefix covers;
+ *  - the line may not chain, pipe, substitute or redirect (`;` `&` `|` `` ` `` `$(` `>` `<`, a
+ *    newline): a prefix vouches for one program, and such an operator brings in another one or
+ *    turns the program into a file write;
+ *  - the first words of the line have to equal the prefix word for word, so a leading
+ *    `VAR=value`, a wrapper (`timeout`, `nice`) or a quoted program name never matches;
+ *  - a line a BLOCK rule refuses is never covered, whatever prefix it starts with.
+ *
+ * Some prefixes are never accepted, neither derived from a command nor read from the store:
+ * shells and interpreters (their arguments are a program), wrappers that run their arguments
+ * (`env`, `sudo`, `xargs`, `npx`, `timeout`), programs that reach other machines, destructive
+ * programs, `git`, `npm`, `docker` and the like on their own (their subcommand decides what they
+ * do), and a program given by an absolute path outside the system program directories, which
+ * would trust whatever file is put at that path later.
+ */
+object CommandPrefixPolicy {
+
+    /** The tools whose `command` argument a prefix applies to. */
+    val COMMAND_TOOLS: Set<String> = setOf("run_terminal_command", "run_process_background")
+
+    /** The command a call of one of [COMMAND_TOOLS] runs, or null for any other call. */
+    fun commandOf(toolName: String, arguments: Map<String, Any>): String? =
+        if (toolName in COMMAND_TOOLS) (arguments["command"] as? String)?.takeIf { it.isNotBlank() } else null
+
+    /**
+     * The prefix to offer for [command]: the program and its subcommand (`./gradlew test`,
+     * `cargo build`), the program alone when the second word is an option or a value
+     * (`ls -la` gives `ls`), and the script name too for `npm run` and its relatives.
+     * Null when no prefix can be offered safely; the prompt then has no such option.
+     */
+    fun derive(
+        command: String,
+        blockMatcher: CommandRuleMatcher = builtInBlockMatcher,
+        windows: Boolean = ON_WINDOWS,
+    ): List<String>? {
+        if (command.isBlank() || runsMoreThanItsProgram(command, windows)) return null
+        val words = words(command)
+        if (words.isEmpty() || words[0].contains('=')) return null
+        if (blockMatcher.match(command).action == RuleAction.BLOCK) return null
+
+        val prefix = mutableListOf(words[0])
+        val second = words.getOrNull(1)
+        if (second != null && isPlainWord(second)) {
+            prefix += second
+            val third = words.getOrNull(2)
+            if (prefix.map { it.lowercase() } in SCRIPT_RUNNERS && third != null && isPlainWord(third)) {
+                prefix += third
+            }
+        }
+        // A prefix that would not cover the very command it is offered for is not offered.
+        if (words.drop(prefix.size).any { isExecFlag(it) }) return null
+        return prefix.takeIf { isAllowedPrefix(it, blockMatcher) }
+    }
+
+    /**
+     * True when [command] is covered by one of [prefixes]. Prefixes that are not allowed (see
+     * [isAllowedPrefix]) are ignored, so a hand-edited store cannot widen what is covered.
+     */
+    fun matches(
+        command: String,
+        prefixes: List<List<String>>,
+        blockMatcher: CommandRuleMatcher = builtInBlockMatcher,
+        windows: Boolean = ON_WINDOWS,
+    ): Boolean = matchingPrefix(command, prefixes, blockMatcher, windows) != null
+
+    /** The first of [prefixes] that covers [command], or null; see [matches]. */
+    fun matchingPrefix(
+        command: String,
+        prefixes: List<List<String>>,
+        blockMatcher: CommandRuleMatcher = builtInBlockMatcher,
+        windows: Boolean = ON_WINDOWS,
+    ): List<String>? {
+        if (prefixes.isEmpty() || command.isBlank()) return null
+        if (runsMoreThanItsProgram(command, windows)) return null
+        val words = words(command)
+        if (words.isEmpty()) return null
+        if (blockMatcher.match(command).action == RuleAction.BLOCK) return null
+        return prefixes.firstOrNull { prefix ->
+            prefix.isNotEmpty() &&
+                words.size >= prefix.size &&
+                prefix.indices.all { words[it] == prefix[it] } &&
+                words.drop(prefix.size).none { isExecFlag(it) } &&
+                isAllowedPrefix(prefix, blockMatcher)
+        }
+    }
+
+    /**
+     * Whether [command], which an ALLOW rule matched, may run without asking: the line runs only its
+     * own program (no chaining, redirection, substitution or expansion), carries no option that runs
+     * another program, follows links or writes a file the rule did not foresee, and names no path
+     * outside the project: not lexically (absolute, `~`, `..`, a drive) and, when [projectRoot] is
+     * given, not through a symbolic link either, since a read-only program could still print a
+     * credential file of the home directory to the model.
+     */
+    fun runsWithoutAsking(command: String, windows: Boolean = ON_WINDOWS, projectRoot: java.nio.file.Path? = null): Boolean {
+        if (command.isBlank() || runsMoreThanItsProgram(command, windows)) return false
+        val words = words(command)
+        if (words.isEmpty()) return false
+        val program = programName(words[0])
+        // The read-and-print programs run nothing else except through the options listed for them,
+        // so their `-c` (`wc -c`) or `-e` (`grep -e`) is harmless.
+        val risky = READ_ONLY_PROGRAM_RISKY_OPTIONS[program]
+        val readOnly = program in BARE_PROGRAMS
+        return words.drop(1).none { word ->
+            val flag = word.substringBefore('=')
+            val shortCluster = word.startsWith("-") && !word.startsWith("--") && word.length > 1
+            val unsafeOption = when {
+                flag == "--output" -> true
+                readOnly && risky == null -> false
+                readOnly && word.startsWith("--") -> flag in risky!!.long
+                readOnly && shortCluster -> word.drop(1).any { it in risky!!.short }
+                else -> isExecFlag(word)
+            }
+            unsafeOption || valuesOf(word).any { pointsOutsideProject(it, projectRoot) }
+        }
+    }
+
+    /** The values a word carries: itself, the part after `=`, or what is attached to a short option (`-f/path`). */
+    private fun valuesOf(word: String): List<String> = when {
+        word.startsWith("--") -> listOfNotNull(word.substringAfter('=', "").takeIf { it.isNotEmpty() })
+        word.startsWith("-") && word.length > 2 -> listOf(word.drop(2))
+        word.startsWith("-") -> emptyList()
+        else -> listOf(word)
+    }
+
+    /** A path that leaves the project, lexically or, under [projectRoot], through a symbolic link. */
+    private fun pointsOutsideProject(raw: String, projectRoot: java.nio.file.Path?): Boolean {
+        val value = raw.trim('"', '\'')
+        if (value.isEmpty()) return false
+        val slashed = value.replace('\\', '/')
+        if (slashed.startsWith("/") || slashed.startsWith("~") || WINDOWS_DRIVE.containsMatchIn(slashed) ||
+            slashed.split('/').any { it == ".." }
+        ) return true
+        if (projectRoot == null) return false
+        return try {
+            val root = projectRoot.toRealPath()
+            // The nearest part of the path that exists decides: a glob or a missing file under a
+            // linked folder still leads where the link does.
+            var existing: java.nio.file.Path? = projectRoot.resolve(slashed).normalize()
+            while (existing != null && !java.nio.file.Files.exists(existing)) existing = existing.parent
+            existing == null || !existing.toRealPath().startsWith(root)
+        } catch (e: Exception) {
+            true
+        }
+    }
+
+    private data class RiskyOptions(val long: Set<String>, val short: Set<Char>)
+
+    /**
+     * Options of the read-and-print programs that run another program (ripgrep's preprocessor,
+     * hostname program and decompressors), follow symbolic links out of the project or write a file.
+     */
+    private val READ_ONLY_PROGRAM_RISKY_OPTIONS: Map<String, RiskyOptions> = mapOf(
+        "rg" to RiskyOptions(setOf("--pre", "--pre-glob", "--hostname-bin", "--search-zip", "--follow"), setOf('z', 'L')),
+        "grep" to RiskyOptions(setOf("--dereference-recursive"), setOf('R')),
+        "file" to RiskyOptions(setOf("--compile"), setOf('C')),
+    )
+
+    /** Whether [prefix] may ever be stored or matched. */
+    fun isAllowedPrefix(prefix: List<String>, blockMatcher: CommandRuleMatcher = builtInBlockMatcher): Boolean {
+        if (prefix.isEmpty() || prefix.size > MAX_PREFIX_WORDS) return false
+        if (prefix.any { !SAFE_WORD.matches(it) }) return false
+        val program = prefix[0]
+        if (program.contains('=') || program.contains(':')) return false
+        if (!isAllowedProgramPath(program)) return false
+
+        val name = programName(program)
+        if (name in BANNED_PROGRAMS || BANNED_PROGRAM_PREFIXES.any { name.startsWith(it) }) return false
+        val lowered = listOf(name) + prefix.drop(1).map { it.lowercase() }
+        if (prefix.size == 1 && (name in NEEDS_SUBCOMMAND || name !in BARE_PROGRAMS)) return false
+        if (lowered in SCRIPT_RUNNERS) return false
+        if (BANNED_STARTS.any { banned -> lowered.size >= banned.size && banned.indices.all { lowered[it] == banned[it] } }) return false
+        return blockMatcher.match(prefix.joinToString(" ")).action != RuleAction.BLOCK
+    }
+
+    /** The prefix as the person sees it. */
+    fun display(prefix: List<String>): String = prefix.joinToString(" ")
+
+    /**
+     * Parses the stored value: a JSON object from project id to a list of prefixes. Prefixes that
+     * are not allowed are left out; null when the text is not such an object.
+     */
+    fun parseStored(raw: String): Map<String, List<List<String>>>? {
+        if (raw.isBlank()) return emptyMap()
+        return try {
+            val root = JsonParser.parseString(raw)
+            if (!root.isJsonObject) return null
+            root.asJsonObject.entrySet().associate { (project, value) ->
+                val prefixes = if (value.isJsonArray) {
+                    value.asJsonArray.mapNotNull { item ->
+                        if (!item.isJsonArray) return@mapNotNull null
+                        val words = item.asJsonArray.mapNotNull { word ->
+                            if (word.isJsonPrimitive && word.asJsonPrimitive.isString) word.asString else null
+                        }
+                        words.takeIf { it.size == item.asJsonArray.size() && isAllowedPrefix(it) }
+                    }.distinct()
+                } else {
+                    emptyList()
+                }
+                project to prefixes
+            }.filterValues { it.isNotEmpty() }
+        } catch (_: JsonParseException) {
+            null
+        } catch (_: IllegalStateException) {
+            null
+        }
+    }
+
+    fun serializeStored(value: Map<String, List<List<String>>>): String {
+        val root = JsonObject()
+        value.toSortedMap().forEach { (project, prefixes) ->
+            if (prefixes.isEmpty()) return@forEach
+            val list = JsonArray()
+            prefixes.forEach { prefix ->
+                val words = JsonArray()
+                prefix.forEach { words.add(it) }
+                list.add(words)
+            }
+            root.add(project, list)
+        }
+        return root.toString()
+    }
+
+    /**
+     * The words of a line with no shell operators in it. A plain whitespace split is enough here:
+     * a prefix word only ever holds [SAFE_WORD] characters, so a word with a quote, an escape or
+     * an expansion in it can never equal one, and a shell reads the words that do equal it the
+     * same way this split does.
+     */
+    private fun words(command: String): List<String> =
+        command.trim().split(WHITESPACE).filter { it.isNotEmpty() }
+
+    /**
+     * An option that makes a program run another command (`tar --to-command`, `find -exec`,
+     * `zip -TT`, `-c` / `-e` of interpreters and shells), as itself or in `--flag=value` form.
+     * Checked for every program: a prefix vouches for the program, not for what such an option
+     * hands the rest of the line to.
+     */
+    /**
+     * True when the line can run something besides its own program: a shell operator, or a
+     * PowerShell expression inside an argument (`(...)`, `@(...)`, `{...}`), which
+     * `powershell -Command` evaluates on Windows before the program starts. A `${'$'}` counts too:
+     * on Windows anywhere (PowerShell expands it in any quotes), elsewhere only where the shell
+     * expands it, because an expansion can build an option the word check never sees
+     * (`--pre${'$'}IFS./x.sh` becomes `--pre ./x.sh`, `-${'$'}'c'` becomes `-c`).
+     */
+    private fun runsMoreThanItsProgram(command: String, windows: Boolean): Boolean =
+        ShellCommandAnalyzer.hasControlOperators(command) ||
+            command.any { it in POWERSHELL_EXPRESSION_CHARS } ||
+            (if (windows) command.contains('$') else hasExpandedDollar(command))
+
+    /**
+     * True when a POSIX shell would expand a `${'$'}` of [command]: one that is neither inside single
+     * quotes nor escaped with a backslash (double quotes do not stop the expansion).
+     */
+    private fun hasExpandedDollar(command: String): Boolean {
+        var inSingle = false
+        var inDouble = false
+        var i = 0
+        while (i < command.length) {
+            val c = command[i]
+            when {
+                inSingle -> if (c == '\'') inSingle = false
+                c == '\\' -> i++
+                c == '\'' && !inDouble -> inSingle = true
+                c == '"' -> inDouble = !inDouble
+                c == '$' -> return true
+            }
+            i++
+        }
+        return false
+    }
+
+    private fun isExecFlag(word: String): Boolean {
+        val flag = word.substringBefore('=')
+        return flag in EXEC_FLAGS || flag.lowercase() in EXEC_FLAGS
+    }
+
+    /** A subcommand or a script name: not an option, nothing the shell would expand. */
+    private fun isPlainWord(word: String): Boolean =
+        !word.startsWith("-") && SAFE_WORD.matches(word) && !word.contains('/') && !word.contains('=')
+
+    private fun isAllowedProgramPath(program: String): Boolean {
+        if (program.startsWith("~")) return false
+        if (program.startsWith("/")) {
+            val parent = program.substringBeforeLast('/')
+            return parent in SYSTEM_PROGRAM_DIRS
+        }
+        // A path inside the project (`./gradlew`, `bin/tool`) is the file the person approved;
+        // `..` would leave the project.
+        return program.split('/').none { it == ".." }
+    }
+
+    private fun programName(program: String): String {
+        val name = program.substringAfterLast('/').lowercase()
+        return EXECUTABLE_SUFFIXES.fold(name) { acc, suffix -> acc.removeSuffix(suffix) }
+    }
+
+    /** The built-in BLOCK rules alone, for callers that do not know the user's own rules. */
+    val builtInBlockMatcher: CommandRuleMatcher by lazy { CommandRuleMatcher(CommandRuleDefaults.BLOCK_RULES) }
+
+    private const val MAX_PREFIX_WORDS = 6
+
+    private val WHITESPACE = Regex("\\s+")
+
+    /** Letters, digits and the punctuation of ordinary paths and versions; no quote, escape, glob or expansion. */
+    private val SAFE_WORD = Regex("^[A-Za-z0-9._/+:=,-]+$")
+
+    private val SYSTEM_PROGRAM_DIRS: Set<String> = setOf("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+
+    private val EXECUTABLE_SUFFIXES = listOf(".exe", ".cmd", ".bat", ".ps1")
+
+    /**
+     * Programs a prefix may never start with: shells, interpreters, wrappers that run their
+     * arguments, remote access and transfer, and programs that delete, overwrite or kill.
+     */
+    val BANNED_PROGRAMS: Set<String> = setOf(
+        // Shells
+        "sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh", "busybox", "cmd", "powershell", "pwsh",
+        // Interpreters
+        "python", "python2", "python3", "py", "pypy", "pypy3", "node", "nodejs", "perl", "ruby", "php", "deno", "bun",
+        "lua", "luajit", "java", "jshell", "osascript", "wscript", "cscript", "rscript", "tclsh", "groovy", "awk", "gawk",
+        "sed",
+        // Wrappers that run their arguments as a program
+        "env", "sudo", "su", "doas", "runuser", "pkexec", "xargs", "npx", "pnpx", "bunx", "eval", "exec", "nohup",
+        "setsid", "stdbuf", "nice", "ionice", "time", "timeout", "watch", "chroot", "command", "builtin", "find",
+        // Remote access and transfer
+        "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "socat", "telnet", "curl", "wget",
+        // Delete, overwrite, permissions, processes, services
+        "rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "shred", "dd", "format", "format-volume", "clear-disk",
+        "mv", "cp", "ln", "install", "tee", "truncate", "chmod", "chown", "chgrp", "kill", "pkill", "killall",
+        "systemctl", "service", "launchctl", "crontab", "shutdown", "reboot",
+        // Archivers and tools that run a command given to them, or run under another program
+        "tar", "zip", "unzip", "caffeinate", "flock", "script", "taskset", "unbuffer", "parallel", "entr", "open",
+        "xdg-open", "strace", "gdb", "lldb", "unshare", "nsenter", "arch", "xcrun",
+    )
+
+    /**
+     * The only programs that may be a one-word prefix: they read and print, and none of them runs
+     * another program. Any other program needs its subcommand in the prefix, or is refused.
+     */
+    val BARE_PROGRAMS: Set<String> = setOf(
+        "ls", "cat", "wc", "head", "tail", "grep", "rg", "pwd", "echo", "stat", "file", "which", "diff",
+    )
+
+    /** `C:` at the start of a value: a path on another drive or the drive root. */
+    private val WINDOWS_DRIVE = Regex("^[A-Za-z]:")
+
+    /** Characters that start a PowerShell expression evaluated inside an argument. */
+    private val POWERSHELL_EXPRESSION_CHARS: Set<Char> = setOf('(', ')', '{', '}')
+
+    /** `run_terminal_command` runs lines through `powershell -Command` here. */
+    private val ON_WINDOWS: Boolean = System.getProperty("os.name").lowercase().contains("windows")
+
+    /** Options that hand the rest of the line, or a value, to another program to run. */
+    private val EXEC_FLAGS: Set<String> = setOf(
+        "--checkpoint-action", "--to-command", "--use-compress-program", "-I", "--use-compress-prog",
+        "--unzip-command", "-TT", "-c", "-e", "--exec", "-exec", "-execdir", "-ok", "-okdir", "--eval",
+        // ripgrep runs a preprocessor program on every file it searches
+        "--pre", "--pre-glob", "--hostname-bin",
+    )
+
+    /** Program name beginnings that are banned as a whole family (`mkfs.ext4`). */
+    private val BANNED_PROGRAM_PREFIXES = listOf("mkfs")
+
+    /** Programs whose subcommand decides what they do; never a prefix on their own. */
+    val NEEDS_SUBCOMMAND: Set<String> = setOf(
+        "git", "gh", "hg", "npm", "pnpm", "yarn", "docker", "podman", "kubectl", "helm", "aws", "gcloud", "az",
+        "terraform", "brew", "apt", "apt-get", "pip", "pip3", "uv", "make",
+    )
+
+    /** `npm run` and its relatives: the script name is part of the prefix, never the runner alone. */
+    private val SCRIPT_RUNNERS: Set<List<String>> = setOf(
+        listOf("npm", "run"), listOf("pnpm", "run"), listOf("yarn", "run"), listOf("npm", "run-script"),
+    )
+
+    /** Subcommands that run an arbitrary program, open a shell or change what later commands do. */
+    private val BANNED_STARTS: List<List<String>> = listOf(
+        listOf("npm", "exec"), listOf("npm", "x"), listOf("pnpm", "exec"), listOf("pnpm", "dlx"), listOf("yarn", "dlx"),
+        listOf("yarn", "exec"), listOf("docker", "exec"), listOf("docker", "run"), listOf("podman", "exec"),
+        listOf("podman", "run"), listOf("kubectl", "exec"), listOf("git", "config"), listOf("gh", "api"),
+        listOf("uv", "run"), listOf("pip", "install"), listOf("pip3", "install"),
+    )
+}

@@ -188,6 +188,20 @@ list_scenarios() {
     done < <(scenario_rows)
 }
 
+# tool_order: an expected tool matches the same tool, any of `a|b` alternatives, and for an edit
+# tool any edit tool. The four edit tools do the same job, and which one a model picks is its
+# style, not a mistake in the order of its work (read before edit).
+EDIT_TOOLS=" advance_code_editing code_editing multi_edit multi_line_editor "
+tool_matches() {
+    local expected="$1" actual="$2" alt
+    local IFS='|'
+    for alt in $expected; do
+        [[ "$alt" == "$actual" ]] && return 0
+        [[ "$EDIT_TOOLS" == *" $alt "* && "$EDIT_TOOLS" == *" $actual "* ]] && return 0
+    done
+    return 1
+}
+
 # Resolve a positional arg to a scenario path: existing file → that file; else <E2E_DIR>/<arg>.json;
 # else the scenario whose `.id` equals <arg>. Dies if nothing matches.
 resolve_scenario() {
@@ -598,7 +612,7 @@ assert_run() {
     if [[ ${#expected[@]} -gt 0 ]]; then
         local i=0 t
         for t in "${actual[@]}"; do
-            [[ $i -lt ${#expected[@]} && "$t" == "${expected[$i]}" ]] && i=$((i+1))
+            [[ $i -lt ${#expected[@]} ]] && tool_matches "${expected[$i]}" "$t" && i=$((i+1))
         done
         if [[ $i -lt ${#expected[@]} ]]; then
             echo "  WARN [soft] tool_order not satisfied: expected subsequence [${expected[*]}], saw [${actual[*]:-none}]" >&2
@@ -1046,6 +1060,7 @@ run_scenario() {
     if [[ "$(jq '.assert | has("plan") or has("plan_followed")' "$scenario")" == "true" ]]; then debug_level=full; fi
     local -a cli_args=(
         --headless -p "$work" --mode "$mode"
+        --trust                           # throwaway scenario project: let Refio run its build check after AGENT turns
         --output json --output-file "$run_json"
         --debug-level "$debug_level"      # tool names live in run.json.conversation[]
         --max-cost "$MAX_COST"
@@ -1222,6 +1237,14 @@ self_test() {
     echo "$warn" | grep -q 'tool_order not satisfied' || { echo "  !! expected a soft tool_order WARN" >&2; fails=1; }
     v="$(assert_run "$scen" "$sample/sample-run.badorder.json" "$proj" 0 2>/dev/null || true)"
     [[ "$v" == PASS* ]] || { echo "  !! bad tool_order must NOT fail the run (soft only)" >&2; fails=1; }
+
+    # Case 5b: tool_order matching. Any edit tool stands for an expected edit tool; `a|b` lists
+    # alternatives; a different kind of tool never matches.
+    tool_matches advance_code_editing code_editing || { echo "  !! code_editing must satisfy an expected advance_code_editing" >&2; fails=1; }
+    tool_matches "http_request|run_terminal_command" run_terminal_command || { echo "  !! an a|b alternative must match" >&2; fails=1; }
+    ! tool_matches read_file grep_search || { echo "  !! grep_search must not satisfy an expected read_file" >&2; fails=1; }
+    ! tool_matches advance_code_editing read_file || { echo "  !! read_file must not satisfy an expected edit tool" >&2; fails=1; }
+    echo "  case tool-matching -> checked" >&2
 
     # Case 6: regex needle is shape-agnostic — one regex accepts both `!=` and `==` null guards.
     local rscen="$proj/regex-needle.scenario.json"

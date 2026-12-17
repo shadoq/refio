@@ -20,8 +20,8 @@ import java.util.Locale
  */
 object StatusBar {
 
-    /** Providers whose models run on the user's machine; the same two core treats as local. */
-    private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio")
+    /** Providers whose models run on the user's machine; the same ones core treats as local. */
+    private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio", "infergenic")
 
     private class Segment(val text: String, val dropRank: Int) {
         val width: Int get() = TuiRenderBuffer.visibleLength(text)

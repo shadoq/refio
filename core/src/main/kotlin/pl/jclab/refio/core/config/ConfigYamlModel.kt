@@ -25,6 +25,7 @@ data class ProvidersConfig(
     val openrouter: OpenRouterConfig? = null,
     val gemini: GeminiConfig? = null,
     val lmstudio: LMStudioConfig? = null,
+    val infergenic: InfergenicConfig? = null,
     @SerialName("generic_openai")
     val genericOpenai: GenericOpenAIConfig? = null,
     val zai: ZAIConfig? = null,
@@ -64,6 +65,14 @@ data class GeminiConfig(val apiKey: String? = null)
 data class LMStudioConfig(
     val apiKey: String? = null,
     val baseUrl: String? = null,
+    val contextSize: Int? = null
+)
+
+/** The Infergenic daemon: address without `/v1`, optional key, and a context size used only as a fallback. */
+@Serializable
+data class InfergenicConfig(
+    val endpoint: String? = null,
+    val apiKey: String? = null,
     val contextSize: Int? = null
 )
 
@@ -143,7 +152,11 @@ data class AdvancedConfig(
 )
 
 @Serializable
-data class ToolsConfig(val permissions: Map<String, ToolPermissionConfig>? = null)
+data class ToolsConfig(
+    val permissions: Map<String, ToolPermissionConfig>? = null,
+    /** Variable names kept in the environment of model-started processes despite a secret-like name. */
+    val envPassthrough: List<String>? = null
+)
 
 @Serializable
 data class ToolPermissionConfig(
@@ -294,7 +307,10 @@ data class HooksConfig(
     @SerialName("on_agent_complete")
     val onAgentComplete: List<HookDefinition>? = null,
     @SerialName("on_agent_error")
-    val onAgentError: List<HookDefinition>? = null
+    val onAgentError: List<HookDefinition>? = null,
+    /** Every turn that started, once it has ended, whatever ended it; `match` selects by stop reason. */
+    @SerialName("on_turn_end")
+    val onTurnEnd: List<HookDefinition>? = null
 )
 
 @Serializable
@@ -304,5 +320,12 @@ data class HookDefinition(
     val message: String? = null,
     val match: String? = null,
     val modes: List<String>? = null,
-    val timeout: Long? = null
+    val timeout: Long? = null,
+    /**
+     * What a hook failure (it could not start, timed out, exited with a code other than 0 and 2,
+     * or wrote output that is not a valid answer) does to the action: `allow` (the default) lets
+     * it go ahead, `block` blocks it. Only `before_turn_loop` and `before_tool` honour `block`.
+     */
+    @SerialName("on_failure")
+    val onFailure: String? = null
 )

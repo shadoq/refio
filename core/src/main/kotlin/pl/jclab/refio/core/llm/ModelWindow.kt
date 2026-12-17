@@ -50,6 +50,10 @@ data class ResolvedContextWindow(val tokens: Int, val source: ContextWindowSourc
  *  3. The window discovered from the provider's own model listing (in-memory registry cache)
  *  4. [ConfigKeys.MAX_CONTEXT_SIZE] as the last-resort fallback
  *
+ * Infergenic is the exception to step 1: its daemon decides the window of every load and Refio
+ * cannot change it, so the window its model list reported comes first and
+ * `providers.infergenic.infergenic_context_size` only answers when the list did not.
+ *
  * On top of that, [ConfigKeys.MAX_CONTEXT_SIZE] acts as a **ceiling whenever the user set it
  * explicitly**: an explicit value means "never send more than this", regardless of how large
  * the model's real window is. When the key is absent it is only the step-4 fallback, so a
@@ -59,6 +63,8 @@ data class ResolvedContextWindow(val tokens: Int, val source: ContextWindowSourc
  * it possible to add diagnostics (mismatch warnings, telemetry) in one place later.
  */
 object ModelWindow {
+
+    private const val INFERGENIC = "infergenic"
 
     /**
      * Resolve the effective context window in tokens for the given provider/model pair.
@@ -124,6 +130,11 @@ object ModelWindow {
         configService: ConfigService,
         taskId: String?,
     ): RawWindow {
+        if (model != null && provider.equals(INFERGENIC, ignoreCase = true)) {
+            val discovered = getProviderModelFromCache(INFERGENIC, model)
+            if (discovered != null) return RawWindow(discovered.maxContext, ContextWindowSource.DISCOVERED)
+        }
+
         val providerKey = providerContextKey(provider)
         if (providerKey != null) return RawWindow(configService.getTyped(providerKey, taskId), source = null)
 
@@ -158,6 +169,7 @@ object ModelWindow {
             "ollama" -> ConfigKeys.PROVIDER_OLLAMA_CONTEXT_SIZE
             "lmstudio" -> ConfigKeys.PROVIDER_LM_STUDIO_CONTEXT_SIZE
             "generic_openai" -> ConfigKeys.PROVIDER_CUSTOM_OPENAI_CONTEXT_SIZE
+            INFERGENIC -> ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE
             else -> null
         }
     }

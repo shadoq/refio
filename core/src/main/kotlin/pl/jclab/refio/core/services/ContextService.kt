@@ -3,6 +3,7 @@ package pl.jclab.refio.core.services
 // Project type erased to Any? for platform independence (see ProjectHandle)
 import org.jetbrains.exposed.sql.transactions.transaction
 import pl.jclab.refio.api.models.ContextReference
+import pl.jclab.refio.api.models.ContextType
 import pl.jclab.refio.core.api.ContextSectionTokenInfo
 import pl.jclab.refio.core.api.ModelOperation
 import pl.jclab.refio.core.config.ConfigKeys
@@ -34,6 +35,9 @@ private const val RECENT_WORK_LAST_ENTRY_TOKEN_BUFFER = RECENT_WORK_LAST_ENTRY_C
 private const val DEFAULT_CONVERSATION_HISTORY_LIMIT = 100
 private const val CONTEXT_CONVERSATION_HISTORY_LIMIT = DEFAULT_CONVERSATION_HISTORY_LIMIT
 private const val CONTEXT_INCLUDE_CONVERSATION_HISTORY = true
+
+// Argument keys that name the file a tool step worked on, when the step itself records no file.
+private val STEP_PATH_KEYS = listOf("path", "file_path", "file")
 
 /**
  * Service for building context for LLM prompts.
@@ -351,6 +355,12 @@ class ContextService(
             emptyList()
         }
 
+        // 9a. Project instructions; glob rules and nested AGENTS.md follow the files this run touches
+        val instructions = loadProjectInstructions(
+            projectRoot,
+            instructionActiveFiles(projectRoot, dedupedUserContextRefs, executedSteps)
+        )
+
         // 10. Return rich ProjectContextDTO
         val projectContext = ProjectContextDTO(
             // Core DTOs
@@ -387,7 +397,8 @@ class ContextService(
             userContextRefs = resolvedUserContext,
 
             // Project instructions (AGENTS.md, .refio/agent.md, .refio/rules/)
-            projectInstructions = loadProjectInstructions(projectRoot),
+            projectInstructions = instructions.stable,
+            activeProjectInstructions = instructions.active,
 
             // Additional context
             mcpResources = mcpResources,
@@ -608,6 +619,26 @@ class ContextService(
                     sectionUsage = actualUsage.toMap(),
                     traceRecords = traceRecords.toList()
                 )
+            }
+        }
+
+        // === ACTIVE PROJECT INSTRUCTIONS (glob rules, nested AGENTS.md) ===
+        // They follow the files the run works on, so they can change in the middle of a turn. In the
+        // cached stable layer a rule switched on by a file read would rewrite the prompt prefix the
+        // model server keeps; here they come after it (in the trailing layout, with the work state).
+        // They share the instruction section's budget with the stable instructions.
+        if (!context.activeProjectInstructions.isNullOrBlank()) {
+            val instructionsBudget = budget.budgetFor(ContextSection.PROJECT_INSTRUCTIONS) -
+                (actualUsage[ContextSection.PROJECT_INSTRUCTIONS] ?: 0)
+            if (instructionsBudget > 0) {
+                addSection(
+                    ContextSection.PROJECT_INSTRUCTIONS,
+                    "<ACTIVE_PROJECT_INSTRUCTIONS>\n${context.activeProjectInstructions}\n</ACTIVE_PROJECT_INSTRUCTIONS>",
+                    instructionsBudget,
+                    workStateTarget
+                )
+            } else {
+                logger.debug { "[CONTEXT_BUDGET] Skipping active project instructions - instruction budget used up" }
             }
         }
 
@@ -966,24 +997,63 @@ class ContextService(
         return projectContextSummarizer.buildCompactProjectSummary(projectAnalysis, richReport, maxTokens)
     }
 
-    private fun loadProjectInstructions(projectRoot: Path): String? {
-        val loaded = projectInstructionsLoader.load(projectRoot)
-        if (loaded.isEmpty) return null
+    private class ProjectInstructionsText(val stable: String?, val active: String?)
 
+    private fun loadProjectInstructions(projectRoot: Path, activeFiles: List<String>): ProjectInstructionsText {
+        val loaded = projectInstructionsLoader.load(projectRoot, activeFiles = activeFiles)
+        if (loaded.isEmpty) return ProjectInstructionsText(null, null)
+        return ProjectInstructionsText(
+            stable = formatInstructions(loaded.stableInstructions, loaded.stableRules),
+            active = formatInstructions(loaded.activeInstructions, loaded.activeRules)
+        )
+    }
+
+    private fun formatInstructions(
+        instructions: List<ProjectInstructionsLoader.InstructionFile>,
+        rules: List<ProjectInstructionsLoader.ConditionalRule>
+    ): String? {
         val parts = mutableListOf<String>()
 
-        // Instruction files (AGENTS.md, .refio/agent.md)
-        for (inst in loaded.instructions) {
+        // Instruction files (AGENTS.md, CLAUDE.md, .refio/agent.md)
+        for (inst in instructions) {
             parts.add("## ${inst.source}\n${inst.content}")
         }
 
         // Conditional rules that matched
-        for (rule in loaded.rules) {
+        for (rule in rules) {
             val header = if (rule.description.isNotBlank()) "## Rule: ${rule.name} (${rule.description})" else "## Rule: ${rule.name}"
             parts.add("$header\n${rule.content}")
         }
 
-        return parts.joinToString("\n\n")
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+    }
+
+    /**
+     * Project-relative paths of the files this run works on: the files the user referenced and
+     * the files of the run's tool steps. Paths outside the project are left out.
+     */
+    private fun instructionActiveFiles(
+        projectRoot: Path,
+        userContextRefs: List<ContextReference>,
+        executedSteps: List<ExecutedStepDTO>
+    ): List<String> {
+        val root = projectRoot.toAbsolutePath().normalize()
+        val referenced = userContextRefs
+            .filter { it.type == ContextType.FILE || it.type == ContextType.SELECTION }
+            .map { it.path }
+        val touched = executedSteps.mapNotNull { step ->
+            step.file ?: STEP_PATH_KEYS.firstNotNullOfOrNull { step.parameters[it] as? String }
+        }
+        return (referenced + touched).mapNotNull { raw ->
+            if (raw.isBlank()) return@mapNotNull null
+            val path = try {
+                root.resolve(raw.trim()).normalize()
+            } catch (e: java.nio.file.InvalidPathException) {
+                return@mapNotNull null
+            }
+            if (path == root || !path.startsWith(root)) null
+            else root.relativize(path).toString().replace('\\', '/')
+        }.distinct()
     }
 
     // ===========================

@@ -23,20 +23,16 @@ import pl.jclab.refio.core.api.CoreApiRouter
 import pl.jclab.refio.core.api.StreamCallback
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.api.TurnProfileOverrides
-import pl.jclab.refio.core.api.TurnRequest
 import pl.jclab.refio.core.api.TurnRunProfile
 import pl.jclab.refio.core.api.UIAdapter
 import pl.jclab.refio.core.api.UpdateTaskRequest
 import pl.jclab.refio.core.db.ConfigScope
-import pl.jclab.refio.core.db.TaskStatus
 import pl.jclab.refio.core.db.ToolCallData
-import pl.jclab.refio.core.debug.TurnStopReason
 import pl.jclab.refio.core.errors.RefioError
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.AgentTurnLoop
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.SessionUndoService
-import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.longtask.LongTaskListener
 import pl.jclab.refio.core.services.longtask.LongTaskState
 import pl.jclab.refio.core.services.longtask.RoundRecord
@@ -254,16 +250,6 @@ class CoreSessionService(
 
         GlobalMetrics.setCurrentOperation(OperationInfo.ChatRequest(model ?: "auto"))
 
-        // Transition the task to RUNNING up-front so HistoryPanel reflects the active
-        // session correctly. Without this the task lingers as NEW for the entire turn,
-        // and (since we now flip to SUCCESS at the end) the row stays at NEW forever
-        // for AGENT/PLAN sessions. ChatService already does the same for CHAT mode.
-        try {
-            projectRouter.taskRepository.update(id = session.id, status = TaskStatus.RUNNING)
-        } catch (e: Exception) {
-            logger.warn(e) { "[TURN_LOOP] Failed to mark task RUNNING for ${session.id}" }
-        }
-
         try {
             var streamingMessageId: String? = null
             val streamingClosed = AtomicBoolean(false)
@@ -388,23 +374,22 @@ class CoreSessionService(
                 showNotice = { notice -> uiAdapter.showMessage(notice) },
             )
 
-            val modeDb = pl.jclab.refio.core.db.TaskMode.valueOf(session.mode.name)
-            val executionModeDb = pl.jclab.refio.core.db.ExecutionMode.valueOf(executionMode.name)
-            val defaultTurnRequest = TurnRequest(
+            val messageTurn = MessageTurn(
                 taskId = session.id,
-                userInput = input,
-                mode = modeDb,
-                executionMode = executionModeDb,
+                mode = pl.jclab.refio.core.db.TaskMode.valueOf(session.mode.name),
+                input = input,
+                executionMode = pl.jclab.refio.core.db.ExecutionMode.valueOf(executionMode.name),
+                contextRefs = contextRefs,
                 model = model,
                 provider = provider,
-                userContextRefs = contextRefs,
+                resume = resume,
             )
 
             val subagentRouter = projectRouter.subagentRouter
             val subagentCommand = subagentRouter?.parseSubagentCommand(input)
             val subagentInvocation = subagentRouter?.parseSubagentInvocation(input)
 
-            if (subagentCommand != null && subagentInvocation == null) {
+            if (!resume && subagentCommand != null && subagentInvocation == null) {
                 val (requestedName, _) = subagentCommand
                 val allSubagents = subagentRouter.listSubagents(includeDisabled = true)
                 val matched = allSubagents.firstOrNull { it.name.equals(requestedName, ignoreCase = true) }
@@ -442,9 +427,6 @@ class CoreSessionService(
                 stateManager.appendMessage(assistantMessage)
                 return assistantMessage
             }
-
-            // `@name prompt` runs the subagent on its own prompt, tools and model.
-            val turnRequest = subagentRouter?.toSubagentTurnRequest(defaultTurnRequest) ?: defaultTurnRequest
 
             // Live-refresh the UI when the turn spawns subagent or tool activity. Without this,
             // messages persisted mid-turn by AgentTurnLoop (tool calls, sub-LLM responses) stay
@@ -528,27 +510,15 @@ class CoreSessionService(
             }
 
             val result = try {
-                // A single turn, or rounds until the task's /until or /goal condition holds. A resume
-                // that finds nothing to continue (another process took the task) sends the text instead.
-                val resumed = if (resume) {
-                    projectRouter.longTaskRouter.resume(turnRequest, streamCallback, turnListener, rounds)
-                } else {
-                    null
-                }
-                resumed ?: projectRouter.longTaskRouter.runTurnOrLoop(turnRequest, streamCallback, turnListener, rounds)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // User pressed Stop: the turn Job was cancelled, propagating here through the
-                // suspending LLM call. Record CANCELED (not FAILED) and rethrow cooperatively so
-                // structured cancellation is not swallowed.
-                runCatching {
-                    projectRouter.taskRepository.update(id = session.id, status = TaskStatus.CANCELED)
-                }.onFailure { logger.warn(it) { "[TURN_LOOP] Failed to mark task CANCELED for ${session.id}" } }
-                throw e
-            } catch (e: Exception) {
-                runCatching {
-                    projectRouter.taskRepository.update(id = session.id, status = TaskStatus.FAILED)
-                }.onFailure { logger.warn(it) { "[TURN_LOOP] Failed to mark task FAILED for ${session.id}" } }
-                throw e
+                // A single turn, or rounds until the task's /until or /goal condition holds, with the
+                // task's status kept by the runner. A resume that finds nothing to continue (another
+                // process took the task) sends the text instead.
+                val hooks = MessageTurnHooks(streamCallback, turnListener, rounds)
+                val runner = projectRouter.messageTurnRunner
+                val outcome = runner.run(messageTurn, hooks).takeUnless { it == MessageTurnOutcome.NothingToResume }
+                    ?: runner.run(messageTurn.copy(resume = false), hooks)
+                (outcome as? MessageTurnOutcome.Turn)?.result
+                    ?: throw IllegalStateException("A ${session.mode} message ended without a turn result: $outcome")
             } finally {
                 // Unsubscribe however the turn ended. A cancelled or failed turn used to leave both
                 // collectors attached, so the next turn re-rendered the previous run's subagent
@@ -582,16 +552,6 @@ class CoreSessionService(
                 "[TURN_LOOP] Turn complete: taskId=${session.id}, success=${result.success}, " +
                         "iterations=${result.iterations}, responseChars=${result.response.length}"
             }
-
-            // Mirror ChatService: turn finished without throwing → mark SUCCESS so
-            // HistoryPanel / status filters recognise the session as completed. A turn that a
-            // completion guardian flagged INCOMPLETE (request not delivered, no further re-entry
-            // would help) is recorded as INCOMPLETE — distinct from FAILED — so an abandoned
-            // multi-step task is never silently shown as SUCCESS. Either way the task is promoted
-            // off NEW so it isn't left pending forever.
-            runCatching {
-                projectRouter.taskRepository.update(id = session.id, status = taskStatusAfter(result))
-            }.onFailure { logger.warn(it) { "[TURN_LOOP] Failed to update task status for ${session.id}" } }
 
             streamingClosed.set(true)
             streamUiFlushJob?.cancel()
@@ -654,22 +614,26 @@ class CoreSessionService(
         )
         listener.onChatStarted()
 
-        val response = projectRouter.chatRouter.chat(
-            request = pl.jclab.refio.core.models.api.ChatRequest(
+        val outcome = projectRouter.messageTurnRunner.run(
+            MessageTurn(
                 taskId = session.id,
                 mode = pl.jclab.refio.core.db.TaskMode.valueOf(session.mode.name),
                 input = input,
                 contextRefs = contextRefs,
-                params = pl.jclab.refio.core.models.api.LLMParams(model = model, provider = provider),
+                model = model,
+                provider = provider,
             ),
-            stream = stream,
-            onChunk = if (stream) {
-                { chunk ->
-                    stateManager.trackLiveThinking(chunk)
-                    listener.onStreamChunk(chunk.accumulated)
-                }
-            } else null,
+            MessageTurnHooks(
+                streamCallback = if (stream) {
+                    { chunk ->
+                        stateManager.trackLiveThinking(chunk)
+                        listener.onStreamChunk(chunk.accumulated)
+                    }
+                } else null,
+            ),
         )
+        val response = (outcome as? MessageTurnOutcome.Chat)?.response
+            ?: throw IllegalStateException("A CHAT message ended without a chat reply: $outcome")
         listener.onStreamComplete(response.output)
         response.notice?.let { uiAdapter.showMessage(it) }
 
@@ -834,13 +798,4 @@ class CoreSessionService(
             emptyMap()
         }
     }
-}
-
-/** The task status a finished turn (or a long task's loop) leaves behind in history. */
-internal fun taskStatusAfter(result: TurnResult): TaskStatus = when {
-    // Stop pressed between the model's steps, or between two rounds of a long task.
-    result.stopReason == TurnStopReason.CANCELLED -> TaskStatus.CANCELED
-    result.incomplete -> TaskStatus.INCOMPLETE
-    result.success -> TaskStatus.SUCCESS
-    else -> TaskStatus.FAILED
 }

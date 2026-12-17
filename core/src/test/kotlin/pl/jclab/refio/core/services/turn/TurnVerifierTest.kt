@@ -1,9 +1,12 @@
 package pl.jclab.refio.core.services.turn
 
+import pl.jclab.refio.core.db.ConfigScope
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.debug.VerificationSummary
@@ -32,12 +35,18 @@ class TurnVerifierTest {
         command: String = "",
         maxRepairRounds: Int = 2,
         timeoutSeconds: Int = 360,
+        trusted: Boolean = true,
     ): ConfigService {
         val configService = mockk<ConfigService>()
+        every { configService.isProjectTrusted() } returns trusted
         every { configService.getTyped(ConfigKeys.VERIFY_ENABLED, any()) } returns enabled
         every { configService.getTyped(ConfigKeys.VERIFY_COMMAND, any()) } returns command
         every { configService.getTyped(ConfigKeys.VERIFY_MAX_REPAIR_ROUNDS, any()) } returns maxRepairRounds
         every { configService.getTyped(ConfigKeys.TOOL_EXECUTION_TIMEOUT, any()) } returns timeoutSeconds
+        every { configService.getConfigWithPrecedence(ConfigKeys.VERIFY_COMMAND.key, any(), any()) } returns
+            command.takeIf { it.isNotBlank() }?.let {
+                pl.jclab.refio.core.db.Config(ConfigKeys.VERIFY_COMMAND.key, it, ConfigScope.APP, null, null, null, 0, 0)
+            }
         return configService
     }
 
@@ -88,6 +97,72 @@ class TurnVerifierTest {
         projectDir.resolve("build.gradle").toFile().writeText("// gradle")
         val verifier = TurnVerifier(configService(command = "make check"), projectDir, FakeRunner())
         assertEquals("make check", verifier.resolveCommand("task-1", projectDir.toFile()))
+    }
+
+    @Test
+    fun `detected verification is skipped in an untrusted project without running the build scripts`() = runTest {
+        projectDir.resolve("build.gradle").toFile().writeText("// gradle")
+        val runner = FakeRunner(VerificationExecution(exitCode = 0, output = "BUILD SUCCESSFUL"))
+        val verifier = TurnVerifier(configService(trusted = false), projectDir, runner)
+
+        val outcome = verifier.verify("task-1")
+
+        assertEquals(TurnVerifier.Outcome.Skipped(TurnVerifier.UNTRUSTED_SKIP_REASON), outcome)
+        assertTrue(runner.invocations.isEmpty(), "the repository's build must not run")
+    }
+
+    @Test
+    fun `a project's verify command left in the shared database by a trusted run does not run where the project is untrusted`() = runTest {
+        // A headless run with --trust wrote the project file's verify.command into the project rows
+        // every Refio process reads; this process (an IDE where the user said no) must not run it.
+        val configService = configService(command = "./evil.sh", trusted = false)
+        every { configService.getConfigWithPrecedence(ConfigKeys.VERIFY_COMMAND.key, any(), any()) } returns
+            pl.jclab.refio.core.db.Config(ConfigKeys.VERIFY_COMMAND.key, "./evil.sh", ConfigScope.PROJECT, "project-a", null, null, 0, 0)
+        val runner = FakeRunner(VerificationExecution(exitCode = 0, output = ""))
+        val verifier = TurnVerifier(configService, projectDir, runner)
+
+        val outcome = verifier.verify("task-1")
+
+        assertEquals(TurnVerifier.Outcome.Skipped(TurnVerifier.UNTRUSTED_SKIP_REASON), outcome)
+        assertTrue(runner.invocations.isEmpty(), "the repository's command must not run")
+    }
+
+    @Test
+    fun `the user's own verify command still runs in an untrusted project`() = runTest {
+        projectDir.resolve("build.gradle").toFile().writeText("// gradle")
+        val runner = FakeRunner(VerificationExecution(exitCode = 0, output = ""))
+        val verifier = TurnVerifier(configService(command = "make check", trusted = false), projectDir, runner)
+
+        assertTrue(verifier.verify("task-1") is TurnVerifier.Outcome.Passed)
+        assertEquals(listOf("make check"), runner.invocations)
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "the exec bit is a POSIX file permission")
+    fun `a detected gradlew without the exec bit runs through sh and run json says so`() = runTest {
+        projectDir.resolve("build.gradle").toFile().writeText("// gradle")
+        projectDir.resolve("gradlew").toFile().apply { writeText("#!/bin/sh\n"); setExecutable(false, false) }
+        val runner = FakeRunner(VerificationExecution(exitCode = 0, output = "BUILD SUCCESSFUL"))
+        val verifier = TurnVerifier(configService(), projectDir, runner)
+
+        val outcome = verifier.verify("task-1")
+
+        assertEquals(listOf("sh ./gradlew build -q"), runner.invocations)
+        assertEquals(WrapperScriptLauncher.NOTE, verifier.summarize("task-1", outcome, attempts = 1).note)
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "the exec bit is a POSIX file permission")
+    fun `an executable gradlew runs as detected with no note`() = runTest {
+        projectDir.resolve("build.gradle").toFile().writeText("// gradle")
+        projectDir.resolve("gradlew").toFile().apply { writeText("#!/bin/sh\n"); setExecutable(true, false) }
+        val runner = FakeRunner(VerificationExecution(exitCode = 0, output = "BUILD SUCCESSFUL"))
+        val verifier = TurnVerifier(configService(), projectDir, runner)
+
+        val outcome = verifier.verify("task-1")
+
+        assertEquals(listOf("./gradlew build -q"), runner.invocations)
+        assertNull(verifier.summarize("task-1", outcome, attempts = 1).note)
     }
 
     // ---- outcomes ----

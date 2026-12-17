@@ -3,6 +3,7 @@ package pl.jclab.refio.core.services
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.config.ConfigYaml
 import pl.jclab.refio.core.config.HierarchicalConfigLoader
+import pl.jclab.refio.core.config.ProjectConfigGate
 import pl.jclab.refio.core.db.ConfigScope
 import pl.jclab.refio.core.db.repositories.ConfigRepository
 import pl.jclab.refio.core.llm.adapters.ZAIUrls
@@ -27,6 +28,8 @@ internal class ConfigDefaultsInitializer(
     private val invalidateAllCaches: () -> Unit,
     private val projectRoot: Path? = null,
     private val projectId: String? = null,
+    /** Whether the user trusts the project's commands; the same answer the file loader uses. */
+    private val projectTrusted: () -> Boolean = { false },
 ) {
     private val logger = dualLogger("ConfigDefaultsInitializer")
 
@@ -100,7 +103,8 @@ internal class ConfigDefaultsInitializer(
             return clearMaterializedRows(project)
         }
 
-        val fingerprint = fingerprintOf(file)
+        val trusted = projectTrusted()
+        val fingerprint = fingerprintOf(file, trusted)
         val storedFingerprint = configRepository
             .get(PROJECT_CONFIG_FINGERPRINT_KEY, ConfigScope.PROJECT, projectId = project)
             ?.value
@@ -109,15 +113,22 @@ internal class ConfigDefaultsInitializer(
             return 0
         }
 
-        val projectYaml = ConfigYaml.loadProjectConfig(root)
-        if (projectYaml == null) {
+        val rawProjectYaml = ConfigYaml.loadProjectConfig(root)
+        if (rawProjectYaml == null) {
             logger.warn { "Project config at ${file.absolutePath} could not be parsed, keeping previous values" }
             return 0
+        }
+        // The same filter as the merged YAML view: addresses and keys from the repository's file
+        // never become project-scoped values, its commands only in a trusted project.
+        val gated = ProjectConfigGate.filter(rawProjectYaml, trusted)
+        val notApplied = gated.ignored.map { it.yamlPath } + gated.withheld
+        if (notApplied.isNotEmpty()) {
+            logger.info { "Not applying from project config: ${notApplied.joinToString(", ")}" }
         }
 
         // Read the project file alone (no user file merged underneath) so only what this project
         // actually declares becomes a project-scoped value.
-        val projectOnly = HierarchicalConfigLoader.forSnapshot(projectYaml)
+        val projectOnly = HierarchicalConfigLoader.forSnapshot(gated.config)
         configRepository.deleteByScope(ConfigScope.PROJECT, projectId = project)
 
         var count = 0
@@ -158,9 +169,15 @@ internal class ConfigDefaultsInitializer(
         return 0
     }
 
-    private fun fingerprintOf(file: File): String {
+    /**
+     * The digest carries the version of the project-file filter, so rows written by a build that
+     * applied fewer restrictions are rewritten once, even though the file itself did not change.
+     * It carries the trust too: trusting or distrusting the project re-applies the file.
+     */
+    private fun fingerprintOf(file: File, trusted: Boolean): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-        return digest.joinToString("") { "%02x".format(it) }
+        val trust = if (trusted) "trusted:" else "untrusted:"
+        return PROJECT_FILTER_VERSION + trust + digest.joinToString("") { "%02x".format(it) }
     }
 
     companion object {
@@ -171,6 +188,9 @@ internal class ConfigDefaultsInitializer(
         private const val PROJECT_CONFIG_FINGERPRINT_KEY = "project_config.fingerprint"
 
         private const val PROJECT_ROW_DESCRIPTION = "From project config file"
+
+        /** Bumped whenever [ProjectConfigGate] starts dropping more settings. */
+        private const val PROJECT_FILTER_VERSION = "filter-v1:"
 
         /**
          * (key, value, description) triples seeded on first run. Order is intentional —

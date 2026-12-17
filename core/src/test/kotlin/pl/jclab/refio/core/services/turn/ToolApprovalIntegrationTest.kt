@@ -64,7 +64,7 @@ class ToolApprovalIntegrationTest {
 
         @Test
         fun `tool with ON permission executes without approval`() = runTest {
-            every { permissionsService.getPermission("read_file", any()) } returns PermissionLevel.ON
+            every { permissionsService.getPermission("read_file", any(), any()) } returns PermissionLevel.ON
             coEvery { toolExecutor.executeTool(any(), any()) } returns ToolResult(success = true, output = "ok")
 
             val call = toolCall(name = "read_file", args = """{"path":"test.txt"}""")
@@ -82,7 +82,7 @@ class ToolApprovalIntegrationTest {
 
         @Test
         fun `tool with ASK permission waits for approval then executes`() = runTest {
-            every { permissionsService.getPermission("run_terminal_command", any()) } returns PermissionLevel.ASK
+            every { permissionsService.getPermission("run_terminal_command", any(), any()) } returns PermissionLevel.ASK
             coEvery { toolExecutor.executeTool(any(), any()) } returns ToolResult(success = true, output = "done")
 
             val call = toolCall()
@@ -112,7 +112,7 @@ class ToolApprovalIntegrationTest {
 
         @Test
         fun `tool with ASK permission throws on rejection`() = runTest {
-            every { permissionsService.getPermission("run_terminal_command", any()) } returns PermissionLevel.ASK
+            every { permissionsService.getPermission("run_terminal_command", any(), any()) } returns PermissionLevel.ASK
 
             val call = toolCall()
 
@@ -146,7 +146,7 @@ class ToolApprovalIntegrationTest {
          */
         @Test
         fun `tool denied by policy returns a failed result and lets the turn continue`() = runTest {
-            every { permissionsService.getPermission("run_terminal_command", any()) } returns PermissionLevel.ASK
+            every { permissionsService.getPermission("run_terminal_command", any(), any()) } returns PermissionLevel.ASK
 
             val call = toolCall()
 
@@ -181,7 +181,7 @@ class ToolApprovalIntegrationTest {
 
         @Test
         fun `trusted tool auto-approves on second call`() = runTest {
-            every { permissionsService.getPermission("run_terminal_command", any()) } returns PermissionLevel.ASK
+            every { permissionsService.getPermission("run_terminal_command", any(), any()) } returns PermissionLevel.ASK
             coEvery { toolExecutor.executeTool(any(), any()) } returns ToolResult(success = true, output = "ok")
 
             // First call: manual approval with Trust
@@ -199,12 +199,12 @@ class ToolApprovalIntegrationTest {
             val req1 = approvalService.pendingRequests.value.first()
             approvalService.resolveApproval(
                 req1.requestId,
-                ToolApprovalService.ApprovalDecision.Trusted("run_terminal_command")
+                ToolApprovalService.ApprovalDecision.Trusted("run_terminal_command", commandPrefix = listOf("git", "status"))
             )
             deferred1.await()
 
-            // Second call: should auto-approve (no pending request)
-            val call2 = toolCall(args = """{"command":"git diff"}""")
+            // Second call under the trusted prefix: should auto-approve (no pending request)
+            val call2 = toolCall(args = """{"command":"git status --short"}""")
             val result2 = executor.executeSingleTool(
                 taskId = "t1", toolCall = call2.copy(id = "call_2"), subtaskId = "s2",
                 listener = null, iteration = 2, _config = mockk(relaxed = true),
@@ -215,6 +215,49 @@ class ToolApprovalIntegrationTest {
             assertEquals("ok", result2.content)
             // No pending approval for second call
             assertTrue(approvalService.pendingRequests.value.isEmpty())
+        }
+    }
+
+    @Nested
+    inner class ApprovalRecordTests {
+
+        private suspend fun run(call: ToolCallData, subtaskId: String) = executor.executeSingleTool(
+            taskId = "t1", toolCall = call, subtaskId = subtaskId,
+            listener = null, iteration = 1, _config = mockk(relaxed = true),
+            mode = TaskMode.AGENT, executionMode = ExecutionMode.AUTO,
+            runId = "r1", depth = 0, profileOverrides = null, _subtaskIds = emptyMap()
+        )
+
+        @Test
+        fun `a human approval is recorded as APPROVED and a session-trust pass as AUTO_APPROVED`() = runTest {
+            every { permissionsService.getPermission("run_terminal_command", any(), any()) } returns PermissionLevel.ASK
+            coEvery { toolExecutor.executeTool(any(), any()) } returns ToolResult(success = true, output = "ok")
+
+            val first = async { run(toolCall(), "s1") }
+            delay(50)
+            val req = approvalService.pendingRequests.value.first()
+            approvalService.resolveApproval(
+                req.requestId,
+                ToolApprovalService.ApprovalDecision.Trusted("run_terminal_command", commandPrefix = listOf("git", "status"))
+            )
+            first.await()
+            run(toolCall(args = """{"command":"git status --short"}""").copy(id = "call_2"), "s2")
+
+            verify { subtaskRepository.recordApproval("s1", pl.jclab.refio.core.db.ApprovalStatus.APPROVED, any()) }
+            verify { subtaskRepository.recordApproval("s2", pl.jclab.refio.core.db.ApprovalStatus.AUTO_APPROVED, any()) }
+        }
+
+        @Test
+        fun `a refused call is recorded as SKIPPED`() = runTest {
+            every { permissionsService.getPermission("run_terminal_command", any(), any()) } returns PermissionLevel.ASK
+
+            val call = async { run(toolCall(), "s1") }
+            delay(50)
+            val req = approvalService.pendingRequests.value.first()
+            approvalService.resolveApproval(req.requestId, ToolApprovalService.ApprovalDecision.NotPermitted("no"))
+            call.await()
+
+            verify { subtaskRepository.recordApproval("s1", pl.jclab.refio.core.db.ApprovalStatus.SKIPPED, any()) }
         }
     }
 
@@ -232,7 +275,7 @@ class ToolApprovalIntegrationTest {
                 permissionsService = permissionsService
             )
 
-            every { permissionsService.getPermission("run_terminal_command", any()) } returns PermissionLevel.ASK
+            every { permissionsService.getPermission("run_terminal_command", any(), any()) } returns PermissionLevel.ASK
 
             val call = toolCall()
             val result = runCatching {

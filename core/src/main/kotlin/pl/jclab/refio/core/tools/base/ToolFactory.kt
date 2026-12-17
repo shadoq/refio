@@ -2,10 +2,13 @@ package pl.jclab.refio.core.tools.base
 
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.llm.LLMClient
+import pl.jclab.refio.core.security.ChildEnvironment
 import pl.jclab.refio.core.security.ExecutionIsolationMode
-import pl.jclab.refio.core.security.HostExecutionSandbox
+import pl.jclab.refio.core.security.ExecutionIsolationScope
 import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.security.UrlPolicy
+import pl.jclab.refio.core.security.sandbox.CommandIsolationPolicy
+import pl.jclab.refio.core.security.sandbox.IsolatingExecutionSandbox
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.ProcessManager
 import pl.jclab.refio.core.services.PromptsService
@@ -54,24 +57,60 @@ class ToolFactory(
     // CLI/headless falls back to the word-boundary text engine.
     private val refactorer = structuralRefactorer ?: TextStructuralRefactorer(sandbox, fileLimits)
     private val registry = toolRegistry
-    // Owned by the registry, not by this factory: the factory is discarded right after it fills the
-    // registry, while the background processes (and the reaper thread behind them) have to live as
-    // long as the tools do and be released with them.
-    private val processManager = ProcessManager().also { toolRegistry.addCloseable(it) }
     private val networkPolicy = NetworkPolicy(configService)
     // One execution policy for every process this run spawns, so run_code, run_terminal_command
     // and the MCP servers cannot drift apart on what is allowed. The mode is read per call to
-    // honour run-scope config overrides.
-    private val executionSandbox = HostExecutionSandbox {
+    // honour run-scope config overrides. Code the model writes goes into the OS sandbox of this
+    // machine when there is one; everything else runs on the host as before.
+    private val executionSandbox = IsolatingExecutionSandbox({
         ExecutionIsolationMode.parse(
             runCatching { configService.getTyped(ConfigKeys.GENERAL_EXECUTION_ISOLATION) }.getOrNull()
         )
+    })
+    // Secret-looking variables are taken out of every process the model starts; the user's
+    // passthrough list is read per call to honour run-scope config overrides.
+    private val childEnvironment = ChildEnvironment {
+        runCatching { configService.getTyped(ConfigKeys.TOOLS_ENV_PASSTHROUGH) }.getOrDefault(emptyList())
     }
+    // Owned by the registry, not by this factory: the factory is discarded right after it fills the
+    // registry, while the background processes (and the reaper thread behind them) have to live as
+    // long as the tools do and be released with them.
+    // Terminal commands and background processes go into the sandbox only when the user set
+    // execution_isolation.scope=all_commands; every value is read per command.
+    private val commandIsolationPolicy = CommandIsolationPolicy(
+        projectRoot = projectRoot,
+        scope = {
+            ExecutionIsolationScope.parse(
+                runCatching { configService.getTyped(ConfigKeys.EXECUTION_ISOLATION_SCOPE) }.getOrNull()
+            )
+        },
+        excludedCommands = {
+            runCatching { configService.getTyped(ConfigKeys.EXECUTION_ISOLATION_EXCLUDED_COMMANDS) }.getOrDefault(emptyList())
+        },
+        networkAllowed = { !networkPolicy.isNoEgressEnabled() },
+        extraWritableRoots = ::extraWritableRoots,
+    )
+    private val processManager = ProcessManager(
+        executionSandbox = executionSandbox,
+        childEnvironment = childEnvironment,
+        commandIsolationPolicy = commandIsolationPolicy,
+    ).also { toolRegistry.addCloseable(it) }
+
+    private fun extraWritableRoots(): List<Path> =
+        runCatching { configService.getTyped(ConfigKeys.EXECUTION_ISOLATION_EXTRA_WRITABLE_ROOTS) }
+            .getOrDefault(emptyList())
+            .map { Path.of(it) }
+            // A relative path would resolve against wherever Refio was started.
+            .filter { it.isAbsolute }
     // One SSRF guard shared by every outbound tool, so http_request and fetch_webpage can never
     // diverge. The loopback opt-in is resolved per call to honour run-scope config overrides.
     private val urlPolicy = UrlPolicy(
         allowLoopback = { runCatching { configService.getTyped(ConfigKeys.SECURITY_ALLOW_LOOPBACK) }.getOrDefault(false) }
     )
+    // Built-in command rules plus the user's own BLOCK rules, read per command so a rule added in
+    // the settings applies to the next command. A failed read fails the command, not the rule.
+    private fun commandRuleMatcher() =
+        CommandRuleDefaults.createDefaultMatcher { configService.getTyped(ConfigKeys.TOOLS_COMMAND_BLOCK_RULES) }
 
     /**
      * Create and register all available tools
@@ -129,7 +168,7 @@ class ToolFactory(
             FetchWebpageTool(llmClient, configService, networkPolicy, urlPolicy),
 
             // Code intelligence
-            CodeIntelligenceTool(sandbox, fileLimits, CommandRuleDefaults.createDefaultMatcher(), executionSandbox),
+            CodeIntelligenceTool(sandbox, fileLimits, commandRuleMatcher(), executionSandbox),
             FindUsagesTool(refactorer),
 
             // Error checking: syntax, HTML pages in a headless browser, the project's compiler
@@ -137,7 +176,7 @@ class ToolFactory(
                 projectRoot = projectRoot,
                 sandbox = sandbox,
                 limits = fileLimits,
-                toolchainChecker = ToolchainChecker(projectRoot, CommandRuleDefaults.createDefaultMatcher()),
+                toolchainChecker = ToolchainChecker(projectRoot, commandRuleMatcher()),
                 networkAllowed = { taskId -> !networkPolicy.isNoEgressEnabled(taskId) },
                 compilerTimeoutSeconds = { taskId -> configService.getTyped(ConfigKeys.TOOL_EXECUTION_TIMEOUT, taskId) },
             ),
@@ -173,19 +212,26 @@ class ToolFactory(
             RenameSymbolTool(refactorer),
 
             // Terminal operations
-            RunTerminalCommandTool(sandbox, commandLimits, CommandRuleDefaults.createDefaultMatcher(), executionSandbox, commandRunner),
+            RunTerminalCommandTool(
+                sandbox, commandLimits, commandRuleMatcher(), executionSandbox, commandRunner, childEnvironment,
+                commandIsolationPolicy = commandIsolationPolicy,
+            ),
 
             // Network operations
             HttpRequestTool(sandbox = sandbox, networkPolicy = networkPolicy, urlPolicy = urlPolicy),
 
             // Code execution
-            RunCodeTool(sandbox, executionSandbox),
+            RunCodeTool(
+                sandbox, executionSandbox, childEnvironment = childEnvironment,
+                extraWritableRoots = ::extraWritableRoots,
+                networkAllowed = { taskId -> !networkPolicy.isNoEgressEnabled(taskId) },
+            ),
 
             // LLM call (raw single-turn call, no agent loop)
             LlmCallTool(llmClient, configService, sandbox, fileLimits),
 
             // Background process execution
-            RunProcessBackgroundTool(sandbox, processManager, CommandRuleDefaults.createDefaultMatcher())
+            RunProcessBackgroundTool(sandbox, processManager, commandRuleMatcher())
         )
     }
 }

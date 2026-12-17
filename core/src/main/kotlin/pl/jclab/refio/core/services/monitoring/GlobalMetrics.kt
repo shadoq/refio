@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.services.monitoring
 
 import pl.jclab.refio.core.services.logging.coreLogger
+import pl.jclab.refio.core.services.turn.CancelSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ object GlobalMetrics {
 
     // Cancellation flag (thread-safe)
     private val _isCancelled = AtomicBoolean(false)
+    private val _cancelSource = java.util.concurrent.atomic.AtomicReference(CancelSource.USER)
 
     // Active agent-turn gate (thread-safe, counts nested/concurrent turns).
     // Background RAG indexing/embedding yields the single SQLite WAL writer-lock while
@@ -166,10 +168,14 @@ object GlobalMetrics {
      * Request cancellation of current operation.
      * This flag is checked by adapters, executors, and tools.
      */
-    fun requestCancellation() {
+    fun requestCancellation(source: CancelSource = CancelSource.USER) {
+        _cancelSource.set(source)
         _isCancelled.set(true)
-        logger.info { "Operation cancellation requested" }
+        logger.info { "Operation cancellation requested (${source.hookValue})" }
     }
+
+    /** Who asked for the pending global cancellation; null when none is pending. */
+    fun cancellationSource(): CancelSource? = if (_isCancelled.get()) _cancelSource.get() else null
 
     /**
      * Request cancellation scoped to a specific task/agent without cancelling sibling tasks.
@@ -184,6 +190,7 @@ object GlobalMetrics {
      */
     fun resetCancellation() {
         _isCancelled.set(false)
+        _cancelSource.set(CancelSource.USER)
         logger.debug { "Cancellation flag reset" }
     }
 

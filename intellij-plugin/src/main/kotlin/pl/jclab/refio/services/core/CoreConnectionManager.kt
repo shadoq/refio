@@ -1,5 +1,8 @@
 package pl.jclab.refio.services.core
 
+import pl.jclab.refio.core.security.ProjectTrust
+import pl.jclab.refio.core.security.ProjectTrustDecision
+import pl.jclab.refio.core.security.ProjectTrustService
 import com.intellij.openapi.components.Service
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +61,13 @@ class CoreConnectionManager : com.intellij.openapi.Disposable {
     // Cache for project-specific routers (one per project)
     private val projectRouters = mutableMapOf<String, CoreApiRouter>()
     private val projectRoutersLock = Any()
+
+    /**
+     * Whether a project's own commands (hooks, verify.command and MCP servers of its
+     * `.refio/config.yaml`, the build check after AGENT turns) may run. One per IDE process, so
+     * "trust for this session" lasts until the IDE closes.
+     */
+    val projectTrustService: ProjectTrustService by lazy { ProjectTrustService() }
 
     init {
         logger.info { "Initializing embedded Kotlin core" }
@@ -279,6 +289,11 @@ class CoreConnectionManager : com.intellij.openapi.Disposable {
             logger.info { "Registered tool for project: ${tool.name} (${tool.mode})" }
         }
 
+        // The project's own commands follow the user's trust decision; attached before the
+        // router reads the project's config so nothing of it runs before the decision.
+        val trust = projectTrustService.attach(projectRoot)
+        logger.info { "Project trust for $projectRoot: ${trust.state}" }
+
         // Create new router with ToolRegistry, projectRoot, and ideProject
         val projectRouter = CoreApiRouter(toolRegistry, projectRoot, ideProject)
 
@@ -291,6 +306,30 @@ class CoreConnectionManager : com.intellij.openapi.Disposable {
         // Initialize MCP for this project (loads configs, registers providers/tools)
         MCPManager.initialize(projectId, toolRegistry)
         return projectRouter
+    }
+
+    /**
+     * Records the user's trust answer for [projectRoot] and applies it to the project's router from
+     * its next turn on.
+     *
+     * @throws IllegalStateException when the decisions file cannot be read and is therefore not overwritten.
+     */
+    fun decideProjectTrust(projectRoot: java.nio.file.Path, decision: ProjectTrustDecision): ProjectTrust {
+        val trust = projectTrustService.decide(projectRoot, decision)
+        reapplyProjectConfig(projectRoot)
+        return trust
+    }
+
+    /** Forgets the trust answer for [projectRoot] and applies that to the project's router at once. */
+    fun revokeProjectTrust(projectRoot: java.nio.file.Path): ProjectTrust {
+        val trust = projectTrustService.revoke(projectRoot)
+        reapplyProjectConfig(projectRoot)
+        return trust
+    }
+
+    private fun reapplyProjectConfig(projectRoot: java.nio.file.Path) {
+        val cached = synchronized(projectRoutersLock) { projectRouters[projectRoot.toAbsolutePath().toString()] }
+        cached?.configService?.reapplyProjectConfig()
     }
 
     /**

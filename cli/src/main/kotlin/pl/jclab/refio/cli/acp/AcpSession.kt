@@ -26,6 +26,8 @@ class AcpSession(
 ) {
     @Volatile var turn: Deferred<TurnResult>? = null
     @Volatile var cancelRequested: Boolean = false
+    /** True once the session told the user which of the project's commands are off. */
+    @Volatile var trustNoticeSent: Boolean = false
 
     /** Tool calls the IDE already knows about, so a later report updates them instead of adding a duplicate. */
     private val announced: MutableSet<String> = ConcurrentHashMap.newKeySet()

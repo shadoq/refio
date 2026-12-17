@@ -17,7 +17,7 @@ class AutoApproverTest {
             arguments = mapOf("command" to "git status"),
             autoApprove = Regex("^git (status|log|branch|diff)"),
         )
-        assertTrue(decision is ToolApprovalService.ApprovalDecision.Approved)
+        assertTrue(decision is ToolApprovalService.ApprovalDecision.ApprovedByRule)
     }
 
     @Test
@@ -64,7 +64,7 @@ class AutoApproverTest {
             arguments = mapOf("command" to "python3 app.py > out.txt"),
             autoApprove = Regex("\\bpython3?\\b"),
         )
-        assertTrue(decision is ToolApprovalService.ApprovalDecision.Approved)
+        assertTrue(decision is ToolApprovalService.ApprovalDecision.ApprovedByRule)
     }
 
     // The operator check applies to the command argument only. Other tools carry arbitrary
@@ -77,7 +77,7 @@ class AutoApproverTest {
             arguments = mapOf("path" to "index.html", "content" to "<html><body>hi</body></html>"),
             autoApprove = Regex("index\\.html"),
         )
-        assertTrue(decision is ToolApprovalService.ApprovalDecision.Approved)
+        assertTrue(decision is ToolApprovalService.ApprovalDecision.ApprovedByRule)
     }
 
     @Test
@@ -97,7 +97,7 @@ class AutoApproverTest {
             arguments = mapOf("command" to "python3 app.py add \"Buy groceries\" && python3 app.py list"),
             autoApprove = HARNESS_DEFAULT,
         )
-        assertTrue(decision is ToolApprovalService.ApprovalDecision.Approved)
+        assertTrue(decision is ToolApprovalService.ApprovalDecision.ApprovedByRule)
     }
 
     // The counterpart: one approved half must not carry an unapproved one through.
@@ -121,7 +121,7 @@ class AutoApproverTest {
             arguments = mapOf("command" to "python3 app.py > out.txt 2>&1"),
             autoApprove = HARNESS_DEFAULT,
         )
-        assertTrue(decision is ToolApprovalService.ApprovalDecision.Approved)
+        assertTrue(decision is ToolApprovalService.ApprovalDecision.ApprovedByRule)
     }
 
     // A wrapper hides its payload from a whole-line match, so the payload is vetted on its own.

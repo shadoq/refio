@@ -399,6 +399,8 @@ class OllamaEmbeddingProvider(
  *
  * [baseUrl] is the API root (e.g. `http://localhost:8081/v1`); `/embeddings` is appended.
  * [apiKey] is optional - local servers usually need none.
+ * [loopbackOnly] narrows what no-egress lets through from the LAN to this machine.
+ * [explainError] turns an error body into a sentence for the user, or null when it has none.
  */
 class OpenAICompatibleEmbeddingProvider(
     baseUrl: String,
@@ -406,6 +408,8 @@ class OpenAICompatibleEmbeddingProvider(
     private val networkPolicy: NetworkPolicy? = null,
     private val requestTimeoutMs: Long = DEFAULT_REQUEST_TIMEOUT_MS,
     httpClientOverride: HttpClient? = null,
+    private val loopbackOnly: Boolean = false,
+    private val explainError: (String) -> String? = { null },
 ) : EmbeddingProvider {
 
     private val endpoint: String = "${baseUrl.trimEnd('/')}$EMBEDDINGS_PATH"
@@ -449,7 +453,11 @@ class OpenAICompatibleEmbeddingProvider(
     override suspend fun generateBatch(texts: List<String>, model: String): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
 
-        networkPolicy?.assertRemoteEgressAllowed("embeddings", endpoint)
+        if (loopbackOnly) {
+            networkPolicy?.assertLoopbackEgressAllowed("embeddings", endpoint)
+        } else {
+            networkPolicy?.assertRemoteEgressAllowed("embeddings", endpoint)
+        }
 
         if (!EmbeddingCircuitBreaker.allowCall(providerKey)) {
             throw CircuitBreakerOpenException(providerKey, computeRetryDelay(providerKey))
@@ -468,9 +476,15 @@ class OpenAICompatibleEmbeddingProvider(
                 // Body may carry the provider's own explanation (e.g. model not loaded), which is
                 // the difference between a usable error and "it failed".
                 val errorBody = response.bodyAsText().take(500)
-                logger.error { "OpenAI-compatible embedding API error at $endpoint: ${response.status} - $errorBody" }
+                val explanation = explainError(errorBody)
+                logger.error {
+                    "OpenAI-compatible embedding API error at $endpoint: ${response.status} - $errorBody" +
+                        (explanation?.let { " ($it)" } ?: "")
+                }
                 // Failure accounting happens once, in the catch below.
-                throw Exception("Embedding API error at $endpoint: ${response.status}")
+                throw Exception(
+                    "Embedding API error at $endpoint: ${response.status}" + (explanation?.let { ". $it" } ?: "")
+                )
             }
 
             val responseBody = gson.fromJson(response.bodyAsText(), OpenAIEmbeddingResponse::class.java)

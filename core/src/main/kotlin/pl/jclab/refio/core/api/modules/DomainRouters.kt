@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.api.modules
 
 import pl.jclab.refio.core.session.isUserRequest
+import pl.jclab.refio.core.session.MessageTurnRunner
 import pl.jclab.refio.core.agents.MultiAgentRunner
 import pl.jclab.refio.core.agents.events.AgentEventBus
 import pl.jclab.refio.core.api.CoreApiRouter
@@ -80,6 +81,8 @@ internal class DomainRouters(
     private val agentPlanService: AgentPlanService,
     /** A router for another directory of this project (a worktree attempt); null on an app-level router. */
     private val siblingRouter: ((Path) -> pl.jclab.refio.core.api.CoreApiRouter)? = null,
+    /** The user's command prefixes and BLOCK rules for this project. */
+    private val commandRules: pl.jclab.refio.core.services.CommandRulesService? = null,
 ) {
     private val chatService get() = chatPlanning.chatService
     private val ragSearchService get() = analysisStack.ragSearchService
@@ -109,6 +112,7 @@ internal class DomainRouters(
         ToolRouter(
             toolRegistry = toolRegistry,
             toolPermissionsService = toolPermissionsService,
+            commandRules = commandRules,
         )
     }
 
@@ -226,6 +230,16 @@ internal class DomainRouters(
                 },
             )
         } else null
+    }
+
+    /** The one way a user's message is run, for the IDE, the TUI, headless runs and ACP. */
+    val messageTurnRunner: MessageTurnRunner by lazy {
+        MessageTurnRunner(
+            chatRouter = chatRouter,
+            longTaskRouter = longTaskRouter,
+            subagentRouter = subagentRouter,
+            taskRepository = persistence.taskRepository,
+        )
     }
 
     val snapshotRouter: SnapshotRouter by lazy {

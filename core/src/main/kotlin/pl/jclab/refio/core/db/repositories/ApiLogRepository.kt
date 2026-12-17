@@ -37,7 +37,7 @@ class ApiLogRepository {
         errorMessage: String? = null,
         errorType: String? = null
     ): ApiLog {
-        return transaction {
+        return DatabaseFactory.writeTransaction {
             val safeEndpoint = pl.jclab.refio.core.security.SecureLogger.redact(endpoint)
             val safeRequestPayload = pl.jclab.refio.core.security.SecureLogger.redact(requestPayload)
             val safeResponsePayload = responsePayload?.let { pl.jclab.refio.core.security.SecureLogger.redact(it) }

@@ -1,5 +1,6 @@
 package pl.jclab.refio.cli.tui.state
 
+import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
 import kotlinx.coroutines.withContext
 import pl.jclab.refio.cli.tui.clipboard.ClipboardImage
 import pl.jclab.refio.cli.tui.clipboard.ClipboardImageReader
@@ -35,7 +36,11 @@ import pl.jclab.refio.core.logging.LogSinkRegistry
 import pl.jclab.refio.core.models.api.SetToolPermissionRequest
 import pl.jclab.refio.core.models.api.ToolPermissionDto
 import pl.jclab.refio.core.services.ConfigService
+import pl.jclab.refio.core.security.ProjectTrust
+import pl.jclab.refio.core.security.ProjectTrustDecision
+import pl.jclab.refio.core.security.ProjectTrustState
 import pl.jclab.refio.core.services.turn.ToolApprovalService
+import pl.jclab.refio.core.services.turn.FolderTrustRule
 import pl.jclab.refio.core.utils.ProjectIdGenerator
 import pl.jclab.refio.cli.tui.screens.TuiSettingsScreen
 import java.io.File
@@ -67,7 +72,9 @@ class TuiViewModel(
      */
     private val runConfigOverrides: Map<String, String> = emptyMap(),
     /** The session to open at start (`--resume`, `--fork`, `--new`); the last one by default. */
-    private val start: pl.jclab.refio.cli.SessionStart = pl.jclab.refio.cli.SessionStart.Last
+    private val start: pl.jclab.refio.cli.SessionStart = pl.jclab.refio.cli.SessionStart.Last,
+    /** `--trust` / `--no-trust` for this run; null asks when the project needs a decision. */
+    private val trustOverride: Boolean? = null,
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -88,6 +95,8 @@ class TuiViewModel(
     private val _error = MutableStateFlow<String?>(null)
     private val _contextMaxTokens = MutableStateFlow(0)
     private val _contextWindowSource = MutableStateFlow<pl.jclab.refio.core.llm.ContextWindowSource?>(null)
+    /** The project's commands waiting for a trust answer; null when nothing is asked. */
+    private val _pendingProjectTrust = MutableStateFlow<ProjectTrust?>(null)
 
     // Settings render/input threads read only this cached snapshot; router/DB
     // reads run on Dispatchers.IO. The cache is refreshed on Settings screen
@@ -217,6 +226,7 @@ class TuiViewModel(
         _settingsCacheVersion.map { Unit },
         _contextMaxTokens.map { Unit },
         _contextWindowSource.map { Unit },
+        _pendingProjectTrust.map { Unit },
         sessionStateManager.toolCallProgress.map { Unit },
         sessionStateManager.liveThinking.map { Unit },
     )
@@ -290,6 +300,7 @@ class TuiViewModel(
         pendingQuestionOptions = chat._pendingQuestionOptions.value,
         pendingApprovals = chat._pendingApprovals.value,
         pendingToolApproval = chat._pendingToolApproval.value,
+        pendingProjectTrust = _pendingProjectTrust.value,
         agentFilter = chat._agentFilter.value,
         agents = chat._agents.value,
         panelFocused = chat._panelFocused.value,
@@ -371,7 +382,7 @@ class TuiViewModel(
         try {
             LogSinkRegistry.register(obs.tuiLogSink)
 
-            val boot = StandaloneCoreBootstrap(projectPath, modelOverride.map)
+            val boot = StandaloneCoreBootstrap(projectPath, modelOverride.map, trustOverride = trustOverride)
             val r = boot.initialize()
             bootstrap = boot
             router = r
@@ -486,6 +497,9 @@ class TuiViewModel(
                     _activeTab.value != TuiTab.CHAT
             }
             obs.refreshRagStats(r)
+
+            // Before the first message: a project whose commands have no answer yet asks now.
+            announceProjectTrust(boot.projectTrust)
 
             loadModelsInBackground(r)
             obs.initFileBrowser()
@@ -705,7 +719,8 @@ class TuiViewModel(
                         toolName = first.toolName,
                         description = first.description,
                         arguments = first.arguments,
-                        proposedChange = first.proposedChange
+                        proposedChange = first.proposedChange,
+                        commandPrefix = first.commandPrefix,
                     )
                 } else null
             }
@@ -1374,10 +1389,167 @@ class TuiViewModel(
     fun liveAutocompleteSelection(): String? =
         chat._autocompleteCandidates.value.getOrNull(chat._autocompleteSelectedIndex.value)
 
-    /** `t` does what `a` does: allow the tool for this session, limited to the file's folder when it has one. */
+    /**
+     * `t` does what `a` does: allow the tool for this session, limited to the file's folder when it has one,
+     * and for a terminal command to the commands starting with the same words.
+     */
     fun trustToolExecution(requestId: String, toolName: String) {
-        val req = chat._pendingToolApproval.value
-        allowToolForSession(requestId, toolName, (req?.takeIf { it.requestId == requestId }?.arguments?.get("path") as? String))
+        val req = chat._pendingToolApproval.value?.takeIf { it.requestId == requestId }
+        if (toolName in CommandPrefixPolicy.COMMAND_TOOLS) {
+            allowCommandForSession(requestId, toolName, req?.commandPrefix)
+            return
+        }
+        allowToolForSession(requestId, toolName, (req?.arguments?.get("path") as? String))
+    }
+
+    /**
+     * `a` for a terminal command: approve and allow the commands starting with [prefix] for the rest of the
+     * session. Without a prefix (a chained command, a shell) the call is approved once.
+     */
+    fun allowCommandForSession(requestId: String, toolName: String, prefix: List<String>?) {
+        val service = approvals ?: return
+        if (prefix == null) {
+            service.resolveApproval(requestId, ToolApprovalService.ApprovalDecision.Approved)
+            addSystemMessage("Approved once: this command cannot be turned into a rule.")
+        } else {
+            service.resolveApproval(requestId, ToolApprovalService.ApprovalDecision.Trusted(toolName, commandPrefix = prefix))
+        }
+        refreshTrustRules()
+    }
+
+    /** `p`: approve and stop asking about commands starting with [prefix] in this project, in later sessions too. */
+    fun approveCommandPrefix(requestId: String, prefix: List<String>) {
+        val service = approvals ?: return
+        service.resolveApproval(requestId, ToolApprovalService.ApprovalDecision.ApprovedPrefix(prefix))
+        if (CommandPrefixPolicy.display(prefix) !in router?.toolRouter?.approvedCommandPrefixes().orEmpty().map { CommandPrefixPolicy.display(it) }) {
+            addSystemMessage("Approved once: the prefix could not be saved for this project.")
+        } else {
+            addSystemMessage("Commands starting with `${CommandPrefixPolicy.display(prefix)}` no longer ask in this project. /rules lists them.")
+        }
+        refreshTrustRules()
+    }
+
+    /** `/rules`: the approved prefixes of this project, numbered for `/rules remove N`. */
+    fun showCommandRules() {
+        val prefixes = router?.toolRouter?.approvedCommandPrefixes().orEmpty()
+        if (prefixes.isEmpty()) {
+            addSystemMessage("No command prefixes approved in this project. Approve one with `p` when a command asks, or see /rules suggest.")
+            return
+        }
+        val lines = prefixes.mapIndexed { i, p -> "${i + 1}. ${CommandPrefixPolicy.display(p)}" }
+        addSystemMessage("Commands that run without asking in this project:\n" + lines.joinToString("\n") + "\n/rules remove N forgets one.")
+    }
+
+    /** `/rules allow|ask|block ...`: shows or edits one of the command rule lists. */
+    fun runRuleListCommand(command: pl.jclab.refio.cli.tui.input.RuleListCommand) {
+        val tools = router?.toolRouter ?: run { addSystemMessage("Command rules are not available."); return }
+        val action = command.action
+        val name = action.name.lowercase()
+        fun current(): List<pl.jclab.refio.core.tools.security.CommandRule> = when (action) {
+            pl.jclab.refio.core.tools.security.RuleAction.ALLOW -> tools.commandAllowRules()
+            pl.jclab.refio.core.tools.security.RuleAction.ASK -> tools.commandAskRules()
+            pl.jclab.refio.core.tools.security.RuleAction.BLOCK -> tools.userCommandBlockRules()
+        }
+        fun store(rules: List<pl.jclab.refio.core.tools.security.CommandRule>?) = when (action) {
+            pl.jclab.refio.core.tools.security.RuleAction.ALLOW -> tools.setCommandAllowRules(rules)
+            pl.jclab.refio.core.tools.security.RuleAction.ASK -> tools.setCommandAskRules(rules)
+            pl.jclab.refio.core.tools.security.RuleAction.BLOCK -> tools.setUserCommandBlockRules(rules.orEmpty())
+        }
+        val meaning = when (action) {
+            pl.jclab.refio.core.tools.security.RuleAction.ALLOW ->
+                "run without asking when the terminal tool is set to Ask (only if the line runs nothing else and stays in the project)"
+            pl.jclab.refio.core.tools.security.RuleAction.ASK -> "always ask, even when the terminal tool is set to On"
+            pl.jclab.refio.core.tools.security.RuleAction.BLOCK -> "are refused in every project, on top of the built-in rules"
+        }
+        try {
+            when (command) {
+                is pl.jclab.refio.cli.tui.input.RuleListCommand.Show -> {
+                    val rules = current()
+                    val builtIn = when (action) {
+                        pl.jclab.refio.core.tools.security.RuleAction.ALLOW -> tools.commandAllowRulesAreDefault()
+                        pl.jclab.refio.core.tools.security.RuleAction.ASK -> tools.commandAskRulesAreDefault()
+                        pl.jclab.refio.core.tools.security.RuleAction.BLOCK -> false
+                    }
+                    val lines = rules.mapIndexed { i, r -> "${i + 1}. ${r.pattern}" + (if (r.description.isNotBlank()) "  (${r.description})" else "") }
+                    addSystemMessage(
+                        "Commands that $meaning" + (if (builtIn) " - built-in list" else "") + ":\n" +
+                            (if (lines.isEmpty()) "(none)" else lines.joinToString("\n")) +
+                            "\n/rules $name add <regex> [-- why], /rules $name remove N" +
+                            (if (action != pl.jclab.refio.core.tools.security.RuleAction.BLOCK) ", /rules $name reset" else "")
+                    )
+                }
+                is pl.jclab.refio.cli.tui.input.RuleListCommand.Add -> {
+                    pl.jclab.refio.core.tools.security.UserCommandBlockRules.problemWith(command.pattern)?.let {
+                        addSystemMessage("Not added: $it")
+                        return
+                    }
+                    store(current() + pl.jclab.refio.core.tools.security.UserCommandBlockRules.rule(command.pattern, command.description, action))
+                    addSystemMessage("Added to the $name rules: ${command.pattern}")
+                }
+                is pl.jclab.refio.cli.tui.input.RuleListCommand.Remove -> {
+                    val rules = current()
+                    val rule = rules.getOrNull(command.number - 1)
+                    if (rule == null) {
+                        addSystemMessage("No $name rule number ${command.number}. /rules $name lists them.")
+                        return
+                    }
+                    store(rules - rule)
+                    addSystemMessage("Removed from the $name rules: ${rule.pattern}")
+                }
+                is pl.jclab.refio.cli.tui.input.RuleListCommand.Reset -> {
+                    store(null)
+                    addSystemMessage("The $name rules are the built-in list again.")
+                }
+            }
+        } catch (e: Exception) {
+            logger.warn(e) { "Command rule list change failed" }
+            addSystemMessage("Could not change the $name rules: ${e.message}")
+        }
+    }
+
+    /** `/rules remove N`. */
+    fun removeCommandRule(number: Int) {
+        val prefixes = router?.toolRouter?.approvedCommandPrefixes().orEmpty()
+        val prefix = prefixes.getOrNull(number - 1)
+        if (prefix == null) {
+            addSystemMessage("No prefix number $number. /rules lists them.")
+            return
+        }
+        router?.toolRouter?.removeApprovedCommandPrefix(prefix)
+        addSystemMessage("`${CommandPrefixPolicy.display(prefix)}` asks again from now on.")
+    }
+
+    /** The last `/rules suggest` list, so `/rules suggest apply 1,3` picks from what the user saw. */
+    private var lastCommandSuggestions: List<pl.jclab.refio.core.services.CommandRuleSuggester.Suggestion> = emptyList()
+
+    /** `/rules suggest`: prefixes proposed from the commands approved here; nothing is saved. */
+    fun suggestCommandRules() {
+        val suggestions = router?.toolRouter?.suggestCommandPrefixes().orEmpty()
+        lastCommandSuggestions = suggestions
+        if (suggestions.isEmpty()) {
+            addSystemMessage("Nothing to propose: no command was approved by you three times in the last 90 days that is not already allowed.")
+            return
+        }
+        val lines = suggestions.mapIndexed { i, s ->
+            "${i + 1}. ${CommandPrefixPolicy.display(s.prefix)}  (approved ${s.count} times; e.g. ${s.examples.joinToString("; ")})"
+        }
+        addSystemMessage("Prefixes you could stop being asked about in this project:\n" + lines.joinToString("\n") +
+            "\n/rules suggest apply 1,3 approves the ones you pick.")
+    }
+
+    /** `/rules suggest apply 1,3`: approves the picked proposals of the last list. */
+    fun applyCommandSuggestions(numbers: List<Int>) {
+        if (lastCommandSuggestions.isEmpty()) {
+            addSystemMessage("Run /rules suggest first.")
+            return
+        }
+        val picked = numbers.distinct().mapNotNull { lastCommandSuggestions.getOrNull(it - 1) }
+        if (picked.isEmpty() || picked.size != numbers.distinct().size) {
+            addSystemMessage("Pick numbers from 1 to ${lastCommandSuggestions.size}.")
+            return
+        }
+        val saved = picked.filter { router?.toolRouter?.addApprovedCommandPrefix(it.prefix) == true }
+        addSystemMessage("Approved: " + saved.joinToString(", ") { "`${CommandPrefixPolicy.display(it.prefix)}`" }.ifEmpty { "nothing" })
     }
 
     /**
@@ -1553,6 +1725,20 @@ class TuiViewModel(
         }
     }
 
+    /** `/search <words>`: messages of earlier sessions of this project, with the session ids `/resume` opens. */
+    fun searchSessions(query: String) {
+        val r = router ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val hits = r.taskRouter.searchSessions(projectId, query, excludeTaskId = taskId)
+                chat.addSystemMessage(pl.jclab.refio.core.services.SessionSearchService.format(query, hits))
+            } catch (e: Exception) {
+                logger.warn(e) { "Session search failed" }
+                chat.addSystemMessage("Session search failed: ${e.message}")
+            }
+        }
+    }
+
     /** Keeps the colour theme [name] (Settings > Theme); the settings status line says whether it was saved. */
     fun setTheme(name: String) = updateConfig("ui", "tui_theme", pl.jclab.refio.cli.tui.theme.ThemePalette.byName(name).name)
 
@@ -1619,6 +1805,8 @@ class TuiViewModel(
     fun deleteSelectedSession() = session.deleteSelectedSession()
     fun togglePinSession() = session.togglePinSession()
     fun setHistoryFilter(filter: String) = session.setHistoryFilter(filter)
+    /** The history filter as it is now, not as the last frame drew it: keys can arrive faster than a frame. */
+    fun liveHistoryFilter(): String = session.historyFilter.value
     fun approvePlan() = session.approvePlan()
     fun rejectPlan() = session.rejectPlan()
     fun approveSubtask(subtaskId: String) = session.approveSubtask(subtaskId)
@@ -1812,6 +2000,67 @@ class TuiViewModel(
                     logger.debug(e) { "Clipboard image paste failed" }
                     chat.addSystemMessage(e.message ?: "Cannot paste the clipboard image.")
                 }
+        }
+    }
+
+    /**
+     * At start: ask when the project's commands have no answer (or changed since they were
+     * trusted); say once what stays off when the answer was no.
+     */
+    private fun announceProjectTrust(trust: ProjectTrust) {
+        when {
+            trust.needsDecision -> _pendingProjectTrust.value = trust
+            trust.state == ProjectTrustState.UNTRUSTED && trust.skipped.isNotEmpty() ->
+                chat.addSystemMessage(
+                    "Project not trusted: ${trust.skipped.size} of its command(s) stay off " +
+                        "(hooks, verify.command, MCP servers or the build check). /trust shows them and asks again."
+                )
+        }
+        bootstrap?.trustService?.storeProblem?.let { chat.addSystemMessage(it) }
+    }
+
+    /** `/trust`: the project's commands and its state, then the question again. */
+    fun askProjectTrust() {
+        val boot = bootstrap ?: return
+        val trust = boot.currentTrust()
+        if (trust.state == ProjectTrustState.NOT_NEEDED) {
+            chat.addSystemMessage("This project brings no commands (hooks, verify.command, MCP servers, a build to check), so there is nothing to trust.")
+            return
+        }
+        chat.addSystemMessage("Project trust: ${trust.state.name.lowercase()}.")
+        _pendingProjectTrust.value = trust
+    }
+
+    /** The answer in the trust frame; applied from the next turn on. */
+    fun decideProjectTrust(decision: ProjectTrustDecision) {
+        val boot = bootstrap ?: return
+        _pendingProjectTrust.value = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                val trust = boot.decideTrust(decision)
+                chat.addSystemMessage(
+                    when (decision) {
+                        ProjectTrustDecision.TRUST -> "Project trusted: its commands run from the next turn. /trust off takes it back."
+                        ProjectTrustDecision.TRUST_FOR_SESSION -> "Project trusted until Refio closes: its commands run from the next turn."
+                        ProjectTrustDecision.DISTRUST -> "Project not trusted: ${trust.skipped.size} of its command(s) stay off. /trust asks again."
+                    }
+                )
+            } catch (e: IllegalStateException) {
+                chat.addSystemMessage("Could not save the answer: ${e.message}")
+            }
+        }
+    }
+
+    /** `/trust off`: forget the answer; the project is asked about again. */
+    fun revokeProjectTrust() {
+        val boot = bootstrap ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val trust = boot.revokeTrust()
+                chat.addSystemMessage("Project trust forgotten: ${trust.state.name.lowercase()} now. /trust asks again.")
+            } catch (e: IllegalStateException) {
+                chat.addSystemMessage("Could not forget the answer: ${e.message}")
+            }
         }
     }
 

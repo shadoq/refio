@@ -139,15 +139,15 @@ class CommandRuleMatcherTest {
 
         // The force-clean block must not catch non-destructive dry runs (no force flag).
         @Test
-        fun `should still allow git clean -n dry run`() {
+        fun `should not block git clean -n dry run`() {
             val matcher = CommandRuleDefaults.createDefaultMatcher()
-            assertEquals(RuleAction.ALLOW, matcher.match("git clean -n").action)
+            assertEquals(RuleAction.ASK, matcher.match("git clean -n").action)
         }
 
         @Test
-        fun `should still allow git clean --dry-run`() {
+        fun `should not block git clean --dry-run`() {
             val matcher = CommandRuleDefaults.createDefaultMatcher()
-            assertEquals(RuleAction.ALLOW, matcher.match("git clean --dry-run").action)
+            assertEquals(RuleAction.ASK, matcher.match("git clean --dry-run").action)
         }
 
         @Test
@@ -400,7 +400,7 @@ class CommandRuleMatcherTest {
         // everyday work (writing about `rm -rf`, grepping for it).
         @Test
         fun `does not block a destructive-looking phrase inside a quoted argument`() {
-            assertEquals(RuleAction.ALLOW, matcher.match("git commit -m \"drop the rm -rf helper\"").action)
+            assertEquals(RuleAction.ASK, matcher.match("git commit -m \"drop the rm -rf helper\"").action)
         }
 
         @Test
@@ -466,9 +466,9 @@ class CommandRuleMatcherTest {
         }
 
         @Test
-        fun `bare env stays allowed`() {
+        fun `bare env is not allowed, because it prints the secrets of the environment`() {
             val matcher = CommandRuleDefaults.createDefaultMatcher()
-            assertEquals(RuleAction.ALLOW, matcher.match("env").action)
+            assertEquals(RuleAction.ASK, matcher.match("env").action)
         }
 
         @Test

@@ -211,4 +211,34 @@ class NetworkPolicyTest {
             assertThrows(SecurityException::class.java, { ssrfGuard.validate(url) }, "SSRF guard must block $url")
         }
     }
+
+    @Test
+    fun `infergenic on a LAN address is not local under no-egress`() {
+        // Ollama may sit on the LAN under no-egress; an Infergenic daemon off loopback is one on
+        // another machine with network access switched on.
+        assertFalse(NetworkPolicy.isLoopbackTarget("http://192.168.1.20:8737"))
+        assertFalse(NetworkPolicy.isLoopbackTarget("http://10.0.0.5:8737"))
+        assertFalse(NetworkPolicy.isLoopbackTarget("http://0.0.0.0:8737"), "the wildcard address is not a loopback target")
+        val mixed: (String) -> Array<InetAddress> = {
+            arrayOf(InetAddress.getByName("127.0.0.1"), InetAddress.getByName("192.168.1.20"))
+        }
+        assertFalse(NetworkPolicy.isLoopbackTarget("http://daemon.lan:8737", mixed), "one non-loopback record disqualifies")
+
+        val cfg = mockk<ConfigService>()
+        every { cfg.getTyped(ConfigKeys.GENERAL_NO_EGRESS_ENABLED, any()) } returns true
+        assertThrows(NoEgressViolationException::class.java) {
+            NetworkPolicy(cfg).assertLoopbackEgressAllowed("embeddings", "http://192.168.1.20:8737/v1/embeddings", "task-1")
+        }
+    }
+
+    @Test
+    fun `infergenic on 127_0_0_1 or localhost is local under no-egress`() {
+        assertTrue(NetworkPolicy.isLoopbackTarget("http://127.0.0.1:8737"))
+        assertTrue(NetworkPolicy.isLoopbackTarget("http://localhost:8737"))
+        assertTrue(NetworkPolicy.isLoopbackTarget("http://[::1]:8737"))
+
+        val cfg = mockk<ConfigService>()
+        every { cfg.getTyped(ConfigKeys.GENERAL_NO_EGRESS_ENABLED, any()) } returns true
+        NetworkPolicy(cfg).assertLoopbackEgressAllowed("embeddings", "http://127.0.0.1:8737/v1/embeddings", "task-1")
+    }
 }

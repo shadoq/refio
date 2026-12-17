@@ -8,6 +8,8 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import pl.jclab.refio.core.db.migrations.MigrationRunner
 import pl.jclab.refio.core.db.migrations.V8ConfigAndMcpUniqueness
 import pl.jclab.refio.core.logging.dualLogger
+import org.sqlite.SQLiteConfig
+import org.sqlite.SQLiteConnection
 import java.sql.DriverManager
 import java.sql.SQLException
 import java.util.concurrent.locks.ReentrantLock
@@ -20,6 +22,14 @@ object DatabaseFactory {
     private var initialized = false
     private val initLock = Object()
     private val writeLock = ReentrantLock()
+
+    /** The database [init] opened, the one every `transaction {}` without a database uses. */
+    @Volatile
+    private var mainDatabase: Database? = null
+
+    /** Same file as [mainDatabase], but each transaction starts with `BEGIN IMMEDIATE`; see [writeTransaction]. */
+    @Volatile
+    private var immediateDatabase: Database? = null
 
     fun isInitialized(): Boolean = initialized
 
@@ -56,25 +66,25 @@ object DatabaseFactory {
                 }
             }
 
+            // The write-first connection is opened BEFORE the main one: Exposed makes the most
+            // recently connected database the default, and the default must stay the main one.
+            val immediate = if (isFileDatabase(dbPath)) connect(jdbcUrl, immediateWrites = true) else null
+
             // Connect via Exposed with per-connection PRAGMA setup.
             // synchronous, busy_timeout, foreign_keys are per-connection settings —
             // they MUST be set on every new connection, not just once.
-            val database = Database.connect(
-                url = jdbcUrl,
-                driver = "org.sqlite.JDBC",
-                setupConnection = { connection ->
-                    connection.createStatement().use { stmt ->
-                        stmt.execute("PRAGMA synchronous=NORMAL")
-                        stmt.execute("PRAGMA busy_timeout=10000")
-                        stmt.execute("PRAGMA foreign_keys=ON")
-                    }
-                }
-            )
+            val database = connect(jdbcUrl, immediateWrites = false)
 
             // Configure transaction retry behavior
-            org.jetbrains.exposed.sql.transactions.TransactionManager.manager.defaultRepetitionAttempts = 5
-            org.jetbrains.exposed.sql.transactions.TransactionManager.manager.defaultMinRepetitionDelay = 100
-            org.jetbrains.exposed.sql.transactions.TransactionManager.manager.defaultMaxRepetitionDelay = 1000
+            listOfNotNull(database, immediate).forEach { db ->
+                TransactionManager.managerFor(db)?.apply {
+                    defaultRepetitionAttempts = 5
+                    defaultMinRepetitionDelay = 100
+                    defaultMaxRepetitionDelay = 1000
+                }
+            }
+            mainDatabase = database
+            immediateDatabase = immediate
 
             // Migrations run BEFORE createMissingTablesAndColumns so they can rebuild
             // tables whose schema drifted from the current Exposed definitions
@@ -114,6 +124,8 @@ object DatabaseFactory {
 
                 // Ensure partial unique indexes exist on fresh databases too (V8 runs before table creation).
                 V8ConfigAndMcpUniqueness.ensureUniqueIndexes(connection.connection as java.sql.Connection)
+                // The session search index too: on a fresh database V11 ran before chat_messages existed.
+                pl.jclab.refio.core.db.migrations.V11SessionSearchIndex.ensureIndex(connection.connection as java.sql.Connection)
 
                 logger.info { "All tables created successfully" }
             }
@@ -122,7 +134,9 @@ object DatabaseFactory {
                 RagStoreMigration.run(java.nio.file.Path.of(dbPath).toAbsolutePath().toString())
             }
             // Last, so the space of anything moved or deleted above is given back too.
-            SqliteCompaction.compactIfMostlyFree(jdbcUrl)
+            SqliteCompaction.compactIfMostlyFree(jdbcUrl) { jdbc ->
+                pl.jclab.refio.core.db.migrations.V11SessionSearchIndex.rebuildIndex(jdbc)
+            }
 
             // Set initialized AFTER everything is complete (tables + migrations)
             initialized = true
@@ -130,6 +144,73 @@ object DatabaseFactory {
             logger.info { "Database initialization complete" }
         }
     }
+
+    /**
+     * An Exposed database on [jdbcUrl] that sets the per-connection PRAGMAs. With [immediateWrites]
+     * the first transaction of each connection begins with `BEGIN IMMEDIATE` instead of a deferred
+     * `BEGIN`; run its transactions through [immediateTransaction].
+     */
+    internal fun connect(jdbcUrl: String, immediateWrites: Boolean): Database =
+        Database.connect(
+            url = jdbcUrl,
+            driver = "org.sqlite.JDBC",
+            setupConnection = { connection ->
+                connection.createStatement().use { stmt ->
+                    stmt.execute("PRAGMA synchronous=NORMAL")
+                    stmt.execute("PRAGMA busy_timeout=10000")
+                    stmt.execute("PRAGMA foreign_keys=ON")
+                }
+                if (immediateWrites) {
+                    // Read by sqlite-jdbc when Exposed turns auto-commit off, which is where it
+                    // issues the BEGIN of each transaction.
+                    connection.unwrap(SQLiteConnection::class.java).connectionConfig.transactionMode =
+                        SQLiteConfig.TransactionMode.IMMEDIATE
+                }
+            }
+        )
+
+    private fun isFileDatabase(dbPath: String) =
+        dbPath.isNotBlank() && !dbPath.startsWith(":memory:") && !dbPath.startsWith("file:")
+
+    /**
+     * A transaction that writes, started with `BEGIN IMMEDIATE` so it takes SQLite's write lock
+     * before its first statement.
+     *
+     * Several processes share the database (IDE, TUI, headless runs). A deferred transaction that
+     * reads before it writes (an insert that first checks a row, an update that loads the row) holds
+     * a read snapshot; when another process commits in between, SQLite in WAL mode refuses the
+     * upgrade to a write at once with SQLITE_BUSY_SNAPSHOT, and `busy_timeout` cannot help because
+     * waiting would not make the snapshot current. Exposed then retries the whole transaction. Taking
+     * the lock at BEGIN makes the transaction wait on `busy_timeout` instead, and its reads see the
+     * latest data.
+     *
+     * Only writers use it: an IMMEDIATE read would queue behind every writer of every process.
+     * Inside an open transaction it joins that transaction, and it falls back to a plain
+     * `transaction {}` when the default database is not the one [init] opened (tests connect their
+     * own), so it never writes elsewhere than `transaction {}` would.
+     */
+    fun <T> writeTransaction(statement: Transaction.() -> T): T {
+        val immediate = immediateDatabase
+        val useImmediate = immediate != null &&
+            TransactionManager.currentOrNull() == null &&
+            TransactionManager.defaultDatabase.let { it != null && it === mainDatabase }
+        return if (useImmediate) immediateTransaction(immediate!!, statement) else transaction(statement = statement)
+    }
+
+    /**
+     * A transaction on [db] (opened by [connect] with `immediateWrites`) that holds the write lock
+     * from its BEGIN. Exposed opens a new connection for each transaction and each retry, and
+     * sqlite-jdbc issues the BEGIN when Exposed turns auto-commit off, so opening the connection is
+     * what waits for the lock. The connection is then switched back to deferred: sqlite-jdbc begins
+     * the next transaction right after COMMIT, and an IMMEDIATE one there could wait for another
+     * process's writer, or fail, after our data was already committed.
+     */
+    internal fun <T> immediateTransaction(db: Database, statement: Transaction.() -> T): T =
+        transaction(db) {
+            (connection.connection as java.sql.Connection).unwrap(SQLiteConnection::class.java)
+                .connectionConfig.transactionMode = SQLiteConfig.TransactionMode.DEFERRED
+            statement()
+        }
 
     /** `<folder of the database>/rag`, or null for an in-memory or URI database. */
     internal fun ragDirectoryFor(dbPath: String): java.nio.file.Path? {
@@ -151,10 +232,11 @@ object DatabaseFactory {
             var lastError: Throwable? = null
             for (attempt in 1..maxAttempts.coerceAtLeast(1)) {
                 try {
-                    return@withLock transaction(db) {
+                    val attemptOnce: Transaction.() -> T = {
                         repetitionAttempts = 1
                         block()
                     }
+                    return@withLock if (db == null) writeTransaction(attemptOnce) else transaction(db, attemptOnce)
                 } catch (e: Throwable) {
                     lastError = e
                     if (attempt >= maxAttempts || !isSqliteBusyError(e)) {

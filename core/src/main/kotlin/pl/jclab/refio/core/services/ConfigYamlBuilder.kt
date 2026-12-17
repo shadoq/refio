@@ -66,6 +66,11 @@ internal class ConfigYamlBuilder(
                 baseUrl = lmstudioBaseUrl,
                 contextSize = configService.getTyped(ConfigKeys.PROVIDER_LM_STUDIO_CONTEXT_SIZE)
             ),
+            infergenic = InfergenicConfig(
+                endpoint = configService.get(ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT.key),
+                apiKey = if (includeApiKeys) configService.get(ConfigKeys.PROVIDER_INFERGENIC_API_KEY.key) else null,
+                contextSize = configService.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE)
+            ),
             genericOpenai = GenericOpenAIConfig(
                 apiKey = if (includeApiKeys) configService.get(ConfigKeys.PROVIDER_CUSTOM_OPENAI_API_KEY.key) else null,
                 baseUrl = customOpenAIBaseUrl,

@@ -59,17 +59,17 @@ class ToolApprovalServiceTest {
     inner class TrustTests {
         @Test
         fun `should auto-approve trusted tool on subsequent requests`() = runTest {
-            val req1 = request()
+            val req1 = request(toolName = "read_file", args = mapOf("path" to "src/A.kt"))
             val deferred1 = async { service.requestApproval(req1) }
             delay(10)
 
-            service.resolveApproval(req1.requestId, ApprovalDecision.Trusted("run_terminal_command"))
+            service.resolveApproval(req1.requestId, ApprovalDecision.Trusted("read_file"))
             deferred1.await()
 
-            // Second request with same tool — should auto-approve
-            val req2 = request()
+            // Second request with same tool — should auto-approve, as a rule and not as a person
+            val req2 = request(toolName = "read_file", args = mapOf("path" to "src/B.kt"))
             val result2 = service.requestApproval(req2)
-            assertIs<ApprovalDecision.Approved>(result2)
+            assertIs<ApprovalDecision.ApprovedByRule>(result2)
         }
 
         @Test
@@ -87,7 +87,7 @@ class ToolApprovalServiceTest {
             // Matching command
             val req2 = request(args = mapOf("command" to "git status"))
             val result2 = service.requestApproval(req2)
-            assertIs<ApprovalDecision.Approved>(result2)
+            assertIs<ApprovalDecision.ApprovedByRule>(result2)
         }
 
         @Test

@@ -158,6 +158,17 @@ class TaskRouter(
     }
 
     /**
+     * Messages of earlier sessions of [projectId] containing every word of [query], leaving out
+     * [excludeTaskId]; at most [pl.jclab.refio.core.services.SessionSearchService.MAX_HITS].
+     */
+    fun searchSessions(
+        projectId: String,
+        query: String,
+        excludeTaskId: String? = null,
+    ): List<pl.jclab.refio.core.services.SessionSearchHit> =
+        pl.jclab.refio.core.services.SessionSearchService().search(projectId, query, excludeTaskId)
+
+    /**
      * Copy a task's conversation (messages and subtasks) into a new task of the same project and
      * mode, to try another direction without touching the original.
      *

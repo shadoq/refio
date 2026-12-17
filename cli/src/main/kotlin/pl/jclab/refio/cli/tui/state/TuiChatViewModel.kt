@@ -17,23 +17,22 @@ import pl.jclab.refio.cli.tui.input.TuiContextValidator
 import pl.jclab.refio.core.agents.events.AgentEvent
 import pl.jclab.refio.core.agents.events.AgentEventBus
 import pl.jclab.refio.core.api.CoreApiRouter
-import pl.jclab.refio.core.api.TurnRequest
 import pl.jclab.refio.core.db.TaskMode as CoreTaskMode
 import pl.jclab.refio.core.db.ExecutionMode as CoreExecutionMode
-import pl.jclab.refio.core.models.api.ChatRequest
-import pl.jclab.refio.core.models.api.LLMParams
 import pl.jclab.refio.core.db.ToolCallData
 import pl.jclab.refio.core.prompts.ContextMentions
 import pl.jclab.refio.core.prompts.PromptInputProcessor
 import pl.jclab.refio.core.prompts.PromptTemplateContext
 import pl.jclab.refio.core.services.AgentTurnLoop
-import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.longtask.LongTaskListener
 import pl.jclab.refio.core.services.longtask.LongTaskState
 import pl.jclab.refio.core.services.longtask.LongTaskStatusLine
 import pl.jclab.refio.core.services.longtask.RoundRecord
 import pl.jclab.refio.core.services.monitoring.GlobalMetrics
 import pl.jclab.refio.core.session.CoreSessionService
+import pl.jclab.refio.core.session.MessageTurn
+import pl.jclab.refio.core.session.MessageTurnHooks
+import pl.jclab.refio.core.session.MessageTurnOutcome
 import kotlin.coroutines.cancellation.CancellationException
 import java.nio.file.Path
 import java.time.Instant
@@ -791,31 +790,33 @@ class TuiChatViewModel(
                 // e.g. "ollama/qwen2.5-coder:7b" -> provider="ollama", model="qwen2.5-coder:7b"
                 val (selectedProvider, selectedModel) = splitProviderModel(model.value)
 
-                // Route through proper router API based on mode
+                val messageTurn = MessageTurn(
+                    taskId = tid,
+                    mode = taskMode,
+                    input = processedInput,
+                    executionMode = execMode,
+                    contextRefs = contextRefs,
+                    model = selectedModel,
+                    provider = selectedProvider,
+                    resume = resume,
+                )
+                val streamCallback: (pl.jclab.refio.core.api.StreamChunk) -> Unit = { chunk -> workflowListener.onStreamChunk(chunk.delta) }
+                // The same runner as the IDE, headless runs and ACP: CHAT, a single turn, or rounds
+                // until the task's /until or /goal condition holds; the task's status is kept there.
                 when (taskMode) {
                     CoreTaskMode.CHAT -> {
                         onUpdateExecutionStatus("Chatting...")
-                        val chatRequest = ChatRequest(
-                            taskId = tid,
-                            mode = taskMode,
-                            input = processedInput,
-                            contextRefs = contextRefs,
-                            params = LLMParams(
-                                model = selectedModel,
-                                provider = selectedProvider
-                            )
-                        )
-                        val response = r.chatRouter.chat(chatRequest, stream = true) { chunk ->
-                            workflowListener.onStreamChunk(chunk.delta)
-                        }
-                        // Finalize stream with the full response
-                        workflowListener.onStreamComplete(response.output)
-                        response.notice?.let { addSystemMessage(it) }
-                        // Update metrics
-                        response.costs.let { costs ->
-                            onUpdateTotalTokens((costs.tokensIn + costs.tokensOut).toLong())
-                            onUpdateTotalCost(costs.usdEst)
-                            onUpdateCachedTokens(costs.cachedTokens)
+                        val outcome = r.messageTurnRunner.run(messageTurn, MessageTurnHooks(streamCallback = streamCallback))
+                        if (outcome is MessageTurnOutcome.Chat) {
+                            // Finalize stream with the full response
+                            workflowListener.onStreamComplete(outcome.response.output)
+                            outcome.response.notice?.let { addSystemMessage(it) }
+                            // Update metrics
+                            onUpdateTotalTokens((outcome.tokensIn + outcome.tokensOut).toLong())
+                            onUpdateTotalCost(outcome.cost)
+                            onUpdateCachedTokens(outcome.cachedTokens)
+                        } else {
+                            addSystemMessage("There is no stopped long task to resume.")
                         }
                     }
 
@@ -834,25 +835,10 @@ class TuiChatViewModel(
                             showNotice = { notice -> addSystemMessage(notice) },
                         )
 
-                        val baseRequest = TurnRequest(
-                            taskId = tid,
-                            userInput = processedInput,
-                            mode = taskMode,
-                            executionMode = execMode,
-                            model = selectedModel,
-                            provider = selectedProvider,
-                            userContextRefs = contextRefs,
-                        )
-                        // `@name prompt` runs that subagent on its own prompt, tools and model.
-                        val turnRequest = (if (resume) null else r.subagentRouter?.toSubagentTurnRequest(baseRequest)) ?: baseRequest
                         val rounds = RoundListener(r, tid)
-                        val streamCallback: (pl.jclab.refio.core.api.StreamChunk) -> Unit = { chunk -> workflowListener.onStreamChunk(chunk.delta) }
-                        // A single turn, or rounds until the task's /until or /goal condition holds.
-                        val result: TurnResult? = if (resume) {
-                            r.longTaskRouter.resume(turnRequest, streamCallback, turnListener, rounds)
-                        } else {
-                            r.longTaskRouter.runTurnOrLoop(turnRequest, streamCallback, turnListener, rounds)
-                        }
+                        // `@name prompt` runs that subagent; a resume goes on with the stopped loop.
+                        val outcome = r.messageTurnRunner.run(messageTurn, MessageTurnHooks(streamCallback, turnListener, rounds))
+                        val result = (outcome as? MessageTurnOutcome.Turn)?.result
                         if (result != null) {
                             // Finalize stream
                             workflowListener.onStreamComplete(result.response)
@@ -892,10 +878,9 @@ class TuiChatViewModel(
                 // Refresh API logs from database
                 onRefreshApiLogs(r)
             } catch (e: CancellationException) {
-                // Ctrl+C: cancelCurrentOperation already told the user. Not an error; the task
-                // (and a long task's loop, saved by the runner) ends as cancelled.
+                // Ctrl+C: cancelCurrentOperation already told the user. Not an error; the message
+                // runner has marked the task (and a long task's loop) as cancelled.
                 _longTaskLine.value = null
-                runCatching { getTaskId()?.let { r.taskRepository.update(it, status = pl.jclab.refio.core.db.TaskStatus.CANCELED) } }
                 throw e
             } catch (e: pl.jclab.refio.core.errors.RefioError.MalformedResponse) {
                 logger.error(e) {

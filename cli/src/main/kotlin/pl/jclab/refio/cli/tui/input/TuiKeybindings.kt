@@ -24,6 +24,7 @@ import pl.jclab.refio.cli.tui.state.TuiTab
  *
  * CHAT:
  *   Enter        → Send message
+ *   Alt+Enter    → New line in the prompt
  *   Shift+Tab    → Cycle mode (Chat→Plan→Agent)
  *   Ctrl+R       → Expand/fold the selected tool row, or the last tool group
  *   Ctrl+C       → Cancel current operation
@@ -184,6 +185,9 @@ object TuiKeybindings {
         // Alt+V: clipboard image where the terminal keeps Ctrl+V for its own paste (Windows Terminal)
         keyMap.bind(TuiAction.PasteImage, KeyMap.alt('v'))
         keyMap.bind(TuiAction.PasteImage, KeyMap.alt('V'))
+        // Alt+Enter: a new line in the prompt. Terminals send ESC before CR (or LF).
+        keyMap.bind(TuiAction.NewLine, "\u001b\r")
+        keyMap.bind(TuiAction.NewLine, "\u001b\n")
 
         // --- Escape (pure ESC, not start of a sequence) ---
         // JLine's KeyMap uses ambiguousTimeout to distinguish ESC from escape sequences.
@@ -237,6 +241,7 @@ object TuiKeybindings {
             "\u001b[Z" -> TuiAction.CycleMode                                   // Shift+Tab
             "\u001bh", "\u001bH" -> TuiAction.SwitchScreen(TuiScreen.HISTORY)
             "\u001bv", "\u001bV" -> TuiAction.PasteImage
+            "\u001b\r", "\u001b\n" -> TuiAction.NewLine                       // Alt+Enter
             else -> null
         }
     }

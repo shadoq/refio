@@ -42,6 +42,10 @@ data class ProjectContextDTO(
     // Project instructions (from AGENTS.md, .refio/agent.md, .refio/rules/)
     val projectInstructions: String? = null,
 
+    // Instructions switched on by the files the run works on (glob rules, nested AGENTS.md); kept
+    // out of the stable layer because they change while a turn runs
+    val activeProjectInstructions: String? = null,
+
     // Additional context
     val mcpResources: List<MCPContextResourceDTO> = emptyList(),
 

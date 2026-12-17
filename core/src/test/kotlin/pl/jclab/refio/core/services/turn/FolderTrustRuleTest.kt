@@ -1,4 +1,4 @@
-package pl.jclab.refio.cli.tui.state
+package pl.jclab.refio.core.services.turn
 
 import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.security.RegexSafetyValidator
@@ -85,5 +85,35 @@ class FolderTrustRuleTest {
         for (folder in listOf("src/main/kotlin/pl/jclab/refio/", "c++[x]/", "a+b(1)/")) {
             RegexSafetyValidator.validate(FolderTrustRule.pattern(folder))
         }
+    }
+
+    @Test
+    fun `trusting a file call for the session covers only that file's folder, in every front end`() {
+        val decision = FolderTrustRule.sessionTrust("advance_code_editing", mapOf("path" to "src/main/A.kt"), null)
+
+        assertTrue(decision is ToolApprovalService.ApprovalDecision.Trusted, "$decision")
+        val pattern = decision.argsPattern!!
+        assertTrue(pattern.containsMatchIn("path=src/main/B.kt"))
+        assertFalse(pattern.containsMatchIn("path=build.gradle.kts"))
+    }
+
+    @Test
+    fun `a call whose path cannot become a folder rule is approved once, a call without a path trusts the tool`() {
+        assertEquals(
+            ToolApprovalService.ApprovalDecision.Approved,
+            FolderTrustRule.sessionTrust("advance_code_editing", mapOf("path" to "../outside.kt"), null),
+        )
+        assertEquals(
+            ToolApprovalService.ApprovalDecision.Trusted("web_search", null),
+            FolderTrustRule.sessionTrust("web_search", mapOf("query" to "kotlin"), null),
+        )
+        assertEquals(
+            ToolApprovalService.ApprovalDecision.Trusted("run_terminal_command", commandPrefix = listOf("./gradlew", "test")),
+            FolderTrustRule.sessionTrust("run_terminal_command", mapOf("command" to "./gradlew test"), listOf("./gradlew", "test")),
+        )
+        assertEquals(
+            ToolApprovalService.ApprovalDecision.Approved,
+            FolderTrustRule.sessionTrust("run_terminal_command", mapOf("command" to "x"), null),
+        )
     }
 }

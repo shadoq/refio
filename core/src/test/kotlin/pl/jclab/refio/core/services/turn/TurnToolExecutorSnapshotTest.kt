@@ -83,7 +83,7 @@ class TurnToolExecutorSnapshotTest {
         // edit, else rollback is impossible. Pre-fix this fails: executeTool (the non-streaming path)
         // does not snapshot, and only the streaming-editor path and parallel mixed-batch branch did.
         every { toolRegistry.getTool("write_file") } returns tool("write_file", ToolMode.WRITE)
-        every { permissionsService.getPermission("write_file", any()) } returns PermissionLevel.ON
+        every { permissionsService.getPermission("write_file", any(), any()) } returns PermissionLevel.ON
 
         execute("write_file", """{"path":"game.html","content":"x"}""")
 
@@ -94,7 +94,7 @@ class TurnToolExecutorSnapshotTest {
     fun `the snapshot is tagged with the user message of the running turn`() = runTest {
         // Undo restores files turn by turn; a write must know which user message started its turn.
         every { toolRegistry.getTool("write_file") } returns tool("write_file", ToolMode.WRITE)
-        every { permissionsService.getPermission("write_file", any()) } returns PermissionLevel.ON
+        every { permissionsService.getPermission("write_file", any(), any()) } returns PermissionLevel.ON
 
         withContext(TurnUserMessage("msg-turn-2")) {
             execute("write_file", """{"path":"game.html","content":"x"}""")
@@ -106,7 +106,7 @@ class TurnToolExecutorSnapshotTest {
     @Test
     fun `a read tool is never snapshotted`() = runTest {
         every { toolRegistry.getTool("read_file") } returns tool("read_file", ToolMode.READ_ONLY)
-        every { permissionsService.getPermission("read_file", any()) } returns PermissionLevel.ON
+        every { permissionsService.getPermission("read_file", any(), any()) } returns PermissionLevel.ON
 
         execute("read_file", """{"path":"game.html"}""")
 
@@ -121,7 +121,7 @@ class TurnToolExecutorSnapshotTest {
         // polluted the error-rate / consecutive-failure guards. ToolResultData.success now comes from
         // ToolResult.success, independent of the output text.
         every { toolRegistry.getTool("read_file") } returns tool("read_file", ToolMode.READ_ONLY)
-        every { permissionsService.getPermission("read_file", any()) } returns PermissionLevel.ON
+        every { permissionsService.getPermission("read_file", any(), any()) } returns PermissionLevel.ON
         coEvery { toolExecutor.executeTool(any(), any()) } returns
             ToolResult(success = true, output = "Error: connection refused — this is line 1 of the log being read")
 
@@ -133,7 +133,7 @@ class TurnToolExecutorSnapshotTest {
     @Test
     fun `success is false when the tool genuinely fails`() = runTest {
         every { toolRegistry.getTool("read_file") } returns tool("read_file", ToolMode.READ_ONLY)
-        every { permissionsService.getPermission("read_file", any()) } returns PermissionLevel.ON
+        every { permissionsService.getPermission("read_file", any(), any()) } returns PermissionLevel.ON
         coEvery { toolExecutor.executeTool(any(), any()) } returns
             ToolResult(success = false, error = "file not found")
 
@@ -148,7 +148,7 @@ class TurnToolExecutorSnapshotTest {
         // the top level found nothing and skipped the snapshot silently - the one write tool that
         // can wreck several files at once was also the one with no restore point.
         every { toolRegistry.getTool("multi_edit") } returns tool("multi_edit", ToolMode.WRITE)
-        every { permissionsService.getPermission("multi_edit", any()) } returns PermissionLevel.ON
+        every { permissionsService.getPermission("multi_edit", any(), any()) } returns PermissionLevel.ON
 
         execute(
             "multi_edit",
@@ -163,7 +163,7 @@ class TurnToolExecutorSnapshotTest {
     fun `disabled snapshots skip the snapshot`() = runTest {
         every { config.enableSnapshots } returns false
         every { toolRegistry.getTool("write_file") } returns tool("write_file", ToolMode.WRITE)
-        every { permissionsService.getPermission("write_file", any()) } returns PermissionLevel.ON
+        every { permissionsService.getPermission("write_file", any(), any()) } returns PermissionLevel.ON
 
         execute("write_file", """{"path":"game.html","content":"x"}""")
 

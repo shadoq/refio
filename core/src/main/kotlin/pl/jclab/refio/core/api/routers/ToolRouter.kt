@@ -7,6 +7,9 @@ import pl.jclab.refio.core.models.api.SetToolPermissionRequest
 import pl.jclab.refio.core.models.api.ToolPermissionDto
 import pl.jclab.refio.core.models.api.ToolPermissionsResponse
 import pl.jclab.refio.core.services.ToolPermissionsService
+import pl.jclab.refio.core.services.CommandRulesService
+import pl.jclab.refio.core.services.CommandRuleSuggester
+import pl.jclab.refio.core.tools.security.CommandRule
 import pl.jclab.refio.core.tools.base.ToolRegistry
 import pl.jclab.refio.core.logging.dualLogger
 
@@ -26,7 +29,9 @@ private val logger = dualLogger("ToolRouter")
  */
 class ToolRouter(
     private val toolRegistry: ToolRegistry?,
-    private val toolPermissionsService: ToolPermissionsService
+    private val toolPermissionsService: ToolPermissionsService,
+    /** The user's command prefixes and BLOCK rules; null on a router built without them. */
+    private val commandRules: CommandRulesService? = null,
 ) : Router {
 
     override suspend fun initialize() {
@@ -148,5 +153,52 @@ class ToolRouter(
                     defaultAgentMode = default.agentMode.name
                 )
             }
+    }
+
+    // ===== Terminal command rules =====
+
+    /** The command prefixes approved for this project, in the order they were approved. */
+    fun approvedCommandPrefixes(): List<List<String>> = commandRules?.approvedPrefixes().orEmpty()
+
+    /** Approves [prefix] for this project; false when it is never allowed or there is no project. */
+    fun addApprovedCommandPrefix(prefix: List<String>): Boolean = commandRules?.addApprovedPrefix(prefix) ?: false
+
+    /** Forgets [prefix] for this project; false when it was not approved. */
+    fun removeApprovedCommandPrefix(prefix: List<String>): Boolean = commandRules?.removeApprovedPrefix(prefix) ?: false
+
+    /** Prefixes proposed from the commands a person approved here; nothing is saved by asking. */
+    fun suggestCommandPrefixes(): List<CommandRuleSuggester.Suggestion> = commandRules?.suggestPrefixes().orEmpty()
+
+    /** The user's own BLOCK rules, applied in every project on top of the built-in ones. */
+    fun userCommandBlockRules(): List<CommandRule> = commandRules?.userBlockRules().orEmpty()
+
+    /** Replaces the user's own BLOCK rules. */
+    fun setUserCommandBlockRules(rules: List<CommandRule>) {
+        val service = commandRules ?: throw IllegalStateException("Command rules are not available on this router")
+        service.setUserBlockRules(rules)
+    }
+
+    /** The ALLOW rules in force (the built-in list until the user edits it). */
+    fun commandAllowRules(): List<CommandRule> = commandRules?.allowRules().orEmpty()
+
+    /** The ASK rules in force (the built-in list until the user edits it). */
+    fun commandAskRules(): List<CommandRule> = commandRules?.askRules().orEmpty()
+
+    /** True while the ALLOW list is the built-in one. */
+    fun commandAllowRulesAreDefault(): Boolean = commandRules?.allowRulesAreDefault() ?: true
+
+    /** True while the ASK list is the built-in one. */
+    fun commandAskRulesAreDefault(): Boolean = commandRules?.askRulesAreDefault() ?: true
+
+    /** Replaces the ALLOW rules; null goes back to the built-in list. */
+    fun setCommandAllowRules(rules: List<CommandRule>?) {
+        val service = commandRules ?: throw IllegalStateException("Command rules are not available on this router")
+        service.setAllowRules(rules)
+    }
+
+    /** Replaces the ASK rules; null goes back to the built-in list. */
+    fun setCommandAskRules(rules: List<CommandRule>?) {
+        val service = commandRules ?: throw IllegalStateException("Command rules are not available on this router")
+        service.setAskRules(rules)
     }
 }

@@ -43,7 +43,20 @@ data class SessionDebugSnapshot(
      * unchanged.
      */
     val agents: List<SubagentRunInfo> = emptyList(),
+    /**
+     * Whether the project's own commands could run in this run (headless CLI only): the trust
+     * state and what was skipped for lack of trust. Null where nobody set it. Additive; the schema
+     * version is unchanged.
+     */
+    val projectTrust: ProjectTrustInfo? = null,
 ) {
+    data class ProjectTrustInfo(
+        /** TRUSTED, UNTRUSTED, UNDECIDED or NOT_NEEDED. */
+        val state: String,
+        /** The project's commands that did not run, one readable line each. */
+        val skipped: List<String>,
+    )
+
     data class LongTaskInfo(
         /** SUCCEEDED, INCOMPLETE, FAILED, CANCELLED, INTERRUPTED, or RUNNING while it runs. */
         val status: String,
@@ -179,6 +192,7 @@ data class SessionDebugSnapshot(
         val baseline: String? = null,
         val attributionUncertain: Boolean = false,
         val notRunReason: String? = null,
+        val note: String? = null,
     )
 
     /** Counters from the turn's own steering: how often it had to intervene, and how hard. */

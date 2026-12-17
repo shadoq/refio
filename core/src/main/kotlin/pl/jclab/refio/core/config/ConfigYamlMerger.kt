@@ -61,16 +61,41 @@ internal object ConfigYamlMerger {
         if (base == null) return override
         if (override == null) return base
         return ProvidersConfig(
-            ollama = override.ollama ?: base.ollama,
-            anthropic = override.anthropic ?: base.anthropic,
-            openai = override.openai ?: base.openai,
-            openrouter = override.openrouter ?: base.openrouter,
-            gemini = override.gemini ?: base.gemini,
-            lmstudio = override.lmstudio ?: base.lmstudio,
-            genericOpenai = override.genericOpenai ?: base.genericOpenai,
-            zai = override.zai ?: base.zai,
-            embeddings = override.embeddings ?: base.embeddings,
+            ollama = field(base.ollama, override.ollama) { b, o ->
+                OllamaConfig(o.endpoint ?: b.endpoint, o.contextSize ?: b.contextSize, o.keepAlive ?: b.keepAlive)
+            },
+            anthropic = field(base.anthropic, override.anthropic) { b, o -> AnthropicConfig(o.apiKey ?: b.apiKey) },
+            openai = field(base.openai, override.openai) { b, o -> OpenAIConfig(o.apiKey ?: b.apiKey) },
+            openrouter = field(base.openrouter, override.openrouter) { b, o -> OpenRouterConfig(o.apiKey ?: b.apiKey) },
+            gemini = field(base.gemini, override.gemini) { b, o -> GeminiConfig(o.apiKey ?: b.apiKey) },
+            lmstudio = field(base.lmstudio, override.lmstudio) { b, o ->
+                LMStudioConfig(o.apiKey ?: b.apiKey, o.baseUrl ?: b.baseUrl, o.contextSize ?: b.contextSize)
+            },
+            infergenic = field(base.infergenic, override.infergenic) { b, o ->
+                InfergenicConfig(o.endpoint ?: b.endpoint, o.apiKey ?: b.apiKey, o.contextSize ?: b.contextSize)
+            },
+            genericOpenai = field(base.genericOpenai, override.genericOpenai) { b, o ->
+                GenericOpenAIConfig(
+                    o.apiKey ?: b.apiKey, o.baseUrl ?: b.baseUrl, o.model ?: b.model,
+                    o.contextSize ?: b.contextSize, o.rawRequest ?: b.rawRequest,
+                )
+            },
+            zai = field(base.zai, override.zai) { b, o -> ZAIConfig(o.apiKey ?: b.apiKey, o.baseUrl ?: b.baseUrl) },
+            embeddings = field(base.embeddings, override.embeddings) { b, o ->
+                EmbeddingsProviderConfig(o.baseUrl ?: b.baseUrl, o.apiKey ?: b.apiKey)
+            },
         )
+    }
+
+    /**
+     * Provider sections merge field by field: a project section that only sets a model name must not
+     * wipe the address or key the user set for that provider (the project's own address and key are
+     * dropped before the merge, see ProjectConfigGate).
+     */
+    private inline fun <T : Any> field(base: T?, override: T?, merge: (T, T) -> T): T? = when {
+        base == null -> override
+        override == null -> base
+        else -> merge(base, override)
     }
 
     private fun mergeModels(base: ModelsConfig?, override: ModelsConfig?): ModelsConfig? {
@@ -149,7 +174,10 @@ internal object ConfigYamlMerger {
         if (base == null) return override
         if (override == null) return base
         val mergedPermissions = (base.permissions ?: emptyMap()) + (override.permissions ?: emptyMap())
-        return ToolsConfig(permissions = mergedPermissions)
+        return ToolsConfig(
+            permissions = mergedPermissions,
+            envPassthrough = override.envPassthrough ?: base.envPassthrough,
+        )
     }
 
     private fun mergePrompts(base: PromptsConfig?, override: PromptsConfig?): PromptsConfig? {
@@ -188,6 +216,7 @@ internal object ConfigYamlMerger {
             beforeTurnEnd = override.beforeTurnEnd ?: base.beforeTurnEnd,
             onAgentComplete = override.onAgentComplete ?: base.onAgentComplete,
             onAgentError = override.onAgentError ?: base.onAgentError,
+            onTurnEnd = override.onTurnEnd ?: base.onTurnEnd,
         )
     }
 }

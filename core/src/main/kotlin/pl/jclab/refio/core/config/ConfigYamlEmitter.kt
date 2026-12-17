@@ -58,6 +58,12 @@ internal object ConfigYamlEmitter {
                 lmstudio.baseUrl?.let { sb.appendLine("    baseUrl: \"$it\"") }
                 lmstudio.contextSize?.let { sb.appendLine("    contextSize: $it") }
             }
+            providers.infergenic?.let { infergenic ->
+                sb.appendLine("  infergenic:")
+                infergenic.endpoint?.let { sb.appendLine("    endpoint: \"$it\"") }
+                infergenic.apiKey?.let { sb.appendLine("    apiKey: \"$it\"") }
+                infergenic.contextSize?.let { sb.appendLine("    contextSize: $it") }
+            }
             providers.genericOpenai?.let { gen ->
                 sb.appendLine("  generic_openai:")
                 gen.apiKey?.let { sb.appendLine("    apiKey: \"$it\"") }
@@ -319,7 +325,8 @@ internal object ConfigYamlEmitter {
                 "after_tool" to hooks.afterTool,
                 "before_turn_end" to hooks.beforeTurnEnd,
                 "on_agent_complete" to hooks.onAgentComplete,
-                "on_agent_error" to hooks.onAgentError
+                "on_agent_error" to hooks.onAgentError,
+                "on_turn_end" to hooks.onTurnEnd
             ).filter { !it.second.isNullOrEmpty() }
             if (groups.isNotEmpty()) {
                 sb.appendLine("# ─────────────────────────────────────────────────────────────────────────────")
@@ -337,6 +344,7 @@ internal object ConfigYamlEmitter {
                             sb.appendLine("      modes: [${modes.joinToString(", ") { "\"$it\"" }}]")
                         }
                         h.timeout?.let { sb.appendLine("      timeout: $it") }
+                        h.onFailure?.let { sb.appendLine("      on_failure: \"${it.replace("\"", "\\\"")}\"") }
                     }
                 }
                 sb.appendLine()

@@ -2,9 +2,9 @@ package pl.jclab.refio.cli
 
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.db.TaskStatus
-import pl.jclab.refio.core.services.TurnResult
-import pl.jclab.refio.core.services.longtask.LongTaskState
-import pl.jclab.refio.core.services.longtask.LongTaskStatus
+import pl.jclab.refio.core.debug.SessionDebugSnapshot
+import pl.jclab.refio.core.security.ProjectTrust
+import pl.jclab.refio.core.security.ProjectTrustState
 
 /**
  * Exit-code contract for headless / multi-agent runs.
@@ -20,21 +20,6 @@ internal object HeadlessExit {
     /** SUCCESS only for a delivered turn; FAILED / INCOMPLETE / anything else is non-zero. */
     fun forStatus(status: TaskStatus): Int =
         if (status == TaskStatus.SUCCESS) SUCCESS else FAILURE
-}
-
-/**
- * The task status a headless run reports for [result]. When the task ran in rounds, the loop's
- * outcome in [loop] decides: only a loop that reached its condition is a success.
- */
-internal fun headlessStatus(result: TurnResult, loop: LongTaskState?): TaskStatus = when {
-    loop != null -> when (loop.status) {
-        LongTaskStatus.SUCCEEDED -> TaskStatus.SUCCESS
-        LongTaskStatus.CANCELLED -> TaskStatus.CANCELED
-        else -> TaskStatus.INCOMPLETE
-    }
-    result.incomplete -> TaskStatus.INCOMPLETE
-    result.success -> TaskStatus.SUCCESS
-    else -> TaskStatus.FAILED
 }
 
 /**
@@ -67,3 +52,45 @@ internal fun withSelectedModel(base: Map<String, String>, model: String?): Map<S
     } else {
         base
     }
+
+/**
+ * `--trust` / `--no-trust` as the run's trust override: true, false, or null when neither was
+ * given. Both at once contradict each other.
+ */
+internal fun parseTrustFlags(trust: Boolean, noTrust: Boolean): Boolean? {
+    require(!(trust && noTrust)) { "--trust and --no-trust cannot be combined" }
+    return when {
+        trust -> true
+        noTrust -> false
+        else -> null
+    }
+}
+
+/**
+ * The one stderr line of a headless run whose project commands were held back, saying which and how
+ * to let them run; null when nothing was held back.
+ */
+internal fun projectTrustLine(trust: ProjectTrust): String? {
+    if (trust.isTrusted || trust.skipped.isEmpty()) return null
+    val how = when {
+        trust.state == ProjectTrustState.UNTRUSTED ->
+            "the project is marked as not trusted; change it with /trust in the TUI or in ~/.refio/trusted-projects.json"
+        trust.changed -> "they changed since you trusted the project; use --trust for this run or /trust in the TUI"
+        else -> "use --trust for this run or /trust in the TUI"
+    }
+    return "\u2691 project not trusted: ${trust.skipped.size} command(s) from the project were skipped ($how): " +
+        trust.skipped.joinToString("; ")
+}
+
+/** The `projectTrust` section of run.json. */
+internal fun projectTrustInfo(trust: ProjectTrust): SessionDebugSnapshot.ProjectTrustInfo =
+    SessionDebugSnapshot.ProjectTrustInfo(state = trust.state.name, skipped = trust.skipped)
+
+/** What `--print-config` shows about trust: the state and every command of the project, marked when it is off. */
+internal fun projectTrustReport(trust: ProjectTrust): String = buildString {
+    append("project trust: ").append(trust.state.name)
+    if (trust.changed) append(" (the project's commands changed since you trusted it)")
+    trust.items.forEach { item ->
+        append('\n').append(if (item in trust.skipped) "  skipped: " else "  runs:    ").append(item)
+    }
+}

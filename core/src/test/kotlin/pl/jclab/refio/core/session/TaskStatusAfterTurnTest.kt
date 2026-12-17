@@ -4,6 +4,9 @@ import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.db.TaskStatus
 import pl.jclab.refio.core.debug.TurnStopReason
 import pl.jclab.refio.core.services.TurnResult
+import pl.jclab.refio.core.services.longtask.LongTaskSpec
+import pl.jclab.refio.core.services.longtask.LongTaskState
+import pl.jclab.refio.core.services.longtask.LongTaskStatus
 import kotlin.test.assertEquals
 
 /**
@@ -26,5 +29,23 @@ class TaskStatusAfterTurnTest {
         assertEquals(TaskStatus.INCOMPLETE, taskStatusAfter(result(success = false, incomplete = true, stopReason = TurnStopReason.COMPLETED)))
         assertEquals(TaskStatus.SUCCESS, taskStatusAfter(result(success = true, stopReason = TurnStopReason.COMPLETED)))
         assertEquals(TaskStatus.FAILED, taskStatusAfter(result(success = false, stopReason = TurnStopReason.EXCEPTION)))
+    }
+
+    // With /until or /goal the outcome is the loop's: the last turn ending cleanly says nothing when
+    // the tests still fail, so only a loop that reached its condition is a success (and exits 0 headless).
+    @Test
+    fun `a message that ran in rounds takes the loop's outcome, not its last turn's`() {
+        val cleanTurn = result(success = true, stopReason = TurnStopReason.COMPLETED)
+        val spec = LongTaskSpec(untilCommand = "npm test", goal = null, maxRounds = 12, maxMinutes = 240, maxNoProgressRounds = 3, checkTimeoutSeconds = 600)
+
+        LongTaskStatus.values().forEach { status ->
+            val expected = when (status) {
+                LongTaskStatus.SUCCEEDED -> TaskStatus.SUCCESS
+                LongTaskStatus.CANCELLED -> TaskStatus.CANCELED
+                else -> TaskStatus.INCOMPLETE
+            }
+            assertEquals(expected, taskStatusAfter(cleanTurn, LongTaskState(taskId = "t1", spec = spec, status = status)), "loop $status")
+        }
+        assertEquals(TaskStatus.SUCCESS, taskStatusAfter(cleanTurn, loop = null), "a single turn keeps its own outcome")
     }
 }
