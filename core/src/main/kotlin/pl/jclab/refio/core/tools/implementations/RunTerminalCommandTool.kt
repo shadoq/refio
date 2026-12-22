@@ -1,10 +1,15 @@
 package pl.jclab.refio.core.tools.implementations
 
+import pl.jclab.refio.core.security.ChildEnvironment
+import pl.jclab.refio.core.security.Confinement
 import pl.jclab.refio.core.security.ExecutionIntent
 import pl.jclab.refio.core.security.ExecutionIsolationMode
-import pl.jclab.refio.core.security.ExecutionPolicy
+import pl.jclab.refio.core.security.ExecutionIsolationUnavailable
 import pl.jclab.refio.core.security.ExecutionSandbox
 import pl.jclab.refio.core.security.HostExecutionSandbox
+import pl.jclab.refio.core.security.PreparedProcess
+import pl.jclab.refio.core.security.sandbox.CommandIsolationPolicy
+import pl.jclab.refio.core.security.sandbox.SandboxDenialHint
 import pl.jclab.refio.core.tools.CommandRunRequest
 import pl.jclab.refio.core.tools.CommandRunResult
 import pl.jclab.refio.core.tools.CommandRunner
@@ -16,6 +21,7 @@ import pl.jclab.refio.core.tools.base.ToolMode
 import pl.jclab.refio.core.tools.base.ToolResult
 import pl.jclab.refio.core.tools.security.CommandLimits
 import pl.jclab.refio.core.tools.security.CommandRuleMatcher
+import pl.jclab.refio.core.tools.security.HeadTailOutputBuffer
 import pl.jclab.refio.core.tools.security.RuleAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,9 +51,10 @@ class RunTerminalCommandTool(
     private val commandRuleMatcher: CommandRuleMatcher,
     /**
      * Starts the process under an execution policy. This tool runs the user's own toolchain - their
-     * build, their tests, their commands - so the intent is [ExecutionIntent.PROJECT_TOOLCHAIN] and
-     * the approval gate stays the control here. Moving a build off the host would mean building
-     * against a different JDK and different dependencies, which either breaks it or makes it lie.
+     * build, their tests, their commands - so by default the intent is
+     * [ExecutionIntent.PROJECT_TOOLCHAIN] and the approval gate stays the control here. Only when the
+     * user opted in through [commandIsolationPolicy] is a command confined in the OS sandbox, with
+     * the real JDK and dependencies still in reach.
      */
     private val executionSandbox: ExecutionSandbox = HostExecutionSandbox { ExecutionIsolationMode.OFF },
     /**
@@ -55,6 +62,13 @@ class RunTerminalCommandTool(
      * runner that declines a command, means a local process as before.
      */
     private val commandRunner: CommandRunner? = null,
+    /** Takes secret-looking variables out of the command's environment. */
+    private val childEnvironment: ChildEnvironment = ChildEnvironment(),
+    /**
+     * Decides whether a command runs on the host or confined, see [CommandIsolationPolicy]. Null
+     * keeps every command on the host.
+     */
+    private val commandIsolationPolicy: CommandIsolationPolicy? = null,
 ) : Tool {
 
     override val name = "run_terminal_command"
@@ -108,7 +122,12 @@ class RunTerminalCommandTool(
 
             logger.info { "Executing command: '$command', workingDir='$workingDir', shell=${shellCommand[0]}" }
 
-            val delegated = commandRunner?.run(
+            val policy = commandIsolationPolicy?.forCommand(command, workingDir)
+                ?: CommandIsolationPolicy.hostPolicy(workingDir)
+            // A command that has to be confined (or refused) never goes to an IDE terminal, which
+            // would run it on the host: it runs here instead.
+            val keepLocal = executionSandbox.requiresLocalProcess(policy)
+            val delegated = if (keepLocal) null else commandRunner?.run(
                 CommandRunRequest(
                     command = command,
                     shellCommand = shellCommand,
@@ -123,158 +142,180 @@ class RunTerminalCommandTool(
             }
 
             // Execute command
-            val processBuilder = executionSandbox.newProcessBuilder(
-                shellCommand,
-                ExecutionPolicy(
-                    intent = ExecutionIntent.PROJECT_TOOLCHAIN,
-                    workingDirectory = workingDir,
-                    writableRoots = listOf(workingDir),
-                    networkAllowed = true,
-                ),
-            ).redirectErrorStream(true)
-            // Force UTF-8 stdio for child processes (e.g. `python -c`) so non-ASCII output
-            // is not mangled by the platform default code page before the JVM reads UTF-8.
-            processBuilder.environment().apply {
-                put("PYTHONUTF8", "1")
-                put("PYTHONIOENCODING", "utf-8")
+            val prepared = executionSandbox.prepare(shellCommand, policy)
+            try {
+                return@withContext runPrepared(prepared, command, effectiveTimeout, startTime)
+            } finally {
+                prepared.close()
             }
-            val process = processBuilder.start()
-
-            // Retain the descendant tree while the process is alive. A backgrounded child (e.g.
-            // `python app.py &`) shares stdout with the shell; a non-interactive `sh -c` has no job
-            // control, so `kill %1` in the command is a no-op and the child survives as an orphan
-            // holding the stdout pipe open. The tracker lets us reap that orphan later even after it
-            // reparents away from the shell on exit.
-            val processTree = ProcessTreeTracker(process, threadName = "rtc-descendants")
-
-            // Drain stdout/stderr on a dedicated thread so we never block the coroutine indefinitely.
-            // Decode as UTF-8 explicitly: the Windows console emits OEM/ANSI bytes that the JVM
-            // (default UTF-8 since JEP 400) would otherwise turn into replacement characters.
-            val outputBuffer = StringBuilder()
-            val hardBufferCap = (limits.maxOutputSize + 4096).coerceAtLeast(16_384)
-            val reader = thread(isDaemon = true, name = "rtc-reader") {
-                try {
-                    process.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
-                        val buffer = CharArray(READER_CHUNK_CHARS)
-                        while (true) {
-                            val read = br.read(buffer)
-                            if (read < 0) {
-                                break
-                            }
-                            synchronized(outputBuffer) {
-                                val remaining = hardBufferCap - outputBuffer.length
-                                if (remaining > 0) {
-                                    outputBuffer.append(buffer, 0, minOf(read, remaining))
-                                }
-                            }
-                        }
-                    }
-                } catch (streamClosed: Exception) {
-                    // Stream was closed (e.g. process tree destroyed) - stop draining.
-                }
-            }
-
-            fun snapshotOutput(): String = synchronized(outputBuffer) { outputBuffer.toString() }
-
-            // Wait for the shell to finish within the wall-clock timeout.
-            val completed = process.waitFor(effectiveTimeout, TimeUnit.SECONDS)
-            processTree.close()
-
-            if (!completed) {
-                // Timeout: kill the whole tree (shell + any orphaned child) so nothing lingers,
-                // then collect whatever output was captured before the deadline.
-                processTree.destroyTree()
-                reader.join(READER_FINAL_GRACE_MS)
-                val partialOutput = snapshotOutput()
-                val duration = (System.currentTimeMillis() - startTime).toInt()
-
-                logger.warn { "Command timed out after ${effectiveTimeout}s: $command, partial output=${partialOutput.length} chars; process tree killed" }
-
-                val truncatedPartial = if (partialOutput.length > limits.maxOutputSize) {
-                    partialOutput.take(limits.maxOutputSize) + "\n\n... (output truncated)"
-                } else {
-                    partialOutput
-                }
-
-                val message = buildString {
-                    append("Command timed out after $effectiveTimeout seconds; process tree killed ")
-                    append("(a backgrounded server may have kept output open).")
-                    if (truncatedPartial.isNotBlank()) {
-                        append("\n\nPartial output before timeout:\n")
-                        append(truncatedPartial)
-                    }
-                }
-
-                return@withContext ToolResult(
-                    success = false,
-                    output = message,
-                    exitCode = -1,
-                    durationMs = duration,
-                    metadata = mapOf(
-                        "command" to command,
-                        "timed_out" to true,
-                        "timeout_seconds" to effectiveTimeout,
-                        "partial_output_length" to partialOutput.length
-                    )
-                )
-            }
-
-            // The shell exited, but a backgrounded orphan may still hold the stdout pipe open,
-            // which would block the reader forever. Give the reader a short grace to flush buffered
-            // output; if it is still blocked, reap the surviving tree so the pipe closes.
-            reader.join(READER_DRAIN_GRACE_MS)
-            val orphanReaped = reader.isAlive
-            if (orphanReaped) {
-                logger.warn { "Command exited but left a child holding stdout open: $command; killing surviving process tree" }
-                processTree.destroyTree()
-                reader.join(READER_FINAL_GRACE_MS)
-            }
-
-            val output = snapshotOutput()
-            val exitCode = process.exitValue()
-            val duration = (System.currentTimeMillis() - startTime).toInt()
-
-            // Limit output size
-            val truncatedOutput = if (output.length > limits.maxOutputSize) {
-                val truncated = output.take(limits.maxOutputSize)
-                "$truncated\n\n... (output truncated to ${limits.maxOutputSize} characters)"
-            } else {
-                output
-            }
-
-            logger.info { "Command completed: exitCode=$exitCode, output=${output.length} chars, ${duration}ms" }
-
-            return@withContext ToolResult(
-                success = exitCode == 0,
-                output = truncatedOutput,
-                error = if (exitCode == 0) null else describeFailure(command, exitCode, truncatedOutput),
-                exitCode = exitCode,
-                durationMs = duration,
-                metadata = mapOf(
-                    "command" to command,
-                    "exit_code" to exitCode,
-                    "output_length" to output.length,
-                    "truncated" to (output.length > limits.maxOutputSize),
-                    "orphan_reaped" to orphanReaped
-                )
-            )
-
         } catch (e: CancellationException) {
             throw e
+        } catch (e: ExecutionIsolationUnavailable) {
+            // A deliberate refusal, not a broken command: say so plainly, or the model keeps retrying.
+            logger.warn { "[EXECUTION_ISOLATION] Refused to run a terminal command: ${e.message}" }
+            return@withContext ToolResult.error(e.message ?: "Command refused: no isolation backend available.")
         } catch (e: Exception) {
             logger.error(e) { "Failed to execute command" }
             return@withContext ToolResult.error("Command execution failed: ${e.message}")
         }
     }
 
+    /** Runs a process [prepared] for [command] and builds the tool result. */
+    private fun runPrepared(prepared: PreparedProcess, command: String, effectiveTimeout: Long, startTime: Long): ToolResult {
+        val confinement = prepared.confinement
+        val processBuilder = prepared.processBuilder.redirectErrorStream(true)
+        // Force UTF-8 stdio for child processes (e.g. `python -c`) so non-ASCII output
+        // is not mangled by the platform default code page before the JVM reads UTF-8.
+        processBuilder.environment().apply {
+            put("PYTHONUTF8", "1")
+            put("PYTHONIOENCODING", "utf-8")
+        }
+        val removedVariables = childEnvironment.scrub(processBuilder.environment())
+        if (removedVariables.isNotEmpty()) {
+            logger.debug { "Removed from the command's environment: ${removedVariables.joinToString(", ")}" }
+        }
+        val process = processBuilder.start()
+
+        // Retain the descendant tree while the process is alive. A backgrounded child (e.g.
+        // `python app.py &`) shares stdout with the shell; a non-interactive `sh -c` has no job
+        // control, so `kill %1` in the command is a no-op and the child survives as an orphan
+        // holding the stdout pipe open. The tracker lets us reap that orphan later even after it
+        // reparents away from the shell on exit.
+        val processTree = ProcessTreeTracker(process, threadName = "rtc-descendants")
+
+        // Drain stdout/stderr on a dedicated thread so we never block the coroutine indefinitely.
+        // Decode as UTF-8 explicitly: the Windows console emits OEM/ANSI bytes that the JVM
+        // (default UTF-8 since JEP 400) would otherwise turn into replacement characters.
+        // Output over the limit keeps its beginning and its end: a long build prints its errors last.
+        val outputBuffer = HeadTailOutputBuffer(limits.maxOutputSize)
+        val reader = thread(isDaemon = true, name = "rtc-reader") {
+            try {
+                process.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
+                    val buffer = CharArray(READER_CHUNK_CHARS)
+                    while (true) {
+                        val read = br.read(buffer)
+                        if (read < 0) {
+                            break
+                        }
+                        synchronized(outputBuffer) {
+                            outputBuffer.append(buffer, 0, read)
+                        }
+                    }
+                }
+            } catch (streamClosed: Exception) {
+                // Stream was closed (e.g. process tree destroyed) - stop draining.
+            }
+        }
+
+        fun snapshotOutput(): String = synchronized(outputBuffer) { outputBuffer.text() }
+        fun outputLength(): Int = synchronized(outputBuffer) { outputBuffer.totalChars.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+
+        // Wait for the shell to finish within the wall-clock timeout.
+        val completed = process.waitFor(effectiveTimeout, TimeUnit.SECONDS)
+        processTree.close()
+
+        if (!completed) {
+            // Timeout: kill the whole tree (shell + any orphaned child) so nothing lingers,
+            // then collect whatever output was captured before the deadline.
+            processTree.destroyTree()
+            reader.join(READER_FINAL_GRACE_MS)
+            val truncatedPartial = snapshotOutput()
+            val partialLength = outputLength()
+            val duration = (System.currentTimeMillis() - startTime).toInt()
+            val removedOnTimeout = removeCreatedProtectedEntries(prepared)
+
+            logger.warn { "Command timed out after ${effectiveTimeout}s: $command, partial output=$partialLength chars; process tree killed" }
+
+            val message = buildString {
+                append("Command timed out after $effectiveTimeout seconds; process tree killed ")
+                append("(a backgrounded server may have kept output open).")
+                if (truncatedPartial.isNotBlank()) {
+                    append("\n\nPartial output before timeout:\n")
+                    append(truncatedPartial)
+                }
+                SandboxDenialHint.removedEntriesNote(removedOnTimeout, name)?.let { append("\n\n").append(it) }
+            }
+
+            return ToolResult(
+                success = false,
+                output = message,
+                exitCode = -1,
+                durationMs = duration,
+                metadata = mapOf(
+                    "command" to command,
+                    "timed_out" to true,
+                    "timeout_seconds" to effectiveTimeout,
+                    "partial_output_length" to partialLength
+                ) + sandboxMetadata(confinement, removedOnTimeout)
+            )
+        }
+
+        // The shell exited, but a backgrounded orphan may still hold the stdout pipe open,
+        // which would block the reader forever. Give the reader a short grace to flush buffered
+        // output; if it is still blocked, reap the surviving tree so the pipe closes.
+        reader.join(READER_DRAIN_GRACE_MS)
+        val orphanReaped = reader.isAlive
+        if (orphanReaped) {
+            logger.warn { "Command exited but left a child holding stdout open: $command; killing surviving process tree" }
+            processTree.destroyTree()
+            reader.join(READER_FINAL_GRACE_MS)
+        }
+
+        // Already cut to the output limit, beginning and end kept.
+        val truncatedOutput = snapshotOutput()
+        val outputLength = outputLength()
+        val exitCode = process.exitValue()
+        val duration = (System.currentTimeMillis() - startTime).toInt()
+        val removedProtected = removeCreatedProtectedEntries(prepared)
+        val denialNote = SandboxDenialHint.commandNote(confinement, exitCode, truncatedOutput)
+        val sandboxNotes = listOfNotNull(denialNote, SandboxDenialHint.removedEntriesNote(removedProtected, name))
+        val shownOutput = if (sandboxNotes.isEmpty()) {
+            truncatedOutput
+        } else {
+            truncatedOutput + "\n\n" + sandboxNotes.joinToString("\n")
+        }
+
+        logger.info { "Command completed: exitCode=$exitCode, output=$outputLength chars, ${duration}ms" }
+
+        return ToolResult(
+            success = exitCode == 0,
+            output = shownOutput,
+            error = if (exitCode == 0) null else describeFailure(command, exitCode, shownOutput),
+            exitCode = exitCode,
+            durationMs = duration,
+            metadata = mapOf(
+                "command" to command,
+                "exit_code" to exitCode,
+                "output_length" to outputLength,
+                "truncated" to (outputLength > limits.maxOutputSize),
+                "orphan_reaped" to orphanReaped
+            ) + sandboxMetadata(confinement, removedProtected) +
+                (if (confinement != null) mapOf("sandbox_denial_likely" to (denialNote != null)) else emptyMap())
+        )
+    }
+
+    /** Deletes protected entries a sandboxed command created; logged, because Refio reads them as configuration. */
+    private fun removeCreatedProtectedEntries(prepared: PreparedProcess): List<java.nio.file.Path> =
+        prepared.removeCreatedProtectedEntries().also { removed ->
+            if (removed.isNotEmpty()) {
+                logger.warn { "[EXECUTION_ISOLATION] A sandboxed command created protected entries, removed: $removed" }
+            }
+        }
+
+    /** Metadata of a sandboxed run; empty for a run on the host, so its result stays as before. */
+    private fun sandboxMetadata(confinement: Confinement?, removed: List<java.nio.file.Path>): Map<String, Any> {
+        if (confinement == null) return emptyMap()
+        return buildMap {
+            put("sandboxed", true)
+            put("sandbox_backend", confinement.backend)
+            if (removed.isNotEmpty()) put("protected_entries_removed", removed.map { it.toString() })
+        }
+    }
+
     /** The tool result for a command a [CommandRunner] ran, cut to the same output limit as a local run. */
     private fun delegatedResult(command: String, run: CommandRunResult, timeoutSeconds: Long, durationMs: Int): ToolResult {
         val cut = run.output.length > limits.maxOutputSize
-        val output = if (cut) {
-            run.output.take(limits.maxOutputSize) + "\n\n... (output truncated to ${limits.maxOutputSize} characters)"
-        } else {
-            run.output
-        }
+        val output = HeadTailOutputBuffer.cut(run.output, limits.maxOutputSize)
         if (run.timedOut) {
             logger.warn { "Command timed out after ${timeoutSeconds}s in the client terminal: $command" }
             val message = buildString {

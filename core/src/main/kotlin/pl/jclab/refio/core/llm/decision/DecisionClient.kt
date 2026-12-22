@@ -33,8 +33,19 @@ data class DecisionResult(
     val latencyMs: Long
 )
 
-class DecisionCallException(
+open class DecisionCallException(
     message: String,
     val httpStatus: Int? = null,
     cause: Throwable? = null
 ) : Exception(message, cause)
+
+/**
+ * The provider does not have the configured decision model. Such a call fails the same way every
+ * time until the user pulls the model or changes the setting, so the client remembers it and later
+ * calls fail at once without a request. [firstReport] is true only for the call that found it, so
+ * the caller can tell the user once.
+ */
+class DecisionModelMissingException(
+    message: String,
+    val firstReport: Boolean
+) : DecisionCallException(message, httpStatus = 404)

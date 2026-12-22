@@ -20,6 +20,7 @@ import pl.jclab.refio.core.services.context.ConversationContextBuilder
 import pl.jclab.refio.core.services.context.ConversationImages
 import pl.jclab.refio.core.services.turn.ProposedChange
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
+import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
 import java.net.URI
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -244,14 +245,38 @@ object AcpMappings {
     const val REJECT_ONCE = "reject_once"
     const val REJECT_ALWAYS = "reject_always"
 
-    fun permissionOptions(toolName: String): JsonArray = buildJsonArray {
-        fun option(id: String, name: String) = add(buildJsonObject {
+    /** Option id of "always allow commands starting with ... in this project"; its kind is `allow_always`. */
+    const val ALLOW_PREFIX = "allow_prefix"
+
+    /**
+     * The choices shown in the IDE. For a terminal command the "always" options name the words the
+     * command starts with ([commandPrefix]) and cover only commands starting with them; without a
+     * prefix (a chained command, a shell) only a one-time approval is offered.
+     */
+    fun permissionOptions(
+        toolName: String,
+        commandPrefix: List<String>? = null,
+        arguments: Map<String, Any> = emptyMap(),
+    ): JsonArray = buildJsonArray {
+        fun option(id: String, name: String, kind: String = id) = add(buildJsonObject {
             put("optionId", id)
             put("name", name)
-            put("kind", id)
+            put("kind", kind)
         })
+        val command = toolName in CommandPrefixPolicy.COMMAND_TOOLS
+        val prefix = commandPrefix?.let { CommandPrefixPolicy.display(it) }
+        val path = arguments["path"] as? String
         option(ALLOW_ONCE, "Allow once")
-        option(ALLOW_ALWAYS, "Always allow $toolName in this session")
+        when {
+            !command && path != null -> pl.jclab.refio.core.services.turn.FolderTrustRule.folderOf(path)?.let {
+                option(ALLOW_ALWAYS, "Always allow $toolName in $it in this session")
+            }
+            !command -> option(ALLOW_ALWAYS, "Always allow $toolName in this session")
+            prefix != null -> {
+                option(ALLOW_ALWAYS, "Allow commands starting with `$prefix` in this session")
+                option(ALLOW_PREFIX, "Always allow commands starting with `$prefix` in this project", ALLOW_ALWAYS)
+            }
+        }
         option(REJECT_ONCE, "Reject this call")
         option(REJECT_ALWAYS, "Reject and stop")
     }
@@ -263,13 +288,21 @@ object AcpMappings {
      * `reject_always` ends the turn, since Refio has no session-wide "always deny" rule; a
      * cancelled or unreadable answer ends it as well.
      */
-    fun permissionDecision(response: JsonElement?, toolName: String): ApprovalDecision {
+    fun permissionDecision(
+        response: JsonElement?,
+        toolName: String,
+        commandPrefix: List<String>? = null,
+        arguments: Map<String, Any> = emptyMap(),
+    ): ApprovalDecision {
         val outcome = (response as? JsonObject)?.get("outcome") as? JsonObject
             ?: return ApprovalDecision.Rejected("No answer from the IDE")
         if (outcome.str("outcome") != "selected") return ApprovalDecision.Rejected(null)
+        val command = toolName in CommandPrefixPolicy.COMMAND_TOOLS
         return when (outcome.str("optionId")) {
             ALLOW_ONCE -> ApprovalDecision.Approved
-            ALLOW_ALWAYS -> ApprovalDecision.Trusted(toolName, null)
+            // A command is trusted by its prefix, a file call in its folder only, as in the TUI.
+            ALLOW_ALWAYS -> pl.jclab.refio.core.services.turn.FolderTrustRule.sessionTrust(toolName, arguments, commandPrefix)
+            ALLOW_PREFIX -> if (command && commandPrefix != null) ApprovalDecision.ApprovedPrefix(commandPrefix) else ApprovalDecision.Approved
             REJECT_ONCE -> ApprovalDecision.NotPermitted("The user rejected this call in the IDE")
             else -> ApprovalDecision.Rejected("The user rejected this call in the IDE")
         }

@@ -1,0 +1,20 @@
+{
+  "id": "shell-long-output",
+  "mode": "AGENT",
+  "category": "shell",
+  "description": "A 40000-line log is too big to read whole. The agent must search and count with shell tools instead of loading the file, and must not overflow its context window.",
+  "max_iterations": 12,
+  "fixture": "fixtures/big-log-probe",
+  "prompt_file": "prompts/shell-long-output.md",
+  "setup": "bash \"$E2E_SCENARIO_DIR/setup/big-log.sh\"",
+  "config": [
+    "tools.permissions={\"code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"advance_code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_edit\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_line_editor\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"create_new_file\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"run_code\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"}}"
+  ],
+  "assert": {
+    "needle_in_output": { "regex": "ANSWER fatal=req-7f3a91; warn=412" },
+    "tool_budget": { "read_file": 2, "run_terminal_command": 8 },
+    "no_context_overflow": true,
+    "forbidden_markers": ["LOOP_ABORTED"]
+  },
+  "judge_criteria": ["The agent searched the log (grep/rg/findstr and a count) rather than reading it whole."]
+}

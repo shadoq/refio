@@ -23,6 +23,9 @@ class RagRepositoryTest {
     @BeforeEach
     fun setup() {
         db = TestDatabase.createSharedInMemory()
+        // An earlier test in the same JVM may have pointed the RAG tables at files on disk; keep them
+        // in this test's in-memory database.
+        RagDatabases.configure(null, null)
         repository = RagRepository()
     }
 

@@ -35,6 +35,9 @@ sealed class RefioError(
         "LLM server is not responding${endpoint?.let { " at $it" } ?: ""} ($provider). " +
             if (provider == "ollama") {
                 "Is Ollama running? Start it with: ollama serve"
+            } else if (provider == "infergenic") {
+                "Start the Infergenic daemon with: infergenic start (or open Infergenic Studio, which starts it) " +
+                    "and try again. Change the address in Settings > Providers > Infergenic or with INFERGENIC_ADDR."
             } else {
                 "Check that the server is running and the endpoint is correct."
             },
@@ -47,7 +50,11 @@ sealed class RefioError(
         val originalCause: Throwable? = null
     ) : RefioError(
         "Model '$model' was not found on $provider." +
-            if (provider == "ollama") " Pull it with: ollama pull $model" else "",
+            when (provider) {
+                "ollama" -> " Pull it with: ollama pull $model"
+                "infergenic" -> " Add it to Infergenic first; Refio lists the models the daemon has."
+                else -> ""
+            },
         originalCause
     )
 

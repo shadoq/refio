@@ -7,7 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.0.2.5] - 2026-12-17
+
+### Security
+- Headless runs no longer wait out the approval timeout: without `--auto-approve` a call that needs approval is refused at once and the turn goes on (ALLOW rules and approved prefixes still apply), and a `git` command the `--auto-approve` pattern matches is refused while the repository has hooks or settings that run a program. `run.json` records how each call got permission (`toolCallDetails[].approval`).
+- Terminal commands and background processes can run in the OS sandbox: `execution_isolation.scope=all_commands` (default `model_code` keeps them on the host); `execution_isolation.excluded_commands` lists regexes of commands that still run on the host. Home build caches stay read-only, so build tools that write there need an exclusion or a cache inside the project.
+
+- `<project>/.refio/config.yaml` can no longer set provider addresses, API keys or `tools.envPassthrough`, nor turn `general.noEgressEnabled` off; its `tools.permissions` is ignored (it never took effect); such values are ignored with a warning in the log and belong in `~/.refio/config.yaml`. Values an earlier version took from the project file are dropped on the next start.
+- Project trust: hooks, `verify.command` and `mcp:` from `<project>/.refio/config.yaml`, and the build command the post-turn verification detects (`./gradlew`, `npm test`, `cargo build`), run only in a project you trust. The IDE asks in a dialog, the TUI at start (↑↓ and Enter, "do not trust" highlighted first) (`/trust`, `/trust off`); headless and ACP never ask and take `--trust` / `--no-trust` for one run. Answers are kept in `~/.refio/trusted-projects.json` and tied to the commands, so a changed hook asks again. Projects that already have hooks are not trusted automatically: their hooks stop until you answer once. A `verify.command` from the project file that a `--trust` run left in the shared database does not run in another Refio where the project is not trusted.
+- Commands the model starts (`run_terminal_command`, `run_process_background`, `run_code`) no longer get environment variables named like secrets (`*_API_KEY`, `*_TOKEN`, `*SECRET*`, `*PASSWORD*`, known provider names); `tools.envPassthrough` in the user config keeps the ones you name. `run_process_background` now starts its process through the same execution policy as `run_terminal_command`.
+- An embedding model name without a provider prefix that is neither a known Ollama model nor an OpenAI `text-embedding-*` model is now an error with a hint, instead of being sent to OpenAI.
+- `run_code` now runs in the operating system's sandbox on macOS (`sandbox-exec`) and Linux (`bwrap`): the script writes only in the project and its own temp dir, cannot change `.refio/`, `.git/hooks`, `.git/config`, `.idea/`, `.vscode/`, `.claude/`, `.agents/`, `AGENTS.md` or `.aiignore`, cannot read `~/.ssh` (except `known_hosts` and public keys), `~/.refio`, `~/.aws` and other login folders, nor the token files of git, `gh`, npm, PyPI, Gradle, Maven and Cargo; it reaches the network unless no-egress is on. A failure caused by the sandbox ends with a `[sandbox]` note for the model. `general.execution_isolation=required` refuses `run_code` where no sandbox works and says why; `off` runs it on the host as before. New key `execution_isolation.extra_writable_roots` (Settings or `--config` only).
+- Approval prompt: "Trust" for a terminal command now trusts only commands starting with the same words, not every command. A new option (`p` in the TUI, "Always allow ... here" in the IDE, `allow_prefix` in ACP) stops asking about them in this project; shells, interpreters, wrappers and options that run another program are never covered. A prefix does not cover a line with a PowerShell expression in an argument or `rg --pre`, `tree` is no longer a one-word prefix, and in a headless run with `--auto-approve` the pattern alone decides.
+
+### Added
+- Command rules decide per command whether a terminal call asks: an ALLOW rule runs a read-only command (`git status`, `ls`, `cat`, `rg` ...) of a tool set to Ask without a prompt when the line runs nothing else and stays in the project, an ASK rule (`sudo`, `ssh`, `docker`, `curl`, `git push` ...) asks even with the tool set to On. Both lists can be edited in Settings > Tools and with `/rules allow|ask|block` in the TUI. The built-in ALLOW list is narrower than before: any `git`, `gh`, `hg`, `fd`, `tree`, `cd` and bare `env` are no longer on it.
+
+- Infergenic as a model provider (`infergenic/<model>`): chat through the daemon's OpenAI-compatible API with the window, tool support and errors read from the daemon, embeddings for RAG (`infergenic/nomic-embed-text:latest`), settings in the IDE and TUI. Under no-egress only a daemon on loopback is allowed.
+- `.refio/rules` with `globs:` now apply when the agent reads or edits a matching file (or you reference one), and an `AGENTS.md` in a subfolder is loaded when the agent works on a file there; both go after the cached part of the prompt. `CLAUDE.md` is read in a folder without `AGENTS.md`, and instruction files can import other project text files with `@path` (up to 4 levels; paths outside the project, files in `.aiignore` and files that are not text instructions such as `.env` are not imported).
+- Search earlier sessions of a project: the read-only `session_search` tool (PLAN and AGENT) and `/search <words>` in the TUI, through a full-text index over the messages (database migration 11; a plain scan where SQLite has no FTS5). The index is rebuilt after the database is compacted.
+- Hooks: `on_failure: allow|block` (honoured on `before_turn_loop` and `before_tool`), and the `on_turn_end` event, fired once after every turn with `stopReason` (and `interruptedBy` for a cancel); `match` selects by stop reason.
+- `/rules` (TUI) lists, removes and proposes approved command prefixes from past approvals; Settings > Tools: the "Terminal Command Rules" table, which did nothing, is replaced by the project's approved prefixes and your own blocked commands.
+- TUI: Alt+Enter puts a new line in the prompt; the help screen (F1) now lists the keys of the history, changes and rewind screens, the viewer, the suggestion list, plan approval, project trust and the `p` approval key, and still fits a 200x50 terminal without scrolling.
+
+### Changed
+- Writes of chat messages, tasks, API logs and settings to the shared database now take SQLite's write lock when they start, so the IDE, the TUI and headless runs wait for each other instead of failing with SQLITE_BUSY_SNAPSHOT and retrying (hundreds of warnings in `refio-cli.log`).
+
+- Every front end (IDE, TUI, headless, ACP) sends a message through one runner: ACP now runs long tasks (`/until`, `/goal` set on the task) and `@name` subagent calls, headless resolves `@name` too, the task status in history is recorded the same everywhere, and a CHAT reply over ACP reports its real tokens and cost. A headless run stopped between the model's steps is reported as CANCELED instead of FAILED.
+- A failing hook (cannot start, timeout, exit code other than 0/2, invalid JSON answer, bad `match` regex) is shown to the user once per turn instead of only in the log; Stop/Esc/ACP cancel ends a running hook at once; a timed-out hook's child processes are killed; hook output is capped at 64 KB per stream.
+- The model definitions are split into one file per provider (no behaviour change).
+
+### Fixed
+- `advanced.read_only_mode` now switches off every tool that writes or runs anything; before, it was saved but not enforced.
+- A `before_tool` hook runs before the approval question, so you are not asked about a call the hook refuses.
+- "Trust for this session" of a file call trusts the tool in that file's folder only in the IDE and over ACP too, as in the TUI.
+- Changing a tool in Settings no longer saves every other tool's default nor a one-run `--config tools.permissions` value; an approval check now also sees permissions set for the task.
+- Post-turn verification and the compile check no longer fail with "permission denied" (exit 126) when the project's `gradlew` / `mvnw` has no exec bit (cloned from Windows, unpacked archive): the wrapper is run with `sh`, the file is not changed, and run.json says so in `metrics.verification.note`.
+- A decision model that Ollama does not have (`default_model.decision`) is reported once, as a warning without a stack trace and as a notice in the TUI and headless output, with how to fix it (`ollama pull <model>` or choose another decision model); later judge calls skip it and use the LLM judge instead of logging an error each time.
+- The model list asks the Infergenic daemon only when Infergenic is in use (address configured or `INFERGENIC_ADDR` set, the daemon's `daemon.addr` file present, or an `infergenic/` model selected in a slot); otherwise refreshes no longer wait up to 3 s and log a connection error.
+- TUI session history: while a search (`/`) is open, every letter is search text; `d`, `p`, `r` and the mode letters no longer delete, pin or refresh sessions or switch the filter, and fast typing loses no key.
+
+- A bad `match` regex in a hook no longer breaks the turn.
+- A provider section in `<project>/.refio/config.yaml` (for example only `generic_openai.model`) no longer wipes the address or key you set for that provider in `~/.refio/config.yaml`: provider sections merge field by field.
+- A long `run_terminal_command` output keeps its beginning and its end (40% / 60%) instead of only the beginning, so the errors at the end of a long build are no longer cut off.
+- A long edit result shown to the model as its diff keeps the tool's next-step hints; `check_code` counts as checking the work after an edit.
+
+## [0.0.2.5] - 2026-12-14
 
 ### Added
 

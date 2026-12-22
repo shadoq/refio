@@ -438,3 +438,234 @@ class ProjectInstructionsConditionalRulesIntegrationTest {
         }
     }
 }
+
+/**
+ * Instructions that depend on the files the agent works on: glob rules and nested AGENTS.md files
+ * load only when such a file is active, and they are kept apart from the instructions that hold for
+ * the whole project, so the prompt part that is the same on every call stays the same.
+ */
+class ProjectInstructionsActivationTest {
+
+    @org.junit.jupiter.api.io.TempDir
+    lateinit var projectRoot: Path
+
+    private val loader = ProjectInstructionsLoader()
+
+    private fun write(relative: String, content: String) {
+        val file = projectRoot.resolve(relative)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, content)
+    }
+
+    private fun kotlinRule() = write(
+        ".refio/rules/kotlin.md",
+        "---\ndescription: Kotlin conventions\nglobs: \"src/**/*.kt\"\n---\nPrefer val over var."
+    )
+
+    @Test
+    fun `glob rule activates when the agent reads a matching file`() {
+        kotlinRule()
+
+        val result = loader.load(projectRoot, activeFiles = listOf("src/main/App.kt"))
+
+        assertEquals(listOf("kotlin"), result.activeRules.map { it.name })
+        assertTrue(result.stableRules.isEmpty())
+    }
+
+    @Test
+    fun `glob rule stays out when no matching file was touched`() {
+        // A description does not switch a glob rule on: it waits for a file its globs name.
+        kotlinRule()
+
+        assertTrue(loader.load(projectRoot).rules.isEmpty())
+        assertTrue(loader.load(projectRoot, activeFiles = listOf("README.md")).rules.isEmpty())
+    }
+
+    @Test
+    fun `always apply rule stays in the stable part even with globs`() {
+        write(".refio/rules/style.md", "---\nglobs: \"*.kt\"\nalwaysApply: true\n---\nEnglish comments.")
+
+        val result = loader.load(projectRoot, activeFiles = listOf("App.kt"))
+
+        assertEquals(listOf("style"), result.stableRules.map { it.name })
+        assertTrue(result.activeRules.isEmpty())
+    }
+
+    @Test
+    fun `nested AGENTS md loads when the agent edits a file in that folder`() {
+        write("AGENTS.md", "Root rules")
+        write("src/web/AGENTS.md", "Web rules")
+
+        val result = loader.load(projectRoot, activeFiles = listOf("src/web/app.ts"))
+
+        assertEquals(listOf("AGENTS.md"), result.stableInstructions.map { it.source })
+        assertEquals(listOf("AGENTS.md (src/web)"), result.activeInstructions.map { it.source })
+        assertEquals("Web rules", result.activeInstructions.single().content)
+    }
+
+    @Test
+    fun `nested AGENTS md stays out when no file of that folder is active`() {
+        write("AGENTS.md", "Root rules")
+        write("src/web/AGENTS.md", "Web rules")
+
+        val result = loader.load(projectRoot, activeFiles = listOf("src/api/server.ts"))
+
+        assertTrue(result.activeInstructions.isEmpty())
+    }
+
+    @Test
+    fun `nested AGENTS md of every active folder loads, outer folder first`() {
+        write("src/AGENTS.md", "Src rules")
+        write("src/web/AGENTS.md", "Web rules")
+        write("tools/AGENTS.md", "Tools rules")
+
+        val result = loader.load(projectRoot, activeFiles = listOf("src/web/app.ts", "tools/build.sh"))
+
+        assertEquals(
+            listOf("AGENTS.md (src)", "AGENTS.md (src/web)", "AGENTS.md (tools)"),
+            result.activeInstructions.map { it.source }
+        )
+    }
+
+    @Test
+    fun `active file outside the project loads no instructions from there`() {
+        val outside = Files.createTempDirectory("refio-outside")
+        try {
+            Files.writeString(outside.resolve("AGENTS.md"), "Outside rules")
+
+            val result = loader.load(projectRoot, activeFiles = listOf(outside.resolve("x.kt").toString()))
+
+            assertTrue(result.activeInstructions.isEmpty())
+        } finally {
+            outside.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `CLAUDE md is the fallback when AGENTS md is missing`() {
+        write("CLAUDE.md", "Claude rules")
+        write("src/web/CLAUDE.md", "Claude web rules")
+
+        val result = loader.load(projectRoot, activeFiles = listOf("src/web/app.ts"))
+
+        assertEquals(listOf("CLAUDE.md"), result.stableInstructions.map { it.source })
+        assertEquals("Claude rules", result.stableInstructions.single().content)
+        assertEquals(listOf("CLAUDE.md (src/web)"), result.activeInstructions.map { it.source })
+    }
+
+    @Test
+    fun `CLAUDE md that only imports AGENTS md does not duplicate it`() {
+        write("AGENTS.md", "Root rules")
+        write("CLAUDE.md", "@AGENTS.md")
+
+        val result = loader.load(projectRoot)
+
+        assertEquals(listOf("AGENTS.md"), result.instructions.map { it.source })
+        assertEquals(1, Regex("Root rules").findAll(result.instructions.joinToString { it.content }).count())
+    }
+
+    @Test
+    fun `file imported by the refio agent file is not loaded a second time`() {
+        write(".refio/agent.md", "Refio rules\n@../AGENTS.md")  // imports resolve against the importing file
+        write("AGENTS.md", "Root rules")
+
+        val result = loader.load(projectRoot)
+
+        assertEquals(listOf("refio"), result.instructions.map { it.source })
+        assertEquals("Refio rules\nRoot rules", result.instructions.single().content)
+    }
+
+    @Test
+    fun `import is expanded relative to the importing file`() {
+        write("AGENTS.md", "Read @docs/guide.md first.")
+        write("docs/guide.md", "Guide: @style.md")
+        write("docs/style.md", "Use tabs.")
+
+        val content = loader.load(projectRoot).instructions.single().content
+
+        assertEquals("Read Guide: Use tabs. first.", content)
+    }
+
+    @Test
+    fun `import outside the project is skipped`() {
+        val outside = Files.createTempDirectory("refio-outside")
+        try {
+            Files.writeString(outside.resolve("notes.md"), "OUTSIDE-TEXT")
+            val absolute = outside.resolve("notes.md").toString()
+            val relative = projectRoot.relativize(outside.resolve("notes.md")).toString().replace('\\', '/')
+            write("AGENTS.md", "A @$absolute\nB @$relative\nC @~/notes.md")
+
+            val content = loader.load(projectRoot).instructions.single().content
+
+            assertFalse(content.contains("OUTSIDE-TEXT"))
+            assertTrue(content.contains("A @$absolute"), content)
+            assertTrue(content.contains("B @$relative"), content)
+            assertTrue(content.contains("C @~/notes.md"), content)
+        } finally {
+            outside.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `only text instruction files are imported, never secrets or files the project hides from AI`() {
+        write(".env", "API_KEY=synthetic-env-value")
+        write("local.properties", "sdk.token=synthetic-props-value")
+        write("config/key.pem", "synthetic-pem-value")
+        write("private/plan.md", "synthetic-hidden-plan")
+        write(".aiignore", "private/")
+        write("docs/style.md", "Use tabs.")
+        write("AGENTS.md", "A @.env\nB @local.properties\nC @config/key.pem\nD @private/plan.md\nE @docs/style.md")
+
+        val content = loader.load(projectRoot).instructions.single().content
+
+        listOf("synthetic-env-value", "synthetic-props-value", "synthetic-pem-value", "synthetic-hidden-plan")
+            .forEach { assertFalse(content.contains(it), "$it must not reach the prompt: $content") }
+        assertTrue(content.contains("A @.env"), content)
+        assertTrue(content.contains("E Use tabs."), content)
+    }
+
+    @Test
+    fun `import cycle stops`() {
+        write("AGENTS.md", "@a.md")
+        write("a.md", "A-TEXT @b.md")
+        write("b.md", "B-TEXT @a.md")
+
+        val content = loader.load(projectRoot).instructions.single().content
+
+        assertEquals("A-TEXT B-TEXT @a.md", content)
+    }
+
+    @Test
+    fun `imports stop after four levels`() {
+        write("AGENTS.md", "@l1.md")
+        write("l1.md", "L1 @l2.md")
+        write("l2.md", "L2 @l3.md")
+        write("l3.md", "L3 @l4.md")
+        write("l4.md", "L4 @l5.md")
+        write("l5.md", "L5")
+
+        val content = loader.load(projectRoot).instructions.single().content
+
+        assertEquals("L1 L2 L3 L4 @l5.md", content)
+    }
+
+    @Test
+    fun `imports in code blocks, in backticks and in mail addresses stay as written`() {
+        write("docs/style.md", "Use tabs.")
+        val text = "Run `@docs/style.md` as is.\n```\n@docs/style.md\n```\nMail dev@docs/style.md"
+        write("AGENTS.md", text)
+
+        val content = loader.load(projectRoot).instructions.single().content
+
+        assertEquals(text, content)
+    }
+
+    @Test
+    fun `token naming no file stays as written`() {
+        write("AGENTS.md", "Annotate with @Override and @param.")
+
+        val content = loader.load(projectRoot).instructions.single().content
+
+        assertEquals("Annotate with @Override and @param.", content)
+    }
+}

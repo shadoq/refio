@@ -27,6 +27,7 @@ object MigrationRunner {
         V8ConfigAndMcpUniqueness(),
         V9SnapshotUndoColumns(),
         V10SharedToolOutput(),
+        V11SessionSearchIndex(),
     )
 
     fun run(database: Database) {

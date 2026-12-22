@@ -19,6 +19,8 @@ import kotlinx.serialization.json.put
 import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.services.context.ConversationImages
+import pl.jclab.refio.core.services.turn.CancelSource
+import pl.jclab.refio.core.services.turn.TurnCancelledException
 import pl.jclab.refio.core.logging.dualLogger
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -63,7 +65,7 @@ class AcpAgent(
 
     fun shutdown() {
         bridgeJob?.cancel()
-        sessions.values.forEach { it.turn?.cancel() }
+        sessions.values.forEach { it.turn?.cancel(TurnCancelledException(CancelSource.SHUTDOWN)) }
     }
 
     private suspend fun handleRequest(method: String, params: JsonObject): JsonElement {
@@ -84,7 +86,7 @@ class AcpAgent(
         if (method == "session/cancel") {
             val session = sessions[params.str("sessionId")] ?: return
             session.cancelRequested = true
-            session.turn?.cancel()
+            session.turn?.cancel(TurnCancelledException(CancelSource.CLIENT))
         }
     }
 
@@ -214,6 +216,12 @@ class AcpAgent(
         }
         val contextRefs = input.contextRefs + imageRefs
 
+        // ACP has no trust dialog: the first answer of a session says what stayed off and how to change it.
+        if (!session.trustNoticeSent) {
+            session.trustNoticeSent = true
+            backend.trustNotice()?.let { session.sendText(it + "\n\n") }
+        }
+
         session.cancelRequested = false
         val turn = turnScope.async {
             backend.runTurn(session.id, session.mode, input.text, contextRefs, session.listener())
@@ -226,14 +234,13 @@ class AcpAgent(
             if (!session.cancelRequested) throw e
             null
         } catch (e: Exception) {
+            // The task's status (FAILED, or CANCELED for a stop) was recorded where the turn ran.
             if (!session.cancelRequested) {
-                backend.markFinished(session.id, null)
                 throw AcpError(AcpError.INTERNAL_ERROR, "The turn failed: ${e.message ?: e::class.simpleName}")
             }
             null
         }
 
-        backend.markFinished(session.id, result)
         val stopReason = AcpMappings.stopReason(result, session.cancelRequested)
         if (result != null && stopReason != "cancelled") {
             val text = result.response.ifBlank {

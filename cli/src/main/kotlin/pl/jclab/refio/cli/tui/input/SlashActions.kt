@@ -45,10 +45,13 @@ object SlashActions {
         Action("export", "Write the conversation to a Markdown file: /export [file]", "", null),
         Action("theme", "Colour theme: list, or /theme <name> | next", "", null),
         Action("rag-search", "Search the index and show the matches in the RAG panel: /rag-search <query>", "", null),
+        Action("search", "Search earlier sessions of this project: /search <words>; open one with /resume", "", null),
+        Action("trust", "Project trust: show the project's commands and ask again; /trust off forgets the answer", "", null),
+        Action("rules", "Command rules: /rules, /rules remove N, /rules suggest [apply 1,3], /rules allow|ask|block [add <regex> [-- why] | remove N | reset]", "", null),
     )
 
     /** Commands that need an argument, so Enter in the list puts them into the prompt instead of running them. */
-    private val NEEDS_ARGUMENT = setOf("mode", "rag-search")
+    private val NEEDS_ARGUMENT = setOf("mode", "rag-search", "search")
 
     /** Help rows: names that do the same thing share one row, e.g. `/new /clear`. */
     fun helpRows(): List<Pair<String, String>> = (ALL + COMMANDS)

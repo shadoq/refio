@@ -28,6 +28,8 @@ data class TuiState(
     val debugInfo: TuiDebugInfo = TuiDebugInfo(),
     val pendingApprovals: List<TuiPendingApproval> = emptyList(),
     val pendingToolApproval: TuiToolApprovalRequest? = null,
+    /** The project's own commands, waiting for the user to trust the project or not; null when nothing is asked. */
+    val pendingProjectTrust: pl.jclab.refio.core.security.ProjectTrust? = null,
     val sessions: List<pl.jclab.refio.core.api.TaskResponse> = emptyList(),
     val activeSessionId: String? = null,
     val selectedHistoryIndex: Int = 0,
@@ -295,7 +297,12 @@ data class TuiToolApprovalRequest(
     val description: String,
     val arguments: Map<String, Any>,
     /** Proposed file change (editing tools): rendered as a colored diff in the approval box. */
-    val proposedChange: pl.jclab.refio.core.services.turn.ProposedChange? = null
+    val proposedChange: pl.jclab.refio.core.services.turn.ProposedChange? = null,
+    /**
+     * For a terminal command: the words "allow for this session" and "always allow in this project"
+     * would cover; null when none can be offered safely.
+     */
+    val commandPrefix: List<String>? = null,
 )
 
 data class TuiPlanApproval(

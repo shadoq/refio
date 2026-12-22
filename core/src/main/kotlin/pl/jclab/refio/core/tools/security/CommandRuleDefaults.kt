@@ -57,26 +57,16 @@ object CommandRuleDefaults {
     )
 
     /**
-     * Build tools, package managers, VCS, and common dev utilities — always allowed.
+     * Programs that only read and print. A command one of them starts runs without asking when the
+     * tool is set to ASK, and only if the whole line also passes
+     * [CommandPrefixPolicy.runsWithoutAsking] (no chaining, no expansion, no option that runs
+     * another program, no path outside the project).
      *
-     * Format: list of (program name, description). Aliases handled as separate entries.
-     * Network/privilege-sensitive tools (docker, kubectl, ssh, scp, rsync, wget, sudo, su,
-     * systemctl, service) are intentionally absent here — they're covered by ASK_RULES.
-     *
-     * A program belongs here only if vetting its NAME says something about what it will do.
-     * `find` used to be on this list and does not qualify: `-exec`, `-execdir`, `-ok` run an
-     * arbitrary program and `-delete` empties a tree, so an allow-list entry for `find` allowed
-     * whatever came after it. Deciding per argument would mean a deny list nested inside an allow
-     * list, exactly the fragile shape that made the anchored BLOCK rules bypassable, so `find`
-     * falls through to ASK - where the user sees the whole line, `-delete` included, before
-     * approving it. `env` is allowed only in its bare, argument-free form (below), since
-     * `env <cmd>` is just another way to spell `<cmd>`.
+     * A program belongs here only if vetting its NAME says what it will do. `find` (`-exec`,
+     * `-delete`), `fd` (`-x`), `tree` (`-o` writes a file), `gh` and `hg` (they change remote
+     * state) and `cd` are not here; `git` is allowed only through its read-only subcommands below.
      */
     private val ALLOW_PROGRAMS: List<Pair<String, String>> = listOf(
-        // Version control
-        "git" to "Git version control",
-        // Build tools — Gradle / Maven / Make
-        // Read-only filesystem inspection
         "ls" to "List directory",
         "dir" to "List directory (Windows)",
         "cat" to "Print file contents",
@@ -86,18 +76,11 @@ object CommandRuleDefaults {
         "wc" to "Word count",
         "grep" to "Text search",
         "rg" to "Ripgrep search",
-        "fd" to "fd-find",
         "pwd" to "Print working directory",
-        "cd" to "Change directory",
-        "tree" to "Print directory tree",
         "stat" to "File metadata",
         "file" to "File type detection",
-        // Read-only git helpers often typed explicitly
-        "gh" to "GitHub CLI (non-destructive ops via ASK for delete)",
-        "hg" to "Mercurial",
-        // Environment
         "which" to "Locate executable",
-        "where" to "Locate executable (Windows)"
+        "where" to "Locate executable (Windows)",
     )
 
     val ALLOW_RULES: List<CommandRule> by lazy {
@@ -109,38 +92,41 @@ object CommandRuleDefaults {
             )
         }.toMutableList()
 
-        // Primitive utilities
         rules.addAll(listOf(
+            // Read-only git subcommands; `--output` (writes a file) is refused by the safety check.
+            CommandRule("^git\\s+(status|log|diff|show|rev-parse|ls-files|blame)(\\s+.*)?$", RuleAction.ALLOW, "Read-only git"),
+            // Listing branches only: `git branch <name>` creates one, `-d`/`-D` deletes one.
+            CommandRule(
+                "^git\\s+branch(\\s+(-a|-r|-v|-vv|--all|--remotes|--list|--show-current))*$",
+                RuleAction.ALLOW, "List git branches",
+            ),
             CommandRule("^echo(\\s+.*)?$", RuleAction.ALLOW, "Echo text"),
             CommandRule("^printf(\\s+.*)?$", RuleAction.ALLOW, "Print formatted"),
             CommandRule("^true$", RuleAction.ALLOW, "Always succeed"),
             CommandRule("^false$", RuleAction.ALLOW, "Always fail"),
-            CommandRule("^exit(\\s+\\d+)?$", RuleAction.ALLOW, "Exit with code"),
-            // Bare `env` prints the environment; `env <cmd>` runs a program, so only the
-            // argument-free form is auto-allowed.
-            CommandRule("^env$", RuleAction.ALLOW, "Print environment")
         ))
 
         rules
     }
 
     /**
-     * Commands that should ask for user approval.
+     * Commands asked about even when the tool is set to ON: they reach other machines, run as
+     * another user or manage the system. A command no rule names follows the tool's own level.
      */
     val ASK_RULES = listOf(
         CommandRule("^docker\\s+.*", RuleAction.ASK, "Docker commands"),
+        CommandRule("^podman\\s+.*", RuleAction.ASK, "Podman commands"),
         CommandRule("^kubectl\\s+.*", RuleAction.ASK, "Kubernetes commands"),
         CommandRule("^ssh\\s+.*", RuleAction.ASK, "SSH connections"),
         CommandRule("^scp\\s+.*", RuleAction.ASK, "SCP file transfer"),
         CommandRule("^rsync\\s+.*", RuleAction.ASK, "Rsync sync"),
-        CommandRule("^curl\\s+.*-X\\s+(POST|PUT|DELETE|PATCH)\\b", RuleAction.ASK, "curl write requests"),
+        CommandRule("^curl\\s+.*", RuleAction.ASK, "curl requests"),
         CommandRule("^wget\\s+.*", RuleAction.ASK, "wget downloads"),
         CommandRule("^sudo\\s+.*", RuleAction.ASK, "Sudo commands"),
-        CommandRule("^su\\s+.*", RuleAction.ASK, "Switch user"),
+        CommandRule("^su(\\s+.*)?$", RuleAction.ASK, "Switch user"),
         CommandRule("^systemctl\\s+.*", RuleAction.ASK, "Systemd management"),
         CommandRule("^service\\s+.*", RuleAction.ASK, "Service management"),
-        // Catch-all: anything not matched → ASK
-        CommandRule(".*", RuleAction.ASK, "Unknown command (default)"),
+        CommandRule("^git\\s+push(\\s+.*)?$", RuleAction.ASK, "Git push"),
     )
 
     /**
@@ -151,9 +137,10 @@ object CommandRuleDefaults {
     }
 
     /**
-     * Create a default [CommandRuleMatcher] with all built-in rules.
+     * Create a default [CommandRuleMatcher] with all built-in rules, plus the user's own BLOCK
+     * rules read on every match.
      */
-    fun createDefaultMatcher(): CommandRuleMatcher {
-        return CommandRuleMatcher(DEFAULT_RULES)
+    fun createDefaultMatcher(userBlockRules: () -> List<CommandRule> = { emptyList() }): CommandRuleMatcher {
+        return CommandRuleMatcher(DEFAULT_RULES, userBlockRules)
     }
 }

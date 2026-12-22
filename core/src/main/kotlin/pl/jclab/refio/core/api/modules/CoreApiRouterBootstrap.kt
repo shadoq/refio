@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the composition root itself:
  *
  *  - [registerSystemTools] — installs `invoke_subagent`, `delegate_to_strong_model`,
- *    `tasks`, `memory`, `manage_subagent`, `send_message`, `project_memory`, `skill`, `batch` into a project-scoped
+ *    `tasks`, `memory`, `manage_subagent`, `send_message`, `project_memory`, `skill`, `batch`, `session_search` into a project-scoped
  *    router's [pl.jclab.refio.core.tools.base.ToolRegistry]. No-op when
  *    `toolRegistry` or `projectRoot` is absent (app-level router).
  *  - [applyOllamaConcurrency] — sets the `OllamaRequestGate` global tuned from
@@ -72,7 +72,10 @@ internal object CoreApiRouterBootstrap {
         val batchTool = pl.jclab.refio.core.tools.implementations.BatchTool(
             enabled = { router.configService.getTyped(ConfigKeys.TOOLS_BATCH_ENABLED) },
         )
-        listOf(memoryTool, skillTool, batchTool).forEach { tool ->
+        val sessionSearchTool = pl.jclab.refio.core.tools.implementations.SessionSearchTool(
+            pl.jclab.refio.core.services.SessionSearchService(),
+        )
+        listOf(memoryTool, skillTool, batchTool, sessionSearchTool).forEach { tool ->
             if (!toolRegistry.hasTool(tool.name)) {
                 toolRegistry.register(tool)
             }

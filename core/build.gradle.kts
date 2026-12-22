@@ -98,7 +98,6 @@ dependencies {
     testImplementation("io.mockk:mockk:1.13.8")
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
-    testImplementation("app.cash.turbine:turbine:1.0.0")
     testImplementation("io.ktor:ktor-client-mock:2.3.7")
 }
 

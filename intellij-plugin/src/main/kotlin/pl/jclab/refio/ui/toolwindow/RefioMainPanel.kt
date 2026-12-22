@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.services.execution.StepExecutionService
 import pl.jclab.refio.services.session.SessionManager
+import pl.jclab.refio.services.trust.ProjectTrustPrompt
 import pl.jclab.refio.ui.theme.LCATheme
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -74,6 +75,11 @@ class RefioMainPanel(private val project: Project) : JBPanel<RefioMainPanel>(Bor
                 ApplicationManager.getApplication().invokeLater({
                     installContent(sessionManager, stepExecutionService)
                 }, ModalityState.any())
+
+                // The project's own commands stay off until the user answers; ask on first open.
+                withContext(Dispatchers.IO) {
+                    ProjectTrustPrompt.checkOnOpen(project)
+                }
             } catch (e: Throwable) {
                 logger.error(e) { "Failed to initialize Refio tool window" }
                 ApplicationManager.getApplication().invokeLater({

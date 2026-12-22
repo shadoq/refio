@@ -74,6 +74,27 @@ class SlashActionsTest {
     }
 
     @Test
+    fun `search looks through earlier sessions instead of prompting the model`() {
+        send("/search gradle wrapper")
+
+        verify { viewModel.searchSessions("gradle wrapper") }
+        verify(exactly = 0) { viewModel.sendMessage(any()) }
+    }
+
+    @Test
+    fun `search without words explains its use and searches nothing`() {
+        send("/search")
+
+        verify(exactly = 0) { viewModel.searchSessions(any()) }
+        verify { viewModel.addSystemMessage(match { it.contains("/search <words>") }) }
+    }
+
+    @Test
+    fun `search goes into the prompt from the list, since it needs words`() {
+        kotlin.test.assertFalse(SlashActions.runsFromList("/search", emptyList()))
+    }
+
+    @Test
     fun `continue sends what Ctrl+L sends`() {
         send("/continue")
         verify { viewModel.continueConversation() }

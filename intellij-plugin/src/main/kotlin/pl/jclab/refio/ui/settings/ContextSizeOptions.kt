@@ -26,6 +26,12 @@ internal object ContextSizeOptions {
     val GENERIC_OPENAI: List<String> = sizes()
 
     /**
+     * Infergenic's fallback only: the daemon sets the window of every load (its `context_tokens`,
+     * 256 to 1048576) and Refio reads it from there; this size is used when the daemon gives none.
+     */
+    val INFERGENIC: List<String> = sizes()
+
+    /**
      * Sizes from [from] doubling up to [doubleUpTo], then growing by [step] up to [upTo].
      *
      * Doubling matches how small local runtimes are configured, but past a few hundred thousand

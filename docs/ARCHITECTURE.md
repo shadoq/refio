@@ -782,7 +782,7 @@ See [`docs/config.md`](config.md) for full configuration reference.
 | Issue | Description | Mitigation |
 |-------|-------------|------------|
 | Symlink Escape | Child processes started by terminal / code tools are not confined by PathSandbox | PathSandbox itself rejects symlinks by default and re-validates the real path before I/O |
-| Command Rule Coverage | Some workflows may require adding project-specific safe commands | Configure in Tools Settings → Terminal Command Rules (regex-based `ALLOW` / `BLOCK` / `ASK`) |
+| Command Rule Coverage | Some workflows may require adding project-specific safe commands | Choose "always allow" in the approval prompt to stop being asked about commands starting with the same words in this project (listed in Tools Settings, `/rules` in the TUI); add your own BLOCK rules in Tools Settings → Your blocked commands |
 
 ---
 

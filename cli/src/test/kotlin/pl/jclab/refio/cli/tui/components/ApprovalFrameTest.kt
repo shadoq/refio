@@ -71,6 +71,33 @@ class ApprovalFrameTest {
     }
 
     @Test
+    fun `a command with a prefix offers it for the session and for the project, word for word`() {
+        val req = TuiToolApprovalRequest(
+            "r2", "run_terminal_command", "Run a command", mapOf("command" to "./gradlew test --info"), null,
+            commandPrefix = listOf("./gradlew", "test"),
+        )
+        val choices = ApprovalFrame.choices(TuiState(pendingToolApproval = req))
+        assertEquals(listOf('y', 'a', 'p', 'd', 'n'), choices.map { it.key })
+        assertTrue(choices[1].label.contains("`./gradlew test`") && choices[1].label.contains("session"), choices[1].label)
+        assertTrue(choices[2].label.contains("`./gradlew test`") && choices[2].label.contains("this project"), choices[2].label)
+    }
+
+    @Test
+    fun `a command without a prefix is approved once by a`() {
+        val req = TuiToolApprovalRequest("r2", "run_terminal_command", "Run a command", mapOf("command" to "a && b"), null)
+        assertTrue(ApprovalFrame.choices(TuiState(pendingToolApproval = req))[1].label.contains("only this once"))
+    }
+
+    @Test
+    fun `a command rule reads as the words the commands start with`() {
+        val state = TuiState(trustRules = listOf(
+            ToolApprovalService.TrustRuleView("run_terminal_command", null, listOf("./gradlew", "test")),
+        ))
+        val out = ApprovalFrame.allowedLines(state, 60, theme, Glyphs.UNICODE).map(TuiRenderBuffer::stripAnsi)
+        assertTrue(out[0].contains("starting with ./gradlew test"), out.joinToString("\n"))
+    }
+
+    @Test
     fun `allow choice names the folder of the file`() {
         val choices = ApprovalFrame.choices(TuiState(pendingToolApproval = edit("@@ -1 +1 @@\n-a\n+b")))
         assertEquals(listOf('y', 'a', 'd', 'n'), choices.map { it.key })
@@ -86,7 +113,7 @@ class ApprovalFrameTest {
     @Test
     fun `allowed rules read as tool and folder`() {
         val state = TuiState(trustRules = listOf(
-            ToolApprovalService.TrustRuleView("advance_code_editing", pl.jclab.refio.cli.tui.state.FolderTrustRule.pattern("src/main/")),
+            ToolApprovalService.TrustRuleView("advance_code_editing", pl.jclab.refio.core.services.turn.FolderTrustRule.pattern("src/main/")),
             ToolApprovalService.TrustRuleView("run_terminal_command", null),
         ))
         val out = ApprovalFrame.allowedLines(state, 50, theme, Glyphs.UNICODE).map(TuiRenderBuffer::stripAnsi)

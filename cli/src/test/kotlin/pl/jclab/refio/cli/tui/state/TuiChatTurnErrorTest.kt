@@ -20,7 +20,7 @@ class TuiChatTurnErrorTest {
     fun `a turn that dies on an Error says so and frees the prompt instead of hanging`() {
         // E.g. the program's jar replaced under the running process: reading a resource throws an Error, not an Exception.
         val router = mockk<CoreApiRouter>(relaxed = true)
-        coEvery { router.chatRouter.chat(any(), any(), any()) } throws NoClassDefFoundError("pl/jclab/refio/Missing")
+        coEvery { router.messageTurnRunner.run(any(), any()) } throws NoClassDefFoundError("pl/jclab/refio/Missing")
         every { router.skillRegistry.list() } returns emptyList()
 
         val messages = MutableStateFlow<List<TuiChatMessage>>(emptyList())

@@ -256,6 +256,7 @@ class ConfigService(
         invalidateAllCaches = configCache::invalidateAll,
         projectRoot = projectRoot,
         projectId = defaultProjectId,
+        projectTrusted = { yamlLoader.isProjectTrusted() },
     )
 
     private val validator = ConfigValidator(this)
@@ -274,6 +275,21 @@ class ConfigService(
         val updated = defaultsInitializer.reloadFromYaml()
         validator.validateAll()
         return updated
+    }
+
+    /**
+     * Whether the user trusts this project's own commands (hooks, `verify.command`, MCP servers,
+     * the detected verification command). False without a project.
+     */
+    fun isProjectTrusted(): Boolean = yamlLoader.isProjectTrusted()
+
+    /**
+     * Applies a changed trust decision from the next turn on: reloads the merged file view and
+     * rewrites the project-scoped values.
+     */
+    fun reapplyProjectConfig(): Int {
+        yamlLoader.reloadConfig()
+        return materializeProjectConfig(force = true)
     }
 
     /**

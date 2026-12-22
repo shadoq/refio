@@ -8,6 +8,7 @@ import pl.jclab.refio.core.errors.RefioError
 import pl.jclab.refio.core.llm.adapters.AnthropicAdapter
 import pl.jclab.refio.core.llm.adapters.GenericOpenAIAdapter
 import pl.jclab.refio.core.llm.adapters.GeminiAdapter
+import pl.jclab.refio.core.llm.adapters.InfergenicAdapter
 import pl.jclab.refio.core.llm.adapters.LLMKtorClientFactory
 import pl.jclab.refio.core.llm.adapters.LMStudioAdapter
 import pl.jclab.refio.core.llm.adapters.OllamaAdapter
@@ -98,7 +99,7 @@ class LLMClient(
         /** Providers with a registered adapter — checked before a client is pooled for the key. */
         private val SUPPORTED_PROVIDERS = setOf(
             "ollama", "openai", "anthropic", "gemini",
-            "lmstudio", "generic_openai", "zai", "openrouter"
+            "lmstudio", "generic_openai", "zai", "openrouter", "infergenic"
         )
 
         fun prepareRequestPayload(
@@ -213,7 +214,7 @@ class LLMClient(
         // All other providers are blocked.
         if (effectiveNoEgress) {
             val providerLower = provider.lowercase()
-            val localProviders = listOf("ollama", "lmstudio")
+            val localProviders = listOf("ollama", "lmstudio", InfergenicAdapter.PROVIDER)
             if (providerLower !in localProviders) {
                 logger.warn {
                     "[LLM_CLIENT] No-egress violation blocked: provider '$provider' " +
@@ -221,8 +222,22 @@ class LLMClient(
                 }
                 throw NoEgressViolationException(
                     "No-egress mode is enabled. Cannot use cloud provider: $provider. " +
-                    "Only local providers (ollama, lmstudio) are allowed."
+                    "Only local providers (ollama, lmstudio, infergenic) are allowed."
                 )
+            }
+            // Infergenic counts as local only on this machine: a daemon reachable on another address
+            // is one on another machine with network access switched on.
+            if (providerLower == InfergenicAdapter.PROVIDER) {
+                val daemon = InfergenicAdapter.endpoint(configService, taskId)
+                if (!pl.jclab.refio.core.security.NetworkPolicy.isLoopbackTarget(daemon)) {
+                    logger.warn {
+                        "[LLM_CLIENT] No-egress violation blocked: provider '$provider' has an endpoint off this machine '$daemon'"
+                    }
+                    throw NoEgressViolationException(
+                        "No-egress mode is enabled. Provider $provider endpoint is not on this machine " +
+                            "(loopback only): $daemon"
+                    )
+                }
             }
             // Even for local providers, verify the endpoint is actually localhost
             val endpoint = when (providerLower) {
@@ -593,6 +608,7 @@ class LLMClient(
             "generic_openai" -> GenericOpenAIAdapter(model = model, providerName = "generic_openai", configService = configService, taskId = taskId, subtaskId = subtaskId, source = source, httpClientOverride = httpClient)
             "zai" -> ZAIAdapter(model = model, configService = configService, taskId = taskId, subtaskId = subtaskId, source = source, httpClientOverride = httpClient)
             "openrouter" -> OpenRouterAdapter(model = model, configService = configService, taskId = taskId, subtaskId = subtaskId, source = source, httpClientOverride = httpClient)
+            InfergenicAdapter.PROVIDER -> InfergenicAdapter(model = model, configService = configService, taskId = taskId, subtaskId = subtaskId, source = source, httpClientOverride = httpClient)
             else -> {
                 logger.error { "[LLM_CLIENT] Unknown provider: $provider" }
                 throw RefioError.ProviderNotConfigured(provider, "provider")
@@ -632,7 +648,7 @@ class LLMClient(
      * Get list of supported providers.
      */
     fun getSupportedProviders(): List<String> {
-        return listOf("ollama", "openai", "anthropic", "gemini", "openrouter", "lmstudio", "generic_openai", "zai")
+        return listOf("ollama", "openai", "anthropic", "gemini", "openrouter", "lmstudio", "generic_openai", "zai", "infergenic")
     }
 
     /**

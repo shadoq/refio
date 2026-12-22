@@ -21,12 +21,14 @@ object SqliteCompaction {
 
     /**
      * Runs VACUUM on [jdbcUrl] when at least [minFreeRatio] of the file and [minFreeBytes] are free
-     * pages. Never throws: a busy or unreadable database is left as it is.
+     * pages, then [afterVacuum] on the same connection (indexes keyed on rowids VACUUM may have
+     * renumbered are rebuilt there). Never throws: a busy or unreadable database is left as it is.
      */
     fun compactIfMostlyFree(
         jdbcUrl: String,
         minFreeRatio: Double = MIN_FREE_RATIO,
         minFreeBytes: Long = MIN_FREE_BYTES,
+        afterVacuum: (java.sql.Connection) -> Unit = {},
     ): Result = runCatching {
         DriverManager.getConnection(jdbcUrl).use { connection ->
             connection.createStatement().use { stmt ->
@@ -41,6 +43,7 @@ object SqliteCompaction {
                     return@runCatching Result(false, before, before)
                 }
                 stmt.execute("VACUUM")
+                afterVacuum(connection)
                 // In WAL mode VACUUM writes the whole new file through the log; fold it back so the
                 // -wal file does not keep the space VACUUM just freed.
                 stmt.execute("PRAGMA wal_checkpoint(TRUNCATE)")

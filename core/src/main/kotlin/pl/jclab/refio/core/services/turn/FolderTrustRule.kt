@@ -1,4 +1,4 @@
-package pl.jclab.refio.cli.tui.state
+package pl.jclab.refio.core.services.turn
 
 /**
  * Session rule "allow this tool in this folder", as a pattern for the core's approval service.
@@ -32,6 +32,26 @@ object FolderTrustRule {
         if (normalized.isBlank() || normalized.split('/').any { it == ".." } || normalized.contains(' ')) return null
         val slash = normalized.lastIndexOf('/')
         return if (slash <= 0) null else normalized.substring(0, slash + 1)
+    }
+
+    /**
+     * What "trust for this session" grants for one call, the same in every front end: a terminal
+     * command by the words it starts with ([commandPrefix]; once when there is none), a call with a
+     * file `path` only in that file's folder (once when the path cannot become a rule), any other
+     * call the whole tool.
+     */
+    fun sessionTrust(
+        toolName: String,
+        arguments: Map<String, Any?>,
+        commandPrefix: List<String>?,
+    ): ToolApprovalService.ApprovalDecision {
+        if (toolName in pl.jclab.refio.core.tools.security.CommandPrefixPolicy.COMMAND_TOOLS) {
+            return commandPrefix?.let { ToolApprovalService.ApprovalDecision.Trusted(toolName, commandPrefix = it) }
+                ?: ToolApprovalService.ApprovalDecision.Approved
+        }
+        val path = arguments["path"] as? String ?: return ToolApprovalService.ApprovalDecision.Trusted(toolName, null)
+        val folder = folderOf(path) ?: return ToolApprovalService.ApprovalDecision.Approved
+        return ToolApprovalService.ApprovalDecision.Trusted(toolName, Regex(pattern(folder)))
     }
 
     fun pattern(folder: String): String {

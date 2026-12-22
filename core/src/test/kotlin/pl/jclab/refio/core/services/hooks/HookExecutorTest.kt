@@ -1,17 +1,19 @@
 package pl.jclab.refio.core.services.hooks
 
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
 class HookExecutorTest {
 
     private val isWindows = System.getProperty("os.name").lowercase().contains("win")
 
     @Test
-    fun `runCommand executes shell command with variable substitution`(@TempDir tempDir: Path) {
+    fun `runCommand executes shell command with variable substitution`(@TempDir tempDir: Path) = runBlocking<Unit> {
         val logFile = tempDir.resolve("hook.log")
         val executor = HookExecutor()
 
@@ -27,7 +29,7 @@ class HookExecutorTest {
     }
 
     @Test
-    fun `runCommand returns failure on timeout`() {
+    fun `runCommand returns failure on timeout`() = runBlocking<Unit> {
         val executor = HookExecutor()
 
         val result = executor.runCommand(
@@ -41,7 +43,7 @@ class HookExecutorTest {
     }
 
     @Test
-    fun `runCommand substitutes multiple variables`() {
+    fun `runCommand substitutes multiple variables`() = runBlocking<Unit> {
         val executor = HookExecutor()
 
         val result = executor.runCommand(
@@ -69,7 +71,7 @@ class HookExecutorTest {
     }
 
     @Test
-    fun `a substituted value with shell syntax stays one argument`(@TempDir tempDir: Path) {
+    fun `a substituted value with shell syntax stays one argument`(@TempDir tempDir: Path) = runBlocking<Unit> {
         assumeFalse(isWindows, "POSIX quoting")
         val outFile = tempDir.resolve("arg.txt")
         val marker = tempDir.resolve("injected")
@@ -87,7 +89,7 @@ class HookExecutorTest {
     }
 
     @Test
-    fun `a value containing another placeholder is not expanded again`() {
+    fun `a value containing another placeholder is not expanded again`() = runBlocking<Unit> {
         assumeFalse(isWindows, "POSIX quoting")
         val result = HookExecutor().runCommand(
             command = "printf '%s|%s' {a} {b}",
@@ -99,7 +101,7 @@ class HookExecutorTest {
     }
 
     @Test
-    fun `the payload reaches the command on stdin`(@TempDir tempDir: Path) {
+    fun `the payload reaches the command on stdin`(@TempDir tempDir: Path) = runBlocking<Unit> {
         assumeFalse(isWindows, "uses cat")
         val outFile = tempDir.resolve("stdin.json")
         val payload = """{"event":"before_tool","toolName":"read_file"}"""
@@ -116,7 +118,7 @@ class HookExecutorTest {
     }
 
     @Test
-    fun `the command runs in the project root with REFIO variables set`(@TempDir tempDir: Path) {
+    fun `the command runs in the project root with REFIO variables set`(@TempDir tempDir: Path) = runBlocking<Unit> {
         assumeFalse(isWindows, "uses pwd")
         val result = HookExecutor(workingDir = tempDir).runCommand(
             command = "pwd; echo \"\$REFIO_PROJECT_DIR|\$REFIO_EVENT\"",
@@ -131,7 +133,7 @@ class HookExecutorTest {
     }
 
     @Test
-    fun `runCommand exposes the exit code and stderr`() {
+    fun `runCommand exposes the exit code and stderr`() = runBlocking<Unit> {
         val result = HookExecutor().runCommand(
             command = "echo denied 1>&2 && exit 3",
             variables = emptyMap(),
@@ -141,5 +143,40 @@ class HookExecutorTest {
         assertFalse(result.success)
         assertEquals(3, result.exitCode)
         assertEquals("denied", result.stderr)
+    }
+
+    @Test
+    fun `a timed out hook leaves no child process behind`(@TempDir tempDir: Path) = runBlocking<Unit> {
+        assumeFalse(isWindows, "POSIX background jobs; on Windows the process tree is killed the same way but not tested here")
+        val pidFile = tempDir.resolve("child.pid")
+
+        val result = HookExecutor().runCommand(
+            command = "sleep 60 & echo \$! > \"${pidFile.toAbsolutePath()}\"; sleep 60",
+            variables = emptyMap(),
+            timeoutMs = 500
+        )
+
+        assertTrue(result.timedOut)
+        val child = ProcessHandle.of(pidFile.toFile().readText().trim().toLong())
+        child.ifPresent { runCatching { it.onExit().get(5, TimeUnit.SECONDS) } }
+        assertFalse(child.map { it.isAlive }.orElse(false), "The background sleep must be killed with the hook")
+    }
+
+    @Test
+    fun `output larger than the cap is cut and does not hang the hook`() = runBlocking<Unit> {
+        assumeFalse(isWindows, "uses head and tr")
+        // Four times the cap: a reader that stopped at the cap would leave the writer blocked on a full pipe.
+        val size = HookExecutor.MAX_OUTPUT_BYTES * 4
+
+        val result = HookExecutor().runCommand(
+            command = "head -c $size /dev/zero | tr '\\0' a",
+            variables = emptyMap(),
+            timeoutMs = 10_000
+        )
+
+        assertTrue(result.success, "Command should finish: ${result.error}")
+        assertFalse(result.timedOut)
+        assertTrue(result.outputTruncated)
+        assertEquals(HookExecutor.MAX_OUTPUT_BYTES, result.output?.length)
     }
 }

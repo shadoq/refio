@@ -177,7 +177,8 @@ class PromptTokenEstimator {
             "openrouter" to 1.0,
             "lmstudio" to 1.0,
             "generic_openai" to 1.0,
-            "zai" to 1.0
+            "zai" to 1.0,
+            "infergenic" to 1.0
         )
 
         // Compiled once - estimateString runs on the prompt hot path.

@@ -25,8 +25,11 @@ import java.util.concurrent.ConcurrentHashMap
 object ProviderRequestGate {
     private val semaphores = ConcurrentHashMap<String, Semaphore>()
 
-    /** Providers that throttle themselves at the adapter level; bypassed here. */
-    private val selfGatedProviders = setOf("ollama")
+    /**
+     * Providers that throttle themselves at the adapter level, per endpoint through
+     * [OllamaRequestGate]; bypassed here.
+     */
+    private val selfGatedProviders = setOf("ollama", "infergenic")
 
     /** Sensible default ceiling; matches [pl.jclab.refio.core.config.ConfigKeys.PROVIDER_MAX_CONCURRENT]. */
     const val DEFAULT_MAX_CONCURRENT = 4

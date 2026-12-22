@@ -14,6 +14,7 @@ import pl.jclab.refio.core.services.turn.ProposedChange
 import pl.jclab.refio.core.services.turn.ToolApprovalService
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalRequest
+import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
 import pl.jclab.refio.ui.theme.LCATheme
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -25,7 +26,8 @@ import javax.swing.SwingUtilities
 
 /**
  * Inline panel displayed in ChatView when a tool requires user approval (ASK permission).
- * Shows tool name, arguments, and three action buttons: Approve, Trust, Reject.
+ * Shows tool name, arguments, and the action buttons: Approve, Trust, Reject, and for a terminal
+ * command "Always allow" for the words it starts with in this project.
  */
 class ToolApprovalPanel(
     private val approvalService: ToolApprovalService,
@@ -37,6 +39,8 @@ class ToolApprovalPanel(
     private val descriptionLabel = JBLabel()
     private val buttonsPanel = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0))
     private val showDiffButton = JButton("Show diff")
+    private val trustButton = JButton("Trust")
+    private val prefixButton = JButton("Always allow here")
 
     private var currentRequest: ApprovalRequest? = null
 
@@ -68,11 +72,20 @@ class ToolApprovalPanel(
             addActionListener { resolve(ApprovalDecision.Approved) }
         }
 
-        val trustButton = JButton("Trust").apply {
+        trustButton.apply {
             toolTipText = "Execute and remember for this session"
             addActionListener {
                 val req = currentRequest ?: return@addActionListener
-                resolve(ApprovalDecision.Trusted(req.toolName))
+                // A terminal command is trusted by the words it starts with, a file call in its
+                // folder only, the same as in the TUI and over ACP.
+                resolve(pl.jclab.refio.core.services.turn.FolderTrustRule.sessionTrust(req.toolName, req.arguments, req.commandPrefix))
+            }
+        }
+
+        prefixButton.apply {
+            addActionListener {
+                val prefix = currentRequest?.commandPrefix ?: return@addActionListener
+                resolve(ApprovalDecision.ApprovedPrefix(prefix))
             }
         }
 
@@ -91,6 +104,7 @@ class ToolApprovalPanel(
         buttonsPanel.isOpaque = false
         buttonsPanel.add(approveButton)
         buttonsPanel.add(trustButton)
+        buttonsPanel.add(prefixButton)
         buttonsPanel.add(rejectButton)
         buttonsPanel.add(showDiffButton)
 
@@ -107,6 +121,20 @@ class ToolApprovalPanel(
         toolNameLabel.text = "Tool: ${request.toolName}"
         descriptionLabel.text = request.description
         showDiffButton.isVisible = request.proposedChange != null
+        val command = request.toolName in CommandPrefixPolicy.COMMAND_TOOLS
+        val prefix = request.commandPrefix?.let { CommandPrefixPolicy.display(it) }
+        trustButton.isVisible = !command || prefix != null
+        val path = request.arguments["path"] as? String
+        trustButton.toolTipText = when {
+            prefix != null -> "Execute and allow commands starting with \"$prefix\" for this session"
+            path != null -> pl.jclab.refio.core.services.turn.FolderTrustRule.folderOf(path)
+                ?.let { "Execute and allow ${request.toolName} in $it for this session" }
+                ?: "Execute once: $path cannot become a folder rule"
+            else -> "Execute and allow ${request.toolName} for this session"
+        }
+        prefixButton.isVisible = command && prefix != null
+        prefixButton.text = "Always allow \"${prefix.orEmpty()}\" here"
+        prefixButton.toolTipText = "Execute and never ask again about commands starting with \"${prefix.orEmpty()}\" in this project (Settings > Tools lists them)"
         isVisible = true
         revalidate()
         repaint()

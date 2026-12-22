@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.debug
 
 import pl.jclab.refio.core.api.MultiAgentSessionResponse
+import pl.jclab.refio.core.db.ApprovalStatus
 import pl.jclab.refio.core.db.ChatMessage
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.Subtask
@@ -108,6 +109,7 @@ class SessionDebugExporter(
                         baseline = it.baseline,
                         attributionUncertain = it.attributionUncertain,
                         notRunReason = it.notRunReason,
+                        note = it.note,
                     )
                 },
                 guardrails = TurnGuardrailStatsTracker.statsFor(taskId).let {
@@ -160,6 +162,7 @@ class SessionDebugExporter(
             } else emptyList(),
             conversation = if (options.includeConversation) {
                 val runFailures = runFailuresByCallId(subtasks, messages)
+                val approvals = approvalsByCallId(subtasks, messages)
                 messages.map { msg ->
                     SessionDebugSnapshot.MessageInfo(
                         role = msg.role.name,
@@ -173,6 +176,7 @@ class SessionDebugExporter(
                                 arguments = it.arguments,
                                 ok = error == null,
                                 error = error?.preview(options.maxContentPreviewChars),
+                                approval = approvals[it.id],
                             )
                         } ?: emptyList(),
                         metadata = msg.metadata,
@@ -214,6 +218,27 @@ class SessionDebugExporter(
      * on the subtask its TOOL message points to, not on the call, so without this a failed call
      * would read as ok in the run document.
      */
+    /** How each call got permission to run, read from the step its TOOL message points to. */
+    private fun approvalsByCallId(subtasks: List<Subtask>, messages: List<ChatMessage>): Map<String, String> {
+        val byId = subtasks.associateBy { it.id }
+        return messages
+            .filter { it.role == MessageRole.TOOL && it.toolCallId != null }
+            .mapNotNull { m ->
+                val subtask = byId[m.subtaskId] ?: return@mapNotNull null
+                m.toolCallId!! to approvalName(subtask)
+            }
+            .toMap()
+    }
+
+    private fun approvalName(subtask: Subtask): String =
+        if (!subtask.requiresApproval) "not_asked" else when (subtask.approvalStatus) {
+            ApprovalStatus.NOT_REQUIRED -> "not_asked"
+            ApprovalStatus.AUTO_APPROVED -> "approved_by_rule"
+            ApprovalStatus.APPROVED -> "approved"
+            ApprovalStatus.SKIPPED -> "refused"
+            ApprovalStatus.PENDING_APPROVAL -> "pending"
+        }
+
     private fun runFailuresByCallId(subtasks: List<Subtask>, messages: List<ChatMessage>): Map<String, String> {
         val failed = subtasks.filter { it.status == TaskStatus.FAILED }.associateBy { it.id }
         return messages

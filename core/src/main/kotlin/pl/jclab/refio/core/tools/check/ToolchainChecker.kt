@@ -3,6 +3,7 @@ package pl.jclab.refio.core.tools.check
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.turn.ProcessVerificationCommandRunner
 import pl.jclab.refio.core.services.turn.VerificationCommandRunner
+import pl.jclab.refio.core.services.turn.WrapperScriptLauncher
 import pl.jclab.refio.core.tools.security.CommandRuleMatcher
 import pl.jclab.refio.core.tools.security.RuleAction
 import java.io.File
@@ -160,9 +161,15 @@ class ToolchainChecker(
         if (rule.action == RuleAction.BLOCK) {
             return CheckStepResult.notChecked(step, plan.files, "command blocked by a security rule: ${plan.command}")
         }
-        logger.info { "[CHECK] running '${plan.command}' in ${plan.workingDir}" }
+        // The rule above judges the build command itself; a wrapper without its exec bit then runs through sh.
+        val launch = WrapperScriptLauncher.launch(plan.command, plan.workingDir.toFile(), isWindows)
+        if (launch.note != null) {
+            logger.warn { "[CHECK] ${launch.note}: running '${launch.command}' in ${plan.workingDir}" }
+        } else {
+            logger.info { "[CHECK] running '${plan.command}' in ${plan.workingDir}" }
+        }
         val execution = try {
-            runner.run(plan.command, plan.workingDir.toFile(), timeoutSeconds)
+            runner.run(launch.command, plan.workingDir.toFile(), timeoutSeconds)
         } catch (e: IOException) {
             return CheckStepResult.notChecked(step, plan.files, "could not start '${plan.command}': ${e.message}")
         }
@@ -177,7 +184,8 @@ class ToolchainChecker(
             .ifEmpty {
                 listOf(CodeProblem("", null, null, "'${plan.command}' exited with code ${execution.exitCode}"))
             }
-        return CheckStepResult(step, plan.files, CheckStatus.ERRORS, problems, note = "exit code ${execution.exitCode}")
+        val note = listOfNotNull("exit code ${execution.exitCode}", launch.note).joinToString("; ")
+        return CheckStepResult(step, plan.files, CheckStatus.ERRORS, problems, note = note)
     }
 
     private fun gradleWrapper() = if (isWindows) "gradlew.bat" else "gradlew"

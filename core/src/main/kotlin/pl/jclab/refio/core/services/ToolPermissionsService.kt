@@ -63,7 +63,12 @@ class ToolPermissionsService(
      * win over the stored permissions; tools it does not name keep them. Validated eagerly so a
      * bad value stops the run instead of being silently ignored.
      */
-    runOverride: String? = null
+    runOverride: String? = null,
+    /**
+     * `advanced.read_only_mode`: no tool that writes or runs anything, in any mode. Read on every
+     * call, so switching it in Settings applies from the next tool call.
+     */
+    private val readOnlyMode: () -> Boolean = { false },
 ) {
 
     private val overridden: Map<String, ToolPermissionConfig> = runOverride?.let(::parseOverride) ?: emptyMap()
@@ -145,7 +150,12 @@ class ToolPermissionsService(
      * @param taskId Opcjonalne ID taska dla task-level config
      * @return Mapa narzędzi i ich uprawnień
      */
-    fun getPermissions(taskId: String? = null): Map<String, ToolPermissionConfig> {
+    fun getPermissions(taskId: String? = null): Map<String, ToolPermissionConfig> =
+        // Merge with defaults (stored values have priority, a run-scope override beats both)
+        buildDefaultsFromRegistry() + storedPermissions(taskId) + overridden
+
+    /** Only what was saved, without the defaults and without a run-scope override. */
+    private fun storedPermissions(taskId: String?): Map<String, ToolPermissionConfig> {
         val config = configRepository.getWithPrecedence(
             key = CONFIG_KEY,
             taskId = taskId
@@ -162,9 +172,7 @@ class ToolPermissionsService(
         } else {
             emptyMap()
         }
-
-        // Merge with defaults (stored values have priority, a run-scope override beats both)
-        return buildDefaultsFromRegistry() + stored + overridden
+        return stored
     }
 
     /**
@@ -180,6 +188,9 @@ class ToolPermissionsService(
         taskMode: TaskMode,
         taskId: String? = null
     ): PermissionLevel {
+        if (readOnlyMode() && toolRegistry?.getTool(toolName)?.let { it.mode != ToolMode.READ_ONLY } == true) {
+            return PermissionLevel.OFF
+        }
         val permissions = getPermissions(taskId)
         val config = permissions[toolName] ?: return getDefaultPermission(toolName, taskMode)
 
@@ -203,7 +214,10 @@ class ToolPermissionsService(
         agentMode: PermissionLevel,
         taskId: String? = null
     ) {
-        val current = getPermissions(taskId).toMutableMap()
+        // Only the saved entries plus this one: writing the defaults would freeze them (a later
+        // change of a default or of the YAML file would no longer reach this tool), and writing
+        // the `--config` override would keep a one-run value for good.
+        val current = storedPermissions(taskId).toMutableMap()
 
         current[toolName] = ToolPermissionConfig(
             planMode = planMode,

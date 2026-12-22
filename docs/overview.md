@@ -124,7 +124,7 @@ Refio runs in two environments sharing the same `:core` module:
 │  └── ContextProviderRegistry (14 providers + MCP dynamic)               │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Infrastructure Layer                                                   │
-│  ├── LLMClient (unified) → 8 provider adapters                          │
+│  ├── LLMClient (unified) → 9 provider adapters                          │
 │  ├── ToolRegistry → 36 registered tools (24 read-only, 12 write)        │
 │  ├── MCPManager → MCP server lifecycle (STDIO/HTTP)                     │
 │  ├── EmbeddingsService → Ollama/OpenAI embeddings                       │
@@ -575,7 +575,10 @@ Refio automatically loads project-level instruction files into the LLM context (
 |------|----------|-------------|
 | `.refio/agent.md` | 1 | Refio-specific project instructions |
 | `AGENTS.md` | 2 | Universal standard (supported by Codex, Copilot, Cursor, Windsurf) |
-| Subdirectory `AGENTS.md` | 3 | Cascading - loaded when agent works in a subdirectory |
+| `CLAUDE.md` | 2 | Read where a folder has no `AGENTS.md` |
+| Subdirectory `AGENTS.md` | 3 | Cascading - loaded when the agent works on a file in that folder (user `@` references and files of this run's tool steps) |
+
+Rules with globs and subfolder instructions go to `<ACTIVE_PROJECT_INSTRUCTIONS>` after the stable layer (into the trailing state in the `trailing` layout), so they do not change the cached prefix; `@path` imports inside the project are expanded up to 4 levels.
 
 **Conditional rules (`.refio/rules/*.md`):**
 
@@ -1116,7 +1119,7 @@ when (session.mode) {
 }
 ```
 
-### StateFlows (17)
+### StateFlows (20)
 
 - `activeSession`, `sessions`: Current session and session list
 - `messages`, `subtasks`: Conversation and tool-call steps
@@ -1127,6 +1130,8 @@ when (session.mode) {
 - `contextSectionTokens`, `totalEstimatedTokens`: Token usage
 - `toolCallProgress`: Live tool-call progress
 - `liveThinking`: Model thinking streamed live
+- `maxContextWindow`: Context window of the selected model, refreshed off the EDT
+- `turnState`, `lastPromptSnapshot`: Turn loop state and the last prompt sent (Context Inspector)
 
 ### Message Reconciliation
 
@@ -1180,6 +1185,10 @@ with the plugin).
 ### Core Tables
 
 ```sql
+-- Session search (migration V11): chat_messages_fts, FTS5 with external content over chat_messages
+-- (USER and ASSISTANT only), kept in step by triggers chat_messages_fts_ai/_ad/_au; also created by
+-- DatabaseFactory on fresh databases. Read by SessionSearchService (session_search tool, TUI /search).
+
 -- Sessions (Chat/Plan/Agent) - also the canonical row for live token/cost stats
 TasksTable "tasks" (id, name, mode, status, read_only, pinned, execution_mode,
             requires_plan_approval, plan_approved, rate, tokens_in, tokens_out,
@@ -1318,66 +1327,95 @@ Layer 5: Mid-Execution Control
 
 Layer 6: No-Egress Mode
 ├── Blocks cloud providers
-├── Allows only local (Ollama, LM Studio)
+├── Allows only local (Ollama, LM Studio; Infergenic only on loopback, NetworkPolicy.isLoopbackTarget, embeddings too)
 └── NetworkPolicy blocks web_search / fetch_webpage / http_request too (fails closed)
 
 Layer 7: Secret Redaction
 ├── API keys masked in logs
-└── Sensitive config values hidden
+├── Sensitive config values hidden
+└── ChildEnvironment: secret-named variables removed from run_terminal_command, run_process_background, run_code
+
+Layer 8: Project trust and the project file
+├── ProjectConfigGate.filter(raw, trusted): provider addresses, keys, tools.envPassthrough, noEgress=false always dropped;
+│   hooks, verify.command, mcp: dropped unless trusted (an empty hook list from an untrusted project too)
+├── ProjectTrustService (core/security): decision per canonical path, tied to a fingerprint of the project's commands
+└── TurnVerifier runs the detected build command only in a trusted project
+
+Layer 9: OS sandbox for model code
+├── run_code -> IsolatingExecutionSandbox -> Seatbelt (macOS) / bubblewrap (Linux), core/security/sandbox/
+├── Writes only in project + private temp dir; .refio/, .git/hooks, AGENTS.md, ... read-only; credentials unreadable; no network
+└── PROJECT_TOOLCHAIN processes (run_terminal_command, background, MCP) -> HostExecutionSandbox (no isolation)
+
+Approvals: ToolApprovalService checks approved command prefixes (CommandPrefixPolicy, per project) before
+the prompt; user BLOCK rules (UserCommandBlockRules) extend CommandRuleDefaults.
 ```
+
+Config load order for the project file: `ConfigYaml.loadProjectConfig -> ProjectConfigGate.filter(raw, loader.isProjectTrusted()) -> merge (HierarchicalConfigLoader, provider sections field by field) and PROJECT-scope rows (ConfigDefaultsInitializer, fingerprint includes trust)`.
+
+Turn end: `AgentTurnLoop.runTurn` / `continueTurn` -> `TurnEndHook.around { turnExecutor.execute(...) }` -> `HookService.trigger("on_turn_end", {stopReason, interruptedBy, ...})` once per started turn (not after a `before_turn_loop` refusal). Cancel source: `GlobalMetrics.requestCancellation(CancelSource)` (IDE Stop and TUI Esc default to USER) or `TurnCancelledException(CLIENT|SHUTDOWN)` from `AcpAgent`.
 
 ### Known Security Issues (P0)
 
 | Issue | Location | Impact | Status |
 |-------|----------|--------|--------|
 | Symlink Escape | PathSandbox.kt | Can escape project root | Detection in place |
-| Command Rule Coverage | `CommandRuleDefaults.kt` | Missing rules may require confirmation (`ASK`) for otherwise harmless commands | Add project-specific rules via Tools Settings → Terminal Command Rules |
+| Command Rule Coverage | `CommandRuleDefaults.kt` | Missing rules may require confirmation (`ASK`) for otherwise harmless commands | Choose "always allow" in the approval prompt (approved command prefixes, Settings > Tools, `/rules`); add your own BLOCK rules in Settings > Tools > Your blocked commands |
 
 ---
 
 ## 14. Key Data Flows
 
-### Chat Message Flow
+### Who dispatches a message
+
+Every front end hands a message to one runner in `:core`; each keeps only its own display:
 
 ```
-User: "How does authentication work?"
-    ↓
-SessionManager.sendMessage() → CoreSessionService
-    ↓
-ChatRouter.chat()
-    ↓
-ChatService.chat()
-    ├── ContextService.buildProjectContext()
-    │   ├── Project analysis (cached)
-    │   ├── Conversation history
-    │   └── @mention resolution (incl. @codebase RAG search)
-    ├── Build system prompt + context
-    ├── LLMClient.complete()
-    └── Save assistant response
-    ↓
-ChatResponse to UI
+IDE      SessionManager.sendMessage() -> CoreSessionService.sendMessage()   (bubbles, streaming)
+TUI      TuiChatViewModel.sendMessage() / launchTurn()                     (queue, status bars)
+headless RefioCommand (main.kt)                                            (run.json, exit code)
+ACP      StandaloneAcpBackend.runTurn()                                    (session/update)
+           -> MessageTurnRunner.run(MessageTurn, MessageTurnHooks)          core/.../core/session/MessageTurnRunner.kt
+                CHAT       -> chatRouter.chat()
+                PLAN/AGENT -> status RUNNING, @name -> subagent (not on resume),
+                              longTaskRouter.resume() | runTurnOrLoop(), status = taskStatusAfter(result, loop)
+                exception  -> CANCELED (stop) | FAILED, rethrown
 ```
 
-### Agent Execution Flow
+Slash commands do not reach ACP, so `/until` and `/goal` cannot be set from an ACP client; a long task runs there when its condition was set elsewhere. The TUI's `replanSteps` and `addStep` (plan-step commands, not user messages) still call `agentRouter.runTurn` directly.
+
+### Chat Message Flow (CHAT)
 
 ```
-User: "Add authentication to the API"
-    ↓
-AgentTurnLoop.runTurn()
-    ↓
-Loop (max 200, guardrails may stop it earlier):
-├── Build prompt with tools
-├── LLM response with tool calls
-├── Create subtasks (PENDING)
-├── Execute tools (RUNNING → SUCCESS/FAILED)
-│   └── SnapshotService.createSnapshot() [before write]
-├── Summarize results
-├── Add to conversation history
-└── Continue if more tool calls
-    ↓
-Final text response → completion guardian (deliverable check, at most one re-entry)
-    ↓
-TurnResult to UI → task.status SUCCESS / FAILED / INCOMPLETE
+CoreSessionService.sendMessageUsingChatWorkflow()   core/session/CoreSessionService.kt
+  -> ChatRouter.chat()                              core/api/routers/ChatRouter.kt
+  -> ChatService.chat()                             core/services/ChatService.kt
+       taskRepository.create() when the task is new  -> table tasks
+       chatMessageRepository.create(user message)    -> table chat_messages
+       ContextService.buildProjectContext() + buildLLMContextPrompt()
+       LLMClient.complete()                          core/llm/LLMClient.kt -> provider adapter (core/llm/adapters/)
+       chatMessageRepository.create(assistant)       -> table chat_messages
+```
+
+### Agent Execution Flow (PLAN / AGENT)
+
+```
+LongTaskRouter.runTurnOrLoop()        core/api/routers/LongTaskRouter.kt (one turn, or rounds while /until or /goal holds)
+  -> AgentRouter.runTurn()            core/api/routers/AgentRouter.kt (wired in core/api/modules/DomainRouters.kt)
+  -> AgentTurnLoop.runTurn()          core/services/AgentTurnLoop.kt
+  -> TurnExecutor.execute()           core/services/turn/TurnExecutor.kt (loop, max 200 iterations)
+  -> TurnIterationRunner.runIteration() core/services/turn/TurnIterationRunner.kt, per iteration:
+       TurnPromptBuilder                 builds the prompt
+       TurnLLMCaller.callLLM()           -> LLMRetryHandler.callWithRetry() -> LLMClient -> adapter
+       ToolCallParser                    parses tool calls (TurnResponseProcessor: thinking, legacy plan subtasks)
+       TurnToolExecutor.executeToolCalls() core/services/turn/TurnToolExecutor.kt
+         subtaskRepository.createNext()  -> table subtasks
+         SnapshotService.createSnapshot() before a write -> tables snapshot_groups, snapshots
+         ToolExecutor.executeTool()      core/services/ToolExecutor.kt -> Tool.execute()
+       chatMessageRepository.createToolResult() -> table chat_messages
+  -> final text: completion guardian (deliverable check, bounded re-entry, budget replenished after sustained progress;
+     core/services/turn/TurnCompletionPipeline.kt, TurnGuardianState.kt, TurnDeliverable.kt)
+  -> TurnFinalizer                    core/services/turn/TurnFinalizer.kt: final assistant message -> table chat_messages
+  -> TurnResult to the UI; task status SUCCESS / FAILED / INCOMPLETE
 ```
 
 ### RAG Indexing Flow
@@ -1517,7 +1555,7 @@ The Settings screen provides full configuration access via `ConfigRouter`, match
 | Section | Config | Content |
 |---------|---------|---------|
 | General | `general` | Markdown rendering, streaming, advanced view toggles |
-| Providers | `providers` | 8 providers (Ollama, Anthropic, OpenAI, OpenRouter, Gemini, LM Studio, Custom OpenAI, Z.AI) with masked API keys and status indicators |
+| Providers | `providers` | 9 providers (Ollama, Anthropic, OpenAI, OpenRouter, Gemini, LM Studio, Infergenic, Custom OpenAI, Z.AI) with masked API keys and status indicators |
 | Models | `models` | Model slots (default, planning, coding, auxiliary, embeddings) and which models the pickers offer |
 | Prompts | `prompts` | Custom system prompts and slash prompts (reusable `/name` prompt templates) |
 | Context | `index` | RAG search tuning (similarity threshold, top-k, hybrid search) and indexing settings |
@@ -1741,3 +1779,8 @@ LM_STUDIO_BASE_URL   # Custom LM Studio endpoint (+ LM_STUDIO_API_KEY)
 ZAI_API_KEY          # Z.AI
 CUSTOM_OPENAI_BASE_URL / CUSTOM_OPENAI_API_KEY  # Custom OpenAI-compatible provider
 ```
+
+## Not known
+
+- Whether any test calls a real LLM provider: 21 test files use Ktor's `MockEngine` and many mock adapters, but the suite was not read whole and not run (the user chose to run no commands while mapping). Running `./gradlew check` with no network would settle it.
+- The baseline of `./gradlew check` (test count, failures, coverage): not run, the user chose not to run commands while mapping.

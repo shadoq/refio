@@ -28,7 +28,7 @@ private val logger = dualLogger("ConfigRouter")
 private const val AUTO_MODEL = "auto"
 
 /** Providers served from the user's own machine, where listing models proves the server is up. */
-private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio")
+private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio", "infergenic")
 
 /**
  * Router for configuration operations.
@@ -389,6 +389,8 @@ class ConfigRouter(
                     "openrouter" -> ConfigKeys.PROVIDER_OPENROUTER_API_KEY.key to (apiKey ?: "")
                     "gemini" -> ConfigKeys.PROVIDER_GEMINI_API_KEY.key to (apiKey ?: "")
                     "lmstudio" -> ConfigKeys.PROVIDER_LM_STUDIO_API_KEY.key to (apiKey ?: "")
+                    // An empty address keeps the daemon's own discovery (INFERGENIC_ADDR, daemon.addr).
+                    "infergenic" -> ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT.key to (baseUrl ?: "")
                     "generic_openai" -> ConfigKeys.PROVIDER_CUSTOM_OPENAI_API_KEY.key to (apiKey ?: "")
                     "zai" -> ConfigKeys.PROVIDER_ZAI_API_KEY.key to (apiKey ?: "")
                     else -> null
@@ -599,7 +601,7 @@ class ConfigRouter(
     suspend fun refreshAllModels(): List<ModelInfo> {
         logger.info { "[ConfigRouter] Refreshing models for all providers" }
 
-        val allProviders = listOf("ollama", "anthropic", "openai", "openrouter", "gemini", "lmstudio", "generic_openai", "zai")
+        val allProviders = listOf("ollama", "anthropic", "openai", "openrouter", "gemini", "lmstudio", "generic_openai", "zai", "infergenic")
         val allModels = mutableListOf<ModelInfo>()
 
         for (provider in allProviders) {

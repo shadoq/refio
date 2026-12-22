@@ -3,6 +3,12 @@ package pl.jclab.refio.core.services
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.security.ChildEnvironment
+import pl.jclab.refio.core.security.ExecutionIsolationMode
+import pl.jclab.refio.core.security.ExecutionSandbox
+import pl.jclab.refio.core.security.HostExecutionSandbox
+import pl.jclab.refio.core.security.PreparedProcess
+import pl.jclab.refio.core.security.sandbox.CommandIsolationPolicy
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -26,20 +32,40 @@ private val logger = dualLogger("ProcessManager")
  */
 class ProcessManager(
     private val completedRetentionMs: Long = DEFAULT_COMPLETED_RETENTION_MS,
-    cleanupIntervalMs: Long = DEFAULT_CLEANUP_INTERVAL_MS
+    cleanupIntervalMs: Long = DEFAULT_CLEANUP_INTERVAL_MS,
+    /**
+     * Starts the process under the same execution policy as `run_terminal_command`: a background
+     * command is the user's toolchain (a dev server, a watcher), started by the model.
+     */
+    private val executionSandbox: ExecutionSandbox = HostExecutionSandbox { ExecutionIsolationMode.OFF },
+    /** Takes secret-looking variables out of the process environment. */
+    private val childEnvironment: ChildEnvironment = ChildEnvironment(),
+    /**
+     * Decides whether a background command runs on the host or confined, like a terminal command.
+     * Null keeps every process on the host.
+     */
+    private val commandIsolationPolicy: CommandIsolationPolicy? = null,
 ) : AutoCloseable {
 
     class ManagedProcess(
         val processId: String,
         val command: String,
         val process: Process,
-        val startedAt: Long = System.currentTimeMillis()
+        val startedAt: Long = System.currentTimeMillis(),
+        /** What has to be undone once the process is gone (a sandbox's temp dir); null on the host. */
+        internal val prepared: PreparedProcess? = null,
     ) {
         /** Retains handles of children that background themselves and reparent away. */
         internal val tracker = ProcessTreeTracker(process, threadName = "process-tree-$processId")
 
         /** Alive means the process OR anything it spawned - a backgrounded server included. */
         internal fun isTreeAlive(): Boolean = tracker.isTreeAlive()
+
+        /** Stops tracking the tree and releases what the sandbox set up for it. */
+        internal fun release() {
+            tracker.close()
+            prepared?.close()
+        }
 
         /** Lines drained from the process but not yet consumed via readOutput(). */
         internal val pendingLines = ArrayDeque<String>()
@@ -103,12 +129,26 @@ class ProcessManager(
 
     fun start(command: String, workingDir: java.io.File): ManagedProcess {
         val processId = UUID.randomUUID().toString().take(8)
-        val pb = ProcessBuilder()
-            .command(shellWrap(command))
-            .directory(workingDir)
-            .redirectErrorStream(true)
-        val process = pb.start()
-        val managed = ManagedProcess(processId, command, process)
+        val workingPath = workingDir.toPath().toAbsolutePath()
+        val policy = commandIsolationPolicy?.forCommand(command, workingPath)
+            ?: CommandIsolationPolicy.hostPolicy(workingPath)
+        // Throws ExecutionIsolationUnavailable when the process must be confined and cannot be.
+        val prepared = executionSandbox.prepare(shellWrap(command), policy)
+        val process = try {
+            val pb = prepared.processBuilder.redirectErrorStream(true)
+            val removedVariables = childEnvironment.scrub(pb.environment())
+            if (removedVariables.isNotEmpty()) {
+                logger.debug { "Removed from the background process environment: ${removedVariables.joinToString(", ")}" }
+            }
+            pb.start()
+        } catch (e: Exception) {
+            prepared.close()
+            throw e
+        }
+        // Protected entries a confined process creates are not removed when it ends: a server can run
+        // for hours, and an entry created meanwhile (an IDE opening the project writes .idea) may be
+        // the user's own.
+        val managed = ManagedProcess(processId, command, process, prepared = prepared)
         processes[processId] = managed
         startDrainThread(managed)
         logger.info { "Started background process $processId: $command" }
@@ -140,7 +180,7 @@ class ProcessManager(
             val isRunning = managed.isTreeAlive()
             if (!isRunning) {
                 processes.remove(processId)
-                managed.tracker.close()
+                managed.release()
             }
 
             Pair(lines, isRunning)
@@ -171,7 +211,7 @@ class ProcessManager(
         processes.entries.removeIf { (_, managed) ->
             val expired = !managed.isTreeAlive() && now - managed.startedAt >= completedRetentionMs
             if (expired) {
-                managed.tracker.close()
+                managed.release()
             }
             expired
         }
@@ -187,7 +227,7 @@ class ProcessManager(
     /** Kills the whole process tree and stops tracking it. */
     private fun reap(managed: ManagedProcess) {
         managed.tracker.destroyTree()
-        managed.tracker.close()
+        managed.release()
     }
 
     private fun shellWrap(cmd: String): List<String> =

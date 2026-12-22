@@ -380,6 +380,63 @@ class ContextServiceTest {
             assertTrue(result.projectInstructions!!.contains("Kotlin conventions"))
         }
 
+        private fun writeKotlinRule() {
+            val rulesDir = projectRoot.resolve(".refio/rules")
+            Files.createDirectories(rulesDir)
+            Files.writeString(
+                rulesDir.resolve("kotlin.md"),
+                "---\nglobs: \"src/**/*.kt\"\n---\nPrefer val over var."
+            )
+            Files.writeString(projectRoot.resolve("AGENTS.md"), "Root rules")
+        }
+
+        @Test
+        fun `glob rule for a file the user referenced goes to the active instructions`() = runTest {
+            writeKotlinRule()
+            setupStandardMocks()
+
+            val result = service.buildProjectContext(
+                projectRoot = projectRoot,
+                taskId = "task-1",
+                userContextRefs = listOf(
+                    ContextReference(
+                        type = ContextType.FILE,
+                        path = projectRoot.resolve("src/main/App.kt").toString(),
+                        displayName = "App.kt",
+                        content = "class App"
+                    )
+                )
+            )
+
+            assertTrue(result.activeProjectInstructions.orEmpty().contains("Prefer val over var."))
+            assertEquals("## AGENTS.md\nRoot rules", result.projectInstructions)
+        }
+
+        @Test
+        fun `glob rule for a file the agent read in this run goes to the active instructions`() = runTest {
+            writeKotlinRule()
+            val readStep = createTestSubtask(id = "sub-1", kind = SubtaskKind.PLAN_STEP).copy(
+                paramsJson = """{"path":"src/main/App.kt"}""",
+                result = "class App"
+            )
+            setupStandardMocks(subtasks = listOf(readStep))
+
+            val result = service.buildProjectContext(projectRoot = projectRoot, taskId = "task-1")
+
+            assertTrue(result.activeProjectInstructions.orEmpty().contains("Prefer val over var."))
+        }
+
+        @Test
+        fun `glob rule stays out of the context when no matching file was touched`() = runTest {
+            writeKotlinRule()
+            setupStandardMocks()
+
+            val result = service.buildProjectContext(projectRoot = projectRoot, taskId = "task-1")
+
+            assertEquals(null, result.activeProjectInstructions)
+            assertFalse(result.projectInstructions.orEmpty().contains("Prefer val over var."))
+        }
+
         @Test
         fun `should return null project instructions when none exist`() = runTest {
             // projectRoot is empty temp dir — no .refio/agent.md, no AGENTS.md
@@ -439,6 +496,64 @@ class ContextServiceTest {
 
             assertTrue(prompt.contains("<PROJECT_INSTRUCTIONS>"), prompt)
             assertTrue(prompt.contains("Build with gradlew.bat -p"))
+        }
+
+        @Test
+        fun `rule enabled mid turn does not change the stable layer`() {
+            // The stable layer is cached for the run and is the prompt prefix the model server keeps;
+            // a rule switched on by a file read in the middle of the turn must reach the prompt
+            // without rewriting that layer.
+            val before = createMinimalProjectContextDTO().copy(projectInstructions = "## AGENTS.md\nRoot rules")
+            service.buildLLMContextPrompt(before)
+            val stableBefore = service.contextLayerCache.getStableContext("task-1")!!.content
+
+            val prompt = service.buildLLMContextPrompt(
+                before.copy(activeProjectInstructions = "## Rule: kotlin\nPrefer val over var.")
+            )
+
+            assertEquals(stableBefore, service.contextLayerCache.getStableContext("task-1")!!.content)
+            assertTrue(prompt.contains("<ACTIVE_PROJECT_INSTRUCTIONS>"), prompt)
+            assertTrue(prompt.indexOf("Prefer val over var.") > prompt.indexOf("</STABLE_CONTEXT>"), prompt)
+        }
+
+        @Test
+        fun `active instructions are never cached into a freshly built stable layer`() {
+            val context = createMinimalProjectContextDTO().copy(
+                projectInstructions = "## AGENTS.md\nRoot rules",
+                activeProjectInstructions = "## AGENTS.md (src/web)\nWeb rules"
+            )
+
+            val prompt = service.buildLLMContextPrompt(context)
+
+            assertFalse(service.contextLayerCache.getStableContext("task-1")!!.content.contains("Web rules"))
+            assertTrue(prompt.indexOf("Web rules") > prompt.indexOf("Root rules"), prompt)
+        }
+
+        @Test
+        fun `trailing layout carries the active instructions outside the system context`() {
+            val context = createMinimalProjectContextDTO().copy(
+                activeProjectInstructions = "## AGENTS.md (src/web)\nWeb rules"
+            )
+
+            val parts = service.buildLLMContext(context, trailingState = true)
+
+            assertFalse(parts.prompt.contains("Web rules"))
+            assertTrue(parts.trailingState.contains("<ACTIVE_PROJECT_INSTRUCTIONS>"))
+            assertTrue(parts.trailingState.contains("Web rules"))
+        }
+
+        @Test
+        fun `active instructions share the instruction budget with the stable ones`() {
+            every { configService.getContextBudget(any(), any(), any()) } returns
+                pl.jclab.refio.core.services.context.ContextBudget.forContextSize(128_000)
+            val context = createMinimalProjectContextDTO().copy(
+                projectInstructions = "## AGENTS.md\n" + "Keep the build green. ".repeat(4000),
+                activeProjectInstructions = "## Rule: kotlin\n" + "Prefer val. ".repeat(100) + "ACTIVE-RULE-MARKER"
+            )
+
+            val prompt = service.buildLLMContextPrompt(context)
+
+            assertFalse(prompt.contains("ACTIVE-RULE-MARKER"))
         }
 
         @Test

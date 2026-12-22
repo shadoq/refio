@@ -610,7 +610,7 @@ class TuiSessionViewModel(
      * (e.g. no providers configured, endpoints unreachable).
      */
     private fun getStaticModelList(): List<String> {
-        val providers = listOf("openai", "anthropic", "openrouter", "gemini", "ollama", "lmstudio", "generic_openai", "zai")
+        val providers = listOf("openai", "anthropic", "openrouter", "gemini", "ollama", "lmstudio", "generic_openai", "zai", "infergenic")
         val result = mutableListOf<String>()
         for (provider in providers) {
             val definitions = pl.jclab.refio.core.llm.ModelDefinitions.getProviderDefinitions(provider)

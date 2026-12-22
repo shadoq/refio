@@ -36,6 +36,11 @@ data class VerificationSummary(
     val attributionUncertain: Boolean = false,
     /** Why the command did not execute (disabled, no command, could not start); null otherwise. */
     val notRunReason: String? = null,
+    /**
+     * How the command was run differently from the detected one, e.g. "wrapper not executable, ran
+     * with sh" when the project's `gradlew` has no exec bit; null when it ran as detected.
+     */
+    val note: String? = null,
 ) {
     companion object {
         val NOT_RUN = VerificationSummary(ran = false, attempts = 0, result = null)

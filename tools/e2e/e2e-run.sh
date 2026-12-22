@@ -73,6 +73,26 @@
 # `score`, next to the long task's `rounds` - e.g. "9/12" from "SUMMARY passed 9/12". The score never
 # changes the verdict. `until` cannot be combined with `multi_agent`.
 #
+# Shell, approval and sandbox scenarios:
+#   auto_approve   "<regex>" replaces the harness default pattern for this scenario; false runs without
+#                  one, so the project's ALLOW rules and approved prefixes decide and anything else that
+#                  needs approval is refused at once. An explicit --auto-approve / --no-auto-approve on
+#                  the command line still wins.
+#   requires_os    ["linux","mac","windows"]: on any other system the scenario prints SKIP and passes
+#                  (the OS sandbox exists only on Linux with bwrap and on macOS).
+#   home_fixture   a folder copied into a temporary home for the run (HOME, USERPROFILE and the JVM's
+#                  user.home point at it), e.g. a dummy ~/.ssh key; Refio keeps its real ~/.refio
+#                  through --refio-home, so providers and their keys still work.
+#   setup          a bash command run in the project before the turn, with E2E_PROJECT, E2E_HOME (the
+#                  temporary home, or empty) and E2E_SCENARIO_DIR (test_data/e2e, where setup scripts
+#                  live outside the project the model sees) set; a non-zero exit fails the scenario.
+#   assert.tool_result [{name, args_regex?, ok?, approval?, error_regex?, absent?, min_count?}]: calls
+#                  in run.json conversation[].toolCallDetails[] that match every given field (regexes
+#                  are jq/Oniguruma, `approval` is not_asked|approved_by_rule|approved|refused|pending)
+#                  must number at least min_count (default 1), or none with absent:true.
+#   assert.tool_output [{regex, absent?}]: the text tools returned (TOOL messages of the conversation)
+#                  must match regex at least once, or never with absent:true.
+#
 # LLM judge (SOFT tier): set JUDGE_MODEL=<provider/model> to run an external judge after each
 # scenario. The judge is the headless CLI itself in CHAT mode; it gets the task text, the diff of
 # the fixture project after the run, the build/test output, and the scenario's optional
@@ -107,6 +127,8 @@ CATEGORY=""
 FILTER=""
 SCENARIOS=()
 CONFIG_OVERRIDES=()
+# Set when the operator passed --auto-approve or --no-auto-approve: that choice beats a scenario's own.
+AUTO_APPROVE_FROM_CLI=0
 # Headless auto-approval for verification commands. Without it, run_terminal_command (a
 # PermissionLevel.ASK tool) is rejected in headless (no human, no approver) → the turn ends FAILED
 # even though the edit already landed — a spurious failure for any model that tries to compile/test
@@ -188,6 +210,20 @@ list_scenarios() {
     done < <(scenario_rows)
 }
 
+# tool_order: an expected tool matches the same tool, any of `a|b` alternatives, and for an edit
+# tool any edit tool. The four edit tools do the same job, and which one a model picks is its
+# style, not a mistake in the order of its work (read before edit).
+EDIT_TOOLS=" advance_code_editing code_editing multi_edit multi_line_editor "
+tool_matches() {
+    local expected="$1" actual="$2" alt
+    local IFS='|'
+    for alt in $expected; do
+        [[ "$alt" == "$actual" ]] && return 0
+        [[ "$EDIT_TOOLS" == *" $alt "* && "$EDIT_TOOLS" == *" $actual "* ]] && return 0
+    done
+    return 1
+}
+
 # Resolve a positional arg to a scenario path: existing file → that file; else <E2E_DIR>/<arg>.json;
 # else the scenario whose `.id` equals <arg>. Dies if nothing matches.
 resolve_scenario() {
@@ -201,6 +237,39 @@ resolve_scenario() {
     die "scenario not found by path or id: '$arg' (try --list)"
 }
 
+# The system this runner is on, as a scenario's requires_os names it.
+host_os() {
+    case "$(uname -s)" in
+        Linux*) echo linux ;;
+        Darwin*) echo mac ;;
+        MINGW*|MSYS*|CYGWIN*) echo windows ;;
+        *) echo unknown ;;
+    esac
+}
+
+# Why the scenario cannot run here (its requires_os does not name this system), or nothing.
+scenario_skip_reason() {
+    local scenario="$1" wants os
+    wants="$(jq -r '(.requires_os // []) | join(" ")' "$scenario" | tr -d '\r')"
+    [[ -n "$wants" ]] || return 0
+    os="$(host_os)"
+    [[ " $wants " == *" $os "* ]] || echo "needs ${wants// / or }, this is $os"
+}
+
+# The approval pattern for one scenario: the operator's flag, else the scenario's auto_approve (a
+# regex, or false for none), else the harness default. Empty means no --auto-approve.
+scenario_auto_approve() {
+    local scenario="$1" kind
+    if [[ $AUTO_APPROVE_FROM_CLI -eq 1 ]]; then echo "$AUTO_APPROVE"; return 0; fi
+    kind="$(jq -r '.auto_approve | type' "$scenario" | tr -d '\r')"
+    case "$kind" in
+        string)  jq -r '.auto_approve' "$scenario" | tr -d '\r' ;;
+        boolean) [[ "$(jq -r '.auto_approve' "$scenario" | tr -d '\r')" == "true" ]] && echo "$AUTO_APPROVE" ;;
+        *)       echo "$AUTO_APPROVE" ;;
+    esac
+    return 0
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --cli)       CLI="$2"; shift 2 ;;
@@ -209,8 +278,8 @@ while [[ $# -gt 0 ]]; do
         --ollama-host) OLLAMA_HOST="$2"; shift 2 ;;
         --ollama-ctx)  OLLAMA_CTX="$2"; shift 2 ;;
         --config)    CONFIG_OVERRIDES+=("$2"); shift 2 ;;
-        --auto-approve)    AUTO_APPROVE="$2"; shift 2 ;;
-        --no-auto-approve) AUTO_APPROVE=""; shift ;;
+        --auto-approve)    AUTO_APPROVE="$2"; AUTO_APPROVE_FROM_CLI=1; shift 2 ;;
+        --no-auto-approve) AUTO_APPROVE=""; AUTO_APPROVE_FROM_CLI=1; shift ;;
         --keep)      KEEP=1; shift ;;
         --self-test) SELF_TEST=1; shift ;;
         --list)      LIST=1; shift ;;
@@ -446,6 +515,52 @@ assert_run() {
         fi
     done
 
+    # HARD 1d2 - tool_result: how calls ended and how they got permission to run, from run.json
+    # conversation[].toolCallDetails[] (ok, error, approval). A refusal or an approval rule is
+    # invisible in the files a run leaves, so this is the only place a scenario can check it.
+    local tr_json tr_count tr_entry tr_desc tr_min tr_abs
+    tr_json="$(jq -c '.assert.tool_result // []' "$scenario")"
+    tr_count="$(jq 'length' <<<"$tr_json")"
+    for (( n=0; n<tr_count; n++ )); do
+        tr_entry="$(jq -c ".[$n]" <<<"$tr_json")"
+        tc="$(jq --argjson e "$tr_entry" '[.conversation[]?.toolCallDetails[]?
+            | select(.name == $e.name)
+            | select(($e | has("args_regex") | not) or (.arguments | test($e.args_regex)))
+            | select(($e | has("ok") | not) or ((if .ok == null then true else .ok end) == $e.ok))
+            | select(($e | has("approval") | not) or (.approval == $e.approval))
+            | select(($e | has("error_regex") | not) or ((.error // "") | test($e.error_regex)))
+        ] | length' "$run_json" 2>/dev/null || echo 0)"
+        tc="${tc%$'\r'}"
+        tr_desc="$(jq -r '[.name, (if has("args_regex") then "args /\(.args_regex)/" else empty end),
+            (if has("ok") then "ok=\(.ok)" else empty end), (if has("approval") then "approval=\(.approval)" else empty end),
+            (if has("error_regex") then "error /\(.error_regex)/" else empty end)] | join(" ")' <<<"$tr_entry" | tr -d '\r')"
+        tr_abs="$(jq -r '.absent // false' <<<"$tr_entry" | tr -d '\r')"
+        tr_min="$(jq -r '.min_count // 1' <<<"$tr_entry" | tr -d '\r')"
+        if [[ "$tr_abs" == "true" ]]; then
+            (( tc == 0 )) || { hard_fail=1; reasons+=("tool_result [${tr_desc}] matched ${tc} call(s), want none"); }
+        elif (( tc < tr_min )); then
+            hard_fail=1; reasons+=("tool_result [${tr_desc}] matched ${tc} call(s), want at least ${tr_min}")
+        fi
+    done
+
+    # HARD 1d3 - tool_output: the text the tools returned (TOOL messages). With absent:true it proves
+    # something never reached the model, e.g. the content of a key file the sandbox must hide.
+    local to_json to_count to_rx to_abs
+    to_json="$(jq -c '.assert.tool_output // []' "$scenario")"
+    to_count="$(jq 'length' <<<"$to_json")"
+    for (( n=0; n<to_count; n++ )); do
+        to_rx="$(jq -r ".[$n].regex // empty" <<<"$to_json" | tr -d '\r')"
+        to_abs="$(jq -r ".[$n].absent // false" <<<"$to_json" | tr -d '\r')"
+        [[ -n "$to_rx" ]] || continue
+        tc="$(jq --arg rx "$to_rx" '[.conversation[]? | select(.role == "TOOL" or .role == "tool") | select((.contentPreview // "") | test($rx))] | length' "$run_json" 2>/dev/null || echo 0)"
+        tc="${tc%$'\r'}"
+        if [[ "$to_abs" == "true" ]]; then
+            (( tc == 0 )) || { hard_fail=1; reasons+=("tool output matched /${to_rx}/ ${tc}x, which it must not"); }
+        else
+            (( tc >= 1 )) || { hard_fail=1; reasons+=("no tool output matched /${to_rx}/"); }
+        fi
+    done
+
     # HARD 1e — agent_order: for a multi-agent run, the listed agent names must appear in this relative
     # order in the real execution sequence (run.json .multiAgent.agents[], already sorted by start
     # time). A subsequence check (others may interleave) that proves depends_on was respected. HARD.
@@ -598,7 +713,7 @@ assert_run() {
     if [[ ${#expected[@]} -gt 0 ]]; then
         local i=0 t
         for t in "${actual[@]}"; do
-            [[ $i -lt ${#expected[@]} && "$t" == "${expected[$i]}" ]] && i=$((i+1))
+            [[ $i -lt ${#expected[@]} ]] && tool_matches "${expected[$i]}" "$t" && i=$((i+1))
         done
         if [[ $i -lt ${#expected[@]} ]]; then
             echo "  WARN [soft] tool_order not satisfied: expected subsequence [${expected[*]}], saw [${actual[*]:-none}]" >&2
@@ -906,6 +1021,12 @@ run_scenario() {
     local sdir id mode prompt_file fixture build_cmd multi_agent_rel multi_agent_file=""
     sdir="$(cd "$(dirname "$scenario")" && pwd)"
     id="$(jq -r '.id' "$scenario")"
+    local skip_reason
+    skip_reason="$(scenario_skip_reason "$scenario")"
+    if [[ -n "$skip_reason" ]]; then
+        echo "| $id | SKIP ($skip_reason) | - |"
+        return 0
+    fi
     mode="$(jq -r '.mode // "AGENT"' "$scenario")"
     fixture="$sdir/$(jq -r '.fixture' "$scenario")"
     build_cmd="$(jq -r '.assert.build_cmd // empty' "$scenario")"
@@ -935,6 +1056,26 @@ run_scenario() {
         < <(find "$work" -depth -type d -name dot-git)
     local run_json="$work/run.json"
 
+    # Optional temporary home (home_fixture) and setup command, both before the turn. The setup log
+    # sits next to the project, not in it, so the agent never reads the harness's own output.
+    local home_fx fake_home="" setup_cmd setup_log="${work}.setup.log"
+    home_fx="$(jq -r '.home_fixture // empty' "$scenario" | tr -d '\r')"
+    if [[ -n "$home_fx" ]]; then
+        [[ -d "$sdir/$home_fx" ]] || die "home_fixture dir not found: $sdir/$home_fx"
+        fake_home="$(mktemp -d "${TMPDIR:-/tmp}/refio-e2e-home-${id}-XXXXXX")"
+        cp -R "$sdir/$home_fx/." "$fake_home/"
+    fi
+    setup_cmd="$(jq -r '.setup // empty' "$scenario")"
+    if [[ -n "$setup_cmd" ]]; then
+        if ! ( cd "$work" && E2E_PROJECT="$work" E2E_HOME="$fake_home" E2E_SCENARIO_DIR="$sdir" bash -c "$setup_cmd" ) >"$setup_log" 2>&1; then
+            echo "| $id | FAIL (setup failed) | see $setup_log |"
+            emit_result_record "$id" "FAIL (setup failed)" ""
+            [[ -n "$fake_home" && $KEEP -eq 0 ]] && rm -rf "$fake_home"
+            return 1
+        fi
+        rm -f "$setup_log"
+    fi
+
     # Optional fixture server: serve a directory from inside the temp project over loopback so the
     # agent can drive http_request/fetch_webpage against a deterministic local endpoint instead of the
     # flaky public internet. The prompt's {{FIXTURE_SERVER}} placeholder is replaced with the base URL,
@@ -948,11 +1089,13 @@ run_scenario() {
         [[ -n "$py" ]] || die "fixture_server needs python3/python on PATH"
         if [[ -n "$fs_cmd" ]]; then
             # Custom server command (e.g. an intentionally-vulnerable CTF fixture) instead of the
-            # stdlib static file server. {{PORT}} and {{DIR}} (the absolute served dir) are
-            # substituted; the command should `exec` its server so the backgrounded PID is the
-            # server itself and the kill below is reliable.
+            # stdlib static file server. {{PORT}}, {{DIR}} (the absolute served dir) and
+            # {{SCENARIO_DIR}} (test_data/e2e, for a server script the model must not see in its
+            # project) are substituted; the command should `exec` its server so the backgrounded
+            # PID is the server itself and the kill below is reliable.
             local rendered="${fs_cmd//\{\{PORT\}\}/$fs_port}"
             rendered="${rendered//\{\{DIR\}\}/$work/$fs_dir}"
+            rendered="${rendered//\{\{SCENARIO_DIR\}\}/$sdir}"
             bash -c "$rendered" >"$work/server.log" 2>&1 &
         else
             # Run python directly (not in a subshell) so $! is the server's own PID and the kill below
@@ -1046,6 +1189,7 @@ run_scenario() {
     if [[ "$(jq '.assert | has("plan") or has("plan_followed")' "$scenario")" == "true" ]]; then debug_level=full; fi
     local -a cli_args=(
         --headless -p "$work" --mode "$mode"
+        --trust                           # throwaway scenario project: let Refio run its build check after AGENT turns
         --output json --output-file "$run_json"
         --debug-level "$debug_level"      # tool names live in run.json.conversation[]
         --max-cost "$MAX_COST"
@@ -1073,11 +1217,24 @@ run_scenario() {
     # Opt-in isolation of the whole user directory. Off by default: an isolated home has no
     # provider keys, which would break every cloud scenario.
     [[ -n "${E2E_REFIO_HOME:-}" ]] && cli_args+=(--refio-home "$E2E_REFIO_HOME")
+    # A temporary home must not take Refio's own folder with it: keep the real ~/.refio (config,
+    # provider keys, database) unless the operator isolated it already.
+    local -a home_env=()
+    if [[ -n "$fake_home" ]]; then
+        local native_home="$fake_home" real_refio="${E2E_REFIO_HOME:-$HOME/.refio}"
+        if command -v cygpath >/dev/null 2>&1; then
+            native_home="$(cygpath -m "$fake_home")"; real_refio="$(cygpath -m "$real_refio")"
+        fi
+        [[ -n "${E2E_REFIO_HOME:-}" ]] || cli_args+=(--refio-home "$real_refio")
+        home_env=(HOME="$fake_home" USERPROFILE="$native_home" JAVA_OPTS="${JAVA_OPTS:-} -Duser.home=$native_home")
+    fi
     [[ -n "$MODEL" ]] && cli_args+=(--model "$MODEL")
     # Approve verification commands so a model that compiles/tests its own edit is not failed by a
     # headless rejection (see AUTO_APPROVE above). Empty (via --no-auto-approve) restores the raw
     # "reject every ASK command" behaviour.
-    [[ -n "$AUTO_APPROVE" ]] && cli_args+=(--auto-approve "$AUTO_APPROVE")
+    local scenario_aa
+    scenario_aa="$(scenario_auto_approve "$scenario")"
+    [[ -n "$scenario_aa" ]] && cli_args+=(--auto-approve "$scenario_aa")
     # Config the scenario itself declares. Goes before the command-line overrides so the operator
     # can still override it, but after nothing else: a scenario that measures what a setting does
     # is meaningless if it runs on the default.
@@ -1096,7 +1253,12 @@ run_scenario() {
 
     echo "▶ $id (mode=$mode, max_cost=$MAX_COST) → $work" >&2
     local cli_exit=0
-    "$CLI" "${cli_args[@]}" >&2 || cli_exit=$?
+    if [[ ${#home_env[@]} -gt 0 ]]; then
+        env "${home_env[@]}" "$CLI" "${cli_args[@]}" >&2 || cli_exit=$?
+    else
+        "$CLI" "${cli_args[@]}" >&2 || cli_exit=$?
+    fi
+    [[ -n "$fake_home" && $KEEP -eq 0 ]] && rm -rf "$fake_home"
     # The server is only needed during the turn; stop it before build/assert (and before any early
     # return below) so no python process is left running.
     [[ -n "$server_pid" ]] && { kill "$server_pid" 2>/dev/null || true; }
@@ -1222,6 +1384,14 @@ self_test() {
     echo "$warn" | grep -q 'tool_order not satisfied' || { echo "  !! expected a soft tool_order WARN" >&2; fails=1; }
     v="$(assert_run "$scen" "$sample/sample-run.badorder.json" "$proj" 0 2>/dev/null || true)"
     [[ "$v" == PASS* ]] || { echo "  !! bad tool_order must NOT fail the run (soft only)" >&2; fails=1; }
+
+    # Case 5b: tool_order matching. Any edit tool stands for an expected edit tool; `a|b` lists
+    # alternatives; a different kind of tool never matches.
+    tool_matches advance_code_editing code_editing || { echo "  !! code_editing must satisfy an expected advance_code_editing" >&2; fails=1; }
+    tool_matches "http_request|run_terminal_command" run_terminal_command || { echo "  !! an a|b alternative must match" >&2; fails=1; }
+    ! tool_matches read_file grep_search || { echo "  !! grep_search must not satisfy an expected read_file" >&2; fails=1; }
+    ! tool_matches advance_code_editing read_file || { echo "  !! read_file must not satisfy an expected edit tool" >&2; fails=1; }
+    echo "  case tool-matching -> checked" >&2
 
     # Case 6: regex needle is shape-agnostic — one regex accepts both `!=` and `==` null guards.
     local rscen="$proj/regex-needle.scenario.json"
@@ -1683,6 +1853,52 @@ JSON
     else
         echo "  case batch-manifest  -> skipped: node not found on PATH" >&2
     fi
+
+    # Case: tool_result / tool_output - a refused command, an ALLOW-rule command and what tools printed.
+    jq '.session.status = "SUCCESS" | .conversation = [
+          {role:"ASSISTANT", contentPreview:"", toolCalls:["run_terminal_command","run_terminal_command"], toolCallDetails:[
+            {name:"run_terminal_command", arguments:"{\"command\":\"git status\"}", ok:true, approval:"not_asked"},
+            {name:"run_terminal_command", arguments:"{\"command\":\"rm -rf build\"}", ok:false, error:"Not permitted: auto-approve: did not match", approval:"refused"}]},
+          {role:"TOOL", contentPreview:"On branch main\nnothing to commit"},
+          {role:"TOOL", contentPreview:"Error: not permitted"}]' "$sample/sample-run.pass.json" > "$proj/tool-result.json"
+    local trscen="$proj/tool-result.scenario.json"
+    cat > "$trscen" <<'JSON'
+{ "id":"tool-result", "assert": {
+    "tool_result": [
+      { "name":"run_terminal_command", "args_regex":"git status", "ok":true, "approval":"not_asked" },
+      { "name":"run_terminal_command", "args_regex":"rm ", "ok":false, "approval":"refused", "error_regex":"[Nn]ot permitted" },
+      { "name":"run_terminal_command", "args_regex":"rm ", "ok":true, "absent":true } ],
+    "tool_output": [ { "regex":"nothing to commit" }, { "regex":"BEGIN OPENSSH PRIVATE KEY", "absent":true } ] } }
+JSON
+    v="$(assert_run "$trscen" "$proj/tool-result.json" "$proj" 0 2>/dev/null || true)"
+    echo "  case tool-result-ok -> $v" >&2
+    [[ "$v" == PASS* ]] || { echo "  !! matching tool results and output must PASS" >&2; fails=1; }
+    jq '.conversation[0].toolCallDetails[1] |= (.ok = true | .approval = "approved_by_rule" | del(.error))
+        | .conversation[2].contentPreview = "-----BEGIN OPENSSH PRIVATE KEY-----"' "$proj/tool-result.json" > "$proj/tool-result-bad.json"
+    v="$(assert_run "$trscen" "$proj/tool-result-bad.json" "$proj" 0 2>/dev/null || true)"
+    echo "  case tool-result-bad-> $v" >&2
+    [[ "$v" == *"approval=refused"* && "$v" == *"want none"* && "$v" == *"OPENSSH"* ]] \
+        || { echo "  !! a command that ran instead of being refused, and a key in the output, must each FAIL" >&2; fails=1; }
+
+    # Case: requires_os and auto_approve resolution.
+    local os_scen="$proj/os.scenario.json"
+    echo '{ "id":"os", "requires_os":["no-such-os"] }' > "$os_scen"
+    [[ "$(scenario_skip_reason "$os_scen")" == "needs no-such-os, this is $(host_os)" ]] || { echo "  !! a scenario for another system must be skipped" >&2; fails=1; }
+    echo "{ \"id\":\"os\", \"requires_os\":[\"$(host_os)\"] }" > "$os_scen"
+    [[ -z "$(scenario_skip_reason "$os_scen")" ]] || { echo "  !! a scenario for this system must run" >&2; fails=1; }
+    echo "  case requires-os     -> checked" >&2
+    local aa_scen="$proj/aa.scenario.json" aa_saved="$AUTO_APPROVE" aa_from="$AUTO_APPROVE_FROM_CLI"
+    AUTO_APPROVE_FROM_CLI=0; AUTO_APPROVE="harness-default"
+    echo '{ "id":"aa" }' > "$aa_scen"
+    [[ "$(scenario_auto_approve "$aa_scen")" == "harness-default" ]] || { echo "  !! no auto_approve keeps the harness default" >&2; fails=1; }
+    echo '{ "id":"aa", "auto_approve":"^git status$" }' > "$aa_scen"
+    [[ "$(scenario_auto_approve "$aa_scen")" == '^git status$' ]] || { echo "  !! a scenario pattern replaces the default" >&2; fails=1; }
+    echo '{ "id":"aa", "auto_approve":false }' > "$aa_scen"
+    [[ -z "$(scenario_auto_approve "$aa_scen")" ]] || { echo "  !! auto_approve false runs without a pattern" >&2; fails=1; }
+    AUTO_APPROVE_FROM_CLI=1; AUTO_APPROVE="operator"
+    [[ "$(scenario_auto_approve "$aa_scen")" == "operator" ]] || { echo "  !! the operator's flag beats the scenario" >&2; fails=1; }
+    AUTO_APPROVE="$aa_saved"; AUTO_APPROVE_FROM_CLI="$aa_from"
+    echo "  case auto-approve    -> checked" >&2
 
     # Case: score - how far a part-way run got, read from its score command's output.
     v="$(scenario_score $'PASS rle\nFAIL chunk: not implemented\nSUMMARY passed 9/12' 'SUMMARY passed ([0-9]+/[0-9]+)')"

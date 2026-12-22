@@ -85,7 +85,52 @@ class NetworkPolicy(
         )
     }
 
+    /**
+     * Like [assertRemoteEgressAllowed] but stricter: only this machine counts, not the LAN.
+     *
+     * For a provider that is only ever local when it listens on loopback. An Infergenic daemon
+     * reachable on another address is by definition a daemon on another machine with network
+     * access switched on, and no-egress means the code must not go there.
+     */
+    fun assertLoopbackEgressAllowed(source: String, target: String, taskId: String? = taskIdProvider()) {
+        if (!isNoEgressEnabled(taskId)) {
+            return
+        }
+        if (isLoopbackTarget(target, resolveAll)) {
+            return
+        }
+        logger.warn { "No-egress violation blocked: '$source' targets an endpoint off this machine '$target'" }
+        throw NoEgressViolationException(
+            "No-egress mode is enabled and $source endpoint is not on this machine (loopback only): $target"
+        )
+    }
+
     companion object {
+        /**
+         * Whether every address [url] resolves to is a loopback address (`127.0.0.0/8`, `::1`).
+         *
+         * Same rules as [isLocalTarget] (resolved addresses, every record must qualify, an
+         * unparsable URL or a failed lookup is not local), with the private networks and the
+         * wildcard address left out.
+         */
+        fun isLoopbackTarget(
+            url: String,
+            resolveAll: (String) -> Array<InetAddress> = InetAddress::getAllByName
+        ): Boolean {
+            val host = try {
+                URI(url).host?.lowercase()?.takeIf { it.isNotBlank() } ?: return false
+            } catch (_: Exception) {
+                return false
+            }
+            val addresses = try {
+                resolveAll(host)
+            } catch (e: Exception) {
+                logger.warn { "Cannot resolve '$host' (${e.message}); treating the target as not loopback" }
+                return false
+            }
+            return addresses.isNotEmpty() && addresses.all { it.isLoopbackAddress }
+        }
+
         /**
          * Whether [url] points at this machine or a private network.
          *

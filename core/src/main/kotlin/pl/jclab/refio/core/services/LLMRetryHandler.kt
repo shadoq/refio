@@ -344,7 +344,7 @@ data class RetryStats(
 private val BUDGET_PAUSES_MS = listOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L)
 
 /** Providers that run the model on the user's own machine. */
-private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio")
+private val LOCAL_PROVIDERS = setOf("ollama", "lmstudio", "infergenic")
 
 /** How often a pause looks at the Stop flag. */
 private const val STOP_CHECK_MS = 1_000L

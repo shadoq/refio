@@ -23,8 +23,8 @@ Local-first AI coding assistant for IntelliJ IDEA and the terminal. Kotlin/JVM p
 # Testing
 ./gradlew test                             # All modules
 ./gradlew :core:test                       # Core tests only
-./gradlew :core:test --tests "pl.jclab.refio.core.tools.ReadFileToolTest"  # Single test class
-./gradlew :core:test --tests "*.ReadFileToolTest.testReadFile"             # Single test method
+./gradlew :core:test --tests "pl.jclab.refio.core.tools.implementations.ReadFileToolTest"  # Single test class
+./gradlew :core:test --tests "*.ReadFileToolTest*should have correct tool name*"           # Single test method (names are backtick sentences)
 
 # Quality
 ./gradlew :intellij-plugin:check           # Includes detectSensitiveLogging task
@@ -49,18 +49,19 @@ UI (IntelliJ Swing / TUI Mordant)
   → Service Layer (SessionManager, MessageDispatcher)
     → Domain Routers (14 routers: Task, Chat, Agent, Subtask, Config, Prompts, Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent, Snapshot, LongTask)
     → CoreApiRouter (composition root - creates dependencies, exposes routers, no business logic)
-      → Execution (CoreSessionService → ChatService for CHAT | AgentTurnLoop → TurnExecutor for PLAN/AGENT)
-        → LLMClient (8 provider adapters) + ToolRegistry (36 tools) + ContextService (14 providers)
+      → Execution (MessageTurnRunner, shared by IDE / TUI / headless / ACP
+                   → ChatService for CHAT | AgentTurnLoop → TurnExecutor for PLAN/AGENT)
+        → LLMClient (9 provider adapters) + ToolRegistry (37 tools) + ContextService (14 providers)
           → Infrastructure (SQLite via Exposed ORM, Ktor HTTP, Caffeine cache)
 ```
 
-Callers access domain routers directly via `coreApiRouter.taskRouter`, `coreApiRouter.chatRouter`, etc. CoreApiRouter itself is a thin composition root (~300 LOC) with no facade methods.
+Callers access domain routers directly via `coreApiRouter.taskRouter`, `coreApiRouter.chatRouter`, etc. CoreApiRouter itself is a thin composition root (~360 LOC) with no facade methods.
 
 ## Three Execution Modes
 
 - **CHAT** - No tools. Conversation-only via ChatRouter → ChatService.
 - **PLAN** - Read-only tools (the read-only subset). AgentTurnLoop with max 200 iterations.
-- **AGENT** - Full read/write tool set (36 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
+- **AGENT** - Full read/write tool set (37 tools). AgentTurnLoop with max 200 iterations. File snapshots before edits.
 
 Subagents use a nested invocation model (max depth 3) with custom system prompts and tool filtering.
 
@@ -74,14 +75,16 @@ The CLI runs the **same** `AgentTurnLoop` / tools / context pipeline as the Inte
 
 ```bash
 # Build/refresh the installed dist (do this after any :cli or :core change)
-gradlew.bat -p "D:/_work/Saas/refio" :cli:installDist
+gradlew.bat -p "D:/_work/Saas/refio" :cli:installDist      # Windows
+./gradlew :cli:installDist                                  # macOS / Linux, from the repository root
 
 # One headless AGENT turn, metrics to a file, prompt from a file (avoids shell quoting)
 refio.bat -p <throwaway-project> --headless --model ollama/qwen3.6:35b \
   --prompt-file <prompt.md> --output json --output-file <run.json>
+# macOS / Linux: the same arguments with ./refio in place of refio.bat
 ```
 
-`refio.bat` wraps `cli/build/install/cli/bin/cli`. Headless needs one of `--prompt`, `--prompt-file`, or `--multi-agent <file>`.
+`refio.bat` and `./refio` wrap `cli/build/install/cli/bin/cli`. Headless needs one of `--prompt`, `--prompt-file`, or `--multi-agent <file>`.
 
 ### Key flags
 
@@ -94,6 +97,7 @@ refio.bat -p <throwaway-project> --headless --model ollama/qwen3.6:35b \
 | `--output json` + `--output-file <f>` | Write a `run.json` with metrics (tokens/cost/iterations/status) instead of stdout. |
 | `--debug-level minimal\|standard\|full\|judge` | Detail in the JSON output. |
 | `--config k=v` (repeatable) / `--config-file <f>` | Run-scope config overrides (headless **and** interactive TUI). E.g. `--config agent.max_turn_minutes=20` or retarget a provider: `--config providers.ollama.ollama_endpoint=http://127.0.0.1:11434` / `--config providers.lmstudio.lmstudio_base_url=...`. |
+| `--trust` / `--no-trust` | Let the project's own commands (hooks, `verify.command`, `mcp:` from `<project>/.refio/config.yaml`, and the build check after AGENT turns) run for this run only, or keep them off even when trusted; not saved, cannot be combined; allowed with `--acp`. `--trust` does not override a project marked as not trusted. |
 | `--print-config` | Print resolved config (overrides applied) and exit - **no LLM call, writes nothing**. |
 | `--acp` | Run as an Agent Client Protocol (v1) agent over stdin/stdout for JetBrains AI Assistant or Zed. The IDE sends the project directory, prompts and approvals; `--model`, `--mode`, `--config`, `--no-egress`, `--max-cost`, `--mcp-server` still apply; cannot be combined with `--headless`, `--prompt*`, `--auto-approve`, `--until`, `--goal`, `--resume`, `--continue`, `--fork`, `--new`. Supports `session/load` (the IDE reopens an earlier task and gets its conversation replayed), images in prompts (saved to `.refio/images/`), and runs `run_terminal_command` in the IDE's terminal when the IDE offers one; not yet: choosing the model from the IDE, the IDE's editor buffers. Code in `cli/acp/`. |
 | `--until "<cmd>"` / `--goal "<condition>"` | Run the task as a long task: rounds of AGENT turns until the command exits 0 in the project after a round, or until the completion judge finds the goal met. |
@@ -110,8 +114,9 @@ Interactively (TUI and IDE) the same long-task mode is `/until <cmd>`, or `/goal
 ### Safety rails (prefer these for self-tests)
 
 - `--max-cost <usd>` - hard per-session ceiling; aborts the turn once reached (`0` disables). Sugar over `agent.max_cost_usd`.
-- `--auto-approve "<regex>"` - headless approval gate: auto-approve only tool calls whose command matches the regex, **reject all others** (e.g. `--auto-approve "^git status"`). Without it, headless approvals depend on the configured policy.
+- `--auto-approve "<regex>"` - headless approval gate: auto-approve only tool calls whose command matches the regex, **reject all others**, prefixes saved in the IDE/TUI included (e.g. `--auto-approve "^git status"`); a matching line that runs `git` anywhere is still refused while the project's repository has hooks or settings that run a program, or when the line is not made of plain `git <subcommand>` commands alone (another command in it, a redirect, a second git command, a wrapper such as `env`, a global option such as `-c`/`-C`, a `cd` anywhere in the line). Without it, the project's ALLOW rules and approved prefixes still apply and every other call that needs approval is refused at once (nobody can answer the prompt), so the turn goes on instead of waiting out the approval timeout. `run.json` records per call how it got permission (`toolCallDetails[].approval`: `not_asked`, `approved_by_rule`, `approved`, `refused`, `pending`).
 - `--no-egress` - block all cloud LLM/web traffic (NetworkPolicy gate); keeps a self-test fully local.
+- An untrusted project (no saved answer counts as untrusted in headless and ACP) does not run its `.refio/config.yaml` hooks, `verify.command` or `mcp:`, nor the detected build check after AGENT turns; headless prints "project not trusted" on stderr and `run.json` has `projectTrust`. e2e runs that need post-turn verification pass `--trust` (both harnesses do).
 
 ### Observability (where to look after a run)
 
@@ -128,6 +133,7 @@ Interactively (TUI and IDE) the same long-task mode is `/until <cmd>`, or `/goal
 ### Gotchas
 
 - **`--model X` applies to every model slot** (headless, `--multi-agent`, `--acp` and the TUI), not just the turn LLM: it folds into `ui.selected_model`, which `ModelSelectionService` reads first, so `advance_code_editing` / `multi_line_editor` generate file content with X too. An explicit `--config ui.selected_model=...` still wins over `--model`; the editing tools fall back to the **CODING slot** (`default_model.agent`) only when neither is set. In the TUI it lasts for the run only and is never saved; a model picked with Ctrl+O or `/model` replaces it for the rest of the run.
+- Infergenic: start a test daemon yourself (`INFERGENIC_ROOT=<tmp> INFERGENIC_ADDR=127.0.0.1:<port> INFERGENIC_CONTEXT_TOKENS=65536 infergenicd`) and run with `--model infergenic/<model> --config providers.infergenic.infergenic_endpoint=http://127.0.0.1:<port>`; the 64k window is set in the daemon, not in Refio. Refio never starts the daemon.
 - Requires the target Ollama endpoint reachable; an unloaded/oversized model manifests as `LLM timeout after <api_timeout>ms` (a result, not a code bug) - lower it with `--config` to fail fast.
 
 ## Source Layout
@@ -139,14 +145,14 @@ Each module has its own source tree:
 
 ### Core module (`core/src/main/kotlin/pl/jclab/refio/`)
 
-- `core/llm/adapters/` - LLM provider implementations (Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Custom OpenAI, Z.AI)
+- `core/llm/adapters/` - LLM provider implementations (Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Custom OpenAI, Z.AI, Infergenic); model data per provider in `core/llm/models/`
 - `core/tools/` - Tool implementations (read_file, grep_search, code_editing, run_terminal_command, delegate_to_strong_model, etc.)
 - `core/services/` - ~50 services (AgentTurnLoop, ContextService, RagIndexingService, ConfigService, etc.)
 - `core/services/turn/` - AgentTurnLoop sub-components (TurnExecutor (the iteration loop), TurnLLMCaller, TurnPromptBuilder, TurnToolExecutor, TurnResponseProcessor, TurnGuardrails, ToolCallParser, TurnFinalizer, ToolApprovalService, etc.)
 - `core/services/context/` - Context building helpers (ContextBudget, ContextSection, WorkingMemoryService, ProjectInstructionsLoader, ToolResultCompression, ContextTokenEstimator)
 - `core/context/providers/` - IntelliJ-dependent context providers (excluded from `:core` module)
 - `core/context/providers/standalone/` - IDE-independent context providers (included in `:core`)
-- `core/security/` - NetworkPolicy (no-egress gate for web tools, MCP HTTP and embeddings), UrlPolicy, ExecutionSandbox, SecureLogger
+- `core/security/` - NetworkPolicy (no-egress gate for web tools, MCP HTTP and embeddings), UrlPolicy, ExecutionSandbox (OS backends in `sandbox/`), ChildEnvironment, ProjectTrustService, SecureLogger
 - `core/tools/security/` - CommandRule + CommandRuleDefaults, FileLimits; `PathSandbox` lives in `core/tools/`
 - `core/db/` - Exposed ORM tables + repositories + migration system
 - `core/subagents/` - Subagent parser, router, profiles; definitions in `src/main/resources/subagents/*.md`
@@ -158,35 +164,38 @@ Each module has its own source tree:
 
 ## Testing
 
-JUnit 5 + MockK + Turbine (Flow testing). Tests mirror source structure under `src/test/kotlin/`. The `:intellij-plugin` module runs `detectSensitiveLogging` as part of `check` - fails the build if API keys appear in log statements.
+JUnit 5 + MockK. Tests mirror source structure under `src/test/kotlin/`. The `:intellij-plugin` module runs `detectSensitiveLogging` as part of `check` - fails the build if API keys appear in log statements.
 
 ## Configuration
 
 - User config: `~/.refio/config.yaml`
 - Project config: `<project>/.refio/config.yaml`
 - RAG exclusions: `<project>/.aiignore`
-- Project instructions: `AGENTS.md`, `.refio/agent.md`, `.refio/rules/*.md` (glob-based activation)
+- Project instructions: `AGENTS.md` (`CLAUDE.md` where a folder has none), `.refio/agent.md`, `.refio/rules/*.md`; rules with globs and `AGENTS.md` of subfolders apply only while the agent works on a matching file and sit after the cached prompt part; `@path` imports inside the project, up to 4 levels
+- Project trust: `~/.refio/trusted-projects.json` (under `--refio-home` when given), one decision per canonical project path, tied to a fingerprint of the project's commands; IDE dialog, TUI question at start plus `/trust` and `/trust off`, headless and ACP use `--trust` / `--no-trust`
 - Custom subagents: `~/.refio/agents/*.md` (user) or `.refio/agents/*.md` (project)
 - Skills: `<name>/SKILL.md` under `.refio/skills/`, `.claude/skills/`, `.agents/skills/` (project) or `~/.refio/skills/` (user)
 - Memory across sessions: `.refio/memory.md` (project) and `~/.refio/memory.md` (user), in every prompt; written by the `project_memory` tool
-- Hooks: `hooks:` in either config file, 7 events; exit code 2 from `before_tool` / `before_turn_end` blocks (see `docs/config.md`)
+- Hooks: `hooks:` in either config file, 8 events (incl. `on_turn_end` with `stopReason`); exit code 2 from `before_tool` / `before_turn_end` blocks; `on_failure: block` makes a failing `before_turn_loop` / `before_tool` hook block (see `docs/config.md`)
+- Session search: `/search <words>` (TUI) and the `session_search` tool search earlier sessions of the project through `chat_messages_fts` (migration V11)
 - Database: `~/.refio/data/database.sqlite` (SQLite, shared across projects); each project's RAG index in `~/.refio/data/rag/<folder>-<hash>.sqlite`
 
 ## Important Patterns
 
-- **Thin router pattern**: CoreApiRouter is a composition root (~300 LOC) that creates dependencies and exposes 14 domain routers. Callers use domain routers directly (e.g., `coreApiRouter.taskRouter.createTask()`). No facade methods - zero business logic in CoreApiRouter.
-- **StateFlow reactivity**: SessionManager exposes 19 StateFlows; UI observes via `Flow.collect`.
+- **Thin router pattern**: CoreApiRouter is a composition root (~360 LOC) that creates dependencies and exposes 14 domain routers. Callers use domain routers directly (e.g., `coreApiRouter.taskRouter.createTask()`). No facade methods - zero business logic in CoreApiRouter.
+- **StateFlow reactivity**: SessionManager exposes 20 StateFlows; UI observes via `Flow.collect`.
 - **Separate source trees**: Each module has its own `src/main/kotlin`. When adding new core files, ensure they don't depend on IntelliJ Platform APIs - the `:core` module has no IntelliJ dependency.
-- **Security layers**: PathSandbox restricts file ops to project root; CommandRule (regex-based ALLOW/BLOCK/ASK, defaults in CommandRuleDefaults) governs terminal commands; FileLimits enforces size/extension restrictions; NetworkPolicy is the single egress gate consulted by `WebSearchTool`, `FetchWebpageTool`, `HttpRequestTool`, the MCP HTTP transport and the embedding providers, so `general.no_egress_enabled` blocks all outbound traffic, not just LLM providers. ToolPermissionsService provides 3-level (ON/ASK/OFF) per-mode access control. ToolApprovalService handles user approval flow with session trust rules.
+- **Security layers**: PathSandbox restricts file ops to project root; CommandRule (regex-based ALLOW/BLOCK/ASK, defaults in CommandRuleDefaults, user lists `tools.command_allow_rules` / `tools.command_ask_rules`, edited in Settings > Tools and TUI `/rules allow|ask|block`) governs terminal commands: BLOCK refuses, ASK asks even at ON, ALLOW skips the ASK prompt only for lines `CommandPrefixPolicy.runsWithoutAsking` accepts (`CommandRuleApproval`); FileLimits enforces size/extension restrictions; NetworkPolicy is the single egress gate consulted by `WebSearchTool`, `FetchWebpageTool`, `HttpRequestTool`, the MCP HTTP transport and the embedding providers, so `general.no_egress_enabled` blocks all outbound traffic, not just LLM providers. ToolPermissionsService provides 3-level (ON/ASK/OFF) per-mode access control. ToolApprovalService handles user approval flow with session trust rules; approved command prefixes (`CommandPrefixPolicy`, per project, checked in `ToolApprovalService` before the prompt) let matching terminal commands skip the ASK prompt, and user BLOCK rules extend `CommandRuleDefaults` (TUI `/rules`). `ExecutionSandbox` confines code the model writes (`run_code`) in an OS sandbox on macOS (`sandbox-exec`) and Linux (`bwrap`): writes only in the project and a private temp dir, protected `.refio/`, `.git/hooks`, `AGENTS.md`, no credential reads, network unless no-egress; `run_terminal_command` and background processes run on the host unless `execution_isolation.scope=all_commands` (then in the same sandbox, network per no-egress, home build caches read-only, `execution_isolation.excluded_commands` run on the host; over ACP such a command runs locally instead of in the IDE terminal); MCP servers always run on the host.
 
 ---
 
 ## Documentation
 
 - [docs/onboarding.md](docs/onboarding.md) - Onboarding guide for new team members
-- [docs/files.md](docs/files.md) - Per-package file reference (606 main Kotlin files with 1-2 sentence descriptions)
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - Architecture overview
-- [docs/overview.md](docs/overview.md) - Technical architecture overview (~1500 lines)
+- [docs/files.md](docs/files.md) - Per-package file reference (740 main Kotlin files with 1-2 sentence descriptions)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - Architecture reference for contributors and advanced users, opening with a digest of recent notable changes
+- [docs/overview.md](docs/overview.md) - Technical architecture overview with the main flows hop by hop (~1760 lines); both architecture documents are kept current (user)
+- [docs/stack.md](docs/stack.md) - This project's rules for Kotlin, Exposed/SQLite and tests: where new files go, errors, keys, test conventions; read before writing or testing code
 - [docs/config.md](docs/config.md) - Configuration reference
 - [docs/planning/prd.md](docs/planning/prd.md) - Product Requirements Document
 - [docs/planning/prd-session.md](docs/planning/prd-session.md) - Session PRD
@@ -218,12 +227,12 @@ See [docs/files.md](docs/files.md) for the full per-package file reference.
 
 ### Behavioral Patterns
 - **Strategy** - `ChunkingStrategy` (Semantic vs Default); `CommandRule` actions (ALLOW / BLOCK / ASK); `EmbeddingProvider` (OpenAI vs Ollama); `TaskVerifier` (Noop vs LLM); `SubagentToolFilter` (whitelist vs blacklist).
-- **Observer** - `WorkflowEventListener` callbacks for UI; `AgentEventBus` SharedFlow subscriptions; StateFlow-based reactivity throughout (SessionManager 19 flows, TuiViewModel 20 flows).
+- **Observer** - `WorkflowEventListener` callbacks for UI; `AgentEventBus` SharedFlow subscriptions; StateFlow-based reactivity throughout (SessionManager 20 flows, TuiViewModel 20 flows).
 - **State Machine** - `AgentTurnLoop` iteration states; `EmbeddingCircuitBreaker` (CLOSED/OPEN/HALF_OPEN); `SubagentInvocation` lifecycle (RUNNING→SUCCESS/FAILED/CANCELLED).
 - **Template Method** - `BaseLLMAdapter` with `executeStandard`/`executeStreaming`; `ExtensionLanguageAnalyzer` with parsing utilities; `BaseBubbleRenderer` for bubble composition.
 - **Chain of Responsibility** - `JsonExtractor` tries multiple extraction strategies sequentially; `HierarchicalConfigLoader` merges config from multiple sources in priority order.
 - **Command** - `TuiAction` sealed class variants mapped from keybindings; `SlashCommand` definitions with prompt templates.
-- **Mediator** - `CoreSessionService` routes a message to ChatService (CHAT) or AgentTurnLoop (PLAN/AGENT); `SessionManager` mediates between UI and core services.
+- **Mediator** - `MessageTurnRunner` routes a message to ChatService (CHAT) or the long-task router / AgentTurnLoop (PLAN/AGENT) for all four front ends; `SessionManager` mediates between UI and core services.
 
 ### Resilience Patterns
 - **Circuit Breaker** - `EmbeddingCircuitBreaker` with CLOSED/OPEN/HALF_OPEN states and configurable cooldown.
@@ -253,3 +262,11 @@ See [docs/files.md](docs/files.md) for the full per-package file reference.
 - **Multi-Layout Composition** - Outer: `GridBagLayout` (responsive width); Vertical: `BoxLayout.Y_AXIS` (stacking); Horizontal: `FlowLayout` (controls/headers); Content: `BorderLayout` (markdown/code panels).
 - **MVVM (TUI)** - `TuiViewModel` (20 StateFlows → merged `TuiState`), `TuiRenderer` (compositor), `TuiInputHandler` (input dispatch).
 - **Message Bubble Router** - `ChatMessageBubbleRouter` dispatches to role-specific renderers; each renderer composes via `BaseBubbleRenderer` and `BubbleComponentFactory`.
+
+## Traps
+
+- A message is run by `MessageTurnRunner` for all four front ends; a front end only shows it. Slash commands (`/until`, `/goal`, ...) do not reach ACP: the text goes to the model as a prompt, so ACP runs rounds only on a task whose end condition was set elsewhere.
+- `<project>/.refio/config.yaml` passes through `ProjectConfigGate` in both of its readers (`HierarchicalConfigLoader.loadMergedConfig`, `ConfigDefaultsInitializer.materializeProjectConfig`): provider addresses, API keys, `tools.env_passthrough` and `general.no_egress_enabled: false` are always dropped, hooks, `verify.command` and `mcp:` unless the project is trusted. A new key that decides where data or keys go, or runs a command, must be added to the gate's lists. Trust comes from the provider attached to the loader (`ProjectTrustService.attach`) before a project router is created; a new place that builds a project router must attach it, or it runs as untrusted.
+- Processes the model starts get their environment through `ChildEnvironment` (secret-named variables removed); a new tool that starts processes must use it too. `CodeIntelligenceTool` and `CheckCodeTool` do not yet.
+- `general.execution_isolation`, `execution_isolation.extra_writable_roots`, `execution_isolation.scope` and `execution_isolation.excluded_commands` have no YAML accessor (Settings or `--config`); the sandbox backend is probed once per process (`ExecutionSandboxes.detect()`), so a newly installed bwrap needs a restart.
+- `apiVersion` / `languageVersion` are pinned to 1.9 while the compiler is 2.3.20: a language feature newer than 1.9 compiles nowhere in the project.

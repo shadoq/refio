@@ -12,10 +12,12 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.services.OllamaRequestGate
 import pl.jclab.refio.core.utils.GsonInstance.gson
+import java.util.concurrent.ConcurrentHashMap
 
 private val logger = dualLogger("OllamaDecisionClient")
 
@@ -26,6 +28,10 @@ private val logger = dualLogger("OllamaDecisionClient")
  *
  * The call shares [OllamaRequestGate] with chat requests to the same endpoint, so a judge call
  * waits for the main model instead of competing with it for the GPU.
+ *
+ * A model Ollama does not have (HTTP 404 "model ... not found") is reported once per process and
+ * endpoint as a warning; later calls for it fail at once with [DecisionModelMissingException]
+ * instead of repeating a request that cannot succeed.
  */
 class OllamaDecisionClient(
     private val endpoint: String,
@@ -42,6 +48,9 @@ class OllamaDecisionClient(
         source: String
     ): DecisionResult {
         val url = endpoint.trimEnd('/') + SYSTEMONE_PATH
+        if (missingKey(model) in missingModels) {
+            throw DecisionModelMissingException(missingModelMessage(model), firstReport = false)
+        }
         networkPolicy?.assertRemoteEgressAllowed("decision model", url, taskId)
 
         val requestJson = gson.toJson(buildRequest(model, state, questions, keepAliveSeconds))
@@ -64,6 +73,14 @@ class OllamaDecisionClient(
         val latencyMs = System.currentTimeMillis() - start
 
         if (!response.status.isSuccess()) {
+            if (isModelNotFound(response.status.value, body)) {
+                val first = missingModels.add(missingKey(model))
+                val message = missingModelMessage(model)
+                if (first) {
+                    logger.warn { "[OllamaDecisionClient] $message" }
+                }
+                throw DecisionModelMissingException(message, firstReport = first)
+            }
             val error = DecisionCallException(
                 "Ollama decision model $model returned HTTP ${response.status.value}: ${errorText(body)}",
                 httpStatus = response.status.value
@@ -94,11 +111,32 @@ class OllamaDecisionClient(
         httpClient.close()
     }
 
+    private fun missingKey(model: String) = endpoint.trimEnd('/') + "|" + model
+
+    private fun missingModelMessage(model: String) =
+        "Decision model $PROVIDER/$model is not available at ${endpoint.trimEnd('/')} (Ollama answered 404 'model not found'). " +
+            "Pull it with `ollama pull $model` or choose another decision model (Settings -> Models -> Decision, " +
+            "config key ${ConfigKeys.DECISION_MODEL.key}, YAML models.defaults.decision). " +
+            "Decision calls to it are skipped until Refio restarts."
+
     companion object {
         const val PROVIDER = "ollama"
         const val SYSTEMONE_PATH = "/v1/systemone"
         private const val REQUEST_TIMEOUT_MS = 120_000L
         private const val CONNECT_TIMEOUT_MS = 2_000L
+
+        /** `endpoint|model` pairs Ollama reported as missing in this process. */
+        private val missingModels: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /**
+         * Ollama's answer for an unknown model: 404 with `{"error":"model 'x' not found"}`. A 404
+         * without that text (an Ollama too old for the decision API) stays an ordinary error.
+         */
+        internal fun isModelNotFound(status: Int, body: String): Boolean {
+            if (status != 404) return false
+            val text = errorText(body).lowercase()
+            return "model" in text && "not found" in text
+        }
 
         private fun defaultHttpClient() = HttpClient(CIO) {
             engine {

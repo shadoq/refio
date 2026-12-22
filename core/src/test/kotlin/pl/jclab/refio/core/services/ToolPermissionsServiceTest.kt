@@ -2,6 +2,7 @@ package pl.jclab.refio.core.services
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import io.mockk.just
 import io.mockk.Runs
@@ -17,6 +18,7 @@ import pl.jclab.refio.core.tools.base.ToolMode
 import pl.jclab.refio.core.tools.base.ToolRegistry
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 
 class ToolPermissionsServiceTest {
@@ -183,6 +185,25 @@ class ToolPermissionsServiceTest {
 
             assertEquals(PermissionLevel.OFF, svc.getPermission("run_process_background", TaskMode.PLAN))
             assertEquals(PermissionLevel.ASK, svc.getPermission("run_process_background", TaskMode.AGENT))
+        }
+    }
+
+    @Nested
+    inner class ReadOnlyModeTests {
+
+        @Test
+        fun `read-only mode switches every writing tool off in AGENT and leaves reading tools as they are`() {
+            val readOnly = ToolPermissionsService(configRepository, toolRegistry, readOnlyMode = { true })
+
+            assertEquals(PermissionLevel.OFF, readOnly.getPermission("code_editing", TaskMode.AGENT))
+            assertEquals(PermissionLevel.OFF, readOnly.getPermission("run_terminal_command", TaskMode.AGENT))
+            assertEquals(PermissionLevel.ON, readOnly.getPermission("read_file", TaskMode.AGENT))
+            assertEquals(listOf("read_file"), readOnly.filterAvailableTools(allTools, TaskMode.AGENT).map { it.name })
+        }
+
+        @Test
+        fun `without read-only mode writing tools keep their level`() {
+            assertEquals(PermissionLevel.ON, service.getPermission("code_editing", TaskMode.AGENT))
         }
     }
 
@@ -498,6 +519,24 @@ class ToolPermissionsServiceTest {
 
             assertEquals(PermissionLevel.ASK, overridden.getPermission("code_editing", TaskMode.AGENT))
             assertEquals(PermissionLevel.OFF, overridden.getPermission("run_terminal_command", TaskMode.AGENT))
+        }
+
+        @Test
+        fun `changing one tool in Settings saves neither the run override nor the defaults`() {
+            every { configRepository.getWithPrecedence(any(), any()) } returns
+                stored("""{"tools":{"code_editing":{"planMode":"OFF","agentMode":"ASK"}}}""")
+            val saved = slot<String>()
+            every { configRepository.set(any(), capture(saved), any(), any(), any(), any()) } returns mockk(relaxed = true)
+            val overridden = ToolPermissionsService(
+                configRepository, toolRegistry,
+                runOverride = """{"run_terminal_command":{"planMode":"ON","agentMode":"ON"}}"""
+            )
+
+            overridden.setPermission("read_file", PermissionLevel.ON, PermissionLevel.ASK)
+
+            assertTrue(saved.captured.contains("code_editing"), saved.captured)
+            assertTrue(saved.captured.contains("read_file"), saved.captured)
+            assertFalse(saved.captured.contains("run_terminal_command"), "a one-run override must not become the saved setting: ${saved.captured}")
         }
 
         @Test

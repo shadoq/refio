@@ -4,7 +4,7 @@ import pl.jclab.refio.cli.tui.rendering.Frame
 import pl.jclab.refio.cli.tui.rendering.FrameState
 import pl.jclab.refio.cli.tui.rendering.TextFit
 import pl.jclab.refio.cli.tui.rendering.TuiRenderBuffer
-import pl.jclab.refio.cli.tui.state.FolderTrustRule
+import pl.jclab.refio.core.services.turn.FolderTrustRule
 import pl.jclab.refio.cli.tui.state.ToolRowStatus
 import pl.jclab.refio.cli.tui.state.TranscriptBuilder
 import pl.jclab.refio.cli.tui.state.TranscriptItem
@@ -16,6 +16,7 @@ import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
 import pl.jclab.refio.core.services.turn.ProposedChange
+import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
 
 /**
  * Approval asked for inside the conversation (at its end), not in a window over it: what the tool will do,
@@ -34,11 +35,20 @@ object ApprovalFrame {
 
     private const val INACTIVE_HINT = "The prompt has text: send or clear it to choose here."
 
-    fun isPending(state: TuiState): Boolean = state.pendingToolApproval != null || state.pendingApprovals.isNotEmpty()
+    fun isPending(state: TuiState): Boolean =
+        state.pendingToolApproval != null || state.pendingApprovals.isNotEmpty() || state.pendingProjectTrust != null
 
     /** The choice keys act only while the prompt is empty and the chat, not a panel, has the keys. */
     fun keysActive(state: TuiState): Boolean =
         state.inputBuffer.isEmpty() && !state.modelSelectorVisible && !(state.panelFocused && state.activeTab != TuiTab.CHAT)
+
+    /**
+     * False for the project trust question: it shows when the TUI opens, so the first letters the
+     * user types (`t` of "test ...") must reach the prompt, not trust the project for good. It is
+     * answered with ↑↓ and Enter only.
+     */
+    fun answersByLetter(state: TuiState): Boolean =
+        state.pendingToolApproval != null || state.pendingApprovals.isNotEmpty()
 
     fun choices(state: TuiState): List<Choice> {
         val agent = state.pendingApprovals.firstOrNull()
@@ -49,16 +59,30 @@ object ApprovalFrame {
                 Choice('n', "no"),
             )
         }
-        val req = state.pendingToolApproval ?: return emptyList()
+        val req = state.pendingToolApproval
+        if (req == null) {
+            if (state.pendingProjectTrust == null) return emptyList()
+            // The safe answer first: it is what a stray Enter picks.
+            return listOf(
+                Choice('n', "do not trust it: its commands stay off"),
+                Choice('s', "trust it for this session only"),
+                Choice('t', "trust this project"),
+            )
+        }
         val path = req.arguments["path"] as? String
+        val command = req.toolName in CommandPrefixPolicy.COMMAND_TOOLS
+        val prefix = req.commandPrefix?.let { CommandPrefixPolicy.display(it) }
         val allow = when {
+            command -> prefix?.let { "yes, and allow commands starting with `$it` for this session" }
+                ?: "yes (this command cannot become a rule, so only this once)"
             path == null -> "yes, and allow ${req.toolName} for this session"
             else -> FolderTrustRule.folderOf(path)?.let { "yes, and allow ${req.toolName} in $it for this session" }
                 ?: "yes (this path cannot become a folder rule, so only this once)"
         }
-        return listOf(
+        return listOfNotNull(
             Choice('y', "yes"),
             Choice('a', allow),
+            if (command && prefix != null) Choice('p', "yes, and do not ask about commands starting with `$prefix` in this project") else null,
             Choice('d', if (req.proposedChange != null) "open the full diff first" else "open the whole call first"),
             Choice('n', "no, tell refio what to change"),
         )
@@ -77,6 +101,7 @@ object ApprovalFrame {
         val inner = frame.innerSize(width, 5).first
         val agent = state.pendingApprovals.firstOrNull()
         val req = state.pendingToolApproval
+        val trust = state.pendingProjectTrust
         val active = keysActive(state)
         val all = choices(state)
         // Borders, the rule above the choices, the choices and the hint when the keys are inactive.
@@ -87,6 +112,7 @@ object ApprovalFrame {
                 val kind = if (req.proposedChange != null) "write" else "tool"
                 Triple("${glyphs.attention} approve $kind", "${req.toolName} is set to ASK in ${state.mode}", toolContent(req, inner, theme, glyphs, contentRows))
             }
+            trust != null -> Triple("${glyphs.attention} trust this project?", "its commands run with your rights", trustContent(trust, inner, theme, glyphs, contentRows))
             else -> return emptyList()
         }
         val rule = theme.style(glyphs.horizontal.repeat(inner.coerceAtMost(40)), fg = ThemeColor.FRAME)
@@ -94,7 +120,9 @@ object ApprovalFrame {
             val selected = active && i == state.approvalChoice.coerceIn(0, all.lastIndex)
             val marker = if (selected) theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) else " "
             val text = TextFit.truncateEnd(choice.label, (inner - 5).coerceAtLeast(1), glyphs.ellipsis)
-            marker + " " + theme.style(choice.key.toString(), fg = if (active) ThemeColor.WARN else ThemeColor.DIM, bold = active) + "  " +
+            // The trust question takes no letters (see [answersByLetter]), so it shows none.
+            val key = if (answersByLetter(state)) choice.key.toString() else " "
+            marker + " " + theme.style(key, fg = if (active) ThemeColor.WARN else ThemeColor.DIM, bold = active) + "  " +
                 theme.style(text, fg = if (selected) ThemeColor.ACCENT else if (active) ThemeColor.TEXT else ThemeColor.DIM, bold = selected)
         }
         val hint = if (active) null else theme.style(TextFit.truncateEnd(INACTIVE_HINT, inner, glyphs.ellipsis), fg = ThemeColor.DIM)
@@ -128,14 +156,41 @@ object ApprovalFrame {
         if (state.trustRules.isEmpty()) return listOf(theme.style(TextFit.truncateEnd("nothing yet: a adds a rule", width, glyphs.ellipsis), fg = ThemeColor.DIM))
         val nameWidth = state.trustRules.maxOf { it.toolName.length }.coerceAtMost((width / 2).coerceAtLeast(4))
         return state.trustRules.map { rule ->
+            val prefix = rule.commandPrefix
             val scope = when (val pattern = rule.argsPattern) {
-                null -> "everywhere"
+                null -> if (prefix != null) "commands starting with ${CommandPrefixPolicy.display(prefix)}" else "everywhere"
                 else -> FolderTrustRule.describe(pattern) ?: "matching ${pattern}"
             }
             val name = TuiRenderBuffer.fitToWidth(TextFit.truncateEnd(rule.toolName, nameWidth, glyphs.ellipsis), nameWidth)
             theme.style(glyphs.done, fg = ThemeColor.OK) + " " + theme.style(name, fg = ThemeColor.TEXT) + " " +
                 theme.style(TextFit.truncateMiddle(scope, (width - nameWidth - 3).coerceAtLeast(0), glyphs.ellipsis), fg = ThemeColor.DIM)
         }
+    }
+
+    /**
+     * What trusting the project lets run, each command in full where room allows, and what stays
+     * the same either way.
+     */
+    private fun trustContent(trust: pl.jclab.refio.core.security.ProjectTrust, inner: Int, theme: Theme, glyphs: Glyphs, maxRows: Int): List<String> {
+        val head = if (trust.changed) {
+            "The project's commands changed since you trusted it. Without trust they do not run:"
+        } else {
+            "This project brings commands that run without asking once you trust it. Without trust they do not run:"
+        }
+        val lines = TextFit.wrapWords(head, inner).map { theme.style(it, fg = ThemeColor.TEXT) }.toMutableList()
+        val footer = TextFit.wrapWords("Choose with ↑↓ and Enter. AGENTS.md, rules and skills load either way. /trust asks again, /trust off forgets the answer.", inner)
+            .map { theme.style(it, fg = ThemeColor.DIM) }
+        val room = (maxRows - lines.size - footer.size).coerceAtLeast(1)
+        val items = trust.items.flatMap { item ->
+            TextFit.wrapWords("${glyphs.attention} ${TuiRenderBuffer.cleanText(item)}", inner).ifEmpty { listOf("") }
+        }
+        lines += if (items.size <= room) {
+            items.map { theme.style(it, fg = ThemeColor.WARN) }
+        } else {
+            items.take((room - 1).coerceAtLeast(0)).map { theme.style(it, fg = ThemeColor.WARN) } +
+                theme.style(TextFit.truncateEnd("${glyphs.ellipsis} ${items.size - room + 1} more lines", inner, glyphs.ellipsis), fg = ThemeColor.DIM)
+        }
+        return lines + footer
     }
 
     private fun agentContent(agent: TuiPendingApproval, inner: Int, theme: Theme): List<String> {

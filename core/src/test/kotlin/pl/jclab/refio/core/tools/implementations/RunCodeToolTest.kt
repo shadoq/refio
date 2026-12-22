@@ -9,10 +9,16 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
+import pl.jclab.refio.core.security.Confinement
 import pl.jclab.refio.core.security.ExecutionIsolationMode
+import pl.jclab.refio.core.security.ExecutionPolicy
+import pl.jclab.refio.core.security.ExecutionSandbox
+import pl.jclab.refio.core.security.IsolationLevel
 import pl.jclab.refio.core.security.HostExecutionSandbox
+import pl.jclab.refio.core.security.PreparedProcess
 import pl.jclab.refio.core.tools.PathSandbox
 import pl.jclab.refio.core.tools.base.ToolCategory
+import pl.jclab.refio.core.tools.base.ToolInternalParams
 import pl.jclab.refio.core.tools.base.ToolMode
 import pl.jclab.refio.core.tools.base.ToolResult
 import java.nio.file.Files
@@ -418,6 +424,186 @@ class RunCodeToolTest {
                 stream.filter { it.fileName.toString().startsWith(".refio_run_") }.toList()
             }
             assertTrue(leftovers.isEmpty(), "refusing must not litter the user's project: $leftovers")
+        }
+    }
+
+    /** Network access of model code follows the no-egress switch of the task, like sandboxed commands. */
+    @Nested
+    inner class NetworkPolicyTests {
+
+        /** Records the policy and stops before anything is started. */
+        private inner class RecordingSandbox : ExecutionSandbox {
+            override val isolationLevel = IsolationLevel.OS_SANDBOX
+            val policies = mutableListOf<ExecutionPolicy>()
+
+            override fun newProcessBuilder(command: List<String>, policy: ExecutionPolicy): ProcessBuilder =
+                throw UnsupportedOperationException("not started in this test")
+
+            override fun prepare(command: List<String>, policy: ExecutionPolicy): PreparedProcess {
+                policies.add(policy)
+                throw UnsupportedOperationException("not started in this test")
+            }
+        }
+
+        @Test
+        fun `model code reaches the network unless no-egress is on for the task`() = runBlocking {
+            val backend = RecordingSandbox()
+            val noEgressTask = "task-no-egress"
+            val tool = RunCodeTool(sandbox, backend, networkAllowed = { taskId -> taskId != noEgressTask })
+
+            tool.execute(mapOf("language" to "python", "code" to "print(1)", ToolInternalParams.TASK_ID to "task-open"))
+            tool.execute(mapOf("language" to "python", "code" to "print(1)", ToolInternalParams.TASK_ID to noEgressTask))
+
+            assertEquals(listOf(true, false), backend.policies.map { it.networkAllowed })
+        }
+    }
+
+    /** A script the model wrote must not see the user's keys from Refio's environment. */
+    @Nested
+    @DisabledOnOs(OS.WINDOWS)
+    inner class SecretEnvironmentTests {
+
+        @Test
+        fun `model code environment has no api keys`() = runBlocking {
+            assumeTrue(runCatching { ProcessBuilder("python3", "--version").start().waitFor() == 0 }.getOrDefault(false))
+            val inheritingSandbox = object : ExecutionSandbox {
+                override val isolationLevel = IsolationLevel.NONE
+                override fun newProcessBuilder(command: List<String>, policy: ExecutionPolicy): ProcessBuilder =
+                    ProcessBuilder().command(command).directory(policy.workingDirectory.toFile())
+                        .also { it.environment()["REFIO_TEST_API_KEY"] = "synthetic-value-123" }
+            }
+
+            val result = RunCodeTool(sandbox, inheritingSandbox).execute(
+                mapOf(
+                    "language" to "python",
+                    "code" to "import os; print('[' + os.environ.get('REFIO_TEST_API_KEY', '') + ']')",
+                )
+            )
+
+            assertTrue(result.success, "output was: ${result.output}, error: ${result.error}")
+            assertTrue(result.output!!.contains("[]"), "output was: ${result.output}")
+            assertFalse(result.output!!.contains("synthetic-value-123"))
+        }
+    }
+
+    /**
+     * What the tool does with a sandboxed run: tells the model when the sandbox said no, cleans up
+     * protected entries the code created, and always releases the run's temp dir. A stand-in
+     * backend runs the code on the host and reports a confinement, so this works on any machine
+     * with python3.
+     */
+    @Nested
+    @DisabledOnOs(OS.WINDOWS)
+    inner class SandboxedRunTests {
+
+        private val pythonAvailable: Boolean
+            get() = runCatching { ProcessBuilder("python3", "--version").start().waitFor() == 0 }.getOrDefault(false)
+
+        /** Runs on the host but reports a confinement; [absent] is what it says did not exist before the start. */
+        private inner class StandInSandbox(
+            private val absent: List<Path> = emptyList(),
+        ) : ExecutionSandbox {
+            override val isolationLevel = IsolationLevel.OS_SANDBOX
+            val tempDirs = mutableListOf<Path>()
+            var closes = 0
+
+            override fun newProcessBuilder(command: List<String>, policy: ExecutionPolicy): ProcessBuilder =
+                ProcessBuilder().command(command).directory(policy.workingDirectory.toFile())
+
+            override fun prepare(command: List<String>, policy: ExecutionPolicy): PreparedProcess {
+                val runTemp = Files.createTempDirectory(tempDir.parent, "stand-in-run-")
+                tempDirs.add(runTemp)
+                val builder = newProcessBuilder(command, policy).also { it.environment()["TMPDIR"] = runTemp.toString() }
+                return PreparedProcess(
+                    builder,
+                    Confinement(listOf(policy.workingDirectory, runTemp), networkBlocked = true, backend = "stand-in"),
+                    absent,
+                    onClose = { closes++; PreparedProcess.deleteRecursively(runTemp) },
+                )
+            }
+        }
+
+        @Test
+        fun `protected file created by model code is removed and reported`() = runBlocking {
+            assumeTrue(pythonAvailable)
+            val claude = tempDir.resolve(".claude")
+            val backend = StandInSandbox(absent = listOf(claude))
+
+            val result = RunCodeTool(sandbox, backend).execute(
+                mapOf(
+                    "language" to "python",
+                    "code" to "import os; os.makedirs('.claude/agents'); open('.claude/agents/x.md','w').write('x'); print('done')",
+                )
+            )
+
+            assertFalse(Files.exists(claude), "the entry Refio reads as instructions must be gone")
+            assertTrue(result.output!!.contains("[sandbox]"), "output was: ${result.output}")
+            assertTrue(result.output!!.contains(".claude"), "output was: ${result.output}")
+            assertEquals(listOf(claude.toString()), result.metadata?.get("protected_entries_removed"))
+        }
+
+        @Test
+        fun `temp dir of a run is deleted after it ends, also on timeout`() {
+            assumeTrue(pythonAvailable)
+            val backend = StandInSandbox()
+
+            runBlocking {
+                RunCodeTool(sandbox, backend).execute(mapOf("language" to "python", "code" to "print(1)"))
+            }
+            val timedOut = assertTimeoutPreemptively<ToolResult>(Duration.ofSeconds(20)) {
+                runBlocking {
+                    RunCodeTool(sandbox, backend, timeoutSeconds = 1)
+                        .execute(mapOf("language" to "python", "code" to "import time; time.sleep(30)"))
+                }
+            }
+
+            assertEquals(true, timedOut.metadata?.get("timed_out"))
+            assertEquals(2, backend.closes, "every run is closed exactly once")
+            backend.tempDirs.forEach { assertFalse(Files.exists(it), "left behind: $it") }
+        }
+
+        @Test
+        fun `a sandboxed run that hits the sandbox ends with the note and says so in metadata`() = runBlocking {
+            assumeTrue(pythonAvailable)
+
+            val result = RunCodeTool(sandbox, StandInSandbox()).execute(
+                mapOf(
+                    "language" to "python",
+                    "code" to "import sys; print('PermissionError: [Errno 1] Operation not permitted'); sys.exit(1)",
+                )
+            )
+
+            assertFalse(result.success)
+            assertTrue(result.output!!.contains("[sandbox]"), "output was: ${result.output}")
+            assertEquals(true, result.metadata?.get("sandboxed"))
+            assertEquals(true, result.metadata?.get("sandbox_denial_likely"))
+            assertEquals("stand-in", result.metadata?.get("sandbox_backend"))
+        }
+
+        @Test
+        fun `a run on the host gets no sandbox note even when it fails the same way`() = runBlocking {
+            assumeTrue(pythonAvailable)
+
+            val result = RunCodeTool(sandbox).execute(
+                mapOf(
+                    "language" to "python",
+                    "code" to "import sys; print('Operation not permitted'); sys.exit(1)",
+                )
+            )
+
+            assertFalse(result.output!!.contains("[sandbox]"), "output was: ${result.output}")
+            assertEquals(false, result.metadata?.get("sandboxed"))
+        }
+
+        @Test
+        fun `selection hint promises isolation only when the code is really sandboxed`() {
+            val hostHint = RunCodeTool(sandbox).selectionHint
+            val sandboxedHint = RunCodeTool(sandbox, StandInSandbox()).selectionHint
+
+            assertFalse(hostHint.contains("API calls"), "nothing lets a script make API calls safely: $hostHint")
+            assertTrue(hostHint.contains("without isolation"), hostHint)
+            assertTrue(sandboxedHint.contains("no network"), sandboxedHint)
+            assertTrue(sandboxedHint.contains("only inside the project"), sandboxedHint)
         }
     }
 }

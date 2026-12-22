@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.llm
 
+import pl.jclab.refio.core.llm.adapters.InfergenicAdapter
 import pl.jclab.refio.core.llm.adapters.OllamaAdapter
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ConfigService
@@ -32,6 +33,9 @@ object ProviderToolSupport {
      * have run first.
      */
     fun cached(provider: String, model: String, configService: ConfigService?): Boolean? {
+        if (provider.equals(InfergenicAdapter.PROVIDER, ignoreCase = true)) {
+            return InfergenicAdapter.cachedToolSupport(InfergenicAdapter.endpoint(configService), model)
+        }
         if (!provider.equals("ollama", ignoreCase = true)) return null
         return answers[key(provider, endpointFor(configService), model)]
     }
@@ -42,10 +46,12 @@ object ProviderToolSupport {
     /**
      * Ask the provider whether [model] supports native tool calls, once per model per process.
      *
-     * Only Ollama can be asked today; every other provider returns null, which leaves the decision
-     * exactly where it was before. One request per model, not per iteration.
+     * Ollama is asked per model; Infergenic answers from its model list (one list request when the
+     * list was not read yet). Every other provider returns null, which leaves the decision exactly
+     * where it was before. One request per model, not per iteration.
      */
     suspend fun probe(provider: String, model: String, configService: ConfigService?): Boolean? {
+        if (provider.equals(InfergenicAdapter.PROVIDER, ignoreCase = true)) return probeInfergenic(model, configService)
         if (!provider.equals("ollama", ignoreCase = true)) return null
         val adapter = OllamaAdapter(configService = configService)
         val endpoint = adapter.endpoint()
@@ -60,6 +66,26 @@ object ProviderToolSupport {
                 "(capabilities=$capabilities)"
         }
         return supported
+    }
+
+    private suspend fun probeInfergenic(model: String, configService: ConfigService?): Boolean? {
+        val adapter = InfergenicAdapter(configService = configService)
+        val endpoint = adapter.endpoint()
+        InfergenicAdapter.cachedToolSupport(endpoint, model)?.let { return it }
+        return try {
+            adapter.listModels()
+            InfergenicAdapter.cachedToolSupport(endpoint, model).also { supported ->
+                logger.info { "[PROVIDER_TOOLS] infergenic/$model at $endpoint reports tools=$supported" }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Could not ask: the decision stays where it was, and the next turn asks again.
+            logger.warn { "[PROVIDER_TOOLS] infergenic model list unavailable at $endpoint: ${e.message}" }
+            null
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { adapter.close() } }
+        }
     }
 
     /** Test-only: forget every cached answer. */

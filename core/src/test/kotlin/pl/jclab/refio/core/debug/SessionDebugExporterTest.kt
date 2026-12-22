@@ -384,6 +384,33 @@ class SessionDebugExporterTest {
     }
 
     @Test
+    fun `each call says how it got permission to run, so an e2e run can check it`() {
+        val byRule = subtask(orderIndex = 1).copy(status = TaskStatus.SUCCESS, requiresApproval = true, approvalStatus = ApprovalStatus.AUTO_APPROVED)
+        val refused = subtask(orderIndex = 2, errorMessage = "Not permitted: no").copy(status = TaskStatus.FAILED, requiresApproval = true, approvalStatus = ApprovalStatus.SKIPPED)
+        val notAsked = subtask(orderIndex = 3).copy(status = TaskStatus.SUCCESS, approvalStatus = ApprovalStatus.NOT_REQUIRED)
+        stub(
+            subtasks = listOf(byRule, refused, notAsked),
+            messages = listOf(
+                msg(
+                    MessageRole.ASSISTANT, "working",
+                    toolCalls = listOf(
+                        ToolCallData(id = "c1", name = "run_terminal_command", arguments = "{\"command\":\"npm test\"}"),
+                        ToolCallData(id = "c2", name = "run_terminal_command", arguments = "{\"command\":\"rm x\"}"),
+                        ToolCallData(id = "c3", name = "run_terminal_command", arguments = "{\"command\":\"ls\"}"),
+                    ),
+                ),
+                msg(MessageRole.TOOL, "ok").copy(toolCallId = "c1", subtaskId = byRule.id),
+                msg(MessageRole.TOOL, "Error: not permitted").copy(toolCallId = "c2", subtaskId = refused.id),
+                msg(MessageRole.TOOL, "a b").copy(toolCallId = "c3", subtaskId = notAsked.id),
+            )
+        )
+        val details = exporter.export("t1", SessionDebugOptions.forLevel(DebugLevel.STANDARD))
+            .conversation.first().toolCallDetails
+
+        assertEquals(listOf("approved_by_rule", "refused", "not_asked"), details.map { it.approval })
+    }
+
+    @Test
     fun `a steering nudge is recognisable without matching its English text`() {
         stub(
             messages = listOf(

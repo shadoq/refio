@@ -201,8 +201,10 @@ class TurnLLMCaller(
     }
 
     fun resolveResponseFormat(mode: TaskMode, provider: String?): Map<String, String>? {
+        // Infergenic refuses response_format next to tools, and AGENT turns send tools.
         val isLocalProvider = provider.equals("ollama", ignoreCase = true) ||
-            provider.equals("lmstudio", ignoreCase = true)
+            provider.equals("lmstudio", ignoreCase = true) ||
+            provider.equals("infergenic", ignoreCase = true)
 
         return when {
             mode == TaskMode.CHAT -> null

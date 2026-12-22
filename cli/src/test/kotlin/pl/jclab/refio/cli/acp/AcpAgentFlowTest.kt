@@ -39,7 +39,6 @@ class AcpAgentFlowTest {
     ) : AcpBackend {
         override val approvals = ToolApprovalService()
         var openedAt: Path? = null
-        val finished = mutableListOf<TurnResult?>()
         var runner: CommandRunner? = null
         val stored = mutableMapOf<String, Pair<TaskMode, List<AcpHistoryEntry>>>()
         val turnRefs = mutableListOf<List<ContextReference>>()
@@ -63,7 +62,8 @@ class AcpAgentFlowTest {
             return script(taskId, listener)
         }
 
-        override fun markFinished(taskId: String, result: TurnResult?) { finished += result }
+        var notice: String? = null
+        override fun trustNotice(): String? = notice
         override fun close() {}
 
         suspend fun ask(taskId: String, toolCallId: String, tool: String, args: Map<String, Any>): ApprovalDecision =
@@ -116,6 +116,27 @@ class AcpAgentFlowTest {
     }
 
     @Test
+    fun `the first answer of a session says which project commands stayed off, later answers do not`(@TempDir cwd: Path) = runBlocking<Unit> {
+        val backend = ScriptedBackend { _, _ -> done("Done.") }
+        backend.notice = "This project's own commands did not run because the project is not trusted: verify.command - make."
+        AcpTestClient().use { client ->
+            val session = openSession(client, backend, cwd)
+            client.request(3, "session/prompt", promptParams(session, "First"))
+            val first = client.readUntil { it.isResponse(3) }
+            client.request(4, "session/prompt", promptParams(session, "Second"))
+            val second = client.readUntil { it.isResponse(4) }
+
+            val firstTexts = first.filter { it.updateKind() == "agent_message_chunk" }
+                .map { it.obj("params").obj("update").obj("content").str("text").orEmpty() }
+            val secondTexts = second.filter { it.updateKind() == "agent_message_chunk" }
+                .map { it.obj("params").obj("update").obj("content").str("text").orEmpty() }
+            assertEquals(2, firstTexts.size)
+            assertTrue(firstTexts.first().contains("not trusted"), firstTexts.first())
+            assertEquals(listOf("Done."), secondTexts)
+        }
+    }
+
+    @Test
     fun `rejecting one call in the IDE lets the turn continue with a denial`(@TempDir cwd: Path) = runBlocking<Unit> {
         var decision: ApprovalDecision? = null
         val backend = ScriptedBackend { taskId, _ ->
@@ -137,11 +158,11 @@ class AcpAgentFlowTest {
     }
 
     @Test
-    fun `always allow is asked once per tool, the next call of that tool runs without a prompt`(@TempDir cwd: Path) = runBlocking<Unit> {
+    fun `always allow for a command is asked once, the next command starting with the same words runs without a prompt`(@TempDir cwd: Path) = runBlocking<Unit> {
         val decisions = mutableListOf<ApprovalDecision>()
         val backend = ScriptedBackend { taskId, _ ->
             decisions += ask(taskId, "c1", "run_terminal_command", mapOf("command" to "gradle test"))
-            decisions += ask(taskId, "c2", "run_terminal_command", mapOf("command" to "gradle build"))
+            decisions += ask(taskId, "c2", "run_terminal_command", mapOf("command" to "gradle test --info"))
             done("Both ran.")
         }
         AcpTestClient().use { client ->

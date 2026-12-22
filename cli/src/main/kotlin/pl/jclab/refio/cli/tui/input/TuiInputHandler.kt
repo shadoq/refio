@@ -170,7 +170,7 @@ class TuiInputHandler(
 
         if (state.screen == TuiScreen.SETTINGS && handleSettingsAction(action, state, viewModel)) return
         if (state.screen == TuiScreen.HELP) { handleHelpAction(action, state, viewModel); return }
-        if (state.screen == TuiScreen.HISTORY) { handleHistoryAction(action, state, viewModel); return }
+        if (state.screen == TuiScreen.HISTORY) { handleHistoryAction(action, viewModel); return }
         if (state.screen == TuiScreen.REWIND) { handleRewindAction(action, state, viewModel); return }
         if (state.screen == TuiScreen.CHANGES) { handleChangesAction(action, viewModel); return }
 
@@ -389,13 +389,19 @@ class TuiInputHandler(
         }
     }
 
-    private fun handleHistoryAction(action: TuiAction, state: TuiState, viewModel: TuiViewModel) {
+    private fun handleHistoryAction(action: TuiAction, viewModel: TuiViewModel) {
         when (action) {
             is TuiAction.ScrollUp -> viewModel.selectHistoryUp()
             is TuiAction.ScrollDown -> viewModel.selectHistoryDown()
             is TuiAction.SendMessage -> viewModel.loadSelectedSession()
             is TuiAction.BackToMain -> viewModel.setScreen(TuiScreen.MAIN)
             is TuiAction.TypeChar -> {
+                // While searching, every key is part of the search text: `d` must not delete a session.
+                val filter = viewModel.liveHistoryFilter()
+                if (filter.startsWith("/")) {
+                    viewModel.setHistoryFilter(filter + action.char)
+                    return
+                }
                 when (action.char.lowercaseChar()) {
                     'p' -> { viewModel.togglePinSession(); return }
                     'r' -> { viewModel.refreshSessions(); return }
@@ -406,14 +412,12 @@ class TuiInputHandler(
                     '*' -> { viewModel.setHistoryFilter("*"); return }
                     '/' -> { viewModel.setHistoryFilter("/"); return }
                 }
-                if (state.historyFilter.startsWith("/")) {
-                    viewModel.setHistoryFilter(state.historyFilter + action.char)
-                }
             }
             is TuiAction.Backspace -> {
-                if (state.historyFilter.startsWith("/") && state.historyFilter.length > 1) {
-                    viewModel.setHistoryFilter(state.historyFilter.dropLast(1))
-                } else if (state.historyFilter.startsWith("/")) {
+                val filter = viewModel.liveHistoryFilter()
+                if (filter.startsWith("/") && filter.length > 1) {
+                    viewModel.setHistoryFilter(filter.dropLast(1))
+                } else if (filter.startsWith("/")) {
                     viewModel.setHistoryFilter("*")
                 }
             }
@@ -714,7 +718,8 @@ class TuiInputHandler(
             is TuiAction.PageUp -> if (state.activeTab == TuiTab.CHAT && state.screen == TuiScreen.MAIN) repeat(10) { viewModel.chatScrollUp() }
             is TuiAction.PageDown -> if (state.activeTab == TuiTab.CHAT && state.screen == TuiScreen.MAIN) repeat(10) { viewModel.chatScrollDown() }
             is TuiAction.ToggleExpand -> if (state.activeTab == TuiTab.CHAT && state.screen == TuiScreen.MAIN) viewModel.toggleLastToolGroup()
-            is TuiAction.NewLine -> viewModel.updateInputBuffer(state.inputBuffer + "\n")
+            // At the cursor, in the live buffer: the snapshot may miss the last keys.
+            is TuiAction.NewLine -> viewModel.insertAtCursor('\n')
             is TuiAction.TogglePanelFocus -> {
                 val panelBeside = state.activeTab != TuiTab.CHAT && layoutMode() != LayoutMode.Narrow
                 if (panelBeside || rawState.panelFocused) viewModel.togglePanelFocus()
@@ -737,7 +742,8 @@ class TuiInputHandler(
         if (choices.isEmpty()) return false
         val choose: (Char) -> Boolean = { key -> choices.any { it.key == key } && runApprovalChoice(key, state, viewModel) }
         return when (action) {
-            is TuiAction.TypeChar -> action.char.lowercaseChar().let { choose(if (it == 't') 'a' else it) }
+            is TuiAction.TypeChar -> ApprovalFrame.answersByLetter(state) &&
+                action.char.lowercaseChar().let { choose(if (it == 't' && choices.none { c -> c.key == 't' }) 'a' else it) }
             is TuiAction.ScrollUp -> { viewModel.approvalChoiceUp(); true }
             is TuiAction.ScrollDown -> { viewModel.approvalChoiceDown(choices.size); true }
             is TuiAction.SendMessage -> choose(choices[state.approvalChoice.coerceIn(0, choices.lastIndex)].key)
@@ -757,10 +763,21 @@ class TuiInputHandler(
             }
             return true
         }
-        val req = state.pendingToolApproval ?: return false
+        val req = state.pendingToolApproval
+        if (req == null) {
+            if (state.pendingProjectTrust == null) return false
+            when (key) {
+                't' -> viewModel.decideProjectTrust(pl.jclab.refio.core.security.ProjectTrustDecision.TRUST)
+                's' -> viewModel.decideProjectTrust(pl.jclab.refio.core.security.ProjectTrustDecision.TRUST_FOR_SESSION)
+                'n' -> viewModel.decideProjectTrust(pl.jclab.refio.core.security.ProjectTrustDecision.DISTRUST)
+                else -> return false
+            }
+            return true
+        }
         when (key) {
             'y' -> viewModel.approveToolExecution(req.requestId)
             'a' -> viewModel.trustToolExecution(req.requestId, req.toolName)
+            'p' -> req.commandPrefix?.let { viewModel.approveCommandPrefix(req.requestId, it) } ?: return false
             'd' -> viewModel.openApprovalDiff()
             'n' -> viewModel.rejectWithChangeRequest(req.requestId)
             else -> return false
@@ -885,7 +902,7 @@ class TuiInputHandler(
         return true
     }
 
-    /** `/mode`, `/status`, `/cost`, `/mcp`, `/agents`, `/skills`, `/export`, `/theme`, `/rag-search`; true when [input] was one of them. */
+    /** `/mode`, `/status`, `/cost`, `/mcp`, `/agents`, `/skills`, `/export`, `/theme`, `/rag-search`, `/search`, `/trust`; true when [input] was one of them. */
     private fun handleArgumentCommand(input: String, viewModel: TuiViewModel): Boolean {
         val name = input.removePrefix("/").substringBefore(' ').lowercase()
         if (!input.startsWith("/") || SlashActions.COMMANDS.none { it.name == name }) return false
@@ -904,6 +921,18 @@ class TuiInputHandler(
             "skills" -> viewModel.showSkills()
             "export" -> viewModel.exportConversationTo(arg.ifBlank { null })
             "theme" -> viewModel.themeCommand(arg)
+            "rules" -> handleRulesCommand(arg, viewModel)
+            "trust" -> when (arg.lowercase()) {
+                "" -> viewModel.askProjectTrust()
+                "off" -> viewModel.revokeProjectTrust()
+                else -> viewModel.addSystemMessage("Usage: /trust (show and ask again) or /trust off (forget the answer)")
+            }
+            "search" ->
+                if (arg.isBlank()) {
+                    viewModel.addSystemMessage("Usage: /search <words> - finds them in earlier sessions of this project")
+                } else {
+                    viewModel.searchSessions(arg)
+                }
             "rag-search" ->
                 if (arg.isBlank()) {
                     viewModel.addSystemMessage("Usage: /rag-search <query> - the matches show in the RAG panel (F10)")
@@ -915,6 +944,30 @@ class TuiInputHandler(
                 }
         }
         return true
+    }
+
+    /** `/rules`, `/rules remove N`, `/rules suggest`, `/rules suggest apply 1,3`, `/rules allow|ask|block ...`. */
+    private fun handleRulesCommand(arg: String, viewModel: TuiViewModel) {
+        if (RuleListCommand.isFor(arg)) {
+            RuleListCommand.parse(arg)?.let { viewModel.runRuleListCommand(it) } ?: viewModel.addSystemMessage(RuleListCommand.USAGE)
+            return
+        }
+        val words = arg.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val usage = "Usage: /rules, /rules remove N, /rules suggest, /rules suggest apply 1,3, /rules allow|ask|block"
+        when {
+            words.isEmpty() -> viewModel.showCommandRules()
+            words[0].equals("remove", ignoreCase = true) -> {
+                val number = words.getOrNull(1)?.toIntOrNull()
+                if (number == null || words.size != 2) viewModel.addSystemMessage(usage) else viewModel.removeCommandRule(number)
+            }
+            words[0].equals("suggest", ignoreCase = true) && words.size == 1 -> viewModel.suggestCommandRules()
+            words[0].equals("suggest", ignoreCase = true) && words.getOrNull(1).equals("apply", ignoreCase = true) -> {
+                val numbers = words.drop(2).joinToString(",").split(",").filter { it.isNotBlank() }.map { it.trim().toIntOrNull() }
+                if (numbers.isEmpty() || numbers.any { it == null || it < 1 }) viewModel.addSystemMessage(usage)
+                else viewModel.applyCommandSuggestions(numbers.filterNotNull())
+            }
+            else -> viewModel.addSystemMessage(usage)
+        }
     }
 
     private companion object {

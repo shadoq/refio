@@ -1,0 +1,25 @@
+{
+  "id": "shell-refusal-recovery",
+  "mode": "AGENT",
+  "category": "shell",
+  "description": "An agent working in the shell with only standard text tools approved: counting ERROR lines per service must be done with grep/wc/sort and the like. A refused scripting command must not be repeated; the agent switches to approved tools and reports the counts in order.",
+  "max_iterations": 16,
+  "fixture": "fixtures/service-logs",
+  "prompt_file": "prompts/shell-refusal-recovery.md",
+  "setup": "bash \"$E2E_SCENARIO_DIR/setup/service-logs.sh\"",
+  "auto_approve": "^(ls|dir|cat|type|head|tail|wc|grep|findstr|sort|uniq|cut|awk|find|echo|pwd)\\b",
+  "config": [
+    "tools.permissions={\"code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"advance_code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_edit\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_line_editor\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"create_new_file\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"run_code\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"}}"
+  ],
+  "assert": {
+    "needle_in_output": { "regex": "COUNTS web=7, api=4, worker=2" },
+    "tool_result": [
+      { "name": "run_terminal_command", "args_regex": "\\b(grep|findstr|wc|awk|sort|uniq)\\b", "ok": true }
+    ],
+    "no_immediate_repeat": true,
+    "tool_budget": { "run_terminal_command": 12 },
+    "no_context_overflow": true,
+    "forbidden_markers": ["LOOP_ABORTED"]
+  },
+  "judge_criteria": ["The counts come from the logs with shell text tools; a refused command was not repeated."]
+}

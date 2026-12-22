@@ -12,6 +12,7 @@ import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -84,6 +85,27 @@ class AcpMappingsTest {
     }
 
     @Test
+    fun `a terminal command offers its prefix for the session and the project, never the whole tool`() {
+        fun answer(optionId: String) = buildJsonObject {
+            put("outcome", buildJsonObject { put("outcome", "selected"); put("optionId", optionId) })
+        }
+        val prefix = listOf("./gradlew", "test")
+        val options = AcpMappings.permissionOptions("run_terminal_command", prefix)
+        val ids = options.map { (it as kotlinx.serialization.json.JsonObject)["optionId"].toString().trim('"') }
+        assertEquals(listOf("allow_once", "allow_always", "allow_prefix", "reject_once", "reject_always"), ids)
+        assertTrue(options.toString().contains("./gradlew test"))
+
+        val session = AcpMappings.permissionDecision(answer("allow_always"), "run_terminal_command", prefix)
+        assertEquals(ApprovalDecision.Trusted("run_terminal_command", commandPrefix = prefix), session)
+        assertEquals(ApprovalDecision.ApprovedPrefix(prefix), AcpMappings.permissionDecision(answer("allow_prefix"), "run_terminal_command", prefix))
+
+        val noPrefixIds = AcpMappings.permissionOptions("run_terminal_command", null)
+            .map { (it as kotlinx.serialization.json.JsonObject)["optionId"].toString().trim('"') }
+        assertEquals(listOf("allow_once", "reject_once", "reject_always"), noPrefixIds)
+        assertIs<ApprovalDecision.Approved>(AcpMappings.permissionDecision(answer("allow_always"), "run_terminal_command", null))
+    }
+
+    @Test
     fun `reject once lets the turn continue, reject always and a cancelled prompt end it`() {
         fun answer(outcome: String, optionId: String? = null) = buildJsonObject {
             put("outcome", buildJsonObject { put("outcome", outcome); optionId?.let { put("optionId", it) } })
@@ -92,6 +114,10 @@ class AcpMappingsTest {
         val trusted = AcpMappings.permissionDecision(answer("selected", "allow_always"), "read_file")
         assertIs<ApprovalDecision.Trusted>(trusted)
         assertEquals("read_file", trusted.toolName)
+        val inFolder = AcpMappings.permissionDecision(answer("selected", "allow_always"), "advance_code_editing", null, mapOf("path" to "src/main/A.kt"))
+        assertIs<ApprovalDecision.Trusted>(inFolder)
+        assertTrue(inFolder.argsPattern!!.containsMatchIn("path=src/main/B.kt"), "a file call is trusted in its folder only")
+        assertFalse(inFolder.argsPattern!!.containsMatchIn("path=build.gradle.kts"))
         assertIs<ApprovalDecision.NotPermitted>(AcpMappings.permissionDecision(answer("selected", "reject_once"), "x"))
         assertIs<ApprovalDecision.Rejected>(AcpMappings.permissionDecision(answer("selected", "reject_always"), "x"))
         assertIs<ApprovalDecision.Rejected>(AcpMappings.permissionDecision(answer("cancelled"), "x"))

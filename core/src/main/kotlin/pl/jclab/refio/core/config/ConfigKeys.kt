@@ -211,6 +211,68 @@ object ConfigKeys {
     )
 
     /**
+     * Directories, besides the project, that code run with `run_code` may write to under the OS
+     * sandbox. Comma-separated absolute paths. No YAML accessor on purpose: a cloned project must not
+     * be able to widen the sandbox, so it is set in Settings or with `--config` only.
+     */
+    val EXECUTION_ISOLATION_EXTRA_WRITABLE_ROOTS = ConfigKey(
+        key = "execution_isolation.extra_writable_roots",
+        parser = { raw ->
+            raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        },
+        default = emptyList(),
+        serializer = { it.joinToString(",") },
+    )
+
+    /**
+     * Which processes the OS sandbox confines: `model_code` (default, only `run_code`) or
+     * `all_commands` (also `run_terminal_command` and background processes, with writes allowed in
+     * the build-tool caches and the network following no-egress). No YAML accessor, like the other
+     * isolation keys: a cloned project must not be able to change what runs where.
+     */
+    val EXECUTION_ISOLATION_SCOPE = ConfigKey(
+        key = "execution_isolation.scope",
+        parser = { it.trim().lowercase().takeIf { v -> v in setOf("model_code", "all_commands") } },
+        default = "model_code"
+    )
+
+    /**
+     * Commands that run on the host even with `execution_isolation.scope=all_commands`: regular
+     * expressions matched against the whole command, case ignored, like ALLOW command rules; a
+     * command with `;`, `&&`, a pipe, a substitution or a redirection never matches. Stored as a JSON
+     * list of strings, or one pattern per line. A pattern that is not a valid or safe regular
+     * expression is left out. No YAML accessor: a cloned project must not be able to take commands
+     * out of the sandbox.
+     */
+    val EXECUTION_ISOLATION_EXCLUDED_COMMANDS = ConfigKey(
+        key = "execution_isolation.excluded_commands",
+        parser = { raw -> parseExcludedCommands(raw) },
+        default = emptyList(),
+        serializer = { list ->
+            val array = com.google.gson.JsonArray()
+            list.forEach { array.add(it) }
+            array.toString()
+        },
+    )
+
+    private fun parseExcludedCommands(raw: String): List<String> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val patterns = if (trimmed.startsWith("[")) {
+            try {
+                com.google.gson.JsonParser.parseString(trimmed).asJsonArray
+                    .mapNotNull { item -> item.takeIf { it.isJsonPrimitive }?.asString }
+            } catch (_: RuntimeException) {
+                return emptyList()
+            }
+        } else {
+            trimmed.lines()
+        }
+        return patterns.map { it.trim() }
+            .filter { it.isNotEmpty() && pl.jclab.refio.core.tools.security.UserCommandBlockRules.problemWith(it) == null }
+    }
+
+    /**
      * AGENT-only "is the agent done?" judge. When enabled, a cheap LLM call (WEAK model)
      * confirms that a tool-call-free assistant response really means "task complete"
      * before the turn terminates. If the judge says the agent paused mid-task, the loop
@@ -322,6 +384,83 @@ object ConfigKeys {
         key = "tools.batch_enabled",
         parser = String::toBooleanStrictOrNull,
         default = true
+    )
+
+    /**
+     * Names of environment variables that keep reaching the processes the model starts
+     * (`run_terminal_command`, `run_process_background`, `run_code`) although their names look like
+     * secrets. Read from the user's configuration only; the project file cannot set it.
+     */
+    val TOOLS_ENV_PASSTHROUGH = ConfigKey(
+        key = "tools.env_passthrough",
+        parser = { raw ->
+            raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        },
+        default = emptyList(),
+        serializer = { it.joinToString(",") },
+        yamlAccessor = { it.getToolsEnvPassthrough()?.joinToString(",") }
+    )
+
+    /**
+     * Command prefixes the user approved per project, so the same kind of terminal command runs
+     * without asking: a JSON object from project id to a list of prefixes, each a list of words
+     * (`{"<project id>": [["./gradlew", "test"]]}`). Written by the approval prompt and the
+     * settings, in the database only: no YAML file maps to it, so a project file cannot add one.
+     * Prefixes that are never allowed (shells, interpreters, `sudo`, bare `git` ...) are dropped
+     * when the value is read.
+     */
+    val TOOLS_APPROVED_COMMAND_PREFIXES = ConfigKey(
+        key = "tools.approved_command_prefixes",
+        parser = { raw -> pl.jclab.refio.core.tools.security.CommandPrefixPolicy.parseStored(raw) },
+        default = emptyMap(),
+        serializer = { pl.jclab.refio.core.tools.security.CommandPrefixPolicy.serializeStored(it) }
+    )
+
+    /**
+     * The user's own BLOCK rules for terminal commands, on top of the built-in ones: a JSON list of
+     * `{"pattern": "<regex>", "description": "..."}`. Set in the settings, in the database only.
+     */
+    val TOOLS_COMMAND_BLOCK_RULES = ConfigKey(
+        key = "tools.command_block_rules",
+        parser = { raw -> pl.jclab.refio.core.tools.security.UserCommandBlockRules.parse(raw) },
+        default = emptyList(),
+        serializer = { pl.jclab.refio.core.tools.security.UserCommandBlockRules.serialize(it) }
+    )
+
+    /**
+     * The user's ALLOW rules for terminal commands: a command one of them matches runs without
+     * asking when the tool is set to ASK, if it also passes the safety checks of
+     * [pl.jclab.refio.core.tools.security.CommandPrefixPolicy.runsWithoutAsking]. Null (never edited)
+     * means the built-in list. Set in the settings, in the database only.
+     */
+    val TOOLS_COMMAND_ALLOW_RULES = ConfigKey<List<pl.jclab.refio.core.tools.security.CommandRule>?>(
+        key = "tools.command_allow_rules",
+        parser = { raw ->
+            raw.takeIf { it.isNotBlank() }?.let {
+                pl.jclab.refio.core.tools.security.UserCommandBlockRules.parse(it, pl.jclab.refio.core.tools.security.RuleAction.ALLOW)
+            }
+        },
+        default = null,
+        serializer = { rules ->
+            rules?.let { pl.jclab.refio.core.tools.security.UserCommandBlockRules.serialize(it, pl.jclab.refio.core.tools.security.RuleAction.ALLOW) }.orEmpty()
+        }
+    )
+
+    /**
+     * The user's ASK rules for terminal commands: a command one of them matches is asked about
+     * even when the tool is set to ON. Null (never edited) means the built-in list.
+     */
+    val TOOLS_COMMAND_ASK_RULES = ConfigKey<List<pl.jclab.refio.core.tools.security.CommandRule>?>(
+        key = "tools.command_ask_rules",
+        parser = { raw ->
+            raw.takeIf { it.isNotBlank() }?.let {
+                pl.jclab.refio.core.tools.security.UserCommandBlockRules.parse(it, pl.jclab.refio.core.tools.security.RuleAction.ASK)
+            }
+        },
+        default = null,
+        serializer = { rules ->
+            rules?.let { pl.jclab.refio.core.tools.security.UserCommandBlockRules.serialize(it, pl.jclab.refio.core.tools.security.RuleAction.ASK) }.orEmpty()
+        }
     )
 
     val GENERAL_EXECUTION_MODE = ConfigKey(
@@ -799,6 +938,38 @@ object ConfigKeys {
         yamlAccessor = { it.getLMStudioContextSize() }
     )
 
+    /**
+     * Address of the Infergenic daemon, without `/v1`. Unset means: `INFERGENIC_ADDR`, then the
+     * `daemon.addr` file the running daemon writes, then `http://127.0.0.1:8737`.
+     */
+    val PROVIDER_INFERGENIC_ENDPOINT = ConfigKey<String?>(
+        key = "providers.infergenic.infergenic_endpoint",
+        parser = { it.takeIf { s -> s.isNotBlank() } },
+        default = null,
+        serializer = { it ?: "" },
+        yamlAccessor = { it.getInfergenicEndpoint() }
+    )
+
+    /** Needed only for a daemon on another machine that has network access and a key set. */
+    val PROVIDER_INFERGENIC_API_KEY = ConfigKey<String?>(
+        key = "providers.infergenic.infergenic_api_key",
+        parser = { it.takeIf { s -> s.isNotBlank() } },
+        default = null,
+        serializer = { it ?: "" },
+        yamlAccessor = { it.getInfergenicApiKey() }
+    )
+
+    /**
+     * Context window used only when the daemon does not report its own `context_tokens`: the daemon
+     * decides the window of every load, Refio cannot change it.
+     */
+    val PROVIDER_INFERGENIC_CONTEXT_SIZE = ConfigKey(
+        key = "providers.infergenic.infergenic_context_size",
+        parser = String::toIntOrNull,
+        default = 32768,
+        yamlAccessor = { it.getInfergenicContextSize() }
+    )
+
     val PROVIDER_CUSTOM_OPENAI_API_KEY = ConfigKey<String?>(
         key = "providers.generic_openai.generic_openai_api_key",
         parser = { it.takeIf { s -> s.isNotBlank() } },
@@ -1256,6 +1427,9 @@ object ConfigKeys {
             GENERAL_REASONING_EFFORT,
             GENERAL_NO_EGRESS_ENABLED,
             GENERAL_EXECUTION_ISOLATION,
+            EXECUTION_ISOLATION_EXTRA_WRITABLE_ROOTS,
+            EXECUTION_ISOLATION_SCOPE,
+            EXECUTION_ISOLATION_EXCLUDED_COMMANDS,
             GENERAL_EXECUTION_MODE,
             GENERAL_JUDGE_BACKEND,
             GENERAL_JUDGE_DECISION_THRESHOLD,
@@ -1306,6 +1480,11 @@ object ConfigKeys {
             TOOLS_PERMISSIONS,
             TOOL_PERMISSION_RUN_TERMINAL,
             TOOLS_BATCH_ENABLED,
+            TOOLS_ENV_PASSTHROUGH,
+            TOOLS_APPROVED_COMMAND_PREFIXES,
+            TOOLS_COMMAND_BLOCK_RULES,
+            TOOLS_COMMAND_ALLOW_RULES,
+            TOOLS_COMMAND_ASK_RULES,
             // Tool summary
             TOOL_SUMMARY_ENABLED,
             TOOL_SUMMARY_MIN_LENGTH,
@@ -1332,6 +1511,9 @@ object ConfigKeys {
             PROVIDER_LM_STUDIO_API_KEY,
             PROVIDER_LM_STUDIO_BASE_URL,
             PROVIDER_LM_STUDIO_CONTEXT_SIZE,
+            PROVIDER_INFERGENIC_ENDPOINT,
+            PROVIDER_INFERGENIC_API_KEY,
+            PROVIDER_INFERGENIC_CONTEXT_SIZE,
             PROVIDER_CUSTOM_OPENAI_API_KEY,
             PROVIDER_CUSTOM_OPENAI_BASE_URL,
             PROVIDER_CUSTOM_OPENAI_MODEL,

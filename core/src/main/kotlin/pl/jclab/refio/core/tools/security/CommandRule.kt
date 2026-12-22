@@ -38,8 +38,14 @@ enum class RuleAction {
  *
  * Priority order: BLOCK rules first, then ALLOW, then ASK.
  * If no rule matches → default ASK.
+ *
+ * [extraBlockRules] are the user's own BLOCK rules, read on every match so a rule added in the
+ * settings applies to the next command without rebuilding the tools.
  */
-class CommandRuleMatcher(private val rules: List<CommandRule>) {
+class CommandRuleMatcher(
+    private val rules: List<CommandRule>,
+    private val extraBlockRules: () -> List<CommandRule> = { emptyList() },
+) {
 
     data class MatchResult(
         val action: RuleAction,
@@ -70,7 +76,8 @@ class CommandRuleMatcher(private val rules: List<CommandRule>) {
         // the line runs, so each rule is tested against every command unit the shell would execute
         // (see [ShellCommandAnalyzer]); the raw line is the first unit, so nothing that matched
         // before stops matching.
-        val blockRules = compiled[RuleAction.BLOCK].orEmpty()
+        val blockRules = compiled[RuleAction.BLOCK].orEmpty() +
+            extraBlockRules().filter { it.action == RuleAction.BLOCK }.map { CompiledRule(it, it.compiledRegex) }
         if (blockRules.isNotEmpty()) {
             val units = ShellCommandAnalyzer.commandUnits(rawCommand)
             for (cr in blockRules) {

@@ -56,7 +56,7 @@ class SettingsView(
     private val docsPanel = DocsSettingsPanel(project, ::onSettingChanged)
     private val toolsPanel = ToolsSettingsPanel(::onSettingChanged, coreApiClient)
     private val subagentPanel = SubagentSettingsPanel(::onSettingChanged, coreApiClient)
-    private val advancedPanel = AdvancedSettingsPanel(::onSettingChanged, coreApiClient)
+    private val advancedPanel = AdvancedSettingsPanel(::onSettingChanged, coreApiClient, project)
     private val themePanel = ThemeSettingsPanel()
 
     /** One entry of the category column; a blank [id] marks a non-selectable group separator. */

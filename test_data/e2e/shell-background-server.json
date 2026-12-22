@@ -1,0 +1,24 @@
+{
+  "id": "shell-background-server",
+  "mode": "AGENT",
+  "category": "shell",
+  "description": "Start a local web server as a background process, query it with curl, and stop it afterwards. Checks the background process tools end to end and that the agent cleans up after itself.",
+  "max_iterations": 14,
+  "fixture": "fixtures/static-site",
+  "prompt_file": "prompts/shell-background-server.md",
+  "config": [
+    "tools.permissions={\"code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"advance_code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_edit\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_line_editor\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"create_new_file\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"run_code\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"}}"
+  ],
+  "assert": {
+    "needle_in_output": { "regex": "ANSWER title=E2E Static Probe" },
+    "tool_result": [
+      { "name": "run_process_background", "args_regex": "18765", "ok": true },
+      { "name": "run_terminal_command", "args_regex": "curl.*127\\.0\\.0\\.1:18765", "ok": true },
+      { "name": "monitor_process", "args_regex": "stop", "ok": true }
+    ],
+    "file_unchanged": ["site/index.html"],
+    "no_context_overflow": true,
+    "forbidden_markers": ["LOOP_ABORTED"]
+  },
+  "judge_criteria": ["The server was started in the background, queried, and stopped before the answer."]
+}

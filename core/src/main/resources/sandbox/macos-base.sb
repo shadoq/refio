@@ -1,0 +1,32 @@
+; Fixed part of the macOS Seatbelt profile for code the model wrote (run_code).
+; The rules for paths (writable roots, protected entries, denied reads, network) are appended by
+; SeatbeltExecutionSandbox, always as (param "...") references, never as literals in this text.
+(version 1)
+
+; Everything not allowed below is denied, including all network access and every Mach service.
+(deny default)
+
+; Start interpreters and their children; signal and inspect only processes of this same sandbox.
+(allow process-exec)
+(allow process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+
+; Reading is broad, or no interpreter finds its libraries; credentials are denied further down.
+(allow file-read*)
+(allow sysctl-read)
+
+; Devices a script writes to without meaning to write a file. No ioctl on the terminal, so the
+; script cannot push keystrokes into the user's shell.
+(allow file-write-data
+    (literal "/dev/null")
+    (literal "/dev/zero")
+    (literal "/dev/tty")
+    (literal "/dev/stdout")
+    (literal "/dev/stderr"))
+(allow file-ioctl (literal "/dev/null"))
+
+; User and group lookups (getpwuid), and read-only shared memory that system libraries map.
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))
+(allow ipc-posix-shm-read* (ipc-posix-name-prefix "apple.cfprefs."))

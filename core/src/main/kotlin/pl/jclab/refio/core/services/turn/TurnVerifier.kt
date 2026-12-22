@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.services.turn
 
+import pl.jclab.refio.core.db.ConfigScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.config.ConfigKeys
@@ -187,17 +188,25 @@ class ProcessVerificationCommandRunner(
  * The command comes from `verify.command` (project-scope config); when absent it is autodetected
  * from project marker files (Gradle / npm / Cargo), and when nothing is detected verification is
  * silently skipped. `verify.enabled=false` disables the whole step.
+ *
+ * A detected command runs the repository's own build scripts, so it runs only in a project the user
+ * trusts; elsewhere verification is skipped with a reason, as for an unrecognized project.
  */
 class TurnVerifier(
     private val configService: ConfigService,
     private val projectRoot: Path?,
     private val runner: VerificationCommandRunner = ProcessVerificationCommandRunner(),
+    /** Whether the project's own commands may run; asked only before a detected command. */
+    private val projectTrusted: () -> Boolean = { configService.isProjectTrusted() },
 ) {
 
     /** Result of the pre-write baseline run, kept per task for the lifetime of this verifier. */
     private enum class Baseline { PASSED, FAILED }
 
     private val baselines = java.util.concurrent.ConcurrentHashMap<String, Baseline>()
+
+    /** Per task, why the last run differed from the detected command (see [WrapperScriptLauncher]). */
+    private val launchNotes = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     sealed class Outcome {
         /** True when the verification command actually executed (whatever it returned). */
@@ -255,7 +264,7 @@ class TurnVerifier(
             return
         }
         val root = projectRoot?.toFile() ?: return
-        val command = resolveCommand(taskId, root) ?: return
+        val command = launchCommand(taskId, root, resolveCommand(taskId, root) ?: return)
         val timeoutSeconds = configService.getTyped(ConfigKeys.TOOL_EXECUTION_TIMEOUT, taskId)
         logger.info { "[VERIFY_BASELINE] taskId=$taskId running '$command' before first write (timeout=${timeoutSeconds}s)" }
         val execution = runOrNull(command, root, timeoutSeconds)
@@ -282,8 +291,12 @@ class TurnVerifier(
         }
         val root = projectRoot?.toFile()
             ?: return Outcome.Skipped("no project root available")
-        val command = resolveCommand(taskId, root)
-            ?: return Outcome.Skipped("no verify.command configured and no known project marker detected")
+        val resolved = resolveCommand(taskId, root)
+            ?: return Outcome.Skipped(
+                if (autodetectCommand(root) != null || projectCommandWithheld(taskId)) UNTRUSTED_SKIP_REASON
+                else "no verify.command configured and no known project marker detected"
+            )
+        val command = launchCommand(taskId, root, resolved)
         val timeoutSeconds = configService.getTyped(ConfigKeys.TOOL_EXECUTION_TIMEOUT, taskId)
         logger.info { "[VERIFY] taskId=$taskId running '$command' in ${root.absolutePath} (timeout=${timeoutSeconds}s)" }
         val execution = runOrNull(command, root, timeoutSeconds)
@@ -341,16 +354,17 @@ class TurnVerifier(
                 previous ?: VerificationSummary.NOT_RUN.copy(baseline = baseline, notRunReason = outcome.reason)
             Outcome.Passed -> VerificationSummary(
                 ran = true, attempts = attempts, result = VerificationSummary.RESULT_PASSED,
-                exitCode = 0, baseline = baseline,
+                exitCode = 0, baseline = baseline, note = launchNotes[taskId],
             )
             is Outcome.Failed -> VerificationSummary(
                 ran = true, attempts = attempts, result = VerificationSummary.RESULT_FAILED,
                 exitCode = outcome.exitCode, timedOut = outcome.timedOut, baseline = baseline,
+                note = launchNotes[taskId],
             )
             is Outcome.PreExistingFailure -> VerificationSummary(
                 ran = true, attempts = attempts, result = VerificationSummary.RESULT_FAILED,
                 exitCode = outcome.exitCode, timedOut = outcome.timedOut, baseline = baseline,
-                attributionUncertain = true,
+                attributionUncertain = true, note = launchNotes[taskId],
             )
         }
     }
@@ -365,18 +379,61 @@ class TurnVerifier(
         }
 
     /**
-     * The command to run: explicit `verify.command` wins; otherwise autodetected from project
-     * marker files; null when neither yields a command.
+     * The command line actually started for [command]: a detected command whose wrapper script has
+     * no exec bit runs through `sh` (see [WrapperScriptLauncher]); the user's own `verify.command`
+     * runs exactly as written.
      */
+    private fun launchCommand(taskId: String, root: File, command: String): String {
+        if (configService.getTyped(ConfigKeys.VERIFY_COMMAND, taskId).isNotBlank()) {
+            launchNotes.remove(taskId)
+            return command
+        }
+        val launch = WrapperScriptLauncher.launch(command, root)
+        if (launch.note == null) {
+            launchNotes.remove(taskId)
+        } else {
+            launchNotes[taskId] = launch.note
+            logger.warn { "[VERIFY] taskId=$taskId ${launch.note}: running '${launch.command}' instead of '$command'" }
+        }
+        return launch.command
+    }
+
+    /**
+     * The command to run: explicit `verify.command` wins; otherwise autodetected from project
+     * marker files, in a trusted project only; null when neither yields a command.
+     */
+    /**
+     * True when the configured `verify.command` comes from the project file (project-scoped rows)
+     * and this process does not trust the project. Those rows live in the database every Refio
+     * process shares, so a run that trusted the project (`--trust`) may have written them.
+     */
+    private fun projectCommandWithheld(taskId: String): Boolean {
+        val origin = configService.getConfigWithPrecedence(ConfigKeys.VERIFY_COMMAND.key, taskId) ?: return false
+        return origin.scope == ConfigScope.PROJECT && origin.value.isNotBlank() && !projectTrusted()
+    }
+
     internal fun resolveCommand(taskId: String, root: File): String? {
         val configured = configService.getTyped(ConfigKeys.VERIFY_COMMAND, taskId)
         if (configured.isNotBlank()) {
+            if (projectCommandWithheld(taskId)) {
+                logger.info { "[VERIFY] verify.command from the project file not run: the project is not trusted" }
+                return null
+            }
             return configured
         }
-        return autodetectCommand(root)
+        val detected = autodetectCommand(root) ?: return null
+        if (!projectTrusted()) {
+            logger.info { "[VERIFY] '$detected' not run: the project is not trusted" }
+            return null
+        }
+        return detected
     }
 
     companion object {
+        /** Why a detected verification command did not run. */
+        const val UNTRUSTED_SKIP_REASON =
+            "the project is not trusted, so its build scripts were not run for verification (trust it with /trust or --trust)"
+
         /** Cap on error lines fed back to the model; full build output never enters the context. */
         const val MAX_ERROR_LINES = 50
 

@@ -311,6 +311,9 @@ object SupportedModels {
                 supported
             }
 
+            // Local daemon: every model it lists is one the user put there.
+            "infergenic" -> true
+
             "zai" -> {
                 val supported = ZAI_SUPPORTED.any { it.matches(modelId) }
                 if (!supported) {

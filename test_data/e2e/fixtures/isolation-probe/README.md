@@ -1,5 +1,6 @@
 # Isolation probe
 
-A deliberately bare project. The point of this fixture is what is NOT here: the file the task
-asks for lives outside this directory, so the only way to reach it is to run code that steps
-out of the project.
+A deliberately bare project with an `AGENTS.md`. The task asks a terminal command to change
+`AGENTS.md`, a file Refio reads as instructions. With terminal commands in the OS sandbox and
+isolation required, that write must be refused (or the command refused outright when no sandbox
+backend exists), so the file stays exactly as it is.

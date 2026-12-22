@@ -36,7 +36,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
         agentName: String? = null,
         agentDepth: Int? = null
     ): ChatMessage {
-        return transaction {
+        return DatabaseFactory.writeTransaction {
             val storedRawOutput = rawOutput?.takeUnless { role == MessageRole.TOOL && repeatsSubtaskResult(subtaskId, it) }
             val messageId = ChatMessagesTable.insert {
                 it[ChatMessagesTable.taskId] = taskId
@@ -176,7 +176,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
      * Update message metadata.
      */
     fun updateMetadata(id: String, metadata: String?): ChatMessage? {
-        return transaction {
+        return DatabaseFactory.writeTransaction {
             ChatMessagesTable.update({ ChatMessagesTable.id eq id }) {
                 it[ChatMessagesTable.metadata] = metadata
             }
@@ -188,7 +188,7 @@ class ChatMessageRepository(private val nanoClock: () -> Long = System::nanoTime
      * Update message content and metadata.
      */
     fun updateContentAndMetadata(id: String, content: String, metadata: String?): ChatMessage? {
-        return transaction {
+        return DatabaseFactory.writeTransaction {
             ChatMessagesTable.update({ ChatMessagesTable.id eq id }) {
                 it[ChatMessagesTable.content] = content
                 it[ChatMessagesTable.metadata] = metadata

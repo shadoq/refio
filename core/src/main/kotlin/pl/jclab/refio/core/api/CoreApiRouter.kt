@@ -88,9 +88,18 @@ class CoreApiRouter(
     val toolPermissionsService = ToolPermissionsService(
         configRepository = persistence.configRepository,
         toolRegistry = toolRegistry,
-        runOverride = runConfigOverrides[ToolPermissionsService.CONFIG_KEY]
+        runOverride = runConfigOverrides[ToolPermissionsService.CONFIG_KEY],
+        readOnlyMode = { configService.getTyped(pl.jclab.refio.core.config.ConfigKeys.READ_ONLY_MODE) },
     )
-    val toolApprovalService = toolApprovalServiceOverride ?: ToolApprovalService()
+    /** The user's command prefixes for this project, their BLOCK rules and proposals from past approvals. */
+    val commandRules = CommandRulesService(
+        configService = configService,
+        projectId = routerProjectId,
+        suggester = CommandRuleSuggester(persistence.subtaskRepository),
+    )
+    // A shared queue (an attempt's worktree) keeps its parent's project prefixes: the worktree
+    // path would give another project id.
+    val toolApprovalService = toolApprovalServiceOverride ?: ToolApprovalService().also { it.commandPrefixes = commandRules }
     val llmClient = llmClientOverride ?: LLMClient(
         configService = configService,
         taskRepository = persistence.taskRepository,
@@ -266,6 +275,7 @@ class CoreApiRouter(
         codebaseCacheInvalidator = codebaseCacheInvalidator,
         agentPlanService = agentPlanService,
         siblingRouter = if (projectRoot != null) { path -> createProjectRouter(path, toolApprovalService = toolApprovalService) } else null,
+        commandRules = commandRules,
     )
 
     val chatRouter get() = domainRouters.chatRouter
@@ -282,6 +292,7 @@ class CoreApiRouter(
     val projectContextRouter get() = domainRouters.projectContextRouter
     val multiAgentRouter get() = domainRouters.multiAgentRouter
     val longTaskRouter get() = domainRouters.longTaskRouter
+    val messageTurnRunner get() = domainRouters.messageTurnRunner
 
     /** Runs a `!command` the user typed and keeps it with its output in the conversation. */
     val userShellCommand by lazy {

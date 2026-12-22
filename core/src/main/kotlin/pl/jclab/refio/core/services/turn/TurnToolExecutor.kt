@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pl.jclab.refio.core.api.TurnProfileOverrides
+import pl.jclab.refio.core.db.ApprovalStatus
 import pl.jclab.refio.core.db.ExecutionMode
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.Subtask
@@ -738,7 +739,7 @@ class TurnToolExecutor(
         // If any tool requires ASK approval, run sequentially to avoid multiple simultaneous dialogs
         val containsAskTool = permissionsService != null && approvalService != null &&
             allowedIndexed.any { (_, toolCall) ->
-                permissionsService.getPermission(toolCall.name, mode) == PermissionLevel.ASK
+                approvalLevel(toolCall, mode, taskId) == PermissionLevel.ASK
             }
         // Recursion protection for delegation tools lives in InvokeSubagentTool.execute()
         // (subagentChain check), so running multiple invoke_subagent in parallel is safe.
@@ -1018,6 +1019,17 @@ class TurnToolExecutor(
     }
 
     /**
+     * The tool's level for this call once the command rules are applied: an ASK rule asks even for
+     * a tool set to ON, an ALLOW rule lets a safe command of a tool set to ASK run without asking.
+     */
+    private fun approvalLevel(toolCall: ToolCallData, mode: TaskMode, taskId: String): PermissionLevel {
+        val level = permissionsService?.getPermission(toolCall.name, mode, taskId) ?: return PermissionLevel.ON
+        val approvals = approvalService ?: return level
+        if (toolCall.name !in pl.jclab.refio.core.tools.security.CommandPrefixPolicy.COMMAND_TOOLS) return level
+        return approvals.approvalLevel(toolCall.name, TurnJsonUtils.parseJsonToMap(toolCall.arguments), level, projectRoot)
+    }
+
+    /**
      * Execute a single tool call.
      */
     @Suppress("UNUSED_PARAMETER")
@@ -1064,9 +1076,48 @@ class TurnToolExecutor(
             )
         }
 
+        // --- before_tool hook ---
+        // Before the approval question, so the user is never asked about a call a hook refuses.
+        // A batch is not a call of its own: its steps come back through here one by one.
+        if (toolCall.name != BatchTool.NAME) {
+            val hookDecision = hookService?.decide(
+                "before_tool",
+                mapOf(
+                    "toolName" to toolCall.name,
+                    "taskId" to taskId,
+                    "mode" to mode.name
+                ),
+                listener = listener,
+                input = HookInput(toolArgs = toolCall.arguments),
+            )
+            if (hookDecision != null && hookDecision.blocked) {
+                // Same shape as a call a permission rule refused: the turn goes on and the model is
+                // told why this call did not run.
+                val reason = hookDecision.reason ?: "no reason given"
+                val errorText = "Error: Blocked by a hook: $reason. This call did not run; " +
+                    "retrying it unchanged will be blocked again."
+                listener?.onToolExecutionStarted(taskId, toolCall)
+                listener?.onToolExecutionCompleted(taskId, toolCall, errorText, false)
+                subtaskRepository.updateStatus(subtaskId, TaskStatus.FAILED)
+                subtaskRepository.updateResult(subtaskId, result = null, errorMessage = "Blocked by a hook: $reason")
+                logger.info { "[HOOK_BLOCKED] tool='${toolCall.name}': $reason" }
+                return ToolResultData(
+                    toolCallId = toolCall.id,
+                    subtaskId = subtaskId,
+                    content = errorText,
+                    isSummarized = false,
+                    success = false,
+                    rawOutput = null,
+                    metadata = null,
+                    notPermitted = true,
+                )
+            }
+        }
+        // --- end before_tool hook ---
+
         // --- ASK permission check ---
         if (approvalService != null && permissionsService != null) {
-            val permissionLevel = permissionsService.getPermission(toolCall.name, mode)
+            val permissionLevel = approvalLevel(toolCall, mode, taskId)
             if (permissionLevel == PermissionLevel.ASK) {
                 val argumentsMap = TurnJsonUtils.parseJsonToMap(toolCall.arguments)
                 stateUpdater?.invoke(TurnPhase.WAITING_FOR_PERMISSION)
@@ -1077,15 +1128,22 @@ class TurnToolExecutor(
                     toolName = toolCall.name,
                     arguments = argumentsMap,
                     description = buildToolDescription(toolCall),
-                    proposedChange = proposedChangeBuilder?.build(toolCall.name, argumentsMap)
+                    proposedChange = proposedChangeBuilder?.build(toolCall.name, argumentsMap),
+                    projectRoot = projectRoot,
                 )
 
                 val decision = approvalService.requestApproval(request)
 
                 stateUpdater?.invoke(TurnPhase.EXECUTING_TOOLS)
 
+                // Who let the call run is kept on its step, so a person's approvals can later be
+                // told apart from calls a rule let through.
+                subtaskRepository.recordApproval(subtaskId, approvalStatusOf(decision))
+
                 when (decision) {
                     is ToolApprovalService.ApprovalDecision.Approved -> { /* continue */ }
+                    is ToolApprovalService.ApprovalDecision.ApprovedByRule -> { /* continue, no prompt was shown */ }
+                    is ToolApprovalService.ApprovalDecision.ApprovedPrefix -> { /* continue, prefix saved */ }
                     is ToolApprovalService.ApprovalDecision.Trusted -> { /* continue, pattern saved */ }
                     is ToolApprovalService.ApprovalDecision.NotPermitted -> {
                         // A rule said no to this one call, so the turn keeps going and the model is
@@ -1216,37 +1274,6 @@ class TurnToolExecutor(
             logger.debug { "[SUBTASK_RUNNING] subtaskId=$subtaskId, tool=${toolCall.name}" }
 
             listener?.onToolExecutionStarted(taskId, toolCall)
-            val hookDecision = hookService?.decide(
-                "before_tool",
-                mapOf(
-                    "toolName" to toolCall.name,
-                    "taskId" to taskId,
-                    "mode" to mode.name
-                ),
-                listener = listener,
-                input = HookInput(toolArgs = toolCall.arguments),
-            )
-            if (hookDecision != null && hookDecision.blocked) {
-                // Same shape as a call a permission rule refused: the turn goes on and the model is
-                // told why this call did not run. The finally block below closes the tool operation.
-                val reason = hookDecision.reason ?: "no reason given"
-                val errorText = "Error: Blocked by a hook: $reason. This call did not run; " +
-                    "retrying it unchanged will be blocked again."
-                listener?.onToolExecutionCompleted(taskId, toolCall, errorText, false)
-                subtaskRepository.updateStatus(subtaskId, TaskStatus.FAILED)
-                subtaskRepository.updateResult(subtaskId, result = null, errorMessage = "Blocked by a hook: $reason")
-                logger.info { "[HOOK_BLOCKED] tool='${toolCall.name}': $reason" }
-                return ToolResultData(
-                    toolCallId = toolCall.id,
-                    subtaskId = subtaskId,
-                    content = errorText,
-                    isSummarized = false,
-                    success = false,
-                    rawOutput = null,
-                    metadata = null,
-                    notPermitted = true,
-                )
-            }
 
             val argumentsMap = TurnJsonUtils.parseJsonToMap(toolCall.arguments).toMutableMap()
             injectNestedSubagentMetadata(
@@ -1458,6 +1485,9 @@ class TurnToolExecutor(
                                 cs.unifiedDiff?.takeIf { it.isNotBlank() }?.let { diff ->
                                     append("\n```diff\n").append(diff.trimEnd()).append("\n```")
                                 }
+                                // The summary stands in for the raw output, so it carries what was
+                                // appended to that output: the tool's hints and the repeat nudge.
+                                listOfNotNull(hintsBlock, repeatedCallNudge).forEach { append("\n\n").append(it) }
                             }
                             ToolResultSummary(deterministic, wasSummarized = true, 0, 0, 0.0)
                         }
@@ -1842,6 +1872,15 @@ class TurnToolExecutor(
     /**
      * Build human-readable description for tool call subtask.
      */
+    private fun approvalStatusOf(decision: ToolApprovalService.ApprovalDecision): ApprovalStatus = when (decision) {
+        is ToolApprovalService.ApprovalDecision.Approved,
+        is ToolApprovalService.ApprovalDecision.ApprovedPrefix,
+        is ToolApprovalService.ApprovalDecision.Trusted -> ApprovalStatus.APPROVED
+        is ToolApprovalService.ApprovalDecision.ApprovedByRule -> ApprovalStatus.AUTO_APPROVED
+        is ToolApprovalService.ApprovalDecision.NotPermitted,
+        is ToolApprovalService.ApprovalDecision.Rejected -> ApprovalStatus.SKIPPED
+    }
+
     fun buildToolDescription(toolCall: ToolCallData): String {
         if (toolCall.error != null) {
             return "${toolCall.name}: invalid arguments"
@@ -1937,9 +1976,9 @@ class TurnToolExecutor(
         return toolCalls.count { isVerificationTool(it.name) }
     }
 
-    /** A read-only / self-verification tool (compile/run, search, read, diff) - never a deliverable itself. */
+    /** A read-only / self-verification tool (compile/run, check, search, read, diff) - never a deliverable itself. */
     fun isVerificationTool(toolName: String): Boolean =
-        toolName in setOf("run_terminal_command", "grep_search", "read_file", "view_diff")
+        toolName in setOf("run_terminal_command", "grep_search", "read_file", "view_diff", "check_code")
 
     /**
      * A WRITE tool that actually produces a FILE deliverable (edit/create). Excludes the execution

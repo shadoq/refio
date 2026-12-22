@@ -605,7 +605,7 @@ abstract class OpenAICompatibleAdapter(
         }
     }
 
-    protected fun isToolsNotSupportedError(httpStatus: Int, body: String): Boolean {
+    protected open fun isToolsNotSupportedError(httpStatus: Int, body: String): Boolean {
         if (httpStatus !in listOf(400, 404, 422)) return false
         val lower = body.lowercase()
         return lower.contains("does not support tools") ||

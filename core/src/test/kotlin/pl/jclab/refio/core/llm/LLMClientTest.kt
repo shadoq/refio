@@ -1,5 +1,7 @@
 package pl.jclab.refio.core.llm
 
+import io.ktor.client.engine.mock.respond
+import io.ktor.serialization.gson.gson
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -145,6 +147,50 @@ class LLMClientTest {
                 throw AssertionError("Ollama should not be blocked by no-egress mode", e)
             } catch (_: Exception) {
                 // Expected — adapter will fail because no Ollama server is running
+            }
+        }
+    }
+
+    @Nested
+    inner class InfergenicNoEgress {
+
+        private fun clientFor(endpoint: String): LLMClient {
+            every {
+                configService.getTyped(pl.jclab.refio.core.config.ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT, any())
+            } returns endpoint
+            val http = io.ktor.client.HttpClient(io.ktor.client.engine.mock.MockEngine {
+                respond(
+                    content = """{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}""",
+                    status = io.ktor.http.HttpStatusCode.OK,
+                    headers = io.ktor.http.headersOf(
+                        io.ktor.http.HttpHeaders.ContentType,
+                        io.ktor.http.ContentType.Application.Json.toString()
+                    ),
+                )
+            }) { install(io.ktor.client.plugins.contentnegotiation.ContentNegotiation) { gson() } }
+            return LLMClient(configService, httpClientOverride = http)
+        }
+
+        private suspend fun LLMClient.callInfergenic() = complete(
+            provider = "infergenic",
+            model = "qwen3:4b",
+            messages = listOf(LLMMessage("user", "test")),
+            noEgressEnabled = true,
+            taskId = "task-1"
+        )
+
+        @Test
+        fun `no-egress lets infergenic through only on loopback`() = runTest {
+            assertFailsWith<NoEgressViolationException>("a daemon on the LAN runs on another machine") {
+                clientFor("http://192.168.1.20:8737").callInfergenic()
+            }
+
+            try {
+                clientFor("http://127.0.0.1:8737").callInfergenic()
+            } catch (e: NoEgressViolationException) {
+                throw AssertionError("a daemon on loopback must not be blocked by no-egress", e)
+            } catch (_: Exception) {
+                // Anything else comes after the gate and is not what this test is about.
             }
         }
     }

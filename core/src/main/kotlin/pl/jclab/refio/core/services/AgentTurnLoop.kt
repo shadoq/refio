@@ -21,6 +21,7 @@ import pl.jclab.refio.core.services.turn.GuardianRegistry
 import pl.jclab.refio.core.services.turn.HarnessMessageTypes
 import pl.jclab.refio.core.services.turn.PromptSnapshot
 import pl.jclab.refio.core.services.turn.ToolCallParser
+import pl.jclab.refio.core.services.turn.TurnEndHook
 import pl.jclab.refio.core.services.turn.TurnEventListener
 import pl.jclab.refio.core.services.turn.TurnExecutor
 import pl.jclab.refio.core.services.turn.TurnFinalizer
@@ -137,6 +138,9 @@ class AgentTurnLoop(
         toolPermissionsService = toolPermissionsService,
         turnVerifier = turnVerifier
     )
+
+    /** Fires `on_turn_end` once for every turn that started. */
+    private val turnEndHook = TurnEndHook(hookService)
 
     /** Live turn state for UI observation; owned by [TurnExecutor]. */
     val turnState: StateFlow<TurnStateSnapshot> get() = turnExecutor.turnState
@@ -256,7 +260,9 @@ class AgentTurnLoop(
         GlobalMetrics.beginAgentTurn()
         val turnUserMessage = turnUserMessageFor(taskId, savedMessage.takeIf { it.role == MessageRole.USER }?.id, profileOverrides)
         return try {
-            val result = withContext(turnUserMessage) {
+            val result = turnEndHook.around(
+                taskId, mode, profileOverrides?.subagentName ?: "default", depth, listener,
+            ) { withContext(turnUserMessage) {
                 turnExecutor.execute(
                     taskId = taskId,
                     mode = mode,
@@ -277,7 +283,7 @@ class AgentTurnLoop(
                     emitSourceAgentId = emitSourceAgentId,
                     agentName = agentName
                 )
-            }
+            } }
             // Surface the task's cumulative cache-read tokens (incremented per LLM call) so the UI
             // can show how much context was served from cache.
             result.copy(cachedTokens = taskRepository.findById(taskId)?.cachedTokens ?: 0)
@@ -384,7 +390,9 @@ class AgentTurnLoop(
         GlobalMetrics.beginAgentTurn()
         val turnUserMessage = turnUserMessageFor(taskId, null, profileOverrides)
         return try {
-            withContext(turnUserMessage) {
+            turnEndHook.around(
+                taskId, mode, profileOverrides?.subagentName ?: "default", depth, listener,
+            ) { withContext(turnUserMessage) {
                 turnExecutor.execute(
                     taskId = taskId,
                     mode = mode,
@@ -405,7 +413,7 @@ class AgentTurnLoop(
                     emitSourceAgentId = emitSourceAgentId,
                     agentName = agentName
                 )
-            }
+            } }
         } finally {
             GlobalMetrics.endAgentTurn()
             lease?.release(taskId)

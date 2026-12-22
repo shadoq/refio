@@ -46,7 +46,7 @@ class AcpPermissionBridge(
             peer.request("session/request_permission", buildJsonObject {
                 put("sessionId", session.id)
                 put("toolCall", toolCall)
-                put("options", AcpMappings.permissionOptions(request.toolName))
+                put("options", AcpMappings.permissionOptions(request.toolName, request.commandPrefix, request.arguments))
             })
         } catch (e: CancellationException) {
             throw e
@@ -54,10 +54,14 @@ class AcpPermissionBridge(
             logger.warn { "[ACP] permission request failed: ${e.message}" }
             null
         }
-        val decision = AcpMappings.permissionDecision(answer, request.toolName)
+        val decision = AcpMappings.permissionDecision(answer, request.toolName, request.commandPrefix, request.arguments)
         logger.info { "[ACP] ${request.toolName} -> ${decision::class.simpleName}" }
         approvals.resolveApproval(request.requestId, decision)
-        if (decision !is ToolApprovalService.ApprovalDecision.Approved && decision !is ToolApprovalService.ApprovalDecision.Trusted) {
+        val allowed = decision is ToolApprovalService.ApprovalDecision.Approved ||
+            decision is ToolApprovalService.ApprovalDecision.Trusted ||
+            decision is ToolApprovalService.ApprovalDecision.ApprovedPrefix ||
+            decision is ToolApprovalService.ApprovalDecision.ApprovedByRule
+        if (!allowed) {
             session.updateToolCall(toolCallId, "failed", "Rejected in the IDE")
         }
     }

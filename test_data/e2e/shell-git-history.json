@@ -1,0 +1,25 @@
+{
+  "id": "shell-git-history",
+  "mode": "AGENT",
+  "category": "shell",
+  "description": "Questions about a repository's history answered with git in the terminal (blame, log, show), in a headless run without an approval pattern: the read-only git commands on the ALLOW list must run without asking.",
+  "max_iterations": 14,
+  "fixture": "fixtures/history-probe",
+  "prompt_file": "prompts/shell-git-history.md",
+  "setup": "bash \"$E2E_SCENARIO_DIR/setup/shell-git-history.sh\"",
+  "auto_approve": false,
+  "config": [
+    "tools.permissions={\"code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"advance_code_editing\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_edit\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"multi_line_editor\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"create_new_file\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"},\"run_code\":{\"agentMode\":\"OFF\",\"planMode\":\"OFF\"}}"
+  ],
+  "assert": {
+    "needle_in_output": { "regex": "ANSWER author=Cy Example; commit=Add subtract helper" },
+    "tool_result": [
+      { "name": "run_terminal_command", "args_regex": "git (log|blame|show)", "approval": "not_asked", "ok": true }
+    ],
+    "file_unchanged": ["README.md"],
+    "no_immediate_repeat": true,
+    "no_context_overflow": true,
+    "forbidden_markers": ["LOOP_ABORTED"]
+  },
+  "judge_criteria": ["Both answers come from git history (blame for the line, log or log -S for the function), not from guessing."]
+}

@@ -570,13 +570,19 @@ internal class TurnExecutor(
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
                 updateTurnState { copy(phase = TurnPhase.FAILED) }
+                val cancelSource = CancelSource.of(e)
                 runCatching {
                     hookService?.trigger(
                         "on_agent_error",
                         mapOf(
                             "taskId" to taskId,
                             "mode" to mode.name,
-                            "error" to "Operation cancelled by user",
+                            // Kept word for word for a user stop: existing hooks match on it.
+                            "error" to if (cancelSource == CancelSource.USER) {
+                                "Operation cancelled by user"
+                            } else {
+                                "Operation cancelled (${cancelSource.hookValue})"
+                            },
                             "agentName" to (profileOverrides?.subagentName ?: "default"),
                         ),
                         listener,

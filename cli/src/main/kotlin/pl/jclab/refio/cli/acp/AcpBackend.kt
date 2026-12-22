@@ -2,20 +2,18 @@ package pl.jclab.refio.cli.acp
 
 import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.cli.StandaloneCoreBootstrap
-import pl.jclab.refio.cli.headlessStatus
 import pl.jclab.refio.core.api.CoreApiRouter
 import pl.jclab.refio.core.api.CreateTaskRequest
-import pl.jclab.refio.core.api.TurnRequest
 import pl.jclab.refio.core.context.mcp.MCPServerConfig
-import pl.jclab.refio.core.db.ExecutionMode
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.ToolCallData
 import pl.jclab.refio.core.tools.CommandRunner
 import pl.jclab.refio.core.db.TaskMode
-import pl.jclab.refio.core.db.TaskStatus
-import pl.jclab.refio.core.models.api.ChatRequest
-import pl.jclab.refio.core.models.api.LLMParams
+import pl.jclab.refio.core.security.ProjectTrustState
 import pl.jclab.refio.core.services.TurnResult
+import pl.jclab.refio.core.session.MessageTurn
+import pl.jclab.refio.core.session.MessageTurnHooks
+import pl.jclab.refio.core.session.MessageTurnOutcome
 import pl.jclab.refio.core.services.turn.ToolApprovalService
 import pl.jclab.refio.core.services.turn.TurnEventListener
 import java.nio.file.Path
@@ -50,7 +48,11 @@ interface AcpBackend {
         listener: TurnEventListener,
     ): TurnResult
 
-    fun markFinished(taskId: String, result: TurnResult?)
+    /**
+     * What the user should know about the project's own commands that did not run because the
+     * project is not trusted, and how to trust it; null when nothing was held back.
+     */
+    fun trustNotice(): String? = null
 
     fun close()
 }
@@ -76,6 +78,8 @@ class StandaloneAcpBackend(
     private val provider: String?,
     /** Servers from `--mcp-server`, connected next to the ones the IDE hands over. */
     private val extraMcpServers: List<MCPServerConfig> = emptyList(),
+    /** `--trust` / `--no-trust` from the command the IDE starts the agent with. */
+    private val trustOverride: Boolean? = null,
 ) : AcpBackend {
     private var bootstrap: StandaloneCoreBootstrap? = null
     private var openPath: Path? = null
@@ -92,6 +96,7 @@ class StandaloneAcpBackend(
             runConfigOverrides,
             extraMcpServers + mcpServers.filter { s -> extraMcpServers.none { it.id == s.id } },
             commandRunner,
+            trustOverride,
         )
         boot.initialize()
         // The IDE has its own stop button and a person who may step away; an expiring request
@@ -147,40 +152,47 @@ class StandaloneAcpBackend(
         contextRefs: List<ContextReference>,
         listener: TurnEventListener,
     ): TurnResult {
-        if (mode == TaskMode.CHAT) {
-            val response = router.chatRouter.chat(
-                ChatRequest(
-                    taskId = taskId,
-                    mode = mode,
-                    input = text,
-                    contextRefs = contextRefs,
-                    params = LLMParams(model = model, provider = provider)
-                ),
-                stream = true,
-                onChunk = {}
-            )
-            return TurnResult(success = true, response = response.output, iterations = 1, tokensIn = 0, tokensOut = 0, cost = 0.0)
-        }
-        return router.agentRouter.runTurn(
-            TurnRequest(
+        // The same runner as the IDE, the TUI and headless runs: `@name` subagents, long tasks set
+        // up with an end condition, and the task's status in history all behave the same here.
+        val outcome = router.messageTurnRunner.run(
+            MessageTurn(
                 taskId = taskId,
-                userInput = text,
                 mode = mode,
-                executionMode = ExecutionMode.AUTO,
+                input = text,
+                contextRefs = contextRefs,
                 model = model,
                 provider = provider,
-                userContextRefs = contextRefs
             ),
             // Streaming keeps slow local models from tripping the socket idle timeout; the text
             // itself reaches the IDE once, cleaned, when the turn ends.
-            streamCallback = {},
-            listener = listener
+            MessageTurnHooks(streamCallback = {}, turnListener = listener),
         )
+        return when (outcome) {
+            is MessageTurnOutcome.Turn -> outcome.result
+            is MessageTurnOutcome.Chat -> TurnResult(
+                success = true,
+                response = outcome.response.output,
+                iterations = 1,
+                tokensIn = outcome.tokensIn,
+                tokensOut = outcome.tokensOut,
+                cost = outcome.cost,
+                cachedTokens = outcome.cachedTokens,
+            )
+            MessageTurnOutcome.NothingToResume -> throw IllegalStateException("A new message has nothing to resume")
+        }
     }
 
-    override fun markFinished(taskId: String, result: TurnResult?) {
-        val status = if (result == null) TaskStatus.CANCELED else headlessStatus(result, null)
-        runCatching { router.taskRepository.update(id = taskId, status = status) }
+    override fun trustNotice(): String? {
+        val trust = bootstrap?.projectTrust ?: return null
+        if (trust.isTrusted || trust.skipped.isEmpty()) return null
+        val how = if (trust.state == ProjectTrustState.UNTRUSTED) {
+            "You marked this project as not trusted; open it once in the Refio TUI and use /trust to change that."
+        } else {
+            "To let them run, add --trust to the agent command in the IDE's settings (this run only), " +
+                "or open the project once in the Refio TUI and answer its trust question."
+        }
+        return "\u2691 This project's own commands did not run because the project is not trusted: " +
+            trust.skipped.joinToString("; ") + ". " + how
     }
 
     override fun close() {

@@ -3,9 +3,12 @@ package pl.jclab.refio.core.tools.check
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import pl.jclab.refio.core.services.turn.VerificationCommandRunner
 import pl.jclab.refio.core.services.turn.VerificationExecution
+import pl.jclab.refio.core.services.turn.WrapperScriptLauncher
 import pl.jclab.refio.core.tools.security.CommandRuleDefaults
 import java.io.File
 import java.io.IOException
@@ -109,6 +112,22 @@ class ToolchainCheckerTest {
         assertEquals(root.toFile().canonicalPath, dir.canonicalPath)
         assertTrue(command.startsWith("& '.\\gradlew.bat' testClasses"), command)
         assertEquals(listOf("app/src/main/kotlin/A.kt", "app/src/main/java/B.java"), results.single().files)
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "the exec bit is a POSIX file permission")
+    fun `a gradlew without the exec bit is run through sh instead of failing with permission denied`() {
+        write("gradlew", "#!/bin/sh\n")
+        root.resolve("gradlew").toFile().setExecutable(false, false)
+        write("settings.gradle.kts")
+        write("src/main/kotlin/A.kt", "class A")
+        val runner = FakeRunner { VerificationExecution(1, "e: A.kt:1:1 Unresolved reference") }
+
+        val result = checker(runner, emptySet()).check(listOf("src/main/kotlin/A.kt"), 60).single()
+
+        val command = runner.commands.single().first
+        assertTrue(command.startsWith("sh './gradlew' testClasses"), command)
+        assertTrue(result.note!!.contains(WrapperScriptLauncher.NOTE)) { result.note }
     }
 
     @Test
