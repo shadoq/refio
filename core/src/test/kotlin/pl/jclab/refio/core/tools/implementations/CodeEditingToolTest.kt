@@ -597,4 +597,14 @@ class CodeEditingToolTest {
             assertFalse(content.contains("\r\n"), "must not introduce CRLF on an LF file")
         }
     }
+
+    @Test
+    fun exactLineDisambiguatesButNeverReplacesStaleText() = runBlocking {
+        val file = tempDir.resolve("lines.txt")
+        Files.writeString(file, "foo\r\nfoo")
+        val params = mapOf("path" to "lines.txt", "old_string" to "foo", "new_string" to "bar", "start_line" to 2)
+        assertTrue(tool.execute(params).success)
+        assertTrue(!tool.execute(params).success)
+        assertEquals("foo\r\nbar", Files.readString(file))
+    }
 }

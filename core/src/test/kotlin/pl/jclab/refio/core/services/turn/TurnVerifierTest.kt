@@ -510,4 +510,14 @@ class TurnVerifierTest {
 
         assertTrue(verifier.verify("task-1") is TurnVerifier.Outcome.Failed)
     }
+
+    @Test
+    fun onlyNewFailuresAreSentToRepair() = runTest {
+        val old = "OldTest > fails FAILED"
+        val new = "NewTest > fails FAILED"
+        val runner = FakeRunner(VerificationExecution(1, old), VerificationExecution(1, "$old\n$new\nBUILD FAILED"))
+        val verifier = TurnVerifier(configService(command = "make check"), projectDir, runner)
+        verifier.captureBaseline("delta")
+        assertEquals(listOf(new), (verifier.verify("delta") as TurnVerifier.Outcome.Failed).errors)
+    }
 }

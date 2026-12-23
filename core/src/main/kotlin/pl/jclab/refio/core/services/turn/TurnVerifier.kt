@@ -203,6 +203,8 @@ class TurnVerifier(
     /** Result of the pre-write baseline run, kept per task for the lifetime of this verifier. */
     private enum class Baseline { PASSED, FAILED }
 
+    private data class Diagnostics(val command: String, val errors: Set<String>)
+    private val before = java.util.concurrent.ConcurrentHashMap<String, Diagnostics>()
     private val baselines = java.util.concurrent.ConcurrentHashMap<String, Baseline>()
 
     /** Per task, why the last run differed from the detected command (see [WrapperScriptLauncher]). */
@@ -275,6 +277,10 @@ class TurnVerifier(
             return
         }
         val baseline = if (!execution.timedOut && execution.exitCode == 0) Baseline.PASSED else Baseline.FAILED
+        if (baseline == Baseline.FAILED && !execution.outputTruncated && !execution.timedOut) {
+            val errors = diagnostics(execution.output)
+            if (errors.isNotEmpty()) before[taskId] = Diagnostics(command, errors.keys)
+        }
         baselines[taskId] = baseline
         logger.info {
             "[VERIFY_BASELINE] taskId=$taskId baseline=$baseline " +
@@ -306,6 +312,11 @@ class TurnVerifier(
             return Outcome.Passed
         }
         if (baselines[taskId] == Baseline.FAILED) {
+            val previous = before[taskId]
+            if (previous?.command == command && !execution.timedOut && !execution.outputTruncated) {
+                val added = diagnostics(execution.output).filterKeys { it !in previous.errors }
+                if (added.isNotEmpty()) return Outcome.Failed(execution.exitCode, added.values.take(MAX_ERROR_LINES))
+            }
             logger.warn {
                 "[VERIFY] taskId=$taskId failed (exit=${execution.exitCode}) but the pre-write " +
                     "baseline was already failing - no repair round, attribution uncertain"
@@ -458,6 +469,16 @@ class TurnVerifier(
          * Extract only the error lines from build output (Kotlin "e: ", javac/cargo "error:",
          * Gradle test "FAILED"), capped at [MAX_ERROR_LINES].
          */
+        // A task summary ("BUILD FAILED") is not a test id. Ignore shifted compiler line numbers.
+        internal fun diagnostics(output: String): Map<String, String> = output.lineSequence()
+            .map(String::trim)
+            .filter { line ->
+                line.startsWith("e: ") || line.contains(": error:") ||
+                    line.startsWith("FAILED ") && "::" in line ||
+                    line.endsWith(" FAILED") && (" > " in line || "Test" in line) && !line.startsWith("> Task")
+            }
+            .associateBy { it.replace(Regex(""":\d+(:\d+)?: """), ": ").substringBefore(" - ") }
+
         fun extractErrorLines(output: String): List<String> =
             output.lineSequence()
                 .map { it.trim() }

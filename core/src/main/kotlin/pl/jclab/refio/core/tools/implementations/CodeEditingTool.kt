@@ -62,6 +62,13 @@ class CodeEditingTool(
                 ?: return ToolResult.error("Missing required parameter: 'new_string'")
             val replaceAll = (params["replace_all"] as? Boolean) ?: false
 
+            val startLine = params["start_line"]?.let {
+                it.toString().removeSuffix(".0").toIntOrNull()?.takeIf { line -> line > 0 }
+                    ?: return ToolResult.error("start_line must be a positive integer")
+            }
+            if (startLine != null && (replaceAll || oldString.isEmpty())) {
+                return ToolResult.error("start_line requires nonempty old_string and a single replacement")
+            }
             val path = resolveSandboxPath(pathStr)
 
             logger.info { "Editing file: relative='$pathStr', absolute='${path.toAbsolutePath()}', sandbox_root='${getSandboxRoot()}', oldString=${oldString.length} chars, newString=${newString.length} chars, replaceAll=$replaceAll" }
@@ -176,13 +183,26 @@ class CodeEditingTool(
                     )
                 }
 
-                // Check uniqueness if not replaceAll
-                if (!replaceAll) {
+                val offset = startLine?.let { line ->
+                    val start = if (line == 1) 0 else content.indices.asSequence()
+                        .filter { content[it] == '\n' }.drop(line - 2).firstOrNull()?.plus(1)
+                        ?: return@withLockedFile ToolResult.error("start_line exceeds the file length")
+                    val end = content.indexOf('\n', start).let { if (it < 0) content.length else it }
+                    val found = content.indexOf(oldMatch, start)
+                    if (found !in start..end || content.indexOf(oldMatch, found + 1) in start..end) {
+                        return@withLockedFile ToolResult.error("Expected one exact match starting on line $line. Read that range and retry.")
+                    }
+                    found
+                }
+                if (!replaceAll && offset == null) {
                     val occurrences = countOccurrences(content, oldMatch)
                     if (occurrences > 1) {
+                        val candidates = Regex(Regex.escape(oldMatch)).findAll(content).take(6)
+                            .map { match -> 1 + content.subSequence(0, match.range.first).count { it == '\n' } }
+                            .distinct().joinToString()
                         return@withLockedFile ToolResult.error(
-                            message = "String appears $occurrences times in file.",
-                            recovery = "Either pass replace_all=true to apply to every occurrence, or extend old_string with surrounding context to make it unique.",
+                            message = "String appears $occurrences times in file. Candidate lines: $candidates.",
+                            recovery = "Choose start_line for one exact match, extend old_string, or pass replace_all=true to change every occurrence.",
                             nextActionHints = listOf(
                                 "Add more surrounding context to old_string",
                                 "Pass replace_all=true if every occurrence should change"
@@ -192,13 +212,15 @@ class CodeEditingTool(
                 }
 
                 // Perform replacement
-                val newContent = if (replaceAll) {
+                val newContent = if (offset != null) {
+                    content.replaceRange(offset, offset + oldMatch.length, newMatch)
+                } else if (replaceAll) {
                     content.replace(oldMatch, newMatch)
                 } else {
                     content.replaceFirst(oldMatch, newMatch)
                 }
 
-                val replacements = countOccurrences(content, oldMatch)
+                val replacements = if (offset == null) countOccurrences(content, oldMatch) else 1
 
                 // Build the unified diff (LCS-based, 3 lines context) via shared DiffUtils BEFORE
                 // writing. The diff is the expensive step here, so doing it first means a failure
@@ -299,6 +321,10 @@ class CodeEditingTool(
                 "new_string" to mapOf(
                     "type" to "string",
                     "description" to "Replacement string"
+                ),
+                "start_line" to mapOf(
+                    "type" to "integer",
+                    "description" to "Optional 1-based line to disambiguate an exact old_string match"
                 ),
                 "replace_all" to mapOf(
                     "type" to "boolean",
