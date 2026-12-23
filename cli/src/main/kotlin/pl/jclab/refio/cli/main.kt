@@ -707,7 +707,9 @@ class RefioCommand : CliktCommand(name = "refio") {
                 // worked in the plugin (same core, same num_ctx). --verbose only controls whether the
                 // streamed deltas are ECHOED to stderr; streaming happens either way.
                 // stdout stays reserved for the run.json document / final text result.
-                val turnListener = HeadlessTurnListener()
+                val turnListener = HeadlessTurnListener { id ->
+                    router.taskRepository.findById(id)?.let { TaskSpend(it.tokensIn + it.tokensOut, it.costUsd) }
+                }
                 val tokenStream: (pl.jclab.refio.core.api.StreamChunk) -> Unit = { chunk ->
                     if (verbose) { System.err.print(chunk.delta); System.err.flush() }
                 }
