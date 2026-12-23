@@ -25,6 +25,41 @@ import pl.jclab.refio.core.llm.ReasoningEffort
  // /models endpoint (parsed in OpenRouterAdapter) override these for each specific
  // model id when the cache is warm — see getModelPricing() fallback chain.
 internal val OPENROUTER_MODELS = mapOf(
+    // Newest models (openrouter.ai/api/v1/models, 2026-12-23). Each is narrower than a family entry below,
+    // so this block stays first. maxOutput is set only where the limit does not depend on the host.
+    "anthropic/claude-opus-5.6" to openrouterDef("anthropic/claude-opus-5.6*", maxContext = 1_000_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 4.0, outPrice = 20.0),
+    "anthropic/claude-sonnet-5.6" to openrouterDef("anthropic/claude-sonnet-5.6*", maxContext = 1_000_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 2.0, outPrice = 10.0),
+    "anthropic/claude-sonnet-5.5" to openrouterDef("anthropic/claude-sonnet-5.5*", maxContext = 1_000_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 2.0, outPrice = 10.0),
+    "anthropic/claude-fable-5.2" to openrouterDef("anthropic/claude-fable-5.2*", maxContext = 1_000_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 8.0, outPrice = 40.0),
+    "anthropic/claude-haiku-5.5" to openrouterDef("anthropic/claude-haiku-5.5*", maxContext = 1_000_000, maxOutput = 128_000, vision = true, reasoning = true, inPrice = 0.1, outPrice = 0.5),
+    "openai/gpt-6.3-astra" to openrouterDef("openai/gpt-6.3-astra*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 8.0, outPrice = 40.0),
+    "openai/gpt-6.2-astra" to openrouterDef("openai/gpt-6.2-astra*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 8.0, outPrice = 40.0),
+    "openai/gpt-6.2-sol" to openrouterDef("openai/gpt-6.2-sol*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 2.0, outPrice = 10.0),
+    "openai/gpt-6.1-sol" to openrouterDef("openai/gpt-6.1-sol*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 2.0, outPrice = 10.0),
+    "openai/gpt-6.1-terra" to openrouterDef("openai/gpt-6.1-terra*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, inPrice = 1.0, outPrice = 5.0),
+    "openai/gpt-6-astra" to openrouterDef("openai/gpt-6-astra*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 10.0, outPrice = 50.0),
+    "openai/gpt-6-sol" to openrouterDef("openai/gpt-6-sol*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, inPrice = 2.0, outPrice = 10.0),
+    "openai/gpt-6-luna" to openrouterDef("openai/gpt-6-luna*", maxContext = 1_050_000, maxOutput = 128_000, vision = true, reasoning = true, inPrice = 0.1, outPrice = 0.5),
+    "google/gemini-helium" to openrouterDef("google/gemini-helium*", maxContext = 1_048_576, maxOutput = 65_536, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 1.5, outPrice = 7.5),
+    "google/gemini-4-neon" to openrouterDef("google/gemini-4-neon*", maxContext = 1_048_576, maxOutput = 65_536, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 3.0, outPrice = 15.0),
+    "google/gemini-4-hydrogen" to openrouterDef("google/gemini-4-hydrogen*", maxContext = 1_048_576, maxOutput = 65_536, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 1.5, outPrice = 7.5),
+    "google/gemini-4-carbon" to openrouterDef("google/gemini-4-carbon*", maxContext = 1_048_576, maxOutput = 32_768, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 4.0, outPrice = 20.0),
+    "google/gemini-4-argon" to openrouterDef("google/gemini-4-argon*", maxContext = 1_048_576, maxOutput = 32_768, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 4.0, outPrice = 20.0),
+    "mistralai/mistral-5-flash" to openrouterDef("mistralai/mistral-5-flash*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 0.084, outPrice = 0.24),
+    "mistralai/mistral-5-nano" to openrouterDef("mistralai/mistral-5-nano*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 0.042, outPrice = 0.12),
+    "meta/muse-glimmer-1.5" to openrouterDef("meta/muse-glimmer-1.5*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 0.3, outPrice = 1.2),
+    "meta/muse-ember" to openrouterDef("meta/muse-ember*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 0.1, outPrice = 0.5),
+    "qwen/qwen4-max" to openrouterDef("qwen/qwen4-max*", maxContext = 1_000_000, vision = true, reasoning = true, inPrice = 1.425, outPrice = 4.275),
+    "qwen/qwen4" to openrouterDef("qwen/qwen4*", maxContext = 1_048_576, vision = true, reasoning = true, inPrice = 0.02, outPrice = 0.15),
+    "minimax/minimax-m4" to openrouterDef("minimax/minimax-m4*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 0.8, outPrice = 3.1),
+    "z-ai/glm-5.4" to openrouterDef("z-ai/glm-5.4*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 1.4, outPrice = 4.4),
+    "deepseek/deepseek-v4.1-flash" to openrouterDef("deepseek/deepseek-v4.1-flash*", maxContext = 1_048_576, vision = true, reasoning = true, inPrice = 0.13, outPrice = 0.59),
+    "thinkingmachines/inkling-2-mini" to openrouterDef("thinkingmachines/inkling-2-mini*", maxContext = 1_048_576, vision = true, reasoning = true, inPrice = 0.06, outPrice = 0.24),
+    "thinkingmachines/inkling-2-small" to openrouterDef("thinkingmachines/inkling-2-small*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 0.15, outPrice = 0.5),
+    "amazon/ergo" to openrouterDef("amazon/ergo*", maxContext = 1_048_576, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 1.0, outPrice = 3.0),
+    "tencent/hy4-flash" to openrouterDef("tencent/hy4-flash*", maxContext = 1_048_576, vision = true, reasoning = true, inPrice = 0.07, outPrice = 0.281),
+    "tencent/hy4" to openrouterDef("tencent/hy4*", maxContext = 1_048_576, vision = true, reasoning = true, inPrice = 0.417, outPrice = 1.2505),
+
     // Anthropic — Opus tier $15/$75, Sonnet $3/$15, Haiku $0.80/$4
     // Always thinks (default "medium"); thinking OFF maps to the lowest effort. Must precede "anthropic/claude-opus".
     "anthropic/claude-opus-5.5" to openrouterDef("anthropic/claude-opus-5.5*", maxContext = 1_000_000, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 4.0, outPrice = 20.0),
@@ -55,7 +90,7 @@ internal val OPENROUTER_MODELS = mapOf(
     "openai/o" to openrouterDef("openai/o*", maxContext = 200_000, reasoning = true, inPrice = 15.0, outPrice = 60.0),
     // Google — gemini-pro $2/$12, gemini-flash $0.50/$3
     // Rejects reasoning.enabled=false but accepts an effort, so thinking OFF maps to low.
-    "google/gemini-3.8-flash" to openrouterDef("google/gemini-3.8-flash*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 0.75, outPrice = 3.75),
+    "google/gemini-3.8-flash" to openrouterDef("google/gemini-3.8-flash*", maxContext = 1_048_576, vision = true, reasoning = true, reasoningMandatory = true, reasoningOffEffort = ReasoningEffort.LOW, inPrice = 1.5, outPrice = 7.5),
     "google/gemini-3" to openrouterDef("google/gemini-3*", maxContext = 1_048_576, vision = true, inPrice = 2.0, outPrice = 12.0),
     // Image-generation tier ships a 32k window, far below the text Gemini family.
     // Must precede "google/gemini-".
@@ -189,6 +224,7 @@ internal val OPENROUTER_MODELS = mapOf(
 private fun openrouterDef(
     id: String,
     maxContext: Int,
+    maxOutput: Int? = null,
     vision: Boolean = false,
     reasoning: Boolean = false,
     /**
@@ -233,7 +269,7 @@ private fun openrouterDef(
     },
     modelType = ModelType.TEXT,
     maxContext = maxContext,
-    maxOutputTokens = null,
+    maxOutputTokens = maxOutput,
     costPer1MInput = inPrice,
     costPer1MOutput = outPrice,
     supportsVision = vision,

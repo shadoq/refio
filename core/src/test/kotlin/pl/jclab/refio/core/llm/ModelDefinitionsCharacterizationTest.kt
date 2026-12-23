@@ -86,4 +86,15 @@ class ModelDefinitionsCharacterizationTest {
         assertNotNull(result)
         assertEquals("openai", result.provider)
     }
+
+    @Test
+    fun `gemini text models offer the 1M window while speech and image models keep their small one`() {
+        fun window(id: String) = ModelDefinitions.GEMINI_MODELS.getValue(id).maxContext
+        for (id in listOf("gemini-helium", "gemini-4-carbon", "gemini-3.8-flash", "gemini-2.5-pro")) {
+            assertEquals(1_048_576, window(id), id)
+        }
+        // Declaring 1M here would let through prompts these models reject.
+        assertEquals(65_536, window("gemini-2.5-flash-image"))
+        assertEquals(8_192, window("gemini-2.5-pro-preview-tts"))
+    }
 }

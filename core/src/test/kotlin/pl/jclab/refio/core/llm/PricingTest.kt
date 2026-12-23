@@ -95,13 +95,13 @@ class PricingTest {
     }
 
     @Test
-    fun `gemini cache-read is billed at one quarter of input`() {
-        // gemini-2.5-pro: input $1.25, cache-read $0.3125 (25% discount tier).
+    fun `gemini cache-read is billed at one tenth of input`() {
+        // gemini-2.5-pro: input $1.25, cache-read $0.125.
         val cached = calculateCost(
             "gemini", "gemini-2.5-pro",
             inputTokens = 1_000_000, outputTokens = 0, cachedInputTokens = 1_000_000
         )
-        assertEquals(0.3125, cached, eps)
+        assertEquals(0.125, cached, eps)
     }
 
     @Test

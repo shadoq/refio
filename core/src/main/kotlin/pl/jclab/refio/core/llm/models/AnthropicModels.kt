@@ -24,7 +24,7 @@ internal val ANTHROPIC_MODELS = mapOf(
         ),
         modelType = ModelType.MULTIMODAL,
         maxContext = 1_000_000,
-        maxOutputTokens = 64_000,
+        maxOutputTokens = 128_000,
         costPer1MInput = 3.00,
         costPer1MOutput = 15.00,
         costPer1MCachedInput = 0.3,
@@ -207,6 +207,32 @@ internal val ANTHROPIC_MODELS = mapOf(
     //
     // Opus models (premium intelligence)
     //
+    // Thinking is always on and cannot be disabled; API default effort is medium. Cache reads are billed at 5% of input.
+    "claude-opus-5-6" to ModelDefinition(
+        id = "claude-opus-5-6",
+        name = "Claude Opus 5.6",
+        provider = "anthropic",
+        description = "Claude Opus 5.6 for long-running agentic coding and knowledge work, 1M context with always-on adaptive thinking",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.VISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 1_000_000,
+        maxOutputTokens = 128_000,
+        costPer1MInput = 4.00,
+        costPer1MOutput = 20.00,
+        costPer1MCachedInput = 0.2,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        supportsThinking = true,
+        removeParams = listOf("temperature"),
+        reasoningOffEffort = ReasoningEffort.LOW,
+        active = true
+    ),
     // Thinking is always on and cannot be disabled; its depth follows output_config.effort
     // (API default medium). Cache reads are billed at 5% of input.
     "claude-opus-5-5" to ModelDefinition(
@@ -361,6 +387,32 @@ internal val ANTHROPIC_MODELS = mapOf(
         reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
+    // Thinking is always on and cannot be disabled; API default effort is medium. Cache reads are billed at 5% of input.
+    "claude-sonnet-5-6" to ModelDefinition(
+        id = "claude-sonnet-5-6",
+        name = "Claude Sonnet 5.6",
+        provider = "anthropic",
+        description = "Claude Sonnet 5.6, best mix of speed and intelligence, 1M context with always-on adaptive thinking",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.VISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 1_000_000,
+        maxOutputTokens = 128_000,
+        costPer1MInput = 2.00,
+        costPer1MOutput = 10.00,
+        costPer1MCachedInput = 0.1,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        supportsThinking = true,
+        removeParams = listOf("temperature"),
+        reasoningOffEffort = ReasoningEffort.LOW,
+        active = true
+    ),
     // Thinks by default at high effort; thinking OFF maps to the lowest effort.
     "claude-sonnet-5-5" to ModelDefinition(
         id = "claude-sonnet-5-5",
@@ -377,7 +429,7 @@ internal val ANTHROPIC_MODELS = mapOf(
         maxOutputTokens = 128_000,
         costPer1MInput = 2.00,
         costPer1MOutput = 10.00,
-        costPer1MCachedInput = 0.2,
+        costPer1MCachedInput = 0.1,
         supportsVision = true,
         supportsReasoning = false,
         supportsStreaming = true,
@@ -523,8 +575,8 @@ internal val ANTHROPIC_MODELS = mapOf(
             ModelCapability.VISION
         ),
         modelType = ModelType.MULTIMODAL,
-        maxContext = 200_000,
-        maxOutputTokens = 64_000,
+        maxContext = 1_000_000,
+        maxOutputTokens = 128_000,
         costPer1MInput = 5.00,
         costPer1MOutput = 25.00,
         costPer1MCachedInput = 0.5,

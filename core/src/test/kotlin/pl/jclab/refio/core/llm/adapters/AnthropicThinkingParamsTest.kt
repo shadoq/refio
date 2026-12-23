@@ -19,7 +19,7 @@ class AnthropicThinkingParamsTest {
         // These models omit thinking text unless asked, so the UI would show a silent pause instead
         // of the reasoning; no thinking budget either, they reject it.
         val models = listOf(
-            "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5",
+            "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5",
             "claude-fable-5-2", "claude-mythos-5",
         )
         for (model in models) {
@@ -57,7 +57,7 @@ class AnthropicThinkingParamsTest {
         // and Haiku 5.5). Their thinking text is omitted by default, so an unbounded default shows
         // up in the UI as a long silent stream.
         val models = listOf(
-            "claude-sonnet-5", "claude-sonnet-5-5", "claude-opus-5", "claude-haiku-5-5",
+            "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5", "claude-sonnet-5-5", "claude-opus-5", "claude-haiku-5-5",
             "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5",
         )
         for (model in models) {
