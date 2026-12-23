@@ -178,6 +178,8 @@ general:
 
 All seven fields are edited from the **General** tab in Settings (plugin and TUI). `reasoningEffort`, `noEgressEnabled`, and `executionMode` used to live under `ui:`; they moved to `general:` so the storage layout mirrors the UI tab 1:1. `reasoningEffort` replaces the former `thinkingEnabled` boolean (old config files are still read: `true` maps to `MEDIUM`, `false` to `OFF`).
 
+Not every model has every level, so Refio translates the chosen one. `OFF` switches reasoning off; a model that cannot do that gets `low`. A level the model does not have becomes its next stronger one, else its strongest. A model whose levels Refio does not know gets `low`. The levels come from the model definitions, on Ollama from the server (`/api/show`) and on OpenRouter from its model list. Models that only know on and off reason at any level other than `OFF`; Claude up to 4.5 and Gemini 2.5 get a token budget that grows with the level.
+
 ### Provider Configuration
 
 Configure LLM provider connections and API keys.

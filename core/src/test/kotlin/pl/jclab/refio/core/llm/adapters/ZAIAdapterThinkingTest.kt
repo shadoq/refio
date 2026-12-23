@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 class ZAIAdapterThinkingTest {
 
     /** Exposes the protected [ZAIAdapter.buildRequestBody] to the test. */
-    private class Testable : ZAIAdapter(model = "glm-5.3") {
+    private class Testable(model: String) : ZAIAdapter(model = model) {
         fun body(kwargs: Map<String, Any>): Map<String, Any> = buildRequestBody(
             requestMessages = listOf(mapOf("role" to "user", "content" to "hi")),
             effectiveMaxTokens = 1024,
@@ -25,25 +25,36 @@ class ZAIAdapterThinkingTest {
         )
     }
 
-    private fun thinkingType(kwargs: Map<String, Any>): Any? {
-        @Suppress("UNCHECKED_CAST")
-        val thinking = Testable().body(kwargs)["thinking"] as? Map<String, Any>
-        return thinking?.get("type")
+    /** What is sent about reasoning: `thinking.type` and `reasoning_effort`. */
+    private fun sent(model: String, thinking: Any?): Pair<Any?, Any?> {
+        val body = Testable(model).body(if (thinking == null) emptyMap() else mapOf("thinking" to thinking))
+        return (body["thinking"] as Map<*, *>)["type"] to body["reasoning_effort"]
     }
 
     @Test
-    fun `thinking OFF disables GLM reasoning`() {
-        assertEquals("disabled", thinkingType(mapOf("thinking" to false)))
+    fun `OFF disables reasoning on models that allow it, also when nothing was asked`() {
+        for (model in listOf("glm-4.6", "glm-5.1", "glm-5.2")) {
+            assertEquals("disabled" to null, sent(model, false), model)
+            assertEquals("disabled" to null, sent(model, null), model)
+        }
     }
 
     @Test
-    fun `no thinking kwarg also disables GLM reasoning instead of falling back to the provider default`() {
-        assertEquals("disabled", thinkingType(emptyMap()))
+    fun `OFF asks for a low level where reasoning cannot be disabled, instead of the default max`() {
+        for (model in listOf("glm-5.3", "glm-5.3-flash", "glm-5.4")) {
+            assertEquals("enabled" to "low", sent(model, null), model)
+        }
     }
 
     @Test
-    fun `thinking ON enables GLM reasoning`() {
-        assertEquals("enabled", thinkingType(mapOf("thinking" to true)))
-        assertEquals("enabled", thinkingType(mapOf("thinking" to "high")))
+    fun `the chosen level reaches models that have levels, under a name they accept`() {
+        assertEquals("enabled" to "low", sent("glm-5.4", "low"))
+        assertEquals("enabled" to "high", sent("glm-5.4", "medium"))
+        assertEquals("enabled" to "high", sent("glm-5.2", "low"))
+    }
+
+    @Test
+    fun `models that only know on and off get no level`() {
+        assertEquals("enabled" to null, sent("glm-4.6", "high"))
     }
 }

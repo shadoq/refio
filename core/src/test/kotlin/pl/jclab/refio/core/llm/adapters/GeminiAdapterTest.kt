@@ -67,8 +67,14 @@ class GeminiAdapterTest {
             """"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":3,"totalTokenCount":13}}"""
 
     private fun adapter(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): GeminiAdapter =
+        adapterFor("gemini-2.5-flash", handler)
+
+    private fun adapterFor(
+        model: String,
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+    ): GeminiAdapter =
         GeminiAdapter(
-            model = "gemini-2.5-flash",
+            model = model,
             baseUrlOverride = "http://mock.gemini.test",
             httpClientOverride = mockHttpClient(handler)
         )
@@ -142,6 +148,26 @@ class GeminiAdapterTest {
         val body = gson.fromJson(captured, Map::class.java)
         val generationConfig = body["generationConfig"] as Map<*, *>
         assertTrue(!generationConfig.containsKey("thinkingConfig"), "thinking ON must not force thinkingBudget=0")
+    }
+
+    @Test
+    fun `gemini 3 and later get a level name, older ones a token budget`() = runTest {
+        suspend fun config(model: String, thinking: String?): Any? {
+            var captured: String? = null
+            adapterFor(model) { req -> captured = req.bodyText(); respondJson(textResponse) }
+                .ask(kwargs = if (thinking == null) emptyMap() else mapOf("thinking" to thinking))
+            return ((gson.fromJson(captured, Map::class.java)["generationConfig"]) as Map<*, *>)["thinkingConfig"]
+        }
+
+        assertEquals(mapOf("thinkingLevel" to "MEDIUM"), config("gemini-4-carbon", "medium"))
+        assertEquals(mapOf("thinkingLevel" to "LOW"), config("gemini-helium", null), "cannot be switched off")
+        // 3 Pro has only low and high.
+        assertEquals(mapOf("thinkingLevel" to "HIGH"), config("gemini-3-pro-preview", "medium"))
+        assertEquals(mapOf("thinkingBudget" to 8192.0), config("gemini-2.5-flash", "medium"))
+        // Not in the definitions: the version in the name decides.
+        assertEquals(mapOf("thinkingBudget" to 8192.0), config("gemini-2.0-unlisted", "medium"))
+        assertEquals(mapOf("thinkingLevel" to "LOW"), config("gemini-9-unlisted", "medium"))
+        assertEquals(mapOf("thinkingBudget" to 2048.0), config("gemini-2.5-pro", null), "a budget of 0 is rejected")
     }
 
     // ---- response parsing ----

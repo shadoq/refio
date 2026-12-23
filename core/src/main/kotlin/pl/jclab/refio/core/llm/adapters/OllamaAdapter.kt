@@ -12,6 +12,7 @@ import pl.jclab.refio.core.llm.NativeToolCall
 import pl.jclab.refio.core.llm.NativeToolCallDelta
 import pl.jclab.refio.core.llm.StreamChunk
 import pl.jclab.refio.core.llm.toModelConfig
+import pl.jclab.refio.core.llm.ReasoningLevels
 import pl.jclab.refio.core.tools.base.ToolSchema
 import pl.jclab.refio.core.services.ConfigService.Companion.DEFAULT_CONTEXT_SIZE
 import pl.jclab.refio.core.utils.GsonInstance.gson
@@ -32,6 +33,7 @@ import pl.jclab.refio.core.security.SecureLogger
 import pl.jclab.refio.core.services.OllamaRequestGate
 import pl.jclab.refio.core.logging.dualLogger
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -107,6 +109,16 @@ class OllamaAdapter(
             val raw = body["capabilities"] as? List<*> ?: return null
             return raw.mapNotNull { (it as? String)?.trim()?.lowercase()?.takeIf(String::isNotEmpty) }.toSet()
         }
+
+        /** What each server said about a model's `think` values, by endpoint and model; an empty list means nothing. */
+        private val thinkingValuesCache = ConcurrentHashMap<String, List<Any>>()
+
+        /** The name to send as `think` for [effort], or null when the model only knows on and off. */
+        internal fun thinkingLevelFor(effort: ReasoningEffort, values: List<Any>): String? =
+            values.filterIsInstance<String>().takeIf { it.isNotEmpty() }?.let { ReasoningLevels.resolve(effort, it) }
+
+        /** Test-only: forget every cached answer. */
+        internal fun resetThinkingValues() = thinkingValuesCache.clear()
 
         /** Floor for num_predict so the model can always produce at least a short reply. */
         const val OLLAMA_MIN_OUTPUT_TOKENS = 512
@@ -254,8 +266,10 @@ class OllamaAdapter(
 
         val responseFormat = kwargs["response_format"] as? Map<*, *>
         val jsonMode = responseFormat?.get("type") == "json_object"
-        // Ollama's `think` is a plain on/off with no magnitude, so any effort level enables it.
-        val thinkingRequested = ReasoningEffort.fromThinkingKwarg(kwargs["thinking"]).isOn
+        val effort = ReasoningEffort.fromThinkingKwarg(kwargs["thinking"])
+        val thinkingRequested = effort.isOn
+        // `think` takes a level name only for models that have levels; the others are on or off.
+        val thinkingLevel = if (thinkingRequested) thinkingLevelFor(effort, thinkingValues()) else null
         @Suppress("UNCHECKED_CAST")
         val nativeTools = kwargs["native_tools"] as? List<ToolSchema>
 
@@ -266,7 +280,8 @@ class OllamaAdapter(
             streaming = streaming,
             maxTokens = maxTokens,
             temperature = temperature,
-            tools = nativeTools
+            tools = nativeTools,
+            thinkingLevel = thinkingLevel
         )
 
         val requestJson = gson.toJson(requestBody)
@@ -333,7 +348,8 @@ class OllamaAdapter(
         streaming: Boolean,
         maxTokens: Int?,
         temperature: Double,
-        tools: List<ToolSchema>? = null
+        tools: List<ToolSchema>? = null,
+        thinkingLevel: String? = null
     ): Map<String, Any> {
         return buildMap {
             put("model", model)
@@ -357,9 +373,9 @@ class OllamaAdapter(
 
             // ALWAYS pass `think` explicitly. For thinking-capable models (qwen3, deepseek-r1, gpt-oss)
             // omitting this key causes Ollama to default to think=true, which can yield empty content.
-            put("think", thinkingRequested)
+            put("think", if (thinkingRequested) thinkingLevel ?: true else false)
             if (thinkingRequested) {
-                logger.info { "[OLLAMA] Enabled thinking mode for $model" }
+                logger.info { "[OLLAMA] Enabled thinking mode for $model (level=${thinkingLevel ?: "on"})" }
             }
 
             put("options", buildMap {
@@ -563,7 +579,7 @@ class OllamaAdapter(
             }
 
             // Process thinking field to extract actual content and thinking
-            val thinkingWasRequested = requestBody["think"] as? Boolean ?: false
+            val thinkingWasRequested = (requestBody["think"] ?: false) != false
             val (finalContent, finalThinking) = processThinkingField(rawContent, rawThinking, thinkingWasRequested)
 
             logger.info {
@@ -959,7 +975,7 @@ class OllamaAdapter(
                 "raw thinking length: ${rawThinking?.length ?: 0}"
             }
 
-            val thinkingWasRequested = requestBody["think"] as? Boolean ?: false
+            val thinkingWasRequested = (requestBody["think"] ?: false) != false
             val (finalContent, finalThinking) = processThinkingField(rawContent, rawThinking, thinkingWasRequested)
 
             logger.info {
@@ -1052,6 +1068,33 @@ class OllamaAdapter(
         } catch (e: Exception) {
             logger.info { "[OLLAMA] Could not read capabilities for $model: ${e.message}" }
             null
+        }
+    }
+
+    /**
+     * The `think` values the server lists for [model], asked once per process. Empty when the server
+     * does not say, or cannot be asked now; only the second case is asked again on the next call.
+     */
+    private suspend fun thinkingValues(): List<Any> {
+        val key = "$baseUrl|$model"
+        thinkingValuesCache[key]?.let { return it }
+        return try {
+            val body: Map<String, Any?> = withContext(Dispatchers.IO) {
+                OllamaRequestGate.withPermit(baseUrl) {
+                    client.post("$baseUrl$SHOW_ENDPOINT") {
+                        contentType(ContentType.Application.Json)
+                        setBody(mapOf("model" to model))
+                    }
+                }.body()
+            }
+            val values = ((body["thinking"] as? Map<*, *>)?.get("values") as? List<*>).orEmpty().filterNotNull()
+            if ("capabilities" in body) thinkingValuesCache[key] = values
+            values
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.info { "[OLLAMA] Could not read thinking levels for $model: ${e.message}" }
+            emptyList()
         }
     }
 

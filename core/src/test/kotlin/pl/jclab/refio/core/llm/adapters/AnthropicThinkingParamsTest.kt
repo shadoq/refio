@@ -52,12 +52,11 @@ class AnthropicThinkingParamsTest {
     }
 
     @Test
-    fun `claude 5 models with reasoning off run at low effort and still show what they think`() {
-        // Each of them thinks unless told otherwise; left alone they run at high (medium on Opus 5.5
-        // and Haiku 5.5). Their thinking text is omitted by default, so an unbounded default shows
+    fun `claude models that cannot stop thinking run at low effort and still show what they think`() {
+        // They reject switching thinking off and left alone run at medium or high. Their thinking text is omitted by default, so an unbounded default shows
         // up in the UI as a long silent stream.
         val models = listOf(
-            "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5", "claude-sonnet-5-5", "claude-opus-5", "claude-haiku-5-5",
+            "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5",
             "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5",
         )
         for (model in models) {
@@ -72,6 +71,15 @@ class AnthropicThinkingParamsTest {
                 params,
                 "model $model",
             )
+        }
+    }
+
+    @Test
+    fun `claude models that can stop thinking do so with reasoning off`() {
+        for (model in listOf("claude-opus-5", "claude-sonnet-5", "claude-haiku-5-5")) {
+            val params = AnthropicAdapter(model = model).thinkingParams(ReasoningEffort.OFF)
+
+            assertEquals(mapOf<String, Any>("thinking" to mapOf("type" to "disabled")), params, "model $model")
         }
     }
 

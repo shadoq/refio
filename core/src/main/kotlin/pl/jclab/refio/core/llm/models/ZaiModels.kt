@@ -5,6 +5,7 @@ import pl.jclab.refio.core.llm.ApiFormat
 import pl.jclab.refio.core.llm.ModelCapability
 import pl.jclab.refio.core.llm.ModelDefinition
 import pl.jclab.refio.core.llm.ModelType
+import pl.jclab.refio.core.llm.levels
 
 /**
  * Z.AI Models Registry
@@ -59,6 +60,7 @@ internal val ZAI_MODELS = mapOf(
         costPer1MOutput = 4.4,
         supportsVision = false,
         supportsReasoning = true,
+        reasoningLevels = levels("none,high,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
@@ -88,6 +90,7 @@ internal val ZAI_MODELS = mapOf(
         costPer1MCachedInput = 0.26,
         supportsVision = true,
         supportsReasoning = true,
+        reasoningLevels = levels("low,high,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
@@ -116,6 +119,7 @@ internal val ZAI_MODELS = mapOf(
         costPer1MCachedInput = 0.26,
         supportsVision = false,
         supportsReasoning = true,
+        reasoningLevels = levels("low,high,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
@@ -144,6 +148,7 @@ internal val ZAI_MODELS = mapOf(
         costPer1MCachedInput = 0.03,
         supportsVision = true,
         supportsReasoning = true,
+        reasoningLevels = levels("low,high,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
@@ -172,6 +177,7 @@ internal val ZAI_MODELS = mapOf(
         costPer1MCachedInput = 0.075,
         supportsVision = true,
         supportsReasoning = true,
+        reasoningLevels = levels("low,high,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,

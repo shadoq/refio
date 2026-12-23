@@ -3,7 +3,7 @@ package pl.jclab.refio.core.llm.models
 import pl.jclab.refio.core.llm.ModelCapability
 import pl.jclab.refio.core.llm.ModelDefinition
 import pl.jclab.refio.core.llm.ModelType
-import pl.jclab.refio.core.llm.ReasoningEffort
+import pl.jclab.refio.core.llm.levels
 
 /**
  * Anthropic Models Registry
@@ -226,11 +226,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.2,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     // Thinking is always on and cannot be disabled; its depth follows output_config.effort
@@ -253,11 +253,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.2,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     // Thinks by default at high effort; thinking OFF maps to the lowest effort.
@@ -279,11 +279,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.5,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("none,low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     "claude-opus-4-8" to ModelDefinition(
@@ -304,6 +304,7 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.5,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("none,low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
@@ -329,11 +330,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.2,
         supportsVision = true,
         supportsReasoning = true,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     // Fable 5.1 (models.dev, 2026-11-20): thinking depth is set by effort only.
@@ -355,11 +356,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.25,
         supportsVision = true,
         supportsReasoning = true,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     "claude-fable-5" to ModelDefinition(
@@ -380,11 +381,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 1.0,
         supportsVision = true,
         supportsReasoning = true,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     // Thinking is always on and cannot be disabled; API default effort is medium. Cache reads are billed at 5% of input.
@@ -406,11 +407,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.1,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     // Thinks by default at high effort; thinking OFF maps to the lowest effort.
@@ -432,11 +433,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.1,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     // Thinks by default at high effort; thinking OFF maps to the lowest effort.
@@ -458,11 +459,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.2,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("none,low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     "claude-mythos-5" to ModelDefinition(
@@ -483,11 +484,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 1.0,
         supportsVision = true,
         supportsReasoning = true,
+        reasoningLevels = levels("low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
     "claude-opus-4-7" to ModelDefinition(
@@ -508,6 +509,7 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.5,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("none,low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
@@ -533,6 +535,7 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.5,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("none,low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
@@ -776,11 +779,11 @@ internal val ANTHROPIC_MODELS = mapOf(
         costPer1MCachedInput = 0.01,
         supportsVision = true,
         supportsReasoning = false,
+        reasoningLevels = levels("none,low,medium,high,xhigh,max"),
         supportsStreaming = true,
         supportsFunctionCalling = true,
         supportsThinking = true,
         removeParams = listOf("temperature"),
-        reasoningOffEffort = ReasoningEffort.LOW,
         active = true
     ),
 

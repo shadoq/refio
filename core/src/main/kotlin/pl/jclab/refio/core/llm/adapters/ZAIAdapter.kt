@@ -3,6 +3,8 @@ package pl.jclab.refio.core.llm.adapters
 import io.ktor.client.HttpClient
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.llm.ReasoningEffort
+import pl.jclab.refio.core.llm.ModelDefinitions
+import pl.jclab.refio.core.llm.ReasoningLevels
 import pl.jclab.refio.core.services.ConfigService
 
 open class ZAIAdapter(
@@ -39,7 +41,21 @@ open class ZAIAdapter(
         requestId: String,
     ): Map<String, Any> = super.buildRequestBody(
         requestMessages, effectiveMaxTokens, temperature, streaming, kwargs, requestId,
-    ) + ("thinking" to mapOf(
-        "type" to if (ReasoningEffort.fromThinkingKwarg(kwargs["thinking"]).isOn) "enabled" else "disabled"
-    ))
+    ) + reasoningFields(ReasoningEffort.fromThinkingKwarg(kwargs["thinking"]))
+
+    /**
+     * GLM 5.2 and later also take a level and think at their strongest one when none is sent;
+     * GLM 5.3 and later cannot stop thinking, so OFF asks them for a low level.
+     */
+    private fun reasoningFields(effort: ReasoningEffort): Map<String, Any> {
+        val definition = ModelDefinitions.getDefinition("zai", model)
+        val levels = definition?.reasoningLevels
+        if (levels == null && (definition != null || !effort.isOn)) return thinkingType(effort.isOn)
+        val level = ReasoningLevels.resolve(effort, levels)
+        if (level == ReasoningLevels.NONE) return thinkingType(on = false)
+        return thinkingType(on = true) + ("reasoning_effort" to level)
+    }
+
+    private fun thinkingType(on: Boolean): Map<String, Any> =
+        mapOf("thinking" to mapOf("type" to if (on) "enabled" else "disabled"))
 }

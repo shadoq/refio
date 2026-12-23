@@ -19,6 +19,7 @@ import pl.jclab.refio.core.llm.ModelConfig
 import pl.jclab.refio.core.llm.ModelDefinitions
 import pl.jclab.refio.core.llm.ReasoningEffort
 import pl.jclab.refio.core.llm.toModelConfig
+import pl.jclab.refio.core.llm.ReasoningLevels
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.OllamaRequestGate
 import pl.jclab.refio.core.utils.GsonInstance.gson
@@ -253,7 +254,7 @@ class InfergenicAdapter(
      */
     private fun reasoningEffort(kwargs: Map<String, Any>): String? {
         val level = ReasoningEffort.fromThinkingKwarg(kwargs["thinking"])
-        if (level.isOn) return level.toEffortString()
+        if (level.isOn) return ReasoningLevels.resolve(level, THINKING_EFFORTS)
         val explicit = configService?.get(ConfigKeys.GENERAL_REASONING_EFFORT.key, taskId = taskId)
             ?.let(ReasoningEffort::parse)
         return if (explicit == ReasoningEffort.OFF) "none" else null

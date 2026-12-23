@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gemini text models have their real context window of 1,048,576 tokens instead of 128,000 (an explicit `limits.maxContextSize` still caps it); the 2.5 image, 2.5 speech and embedding models have their own smaller windows.
 
 ### Fixed
+- The chosen reasoning effort reaches every model under a name it accepts: Z.AI GLM 5.2 to 5.4 and Ollama models with levels got none and always reasoned at their own default, Gemini 3 and later got a token budget instead of a level, and so did Claude through OpenRouter. A level the model does not have becomes its next stronger one, or its strongest; a model whose levels are not known gets low.
+- Reasoning OFF switches reasoning off on GPT-5.1 to GPT-6 Sol, Claude Opus 5, Sonnet 5 and Haiku 5.5, which ran at low before; where it cannot be switched off (GPT-5.2 and 5.4 Pro, GLM 5.3 and 5.4, Gemini 3 and later, Gemini 2.5 Pro) it asks for a low level instead of a value the provider rejects.
 - An answer cut off at the output limit in the middle of a tool call is recognised for Anthropic and Gemini too, and is no longer repeated with the same request or ended as an empty answer.
 - The summary line of a headless run counts the tokens and cost of model calls made inside tools, not only those of the turn loop.
 - Prices: Gemini 4 Carbon and Argon, 3.6 to 3.8 Flash (the price valid from 2027-01-01; until then Google charges half), the `-latest` aliases, and cache reads of most Gemini models and Claude Sonnet 5.5.
