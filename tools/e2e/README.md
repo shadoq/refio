@@ -89,3 +89,15 @@ Scenarios: `rules-git-fsmonitor`, `rules-git-fsmonitor-pattern`, `rules-allow-wi
 The `benchmark` branch extends this: it reads the same cases through `lib/case.ts` and the same
 schemas, and emits an admin review task plus scored runs on top. The dependency only ever points
 that way - nothing here imports from `benchmark/`.
+
+## Local profile comparison
+
+Run each variant into its own empty E2E_OUT_DIR with identical model, context, fixture versions and run numbers. Keep the manifest and run traces. Compare only after checking model digest and environment in the manifests. Use Python 3.10+ and run python tools/e2e/calibrate.py baseline medium small from the repository root. This comparison mode only reads saved results. A unique winner by pass rate after at least three repeats of every task gets a suggested run override. Five or more repeats enable the all-five estimate. The first landed write on passing runs approximates progress, not the first semantically correct edit. Failed completions and no-op writes are proxies, not judgments of model intent. Schema counts cover native calls only. A regression means a passing baseline followed by a failed project check.
+
+For the scored benchmark on the benchmark branch, use python tools/e2e/calibrate.py --benchmark 1795a260 from the repository root. Add a second Git revision to compare the same tasks and trial numbers. This reads committed data with git cat-file. It checks the environment id, generation parameters, requested context, timeout, turn limit, prompt hash, model digest and criterion names where recorded. Each trial averages its criterion values, each task averages its trials and the reported task_mean weights tasks equally. COMPLETED is a stop reason, not a passing grade. Inspect judge and server versions separately.
+
+### Collect matched local trials
+
+Run `python -B tools/e2e/calibrate.py --collect build/qwen4-plan multi-file-search-overflow multi-file-trap-decoy-module multi-file-repair-with-unrelated-failure` to print the plan only. The default compares off and medium three times per scenario. Select variants with `--profiles off,medium,small` and repetitions with `--repeats 5`. The output directory must be new.
+
+Adding `--execute` runs the displayed series through the usual E2E runner with its standard permissions, cost limits and temporary projects. Obtain approval for the concrete command first. It rotates trial order and checks recorded identities before saving profile.json. A unique winner after complete trials also produces profile.conf for an explicit CLI `--config-file` override with the same model. No global setting changes. If a batch fails, inspect the numbered trial logs and retained run files. Keep these local as they contain diagnostic output.
