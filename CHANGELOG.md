@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- Model definitions: Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium; on Ollama Muse Glimmer 1.5, Mistral 5 Nano and Flash, MolmoWeb2, Molmo3, Nemotron 3.5 Decision and EmbeddingGemma Biomed; about 30 current models on OpenRouter.
+
+### Changed
+- A model with a known output limit now uses that limit, lowered only when the prompt and the answer would not fit in its context window; `limits.maxOutputSize` applies only to models whose limit is not known. Before, it cut every answer, so long files were never finished.
+- The TUI notice about a cut-off answer shows the limit that was in use, and offers `[l] raise limit` only when a higher setting would help.
+- Model presets: Anthropic and "Local + Claude" use Sonnet 5.6 and Opus 5.6, OpenAI uses GPT-6.3 Astra, "Gemini Economy" uses Gemini 3.5 Flash-Lite, and "Ollama Qwen 4" uses Qwen 4 in every slot so Ollama keeps one model loaded. A preset you already applied does not change until you apply it again.
+- Gemini text models have their real context window of 1,048,576 tokens instead of 128,000 (an explicit `limits.maxContextSize` still caps it); the 2.5 image, 2.5 speech and embedding models have their own smaller windows.
+
+### Fixed
+- An answer cut off at the output limit in the middle of a tool call is recognised for Anthropic and Gemini too, and is no longer repeated with the same request or ended as an empty answer.
+- The summary line of a headless run counts the tokens and cost of model calls made inside tools, not only those of the turn loop.
+- Prices: Gemini 4 Carbon and Argon, 3.6 to 3.8 Flash (the price valid from 2027-01-01; until then Google charges half), the `-latest` aliases, and cache reads of most Gemini models and Claude Sonnet 5.5.
+- Output limits and context windows of Claude Opus 4.6 and Sonnet 4.6, the GPT-5 to GPT-5.4 models and Qwen 4.
+
 ## [0.0.2.5] - 2026-12-17
 
 ### Security
