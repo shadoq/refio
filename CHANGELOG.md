@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.2.7] - 2026-12-23
+
 ### Added
 - Reasoning effort has two stronger levels, XHIGH and MAX: in Settings, `/effort` and Ctrl+T, `general.reasoningEffort`, and `reasoning_effort` of a subagent. A model without them gets its strongest level.
 - Model definitions: Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium; on Ollama Muse Glimmer 1.5, Mistral 5 Nano and Flash, MolmoWeb2, Molmo3, Nemotron 3.5 Decision and EmbeddingGemma Biomed; about 30 current models on OpenRouter.
