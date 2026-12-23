@@ -212,8 +212,8 @@ a set of modules under `src/`, the fixture ships its own `node --test` suite as 
 golden solution lets `validate-scenarios.sh` prove the untouched fixture fails while the golden passes.
 `multi-file-notes-api-hidden-tests` builds an API against the acceptance suite shipped in the fixture. Despite the
 historical id, that suite is **visible** to the agent (the prompt names it) and only protected from edits by
-`file_unchanged`, so a PASS measures "made the visible tests pass", not generalisation to unseen cases. A variant
-that delivers independent acceptance tests only after the turn has ended does not exist yet.
+`file_unchanged`, so a PASS measures "made the visible tests pass", not generalisation to unseen cases. Both runners also run an independent suite outside the project after the visible build passes.
+The notes holdout uses fresh identifiers, boundary lengths, paging and conditional requests. Its failure fails the run.
 `multi-file-refactor-keep-tests-green` splits a tangled module while its suite stays green, and an `absent`
 needle proves `src/legacy.js` became a facade (it may no longer define functions itself).
 

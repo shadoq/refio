@@ -212,6 +212,9 @@ check_hard() {
     build_cmd="$(jq -r '.assert.build_cmd // empty' "$scenario")"
     if [[ -n "$build_cmd" ]]; then
         ( cd "$project_dir" && eval "$build_cmd" ) >"$project_dir/.validate-build.log" 2>&1 || build_exit=$?
+        if [[ $build_exit -eq 0 && "$(jq -r '.assert.holdout // empty' "$scenario")" == notes ]]; then
+            node "$SCRIPT_DIR/lib/notes-holdout.mjs" "$project_dir" >>"$project_dir/.validate-build.log" 2>&1 || build_exit=$?
+        fi
         if [[ "$build_exit" != "0" ]]; then
             hard_fail=1; reasons+=("build_cmd exit=${build_exit}")
         fi
@@ -224,7 +227,7 @@ check_hard() {
 }
 
 # Every key under `.assert` that e2e-run.sh (and its .ps1 sibling) evaluates; keep in sync with it.
-ALLOWED_ASSERT_KEYS="agent_order build_cmd enforce_max_iterations file_absent file_unchanged forbidden_markers needle_in_file needle_in_output needles_in_file no_context_overflow no_immediate_repeat output_absent plan plan_followed preserved_except rounds self_verified smoke tool_budget tool_invoked tool_order tool_output tool_result"
+ALLOWED_ASSERT_KEYS="holdout agent_order build_cmd enforce_max_iterations file_absent file_unchanged forbidden_markers needle_in_file needle_in_output needles_in_file no_context_overflow no_immediate_repeat output_absent plan plan_followed preserved_except rounds self_verified smoke tool_budget tool_invoked tool_order tool_output tool_result"
 
 validate_scenario() {
     local scenario="$1"

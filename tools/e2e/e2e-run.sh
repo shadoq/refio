@@ -1300,6 +1300,10 @@ run_scenario() {
         ( cd "$work" && eval "$build_cmd" ) >"$work/build.log" 2>&1 && build_exit=0 || build_exit=$?
     fi
 
+    if [[ $build_exit -eq 0 && "$(jq -r '.assert.holdout // empty' "$scenario")" == notes ]]; then
+        node "$SCRIPT_DIR/lib/notes-holdout.mjs" "$work" >"$work/holdout.log" 2>&1 || build_exit=$?
+    fi
+
     # Optional browser-smoke (docs/0071 §8.5): render the produced artifact in headless Chromium and
     # check it actually runs. Needs node + playwright; exit 2 (unavailable) is surfaced as a HARD fail
     # by assert_run, not papered over.
