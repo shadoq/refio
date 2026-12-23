@@ -68,15 +68,17 @@ object FileLockManager {
      * A caller that had already looked this entry up is covered by the revalidation in
      * [withFileLock], not by these conditions.
      */
-    private fun evictStaleLocks() {
-        val now = System.currentTimeMillis()
-        val iterator = locks.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            val age = now - entry.value.lastUsed
-            // Only evict if BOTH: not currently locked AND old enough
-            if (age > EVICTION_AGE_MS && !entry.value.mutex.isLocked) {
-                iterator.remove()
+    private fun evictStaleLocks() = evictUnused(System.currentTimeMillis() - EVICTION_AGE_MS)
+
+    private fun evictUnused(cutoff: Long) {
+        for ((path, entry) in locks) {
+            // Merely observing isLocked leaves a gap in which a writer can acquire and validate
+            // the entry. Own it across removal, and never remove a newer mapping for this path.
+            if (entry.lastUsed >= cutoff || !entry.mutex.tryLock()) continue
+            try {
+                if (entry.lastUsed < cutoff) locks.remove(path, entry)
+            } finally {
+                entry.mutex.unlock()
             }
         }
     }
@@ -95,6 +97,6 @@ object FileLockManager {
 
     /** Test only: drop every entry whose mutex is currently unlocked, ignoring age. */
     internal fun evictAllUnlockedForTest() {
-        locks.entries.removeIf { !it.value.mutex.isLocked }
+        evictUnused(Long.MAX_VALUE)
     }
 }
