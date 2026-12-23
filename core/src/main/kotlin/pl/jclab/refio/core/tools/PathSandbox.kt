@@ -39,6 +39,15 @@ class PathSandbox(
      */
     fun validatePath(path: Path, followSymlinks: Boolean = true): Path {
         val normalizedPath = path.normalize().toAbsolutePath()
+        if (normalizedRoot in jobRoots) {
+            require(normalizedPath.startsWith(normalizedRoot))
+            val parts = normalizedRoot.relativize(normalizedPath)
+            require(parts.none {
+                val name = it.toString().trimEnd('.', ' ').lowercase()
+                name in protectedNames || (java.io.File.separatorChar == '\\' && '~' in name) || name.startsWith(".env.") || ':' in name
+            }) { "Protected background job path" }
+            rejectSymlinks(normalizedPath)
+        }
         val allowSymlinks = allowSymlinksProvider()
 
         // Resolve parent chain to real path for consistent comparison on platforms
@@ -239,6 +248,17 @@ class PathSandbox(
     fun getNormalizedRoot(): Path = normalizedRoot
 
     companion object {
+        private val jobRoots = java.util.concurrent.ConcurrentHashMap.newKeySet<Path>()
+        private val protectedNames = setOf(".git", ".refio", ".idea", ".env", "agents.md", "claude.md", ".gitmodules", ".gitattributes")
+
+        internal fun backgroundTree(root: Path?) = root != null && jobRoots.isNotEmpty() && root.toRealPath() in jobRoots
+
+        fun restrictBackgroundTree(root: Path): AutoCloseable {
+            val real = root.toRealPath()
+            check(jobRoots.add(real))
+            return AutoCloseable { jobRoots.remove(real) }
+        }
+
         fun withConfig(projectRoot: Path, configService: ConfigService): PathSandbox {
             return PathSandbox(projectRoot) {
                 configService.getTyped(ConfigKeys.SECURITY_ALLOW_SYMLINKS)
