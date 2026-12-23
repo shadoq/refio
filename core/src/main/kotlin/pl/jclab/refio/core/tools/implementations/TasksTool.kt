@@ -170,8 +170,7 @@ The plan is visible to the orchestrating agent."""
         val output = buildString {
             appendLine("## Current Plan")
             plan.forEach { step ->
-                appendLine("${step.status.icon} ${step.index + 1}. ${step.title}")
-                step.note?.let { appendLine("     Note: $it") }
+                appendLine(step.render())
             }
             val completed = plan.count { it.status == PlanStepStatus.COMPLETED }
             appendLine("\nProgress: $completed/${plan.size}")
