@@ -164,6 +164,7 @@ class PromptInputPanel(
     private var cachedSlashPrompts: List<SlashPrompt> = SlashPrompt.BUILTINS
 
     // Context references
+    private val pins = mutableMapOf<String, LinkedHashMap<String, String>>()
     private val contextReferences = mutableListOf<ContextReference>()
     private val contextTagsPanel = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT))
 
@@ -404,7 +405,7 @@ class PromptInputPanel(
             var lastSessionId: String? = sessionManager.activeSession.value?.id
             sessionManager.activeSession.collect { session ->
                 val newSessionId = session?.id
-                val didSessionChange = lastSessionId != null && newSessionId != null && newSessionId != lastSessionId
+                val didSessionChange = newSessionId != lastSessionId
                 if (didSessionChange) {
                     SwingUtilities.invokeLater {
                         clearPrompt()
@@ -1236,6 +1237,12 @@ class PromptInputPanel(
 
     fun getPromptText(): String = promptEditor.text
 
+    fun appendDiagnostic(draft: String) {
+        val existing = promptEditor.text
+        promptEditor.text = if (existing.isBlank()) draft else "$existing\n\n$draft"
+        promptEditor.requestFocusInWindow()
+    }
+
     /**
      * Puts the text of a rewound user message back in the prompt, so it can be edited and sent
      * again. Text the user is already typing is kept: the rewound message is not put in then.
@@ -1840,6 +1847,18 @@ class PromptInputPanel(
                 font = font.deriveFont(Font.PLAIN, 11f)
             })
 
+            val sessionId = sessionManager.activeSession.value?.id
+            if (sessionId != null && ref.type == pl.jclab.refio.api.models.ContextType.FILE) {
+                val isPinned = pins[sessionId]?.containsKey(ref.path) == true
+                add(JButton(if (isPinned) "Unpin" else "Pin").apply {
+                    addActionListener {
+                        if (sessionManager.activeSession.value?.id != sessionId) return@addActionListener
+                        val files = pins.getOrPut(sessionId) { linkedMapOf() }
+                        if (isPinned) files.remove(ref.path) else files[ref.path] = ref.displayName
+                        updateContextTags()
+                    }
+                })
+            }
             // Add remove button
             add(JButton("✕").apply {
                 preferredSize = Dimension(16, 16)
@@ -1848,6 +1867,7 @@ class PromptInputPanel(
                 isContentAreaFilled = false
 
                 addActionListener {
+                    pins[sessionId]?.remove(ref.path)
                     contextReferences.remove(ref)
                     updateContextTags()
                     // Update SessionManager for live preview in ContextPanel
@@ -1862,9 +1882,11 @@ class PromptInputPanel(
      */
     fun clearContext() {
         contextReferences.clear()
+        pins[sessionManager.activeSession.value?.id]?.forEach { (path, label) ->
+            contextReferences.add(ContextReference.file(path, label))
+        }
         updateContextTags()
-        // Clear pending context refs in SessionManager for ContextPanel live preview
-        sessionManager.clearPendingContextRefs()
+        sessionManager.updatePendingContextRefs(contextReferences.toList())
     }
 
     /**
