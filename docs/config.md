@@ -1164,3 +1164,13 @@ configService.reloadYamlConfig()
 val config = configService.getYamlConfig()
 ```
 
+
+## Local execution profiles
+
+All models and providers default to `medium` for top-level AGENT turns. The previous `auto` setting also selects `medium`. CHAT, PLAN and subagents keep their own policies. Use `off` or `large` for the full tool set, `small` for a tighter selection or `medium` for the combined policy. For individual trials use `tools`, `prompt`, `edit`, `verify`, `recover` or `state`. These settings are run overrides. A request for REQUEST_MORE_TOOLS expands the selection once within the existing permissions.
+
+Every profile uses the same system-agent.md, response contract and registered tool definitions. The prompt setting shortens tool descriptions and selection hints. The tools setting filters the initial list. Successful writes and failures do not rotate the list. An explicit REQUEST_MORE_TOOLS reply restores the permitted set for the rest of the turn. The edit setting favors code_editing and advance_code_editing, with an optional exact start_line for ambiguous matches. The recover setting allows one strategy change on eligible repetitions. The state setting includes a bounded progress summary in an existing recovery notice. Ordinary iterations keep the standard prompt layout.
+
+The combined profile checks pending source paths with check_code up to three times at completion when verify.enabled is true. Untrusted projects get syntax only. A partial check is reported separately. The project verifier still runs according to its own policy.
+
+For an opt-in Ollama trial, `--config agent.replay_tool_thinking=true` permits replay of reasoning up to 2048 characters per tool call message in the current request when thinking and native tools are enabled. Default false. Tool names accompany text results independently.

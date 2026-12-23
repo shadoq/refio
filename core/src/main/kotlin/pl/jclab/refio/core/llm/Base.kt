@@ -53,6 +53,9 @@ data class LLMMessage(
      * reissued the same call until a loop guard stopped the turn.
      */
     val toolCalls: List<LLMToolCall> = emptyList(),
+    val toolName: String? = null,
+    @Transient val toolThinking: String? = null,
+    @Transient val turnReminder: Boolean = false,
 ) {
     /**
      * True when this message carries nothing a text-only serializer could send. Adapters that

@@ -453,14 +453,22 @@ internal class TurnCompletionPipeline(
         val textResponse = toolCallParser.extractTextResponse(effectiveResponse.content)
         turnResponseProcessor.tryCreatePlanSubtasks(ctx.taskId, ctx.mode, ctx.executionMode, effectiveResponse, ctx.runProfile)
 
-        val surfacedResponse =
+        val checkNote = when {
+            state.local?.hasErrors == true -> {
+                state.turnIncompleteReason = "check_code reported unresolved errors."
+                "\n\nVerification failed: check_code reported unresolved errors."
+            }
+            state.local?.autoVerify == true && state.local?.partial == true -> "\n\nVerification incomplete: some changes were not checked."
+            else -> ""
+        }
+        val surfacedResponse = (
             if (state.fileWriteToolsExecutedInTurn > 0 &&
                 state.guardianState.restorableResponse(state.usedTools.size) != null
             ) {
                 DELIVERABLE_STALL_SIGNOFF
             } else {
                 textResponse.ifEmpty { effectiveResponse.content }
-            }
+            }) + checkNote
 
         if (!state.guardianState.captureAlreadyFinalized(state.usedTools.size)) {
             ctx.turnPersistence.persist(

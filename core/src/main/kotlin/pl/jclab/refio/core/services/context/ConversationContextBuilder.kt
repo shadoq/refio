@@ -344,11 +344,13 @@ class ConversationContextBuilder {
                         role = "assistant",
                         content = responseText,
                         toolCalls = calls,
+                        toolThinking = msg.thinking?.takeIf { calls.isNotEmpty() },
                     )
                     calls.isNotEmpty() -> LLMMessage(
                         role = "assistant",
                         content = "",
                         toolCalls = calls,
+                        toolThinking = msg.thinking?.takeIf { calls.isNotEmpty() },
                     )
                     else -> null
                 }
@@ -373,7 +375,8 @@ class ConversationContextBuilder {
                 } else if (HarnessMessageTypes.isHarnessMessage(msg.metadata)) {
                     LLMMessage(
                         role = "user",
-                        content = "${HarnessMessageTypes.PREFIX} ${msg.content}"
+                        content = "${HarnessMessageTypes.PREFIX} ${msg.content}",
+                        turnReminder = true
                     )
                 } else {
                     LLMMessage(

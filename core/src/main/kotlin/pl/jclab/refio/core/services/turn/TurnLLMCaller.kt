@@ -94,7 +94,10 @@ class TurnLLMCaller(
         if (nativeToolsActive) {
             logger.info { "[NATIVE_TOOLS] Requesting: model=$modelId, tools=${nativeToolSchemas!!.size}, mode=$mode (response_format suppressed)" }
         }
-        val extraKwargs = requestKwargs(nativeToolSchemas, prompt.cacheableSystemLength)
+        val extraKwargs = requestKwargs(nativeToolSchemas, prompt.cacheableSystemLength) +
+            if (providerName == "ollama" && thinkingEnabled && nativeToolsActive &&
+                configService.get(ConfigKeys.REPLAY_TOOL_THINKING.key, taskId = taskId) == "true"
+            ) mapOf("replay_tool_thinking" to true) else emptyMap()
 
         return withContext(ioDispatcher) {
             // Route through the retry handler so a transient failure on the decision call - most

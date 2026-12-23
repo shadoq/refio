@@ -366,6 +366,23 @@ object ConfigKeys {
 
     // ==================== TOOLS ====================
 
+    private val executionProfiles = setOf("auto", "off", "small", "medium", "large", "prompt", "tools", "edit", "verify", "recover", "state")
+
+    val EXECUTION_PROFILE = ConfigKey(
+        key = "agent.execution_profile",
+        parser = { value ->
+            value.trim().lowercase().takeIf { it in executionProfiles }?.let { if (it == "auto") "medium" else it }
+        },
+        default = "medium",
+        validator = { it in executionProfiles }
+    )
+
+    val REPLAY_TOOL_THINKING = ConfigKey(
+        key = "agent.replay_tool_thinking",
+        parser = String::toBooleanStrictOrNull,
+        default = false
+    )
+
     /**
      * Native function-calling mode.
      * - "auto"  (default): use native tools iff ModelDefinition.supportsFunctionCalling=true
@@ -1477,6 +1494,8 @@ object ConfigKeys {
             AUTO_OPTIMIZE_PERCENTAGE,
             READ_ONLY_MODE,
             // Tools
+            EXECUTION_PROFILE,
+            REPLAY_TOOL_THINKING,
             NATIVE_TOOLS_MODE,
             TOOLS_PERMISSIONS,
             TOOL_PERMISSION_RUN_TERMINAL,

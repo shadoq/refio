@@ -22,6 +22,13 @@ data class GuardrailStats(
     /** Tool-error rate in the guardrail's own window, as the guardrail measured it. */
     val toolErrorRate: Double = 0.0,
     val noopWrites: Int = 0,
+    val executionProfile: String? = null,
+    val schemaTokens: Long = 0,
+    val truncationRetries: Int = 0,
+    val strategyChanges: Int = 0,
+    val automaticChecks: Int = 0,
+    val fileCheck: String? = null,
+    val firstLandedEdit: Int? = null,
 ) {
     companion object {
         val NONE = GuardrailStats()

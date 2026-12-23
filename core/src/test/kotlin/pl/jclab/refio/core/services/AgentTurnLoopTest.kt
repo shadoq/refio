@@ -2824,6 +2824,28 @@ class AgentTurnLoopTest {
             )
         }
 
+        @Test
+        fun defaultProfileChecksFilesEvenForANonOllamaModel() = runTest {
+            stubWriteTool()
+            val checker = mockk<pl.jclab.refio.core.tools.base.Tool>(relaxed = true) {
+                every { name } returns "check_code"
+                every { mode } returns pl.jclab.refio.core.tools.base.ToolMode.READ_ONLY
+            }
+            every { toolRegistry.getTool("check_code") } returns checker
+            every { toolDescriptionBuilder.getToolsForMode(TaskMode.AGENT, any()) } returns listOf(checker)
+            coEvery { toolExecutor.executeTool(any(), any()) } returns ToolResult(
+                success = true, output = "edited", filesChanged = listOf("Config.kt"))
+            coEvery { toolExecutor.executeTool(match { it.name == "check_code" }, any()) } returns
+                ToolResult(success = true, output = "CLEAN: no problems")
+            stubLlmResponses(createLLMResponse(editCall),
+                createLLMResponse("""{"actions":[],"response":"Done."}"""),
+                createLLMResponse("""{"actions":[],"response":"Checked."}"""))
+            val result = buildAgentTurnLoop(NoopTaskVerifier()).runTurn(
+                taskId = testTaskId, userInput = "Update Config.kt", mode = TaskMode.AGENT)
+            assertTrue(result.success, result.response)
+            io.mockk.coVerify(exactly = 1) { toolExecutor.executeTool(match { it.name == "check_code" }, any()) }
+        }
+
         private fun stubWriteTool() {
             val editTool = mockk<pl.jclab.refio.core.tools.base.Tool>(relaxed = true) {
                 every { name } returns "advance_code_editing"

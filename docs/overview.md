@@ -1784,3 +1784,9 @@ CUSTOM_OPENAI_BASE_URL / CUSTOM_OPENAI_API_KEY  # Custom OpenAI-compatible provi
 
 - Whether any test calls a real LLM provider: 21 test files use Ktor's `MockEngine` and many mock adapters, but the suite was not read whole and not run (the user chose to run no commands while mapping). Running `./gradlew check` with no network would settle it.
 - The baseline of `./gradlew check` (test count, failures, coverage): not run, the user chose not to run commands while mapping.
+
+## Agent execution profiles
+
+TurnIterationRunner defaults to the medium execution profile for all providers and models in top-level AGENT turns and filters the initial tools on native and JSON requests. Both paths use the shared system-agent template and registered definitions. Only an explicit request for more tools expands the set. Progress checkpoints accompany recovery notices only. The loop records changed files, checks pending source paths through TurnToolExecutor, and offers one strategy change on eligible repetitions. GuardrailStats exports the selected profile, check status, first landed edit, schema token estimate and recovery counters.
+
+The tasks plan represents each outcome with a title, an optional description of the acceptance condition, a status and a note for evidence. List output and the existing plan section render the same stored information after a resume. These statuses are reported by the model. The project verifier and independent acceptance tests remain separate evidence.

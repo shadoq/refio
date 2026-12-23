@@ -432,7 +432,8 @@ class SessionDebugExporterTest {
             stub()
             TurnGuardrailStatsTracker.record(
                 "t1",
-                GuardrailStats(consolidationNudges = 1, guardianReentries = 2, maxRepeatedCall = 7, noopWrites = 3),
+                GuardrailStats(consolidationNudges = 1, guardianReentries = 2, maxRepeatedCall = 7, noopWrites = 3,
+                    schemaTokens = 145, executionProfile = "medium", automaticChecks = 1, fileCheck = "clean"),
             )
             TurnContextTracker.recordIteration(
                 "t1", budgetTokens = 64_000, usedTokens = 61_000, droppedSections = listOf("CONVERSATION"),
@@ -449,6 +450,10 @@ class SessionDebugExporterTest {
             assertEquals(2, metrics.guardrails.guardianReentries)
             assertEquals(7, metrics.guardrails.maxRepeatedCall)
             assertEquals(3, metrics.guardrails.noopWrites)
+            assertEquals(145L, metrics.guardrails.schemaTokens)
+            assertEquals("medium", metrics.guardrails.executionProfile)
+            assertEquals(1, metrics.guardrails.automaticChecks)
+            assertEquals("clean", metrics.guardrails.fileCheck)
             assertEquals(64_000, metrics.context.budgetTokens)
             assertEquals(4, metrics.context.droppedMessages)
             assertEquals(2, metrics.context.droppedSteps)

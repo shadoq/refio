@@ -170,9 +170,24 @@ class TurnPromptBuilder(
         turnStartedAtMs: Long? = null,
         /** The turn's time limit in minutes (`agent.max_turn_minutes`); 0 means none. */
         maxTurnMinutes: Long = 0L,
+        compactAgent: Boolean = false,
+        toolFilter: ((String) -> Boolean)? = null,
+        limitedTools: Boolean = false,
+        recoverHistory: Boolean = false,
     ): TurnPrompt {
         // Build system prompt based on mode/profile
-        val baseSystemPrompt = resolveSystemPrompt(
+        val baseSystemPrompt = if (toolFilter != null && mode == TaskMode.AGENT && profileOverrides == null && runProfile == TurnRunProfile.DEFAULT) {
+            val available = toolDescriptionBuilder.getToolsForMode(mode, taskId)
+            val selected = available.filter { toolFilter(it.name) }.ifEmpty { available }
+            val descriptions = if (nativeToolsActive) nativeToolsDescriptionOverride()
+                else toolDescriptionBuilder.getToolDescriptionsForTools(mode, selected, compact = compactAgent || isCompactMode(mode, taskId))
+            val expansion = if (limitedTools && selected.size < available.size)
+                "\nIf a required tool is missing, reply exactly REQUEST_MORE_TOOLS to list other permitted tools." else ""
+            buildAgentSystemPrompt(
+                mode, taskId, currentIteration, maxIterations, descriptions + expansion, writeToolsExecutedInTurn,
+                nativeToolsActive, profileOverrides, selected, compactAgent
+            )
+        } else resolveSystemPrompt(
             mode = mode,
             taskId = taskId,
             currentIteration = currentIteration,
@@ -362,6 +377,7 @@ $filteredContextPrompt
                     systemPrompt = appendTurnStatus(systemPrompt, turnStatus)
                 }
 
+                filteredMessages = recoveryMessages(filteredMessages, recoverHistory)
                 // Apply maxContextTokens limit if set
                 if (contextProfile?.maxContextTokens != null) {
                     val totalTokens = tokenEstimator.estimateString(systemPrompt) +
@@ -470,7 +486,7 @@ $filteredContextPrompt
 
         return TurnPrompt(
             systemPrompt = appendTurnStatus(systemPrompt, turnStatus),
-            messages = appendInboxMessage(messages, sessionId, agentName),
+            messages = appendInboxMessage(recoveryMessages(messages, recoverHistory), sessionId, agentName),
             cacheableSystemLength = cacheableSystemLen.takeIf { it > 0 }
         )
     }
@@ -520,7 +536,7 @@ $stickyRequirements
         val requirements = if (stickyRequirements.isNotBlank()) taskRequirementsBlock(stickyRequirements) else ""
         val body = listOf(state.trim(), turnStatus, requirements).filter { it.isNotBlank() }.joinToString("\n")
         if (body.isBlank()) return null
-        return LLMMessage(role = "user", content = "<system-reminder>\n$TRAILING_STATE_PREAMBLE\n$body\n</system-reminder>")
+        return LLMMessage(role = "user", content = "<system-reminder>\n$TRAILING_STATE_PREAMBLE\n$body\n</system-reminder>", turnReminder = true)
     }
 
     /** The turn status as the last section of the system prompt (layouts without a final state message). */
@@ -718,7 +734,9 @@ $stickyRequirements
         toolDescriptionsOverride: String? = null,
         writeToolsExecutedInTurn: Int = 0,
         nativeToolsActive: Boolean = false,
-        profileOverrides: TurnProfileOverrides? = null
+        profileOverrides: TurnProfileOverrides? = null,
+        selectedTools: List<pl.jclab.refio.core.tools.base.Tool>? = null,
+        compactDescriptions: Boolean = false,
     ): String {
         // Auto-detect compact mode based on model context size without mutating shared builder state
         val compact = isCompactMode(mode, taskId)
@@ -740,7 +758,11 @@ $stickyRequirements
         // Filter the When-to-use matrix by profile too — otherwise subagents see all
         // ~29 tools in the system prompt even though only 4-6 are actually available
         // (their <available_tools> AND native tool_calls channel are both filtered).
-        val toolSelectionMatrix = if (profileOverrides != null) {
+        val toolSelectionMatrix = if (selectedTools != null) {
+            if (compactDescriptions) selectedTools.joinToString("\n") { tool ->
+                "- " + tool.name + ": " + (tool.selectionHint ?: tool.description).take(100)
+            } else toolDescriptionBuilder.buildSelectionMatrix(selectedTools)
+        } else if (profileOverrides != null) {
             val filteredTools = resolveToolsForProfile(mode, taskId, profileOverrides)
             toolDescriptionBuilder.buildSelectionMatrix(filteredTools)
         } else {
@@ -758,7 +780,8 @@ $stickyRequirements
                 "tool_descriptions" to toolDescriptions,
                 "tool_selection_matrix" to toolSelectionMatrix,
                 "response_contract" to resolveResponseContract(nativeToolsActive),
-                "multi_agent_section" to resolveMultiAgentSection(mode, taskId, profileOverrides)
+                "multi_agent_section" to if (selectedTools?.none { it.name == "invoke_subagent" } == true)
+                    "" else resolveMultiAgentSection(mode, taskId, profileOverrides)
             )
         )
     }
@@ -1008,9 +1031,21 @@ $stickyRequirements
         return result.trim()
     }
 
-    /**
-     * Resolve compact mode for this call without mutating shared [ToolDescriptionBuilder.compactMode].
-     */
+    internal fun canOfferCheck(mode: TaskMode, taskId: String): Boolean =
+        toolDescriptionBuilder.getToolsForMode(mode, taskId).any { it.name == "check_code" }
+
+    private fun recoveryMessages(messages: List<LLMMessage>, recover: Boolean): List<LLMMessage> {
+        if (!recover) return messages
+        // Never split a native tool call from its result. Preserve the request and all recent user input.
+        val lastUser = messages.indexOfLast { it.role == "user" && !it.turnReminder }
+        return if (lastUser >= 0) messages.mapIndexed { i, msg ->
+            if (i > lastUser && i < messages.lastIndex - 3 && msg.role == "tool" && msg.content.length > 800)
+                LLMMessage("tool", msg.content.take(400) + "\n[older result shortened]\n" + msg.content.takeLast(250), toolName = msg.toolName)
+            else msg
+        } else messages
+    }
+
+    /** Resolve compact mode without mutating shared [ToolDescriptionBuilder.compactMode]. */
     private fun isCompactMode(mode: TaskMode, taskId: String): Boolean {
         if (configService == null) return toolDescriptionBuilder.compactMode
         val operation = pl.jclab.refio.core.api.ModelOperation.fromTaskMode(mode)

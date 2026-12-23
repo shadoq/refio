@@ -148,11 +148,14 @@ class OllamaAdapter(
     internal fun toOllamaMessages(
         systemMessages: List<String>,
         messages: List<LLMMessage>,
+        replayThinking: Boolean = false,
     ): List<Map<String, Any>> = buildList {
         systemMessages.filter { it.isNotBlank() }.forEach { sysMsg ->
             add(mapOf<String, Any>("role" to "system", "content" to sysMsg))
         }
-        for (msg in messages.filter { it.role != "system" }) {
+        val lastRequest = messages.indexOfLast { it.role == "user" && !it.turnReminder }
+        for ((index, msg) in messages.withIndex()) {
+            if (msg.role == "system") continue
             val entry = mutableMapOf<String, Any>(
                 "role" to msg.role,
                 "content" to msg.textOnlyContent(),
@@ -162,7 +165,11 @@ class OllamaAdapter(
             if (images.isNotEmpty()) {
                 entry["images"] = images.map { it.base64Data }
             }
+            if (msg.role == "tool") msg.toolName?.let { entry["tool_name"] = it }
             if (msg.toolCalls.isNotEmpty()) {
+                if (index > lastRequest && lastRequest >= 0 && msg.role == "assistant" && replayThinking) {
+                    msg.toolThinking?.takeIf { it.isNotBlank() && it.length <= 2048 }?.let { entry["thinking"] = it }
+                }
                 entry["tool_calls"] = msg.toolCalls.map { call ->
                     mapOf(
                         "function" to mapOf(
@@ -193,7 +200,7 @@ class OllamaAdapter(
         messages: List<Map<String, Any>>,
         tools: List<ToolSchema>?,
     ): Int {
-        val messageChars = messages.sumOf { (it["content"]?.toString()?.length ?: 0) + 10 + toolCallChars(it) }
+        val messageChars = messages.sumOf { (it["content"]?.toString()?.length ?: 0) + 10 + toolCallChars(it) + (it["thinking"] as? String).orEmpty().length + (it["tool_name"] as? String).orEmpty().length }
         val toolChars = pl.jclab.refio.core.services.PromptTokenEstimator.toolSchemaChars(tools)
         // Pass [model] so dense local tokenizers (qwen/llama ~3.2 chars/token) are not under-counted
         // by the flat 3.5 default - otherwise the overflow guard misses real num_ctx overflows.
@@ -262,12 +269,14 @@ class OllamaAdapter(
         kwargs: Map<String, Any>
     ): LLMResponse {
         // Prepare messages
-        val ollamaMessages = toOllamaMessages(systemMessages, messages)
+
 
         val responseFormat = kwargs["response_format"] as? Map<*, *>
         val jsonMode = responseFormat?.get("type") == "json_object"
         val effort = ReasoningEffort.fromThinkingKwarg(kwargs["thinking"])
         val thinkingRequested = effort.isOn
+        val ollamaMessages = toOllamaMessages(systemMessages, messages,
+            replayThinking = thinkingRequested && kwargs["replay_tool_thinking"] == true)
         // `think` takes a level name only for models that have levels; the others are on or off.
         val thinkingLevel = if (thinkingRequested) thinkingLevelFor(effort, thinkingValues()) else null
         @Suppress("UNCHECKED_CAST")

@@ -94,4 +94,15 @@ class OllamaAdapterToolCallHistoryTest {
 
         assertFalse(rendered.single().containsKey("tool_calls"))
     }
+
+    @Test
+    fun namedResultsAndOptInThinkingStayInCurrentTurn() {
+        val assistant = LLMMessage("assistant", "", toolCalls = listOf(LLMToolCall("a", "read_file", "{}")), toolThinking = "sample")
+        val messages = listOf(assistant, LLMMessage("user", "new"), assistant, LLMMessage("tool", "ok", toolName = "read_file"))
+        val replay = adapter.toOllamaMessages(emptyList(), messages, replayThinking = true)
+        assertEquals("read_file", replay.last()["tool_name"])
+        assertFalse("thinking" in replay.first())
+        assertEquals("sample", replay[2]["thinking"])
+        assertFalse("thinking" in adapter.toOllamaMessages(emptyList(), messages)[2])
+    }
 }

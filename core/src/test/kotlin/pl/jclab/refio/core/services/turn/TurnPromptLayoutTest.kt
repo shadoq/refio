@@ -89,6 +89,25 @@ class TurnPromptLayoutTest {
         clock = clock
     )
 
+    @Test
+    fun localPolicyKeepsTheSharedTemplateAndOnlyOneTrailingStateMessage() = runTest {
+        useLayout(ConfigKeys.PROMPT_LAYOUT_TRAILING)
+        val policy = LocalExecution("medium", originalRequest)
+        val builder = builder()
+        suspend fun prompt(iteration: Int) = builder.buildPrompt(
+            taskId, TaskMode.AGENT, iteration, 200, emptyList(), TurnRunProfile.DEFAULT, null,
+            nativeToolsActive = true, compactAgent = policy.compact, toolFilter = policy::offered,
+            limitedTools = policy.limited
+        )
+        val before = prompt(1)
+        workState = "Changed src/a.js"
+        val after = prompt(2)
+        assertTrue("You are the agent." in before.systemPrompt)
+        assertEquals(before.systemPrompt, after.systemPrompt)
+        assertEquals(conversation, after.messages.dropLast(1))
+        assertTrue(after.messages.last().content.contains(workState))
+    }
+
     private suspend fun build(iteration: Int) = builder().buildPrompt(
         taskId = taskId,
         mode = TaskMode.AGENT,

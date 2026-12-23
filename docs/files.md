@@ -977,3 +977,7 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **stub_server.py** - stdio front end over `mcp_core` (newline-delimited JSON-RPC, Refio server type `STDIO`); default profile `legacy`.
 - **stub_http.py** - HTTP front end for `HTTP_STREAMABLE`; `--dialect refio` answers with plain JSON, `--dialect spec` with an SSE-framed body and an `Mcp-Session-Id` header.
 - **stub_sse.py** - SSE front end for `HTTP_SSE`; `--dialect refio` uses one URL for the stream and POSTs, `--dialect spec` announces a separate POST endpoint and delivers responses over the stream.
+
+## Local execution
+
+`core/services/turn/LocalExecution.kt` holds turn-local tool selection, editing strategy, progress, recovery and pending file checks. `tools/e2e/calibrate.py` compares saved runs without invoking a model.

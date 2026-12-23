@@ -858,3 +858,7 @@ cli/src/main/kotlin/pl/jclab/refio/cli/
 ## License
 
 MIT License. See `LICENSE`.
+
+## Agent execution policy
+
+The top-level AGENT loop selects LocalExecution once per turn, defaulting to medium across all models and providers. Tool visibility is advisory. Both schema paths start with permitted tools and map delegated edits to the actual tool before approval. The system prompt template and tool definitions remain shared. Tool selection is stable until an explicit expansion request. TurnVerifier compares recognized failing tests and compiler errors with a complete pre-write baseline. Timeouts and incomplete output retain uncertain attribution.

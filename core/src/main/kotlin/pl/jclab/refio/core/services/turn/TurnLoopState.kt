@@ -183,6 +183,10 @@ internal class TurnLoopState(
     var totalCost: Double = 0.0
     var lastStreamedAssistantText: String? = null
 
+    var local: LocalExecution? = null
+    var schemaTokens = 0L
+    var firstLandedEdit: Int? = null
+    val offeredSchemas = initialNativeToolSchemas
     var activeNativeToolSchemas: List<ToolSchema>? = initialNativeToolSchemas
     var nativeIgnoredStreak: Int = 0
 
@@ -220,6 +224,13 @@ internal class TurnLoopState(
         maxRepeatedCall = repetitionTracker.maxCallCount(),
         toolErrorRate = errorTracker.getErrorRate(),
         noopWrites = noopWriteCount,
+        schemaTokens = schemaTokens,
+        executionProfile = local?.profile,
+        truncationRetries = truncationRetries,
+        strategyChanges = if (local?.shortenHistory == true) 1 else 0,
+        automaticChecks = local?.autoChecks ?: 0,
+        fileCheck = local?.verdict,
+        firstLandedEdit = firstLandedEdit,
     )
 
     fun buildResult(

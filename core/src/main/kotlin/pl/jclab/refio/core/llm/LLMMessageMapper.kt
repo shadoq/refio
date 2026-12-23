@@ -67,7 +67,7 @@ object LLMMessageMapper {
         // returned 1 EOS token and empty content.
         // Image tool results stay on the user role for provider vision compat.
         if (!isImage) {
-            return LLMMessage(role = "tool", content = textContent)
+            return LLMMessage(role = "tool", content = textContent, toolName = toolName)
         }
 
         return LLMMessage(
