@@ -362,7 +362,7 @@
 - **PromptsService.kt** - Prompt templates with `{{variable}}` substitution for CHAT/PLAN/AGENT modes; manages user-defined rules and commands.
 - **ToolExecutor.kt** - Sequential tool execution with validation, error handling, streaming for code generation tools; snapshot creation.
 - **ToolPermissionsService.kt** - 3-level tool permissions (ON/ASK/OFF) per mode (PLAN=read-only, AGENT=read-write) with smart defaults; `run_terminal_command`=ASK in AGENT, `run_code`=OFF by default; task-level overrides via ConfigRouter; `filterAvailableTools()` includes ASK tools.
-- **ToolResultSummarizer.kt** - Summarizes tool outputs using WEAK model; short outputs (<500 chars) skip; deterministic compression fallback.
+- **ToolResultSummarizer.kt** - Skips short results, groups file listings, uses the shared diagnostic preview for command output and optionally summarizes other long results with the weak model.
 - **ToolResultData.kt** - DTO for tool result with summarization info (content, isSummarized, rawOutput, metadata, filesChanged, the steps of a `batch` call).
 - **SnapshotService.kt** - File versioning and rollback with compression, SHA-256 hashing, snapshot grouping by subtask; records a file that does not exist yet as absent (restore deletes it); tags groups with the turn's user message; keeps N most recent and drops the groups pruning empties.
 - **SessionUndoService.kt** - Undo turn by turn: the timeline of a task's user turns with the files each changed (created / edited), the plan and the restore of the files to before a turn (current state backed up first), and removing the restore points and steps of rewound turns. Writes by terminal commands are not covered.
@@ -497,7 +497,7 @@
 - **ContextFormatter.kt** - Builds the individual prompt context sections (project overview, instructions, dependencies, current task, subtasks, budgeted conversation history, recent work, MCP resources, per-language analysis); ~1050 LOC.
 - **ContextPruner.kt** - Context budget resolution and section pruning/truncation.
 - **PromptSectionTokenReport.kt** - Parses the XML-tagged sections of a generated prompt into per-section token estimates for the UI breakdown.
-- **ToolOutputFormatting.kt** - Pure helpers that render a tool result as a tagged block with metadata and a fenced body, plus truncation and language detection.
+- **ToolOutputFormatting.kt** - Resolves the tool preview limit and selects verbatim excerpts for conversation history, fallback prompts, batches and command diagnostics in recent work.
 - **McpContextLoader.kt** - MCP resource loading with TTL cache (`ConcurrentHashMap`); tool output formatting.
 - **ContextReferenceResolver.kt** - Resolves @mentions to content: provider dispatch, legacy type handlers, deduplication, file analysis summaries.
 - **ProjectContextSummarizer.kt** - Compact project summaries: architecture, key components, patterns, navigation map.

@@ -9,17 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.0.2.7] - 2026-12-23
+## [0.0.2.7]
 
 ### Added
 - Reasoning effort has two stronger levels, XHIGH and MAX: in Settings, `/effort` and Ctrl+T, `general.reasoningEffort`, and `reasoning_effort` of a subagent. A model without them gets its strongest level.
 - Model definitions: Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium; on Ollama Muse Glimmer 1.5, Mistral 5 Nano and Flash, MolmoWeb2, Molmo3, Nemotron 3.5 Decision and EmbeddingGemma Biomed; about 30 current models on OpenRouter.
+- Slow tools report phase timings under `[TOOL_PROFILE]`. Refio tracks recent file reads, edits and verification results locally. A clean check of the latest edit can preserve a ready final answer without another model call.
+- Background jobs now wait for queue state updates, preserve the source project's network restriction and handle added files with custom Git status and diff settings. Background mode rejects explicit PLAN and CHAT requests.
+- IntelliJ review retains accepted changes across subsequent edits. Fix with Refio retries while the window loads and shows the draft if delivery fails. Long tool previews retain named JVM exceptions.
+- IntelliJ can show recent tool activity and pause an agent between iterations. The review panel lets you inspect, accept or reject individual edits when Refio can verify the original and current file contents.
+- **Fix with Refio** and **Explain with Refio** prepare editable requests from editor diagnostics, console selections and test results. The review panel can rerun a selected test when IntelliJ provides a matching run configuration.
+- The Context Inspector shows the latest model request's context usage and available tools. You can pin files for the session.
+- **Refio Debugger: Capture Current Frame** lets you compare numeric and boolean values from two suspended JVM frames locally.
+- Queue CLI jobs with `--background` or TUI `/bg`. Start a separate worker with `--jobs work`. Jobs run in Git worktrees based on HEAD. Use `--jobs` or `/jobs` to inspect changes before applying them.
+- The E2E calibration tool compares matching trials and saves the results.
 
 ### Changed
 - A model with a known output limit now uses that limit, lowered only when the prompt and the answer would not fit in its context window; `limits.maxOutputSize` applies only to models whose limit is not known. Before, it cut every answer, so long files were never finished.
 - The TUI notice about a cut-off answer shows the limit that was in use, and offers `[l] raise limit` only when a higher setting would help.
 - Model presets: Anthropic and "Local + Claude" use Sonnet 5.6 and Opus 5.6, OpenAI uses GPT-6.3 Astra, "Gemini Economy" uses Gemini 3.5 Flash-Lite, and "Ollama Qwen 4" uses Qwen 4 in every slot so Ollama keeps one model loaded. A preset you already applied does not change until you apply it again.
 - Gemini text models have their real context window of 1,048,576 tokens instead of 128,000 (an explicit `limits.maxContextSize` still caps it); the 2.5 image, 2.5 speech and embedding models have their own smaller windows.
+- Top-level AGENT turns now default to the medium execution profile across providers. The profile narrows the initial tool set and checks changed source files before completion.
+- Plain tool results now reach the model in full up to 4096 characters by default. Set `context.toolOutputPreviewChars` in YAML or pass `--config "tool_summary.preview_chars=8192"` for one run. Longer logs retain both ends and excerpts around assertions, compiler errors and exceptions without an extra model call.
 
 ### Fixed
 - The chosen reasoning effort reaches every model under a name it accepts: Z.AI GLM 5.2 to 5.4 and Ollama models with levels got none and always reasoned at their own default, Gemini 3 and later got a token budget instead of a level, and so did Claude through OpenRouter. A level the model does not have becomes its next stronger one, or its strongest; a model whose levels are not known gets low.
@@ -28,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The summary line of a headless run counts the tokens and cost of model calls made inside tools, not only those of the turn loop.
 - Prices: Gemini 4 Carbon and Argon, 3.6 to 3.8 Flash (the price valid from 2027-01-01; until then Google charges half), the `-latest` aliases, and cache reads of most Gemini models and Claude Sonnet 5.5.
 - Output limits and context windows of Claude Opus 4.6 and Sonnet 4.6, the GPT-5 to GPT-5.4 models and Qwen 4.
+- When a tool cancels itself, the agent receives the cancellation immediately instead of waiting for the tool timeout.
+- Restored plan details and supporting evidence when reopening sessions.
+- Improved exact edits when the same text appears more than once and distinguished new verification errors from existing failures.
+- Kept file locks exclusive during cache eviction.
 
 ## [0.0.2.5] - 2026-12-17
 

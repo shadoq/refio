@@ -645,6 +645,7 @@ iterations.
 
 ```yaml
 context:
+  toolOutputPreviewChars: 4096   # Plain tool output per result, in characters
   recentWorkFullDataLimit: 5     # Tool results shown in full before summarizing
   recentWorkSummaryMaxLength: 1000 # Character budget for a summarized tool result
   budgetTotalTokens: 0           # 0 = derive the budget from the model's context window
@@ -654,7 +655,9 @@ context:
     recent_work: 4000
 ```
 
-Two store keys without a YAML mapping decide whether long tool output is shortened by the weak model before it goes into the context: `tool_summary.enabled` (default `true`) and `tool_summary.min_length` (default `500` characters; output up to this length is kept as is, and output up to 2048 characters is never shortened whatever the value).
+Use `context.toolOutputPreviewChars` in YAML or `--config "tool_summary.preview_chars=8192"` for one run. The value is a positive character count, default 4096. Plain results up to the limit are shown in full. Longer results keep both ends and, when space permits, up to two excerpts around test failures, compiler errors or exceptions. The excerpts use the original text and cost no model call. Raising the limit leaves less room for other messages in the same context window.
+
+The limit applies to plain tool messages and to command diagnostics in recent work. Structured file listings, diffs, full file reads in recent work and delegated reports have their own budgets. The combined batch limit and the overall context budget still apply. The store keys `tool_summary.enabled` (default `true`) and `tool_summary.min_length` (default `500`) control optional summarization. The summarizer skips results that fit the preview or fall below its configured threshold. Disabling it leaves the plain preview limit in effect.
 
 ### Project Instructions
 
@@ -975,6 +978,7 @@ Exit code 0 with plain text, or a JSON object without `decision`, allows. `notif
 | `tools.envPassthrough` | `tools.env_passthrough` (comma-separated) | empty (user configuration only) |
 | - | `tool_summary.enabled` | `true` |
 | - | `tool_summary.min_length` | `500` |
+| `context.toolOutputPreviewChars` | `tool_summary.preview_chars` | `4096` |
 | `verify.enabled` | `verify.enabled` | `true` |
 | `verify.command` | `verify.command` | empty (autodetect); from the project file only in a trusted project |
 | `verify.maxRepairRounds` | `verify.max_repair_rounds` | `2` |

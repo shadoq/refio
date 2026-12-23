@@ -1,10 +1,12 @@
 # Refio - Technical Architecture Overview
 
-> **Last Updated:** 2026-12-14
+> **Last Updated:** 2026-12-23
 > **Version:** 0.0.2.5
 > **Status:** Active Development
 
 This document provides a comprehensive technical overview of Refio - a local-first AI coding assistant for IntelliJ IDEA and the terminal.
+
+When an agent already has a final answer and Refio adds a local check, `TurnIterationRunner` can pass that answer to the normal completion pipeline after a clean result for the current edit revision. A failed or incomplete check still requires follow-up. The [architecture reference](ARCHITECTURE.md#local-turn-evidence-and-timing) describes the evidence and slow tool timings.
 
 ---
 
@@ -27,6 +29,24 @@ This document provides a comprehensive technical overview of Refio - a local-fir
 15. [Terminal User Interface (TUI)](#15-terminal-user-interface-tui)
 
 ---
+
+## Background jobs
+
+Run these commands from the root of a Git repository. The worker stays open in a separate terminal. Its provider and model settings apply to the jobs it picks up. The queue persists across TUI restarts.
+
+```sh
+refio --jobs work --model ollama/qwen4:35b-a3b
+refio --background --prompt "Update the retry count in Config.kt"
+refio --jobs list
+refio --jobs show --job-id <id>
+refio --jobs diff --job-id <id>
+refio --jobs apply --job-id <id> --confirm <version>
+refio --jobs discard --job-id <id>
+```
+
+Use `/bg <request>`, `/jobs`, `/jobs show <id>`, `/jobs diff <id>`, `/jobs apply <id> <version>` or `/jobs discard <id> <version>` in the TUI. Apply and discard without a version show a confirmation command. Cancel and retry take the same job identifier. Retry creates a new job at the current commit. Review the diff before applying. Worker verification requires a trusted project, a detected build command and OS sandbox support. Otherwise the worker reports why the check was skipped. Run checks in the original project after applying.
+
+The queue stores prompts, worktrees and patches locally. Keep the Refio home private and outside the project. Pending jobs use committed files only. A changed HEAD or pending edit to a target path prevents application. After an interrupted worker the next worker marks the job interrupted. Inspect its worktree before discarding. Cleanup refuses unrecognized changes.
 
 ## 1. Project Philosophy
 
@@ -459,10 +479,9 @@ All methods have empty default bodies.
 
 **Location:** `core/services/ToolResultSummarizer.kt`
 
-Summarizes tool execution results to reduce context size:
-- Successful results: Summarized using weak model
-- Last tool result: Preserved as RAW for precision
-- Errors: Never summarized (kept as-is)
+`ToolOutputFormatting` selects plain output for the conversation and the fallback prompt builder. The same renderer supplies command diagnostics for recent work, including the latest command. Plain results up to `tool_summary.preview_chars` (default 4096) pass through intact. The renderer scans longer results for assertions, compiler errors and exceptions, preserves their surrounding text and marks omissions. It keeps both ends if there are no diagnostic matches. Failures use this path even when optional summarization is off.
+
+`ToolResultSummarizer` skips short output, groups file listings and uses the same deterministic renderer for terminal, code execution, code check and HTTP results. Other long results may use the configured weak model. File reads and delegated reports retain their separate storage policies.
 
 ### Safety Mechanisms
 
@@ -544,7 +563,7 @@ RAG fragments are not injected automatically: the model reaches the index throug
 
 #### Tool Result Compression Pipeline
 
-Tool results pass through a graceful step-down before reaching the prompt:
+In recent work, command diagnostics use `ToolOutputFormatting.preview` with the smaller of the configured preview and the available tier budget. Other results use the following compression levels.
 
 ```
 ToolResultCompression.compress(rawOutput, summary, level, config, subtaskId?)
