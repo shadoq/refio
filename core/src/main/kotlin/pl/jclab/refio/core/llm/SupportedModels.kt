@@ -35,6 +35,8 @@ object SupportedModels {
      * Newer Codex generations (5.3+) still work on the direct API and stay listed.
      */
     private val OPENAI_SUPPORTED = setOf(
+        // GPT-6.3
+        "gpt-6.3-astra",
         // GPT-6.2
         "gpt-6.2-astra",
         "gpt-6.2-sol",
@@ -107,6 +109,7 @@ object SupportedModels {
         "claude-fable-5-1",
         "claude-fable-5",
         // Opus models
+        "claude-opus-5-6",
         "claude-opus-5-5",
         "claude-opus-5",
         "claude-opus-4-8",
@@ -121,6 +124,7 @@ object SupportedModels {
         "claude-opus-4-0",
         "claude-opus-4-20250514",
         // Sonnet models
+        "claude-sonnet-5-6",
         "claude-sonnet-5-5",
         "claude-sonnet-5",
         "claude-sonnet-4-8",
@@ -197,6 +201,7 @@ object SupportedModels {
      * Gemini supported models.
      */
     private val GEMINI_SUPPORTED = setOf(
+        "gemini-helium",
         "gemini-4-neon",
         "gemini-4-hydrogen",
         "gemini-4-carbon",

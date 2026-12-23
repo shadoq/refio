@@ -17,6 +17,7 @@ import pl.jclab.refio.core.llm.StreamFinishReason
 import pl.jclab.refio.core.llm.ToolSchemaSanitizer
 import pl.jclab.refio.core.llm.ToolsNotSupportedException
 import pl.jclab.refio.core.llm.toModelConfig
+import pl.jclab.refio.core.llm.ReasoningLevels
 import pl.jclab.refio.core.tools.base.ToolSchema
 import pl.jclab.refio.core.utils.GsonInstance.gson
 import io.ktor.client.*
@@ -299,26 +300,24 @@ class AnthropicAdapter(
     }
 
     /**
-     * Request fields for the configured reasoning level. OFF sends nothing, leaving the
-     * provider default. Models from Opus 4.7 on reject the extended-thinking budget block and
-     * take `output_config.effort` instead; on the ones whose thinking is always on (Opus 5.5)
+     * Request fields for the configured reasoning level. OFF switches thinking off where the
+     * model allows it and asks for a low level where it does not. Models from Opus 4.7 on
+     * reject the extended-thinking budget block and take `output_config.effort` instead; on the ones whose thinking is always on (Opus 5.5)
      * that effort is the only way to make them think less.
      */
     internal fun thinkingParams(effort: ReasoningEffort): Map<String, Any> {
+        val level = ReasoningLevels.resolve(effort, ModelDefinitions.getDefinition("anthropic", model)?.reasoningLevels)
         if (!effort.isOn) {
-            // Models that think by default run at their lowest level instead of the costlier default;
-            // the rest stay off when nothing is sent.
-            val offEffort = ModelDefinitions.getDefinition("anthropic", model)?.reasoningOffEffort
-                ?: return emptyMap()
-            val offParams = mapOf("output_config" to mapOf("effort" to offEffort.toEffortString()!!))
-            // They still think at that level, so ask for readable summaries or the stream stays silent.
-            if (THINKS_BY_DEFAULT_MODEL.containsMatchIn(model)) {
-                return mapOf("thinking" to mapOf("type" to "adaptive", "display" to "summarized")) + offParams
-            }
-            return offParams
+            // These stay off when nothing is sent.
+            if (!THINKS_BY_DEFAULT_MODEL.containsMatchIn(model)) return emptyMap()
+            if (level == ReasoningLevels.NONE) return mapOf("thinking" to mapOf("type" to "disabled"))
+            // The rest cannot stop thinking and run at a low level instead of the costlier default;
+            // ask for readable summaries or the stream stays silent.
+            return mapOf("thinking" to mapOf("type" to "adaptive", "display" to "summarized")) +
+                mapOf("output_config" to mapOf("effort" to level))
         }
         if (ADAPTIVE_THINKING_MODEL.containsMatchIn(model)) {
-            val effortParams = mapOf("output_config" to mapOf("effort" to effort.toEffortString()!!))
+            val effortParams = mapOf("output_config" to mapOf("effort" to level))
             // Only for models already thinking: on Opus 4.7/4.8 this block would switch thinking on,
             // and the thinking blocks it returns are not replayed on the next tool-use turn.
             if (THINKS_BY_DEFAULT_MODEL.containsMatchIn(model)) {
@@ -327,7 +326,7 @@ class AnthropicAdapter(
             return effortParams
         }
         val budget = when (effort) {
-            ReasoningEffort.HIGH -> 12288
+            ReasoningEffort.HIGH, ReasoningEffort.XHIGH, ReasoningEffort.MAX -> 12288
             ReasoningEffort.LOW -> 2048
             else -> 4096
         }

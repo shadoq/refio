@@ -1202,6 +1202,13 @@ function Invoke-Scenario {
         finally { $ErrorActionPreference = $savedEAP; Pop-Location }
     }
 
+    if ($buildExit -eq 0 -and $s.assert.holdout -eq 'notes') {
+        try {
+            & node (Join-Path $ScriptDir 'lib\notes-holdout.mjs') $work 1>"$work\holdout.log" 2>&1
+            $buildExit = $LASTEXITCODE
+        } catch { $buildExit = 1 }
+    }
+
     # Optional browser-smoke (docs/0071 §8.5): render the produced artifact in headless Chromium. Needs
     # node + playwright; exit 2 (unavailable) is surfaced as a HARD fail by Assert-Run, not hidden.
     # Same EAP-Continue guard as build_cmd above: a native command whose stderr is merged via 2>&1

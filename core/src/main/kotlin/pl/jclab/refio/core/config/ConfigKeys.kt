@@ -119,6 +119,7 @@ object ConfigKeys {
         validator = { it in 1024..4_194_304 }
     )
 
+    /** Reply limit in tokens for models whose own limit is not in the model definitions. */
     val MAX_OUTPUT_SIZE = ConfigKey(
         key = "limits.max_output_size",
         parser = String::toIntOrNull,
@@ -364,6 +365,23 @@ object ConfigKeys {
     )
 
     // ==================== TOOLS ====================
+
+    private val executionProfiles = setOf("auto", "off", "small", "medium", "large", "prompt", "tools", "edit", "verify", "recover", "state")
+
+    val EXECUTION_PROFILE = ConfigKey(
+        key = "agent.execution_profile",
+        parser = { value ->
+            value.trim().lowercase().takeIf { it in executionProfiles }?.let { if (it == "auto") "medium" else it }
+        },
+        default = "medium",
+        validator = { it in executionProfiles }
+    )
+
+    val REPLAY_TOOL_THINKING = ConfigKey(
+        key = "agent.replay_tool_thinking",
+        parser = String::toBooleanStrictOrNull,
+        default = false
+    )
 
     /**
      * Native function-calling mode.
@@ -784,6 +802,14 @@ object ConfigKeys {
         key = "tool_summary.enabled",
         parser = String::toBooleanStrictOrNull,
         default = true
+    )
+
+    val TOOL_SUMMARY_PREVIEW_CHARS = ConfigKey(
+        key = "tool_summary.preview_chars",
+        parser = String::toIntOrNull,
+        default = 4096,
+        yamlAccessor = { it.getConfig().context?.toolOutputPreviewChars },
+        validator = { it > 0 }
     )
 
     val TOOL_SUMMARY_MIN_LENGTH = ConfigKey(
@@ -1476,6 +1502,8 @@ object ConfigKeys {
             AUTO_OPTIMIZE_PERCENTAGE,
             READ_ONLY_MODE,
             // Tools
+            EXECUTION_PROFILE,
+            REPLAY_TOOL_THINKING,
             NATIVE_TOOLS_MODE,
             TOOLS_PERMISSIONS,
             TOOL_PERMISSION_RUN_TERMINAL,
@@ -1488,6 +1516,7 @@ object ConfigKeys {
             // Tool summary
             TOOL_SUMMARY_ENABLED,
             TOOL_SUMMARY_MIN_LENGTH,
+            TOOL_SUMMARY_PREVIEW_CHARS,
             // Security
             SECURITY_ALLOW_SYMLINKS,
             SECURITY_ALLOW_LOOPBACK,

@@ -48,6 +48,9 @@ class OpenRouterAdapterTest {
             requestId = "req-1",
         )
 
+        /** Feeds a `/models` answer to the adapter. */
+        fun readModels(json: String) = parseModelsPayload(json)
+
         /** Exposes the protected mid-stream error handler to the test. */
         fun streamError(json: String) =
             onStreamRawChunk(JsonParser.parseString(json).asJsonObject)
@@ -70,33 +73,38 @@ class OpenRouterAdapterTest {
     }
 
     @Test
-    fun `thinking ON for a claude model enables the thinking block, not reasoning-off`() {
-        val body = Testable("anthropic/claude-opus-4-7").body(mapOf("thinking" to true))
-        @Suppress("UNCHECKED_CAST")
-        val thinking = body["thinking"] as? Map<String, Any>
-        assertEquals("enabled", thinking?.get("type"))
-        assertTrue(!body.containsKey("reasoning"), "claude thinking-ON must not also disable reasoning")
+    fun `a chosen level is sent as the unified effort under a name the model has`() {
+        fun effort(model: String, chosen: String) =
+            (Testable(model).body(mapOf("thinking" to chosen))["reasoning"] as Map<*, *>)["effort"]
+
+        assertEquals("high", effort("anthropic/claude-opus-5.6", "high"))
+        // GLM 5.3 has no medium; the next stronger level is the closest that does not think less.
+        assertEquals("high", effort("z-ai/glm-5.3", "medium"))
+        // Members of one family differ: GPT-5.5 Pro starts at medium.
+        assertEquals("medium", effort("openai/gpt-5.5-pro", "low"))
+        assertEquals("low", effort("openai/gpt-5.5", "low"))
+        // Nobody listed levels for this one, so it gets the weakest.
+        assertEquals("low", effort("minimax/minimax-m3", "high"))
     }
 
     @Test
-    fun `an effort string sets OpenRouter unified reasoning effort for a non-claude model`() {
-        // reasoningEffort ("low"/"medium"/"high") arrives via kwargs["thinking"] as a String and
-        // must translate to OpenRouter's unified reasoning.effort (not a suppression, not ignored).
-        val body = Testable("minimax/minimax-m3").body(mapOf("thinking" to "high"))
-        @Suppress("UNCHECKED_CAST")
-        val reasoning = body["reasoning"] as? Map<String, Any>
-        assertEquals("high", reasoning?.get("effort"), "effort string must set reasoning.effort")
-    }
-
-    @Test
-    fun `an effort string scales the claude thinking budget on OpenRouter`() {
-        // Claude on OpenRouter uses a token budget rather than an effort enum; HIGH must map to
-        // a larger budget than LOW so the level is actually honored.
-        @Suppress("UNCHECKED_CAST")
+    fun `claude models without levels get a token budget that grows with the level`() {
         fun budget(effort: String): Int =
-            (Testable("anthropic/claude-opus-4-7").body(mapOf("thinking" to effort))["thinking"]
-                as Map<String, Any>)["budget_tokens"] as Int
+            (Testable("anthropic/claude-sonnet-4.5").body(mapOf("thinking" to effort))["reasoning"] as Map<*, *>)["max_tokens"] as Int
         assertTrue(budget("high") > budget("low"), "HIGH budget must exceed LOW budget")
+        assertEquals(budget("high"), budget("max"))
+    }
+
+    @Test
+    fun `the live model list wins over the built-in levels`() {
+        val adapter = Testable("z-ai/glm-5.3")
+        try {
+            adapter.readModels("""{"data":[{"id":"z-ai/glm-5.3","reasoning":{"supported_efforts":["high","medium","none"],"mandatory":false}}]}""")
+            assertEquals(mapOf("effort" to "medium"), adapter.body(mapOf("thinking" to "medium"))["reasoning"])
+            assertEquals(mapOf("enabled" to false), adapter.body(emptyMap())["reasoning"])
+        } finally {
+            OpenRouterAdapter.resetLiveReasoning()
+        }
     }
 
     @Test
@@ -106,10 +114,7 @@ class OpenRouterAdapterTest {
         // for any kimi variant — both the 1M-context k3 and the family fallback (e.g. k2.7-code).
         for (model in listOf("moonshotai/kimi-k2.7-code")) {
             val body = Testable(model).body(emptyMap())
-            assertTrue(
-                !body.containsKey("reasoning"),
-                "mandatory-reasoning model $model must not receive reasoning.enabled=false"
-            )
+            assertEquals(mapOf("effort" to "low"), body["reasoning"], "model $model")
         }
     }
 

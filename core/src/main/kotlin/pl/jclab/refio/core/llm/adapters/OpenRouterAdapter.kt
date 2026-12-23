@@ -9,10 +9,13 @@ import pl.jclab.refio.core.llm.ModelDefinitions
 import pl.jclab.refio.core.llm.ReasoningEffort
 import pl.jclab.refio.core.llm.SupportedModels
 import pl.jclab.refio.core.llm.calculateCost
+import pl.jclab.refio.core.llm.ReasoningLevels
+import pl.jclab.refio.core.llm.models.OPENROUTER_LEVELS_BY_ID
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.ConfigService.Companion.DEFAULT_CONTEXT_SIZE
 import pl.jclab.refio.core.utils.GsonInstance.gson
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * OpenRouter — unified OpenAI-compatible gateway to many providers.
@@ -47,6 +50,14 @@ open class OpenRouterAdapter(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+
+        private class LiveReasoning(val levels: List<String>?, val mandatory: Boolean)
+
+        /** What the model list said about reasoning, per model id; empty until the list is read. */
+        private val liveReasoning = ConcurrentHashMap<String, LiveReasoning>()
+
+        /** Test-only: forget what the model list said. */
+        internal fun resetLiveReasoning() = liveReasoning.clear()
     }
 
     override fun resolveBaseUrl(): String = DEFAULT_BASE_URL
@@ -73,60 +84,43 @@ open class OpenRouterAdapter(
     ): Map<String, Any> = super.buildRequestBody(
         endOnUserTurnForGemini(requestMessages), effectiveMaxTokens, temperature, streaming, kwargs, requestId,
     ).toMutableMap().apply {
-        // `thinking` arrives as Boolean true (toggle on, unspecified magnitude) or a non-blank
-        // effort String ("low"/"medium"/"high"); absent/false/blank means thinking OFF.
-        val thinkingRaw = kwargs["thinking"]
-        val thinkingOn = thinkingRaw == true || (thinkingRaw is String && thinkingRaw.isNotBlank())
-        val explicitEffort = ReasoningEffort.fromEffortString(thinkingRaw as? String)
+        // `thinking` arrives as Boolean true (on, no level) or a level name; absent/false/blank means OFF.
+        val effort = ReasoningEffort.fromThinkingKwarg(kwargs["thinking"])
         val isClaude = model.contains("claude", ignoreCase = true)
+        val definition = ModelDefinitions.getDefinition("openrouter", model)
+        val live = liveReasoning[model]
+        // Some endpoints reject reasoning.enabled=false with a hard error instead of ignoring it.
+        val mandatory = definition?.reasoningMandatory == true || live?.mandatory == true
+        val levels = (live?.levels ?: OPENROUTER_LEVELS_BY_ID[model] ?: definition?.reasoningLevels)
+            ?.let { if (mandatory) it - ReasoningLevels.NONE else it }
+        val level = ReasoningLevels.resolve(effort, levels)
         when {
-            thinkingOn && isClaude -> {
-                // Claude on OpenRouter uses Anthropic-style extended thinking; scale the budget.
-                val budget = when (explicitEffort) {
-                    ReasoningEffort.HIGH -> 20000
+            level == ReasoningLevels.NONE || (!effort.isOn && !mandatory && levels == null) -> {
+                // Sent explicitly: reasoning models default to ON and burn thousands of hidden tokens.
+                put("reasoning", mapOf("enabled" to false))
+                logger.info { "[${providerTag}] Suppressing reasoning for $model (thinking OFF)" }
+            }
+            kwargs["thinking"] == true && !isClaude -> {
+                // Bare on without a level: let the provider reason at its own default.
+            }
+            effort.isOn && isClaude && levels == null -> {
+                // Claude up to 4.5 has no levels, only a token budget.
+                val budget = when (effort) {
+                    ReasoningEffort.HIGH, ReasoningEffort.XHIGH, ReasoningEffort.MAX -> 20000
                     ReasoningEffort.LOW -> 2048
                     else -> 10000
                 }
-                put("thinking", mapOf("type" to "enabled", "budget_tokens" to budget))
+                put("reasoning", mapOf("max_tokens" to budget))
                 logger.info { "[${providerTag}] Enabled thinking for $model (budget=$budget)" }
             }
-            explicitEffort != null -> {
-                // Non-Claude with an explicit level: OpenRouter's unified reasoning effort.
-                put("reasoning", mapOf("effort" to explicitEffort.toEffortString()))
-                logger.info { "[${providerTag}] Set reasoning effort=${explicitEffort.toEffortString()} for $model" }
-            }
-            thinkingOn -> {
-                // Bare on without a level: let the provider reason at its own default.
-            }
-            offEffort(model) != null -> {
-                // Reasoning cannot be disabled here but can be scaled: OFF means the lowest level.
-                val effort = offEffort(model)!!.toEffortString()
-                put("reasoning", mapOf("effort" to effort))
-                logger.info { "[${providerTag}] Thinking OFF mapped to reasoning effort=$effort for $model" }
-            }
-            !reasoningIsMandatory(model) -> {
-                // Honour "thinking OFF": suppress upstream reasoning. Without this the toggle was
-                // a silent no-op for OpenRouter - reasoning models (e.g. minimax-m3) defaulted to
-                // reasoning ON and burned thousands of hidden completion tokens. OpenRouter's
-                // unified `reasoning.enabled=false` suppresses it where the model allows.
-                //
-                // Some endpoints (e.g. moonshotai/kimi-k3) reject reasoning.enabled=false with a
-                // hard error instead of ignoring it, so we skip suppression for those - see
-                // ModelDefinition.reasoningMandatory.
-                put("reasoning", mapOf("enabled" to false))
-                logger.info { "[${providerTag}] Suppressing reasoning for $model (thinking OFF)" }
+            else -> {
+                put("reasoning", mapOf("effort" to level))
+                logger.info { "[${providerTag}] Set reasoning effort=$level for $model (chosen: $effort)" }
             }
         }
         (kwargs["provider"] as? Map<*, *>)?.let { put("provider", it) }
         (kwargs["route"] as? String)?.let { put("route", it) }
     }
-
-    /**
-     * Whether the given OpenRouter model mandates reasoning and rejects an explicit
-     * `reasoning.enabled=false`. Resolved from the static registry (prefix match).
-     */
-    private fun reasoningIsMandatory(modelId: String): Boolean =
-        ModelDefinitions.getDefinition("openrouter", modelId)?.reasoningMandatory == true
 
     /**
      * Google rejects a request whose last message is a model turn ("Requests ending with a model
@@ -137,9 +131,6 @@ open class OpenRouterAdapter(
         if (!model.startsWith("google/gemini") || messages.lastOrNull()?.get("role") != "assistant") return messages
         return messages.dropLast(1) + (messages.last() + ("role" to "user"))
     }
-
-    private fun offEffort(modelId: String): ReasoningEffort? =
-        ModelDefinitions.getDefinition("openrouter", modelId)?.reasoningOffEffort
 
     /**
      * OpenRouter returns HTTP 200 with `{"error": {...}}` for upstream provider errors.
@@ -193,6 +184,11 @@ open class OpenRouterAdapter(
         return modelsData.mapNotNull { modelData ->
             val modelId = modelData["id"] as? String ?: return@mapNotNull null
             if (!SupportedModels.isSupported("openrouter", modelId)) return@mapNotNull null
+
+            (modelData["reasoning"] as? Map<*, *>)?.let { reasoning ->
+                val levels = (reasoning["supported_efforts"] as? List<*>)?.filterIsInstance<String>()?.takeIf { it.isNotEmpty() }
+                liveReasoning[modelId] = LiveReasoning(levels, mandatory = reasoning["mandatory"] == true)
+            }
 
             val modelName = modelData["name"] as? String ?: modelId
             val contextLength = (modelData["context_length"] as? Number)?.toInt() ?: DEFAULT_CONTEXT_SIZE

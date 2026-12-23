@@ -1,5 +1,6 @@
 package pl.jclab.refio.ui.execution
 
+import pl.jclab.refio.core.services.turn.TurnPause
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.ui.popup.IconButton
@@ -28,6 +29,7 @@ import javax.swing.JProgressBar
  */
 class NowRunningBar(
     parent: Disposable,
+    private val task: () -> String?,
     private val onStop: () -> Unit
 ) : JPanel(BorderLayout()), Disposable {
 
@@ -46,6 +48,17 @@ class NowRunningBar(
     private val elapsedLabel = JBLabel().apply {
         font = JBUI.Fonts.smallFont()
         foreground = UIUtil.getInactiveTextColor()
+    }
+    private val activityText = javax.swing.JTextArea(9, 36).apply { isEditable = false }
+    private val activityPane = javax.swing.JScrollPane(activityText).apply { isVisible = false }
+    private val activityButton = javax.swing.JToggleButton("Activity").apply {
+        addActionListener { activityPane.isVisible = isSelected }
+    }
+    private var displayedPause: TurnPause? = null
+    private val pauseButton = javax.swing.JButton("Pause").apply {
+        addActionListener {
+            displayedPause?.takeIf { it === TurnPause.current(task()) }?.toggle()
+        }
     }
     private val stopButton = InplaceButton(
         IconButton("Stop", AllIcons.Actions.Suspend)
@@ -73,6 +86,8 @@ class NowRunningBar(
             isOpaque = false
             border = JBUI.Borders.empty(4, 8)
             add(elapsedLabel)
+            add(activityButton)
+            add(pauseButton)
             add(stopButton)
         }
 
@@ -83,6 +98,7 @@ class NowRunningBar(
         add(JPanel(BorderLayout()).apply {
             isOpaque = false
             add(roundLabel, BorderLayout.NORTH)
+            add(activityPane, BorderLayout.CENTER)
             add(progress, BorderLayout.SOUTH)
         }, BorderLayout.SOUTH)
         isVisible = false
@@ -118,6 +134,8 @@ class NowRunningBar(
         if (!next.visible) {
             isVisible = false
             spinner.suspend()
+            activityText.text = ""
+            displayedPause = null
             alarm.cancelAllRequests()
             return
         }
@@ -136,6 +154,20 @@ class NowRunningBar(
     /** Elapsed time is local wall clock, so it ticks even between engine emissions. */
     private fun scheduleTick() {
         if (alarm.isDisposed) return
+        displayedPause = TurnPause.current(task())
+        activityButton.isVisible = displayedPause != null
+        if (activityButton.isSelected) {
+            val text = displayedPause?.activity?.snapshot()?.joinToString("\n") {
+                "#${it.id}  ${it.tool}  ${it.result}"
+            }.orEmpty()
+            if (activityText.text != text) activityText.text = text
+        }
+        pauseButton.isVisible = displayedPause != null
+        pauseButton.text = when (displayedPause?.status) {
+            TurnPause.State.PAUSED -> "Resume"
+            TurnPause.State.REQUESTED -> "Cancel pause"
+            else -> "Pause"
+        }
         elapsedLabel.text = NowRunningState.formatElapsed(System.currentTimeMillis() - startedAt)
         alarm.addRequest({ if (state.visible) scheduleTick() }, TICK_MS)
     }

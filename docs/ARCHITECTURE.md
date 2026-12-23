@@ -1,5 +1,19 @@
 # Architecture Reference
 
+## Local turn evidence and timing
+
+`LocalExecution` tracks a turn's edit revision, bounded read fingerprints and check status. A later write invalidates the previous check. Recovery can include these facts without asking a model to summarize them. `WorkingMemoryService` also extracts test counts and check results from tool output.
+
+`TurnToolExecutor` measures elapsed time using a monotonic clock. For a slow call, search the log for `[TOOL_PROFILE]`. Compare queue and dispatch delays with execution, resumption and database writes. Values are milliseconds since the previous recorded phase. An interrupted call can charge unfinished work to the next recorded phase.
+
+## IDE review and queued jobs
+
+The IDE subscribes to file changes by active task. Both editing paths converge after tool execution. Review requires matching before and after hashes and the exact snapshot linked to the subtask. The editor checks disk and document contents before changing a range in a write command. Rejecting invalidates the previous check result. The activity view records at most 64 tool operations per active top-level turn. The pause request takes effect between iterations.
+
+The optional Java debugger action reads the current suspended frame on the debugger manager thread. It shows a local comparison of numeric and boolean variables. The plugin does not send these observations to a provider. Fix and Explain actions insert an editable draft in the current prompt.
+
+Background jobs run in a separate CLI worker. The queue lives in the Refio home under `jobs/v1/<project hash>`. A worker checks out a detached Git worktree for the queued commit and runs the shared message runner with a restricted registry. Project hooks, MCP startup and the in-turn build check are disabled in this mode. After the patch is recorded, trusted projects with OS isolation can run the detected build on a separate temporary copy. The patch can be applied only after a preview and version confirmation. See [the CLI workflow](overview.md#background-jobs).
+
 > For contributors and advanced users. See [README.md](../README.md) for product overview.
 
 > **Recent notable changes** (see [CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`):
@@ -374,6 +388,8 @@ Token budgeting (ContextBudget.forContextSize: 85% of the model window minus the
     |
 Final prompt sent to LLM
 ```
+
+`ToolOutputFormatting` owns the plain tool preview for conversation history, its token estimate, fallback prompts, batch steps and command diagnostics in recent work. It reads `tool_summary.preview_chars` (default 4096) from the resolved configuration. Long diagnostic output keeps verbatim excerpts around failures together with the beginning and end. The preview is independent of the cached system prompt and tool definitions. File reads, diffs and delegated reports keep their specialized context budgets.
 
 ---
 
@@ -858,3 +874,7 @@ cli/src/main/kotlin/pl/jclab/refio/cli/
 ## License
 
 MIT License. See `LICENSE`.
+
+## Agent execution policy
+
+The top-level AGENT loop selects LocalExecution once per turn, defaulting to medium across all models and providers. Tool visibility is advisory. Both schema paths start with permitted tools and map delegated edits to the actual tool before approval. The system prompt template and tool definitions remain shared. Tool selection is stable until an explicit expansion request. TurnVerifier compares recognized failing tests and compiler errors with a complete pre-write baseline. Timeouts and incomplete output retain uncertain attribution.

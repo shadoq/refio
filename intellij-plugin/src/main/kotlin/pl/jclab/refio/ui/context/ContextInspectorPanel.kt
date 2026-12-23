@@ -28,6 +28,8 @@ class ContextInspectorPanel(
 
     private val viewModel = ContextInspectorViewModel(sessionManager, scope)
     private val tableModel = ContextSectionsTableModel()
+    private val request = javax.swing.JTextArea().apply { isEditable = false }
+    private val tools = javax.swing.JTextArea().apply { isEditable = false }
     private val table = JBTable(tableModel)
 
     private val totalLabel = JBLabel("No prompt data yet")
@@ -40,13 +42,25 @@ class ContextInspectorPanel(
         summaryPanel.add(totalLabel)
         summaryPanel.add(includedLabel)
         summaryPanel.add(droppedLabel)
+        summaryPanel.add(javax.swing.JButton("Summarize").apply {
+            addActionListener {
+                val id = sessionManager.activeSession.value?.id ?: return@addActionListener
+                scope.launch(Dispatchers.IO) {
+                    if (sessionManager.activeSession.value?.id == id) sessionManager.generateSummary()
+                }
+            }
+        })
         add(summaryPanel, BorderLayout.NORTH)
 
         // Table
         table.setShowGrid(true)
         table.rowHeight = 24
         val scrollPane = JBScrollPane(table)
-        add(scrollPane, BorderLayout.CENTER)
+        add(javax.swing.JTabbedPane().apply {
+            addTab("Sections", scrollPane)
+            addTab("Tools", JBScrollPane(tools))
+            addTab("Request preview", JBScrollPane(request))
+        }, BorderLayout.CENTER)
 
         // Start observing
         viewModel.start()
@@ -58,6 +72,14 @@ class ContextInspectorPanel(
     }
 
     private fun updateUI(snapshot: PromptSnapshot?) {
+        request.text = snapshot?.renderedRequest?.let {
+            pl.jclab.refio.core.security.SecureLogger.redact(it.take(64000))
+        }.orEmpty()
+        request.caretPosition = 0
+        tools.text = snapshot?.let {
+            val channel = if (it.nativeTools) "Native" else "Text"
+            "$channel / iteration ${it.iteration} / attempt ${it.attempt} / ${it.toolCount} tools / ~${it.schemaTokens} schema tokens\n" + it.toolNames.joinToString("\n")
+        }.orEmpty()
         if (snapshot == null) {
             totalLabel.text = "No prompt data yet"
             includedLabel.text = ""
@@ -67,7 +89,7 @@ class ContextInspectorPanel(
         }
 
         val trace = snapshot.contextTrace
-        totalLabel.text = "Tokens: ${trace.totalUsed} / ${trace.totalBudget}"
+        totalLabel.text = if (trace.totalBudget > 0) "Context: ${trace.totalUsed} / ${trace.totalBudget}" else "Budget unavailable"
         includedLabel.text = "Included: ${trace.includedSections.size}"
         droppedLabel.text = "Dropped: ${trace.droppedCount}"
         droppedLabel.foreground = if (trace.droppedCount > 0) JBColor.ORANGE else JBColor.foreground()

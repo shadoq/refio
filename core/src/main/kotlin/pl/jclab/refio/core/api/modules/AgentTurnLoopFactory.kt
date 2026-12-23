@@ -74,6 +74,7 @@ internal class AgentTurnLoopFactory(
         )
 
         val turnToolExecutor = TurnToolExecutor(
+            configService = configService,
             toolExecutor = toolExecutor,
             toolRegistry = toolRegistry,
             subtaskRepository = subtaskRepository,

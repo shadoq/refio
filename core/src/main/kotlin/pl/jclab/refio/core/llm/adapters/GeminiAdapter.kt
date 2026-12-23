@@ -15,6 +15,7 @@ import pl.jclab.refio.core.llm.BaseLLMAdapter
 import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.llm.LLMResponse
 import pl.jclab.refio.core.llm.LLMUsage
+import pl.jclab.refio.core.llm.ModelDefinitions
 import pl.jclab.refio.core.llm.ReasoningEffort
 import pl.jclab.refio.core.llm.ModelConfig
 import pl.jclab.refio.core.llm.NativeToolCall
@@ -23,6 +24,7 @@ import pl.jclab.refio.core.llm.StreamChunk
 import pl.jclab.refio.core.llm.ToolSchemaSanitizer
 import pl.jclab.refio.core.llm.ToolsNotSupportedException
 import pl.jclab.refio.core.llm.toModelConfig
+import pl.jclab.refio.core.llm.ReasoningLevels
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.security.SecureLogger
 import pl.jclab.refio.core.tools.base.ToolSchema
@@ -49,6 +51,9 @@ class GeminiAdapter(
         private const val GENERATE_PATH = "/models/%s:generateContent"
         private const val STREAM_PATH = "/models/%s:streamGenerateContent?alt=sse"
         private const val MODELS_PATH = "/models"
+
+        /** Models before Gemini 3, which know only a thinking token budget. */
+        private val BUDGET_MODEL = Regex("^gemini-[12]\\b")
     }
 
     private val timeoutMs: Long
@@ -178,16 +183,26 @@ class GeminiAdapter(
         val thinkingRaw = kwargs["thinking"]
         val explicitEffort = ReasoningEffort.fromEffortString(thinkingRaw as? String)
         val thinkingOn = thinkingRaw == true || (thinkingRaw is String && thinkingRaw.isNotBlank())
+        val definition = ModelDefinitions.getDefinition("gemini", model)
         when {
+            // Gemini 3 and later take a level name; the older ones reject it and take a token budget.
+            definition?.reasoningLevels != null || (definition == null && !BUDGET_MODEL.containsMatchIn(model)) -> {
+                // bare on: keep the model's own default
+                if (explicitEffort != null || !thinkingOn) {
+                    val level = ReasoningLevels.resolve(explicitEffort ?: ReasoningEffort.OFF, definition?.reasoningLevels)
+                    generationConfig["thinkingConfig"] = mapOf("thinkingLevel" to level.uppercase())
+                }
+            }
             explicitEffort != null -> {
                 val budget = when (explicitEffort) {
-                    ReasoningEffort.HIGH -> 24576
+                    ReasoningEffort.HIGH, ReasoningEffort.XHIGH, ReasoningEffort.MAX -> 24576
                     ReasoningEffort.MEDIUM -> 8192
                     else -> 2048
                 }
                 generationConfig["thinkingConfig"] = mapOf("thinkingBudget" to budget)
             }
             thinkingOn -> { /* bare on: keep Gemini's dynamic default (no thinkingConfig) */ }
+            definition?.reasoningMandatory == true -> generationConfig["thinkingConfig"] = mapOf("thinkingBudget" to 2048)
             else -> generationConfig["thinkingConfig"] = mapOf("thinkingBudget" to 0)
         }
 

@@ -58,10 +58,10 @@ class SupportedModelsTest {
             "gemini" to ModelDefinitions.GEMINI_MODELS,
         )
         val newModels = mapOf(
-            "openai" to listOf("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"),
-            "anthropic" to listOf("claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "claude-haiku-5-5"),
+            "openai" to listOf("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"),
+            "anthropic" to listOf("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "claude-haiku-5-5"),
             "gemini" to listOf(
-                "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon",
+                "gemini-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon",
                 "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
                 "gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite", "gemini-3-flash-preview",
             ),

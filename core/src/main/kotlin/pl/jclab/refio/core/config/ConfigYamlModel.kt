@@ -272,7 +272,8 @@ data class ContextConfig(
     val budgetTotalTokens: Int? = null,
     val budgetInputRatio: Double? = null,
     val workingMemoryMaxFacts: Int? = null,
-    val budgetSections: Map<String, Int>? = null
+    val budgetSections: Map<String, Int>? = null,
+    val toolOutputPreviewChars: Int? = null
 )
 
 @Serializable

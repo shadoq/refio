@@ -111,8 +111,8 @@ class SubagentParser {
     }
 
     /**
-     * Parse reasoning_effort from front-matter. Accepts "low", "medium", "high"
-     * (case-insensitive). Returns null for any other value or null input — global
+     * Parse reasoning_effort from front-matter. Accepts "low", "medium", "high",
+     * "xhigh", "max" (case-insensitive). Returns null for any other value or null input — global
      * config will be used in that case. Logs a warning on invalid values so authors
      * can spot typos in their .md files.
      */
@@ -120,10 +120,10 @@ class SubagentParser {
         if (value == null) return null
         val str = value.toString().trim().lowercase()
         return when (str) {
-            "low", "medium", "high" -> str
+            "low", "medium", "high", "xhigh", "max" -> str
             "" -> null
             else -> {
-                logger.warn { "Invalid reasoning_effort value: '$value' (expected: low|medium|high). Ignoring." }
+                logger.warn { "Invalid reasoning_effort value: '$value' (expected: low|medium|high|xhigh|max). Ignoring." }
                 null
             }
         }

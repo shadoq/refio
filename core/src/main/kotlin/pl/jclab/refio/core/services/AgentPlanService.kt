@@ -40,7 +40,16 @@ data class AgentPlanStep(
     val status: PlanStepStatus = PlanStepStatus.PENDING,
     val note: String? = null,
     val updatedAt: Instant = Instant.now()
-)
+) {
+    /** Use the persisted step as the single record of the requirement, status and evidence. */
+    fun render(): String = buildString {
+        append("${status.icon} ${index + 1}. $title")
+        description?.takeIf { it.isNotBlank() && it != title }?.let {
+            append("\n       Detail: ").append(it.take(240))
+        }
+        note?.let { append("\n       Note: $it") }
+    }
+}
 
 /** Where the main agent's plan is kept between processes, as the JSON [AgentPlanService] writes. */
 interface PlanStore {
@@ -141,8 +150,7 @@ class AgentPlanService(private val planStore: PlanStore? = null) {
                 val agentName = if (key.contains(":")) key.substringAfter(":") else "main"
                 appendLine("## Agent: $agentName")
                 steps.forEach { step ->
-                    appendLine("  ${step.status.icon} ${step.index + 1}. ${step.title}")
-                    step.note?.let { appendLine("       Note: $it") }
+                    appendLine("  " + step.render())
                 }
             }
             appendLine("</agent_plans>")

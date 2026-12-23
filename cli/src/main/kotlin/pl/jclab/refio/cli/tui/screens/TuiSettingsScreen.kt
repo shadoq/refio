@@ -2,6 +2,7 @@ package pl.jclab.refio.cli.tui.screens
 
 import java.util.Locale
 import pl.jclab.refio.core.config.ConfigKeys
+import pl.jclab.refio.core.llm.ReasoningEffort
 import pl.jclab.refio.cli.tui.rendering.Frame
 import pl.jclab.refio.cli.tui.rendering.FrameState
 import pl.jclab.refio.cli.tui.rendering.LayoutMode
@@ -868,7 +869,7 @@ object TuiSettingsScreen {
     // ── Tools ────────────────────────────────────────────────────────────
 
     private val PERMISSION_OPTIONS = listOf("ON", "ASK", "OFF")
-    private val REASONING_EFFORT_OPTIONS = listOf("OFF", "LOW", "MEDIUM", "HIGH")
+    private val REASONING_EFFORT_OPTIONS = ReasoningEffort.entries.map { it.name }
     private val ATTEMPT_COUNTS = (1..8).map { it.toString() }
     private val ATTEMPT_ISOLATIONS = listOf("WORKTREE", "SEQUENTIAL")
     private val JUDGE_BACKEND_OPTIONS = ConfigKeys.JUDGE_BACKENDS.map { it.uppercase() }

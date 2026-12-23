@@ -10,6 +10,9 @@ import pl.jclab.refio.core.services.turn.TurnJsonUtils
 
 private val logger = dualLogger("HeadlessTurn")
 
+/** Everything a task has spent so far, including model calls made inside its tools. */
+internal data class TaskSpend(val tokens: Int, val costUsd: Double)
+
 /**
  * Progress listener for headless ([--headless]) PLAN/AGENT runs.
  *
@@ -23,7 +26,12 @@ private val logger = dualLogger("HeadlessTurn")
  * All console output goes to **stderr** — stdout stays reserved for the run.json document
  * (`--output json`) / final text result, so piping/redirection stays clean.
  */
-class HeadlessTurnListener : TurnEventListener {
+internal class HeadlessTurnListener(
+    private val taskSpend: (taskId: String) -> TaskSpend? = { null },
+) : TurnEventListener {
+
+    // The task's spend when the turn started: a resumed task already carries earlier turns.
+    private var spendAtStart: TaskSpend? = null
 
     // Tool-call indices already announced to stderr this turn — so a model that streams a call's
     // arguments across many deltas yields ONE "building" line, not one per fragment.
@@ -59,6 +67,7 @@ class HeadlessTurnListener : TurnEventListener {
             }
             "subagent $name (depth=$depth)"
         } else {
+            spendAtStart = taskSpend(taskId)
             "turn"
         }
         logger.info { "[HEADLESS] $tag started: mode=$mode runId=$runId parent=$parentRunId" }
@@ -142,14 +151,20 @@ class HeadlessTurnListener : TurnEventListener {
             )
             return
         }
+        // TurnResult covers only the turn loop's own calls; the task also counts those made by tools.
+        val before = spendAtStart
+        val after = taskSpend(taskId)
+        val tokens = if (before != null && after != null) after.tokens - before.tokens else result.tokensIn + result.tokensOut
+        val cost = if (before != null && after != null) after.costUsd - before.costUsd else result.cost
         logger.info {
             "[HEADLESS] turn complete: success=${result.success} iterations=${result.iterations} " +
-                "tokensIn=${result.tokensIn} tokensOut=${result.tokensOut} cost=${result.cost} " +
+                "tokens=$tokens cost=$cost loopTokensIn=${result.tokensIn} loopTokensOut=${result.tokensOut} " +
+                "loopCost=${result.cost} " +
                 "tools=${result.toolsUsed.size}"
         }
         err(
             "■ turn complete: success=${result.success}, iterations=${result.iterations}, " +
-                "tokens=${result.tokensIn + result.tokensOut}, cost=\$${String.format(java.util.Locale.US, "%.4f", result.cost)}"
+                "tokens=$tokens, cost=\$${String.format(java.util.Locale.US, "%.4f", cost)}"
         )
     }
 

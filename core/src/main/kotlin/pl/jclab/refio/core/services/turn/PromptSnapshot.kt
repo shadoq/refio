@@ -75,7 +75,11 @@ data class PromptSnapshot(
      * Keys match ContextSectionColorPalette (e.g. "system_prompt", "recent_work", "key_components").
      * Includes system prompt + context sections + messages — same breakdown as manual refresh.
      */
-    val sectionTokens: Map<String, ContextSectionTokenInfo> = emptyMap()
+    val sectionTokens: Map<String, ContextSectionTokenInfo> = emptyMap(),
+    val nativeTools: Boolean = false,
+    val schemaTokens: Int = 0,
+    val runId: String? = null,
+    val attempt: Int = 1
 )
 
 /**

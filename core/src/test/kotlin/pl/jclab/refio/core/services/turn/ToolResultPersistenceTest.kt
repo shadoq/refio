@@ -89,7 +89,31 @@ class ToolResultPersistenceTest {
     }
 
     @Test
-    fun `fallback truncates to 2000 chars when not summarized`() {
+    fun `a simple command result stays verbatim through 4096 characters`() {
+        val raw = "x".repeat(4096 - "exit=0".length) + "exit=0"
+        val (content, summarized) = TurnToolExecutor.resolveEffectiveContent(
+            raw, raw, false, false, "run_terminal_command"
+        )
+        assertEquals(raw, content)
+        assertFalse(summarized)
+    }
+
+    @Test
+    fun `a long log retains the failure between progress and teardown`() {
+        val raw = "Running suite\r\n" + "pass\r\n".repeat(350) +
+            "src/Time.kt:42: error: unresolved reference: zone\r\n" +
+            "cleanup\r\n".repeat(330) + "exit=1"
+        val (content, _) = TurnToolExecutor.resolveEffectiveContent(
+            raw, raw, false, false, "run_terminal_command"
+        )
+        assertTrue(content.startsWith("Running suite"))
+        assertTrue(content.contains("src/Time.kt:42: error: unresolved reference: zone"))
+        assertTrue(content.endsWith("exit=1"))
+        assertTrue(content.length <= 4096)
+    }
+
+    @Test
+    fun `fallback truncates to 4096 chars when not summarized`() {
         val raw = "x".repeat(5_000)
         val (content, isSummarized) = TurnToolExecutor.resolveEffectiveContent(
             rawOutput = raw,
@@ -97,7 +121,7 @@ class ToolResultPersistenceTest {
             wasSummarized = false,
             isDataProducing = false
         )
-        assertTrue(content.length <= 2000, "Fallback should truncate to at most 2000 chars, got ${content.length}")
+        assertTrue(content.length <= 4096)
         assertTrue(content.length < raw.length, "Content should be shorter than raw input")
         assertTrue(content.contains("omitted"), "Truncated content should contain omitted marker")
         assertFalse(isSummarized)
@@ -112,7 +136,7 @@ class ToolResultPersistenceTest {
             wasSummarized = false,
             isDataProducing = true
         )
-        assertTrue(content.length <= 2000, "Data-producing but not summarized should truncate to at most 2000 chars, got ${content.length}")
+        assertTrue(content.length <= 4096)
         assertTrue(content.length < raw.length, "Content should be shorter than raw input")
         assertTrue(content.contains("omitted"), "Truncated content should contain omitted marker")
         assertFalse(isSummarized)

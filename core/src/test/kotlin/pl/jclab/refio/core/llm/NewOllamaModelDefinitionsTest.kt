@@ -46,4 +46,25 @@ class NewOllamaModelDefinitionsTest {
             assertTrue(def.supportsFunctionCalling, "$id declares tools")
         }
     }
+
+    @Test
+    fun `december 2026 chat models carry the window and tool support from their library pages`() {
+        val expected = mapOf(
+            "muse-glimmer-1.5:30b" to Triple(1_000_000, true, true),
+            "mistral-5-nano:latest" to Triple(1_000_000, false, true),
+            "mistral-5-flash:latest" to Triple(1_000_000, false, true),
+            "molmoweb2:9b" to Triple(256_000, true, false),
+            "molmo3:8b" to Triple(16_000, true, false),
+        )
+        for ((id, facts) in expected) {
+            val def = assertNotNull(ModelDefinitions.getDefinition("ollama", id), "missing: $id")
+            assertEquals(facts, Triple(def.maxContext, def.supportsVision, def.supportsFunctionCalling), id)
+        }
+    }
+
+    @Test
+    fun `nemotron decision model is kept out of chat lists`() {
+        val def = assertNotNull(ModelDefinitions.getDefinition("ollama", "nemotron-3.5-decision:latest"))
+        assertTrue(isDecisionOnlyModel(def.capabilities.map { it.name }))
+    }
 }

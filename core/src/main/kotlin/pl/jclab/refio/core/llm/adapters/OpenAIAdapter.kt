@@ -14,6 +14,8 @@ import pl.jclab.refio.core.llm.StreamFinishReason
 import pl.jclab.refio.core.llm.ToolSchemaSanitizer
 import pl.jclab.refio.core.llm.ToolsNotSupportedException
 import pl.jclab.refio.core.llm.toModelConfig
+import pl.jclab.refio.core.llm.ReasoningEffort
+import pl.jclab.refio.core.llm.ReasoningLevels
 import pl.jclab.refio.core.tools.base.ToolSchema
 import pl.jclab.refio.core.services.ConfigService.Companion.DEFAULT_CONTEXT_SIZE
 import pl.jclab.refio.core.utils.GsonInstance.gson
@@ -66,8 +68,6 @@ class OpenAIAdapter(
         const val MODELS_ENDPOINT = "/models"
 
         // OpenAI reasoning effort values, lowest first.
-        private val EFFORT_ORDER = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
-
         // Set once OpenAI refuses reasoning summaries for this account (an organization that is not
         // verified gets HTTP 400), so later requests stop asking for them.
         @Volatile
@@ -596,31 +596,20 @@ class OpenAIAdapter(
     }
 
     /**
-     * Effort for the `thinking` kwarg. Reasoning OFF arrives as no kwarg; OpenAI reasoning models
-     * would then reason at their own default, so OFF sends the model's lowest accepted level
-     * ([pl.jclab.refio.core.llm.ModelDefinition.lowestReasoningEffort], "low" when unknown).
+     * Effort for the `thinking` kwarg. Reasoning OFF arrives as no kwarg; it is always sent, because
+     * without it OpenAI reasoning models would reason at their own default.
      */
     internal fun reasoningEffortFor(
         thinking: Any?,
         definition: pl.jclab.refio.core.llm.ModelDefinition?,
     ): String {
-        val lowest = definition?.lowestReasoningEffort ?: "low"
-        // A chosen level below the model's floor would be rejected with a 400; run at the floor.
-        fun atLeastLowest(effort: String) =
-            if (EFFORT_ORDER.indexOf(effort) < EFFORT_ORDER.indexOf(lowest)) lowest else effort
-        return when (thinking) {
-            null -> lowest
-            is Boolean -> if (thinking) atLeastLowest("medium") else lowest
-            is String -> when (thinking.lowercase()) {
-                "low", "medium", "high" -> atLeastLowest(thinking.lowercase())
-                else -> throw IllegalArgumentException(
-                    "OpenAI reasoning effort must be one of [low, medium, high], got: '$thinking'"
-                )
-            }
-            else -> throw IllegalArgumentException(
-                "OpenAI reasoning 'thinking' must be Boolean or String, got: ${thinking.javaClass.simpleName}"
-            )
+        require(thinking == null || thinking is Boolean || thinking is String) {
+            "OpenAI reasoning 'thinking' must be Boolean or String, got: ${thinking?.javaClass?.simpleName}"
         }
+        require(thinking !is String || ReasoningEffort.fromEffortString(thinking) != null) {
+            "OpenAI reasoning effort must be one of [low, medium, high, xhigh, max], got: '$thinking'"
+        }
+        return ReasoningLevels.resolve(ReasoningEffort.fromThinkingKwarg(thinking), definition?.reasoningLevels)
     }
 
     internal fun buildOpenAIToolsArray(tools: List<ToolSchema>): List<Map<String, Any>> =

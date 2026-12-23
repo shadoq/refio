@@ -34,6 +34,7 @@ dependencies {
     intellijPlatform {
         intellijIdea("2026.1")
         bundledPlugin("org.jetbrains.plugins.terminal")
+        bundledPlugin("com.intellij.java")
     }
 
     // Kotlin Coroutines are already provided by IntelliJ Platform

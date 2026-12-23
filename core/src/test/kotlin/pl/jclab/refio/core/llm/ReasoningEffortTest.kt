@@ -37,6 +37,15 @@ class ReasoningEffortTest {
         assertEquals("low", ReasoningEffort.LOW.toEffortString())
         assertEquals("medium", ReasoningEffort.MEDIUM.toEffortString())
         assertEquals("high", ReasoningEffort.HIGH.toEffortString())
+        assertEquals("xhigh", ReasoningEffort.XHIGH.toEffortString())
+        assertEquals("max", ReasoningEffort.MAX.toEffortString())
+    }
+
+    @Test
+    fun `every level survives the trip to an adapter and back`() {
+        for (level in ReasoningEffort.entries) {
+            assertEquals(level, ReasoningEffort.fromThinkingKwarg(level.toEffortString()))
+        }
     }
 
     @Test

@@ -170,13 +170,15 @@ general:
   formatMarkdown: true        # Format LLM responses as markdown
   streamingEnabled: true      # Stream responses in real-time
   advancedView: false         # Show advanced UI tabs (Steps, Context, RAG, Debug)
-  reasoningEffort: "OFF"      # Reasoning strength: OFF/LOW/MEDIUM/HIGH (replaces the old thinkingEnabled boolean)
+  reasoningEffort: "OFF"      # Reasoning strength: OFF/LOW/MEDIUM/HIGH/XHIGH/MAX (replaces the old thinkingEnabled boolean)
   noEgressEnabled: false      # Block outbound network calls (local-only mode)
   executionMode: "AUTO"       # AUTO (runs steps automatically) or INTERACTIVE (waits for confirmation)
   nativeToolsMode: "auto"     # Native function calling: auto / always / never (stored as tools.native_tools)
 ```
 
 All seven fields are edited from the **General** tab in Settings (plugin and TUI). `reasoningEffort`, `noEgressEnabled`, and `executionMode` used to live under `ui:`; they moved to `general:` so the storage layout mirrors the UI tab 1:1. `reasoningEffort` replaces the former `thinkingEnabled` boolean (old config files are still read: `true` maps to `MEDIUM`, `false` to `OFF`).
+
+Not every model has every level, so Refio translates the chosen one. `OFF` switches reasoning off; a model that cannot do that gets `low`. A level the model does not have becomes its next stronger one, else its strongest. A model whose levels Refio does not know gets `low`. The levels come from the model definitions, on Ollama from the server (`/api/show`) and on OpenRouter from its model list. Models that only know on and off reason at any level other than `OFF`; Claude up to 4.5 and Gemini 2.5 get a token budget that grows with the level.
 
 ### Provider Configuration
 
@@ -286,7 +288,8 @@ acts as a **ceiling whenever you set it explicitly** - see [Limits](#limits).
 `rawRequest: true` (Settings -> Providers -> "Raw request") stops Refio from putting its own
 generation settings in the request body: `temperature`, `max_tokens` and the non-standard
 `request_id` are omitted, so whatever your server is configured with applies. Useful because
-`max_tokens` is otherwise always sent and clamped to `limits.maxOutputSize`.
+`max_tokens` is otherwise always sent, set to `limits.maxOutputSize` (the limit of a custom server's
+model is not known to Refio).
 
 What it does **not** remove, deliberately:
 
@@ -354,7 +357,7 @@ limits:
   streamingReadTimeout: 360      # Stored and exported, but currently not read by any code path
   streamingRequestTimeout: 1800  # Total streaming duration (seconds); the stream wall clock is 90% of it
   maxContextSize: 128000         # Ceiling on context tokens, see below
-  maxOutputSize: 16384           # Maximum output tokens
+  maxOutputSize: 16384           # Maximum output tokens for models without a known limit of their own
   maxFileSize: 10                # Maximum file size (MB)
 ```
 
@@ -642,6 +645,7 @@ iterations.
 
 ```yaml
 context:
+  toolOutputPreviewChars: 4096   # Plain tool output per result, in characters
   recentWorkFullDataLimit: 5     # Tool results shown in full before summarizing
   recentWorkSummaryMaxLength: 1000 # Character budget for a summarized tool result
   budgetTotalTokens: 0           # 0 = derive the budget from the model's context window
@@ -651,7 +655,9 @@ context:
     recent_work: 4000
 ```
 
-Two store keys without a YAML mapping decide whether long tool output is shortened by the weak model before it goes into the context: `tool_summary.enabled` (default `true`) and `tool_summary.min_length` (default `500` characters; output up to this length is kept as is, and output up to 2048 characters is never shortened whatever the value).
+Use `context.toolOutputPreviewChars` in YAML or `--config "tool_summary.preview_chars=8192"` for one run. The value is a positive character count, default 4096. Plain results up to the limit are shown in full. Longer results keep both ends and, when space permits, up to two excerpts around test failures, compiler errors or exceptions. The excerpts use the original text and cost no model call. Raising the limit leaves less room for other messages in the same context window.
+
+The limit applies to plain tool messages and to command diagnostics in recent work. Structured file listings, diffs, full file reads in recent work and delegated reports have their own budgets. The combined batch limit and the overall context budget still apply. The store keys `tool_summary.enabled` (default `true`) and `tool_summary.min_length` (default `500`) control optional summarization. The summarizer skips results that fit the preview or fall below its configured threshold. Disabling it leaves the plain preview limit in effect.
 
 ### Project Instructions
 
@@ -929,7 +935,7 @@ Exit code 0 with plain text, or a JSON object without `decision`, allows. `notif
 | - | `limits.retry_delay_ms` | `1000` |
 | - | `limits.rate_limit_rpm` | `60` |
 | `limits.maxContextSize` | `limits.max_context_size` | `128000` |
-| `limits.maxOutputSize` | `limits.max_output_size` | `16384` |
+| `limits.maxOutputSize` | `limits.max_output_size` | `16384` (only for models without a known output limit; the others use their own) |
 | - | `limits.max_output_chars` | `0` (derive from the model's context window) |
 | `limits.maxFileSize` | `limits.max_file_size` | `10` |
 | `advanced.readOnlyMode` | `advanced.read_only_mode` | `false` |
@@ -972,6 +978,7 @@ Exit code 0 with plain text, or a JSON object without `decision`, allows. `notif
 | `tools.envPassthrough` | `tools.env_passthrough` (comma-separated) | empty (user configuration only) |
 | - | `tool_summary.enabled` | `true` |
 | - | `tool_summary.min_length` | `500` |
+| `context.toolOutputPreviewChars` | `tool_summary.preview_chars` | `4096` |
 | `verify.enabled` | `verify.enabled` | `true` |
 | `verify.command` | `verify.command` | empty (autodetect); from the project file only in a trusted project |
 | `verify.maxRepairRounds` | `verify.max_repair_rounds` | `2` |
@@ -1161,3 +1168,13 @@ configService.reloadYamlConfig()
 val config = configService.getYamlConfig()
 ```
 
+
+## Local execution profiles
+
+All models and providers default to `medium` for top-level AGENT turns. The previous `auto` setting also selects `medium`. CHAT, PLAN and subagents keep their own policies. Use `off` or `large` for the full tool set, `small` for a tighter selection or `medium` for the combined policy. For individual trials use `tools`, `prompt`, `edit`, `verify`, `recover` or `state`. These settings are run overrides. A request for REQUEST_MORE_TOOLS expands the selection once within the existing permissions.
+
+Every profile uses the same system-agent.md, response contract and registered tool definitions. The prompt setting shortens tool descriptions and selection hints. The tools setting filters the initial list. Successful writes and failures do not rotate the list. An explicit REQUEST_MORE_TOOLS reply restores the permitted set for the rest of the turn. The edit setting favors code_editing and advance_code_editing, with an optional exact start_line for ambiguous matches. The recover setting allows one strategy change on eligible repetitions. The state setting includes a bounded progress summary in an existing recovery notice. Ordinary iterations keep the standard prompt layout.
+
+The combined profile checks pending source paths with check_code up to three times at completion when verify.enabled is true. Untrusted projects get syntax only. A partial check is reported separately. The project verifier still runs according to its own policy.
+
+For an opt-in Ollama trial, `--config agent.replay_tool_thinking=true` permits replay of reasoning up to 2048 characters per tool call message in the current request when thinking and native tools are enabled. Default false. Tool names accompany text results independently.

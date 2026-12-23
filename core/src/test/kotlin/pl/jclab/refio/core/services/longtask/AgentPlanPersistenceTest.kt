@@ -47,11 +47,17 @@ class AgentPlanPersistenceTest {
     @Test
     fun `restored plan reaches the prompt`() {
         val store = MemoryStore()
-        AgentPlanService(store).setPlan("t1", null, steps)
+        AgentPlanService(store).apply {
+            setPlan("t1", null, steps)
+            updateStep("t1", null, 0, PlanStepStatus.COMPLETED, "parser tests passed")
+        }
 
         val section = AgentPlanService(store).buildPlanSection("t1")
 
-        assertTrue(section.contains("Write tokenizer tests"), section)
+        assertTrue(section.contains("[x] 1. Parse the input"), section)
+        assertTrue(section.contains("Detail: src/parser.kt"), section)
+        assertTrue(section.contains("Note: parser tests passed"), section)
+        assertTrue(section.contains("[ ] 2. Write tokenizer tests"), section)
     }
 
     @Test

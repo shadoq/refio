@@ -75,9 +75,6 @@ Stops at the first failed step unless continue_on_error is true. At most $MAX_ST
         const val NAME = "batch"
         const val MAX_STEPS = 10
 
-        /** Output shown for one step in the batch result, at most. */
-        const val STEP_OUTPUT_MAX_CHARS = 4_000
-
         /** Output of all steps together in the batch result, at most. */
         const val TOTAL_OUTPUT_MAX_CHARS = 16_000
 

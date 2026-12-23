@@ -11,6 +11,12 @@ import kotlin.test.assertTrue
  * values; inline pairs win over the file on duplicate keys.
  */
 class RunConfigOverridesTest {
+    @Test
+    fun `tool preview length can be increased for one run and must be positive`() {
+        val key = "tool_summary.preview_chars"
+        assertEquals("4096", RunConfigOverrides.parse(listOf("$key=4096"))[key])
+        assertFailsWith<IllegalArgumentException> { RunConfigOverrides.parse(listOf("$key=0")) }
+    }
 
     @Test
     fun `parses valid key=value pairs`() {

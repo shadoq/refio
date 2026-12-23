@@ -31,6 +31,22 @@ class OpenRouterPrefixResolutionTest {
     }
 
     @Test
+    fun `newest models resolve to their own entry instead of an older family`() {
+        // Each used to land on a broad family with a smaller window (gpt-6 on the 128k "gpt-" one).
+        for (id in listOf(
+            "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6", "anthropic/claude-haiku-5.5",
+            "openai/gpt-6.3-astra", "openai/gpt-6-luna", "google/gemini-helium", "mistralai/mistral-5-nano",
+            "meta/muse-glimmer-1.5", "qwen/qwen4-35b-a3b", "z-ai/glm-5.4", "minimax/minimax-m4", "tencent/hy4-flash",
+        )) {
+            val def = definitionFor(id)
+            assertTrue(def.maxContext >= 1_000_000, "$id window: ${def.maxContext}")
+            assertTrue(def.supportsThinking, id)
+        }
+        assertEquals(128_000, definitionFor("anthropic/claude-opus-5.6").maxOutputTokens)
+        assertEquals(0.07, definitionFor("tencent/hy4-flash").costPer1MInput)
+    }
+
+    @Test
     fun `gpt-5_1 keeps its 400k window instead of falling back to the 128k gpt- family`() {
         assertEquals(400_000, definitionFor("openai/gpt-5.1").maxContext)
         assertEquals(400_000, definitionFor("openai/gpt-5.1-codex").maxContext)

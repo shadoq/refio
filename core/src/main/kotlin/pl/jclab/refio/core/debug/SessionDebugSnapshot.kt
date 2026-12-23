@@ -213,6 +213,13 @@ data class SessionDebugSnapshot(
         val toolErrorRate: Double = 0.0,
         /** Writing calls that changed nothing on disk. */
         val noopWrites: Int = 0,
+        val executionProfile: String? = null,
+        val schemaTokens: Long = 0,
+        val truncationRetries: Int = 0,
+        val strategyChanges: Int = 0,
+        val automaticChecks: Int = 0,
+        val fileCheck: String? = null,
+        val firstLandedEdit: Int? = null,
     )
 
     /** Context budget and what fell out of it over the whole run. */

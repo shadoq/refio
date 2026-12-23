@@ -79,6 +79,14 @@ class TurnToolExecutorTimeoutTest {
     )
 
     @Test
+    fun `tool cancellation reaches the caller without waiting for the watchdog`() = runTest {
+        every { config.toolTimeout } returns Duration.ofSeconds(5)
+        coEvery { toolExecutor.executeTool(any(), any()) } throws kotlinx.coroutines.CancellationException("tool cancelled")
+        val failure = kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> { execute("read_file") }
+        kotlin.test.assertEquals("tool cancelled", failure.message)
+    }
+
+    @Test
     fun `a tool that outruns the configured budget fails the call instead of parking the turn`() = runTest {
         // grep_search over a 2 MB single-line file is quadratic in `find()`; without a budget the
         // turn waits for hours. The tool must come back as a normal failed result so the agent can

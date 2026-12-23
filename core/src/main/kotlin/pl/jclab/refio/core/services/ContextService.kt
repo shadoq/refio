@@ -315,6 +315,7 @@ class ContextService(
 
         // Parse conversation history with full metadata
         val gson = pl.jclab.refio.core.utils.GsonInstance.gson
+        val previewLimit = ToolOutputFormatting.limit(configService, taskId)
         val conversationDTOs = filteredConversation.map { msg ->
             val metadata: Map<String, Any?>? = msg.metadata?.let { json ->
                 try {
@@ -329,9 +330,7 @@ class ContextService(
                 id = msg.id,
                 role = msg.role.name.lowercase(),
                 content = if (msg.role == MessageRole.TOOL) {
-                    resolveToolConversationContent(
-                        msg = msg,
-                    )
+                    ToolOutputFormatting.conversationContent(msg, previewLimit)
                 } else {
                     msg.content
                 },
@@ -848,10 +847,11 @@ class ContextService(
         // intermediate steps, and a subagent never sees the parent conversation.
         val allMessages = history
             ?: transaction { chatMessageRepository.findHistoryForInvocation(taskId, agentInstanceId) }
+        val previewLimit = ToolOutputFormatting.limit(configService, taskId)
         val summarizedMessages = if (conversationSummaryService != null && conversationBudget > 0 && allowSummarization) {
             // Pass the same resolver that convertChatMessageToLLMMessage uses below, so the
             // summarizer's token estimate reflects the rendered prompt (TOOL bodies truncated
-            // to 1024 chars when not summarized) instead of raw stored content. Without this,
+            // to the tool preview budget when not summarized) instead of raw stored content. Without this,
             // one large `read_file` tool result can fake a 24k-token conversation and trigger
             // premature summarization after 2-3 turns.
             // Fail-soft: the summarizer calls a weak model over the network, and an outage there
@@ -865,7 +865,7 @@ class ContextService(
                     messages = allMessages,
                     maxTokens = conversationBudget,
                     contentResolver = { msg ->
-                        if (msg.role == MessageRole.TOOL) resolveToolConversationContent(msg) else msg.content
+                        if (msg.role == MessageRole.TOOL) ToolOutputFormatting.conversationContent(msg, previewLimit) else msg.content
                     },
                     agentInstanceId = agentInstanceId
                 )
@@ -899,7 +899,7 @@ class ContextService(
         val messages = filteredHistory.mapNotNull { msg ->
             conversationContextBuilder.convertChatMessageToLLMMessage(
                 msg,
-                ::resolveToolConversationContent,
+                { ToolOutputFormatting.conversationContent(it, previewLimit) },
                 toolNameByCallId,
                 images
             )
@@ -944,38 +944,6 @@ class ContextService(
             conversationDropped = contextParts.conversationDropped,
             stepsDropped = contextParts.stepsDropped
         )
-    }
-
-    private fun resolveToolConversationContent(
-        msg: ChatMessage
-    ): String {
-        val preferred = msg.content.takeIf { it.isNotBlank() }
-            ?: msg.rawOutput?.takeIf { it.isNotBlank() }
-            ?: "(empty tool result)"
-
-        // The summarizer pipeline (ToolResultSummarizer + TurnToolExecutor) is the
-        // single point that decides what a tool result looks like in conversation
-        // history. If msg.isSummarized is true, msg.content already IS the canonical
-        // summary chosen for that tool / context type — we trust it as-is here, no
-        // ad-hoc truncation. Conversation budget pressure is handled separately by
-        // the context budget allocator (which can drop or compact whole entries),
-        // not by silently mangling the tail of an individual tool result.
-        //
-        // For non-summarized messages we still apply a tight cap, because those are
-        // either tiny by definition or fall through from a path that did not run the
-        // summarizer at all and we cannot inflate the budget unboundedly.
-        val base = if (msg.isSummarized) {
-            preferred
-        } else {
-            ToolOutputFormatting.truncate(preferred, 1024)
-        }
-        // Even for "summarized" tool messages the body may contain a fenced ```diff
-        // block carrying the entire generated file (advance_code_editing pure-create).
-        // RECENT_WORK already applies DiffCompressor; without this the same diff also
-        // ships verbatim through the conversation messages path, doubling the cost on
-        // every follow-up turn after a write tool. The compressor is a no-op when
-        // there is no diff fence.
-        return DiffCompressor.compress(base, msg.subtaskId)
     }
 
     /**

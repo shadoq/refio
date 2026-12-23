@@ -67,6 +67,7 @@ class RefioContentPanel(
     private val historyPanel: HistoryPanel
     private var ragViewPanel: RagViewPanel? = null
 
+    private val reviewPanel: pl.jclab.refio.ui.execution.ReviewPanel
     private val nowRunningBar: NowRunningBar
 
     private val rail: RefioRail
@@ -121,7 +122,19 @@ class RefioContentPanel(
         // nowRunningBar and agentExecutionPanel stay eager: both are updated by
         // session collectors below (turn-state stream / agent-event subscription) before
         // their screen is ever shown, so they must exist up front.
-        nowRunningBar = NowRunningBar(this) { promptInputPanel.stopCurrentOperation() }
+        reviewPanel = pl.jclab.refio.ui.execution.ReviewPanel(project, { sessionManager.activeSession.value?.id }, { id ->
+            cs.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val outcome = coreApiClient.agentRouter.verifyReview(id)
+                SwingUtilities.invokeLater {
+                    if (!project.isDisposed && sessionManager.activeSession.value?.id == id) {
+                        com.intellij.openapi.wm.WindowManager.getInstance().getStatusBar(project)?.info = outcome
+                    }
+                }
+            }
+        }) {
+            promptInputPanel.appendDiagnostic(it)
+        }
+        nowRunningBar = NowRunningBar(this, { sessionManager.activeSession.value?.id }) { promptInputPanel.stopCurrentOperation() }
         agentExecutionPanel = pl.jclab.refio.ui.components.agents.AgentExecutionPanel()
 
         cs.launch {
@@ -136,7 +149,11 @@ class RefioContentPanel(
                             snapshot to session?.id?.let { rounds[it] }
                         }.collect { (snapshot, longTask) ->
                             SwingUtilities.invokeLater {
-                                nowRunningBar.update(snapshot, longTask)
+                                if (sessionManager.activeSession.value?.id == session?.id) {
+                                    val visible = snapshot.takeIf { it.taskId == session?.id }
+                                        ?: pl.jclab.refio.core.services.turn.TurnStateSnapshot()
+                                    nowRunningBar.update(visible, longTask)
+                                }
                             }
                         }
                     }
@@ -157,7 +174,10 @@ class RefioContentPanel(
         // Single-column chat at every width: transcript only, no side timeline column.
         val chatPanel = JPanel(BorderLayout()).apply {
             background = LCATheme.backgroundColor
-            add(nowRunningBar, BorderLayout.NORTH)
+            add(JPanel(BorderLayout()).apply {
+                add(nowRunningBar, BorderLayout.NORTH)
+                add(reviewPanel, BorderLayout.CENTER)
+            }, BorderLayout.NORTH)
             add(chatScrollPane, BorderLayout.CENTER)
             add(promptInputPanel, BorderLayout.SOUTH)
         }
@@ -171,7 +191,12 @@ class RefioContentPanel(
         screenComponents = mapOf(
             RefioScreen.CHAT to chatPanel,
             RefioScreen.EXECUTION to stepsPanel,
-            RefioScreen.CONTEXT to LazyTab({ ContextPanel(project).also { contextPanel = it } }),
+            RefioScreen.CONTEXT to LazyTab({
+                javax.swing.JTabbedPane().apply {
+                    addTab("Context", ContextPanel(project).also { contextPanel = it })
+                    addTab("Inspector", pl.jclab.refio.ui.context.ContextInspectorPanel(sessionManager, cs))
+                }
+            }),
             RefioScreen.AGENTS to agentExecutionPanel,
             RefioScreen.RAG to LazyTab({ RagViewPanel(project).also { ragViewPanel = it } }),
             RefioScreen.DEBUG to LazyTab({
@@ -456,6 +481,7 @@ class RefioContentPanel(
         chatView.dispose()
         stepsQueueView.dispose()
         historyPanel.dispose()
+        reviewPanel.dispose()
         nowRunningBar.dispose()
         // Lazy advanced panels: dispose only the ones actually instantiated.
         contextPanel?.dispose()

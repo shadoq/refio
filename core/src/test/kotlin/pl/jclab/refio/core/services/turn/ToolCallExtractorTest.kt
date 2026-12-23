@@ -212,6 +212,16 @@ class ToolCallExtractorTest {
     }
 
     @Test
+    fun `every provider's name for the output limit is recognized as truncation`() {
+        // OpenAI-compatible servers say length, Anthropic max_tokens, Gemini MAX_TOKENS.
+        for (reason in listOf("length", "max_tokens", "MAX_TOKENS")) {
+            val result = extract(response(content = "", native = emptyList(), finishReason = reason))
+            assertIs<ExtractionResult.None>(result)
+            assertTrue(result.isOutputTruncated, "finishReason=$reason was read as a finished answer")
+        }
+    }
+
+    @Test
     fun `blank text response at finishReason=length is output truncation, not a blank finish`() {
         val result = extract(response(content = "  ", finishReason = "length"))
         assertIs<ExtractionResult.None>(result)

@@ -91,10 +91,18 @@ class TuiChatViewTest {
             content = "The agent's response was truncated due to output length limits.\n\n**Solutions:**\n1. Ask for a smaller implementation",
             metadata = mapOf("stop_reason" to "OUTPUT_TRUNCATED")
         )
-        val out = lines(TuiState(messages = listOf(truncated), model = "openai/gpt-5", maxOutputTokens = 16384))
+        val out = lines(TuiState(messages = listOf(truncated), model = "openrouter/some-model", maxOutputTokens = 16384))
         assertTrue(out.any { it.contains("OUTPUT LIMIT") }, out.joinToString("\n"))
         assertTrue(out.any { it.contains("[c] continue") && it.contains("[l] raise limit to 32768") })
         assertFalse(out.any { it.contains("Solutions") })
+    }
+
+    @Test
+    fun `raising the output limit is not offered when the model's own limit was the cap`() {
+        val truncated = TuiChatMessage(id = "a", timestamp = 0, role = "assistant", content = "x", metadata = mapOf("stop_reason" to "OUTPUT_TRUNCATED"))
+        val out = lines(TuiState(messages = listOf(truncated), model = "anthropic/claude-sonnet-5-5", maxOutputTokens = 16384))
+        assertTrue(out.any { it.contains("128000") }, out.joinToString("\n"))
+        assertFalse(out.any { it.contains("[l]") || it.contains("16384") })
     }
 
     @Test

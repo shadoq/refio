@@ -68,6 +68,10 @@ class RefioCommand : CliktCommand(name = "refio") {
     val mode by option("--mode", "-m", help = "Task mode: CHAT, PLAN, AGENT")
         .enum<TaskMode>()
     val model by option("--model", help = "LLM model override")
+    val background by option("--background", help = "Queue the prompt at the current Git commit").flag()
+    val jobs by option("--jobs", help = "work, list, show, diff, cancel, retry, apply or discard")
+    val jobId by option("--job-id")
+    val confirm by option("--confirm", help = "Version from the job preview")
     val headless by option("--headless", help = "Run without GUI").flag()
     val acp by option(
         "--acp",
@@ -322,6 +326,20 @@ class RefioCommand : CliktCommand(name = "refio") {
         }
 
         val effectivePrompt = prompt ?: promptFile?.readText()
+        if (background || jobs != null || jobId != null || confirm != null) {
+            if (mode != null && mode != TaskMode.AGENT) throw UsageError("Background jobs support only AGENT mode")
+            if (background == (jobs != null) || headless || acp || multiAgent != null || resume != null ||
+                (background != (effectivePrompt != null)) || (jobId != null) != (jobs != null && jobs !in listOf("work", "list")) ||
+                (confirm != null && jobs !in listOf("apply", "discard")) || jobs == "enqueue")
+                throw UsageError("Use --background --prompt or --jobs <command> [--job-id <id>]")
+            if (background && (noEgress || trustOverride != null || model != null || effectiveOverrides.isNotEmpty()))
+                throw UsageError("Set model, trust and network options on --jobs work")
+            try {
+                echo(pl.jclab.refio.cli.jobs.JobCommand(project).run(jobs ?: "enqueue", effectivePrompt ?: jobId.orEmpty(),
+                    confirm, withSelectedModel(withNoEgress(effectiveOverrides, noEgress), model), trustOverride))
+            } catch (e: Exception) { throw UsageError(e.message ?: "Job failed") }
+            return
+        }
         validateSessionFlags(effectivePrompt != null)
         validateLongTaskFlags()
 
@@ -707,7 +725,9 @@ class RefioCommand : CliktCommand(name = "refio") {
                 // worked in the plugin (same core, same num_ctx). --verbose only controls whether the
                 // streamed deltas are ECHOED to stderr; streaming happens either way.
                 // stdout stays reserved for the run.json document / final text result.
-                val turnListener = HeadlessTurnListener()
+                val turnListener = HeadlessTurnListener { id ->
+                    router.taskRepository.findById(id)?.let { TaskSpend(it.tokensIn + it.tokensOut, it.costUsd) }
+                }
                 val tokenStream: (pl.jclab.refio.core.api.StreamChunk) -> Unit = { chunk ->
                     if (verbose) { System.err.print(chunk.delta); System.err.flush() }
                 }

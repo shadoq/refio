@@ -38,7 +38,10 @@ class SupportServicesModule(
     // Hook commands run in the project root, so a relative script path in a project hook resolves there.
     private val hookExecutor = HookExecutor(workingDir = projectRoot)
     val hookService = HookService(
-        configProvider = { pl.jclab.refio.core.config.HierarchicalConfigLoader.getInstance(projectRoot).getHooks() },
+        configProvider = {
+            if (pl.jclab.refio.core.tools.PathSandbox.backgroundTree(projectRoot)) null
+            else pl.jclab.refio.core.config.HierarchicalConfigLoader.getInstance(projectRoot).getHooks()
+        },
         hookExecutor = hookExecutor,
         notifyCallback = { message -> logger.info { "[HOOK] notify: $message" } },
     )

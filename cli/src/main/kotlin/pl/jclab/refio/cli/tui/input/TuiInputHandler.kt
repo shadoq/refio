@@ -1,5 +1,7 @@
 package pl.jclab.refio.cli.tui.input
 
+import kotlinx.coroutines.launch
+
 import pl.jclab.refio.cli.tui.rendering.LayoutMode
 import pl.jclab.refio.core.services.longtask.LongTaskCommand
 import pl.jclab.refio.core.services.attempts.AttemptsCommand
@@ -811,7 +813,7 @@ class TuiInputHandler(
         when (char) {
             'c' -> viewModel.continueConversation()
             's' -> viewModel.splitIntoSteps()
-            'l' -> if (OutputLimitNotice.windowIsTheCap(state)) return false else viewModel.raiseOutputLimitAndContinue()
+            'l' -> if (!OutputLimitNotice.canRaiseLimit(state)) return false else viewModel.raiseOutputLimitAndContinue()
             'm' -> viewModel.showModelSelector()
             else -> return false
         }
@@ -914,6 +916,16 @@ class TuiInputHandler(
                 val mode = arg.lowercase()
                 if (mode in SlashActions.MODES) viewModel.switchMode(mode.uppercase())
                 else viewModel.addSystemMessage("Usage: /mode chat|plan|agent")
+            }
+            "bg", "jobs" -> viewModel.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val parts = arg.split(' ')
+                val action = if (name == "bg") "enqueue" else parts.first().ifBlank { "list" }
+                val result = runCatching {
+                    require(action != "work" && (name == "bg" || action != "enqueue"))
+                    pl.jclab.refio.cli.jobs.JobCommand(viewModel.projectPath).run(
+                        action, if (name == "bg") arg else parts.getOrNull(1).orEmpty(), parts.getOrNull(2))
+                }
+                viewModel.addSystemMessage(result.getOrElse { it.message ?: "Job failed" })
             }
             "status", "cost" -> viewModel.showStatus()
             "mcp" -> { viewModel.setScreen(TuiScreen.SETTINGS); viewModel.setSettingsTab(5) }

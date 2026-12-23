@@ -51,6 +51,7 @@ class StandaloneCoreBootstrap(
     private val commandRunner: pl.jclab.refio.core.tools.CommandRunner? = null,
     /** `--trust` (true) or `--no-trust` (false) for this run only; null when neither was given. */
     private val trustOverride: Boolean? = null,
+    private val backgroundJob: Boolean = false,
 ) {
     private var appRouter: CoreApiRouter? = null
 
@@ -146,6 +147,14 @@ class StandaloneCoreBootstrap(
         )
         projectRouter.initialize(dbPath)
         this.projectRouter = projectRouter
+
+        if (backgroundJob) {
+            require(trustOverride == false)
+            val registry = projectRouter.getToolRegistry()
+            val allowed = setOf("read_file", "read_directory", "grep_search", "code_editing", "create_new_file")
+            registry.getToolNames().filterNot { it in allowed }.forEach { registry.unregister(it) }
+            return projectRouter
+        }
 
         // 8. MCP manager (optional, may fail if no configs).
         //    Pass the project ToolRegistry so TOOLS-mode MCP servers actually register their

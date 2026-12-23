@@ -22,7 +22,9 @@ class ContextInspectorViewModel(
     fun start() {
         val snapshotFlow = sessionManager.lastPromptSnapshot ?: return
         scope.launch {
-            snapshotFlow.collect { _snapshot.value = it }
+            kotlinx.coroutines.flow.combine(snapshotFlow, sessionManager.activeSession) { value, session ->
+                value?.takeIf { it.taskId == session?.id }
+            }.collect { _snapshot.value = it }
         }
     }
 }

@@ -25,7 +25,7 @@ object SlashActions {
         Action("clear", "Start a new session", "^W", TuiAction.NewSession),
         Action("resume", "Open an earlier session", "Alt+H", TuiAction.SwitchScreen(TuiScreen.HISTORY)),
         Action("fork", "Copy this session and continue in the copy", "", TuiAction.ForkSession),
-        Action("effort", "Next reasoning effort (off, low, medium, high)", "^T", TuiAction.ToggleThinking),
+        Action("effort", "Next reasoning effort (off, low, medium, high, xhigh, max)", "^T", TuiAction.ToggleThinking),
         Action("help", "Keys and commands", "F1", TuiAction.SwitchScreen(TuiScreen.HELP)),
         Action("paste-image", "Attach the clipboard image, saved to .refio/images; Alt+V too", "^V", TuiAction.PasteImage),
         Action("config", "Open the settings", "F9", TuiAction.SwitchScreen(TuiScreen.SETTINGS)),
@@ -36,6 +36,8 @@ object SlashActions {
 
     /** Commands that take an argument or print something, handled by the input handler. */
     val COMMANDS: List<Action> = listOf(
+        Action("bg", "Queue at HEAD / manage background jobs", "", null),
+        Action("jobs", "Queue at HEAD / manage background jobs", "", null),
         Action("mode", "Switch the mode: /mode chat, /mode plan, /mode agent", "Shift+Tab", null),
         Action("status", "Model, mode, tokens, cost and context of this session", "", null),
         Action("cost", "Model, mode, tokens, cost and context of this session", "", null),
@@ -51,7 +53,7 @@ object SlashActions {
     )
 
     /** Commands that need an argument, so Enter in the list puts them into the prompt instead of running them. */
-    private val NEEDS_ARGUMENT = setOf("mode", "rag-search", "search")
+    private val NEEDS_ARGUMENT = setOf("bg", "mode", "rag-search", "search")
 
     /** Help rows: names that do the same thing share one row, e.g. `/new /clear`. */
     fun helpRows(): List<Pair<String, String>> = (ALL + COMMANDS)

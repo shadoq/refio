@@ -21,5 +21,8 @@ import pl.jclab.refio.core.llm.LLMMessage
 data class TurnPrompt(
     val systemPrompt: String,
     val messages: List<LLMMessage>,
-    val cacheableSystemLength: Int? = null
+    val cacheableSystemLength: Int? = null,
+    val toolNames: List<String> = emptyList(),
+    val contextTrace: ContextDecisionTrace? = null,
+    val sectionTokens: Map<String, pl.jclab.refio.core.api.ContextSectionTokenInfo> = emptyMap()
 )

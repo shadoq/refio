@@ -84,6 +84,17 @@ class FileLockManagerTest {
     }
 
     @Test
+    fun evictionKeepsTheActiveEntryAndDropsOnlyIdlePaths() = runTest {
+        FileLockManager.withFileLock("/tmp/idle") { Unit }
+        FileLockManager.withFileLock("/tmp/active") {
+            FileLockManager.evictAllUnlockedForTest()
+            assertEquals(1, FileLockManager.activeLockCount())
+        }
+        FileLockManager.evictAllUnlockedForTest()
+        assertEquals(0, FileLockManager.activeLockCount())
+    }
+
+    @Test
     fun `clear should remove all locks`() {
         // Just verify it doesn't throw
         FileLockManager.clear()

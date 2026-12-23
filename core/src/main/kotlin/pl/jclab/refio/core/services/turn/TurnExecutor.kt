@@ -438,8 +438,13 @@ internal class TurnExecutor(
         pl.jclab.refio.core.services.context.ConversationImages.visionNotice(userContextRefs, ctx.effectiveProvider, ctx.effectiveModel)
             ?.let { notice -> listener?.onNotice(taskId, notice) }
 
+        val pause = if (depth == 0 && runProfile == TurnRunProfile.DEFAULT)
+            TurnPause().also { TurnPause.active[taskId] = it } else null
         try {
             while (state.iteration < ctx.maxIterations) {
+                val remaining = if (ctx.maxTurnMinutes > 0)
+                    ctx.maxTurnMinutes * 60_000L - (System.currentTimeMillis() - ctx.turnStartMs) else Long.MAX_VALUE
+                pause?.checkpoint(remaining) { GlobalMetrics.isCancelled(taskId) }
                 if (GlobalMetrics.isCancelled(taskId)) {
                     throw CancellationException("Operation cancelled by user")
                 }
@@ -610,6 +615,8 @@ internal class TurnExecutor(
                 iterations = state.iteration, success = false,
             )
             throw e
+        } finally {
+            if (pause != null) TurnPause.active.remove(taskId, pause)
         }
 
         updateTurnState { copy(phase = TurnPhase.FAILED) }

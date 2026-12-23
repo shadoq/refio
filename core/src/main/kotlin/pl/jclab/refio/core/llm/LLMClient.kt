@@ -102,6 +102,29 @@ class LLMClient(
             "lmstudio", "generic_openai", "zai", "openrouter", "infergenic"
         )
 
+        /**
+         * Reply limit for a call that names none: the model's own limit when it is known, null when it
+         * is not (the adapter then uses `limits.max_output_size`).
+         *
+         * Providers reject a request whose prompt and reply limit together exceed the window, so a long
+         * prompt lowers the result, but never below what [configuredLimit] alone would have given.
+         */
+        internal fun defaultOutputLimit(
+            provider: String,
+            model: String,
+            estimatedInputTokens: Int,
+            configuredLimit: () -> Int,
+        ): Int? {
+            val definition = ModelDefinitions.getDefinition(provider, model) ?: return null
+            val modelLimit = definition.maxOutputTokens?.takeIf { it > 0 } ?: return null
+            // The estimate leaves out tool schemas and can be off, hence a tenth of the window spare.
+            val room = definition.maxContext - definition.maxContext / 10 - estimatedInputTokens
+            // The OpenAI adapter multiplies the limit of reasoning models afterwards.
+            val multiplier = definition.reasoningTokensMultiplier.takeIf { provider.equals("openai", ignoreCase = true) } ?: 1.0
+            val fitting = (room / multiplier).toInt()
+            return if (fitting >= modelLimit) modelLimit else maxOf(fitting, minOf(configuredLimit(), modelLimit))
+        }
+
         fun prepareRequestPayload(
             messages: List<LLMMessage>,
             systemPrompt: String? = null,
@@ -458,11 +481,15 @@ class LLMClient(
             // unbounded number of simultaneous streams to one provider and trip its rate limit.
             // Ollama is bypassed here (it self-throttles per endpoint inside its adapter).
             logger.info { "[LLM_CLIENT] Calling adapter.chat with streaming=$stream, hasStreamCallback=${streamCallback != null}, systemMessages=${allSystemMessages.size}, messages=${finalMessages.size}" }
+            val outputLimit = maxTokens?.takeIf { it > 0 }
+                ?: defaultOutputLimit(provider, model, estimatedTokens) {
+                    configService?.getTyped(ConfigKeys.MAX_OUTPUT_SIZE, taskId) ?: ConfigKeys.MAX_OUTPUT_SIZE.default
+                }
             val response = pl.jclab.refio.core.services.ProviderRequestGate.withPermit(provider) {
                 adapter.chat(
                     messages = finalMessages,
                     systemMessages = allSystemMessages,
-                    maxTokens = maxTokens,
+                    maxTokens = outputLimit,
                     temperature = temperature,
                     streaming = stream,
                     onStreamChunk = streamCallback,

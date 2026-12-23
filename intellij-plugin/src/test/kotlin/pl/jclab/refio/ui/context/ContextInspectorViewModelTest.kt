@@ -24,8 +24,13 @@ class ContextInspectorViewModelTest {
 
     @Test
     fun `start republishes snapshots from the session manager`() {
-        val snap = mockk<PromptSnapshot>(relaxed = true)
-        val sessionManager = mockk<SessionManager> { every { lastPromptSnapshot } returns MutableStateFlow(snap) }
+        val snap = mockk<PromptSnapshot>(relaxed = true) { every { taskId } returns "active" }
+        val session = mockk<pl.jclab.refio.api.models.Session> { every { id } returns "active" }
+        val sessions = MutableStateFlow<pl.jclab.refio.api.models.Session?>(session)
+        val sessionManager = mockk<SessionManager> {
+            every { lastPromptSnapshot } returns MutableStateFlow(snap)
+            every { activeSession } returns sessions
+        }
 
         runTest {
             val viewModel = ContextInspectorViewModel(sessionManager, backgroundScope)
@@ -33,6 +38,9 @@ class ContextInspectorViewModelTest {
             runCurrent() // let the launched collector deliver the source's current value
 
             assertEquals(snap, viewModel.snapshot.value)
+            sessions.value = null
+            runCurrent()
+            assertEquals(null, viewModel.snapshot.value)
         }
     }
 

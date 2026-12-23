@@ -3,6 +3,7 @@ package pl.jclab.refio.core.services
 import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.api.ModelPricing
 import pl.jclab.refio.core.llm.ModelDefinitions
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -38,6 +39,15 @@ class ModelPresetsTest {
         ModelPreset.PRESETS.forEach { preset ->
             assertTrue(slots(preset).all { price(it) <= price(preset.strongModel) }, "${preset.name}: a slot costs more than the strong model")
         }
+    }
+
+    @Test
+    fun `the Qwen 4 preset keeps one local model loaded and does not cut its long answers`() {
+        val preset = ModelPreset.PRESETS.single { it.name == "Ollama Qwen 4" }
+        // A second local model would make Ollama swap 37 GB of weights in the middle of a task.
+        assertEquals(setOf("ollama/qwen4:latest"), slots(preset).toSet())
+        // Without a limit of its own the model falls back to the global 32K one, too short for a big file.
+        assertEquals(131_072, ModelDefinitions.getDefinition("ollama", "qwen4:latest")?.maxOutputTokens)
     }
 
     @Test

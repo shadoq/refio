@@ -17,6 +17,10 @@ private val logger = dualLogger("ProblemsContextProvider")
  */
 class ProblemsContextProvider : BaseContextProvider() {
 
+    companion object {
+        val BUILD_ERRORS = com.intellij.openapi.util.Key.create<List<ProblemInfo>>("refio.build.errors")
+    }
+
     override val environment = ContextProviderEnvironment.IDE_ONLY
 
     override val description = ContextProviderDescription(
@@ -76,6 +80,7 @@ class ProblemsContextProvider : BaseContextProvider() {
         project: com.intellij.openapi.project.Project,
         workspacePath: String
     ): List<ProblemInfo> {
+        val compiled = project.getUserData(BUILD_ERRORS).orEmpty().groupBy { it.file }
         val problems = mutableListOf<ProblemInfo>()
 
         try {
@@ -98,6 +103,17 @@ class ProblemsContextProvider : BaseContextProvider() {
                 try {
                     val relativePath = getRelativePath(workspacePath, virtualFile.path)
 
+                    val details = compiled[relativePath].orEmpty().filter {
+                        it.stamp == virtualFile.modificationStamp &&
+                            com.intellij.openapi.fileEditor.FileDocumentManager.getInstance()
+                                .getCachedDocument(virtualFile)?.let { doc ->
+                                    !com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().isDocumentUnsaved(doc)
+                                } != false
+                    }
+                    if (details.isNotEmpty()) {
+                        problems.addAll(details)
+                        return@forEach
+                    }
                     // Add problem info (WolfTheProblemSolver doesn't provide detailed problem messages)
                     // We just know the file has problems
                     problems.add(
@@ -131,6 +147,7 @@ class ProblemsContextProvider : BaseContextProvider() {
         val file: String,
         val line: Int,
         val severity: String,
-        val message: String
+        val message: String,
+        val stamp: Long? = null
     )
 }

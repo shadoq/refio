@@ -122,6 +122,13 @@ class SessionDebugExporter(
                         maxRepeatedCall = it.maxRepeatedCall,
                         toolErrorRate = it.toolErrorRate,
                         noopWrites = it.noopWrites,
+                        executionProfile = it.executionProfile,
+                        schemaTokens = it.schemaTokens,
+                        truncationRetries = it.truncationRetries,
+                        strategyChanges = it.strategyChanges,
+                        automaticChecks = it.automaticChecks,
+                        fileCheck = it.fileCheck,
+                        firstLandedEdit = it.firstLandedEdit,
                     )
                 },
                 context = TurnContextTracker.usageFor(taskId).let {
