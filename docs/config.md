@@ -286,7 +286,8 @@ acts as a **ceiling whenever you set it explicitly** - see [Limits](#limits).
 `rawRequest: true` (Settings -> Providers -> "Raw request") stops Refio from putting its own
 generation settings in the request body: `temperature`, `max_tokens` and the non-standard
 `request_id` are omitted, so whatever your server is configured with applies. Useful because
-`max_tokens` is otherwise always sent and clamped to `limits.maxOutputSize`.
+`max_tokens` is otherwise always sent, set to `limits.maxOutputSize` (the limit of a custom server's
+model is not known to Refio).
 
 What it does **not** remove, deliberately:
 
@@ -354,7 +355,7 @@ limits:
   streamingReadTimeout: 360      # Stored and exported, but currently not read by any code path
   streamingRequestTimeout: 1800  # Total streaming duration (seconds); the stream wall clock is 90% of it
   maxContextSize: 128000         # Ceiling on context tokens, see below
-  maxOutputSize: 16384           # Maximum output tokens
+  maxOutputSize: 16384           # Maximum output tokens for models without a known limit of their own
   maxFileSize: 10                # Maximum file size (MB)
 ```
 
@@ -929,7 +930,7 @@ Exit code 0 with plain text, or a JSON object without `decision`, allows. `notif
 | - | `limits.retry_delay_ms` | `1000` |
 | - | `limits.rate_limit_rpm` | `60` |
 | `limits.maxContextSize` | `limits.max_context_size` | `128000` |
-| `limits.maxOutputSize` | `limits.max_output_size` | `16384` |
+| `limits.maxOutputSize` | `limits.max_output_size` | `16384` (only for models without a known output limit; the others use their own) |
 | - | `limits.max_output_chars` | `0` (derive from the model's context window) |
 | `limits.maxFileSize` | `limits.max_file_size` | `10` |
 | `advanced.readOnlyMode` | `advanced.read_only_mode` | `false` |

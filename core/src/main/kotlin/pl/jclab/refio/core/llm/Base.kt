@@ -357,6 +357,7 @@ abstract class BaseLLMAdapter(
                     ?: definition.maxOutputTokens
                     ?: ConfigKeys.MAX_OUTPUT_SIZE.default
                 val adjustedMaxTokens = (baseMaxTokens * definition.reasoningTokensMultiplier).toInt()
+                    .coerceAtMost(definition.maxOutputTokens?.takeIf { it > 0 } ?: Int.MAX_VALUE)
                 mutableParams[maxTokensKey] = adjustedMaxTokens
             }
         }

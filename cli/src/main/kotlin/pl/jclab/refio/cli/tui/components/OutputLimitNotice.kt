@@ -11,12 +11,14 @@ import pl.jclab.refio.cli.tui.state.TuiState
 import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
+import pl.jclab.refio.core.llm.ModelDefinitions
 
 /**
  * Notice shown in place of an answer the core stopped at the output limit, with the ways out as keys:
  * `c` continue, `s` switch to PLAN with a request to split the task in the prompt, `l` raise the output limit and continue,
  * `m` switch model. When the context window, not the output limit, left too little room, `l` would not
- * help, so the notice says so and offers no `l`.
+ * help, so the notice says so and offers no `l`. Nor is `l` offered for a model whose own limit is known,
+ * since that limit is already the one in use.
  */
 object OutputLimitNotice {
 
@@ -49,6 +51,16 @@ object OutputLimitNotice {
         return state.contextMaxTokens - state.contextUsedTokens < state.maxOutputTokens
     }
 
+    /** The model's own output limit when it is known; the setting `l` raises does not apply to such a model. */
+    private fun modelLimit(state: TuiState): Int? {
+        val model = state.model ?: return null
+        return ModelDefinitions.getDefinition(model.substringBefore('/'), model.substringAfter('/'))
+            ?.maxOutputTokens?.takeIf { it > 0 }
+    }
+
+    /** False when a larger `limits.max_output_size` would not make the answer longer. */
+    fun canRaiseLimit(state: TuiState): Boolean = !windowIsTheCap(state) && modelLimit(state) == null
+
     fun render(state: TuiState, width: Int, theme: Theme, glyphs: Glyphs, keysActive: Boolean): List<String> {
         val frame = Frame(theme, glyphs)
         val inner = frame.innerSize(width, 4).first
@@ -56,12 +68,12 @@ object OutputLimitNotice {
         val reason = if (byWindow) {
             "The context window (${pl.jclab.refio.cli.tui.views.TuiContextView.windowSize(state.contextMaxTokens)}) left too little room for the answer. Raise the provider's context size in Settings, or start a new session."
         } else {
-            "Stopped at the output limit (${state.maxOutputTokens} tokens) before the answer was complete."
+            "Stopped at the output limit (${modelLimit(state) ?: state.maxOutputTokens} tokens) before the answer was complete."
         }
         val actions = buildList {
             add("[c] continue")
             add("[s] split into steps")
-            if (!byWindow) add("[l] raise limit to ${raisedLimit(state.maxOutputTokens)}")
+            if (canRaiseLimit(state)) add("[l] raise limit to ${raisedLimit(state.maxOutputTokens)}")
             add("[m] switch model")
             add("F5 logs")
         }.joinToString("  ")

@@ -811,7 +811,7 @@ class TuiInputHandler(
         when (char) {
             'c' -> viewModel.continueConversation()
             's' -> viewModel.splitIntoSteps()
-            'l' -> if (OutputLimitNotice.windowIsTheCap(state)) return false else viewModel.raiseOutputLimitAndContinue()
+            'l' -> if (!OutputLimitNotice.canRaiseLimit(state)) return false else viewModel.raiseOutputLimitAndContinue()
             'm' -> viewModel.showModelSelector()
             else -> return false
         }

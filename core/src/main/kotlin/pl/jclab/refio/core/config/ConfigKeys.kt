@@ -119,6 +119,7 @@ object ConfigKeys {
         validator = { it in 1024..4_194_304 }
     )
 
+    /** Reply limit in tokens for models whose own limit is not in the model definitions. */
     val MAX_OUTPUT_SIZE = ConfigKey(
         key = "limits.max_output_size",
         parser = String::toIntOrNull,
