@@ -22,6 +22,7 @@ import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.llm.LLMResponse
 import pl.jclab.refio.core.llm.ModelWindow
 import pl.jclab.refio.core.llm.NativeToolsFallbackTracker
+import pl.jclab.refio.core.llm.StreamFinishReason
 import pl.jclab.refio.core.llm.ToolsNotSupportedException
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ConfigService
@@ -358,6 +359,11 @@ internal class TurnIterationRunner(
             llmResponse.nativeToolCalls.isNullOrEmpty() &&
             state.activeNativeToolSchemas != null
         ) {
+            if (StreamFinishReason.isCutOff(llmResponse.finishReason) &&
+                state.guardianState.restorableResponse(state.usedTools.size) == null
+            ) {
+                return EmptyCheckOutcome.Proceed(llmResponse)
+            }
             return EmptyCheckOutcome.Stop(
                 IterationOutcome.Finished(finalizeEmptyNativeResponse(ctx, state, llmResponse))
             )
@@ -842,6 +848,9 @@ internal class TurnIterationRunner(
                 if (nativeToolSchemas != null &&
                     response.content.isBlank() &&
                     response.nativeToolCalls.isNullOrEmpty() &&
+                    // A cut-off reply is empty because its unfinished call was dropped; asking again
+                    // the same way only pays for the same cut a second time.
+                    !StreamFinishReason.isCutOff(response.finishReason) &&
                     !guardianHasRestorableAnswer
                 ) {
                     logger.warn {

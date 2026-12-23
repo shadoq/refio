@@ -19,4 +19,11 @@ object StreamFinishReason {
      * turn tell an unparseable envelope apart from a model that simply answered in prose.
      */
     const val TRUNCATED = "truncated"
+
+    /** Provider names for "the output token limit was reached": OpenAI-compatible, then Anthropic and Gemini. */
+    private val OUTPUT_LIMIT_REASONS = setOf("length", "max_tokens")
+
+    /** The reply is only the beginning of what the model meant to send, whatever cut it off. */
+    fun isCutOff(finishReason: String?): Boolean =
+        finishReason != null && finishReason.lowercase() in OUTPUT_LIMIT_REASONS + TRUNCATED
 }

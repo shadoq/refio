@@ -875,6 +875,38 @@ class AgentTurnLoopTest {
         }
 
         @Test
+        fun `a file write cut off at the Anthropic output limit is retried in smaller steps`() = runTest {
+            // The whole file was one tool call; the cut dropped the unfinished call, so the reply came
+            // back with no text and no calls. It was re-sent unchanged on the JSON path, cut off again,
+            // and the turn ended as a success with no file written.
+            every { toolRegistry.getToolSchemas(any(), any(), any()) } returns listOf(
+                pl.jclab.refio.core.tools.base.ToolSchema("read_file", "Read a file", mapOf("type" to "object"))
+            )
+            val kwargsPerCall = mutableListOf<Map<String, Any>>()
+            coEvery {
+                llmClient.complete(
+                    provider = any(), model = any(), messages = any(), systemPrompt = any(),
+                    maxTokens = any(), temperature = any(), responseFormat = any(), thinking = any(),
+                    noEgressEnabled = any(), stream = any(), onChunk = any(), taskId = any(),
+                    subtaskId = any(), source = any(), kwargs = capture(kwargsPerCall)
+                )
+            } returnsMany listOf(
+                createLLMResponse("").copy(finishReason = "max_tokens", nativeToolCalls = emptyList()),
+                createLLMResponse("Done in smaller steps.").copy(finishReason = "end_turn", nativeToolCalls = emptyList()),
+            )
+
+            val result = agentTurnLoop.runTurn(
+                taskId = testTaskId, userInput = "Build the app", mode = TaskMode.AGENT,
+                model = "gpt-5.5", provider = "openai",
+            )
+
+            assertTrue(result.success, result.response)
+            assertEquals("Done in smaller steps.", result.response)
+            assertEquals(2, result.iterations, "the cut-off reply must be answered with a notice, not re-sent as is")
+            assertTrue(kwargsPerCall[1].containsKey("native_tools"), "a cut-off reply is no reason to drop native tools")
+        }
+
+        @Test
         fun `a model that keeps overrunning the output limit still ends the task`() = runTest {
             stubReplies(List(5) { cutOffReply() })
 

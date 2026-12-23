@@ -95,7 +95,7 @@ class ToolCallExtractor(
     private val labeledArgRegex = Regex("""([A-Za-z_]\w*)\s*=\s*(?:"([^"]*)"|([^,]+))""")
 
     private fun isOutputCapped(response: LLMResponse): Boolean =
-        response.finishReason == "length" || response.finishReason == StreamFinishReason.TRUNCATED
+        StreamFinishReason.isCutOff(response.finishReason)
 
     fun extract(
         response: LLMResponse,
