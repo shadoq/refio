@@ -14,6 +14,13 @@ internal class LocalExecution(val profile: String, request: String) {
     private val errors = mutableSetOf<String>()
     private val unchecked = mutableSetOf<String>()
     private val changed = linkedSetOf<String>()
+    private val reads = linkedMapOf<String, String>()
+    private var lastCommand: String? = null
+    private var revision = 0
+    private var checkedRevision = -1
+    val canFinish get() = revision > 0 && checkedRevision == revision &&
+        !refused && !partial && errors.isEmpty() && verdict == "clean"
+
     private val recent = ArrayDeque<String>()
     var autoChecks = 0
         private set
@@ -72,6 +79,9 @@ internal class LocalExecution(val profile: String, request: String) {
             "recent" to recent.toList(),
             "changed" to changed.toList().takeLast(6).map { it.take(100) },
             "pendingChecks" to dirty.take(8).map { it.take(120) },
+            "readVersions" to reads,
+            "lastCommand" to lastCommand,
+            "revision" to revision,
             "lastCheck" to verdict
         ))
     }
@@ -102,8 +112,29 @@ internal class LocalExecution(val profile: String, request: String) {
         recent.addLast(call.name + if (result.success && !result.noop) ":ok" else ":no progress")
         if (result.notPermitted || result.blocked) refused = true
         if (result.filesChanged.isNotEmpty() && !result.noop) {
+            revision++
+            result.filesChanged.forEach { reads.remove(it) }
             changed.addAll(result.filesChanged)
             dirty.addAll(result.filesChanged.filter { it.substringAfterLast('.').lowercase() in sources })
+        }
+        if (call.name == "read_file" && result.success && progress) {
+            val args = TurnJsonUtils.parseJsonToMap(call.arguments)
+            val path = args["path"] as? String
+            if (path != null && path.length <= 240 && "offset" !in args && "limit" !in args) {
+                reads.remove(path)
+                reads[path] = pl.jclab.refio.core.tools.DiffUtils.sha256(result.rawOutput ?: result.content).take(16)
+                if (reads.size > 16) reads.remove(reads.keys.first())
+            }
+        }
+        if (call.name == "run_terminal_command") {
+            val status = when {
+                result.blocked || result.notPermitted -> "blocked"
+                result.success -> "ok"
+                else -> "failed"
+            }
+            lastCommand = "revision=$revision outcome=$status"
+            reads.clear()
+            checkedRevision = -1
         }
         if (call.name != "check_code") return
         val status = result.metadata?.let { TurnJsonUtils.parseJsonToMap(it)["check_status"] }
@@ -129,6 +160,7 @@ internal class LocalExecution(val profile: String, request: String) {
             "clean" -> errors.removeAll(checked)
             else -> unchecked.addAll(checked)
         }
+        checkedRevision = if (current == "clean" && checked.isNotEmpty() && !partial) revision else -1
         verdict = when {
             errors.isNotEmpty() -> "errors"
             unchecked.isNotEmpty() -> "partial"

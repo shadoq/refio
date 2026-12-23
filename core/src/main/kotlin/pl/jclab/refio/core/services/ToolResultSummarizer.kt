@@ -6,6 +6,7 @@ import pl.jclab.refio.core.llm.LLMClient
 import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.services.context.CompressionLevel
 import pl.jclab.refio.core.services.context.FileListingCompression
+import pl.jclab.refio.core.services.context.ToolOutputFormatting
 import pl.jclab.refio.core.services.context.ToolResultCompression
 import pl.jclab.refio.core.services.context.ToolResultCompressionConfig
 import pl.jclab.refio.core.config.ConfigKeys
@@ -118,10 +119,8 @@ class ToolResultSummarizer(
         }
 
         val configMinLength = configService.getTyped(ConfigKeys.TOOL_SUMMARY_MIN_LENGTH)
-        // Hard floor: never summarize below this regardless of config. The summarizer
-        // LLM call costs more (latency + WEAK-model tokens) than the saved bytes for
-        // outputs of a few hundred chars. Applied to ALL context types.
-        val effectiveMinLength = maxOf(configMinLength, GLOBAL_MIN_SKIP_THRESHOLD)
+        val previewLimit = ToolOutputFormatting.limit(configService, taskId)
+        val effectiveMinLength = maxOf(configMinLength, previewLimit)
 
         if (rawOutput.length <= effectiveMinLength) {
             logger.debug {
@@ -155,26 +154,6 @@ class ToolResultSummarizer(
             )
         }
 
-        // Higher skip threshold for RAW_OUTPUT (run_code, run_terminal_command, http_request).
-        // These tool outputs typically contain literal data the model needs to read
-        // verbatim (IDs, counts, error bodies, HTTP status codes, response JSON). Below
-        // 4KB the cost-benefit is clearly negative — observed production traces show
-        // 506-char outputs triggering 80s+ WEAK calls for 8 chars of "compression"
-        // while paraphrasing critical IDs.
-        if (contextType == SummaryContextType.RAW_OUTPUT && rawOutput.length < RAW_OUTPUT_SKIP_THRESHOLD) {
-            logger.debug {
-                "[SUMMARIZER_SKIP] Tool $toolName output (${rawOutput.length} chars) below " +
-                    "RAW_OUTPUT_SKIP_THRESHOLD ($RAW_OUTPUT_SKIP_THRESHOLD), keeping raw."
-            }
-            return ToolResultSummary(
-                summary = rawOutput,
-                wasSummarized = false,
-                tokensIn = 0,
-                tokensOut = 0,
-                cost = 0.0
-            )
-        }
-
         // Higher skip threshold for DATA_FILE (read_file on .md, .json, .csv, etc.).
         // The WEAK model summarizer is destructive for structured data under 4KB:
         // it paraphrases numbers, drops samples, and produces "no class definitions"
@@ -194,21 +173,12 @@ class ToolResultSummarizer(
             )
         }
 
-        // Above the skip threshold, RAW_OUTPUT (shell / script stdout) is summarized
-        // DETERMINISTICALLY — head + tail with the TAIL placed FIRST. The LLM summarizer
-        // is bypassed entirely for this context type because:
-        //   1) Trailing data is critical (exit codes, API verify responses, error blocks,
-        //      stack traces) — paraphrasing it via WEAK model loses information that
-        //      gates the agent's next decision.
-        //   2) Downstream conversation builders may further compact tool result content
-        //      to a fixed prefix; placing the tail first guarantees critical trailing
-        //      data survives any prefix-based truncation.
-        //   3) Skipping the WEAK call saves ~5–25s and ~$0.005 per shell invocation.
+        // A successful command can still print a test failure in the middle of its output.
         if (contextType == SummaryContextType.RAW_OUTPUT) {
-            val deterministic = buildRawOutputTailFirstSummary(toolName, rawOutput)
+            val deterministic = ToolOutputFormatting.preview(rawOutput, previewLimit)
             logger.info {
                 "[SUMMARIZER_DETERMINISTIC] RAW_OUTPUT for tool $toolName: " +
-                    "${rawOutput.length} -> ${deterministic.length} chars (head+tail, no LLM call)"
+                    "${rawOutput.length} -> ${deterministic.length} chars (diagnostic excerpts, no LLM call)"
             }
             return ToolResultSummary(
                 summary = deterministic,
@@ -511,6 +481,7 @@ Guidelines:
         toolName: String,
         toolArgs: Map<String, Any?>? = null
     ): SummaryContextType {
+        if (ToolOutputFormatting.isDiagnosticTool(toolName)) return SummaryContextType.RAW_OUTPUT
         return when (toolName) {
             "read_file" -> {
                 val path = (toolArgs?.get("path") as? String).orEmpty()
@@ -519,7 +490,6 @@ Guidelines:
             }
             "read_directory", "file_search" -> SummaryContextType.FILE_LISTING
             "grep_search" -> SummaryContextType.SEARCH_RESULT
-            "run_code", "run_terminal_command", "http_request" -> SummaryContextType.RAW_OUTPUT
             else -> SummaryContextType.GENERAL
         }
     }
@@ -543,115 +513,14 @@ Guidelines:
         return ToolResultCompression.compress(rawOutput, summary, level, compressionConfig)
     }
 
-    /**
-     * Build a deterministic head + tail summary for shell / script stdout. Tail is
-     * placed FIRST so that any prefix-based downstream truncation preserves the
-     * critical trailing content (exit codes, API verify responses, error blocks,
-     * stack traces). Below the (head + tail) size threshold the whole output is
-     * emitted verbatim with no head/tail split.
-     *
-     * Format:
-     *
-     * ```
-     * [run_terminal_command output, total=120018 chars]
-     * [TAIL — last 1500 chars verbatim, contains exit code / API response / errors]
-     * ```
-     * <verbatim tail>
-     * ```
-     *
-     * [HEAD — first 600 chars verbatim]
-     * ```
-     * <verbatim head>
-     * ```
-     * [middle truncated: 117918 chars omitted between head and tail.
-     *  To retrieve the full raw output, call memory(action="get_subtask_output", subtask_id=...)]
-     * ```
-     */
-    private fun buildRawOutputTailFirstSummary(toolName: String, output: String): String {
-        val total = output.length
-        if (total <= RAW_OUTPUT_HEAD_BYTES + RAW_OUTPUT_TAIL_BYTES) {
-            return buildString {
-                append("[$toolName output, total=$total chars — full verbatim]\n")
-                append("```\n")
-                append(output.trimEnd())
-                append("\n```")
-            }
-        }
-        val tail = output.takeLast(RAW_OUTPUT_TAIL_BYTES)
-        val head = output.take(RAW_OUTPUT_HEAD_BYTES)
-        val omitted = total - RAW_OUTPUT_HEAD_BYTES - RAW_OUTPUT_TAIL_BYTES
-        // The middle-cut marker is the single most important affordance for debugging
-        // tasks where the diagnostic data lives in the MIDDLE of the output (state
-        // exploration traces, full JSON dumps from API discovery endpoints, per-step
-        // logs). A polite "you can call memory(...)" is routinely ignored — the agent
-        // sees the tail with an error and just patches the code again. The marker
-        // below is intentionally loud and directive: it tells the agent that retrying
-        // the same command without first reading the omitted middle is forbidden.
-        return buildString {
-            append("[$toolName output, total=$total chars — head+tail summary, middle wycięto]\n")
-            append("[TAIL — last $RAW_OUTPUT_TAIL_BYTES chars verbatim, contains exit code / API response / errors]\n")
-            append("```\n")
-            append(tail.trimEnd())
-            append("\n```\n\n")
-            append("[HEAD — first $RAW_OUTPUT_HEAD_BYTES chars verbatim]\n")
-            append("```\n")
-            append(head.trimEnd())
-            append("\n```\n")
-            append("\n[!! MIDDLE TRUNCATED — $omitted chars hidden between HEAD and TAIL !!]\n")
-            append("The hidden middle of this output frequently contains the data that\n")
-            append("explains *why* the visible TAIL says what it says — full API JSON\n")
-            append("responses, per-step traces, intermediate values, discovery results,\n")
-            append("and tool listings that did not fit in the first $RAW_OUTPUT_HEAD_BYTES bytes.\n")
-            append("\n")
-            append("BEFORE YOU TAKE YOUR NEXT ACTION:\n")
-            append("- If you are about to RETRY the same command or PATCH the same file\n")
-            append("  based only on the TAIL above, STOP. The TAIL alone is rarely enough\n")
-            append("  to diagnose anything more complex than a syntax error.\n")
-            append("- Call memory(action=\"get_subtask_output\", subtask_id=\"<id of THIS\n")
-            append("  subtask — the one that just produced this output>\", offset=0,\n")
-            append("  limit=64000) to recover the full middle. Use a larger offset to\n")
-            append("  page through if the output is bigger than 64KB.\n")
-            append("- Only after you have actually read the middle should you decide what\n")
-            append("  to change. Do NOT guess from the tail.\n")
-            append("- If you have already retrieved the middle once and the answer was\n")
-            append("  not there, then a different command is probably needed — do NOT\n")
-            append("  re-run the same command expecting a different output.\n")
-        }
-    }
-
     companion object {
-        /**
-         * Hard floor for ALL tool outputs regardless of context type or user config.
-         * Below this size the summarizer LLM call (~hundreds of ms to multiple seconds
-         * even with WEAK model, plus its own input tokens) costs more than the bytes
-         * it could possibly save. Acts as a lower bound on TOOL_SUMMARY_MIN_LENGTH —
-         * raising the config above this is fine, lowering it below has no effect.
-         */
-        const val GLOBAL_MIN_SKIP_THRESHOLD = 2048
-
-        /**
-         * Below this size, RAW_OUTPUT (run_code / run_terminal_command / http_request)
-         * is NEVER summarized. The summarizer LLM call costs more than the saved
-         * tokens — see TurnToolExecutor traces where 506-char outputs triggered 80s+
-         * calls for 8 chars of "compression". http_request responses (JSON bodies,
-         * HTTP status codes, error payloads) have the same characteristics and are
-         * routed through the same path. Not configurable on purpose.
-         */
-        const val RAW_OUTPUT_SKIP_THRESHOLD = 8192
-
         /**
          * Below this size, DATA_FILE (read_file on .md/.json/.csv etc.) is NEVER
          * summarized. The WEAK model summarizer is destructive for small structured
          * data files — it paraphrases numbers, drops samples, and wastes 20-35s per
-         * call on local models. Matches RAW_OUTPUT_SKIP_THRESHOLD.
+         * call on local models.
          */
         const val DATA_FILE_SKIP_THRESHOLD = 8192
-
-        /** Trailing bytes of stdout copied verbatim into the head of a deterministic RAW_OUTPUT summary. */
-        const val RAW_OUTPUT_TAIL_BYTES = 4096
-
-        /** Leading bytes of stdout copied verbatim after the tail block in a deterministic RAW_OUTPUT summary. */
-        const val RAW_OUTPUT_HEAD_BYTES = 4096
 
         /**
          * Total characters of raw output sent to the summarizer LLM. When the output

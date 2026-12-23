@@ -804,6 +804,14 @@ object ConfigKeys {
         default = true
     )
 
+    val TOOL_SUMMARY_PREVIEW_CHARS = ConfigKey(
+        key = "tool_summary.preview_chars",
+        parser = String::toIntOrNull,
+        default = 4096,
+        yamlAccessor = { it.getConfig().context?.toolOutputPreviewChars },
+        validator = { it > 0 }
+    )
+
     val TOOL_SUMMARY_MIN_LENGTH = ConfigKey(
         key = "tool_summary.min_length",
         parser = String::toIntOrNull,
@@ -1508,6 +1516,7 @@ object ConfigKeys {
             // Tool summary
             TOOL_SUMMARY_ENABLED,
             TOOL_SUMMARY_MIN_LENGTH,
+            TOOL_SUMMARY_PREVIEW_CHARS,
             // Security
             SECURITY_ALLOW_SYMLINKS,
             SECURITY_ALLOW_LOOPBACK,

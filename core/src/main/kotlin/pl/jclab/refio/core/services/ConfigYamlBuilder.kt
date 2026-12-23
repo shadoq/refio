@@ -219,6 +219,7 @@ internal class ConfigYamlBuilder(
     )
 
     private fun buildContext(): ContextConfig? {
+        val preview = configRepository.get(ConfigKeys.TOOL_SUMMARY_PREVIEW_CHARS.key, ConfigScope.APP)?.value?.toIntOrNull()
         val recentFull = configRepository.get(ConfigKeys.RECENT_WORK_FULL_DATA_LIMIT.key, ConfigScope.APP)?.value?.toIntOrNull()
         val recentSummary = configRepository.get(ConfigKeys.RECENT_WORK_SUMMARY_MAX_LENGTH.key, ConfigScope.APP)?.value?.toIntOrNull()
         val budgetTotal = configRepository.get(ConfigKeys.CONTEXT_BUDGET_TOTAL_TOKENS.key, ConfigScope.APP)?.value?.toIntOrNull()
@@ -235,11 +236,12 @@ internal class ConfigYamlBuilder(
             .toMap()
             .takeIf { it.isNotEmpty() }
 
-        if (recentFull == null && recentSummary == null && budgetTotal == null &&
+        if (preview == null && recentFull == null && recentSummary == null && budgetTotal == null &&
             budgetRatio == null && workingMemMax == null && sectionBudgets == null
         ) return null
 
         return ContextConfig(
+            toolOutputPreviewChars = preview,
             recentWorkFullDataLimit = recentFull,
             recentWorkSummaryMaxLength = recentSummary,
             budgetTotalTokens = budgetTotal,

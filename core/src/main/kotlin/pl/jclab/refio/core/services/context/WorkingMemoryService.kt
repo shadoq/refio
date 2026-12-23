@@ -231,6 +231,12 @@ class WorkingMemoryService(
             "http_request" -> buildHttpRequestEntries(args, output, iteration, metadata)
             "run_code" -> buildRunCodeEntries(args, output, iteration, metadata)
             "run_terminal_command" -> buildRunTerminalCommandEntries(args, output, iteration, metadata)
+            "check_code" -> {
+                val status = output.lineSequence().firstOrNull().orEmpty().substringBefore(':')
+                    .takeIf { it in setOf("CLEAN", "ERRORS", "PARTIAL") } ?: "UNKNOWN"
+                val paths = (args["paths"] ?: args["path"] ?: "").toString().take(240)
+                listOf(WorkingMemoryEntry(iteration, "file_check", normalizeValue("step=$iteration $status $paths"), importance = 8))
+            }
             "invoke_subagent" -> buildInvokeSubagentEntries(args, output, iteration, metadata)
             "create_new_file", "code_editing", "multi_edit", "multi_line_editor", "advance_code_editing" ->
                 buildWriteEntries(toolName, args, output, iteration, metadata)
@@ -860,6 +866,10 @@ class WorkingMemoryService(
         )
     }
 
+    private val TEST_SUMMARY = Regex(
+        """(?i)(?:# (?:tests|pass|fail|skipped) \d+|Ran \d+ tests? in [0-9.]+s|OK|FAILED \(failures=\d+\)|\d+ tests completed, \d+ failed(?:, \d+ skipped)?)"""
+    )
+
     private fun buildRunTerminalCommandEntries(
         args: Map<String, Any?>,
         output: String,
@@ -877,7 +887,10 @@ class WorkingMemoryService(
             if (timedOut == true) append(", timed_out")
             outputLength?.let { append(", output=$it chars") }
         }
-        val facts = extractStructuredFacts(output, maxFacts = 3)
+        val results = output.lineSequence().map(String::trim).filter {
+            TEST_SUMMARY.matches(it)
+        }.take(6).toList()
+        val facts = results.ifEmpty { extractStructuredFacts(output, maxFacts = 3) }
         val fullValue = if (facts.isNotEmpty()) {
             "$metadataLine | facts: ${facts.joinToString(" | ")}"
         } else {

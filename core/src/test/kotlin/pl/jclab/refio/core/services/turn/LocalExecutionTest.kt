@@ -13,6 +13,19 @@ class LocalExecutionTest {
         filesChanged = listOf("src/page.html", "notes.md"))
 
     @Test
+    fun onlyACompleteCleanCheckOfLatestEditsCanFinish() {
+        policy.observe(write, result)
+        val check = requireNotNull(policy.check(true, true))
+        assertFalse(policy.canFinish)
+        policy.observe(check, result.copy(content = "CLEAN: ok", filesChanged = emptyList()))
+        assertTrue(policy.canFinish)
+        policy.observe(write, result)
+        assertFalse(policy.canFinish)
+        policy.observe(check, result.copy(content = "ERRORS: failed", filesChanged = emptyList()))
+        assertFalse(policy.canFinish)
+    }
+
+    @Test
     fun mediumIsTheProviderIndependentDefaultAndExplicitOverridesWin() {
         val key = ConfigKeys.EXECUTION_PROFILE
         assertEquals("medium", key.default)

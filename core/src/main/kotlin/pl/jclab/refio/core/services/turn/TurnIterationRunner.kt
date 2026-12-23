@@ -188,6 +188,12 @@ internal class TurnIterationRunner(
         }
 
         val local = state.local
+        if (toolCalls.isEmpty() && ctx.depth == 0) {
+            val remaining = if (ctx.maxTurnMinutes > 0)
+                ctx.maxTurnMinutes * 60_000L - (System.currentTimeMillis() - ctx.turnStartMs) else Long.MAX_VALUE
+            TurnPause.current(ctx.taskId)?.checkpoint(remaining) { GlobalMetrics.isCancelled(ctx.taskId) }
+            if (GlobalMetrics.isCancelled(ctx.taskId)) throw kotlinx.coroutines.CancellationException("Operation cancelled by user")
+        }
         if (local != null && toolCalls.isEmpty() && state.iteration < ctx.maxIterations) {
             if (local.requestMore(toolCallParser.extractTextResponse(llmResponse.content))) return IterationOutcome.Continue
             val check = local.check(local.autoVerify &&
@@ -195,7 +201,20 @@ internal class TurnIterationRunner(
                 turnPromptBuilder.canOfferCheck(ctx.mode, ctx.taskId), trusted = configService.isProjectTrusted())
             if (check != null) {
                 // A harness-initiated check follows the same permission, hook and persistence path.
-                return executeToolBatch(ctx, state, llmResponse.copy(content = "", thinking = null), listOf(check), false)
+                val candidate = toolCallParser.extractTextResponse(llmResponse.content)
+                val reuse = candidate.isNotBlank() && !looksLikeJsonResponse &&
+                    !candidate.contains("<tool_call") && state.fileWriteToolsExecutedInTurn > 0
+                val synthetic = llmResponse.copy(content = "", thinking = null)
+                val outcome = executeToolBatch(ctx, state, synthetic, listOf(check), false, preserveAnswer = reuse)
+                if (outcome != IterationOutcome.Continue || !reuse || !local.canFinish ||
+                    GlobalMetrics.isCancelled(ctx.taskId)) return outcome
+                // The synthetic call already accounted for this response's usage. All normal
+                // completion checks (including project verification and queued messages) still run.
+                logger.info { "[CHECK_REUSE] iteration=${state.iteration} clean=true" }
+                return completionPipeline.handleNoToolCalls(
+                    ctx, state, llmResponse.copy(usage = pl.jclab.refio.core.llm.LLMUsage(0, 0, 0), cost = 0.0),
+                    contentForExtraction, usedNativeChannel, nativeProducedNoCall, looksLikeJsonResponse, jsonEnvelopeInspection
+                )
             }
         }
         return if (toolCalls.isNotEmpty()) {
@@ -561,6 +580,7 @@ internal class TurnIterationRunner(
         llmResponse: LLMResponse,
         toolCalls: List<ToolCallData>,
         usedNativeChannel: Boolean,
+        preserveAnswer: Boolean = false,
     ): IterationOutcome {
         logger.info { "[TOOL_CALLS] taskId=${ctx.taskId}, count=${toolCalls.size}" }
         val assistantContent = if (usedNativeChannel) {
@@ -722,7 +742,10 @@ internal class TurnIterationRunner(
         state.writeToolsExecutedInTurn += writeToolCalls
         state.changedFiles.record(countedResults)
         state.fileWriteToolsExecutedInTurn +=
-            turnToolExecutor.countLandedFileWriteToolCalls(countedCalls, countedResults)
+            turnToolExecutor.countLandedFileWriteToolCalls(
+                countedCalls.filter { call -> countedResults.any { it.toolCallId == call.id && it.success && !it.noop } },
+                countedResults
+            )
         if (state.firstLandedEdit == null && state.fileWriteToolsExecutedInTurn > 0) state.firstLandedEdit = state.iteration
         if (writeToolCalls > 0) {
             state.verificationToolsExecutedAfterWrite = 0
@@ -740,7 +763,7 @@ internal class TurnIterationRunner(
             val abortToolName = tracking.repetitionAbortToolName
             val canRecover = tracking.blockedAbort == null && tracking.deniedAbort == null
             val loopedOnVerification = abortToolName != null && turnToolExecutor.isVerificationTool(abortToolName)
-            val realEditLanded = state.usedTools.any { turnToolExecutor.isFileWriteTool(it) }
+            val realEditLanded = state.fileWriteToolsExecutedInTurn > 0
             if (canRecover && local?.hasErrors != true && !repetitionAbort.incomplete &&
                 loopedOnVerification && realEditLanded
             ) {
@@ -839,7 +862,7 @@ internal class TurnIterationRunner(
             )
         }
 
-        if (pendingUserMessageQueue?.consumePending(ctx.taskId) == true) {
+        if (!(preserveAnswer && state.local?.canFinish == true) && pendingUserMessageQueue?.consumePending(ctx.taskId) == true) {
             logger.info { "[MID_EXEC_INPUT] New user message detected after tool execution, nudging LLM (iteration=${state.iteration})" }
             ctx.turnPersistence.persist(
                 role = MessageRole.SYSTEM,
@@ -859,6 +882,7 @@ internal class TurnIterationRunner(
         initialNativeToolSchemas: List<ToolSchema>?,
         guardianHasRestorableAnswer: Boolean,
     ): LlmCallOutcome {
+        var attempt = 0
         var prompt = initialPrompt
         var nativeToolSchemas = initialNativeToolSchemas
 
@@ -886,7 +910,9 @@ internal class TurnIterationRunner(
             try {
                 // Single unified LLM call path through TurnLLMCaller (which owns retry budget,
                 // ioDispatcher, decisionTemperature, cacheable_system_length, and responseFormat).
-                state.schemaTokens += PromptTokenEstimator.estimateNativeToolSchemaTokens(nativeToolSchemas, ctx.effectiveModel)
+                val schemaTokens = PromptTokenEstimator.estimateNativeToolSchemaTokens(nativeToolSchemas, ctx.effectiveModel)
+                state.schemaTokens += schemaTokens
+                publishPrompt(ctx, state.iteration, prompt, nativeToolSchemas, schemaTokens, ++attempt)
                 val response = turnLLMCaller.callLLM(
                     taskId = ctx.taskId,
                     mode = ctx.mode,
@@ -1084,13 +1110,21 @@ internal class TurnIterationRunner(
 
         )
 
-        val contextTrace = turnPromptBuilder.getLastContextTrace()
-        if (contextTrace != null) {
+        return turnPrompt
+    }
+
+    private fun publishPrompt(ctx: TurnRunContext, currentIteration: Int, turnPrompt: TurnPrompt,
+                              nativeToolSchemas: List<ToolSchema>?, schemaTokens: Int, attempt: Int) {
+        if (ctx.runProfile != TurnRunProfile.DEFAULT) return
+        val taskId = ctx.taskId
+        val mode = ctx.mode
+        val contextTrace = turnPrompt.contextTrace ?: ContextDecisionTrace(emptyList(), 0, 0)
+        run {
             val systemTokens = tokenEstimator.estimateString(turnPrompt.systemPrompt)
             val messagesTokens = turnPrompt.messages.sumOf { tokenEstimator.estimateString(it.content) }
             val totalTokens = systemTokens + messagesTokens
-            val toolNames = toolRegistry.getAllTools().map { it.name }
-            val baseSectionTokens = turnPromptBuilder.getLastSectionTokens() ?: emptyMap()
+            val toolNames = turnPrompt.toolNames
+            val baseSectionTokens = turnPrompt.sectionTokens
             val sectionTokens = buildSnapshotSectionTokens(
                 baseSectionTokens = baseSectionTokens,
                 systemPromptTokens = systemTokens,
@@ -1102,9 +1136,13 @@ internal class TurnIterationRunner(
                 PromptSnapshot(
                     taskId = taskId,
                     iteration = currentIteration,
+                    runId = ctx.runId,
+                    schemaTokens = schemaTokens,
+                    attempt = attempt,
                     systemPromptTokens = systemTokens,
                     messagesTokens = messagesTokens,
                     totalTokens = totalTokens,
+                    nativeTools = nativeToolSchemas != null,
                     toolCount = toolNames.size,
                     toolNames = toolNames,
                     contextTrace = contextTrace,
@@ -1115,7 +1153,6 @@ internal class TurnIterationRunner(
             )
         }
 
-        return turnPrompt
     }
 
     private fun renderTurnPromptForInspection(mode: TaskMode, prompt: TurnPrompt): String = buildString {

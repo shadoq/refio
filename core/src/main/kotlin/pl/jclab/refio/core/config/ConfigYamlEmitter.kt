@@ -284,6 +284,7 @@ internal object ConfigYamlEmitter {
             sb.appendLine("# Context / Budget Settings")
             sb.appendLine("# ─────────────────────────────────────────────────────────────────────────────")
             sb.appendLine("context:")
+            ctx.toolOutputPreviewChars?.let { sb.appendLine("  toolOutputPreviewChars: $it") }
             ctx.recentWorkFullDataLimit?.let { sb.appendLine("  recentWorkFullDataLimit: $it") }
             ctx.recentWorkSummaryMaxLength?.let { sb.appendLine("  recentWorkSummaryMaxLength: $it") }
             ctx.budgetTotalTokens?.let { sb.appendLine("  budgetTotalTokens: $it") }

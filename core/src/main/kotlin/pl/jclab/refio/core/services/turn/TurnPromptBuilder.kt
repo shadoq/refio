@@ -16,7 +16,7 @@ import pl.jclab.refio.core.llm.LLMMessageMapper
 import pl.jclab.refio.core.prompts.ToolDescriptionBuilder
 import pl.jclab.refio.core.services.ContextService
 import pl.jclab.refio.core.services.PromptsService
-import pl.jclab.refio.core.services.context.DiffCompressor
+import pl.jclab.refio.core.services.context.ToolOutputFormatting
 import pl.jclab.refio.core.services.PromptTokenEstimator
 import pl.jclab.refio.core.services.PromptCache
 import pl.jclab.refio.core.logging.dualLogger
@@ -175,10 +175,12 @@ class TurnPromptBuilder(
         limitedTools: Boolean = false,
         recoverHistory: Boolean = false,
     ): TurnPrompt {
+        var selectedNames: List<String>? = null
         // Build system prompt based on mode/profile
         val baseSystemPrompt = if (toolFilter != null && mode == TaskMode.AGENT && profileOverrides == null && runProfile == TurnRunProfile.DEFAULT) {
             val available = toolDescriptionBuilder.getToolsForMode(mode, taskId)
             val selected = available.filter { toolFilter(it.name) }.ifEmpty { available }
+            selectedNames = selected.map { it.name }
             val descriptions = if (nativeToolsActive) nativeToolsDescriptionOverride()
                 else toolDescriptionBuilder.getToolDescriptionsForTools(mode, selected, compact = compactAgent || isCompactMode(mode, taskId))
             val expansion = if (limitedTools && selected.size < available.size)
@@ -198,6 +200,11 @@ class TurnPromptBuilder(
             nativeToolsActive = nativeToolsActive
         )
 
+        val promptTools = nativeToolSchemas?.map { it.name } ?: selectedNames ?: when {
+            mode == TaskMode.CHAT -> emptyList()
+            profileOverrides != null -> resolveToolsForProfile(mode, taskId, profileOverrides).map { it.name }
+            else -> toolDescriptionBuilder.getToolsForMode(mode, taskId).map { it.name }
+        }
         // Resolve context profile for subagents
         val contextProfile = if (runProfile == TurnRunProfile.SUBAGENT) {
             profileOverrides?.contextProfile
@@ -410,6 +417,9 @@ $filteredContextPrompt
                 recordContextDecision(taskId, turnResult)
 
                 return TurnPrompt(
+                    toolNames = promptTools,
+                    contextTrace = turnResult.contextTrace,
+                    sectionTokens = turnResult.sectionTokens.orEmpty(),
                     systemPrompt = systemPrompt,
                     messages = appendInboxMessage(filteredMessages, sessionId, agentName),
                     cacheableSystemLength = cacheableSystemLen.takeIf { it > 0 }
@@ -437,6 +447,7 @@ $filteredContextPrompt
             projectRoot = projectRoot,
             taskId = taskId,
         )
+        val previewLimit = ToolOutputFormatting.limit(configService, taskId)
         val messages = history.mapNotNull { msg ->
             when (msg.role) {
                 MessageRole.USER -> images.userMessage(msg)
@@ -457,23 +468,7 @@ $filteredContextPrompt
                     } else null
                 }
                 MessageRole.TOOL -> {
-                    val toolText = if (msg.isSummarized && msg.content.isNotBlank()) {
-                        msg.content
-                    } else {
-                        val base = msg.content.ifBlank { msg.rawOutput ?: "(empty tool result)" }
-                        // Error results from TurnToolExecutor carry tool-provided
-                        // `Recovery:` + `Next steps:` blocks that the agent MUST see to correct course.
-                        when {
-                            base.startsWith("Error:") -> base
-                            base.length > 512 -> "${base.take(512)}..."
-                            else -> base
-                        }
-                    }
-                    // Compress fenced ```diff bodies the same way the ContextService path
-                    // does — keeps this fallback in sync so a 600-line +diff doesn't ride
-                    // through verbatim when ContextService is unavailable (CHAT-mode-style
-                    // direct build, or unit-test setups without the full stack).
-                    val compressed = DiffCompressor.compress(toolText, msg.subtaskId)
+                    val compressed = ToolOutputFormatting.conversationContent(msg, previewLimit)
                     val toolName = msg.toolCallId?.let { fallbackToolNames[it] }
                     LLMMessageMapper.fromToolResult(msg, compressed, toolName)
                 }
@@ -485,6 +480,7 @@ $filteredContextPrompt
         }
 
         return TurnPrompt(
+            toolNames = promptTools,
             systemPrompt = appendTurnStatus(systemPrompt, turnStatus),
             messages = appendInboxMessage(recoveryMessages(messages, recoverHistory), sessionId, agentName),
             cacheableSystemLength = cacheableSystemLen.takeIf { it > 0 }

@@ -56,8 +56,7 @@ class TurnToolExecutorEditResultTest {
 
     @Test
     fun `a long edit result shown as its diff keeps the tool's next-step hints`() = runBlocking {
-        // Past 500 characters the history gets the diff summary instead of the raw output; the
-        // hints appended to the raw output used to be lost with it.
+        // Even when the plain status fits in the preview, the diff and the hints must both survive.
         coEvery { toolExecutor.executeTool(any(), any()) } returns ToolResult(
             success = true,
             output = "Edited src/a.kt\n" + "line of the edited file\n".repeat(40),

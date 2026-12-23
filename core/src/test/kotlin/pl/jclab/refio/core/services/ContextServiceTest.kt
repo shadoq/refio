@@ -18,6 +18,7 @@ import pl.jclab.refio.core.db.repositories.ChatMessageRepository
 import pl.jclab.refio.core.db.repositories.SubtaskRepository
 import pl.jclab.refio.core.db.repositories.TaskRepository
 import pl.jclab.refio.core.config.ConfigKey
+import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.models.context.*
 import pl.jclab.refio.core.services.context.ContextSection
 import pl.jclab.refio.core.services.analysis.FileAnalyzerService
@@ -680,6 +681,36 @@ class ContextServiceTest {
             )
             assertTrue(result.messages.any { it.role == "user" && it.content.contains("Hello") })
             assertTrue(result.messages.any { it.role == "assistant" && it.content.contains("Hi there") })
+        }
+
+        @Test
+        fun `a failed command keeps the assertion beyond the first kilobyte in the model input`() = runTest {
+            val failure = "Error: Command exited with code 1\n" + "test passed\r\n".repeat(100) +
+                "AssertionError: Tuesday != Monday\r\nFAILED (failures=1)\r\n"
+            val messages = listOf(
+                MockFactory.createChatMessage(taskId = "task-1", content = "Explain the failure"),
+                MockFactory.createChatMessage(taskId = "task-1", role = MessageRole.TOOL, content = failure)
+            )
+            setupStandardMocks(messages = messages)
+            every { configService.getContextBudget(any(), any()) } returns
+                pl.jclab.refio.core.services.context.ContextBudget.forContextSize(32000)
+
+            val result = service.buildAgentTurnMessages(taskId = "task-1", projectRoot = projectRoot)
+            assertTrue(result.messages.any { it.content.contains(failure) })
+        }
+
+        @Test
+        fun `an increased preview limit reaches the model without a second fixed cutoff`() = runTest {
+            val text = "a".repeat(8192)
+            setupStandardMocks(messages = listOf(
+                MockFactory.createChatMessage(taskId = "task-1", content = "Check"),
+                MockFactory.createChatMessage(taskId = "task-1", role = MessageRole.TOOL, content = text)
+            ))
+            every { configService.getTyped(ConfigKeys.TOOL_SUMMARY_PREVIEW_CHARS, "task-1") } returns 8192
+            every { configService.getContextBudget(any(), any()) } returns
+                pl.jclab.refio.core.services.context.ContextBudget.forContextSize(32000)
+            val result = service.buildAgentTurnMessages(taskId = "task-1", projectRoot = projectRoot)
+            assertTrue(result.messages.any { it.content.contains(text) })
         }
 
         @Test

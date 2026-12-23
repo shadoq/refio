@@ -58,6 +58,18 @@ class AgentRouter(
     private val agentTurnLoop: pl.jclab.refio.core.services.AgentTurnLoop? = null
 ) : Router {
 
+    fun checksTrusted() = configService.isProjectTrusted()
+
+    suspend fun verifyReview(taskId: String): String {
+        if (!configService.isProjectTrusted()) return "Project check skipped (untrusted)"
+        val verifier = pl.jclab.refio.core.services.turn.TurnVerifier(configService, projectRoot)
+        return when (verifier.verify(taskId)) {
+            pl.jclab.refio.core.services.turn.TurnVerifier.Outcome.Passed -> "Project check passed"
+            is pl.jclab.refio.core.services.turn.TurnVerifier.Outcome.Skipped -> "Project check skipped"
+            else -> "Project check failed"
+        }
+    }
+
     private val gson = pl.jclab.refio.core.utils.GsonInstance.gson
 
     override suspend fun initialize() {

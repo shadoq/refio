@@ -125,6 +125,7 @@ class ConfigYamlApplier(
         }
 
         yamlConfig.context?.let { c ->
+            applyKey(ConfigKeys.TOOL_SUMMARY_PREVIEW_CHARS.key, c.toolOutputPreviewChars?.toString(), "tool output preview length")
             applyKey(ConfigKeys.RECENT_WORK_FULL_DATA_LIMIT.key, c.recentWorkFullDataLimit?.toString(), "recent work full data limit")
             applyKey(ConfigKeys.RECENT_WORK_SUMMARY_MAX_LENGTH.key, c.recentWorkSummaryMaxLength?.toString(), "recent work summary max length")
             applyKey(ConfigKeys.CONTEXT_BUDGET_TOTAL_TOKENS.key, c.budgetTotalTokens?.toString(), "context budget total tokens")

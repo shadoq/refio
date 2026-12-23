@@ -31,6 +31,7 @@ import pl.jclab.refio.core.services.ToolResultData
 import pl.jclab.refio.core.services.ToolResultSummary
 import pl.jclab.refio.core.services.ToolExecutor
 import pl.jclab.refio.core.services.ToolResultSummarizer
+import pl.jclab.refio.core.services.context.ToolOutputFormatting
 import pl.jclab.refio.core.services.WorkingMemoryIntegration
 import pl.jclab.refio.core.services.ToolCall as CoreToolCall
 import pl.jclab.refio.core.services.context.ContextTokenEstimator
@@ -68,7 +69,8 @@ class TurnToolExecutor(
     private val permissionsService: ToolPermissionsService? = null,
     private val hookService: pl.jclab.refio.core.services.hooks.HookService? = null,
     private val proposedChangeBuilder: ProposedChangeBuilder? = null,
-    private val projectRoot: java.nio.file.Path? = null
+    private val projectRoot: java.nio.file.Path? = null,
+    private val configService: pl.jclab.refio.core.services.ConfigService? = null
 ) {
     /** Callback to update turn phase (set by AgentTurnLoop before each turn) */
     var turnStateUpdater: ((TurnPhase) -> Unit)? = null
@@ -608,13 +610,22 @@ class TurnToolExecutor(
             summaryText: String,
             wasSummarized: Boolean,
             isDataProducing: Boolean,
-            toolName: String = ""
+            toolName: String = "",
+            previewLimit: Int = ToolOutputFormatting.defaultLimit,
+            hasEditDiff: Boolean = false
         ): Pair<String, Boolean> {
             val rawLen = rawOutput.length
             val isDelegatedReport = toolName.equals("invoke_subagent", ignoreCase = true) ||
                 toolName.equals("delegate_to_strong_model", ignoreCase = true)
             return when {
-                rawLen <= 500 -> rawOutput to false
+                // The change summary contains the actual edit and next steps even when
+                // the tool's plain status text would fit in the preview.
+                hasEditDiff && wasSummarized -> summaryText to true
+                rawLen <= previewLimit -> rawOutput to false
+                ToolOutputFormatting.isDiagnosticTool(toolName) -> {
+                    val body = if (wasSummarized) summaryText else rawOutput
+                    ToolOutputFormatting.preview(body, previewLimit) to wasSummarized
+                }
 
                 // A delegated run's report is the only thing the parent gets from that run. Stored as
                 // final content so the conversation does not cut it to a short preview; past the limit
@@ -630,20 +641,9 @@ class TurnToolExecutor(
 
                 isDataProducing && rawLen <= DATA_PRODUCING_RAW_OUTPUT_BUFFER && wasSummarized ->
                     rawOutput to true
-                isDataProducing && wasSummarized ->
-                    summaryText to true
                 wasSummarized ->
                     summaryText to true
-                else ->
-                    // Non-summarized fallback for tools whose output is between
-                    // 500 chars and the data-producing buffer. We previously did
-                    // `rawOutput.take(2000)` here, which silently dropped trailing
-                    // exit codes / API responses for any tool that wasn't routed
-                    // through the summarizer — exactly the data-loss pattern this
-                    // refactor exists to eliminate. Use the shared head+tail
-                    // helper so both ends survive.
-                    pl.jclab.refio.core.services.context.ToolResultCompression
-                        .headTailTruncate(rawOutput, 2000) to false
+                else -> ToolOutputFormatting.preview(rawOutput, previewLimit) to false
             }
         }
     }
@@ -773,10 +773,12 @@ class TurnToolExecutor(
                 }
 
                 val readOnlyResults = readOnlyIndexed.chunked(cap).flatMap { chunk ->
+                    val queuedAt = System.nanoTime()
                     chunk.map { (originalIndex, toolCall) ->
                         async {
                             val subtaskId = subtaskIds[toolCall.id]!!
                             val result = executeSingleTool(
+                                queuedAt = queuedAt,
                                 taskId = taskId,
                                 toolCall = toolCall,
                                 subtaskId = subtaskId,
@@ -960,9 +962,9 @@ class TurnToolExecutor(
                 handle.attach(Thread.currentThread())
                 try {
                     outcome.complete(block())
-                } catch (e: CancellationException) {
-                    // Abandoned by the watchdog or by the caller - the result is already decided.
                 } catch (e: Throwable) {
+                    // A tool can cancel independently. Wake the waiter immediately. If the
+                    // watchdog already won, completeExceptionally leaves its result intact.
                     outcome.completeExceptionally(e)
                 } finally {
                     handle.detach()
@@ -1052,7 +1054,10 @@ class TurnToolExecutor(
         taskStep: Int = iteration,
         /** Per-turn phase callback; falls back to legacy [turnStateUpdater] property if omitted. */
         stateUpdater: ((TurnPhase) -> Unit)? = this.turnStateUpdater,
+        queuedAt: Long = System.nanoTime(),
     ): ToolResultData {
+        val timing = ToolProfile(queuedAt)
+        timing.mark("queue")
         if (toolCall.error != null) {
             val errorText = "Error: ${toolCall.error}"
             listener?.onToolExecutionCompleted(taskId, toolCall, errorText, false)
@@ -1216,6 +1221,7 @@ class TurnToolExecutor(
             )
         }
 
+        timing.mark("policy")
         // --- Re-read-after-write suppression ---
         // If this read_file targets a path a write tool already produced this turn (with no failure
         // since), return a short in-band notice instead of the file content. The write's diff is
@@ -1265,12 +1271,14 @@ class TurnToolExecutor(
         }
         // --- end re-read-after-write suppression ---
 
+        timing.mark("history")
         val toolToken = GlobalMetrics.beginOperation(
             OperationInfo.TurnToolExecution(toolCall.name, iteration)
         )
 
         try {
             subtaskRepository.updateStatus(subtaskId, TaskStatus.RUNNING)
+            timing.mark("dbRunning")
             logger.debug { "[SUBTASK_RUNNING] subtaskId=$subtaskId, tool=${toolCall.name}" }
 
             listener?.onToolExecutionStarted(taskId, toolCall)
@@ -1359,53 +1367,82 @@ class TurnToolExecutor(
             // snapshot themselves further down and would otherwise be the ones missing from the
             // record - they are the tools that rewrite whole files.
             val writeTargetsBefore = captureWriteTargets(toolCall, tool)
-            val toolResult = executeWithBudget(
-                toolName = toolCall.name,
-                timeoutMs = resolveToolTimeoutMs(toolCall.name, _config)
-            ) {
-                if (streamingListener != null) {
-                    val subtask = subtaskRepository.findById(subtaskId)
-                        ?: throw IllegalStateException("Subtask not found for tool call: $subtaskId")
+            val activity = TurnPause.current(taskId)?.activity
+            val entry = activity?.begin(toolCall.name)
+            timing.mark("prepare")
+            val toolResult = try {
+                executeWithBudget(
+                    toolName = toolCall.name,
+                    timeoutMs = resolveToolTimeoutMs(toolCall.name, _config)
+                ) {
+                    timing.mark("dispatch")
+                    if (streamingListener != null) {
+                        val subtask = subtaskRepository.findById(subtaskId)
+                            ?: throw IllegalStateException("Subtask not found for tool call: $subtaskId")
 
-                    val executionListener = object : ExecutionEventListener {
-                        override fun onToolCodeGenerationStream(
-                            step: Subtask,
-                            toolName: String,
-                            filePath: String,
-                            streamContent: String,
-                            isComplete: Boolean
-                        ) {
-                            if (step.id == subtaskId) {
-                                streamingListener.onToolStreamChunk(taskId, toolCall.id, "", streamContent)
+                        val executionListener = object : ExecutionEventListener {
+                            override fun onToolCodeGenerationStream(
+                                step: Subtask,
+                                toolName: String,
+                                filePath: String,
+                                streamContent: String,
+                                isComplete: Boolean
+                            ) {
+                                if (step.id == subtaskId) {
+                                    streamingListener.onToolStreamChunk(taskId, toolCall.id, "", streamContent)
+                                }
                             }
                         }
+
+                        val executionResult = toolExecutor.executeToolsWithStreaming(
+                            toolCalls = listOf(toolCallRequest),
+                            subtask = subtask,
+                            listener = executionListener
+                        )
+
+                        val output = executionResult.outputs.firstOrNull()?.result
+                            ?: throw IllegalStateException("Missing tool output for ${toolCall.name}")
+
+                        ToolResult(
+                            success = output.success,
+                            output = output.output,
+                            error = output.error,
+                            metadata = output.metadata,
+                            filesChanged = output.affectedFiles,
+                            nextActionHints = output.nextActionHints,
+                            recovery = output.recovery,
+                            changeSummary = output.changeSummary
+                        )
+                    } else {
+                        toolExecutor.executeTool(toolCallRequest, taskId).also { timing.mark("execute") }
                     }
+                }
 
-                    val executionResult = toolExecutor.executeToolsWithStreaming(
-                        toolCalls = listOf(toolCallRequest),
-                        subtask = subtask,
-                        listener = executionListener
-                    )
-
-                    val output = executionResult.outputs.firstOrNull()?.result
-                        ?: throw IllegalStateException("Missing tool output for ${toolCall.name}")
-
-                    ToolResult(
-                        success = output.success,
-                        output = output.output,
-                        error = output.error,
-                        metadata = output.metadata,
-                        filesChanged = output.affectedFiles,
-                        nextActionHints = output.nextActionHints,
-                        recovery = output.recovery,
-                        changeSummary = output.changeSummary
-                    )
-                } else {
-                    toolExecutor.executeTool(toolCallRequest, taskId)
+            } catch (failure: Throwable) {
+                if (entry != null) activity.finish(entry, false, null)
+                throw failure
+            }
+            timing.mark("resume")
+            if (entry != null) activity.finish(entry, toolResult.success, toolResult.changeSummary)
+            recordFileWrites(taskId, writeTargetsBefore)
+            val review = ReviewSession.current(taskId)
+            val snapshots = snapshotService
+            val change = toolResult.changeSummary
+            if (review != null && toolResult.success && change != null && snapshots != null &&
+                writeTargetsBefore.size == 1 && change.oldHash != null && change.newHash != null) {
+                runCatching {
+                    val path = writeTargetsBefore.keys.single()
+                    if (writeTargetsBefore[path] != change.oldHash) return@runCatching
+                    val group = subtaskRepository.findById(subtaskId)?.snapshotIdBeforeWrite ?: return@runCatching
+                    val before = snapshots.getFileContent(group, path) ?: return@runCatching
+                    val after = snapshots.currentText(path) ?: return@runCatching
+                    if (before.length + after.length <= 512000 &&
+                        pl.jclab.refio.core.tools.DiffUtils.sha256(before) == change.oldHash &&
+                        pl.jclab.refio.core.tools.DiffUtils.sha256(after) == change.newHash) {
+                        review.record(path, before, after)
+                    }
                 }
             }
-
-            recordFileWrites(taskId, writeTargetsBefore)
 
             val execMs = System.currentTimeMillis() - tExecStart
             // Delegation tools (invoke_subagent, delegate_to_strong_model) run a whole nested turn
@@ -1469,6 +1506,7 @@ class TurnToolExecutor(
                 // Skip the LLM summarizer entirely when the tool already produced a structured
                 // ChangeSummary (write tools). The diff + stats are more informative AND
                 // deterministic — no need to spend a WEAK-model call paraphrasing them.
+                val previewLimit = ToolOutputFormatting.limit(configService, taskId)
                 val structuredChangeSummary = toolResult.changeSummary
                 val summaryResult = try {
                     when {
@@ -1491,11 +1529,7 @@ class TurnToolExecutor(
                             }
                             ToolResultSummary(deterministic, wasSummarized = true, 0, 0, 0.0)
                         }
-                        // Short-circuit small outputs before entering the suspend summarizer
-                        // function. The summarizer has its own GLOBAL_MIN_SKIP_THRESHOLD (2048)
-                        // fast path, but skipping the call entirely avoids one suspend boundary
-                        // per tool — adds up across 50+ tool calls per task.
-                        outputWithWarnings.length <= ToolResultSummarizer.GLOBAL_MIN_SKIP_THRESHOLD ->
+                        outputWithWarnings.length <= previewLimit ->
                             ToolResultSummary(outputWithWarnings, wasSummarized = false, 0, 0, 0.0)
                         outputWithWarnings.isNotBlank() ->
                             // Pass argumentsMap so the summarizer can pick the right context
@@ -1540,10 +1574,12 @@ class TurnToolExecutor(
                 listener?.onToolExecutionCompleted(taskId, toolCall, summaryResult.summary, true)
                 val hookNote = afterToolHookNote(taskId, toolCall, mode, success = true, listener, outputWithWarnings)
 
+                timing.mark("postprocess")
                 subtaskRepository.updateStatus(subtaskId, TaskStatus.SUCCESS)
                 subtaskRepository.updateResult(subtaskId, result = outputWithWarnings, summary = summaryResult.summary)
                 logger.debug { "[SUBTASK_SUCCESS] subtaskId=$subtaskId, tool=${toolCall.name}" }
 
+                timing.mark("dbResult")
                 workingMemoryIntegration?.recordToolKnowledge(
                     taskId = taskId,
                     toolName = toolCall.name,
@@ -1566,9 +1602,11 @@ class TurnToolExecutor(
                     summaryText = summaryResult.summary,
                     wasSummarized = summaryResult.wasSummarized,
                     isDataProducing = isDataProducing,
-                    toolName = toolCall.name
+                    toolName = toolCall.name,
+                    previewLimit = previewLimit,
+                    hasEditDiff = !structuredChangeSummary?.unifiedDiff.isNullOrBlank()
                 )
-                if (isDataProducing && outputWithWarnings.length <= DATA_PRODUCING_RAW_OUTPUT_BUFFER && summaryResult.wasSummarized) {
+                if (isDataProducing && effectiveContent == outputWithWarnings && summaryResult.wasSummarized) {
                     logger.info {
                         "[TOOL_DATA_PRESERVED] name=${toolCall.name}, rawChars=${outputWithWarnings.length}, " +
                         "summaryChars=${summaryResult.summary.length} (raw preserved, summary in subtask)"
@@ -1698,6 +1736,10 @@ class TurnToolExecutor(
                 metadata = null
             )
         } finally {
+            timing.mark("finish")
+            if (timing.totalMs >= slowToolWarnMs) {
+                logger.warn { "[TOOL_PROFILE] tool=${toolCall.name} iteration=$iteration totalMs=${timing.totalMs} ${timing.phases}" }
+            }
             GlobalMetrics.endOperation(toolToken)
         }
     }
@@ -1784,7 +1826,7 @@ class TurnToolExecutor(
         }
 
         val stepCap = (BatchTool.TOTAL_OUTPUT_MAX_CHARS / request.steps.size)
-            .coerceAtMost(BatchTool.STEP_OUTPUT_MAX_CHARS)
+            .coerceAtMost(ToolOutputFormatting.limit(configService, taskId))
         val report = StringBuilder()
         val ranSteps = mutableListOf<Pair<ToolCallData, ToolResultData>>()
         val stepResults = mutableMapOf<Int, String>()
@@ -1839,7 +1881,7 @@ class TurnToolExecutor(
             }
             if (ok) succeeded++ else failed++
             report.append("\n[$number] ${step.tool}: ${if (ok) "ok" else "failed"}\n")
-            report.append(pl.jclab.refio.core.services.context.ToolResultCompression.headTailTruncate(text.trim(), stepCap))
+            report.append(ToolOutputFormatting.preview(text.trim(), stepCap))
             if (!ok && !request.continueOnError) {
                 stopped = true
             }

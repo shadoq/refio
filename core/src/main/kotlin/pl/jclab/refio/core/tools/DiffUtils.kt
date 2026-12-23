@@ -190,6 +190,45 @@ object DiffUtils {
         }
     }
 
+    data class ReviewRange(val start: Int, val end: Int, val removed: String, val inserted: String)
+
+    /** Keep line terminators in the comparison so reversing an EOF change is lossless. */
+    fun reviewRanges(before: String, after: String): List<ReviewRange> {
+        fun lines(text: String) = Regex("[^\n]*\n|[^\n]+$").findAll(text).map { it.value }.toList()
+        val left = lines(before)
+        val right = lines(after)
+        val limit = minOf(left.size, right.size)
+        var prefix = 0
+        while (prefix < limit && left[prefix] == right[prefix]) prefix++
+        var suffix = 0
+        while (suffix < limit - prefix && left[left.lastIndex - suffix] == right[right.lastIndex - suffix]) suffix++
+        if ((left.size - prefix - suffix + 1L) * (right.size - prefix - suffix + 1L) > MAX_LCS_CELLS)
+            return emptyList()
+        val changes = mutableListOf<ReviewRange>()
+        var offset = 0
+        val removed = StringBuilder()
+        val inserted = StringBuilder()
+        fun flush() {
+            if (removed.isEmpty() && inserted.isEmpty()) return
+            changes += ReviewRange(offset, offset + inserted.length, removed.toString(), inserted.toString())
+            offset += inserted.length
+            removed.clear()
+            inserted.clear()
+        }
+        for (entry in buildDiffEntries(left, right, prefix, suffix)) {
+            when (entry.type) {
+                DiffEntryType.DELETE -> removed.append(entry.content)
+                DiffEntryType.INSERT -> inserted.append(entry.content)
+                DiffEntryType.CONTEXT -> {
+                    flush()
+                    offset += entry.content.length
+                }
+            }
+        }
+        flush()
+        return changes
+    }
+
     // ----- internal LCS / hunking implementation -----
 
     private data class DiffEntry(

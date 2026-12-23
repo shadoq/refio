@@ -31,7 +31,8 @@ data class RecentWorkConfig(
     val fullDataLimit: Int = 2,
     val detailedMaxLength: Int = 800,
     val summaryMaxLength: Int = 300,
-    val includeMetadata: Boolean = true
+    val includeMetadata: Boolean = true,
+    val previewChars: Int = ToolOutputFormatting.defaultLimit
 )
 
 /**
@@ -370,7 +371,7 @@ class ContextFormatter(
     fun buildRecentWorkSection(
         context: ProjectContextDTO,
         budgetTokens: Int,
-        config: RecentWorkConfig = buildRecentWorkConfig()
+        config: RecentWorkConfig = buildRecentWorkConfig(context.currentTask?.id)
     ): String {
         if (budgetTokens <= 0) return ""
 
@@ -399,12 +400,13 @@ class ContextFormatter(
         return parts.joinToString("\n")
     }
 
-    fun buildRecentWorkConfig(): RecentWorkConfig {
+    fun buildRecentWorkConfig(taskId: String? = null): RecentWorkConfig {
         val summaryMax = configService.getTyped(ConfigKeys.RECENT_WORK_SUMMARY_MAX_LENGTH)
         val detailedMax = (summaryMax * 5).coerceAtLeast(1024)
 
         return RecentWorkConfig(
             fullDataLimit = configService.getTyped(ConfigKeys.RECENT_WORK_FULL_DATA_LIMIT),
+            previewChars = ToolOutputFormatting.limit(configService, taskId),
             detailedMaxLength = detailedMax,
             summaryMaxLength = summaryMax,
             includeMetadata = true
@@ -527,7 +529,10 @@ class ContextFormatter(
         } else {
             step.result
         }
-        val content = ToolResultCompression.compress(rawResult, step.summary, level, compressionConfig, step.subtaskId)
+        val content = ToolResultCompression.compress(
+            rawResult, step.summary, level, compressionConfig, step.subtaskId,
+            diagnosticLimit = config.previewChars.takeIf { ToolOutputFormatting.isDiagnosticTool(step.tool) }
+        )
         val tagSuffix = if (fileAttr.isNotBlank()) " $fileAttr" else ""
 
         // Add compression level attribute (only show if not FULL)

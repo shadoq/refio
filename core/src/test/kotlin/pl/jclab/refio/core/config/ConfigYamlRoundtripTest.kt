@@ -18,6 +18,13 @@ import kotlin.test.assertTrue
  * na "load throws" (fail loud).
  */
 class ConfigYamlRoundtripTest {
+    @Test
+    fun `tool preview length survives a YAML round trip`(@TempDir tempDir: Path) {
+        val file = tempDir.resolve("config.yaml").toFile()
+        val original = ConfigYaml(context = ContextConfig(toolOutputPreviewChars = 8192))
+        ConfigYaml.saveToFile(original, file, withComments = true)
+        assertEquals(8192, loadFromFile(file)?.context?.toolOutputPreviewChars)
+    }
 
     @Test
     fun `roundtrip preserves general settings`(@TempDir tempDir: Path) {

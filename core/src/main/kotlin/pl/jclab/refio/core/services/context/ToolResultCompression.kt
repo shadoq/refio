@@ -22,9 +22,18 @@ object ToolResultCompression {
         summary: String?,
         level: CompressionLevel,
         config: ToolResultCompressionConfig,
-        subtaskId: String? = null
+        subtaskId: String? = null,
+        diagnosticLimit: Int? = null
     ): String {
         val raw = rawOutput.ifBlank { "-" }
+        if (diagnosticLimit != null) {
+            val limit = when (level) {
+                CompressionLevel.FULL -> diagnosticLimit
+                CompressionLevel.DETAILED -> minOf(diagnosticLimit, config.detailedMaxChars)
+                CompressionLevel.SUMMARY -> minOf(diagnosticLimit, config.summaryMaxChars)
+            }
+            return withRecoveryHint(ToolOutputFormatting.preview(raw, limit), raw, level, subtaskId)
+        }
         val summaryOrRaw = if (!summary.isNullOrBlank()) summary else raw
 
         val body = when (level) {
@@ -285,8 +294,10 @@ object ToolResultCompression {
         }
 
         val available = maxChars - markerReserve
-        val headChars = available / 2
-        val tailChars = available - headChars
+        val head = available / 2
+        val tail = available - head
+        val headChars = if (text[head - 1].isHighSurrogate()) head - 1 else head
+        val tailChars = if (text[text.length - tail].isLowSurrogate()) tail - 1 else tail
         val omitted = text.length - headChars - tailChars
         val marker = "\n... [$omitted chars omitted] ...\n"
         return text.take(headChars) + marker + text.takeLast(tailChars)
