@@ -73,7 +73,7 @@ data class TurnProfileOverrides(
     val subagentChain: List<String> = emptyList(),
     val contextProfile: pl.jclab.refio.core.subagents.models.SubagentContextProfile? = null,
     /**
-     * Reasoning effort override for reasoning-capable models. Values: "low" | "medium" | "high".
+     * Reasoning effort override for reasoning-capable models. Values: "low" | "medium" | "high" | "xhigh" | "max".
      * Sourced from SubagentDefinition.reasoningEffort. Null = use global GENERAL_REASONING_EFFORT config.
      */
     val reasoningEffort: String? = null

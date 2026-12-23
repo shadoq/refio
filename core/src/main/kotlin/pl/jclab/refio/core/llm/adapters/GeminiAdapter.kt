@@ -195,7 +195,7 @@ class GeminiAdapter(
             }
             explicitEffort != null -> {
                 val budget = when (explicitEffort) {
-                    ReasoningEffort.HIGH -> 24576
+                    ReasoningEffort.HIGH, ReasoningEffort.XHIGH, ReasoningEffort.MAX -> 24576
                     ReasoningEffort.MEDIUM -> 8192
                     else -> 2048
                 }

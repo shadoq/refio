@@ -3,38 +3,27 @@ package pl.jclab.refio.core.llm
 /**
  * User-selectable reasoning strength. Replaces the legacy boolean thinking toggle.
  *
- * OFF means no extended reasoning. LOW/MEDIUM/HIGH scale the provider-native knob:
- * OpenAI / OpenRouter reasoning effort, Anthropic / Gemini token budget, Ollama level
- * name (on/off for models without levels). The translation from a level to that knob is done per adapter.
+ * OFF means no extended reasoning. The other levels scale the provider-native knob: a
+ * level name, chosen by [ReasoningLevels], or a token budget on older Claude and Gemini models.
  */
 enum class ReasoningEffort {
-    OFF, LOW, MEDIUM, HIGH;
+    OFF, LOW, MEDIUM, HIGH, XHIGH, MAX;
 
     val isOn: Boolean get() = this != OFF
 
     /**
      * Wire value handed to adapters via the `thinking` kwarg: `null` for OFF, otherwise the
-     * lowercase effort string ("low"/"medium"/"high") that adapters already recognize.
+     * lowercase level name ("low", "xhigh") that adapters recognize.
      */
-    fun toEffortString(): String? = when (this) {
-        OFF -> null
-        LOW -> "low"
-        MEDIUM -> "medium"
-        HIGH -> "high"
-    }
+    fun toEffortString(): String? = if (this == OFF) null else name.lowercase()
 
     companion object {
         /** Parse a stored config value ("OFF"/"LOW"/...); null if unrecognized (e.g. legacy "true"). */
         fun parse(raw: String?): ReasoningEffort? =
             raw?.trim()?.uppercase()?.let { runCatching { valueOf(it) }.getOrNull() }
 
-        /** Map an adapter-level effort string ("low"/"medium"/"high") back to a level; null otherwise. */
-        fun fromEffortString(raw: String?): ReasoningEffort? = when (raw?.trim()?.lowercase()) {
-            "low" -> LOW
-            "medium" -> MEDIUM
-            "high" -> HIGH
-            else -> null
-        }
+        /** Map an adapter-level effort string ("low", "xhigh") back to a level; null otherwise, also for "off". */
+        fun fromEffortString(raw: String?): ReasoningEffort? = parse(raw)?.takeIf { it.isOn }
 
         /**
          * Interpret the `thinking` kwarg an adapter receives. It is either a Boolean `true`

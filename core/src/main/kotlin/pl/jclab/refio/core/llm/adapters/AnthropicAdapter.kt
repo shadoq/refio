@@ -326,7 +326,7 @@ class AnthropicAdapter(
             return effortParams
         }
         val budget = when (effort) {
-            ReasoningEffort.HIGH -> 12288
+            ReasoningEffort.HIGH, ReasoningEffort.XHIGH, ReasoningEffort.MAX -> 12288
             ReasoningEffort.LOW -> 2048
             else -> 4096
         }

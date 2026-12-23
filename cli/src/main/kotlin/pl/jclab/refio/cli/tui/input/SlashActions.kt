@@ -25,7 +25,7 @@ object SlashActions {
         Action("clear", "Start a new session", "^W", TuiAction.NewSession),
         Action("resume", "Open an earlier session", "Alt+H", TuiAction.SwitchScreen(TuiScreen.HISTORY)),
         Action("fork", "Copy this session and continue in the copy", "", TuiAction.ForkSession),
-        Action("effort", "Next reasoning effort (off, low, medium, high)", "^T", TuiAction.ToggleThinking),
+        Action("effort", "Next reasoning effort (off, low, medium, high, xhigh, max)", "^T", TuiAction.ToggleThinking),
         Action("help", "Keys and commands", "F1", TuiAction.SwitchScreen(TuiScreen.HELP)),
         Action("paste-image", "Attach the clipboard image, saved to .refio/images; Alt+V too", "^V", TuiAction.PasteImage),
         Action("config", "Open the settings", "F9", TuiAction.SwitchScreen(TuiScreen.SETTINGS)),

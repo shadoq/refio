@@ -106,7 +106,7 @@ open class OpenRouterAdapter(
             effort.isOn && isClaude && levels == null -> {
                 // Claude up to 4.5 has no levels, only a token budget.
                 val budget = when (effort) {
-                    ReasoningEffort.HIGH -> 20000
+                    ReasoningEffort.HIGH, ReasoningEffort.XHIGH, ReasoningEffort.MAX -> 20000
                     ReasoningEffort.LOW -> 2048
                     else -> 10000
                 }

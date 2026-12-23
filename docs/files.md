@@ -162,7 +162,7 @@
 - **NoEgressViolationException.kt** - Exception thrown when no-egress mode blocks cloud LLM usage; only local providers (Ollama, LM Studio) allowed.
 - **ModelWindow.kt** - The single resolver of a model's context window size in tokens; all other code asks it instead of keeping its own table.
 - **ProviderToolSupport.kt** - Process-lifetime cache of what the serving provider reports about a model's function-calling support, so unknown local models are not silently treated as tool-less.
-- **ReasoningEffort.kt** - User-selectable reasoning strength (OFF/LOW/MEDIUM/HIGH), translated per adapter to the provider's native knob; replaces the boolean thinking toggle.
+- **ReasoningEffort.kt** - User-selectable reasoning strength (OFF/LOW/MEDIUM/HIGH/XHIGH/MAX) and the rule that turns it into a level name the model accepts; replaces the boolean thinking toggle.
 - **StreamFinishReason.kt** - Finish-reason values Refio produces itself (e.g. stream ended without its protocol terminator), chosen not to collide with provider values.
 - **LLMMessageMapper.kt** - Maps stored tool-result chat messages into `LLMMessage`s with a stable tool header (prefers subtask id over tool call id).
 

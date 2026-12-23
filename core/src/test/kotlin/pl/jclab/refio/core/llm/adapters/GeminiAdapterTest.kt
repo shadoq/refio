@@ -167,6 +167,8 @@ class GeminiAdapterTest {
         // Not in the definitions: the version in the name decides.
         assertEquals(mapOf("thinkingBudget" to 8192.0), config("gemini-2.0-unlisted", "medium"))
         assertEquals(mapOf("thinkingLevel" to "LOW"), config("gemini-9-unlisted", "medium"))
+        assertEquals(mapOf("thinkingBudget" to 24576.0), config("gemini-2.5-flash", "max"))
+        assertEquals(mapOf("thinkingLevel" to "XHIGH"), config("gemini-helium", "max"))
         assertEquals(mapOf("thinkingBudget" to 2048.0), config("gemini-2.5-pro", null), "a budget of 0 is rejected")
     }
 

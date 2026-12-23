@@ -5,6 +5,7 @@ import com.intellij.ui.components.JBPanel
 import com.intellij.ui.dsl.builder.panel
 import pl.jclab.refio.core.api.CoreApiRouter
 import pl.jclab.refio.core.config.ConfigKeys
+import pl.jclab.refio.core.llm.ReasoningEffort
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ConfigKeyUtil
 import kotlinx.coroutines.*
@@ -54,7 +55,7 @@ class GeneralSettingsPanel(
                         .component
                 }
                 row("Reasoning effort:") {
-                    reasoningEffortCombo = comboBox(listOf("OFF", "LOW", "MEDIUM", "HIGH"))
+                    reasoningEffortCombo = comboBox(ReasoningEffort.entries.map { it.name })
                         .applyToComponent { onSelect(ConfigKeys.GENERAL_REASONING_EFFORT.key) }
                         .component
                 }.rowComment("Reasoning strength for models that support it (OFF disables it where the provider allows)")
@@ -182,8 +183,8 @@ class GeneralSettingsPanel(
             formatMarkdownCheckbox.isSelected = (settings["format_markdown"] as? String).toBoolean()
             streamingEnabledCheckbox.isSelected = (settings["streaming_enabled"] as? String).toBoolean()
             advancedViewCheckbox.isSelected = (settings["advanced_view"] as? String).toBoolean()
-            val reasoningEffort = (settings["reasoning_effort"] as? String)?.trim()?.uppercase()
-            reasoningEffortCombo.selectedItem = if (reasoningEffort in setOf("LOW", "MEDIUM", "HIGH")) reasoningEffort else "OFF"
+            val reasoningEffort = ReasoningEffort.parse(settings["reasoning_effort"] as? String) ?: ReasoningEffort.OFF
+            reasoningEffortCombo.selectedItem = reasoningEffort.name
             noEgressEnabledCheckbox.isSelected = (settings["no_egress_enabled"] as? String).toBoolean()
 
             val executionMode = (settings["execution_mode"] as? String)?.trim()?.uppercase()

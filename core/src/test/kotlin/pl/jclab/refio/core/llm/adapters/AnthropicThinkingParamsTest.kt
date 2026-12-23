@@ -89,4 +89,12 @@ class AnthropicThinkingParamsTest {
 
         assertEquals(mapOf("thinking" to mapOf("type" to "enabled", "budget_tokens" to 2048)), params)
     }
+
+    @Test
+    fun `levels above high never think less than high on an older model`() {
+        val adapter = AnthropicAdapter(model = "claude-haiku-4-5")
+        for (level in listOf(ReasoningEffort.XHIGH, ReasoningEffort.MAX)) {
+            assertEquals(adapter.thinkingParams(ReasoningEffort.HIGH), adapter.thinkingParams(level))
+        }
+    }
 }

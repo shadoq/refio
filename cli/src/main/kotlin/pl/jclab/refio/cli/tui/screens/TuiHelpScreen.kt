@@ -44,7 +44,7 @@ object TuiHelpScreen {
             Row("Ctrl+D", "Summarize the conversation"),
             Row("Ctrl+C", "Cancel the running turn"),
             Row("Ctrl+Q", "Quit"),
-            Row("Ctrl+T", "Reasoning effort: off, low, medium, high"),
+            Row("Ctrl+T", "Reasoning effort: off, low, medium, high, xhigh, max"),
             Row("Ctrl+E", "Execution: auto or interactive"),
             Row("Ctrl+N", "No-egress: block network calls"),
         )),

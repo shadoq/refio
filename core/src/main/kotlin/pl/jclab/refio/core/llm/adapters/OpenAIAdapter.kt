@@ -607,7 +607,7 @@ class OpenAIAdapter(
             "OpenAI reasoning 'thinking' must be Boolean or String, got: ${thinking?.javaClass?.simpleName}"
         }
         require(thinking !is String || ReasoningEffort.fromEffortString(thinking) != null) {
-            "OpenAI reasoning effort must be one of [low, medium, high], got: '$thinking'"
+            "OpenAI reasoning effort must be one of [low, medium, high, xhigh, max], got: '$thinking'"
         }
         return ReasoningLevels.resolve(ReasoningEffort.fromThinkingKwarg(thinking), definition?.reasoningLevels)
     }

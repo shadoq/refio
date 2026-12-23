@@ -1603,7 +1603,7 @@ The Help screen (F1) is the full, current list; the tables below cover the main 
 |-----|--------|---------|
 | Shift+Tab | Cycle mode | CHAT → PLAN → AGENT → CHAT (`/mode chat\|plan\|agent`, `/plan`). Mode determines available tools. |
 | Ctrl+O | Select model | Opens popup with available models (`/model`). Arrow keys to select, Enter to confirm. |
-| Ctrl+T | Reasoning effort | Off, low, medium, high (`/effort`). |
+| Ctrl+T | Reasoning effort | Off, low, medium, high, xhigh, max (`/effort`). |
 | Ctrl+E | Toggle execution | AUTO (agent runs autonomously) / INTERACTIVE (step-by-step approval). |
 | Ctrl+N | Toggle no-egress | Local-only mode - blocks all cloud provider API calls. |
 

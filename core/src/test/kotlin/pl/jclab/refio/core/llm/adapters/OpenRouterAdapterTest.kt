@@ -92,6 +92,7 @@ class OpenRouterAdapterTest {
         fun budget(effort: String): Int =
             (Testable("anthropic/claude-sonnet-4.5").body(mapOf("thinking" to effort))["reasoning"] as Map<*, *>)["max_tokens"] as Int
         assertTrue(budget("high") > budget("low"), "HIGH budget must exceed LOW budget")
+        assertEquals(budget("high"), budget("max"))
     }
 
     @Test

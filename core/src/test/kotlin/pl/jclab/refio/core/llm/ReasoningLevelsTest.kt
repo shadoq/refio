@@ -21,6 +21,13 @@ class ReasoningLevelsTest {
     }
 
     @Test
+    fun `the two strongest levels fall back to the strongest the model has`() {
+        assertEquals("max", ReasoningLevels.resolve(ReasoningEffort.XHIGH, levels("low,high,max")))
+        assertEquals("xhigh", ReasoningLevels.resolve(ReasoningEffort.MAX, levels("low,medium,high,xhigh")))
+        assertEquals("high", ReasoningLevels.resolve(ReasoningEffort.MAX, levels("low,medium,high")))
+    }
+
+    @Test
     fun `OFF switches reasoning off, and is low where that is not possible`() {
         assertEquals("none", ReasoningLevels.resolve(ReasoningEffort.OFF, levels("none,low,high")))
         assertEquals("low", ReasoningLevels.resolve(ReasoningEffort.OFF, levels("minimal,low,high")))

@@ -170,7 +170,7 @@ general:
   formatMarkdown: true        # Format LLM responses as markdown
   streamingEnabled: true      # Stream responses in real-time
   advancedView: false         # Show advanced UI tabs (Steps, Context, RAG, Debug)
-  reasoningEffort: "OFF"      # Reasoning strength: OFF/LOW/MEDIUM/HIGH (replaces the old thinkingEnabled boolean)
+  reasoningEffort: "OFF"      # Reasoning strength: OFF/LOW/MEDIUM/HIGH/XHIGH/MAX (replaces the old thinkingEnabled boolean)
   noEgressEnabled: false      # Block outbound network calls (local-only mode)
   executionMode: "AUTO"       # AUTO (runs steps automatically) or INTERACTIVE (waits for confirmation)
   nativeToolsMode: "auto"     # Native function calling: auto / always / never (stored as tools.native_tools)

@@ -694,11 +694,9 @@ class TuiSessionViewModel(
         stateManager.setThinkingEnabled(effort.isOn)
     }
 
-    /** Ctrl+T cycles OFF -> LOW -> MEDIUM -> HIGH -> OFF and persists the new level. */
+    /** Ctrl+T cycles OFF -> LOW -> MEDIUM -> HIGH -> XHIGH -> MAX -> OFF and persists the new level. */
     fun cycleReasoningEffort() {
-        val order = listOf(
-            ReasoningEffort.OFF, ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH,
-        )
+        val order = ReasoningEffort.entries
         val next = order[(order.indexOf(_reasoningEffort.value) + 1).mod(order.size)]
         applyReasoningEffort(next)
         getRouter()?.configRouter?.updateConfig(
