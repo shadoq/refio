@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Progressive Path Tracer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111418; color: #d8dde3; font: 13px/1.4 system-ui, Segoe UI, Arial, sans-serif; }
+  #app { display: flex; flex-direction: row; height: 100vh; width: 100vw; overflow: hidden; }
+  #left { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 10px; gap: 8px; }
+  #view { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #cv { background: #000; image-rendering: auto; cursor: grab; box-shadow: 0 0 0 1px #2a3038; }
+  #stats { flex: 0 0 auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #9fb0c3; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #panel { flex: 0 0 300px; width: 300px; background: #1a1e24; border-left: 1px solid #2a3038; padding: 12px; overflow-y: auto; }
+  #panel h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #7f93a8; }
+  #panel h3:first-child { margin-top: 0; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row label { flex: 0 0 110px; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row .val { flex: 0 0 38px; text-align: right; color: #9fb0c3; font-variant-numeric: tabular-nums; }
+  select, button { background: #262c35; color: #d8dde3; border: 1px solid #3a424e; border-radius: 4px; padding: 4px 8px; font: inherit; }
+  select { flex: 1; min-width: 0; }
+  button { cursor: pointer; }
+  button:hover { background: #2f3742; }
+  .help { color: #8493a3; font-size: 12px; }
+  #matNone { color: #8493a3; font-style: italic; }
+  input[type=color] { width: 48px; height: 24px; padding: 0; border: 1px solid #3a424e; background: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left">
+    <div id="view"><canvas id="cv" width="320" height="240"></canvas></div>
+    <div id="stats">-</div>
+  </div>
+  <div id="panel">
+    <h3>Scene</h3>
+    <div class="row"><label for="preset">Preset</label>
+      <select id="preset"><option value="0">Cornell box</option><option value="1">Outdoor</option></select></div>
+
+    <h3>Renderer</h3>
+    <div class="row"><label for="depth">Max bounces</label><input type="range" id="depth" min="1" max="12" step="1" value="6"><span class="val" id="depthV">6</span></div>
+    <div class="row"><label for="res">Resolution</label>
+      <select id="res"><option value="0.25">25%</option><option value="0.5" selected>50%</option><option value="1">100%</option></select></div>
+    <div class="row"><label for="denoise">Denoise preview</label><input type="checkbox" id="denoise"></div>
+
+    <h3>Camera</h3>
+    <div class="row"><label for="dof">Depth of field</label><input type="checkbox" id="dof"></div>
+    <div class="row"><label for="aperture">Aperture</label><input type="range" id="aperture" min="0" max="10" step="0.1" value="3"><span class="val" id="apertureV">3.0</span></div>
+    <div class="row"><label for="focus">Focus distance</label><input type="range" id="focus" min="20" max="1500" step="1" value="400"><span class="val" id="focusV">400</span></div>
+    <div class="row"><button id="resetCam">Reset camera</button><button id="savePng">Save PNG</button></div>
+
+    <h3>Material editor</h3>
+    <div id="matNone">Click a sphere to edit its material.</div>
+    <div id="matEd" style="display:none">
+      <div id="matName" style="margin-bottom:4px;color:#9fb0c3"></div>
+      <div class="row"><label for="mType">Type</label>
+        <select id="mType">
+          <option value="0">Diffuse</option><option value="1">Mirror</option><option value="2">Rough metal</option>
+          <option value="3">Glass</option><option value="4">Emissive</option><option value="5">Plastic</option>
+        </select></div>
+      <div class="row"><label for="mColor">Color</label><input type="color" id="mColor" value="#ffffff"></div>
+      <div class="row"><label for="mRough">Roughness</label><input type="range" id="mRough" min="0" max="1" step="0.01" value="0.3"><span class="val" id="mRoughV">0.30</span></div>
+    </div>
+
+    <h3>Help</h3>
+    <div class="help">
+      Drag: orbit. Wheel: zoom. Shift-drag: pan. Click: select a sphere (with DOF on, also sets focus distance).
+      Any change restarts accumulation. The image converges progressively; the denoise preview only blurs while fewer than 8 samples exist.
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ===================================================================
+ *  Progressive CPU path tracer (Canvas 2D, plain JS)
+ * =================================================================== */
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const canvas = $('cv'), ctx = canvas.getContext('2d');
+const view = $('view'), statsEl = $('stats');
+
+// ---------- Constants / settings ----------
+const BASE_W = 640, BASE_H = 480;
+const EPS = 1e-3, OFF = 0.02, CLAMP_L = 20, INF = 1e9;
+const TAN_H = Math.tan(20 * Math.PI / 180); // vertical fov 40deg
+const ASPECT = BASE_W / BASE_H;
+const TYPE_NAMES = ['Diffuse', 'Mirror', 'Rough metal', 'Glass', 'Emissive', 'Plastic'];
+
+let maxDepth = 6, resScale = 0.5, denoise = false;
+let dofOn = false, aperture = 3, focusDist = 400;
+
+// ---------- RNG (xorshift32) ----------
+let seed = (Date.now() ^ 0x9e3779b9) | 1;
+function rnd() {
+  seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+  return (seed >>> 0) / 4294967296;
+}
+
+// ---------- Scene ----------
+let scene = null;          // {spheres, planes, light, sky}
+let selected = null;
+let preset = 0;
+
+function mkSphere(name, x, y, z, rad, type, r, g, b, rough, k) {
+  return { sph: true, name, x, y, z, rad, r2: rad * rad, type, r, g, b, rough, k: k || 10 };
+}
+function mkPlane(axis, pos, nx, ny, nz, u0, u1, v0, v1, r, g, b, type, k, checker) {
+  return { sph: false, axis, pos, nx, ny, nz, u0, u1, v0, v1, r, g, b, type: type || 0, rough: 0, k: k || 1, checker: !!checker };
+}
+
+function buildScene(p) {
+  const spheres = [], planes = [];
+  let light = null, sky = false;
+  if (p === 0) {
+    planes.push(mkPlane(1, 0, 0, 1, 0, -100, 100, -100, 100, 0.73, 0.73, 0.73));    // floor
+    planes.push(mkPlane(1, 200, 0, -1, 0, -100, 100, -100, 100, 0.73, 0.73, 0.73)); // ceiling
+    planes.push(mkPlane(2, -100, 0, 0, 1, 0, 200, 0, 0, 0, 0, 0)); // placeholder replaced below
+    planes.pop();
+    planes.push(mkPlane(2, -100, 0, 0, 1, -100, 100, 0, 200, 0.73, 0.73, 0.73));    // back (u=x, v=y)
+    planes.push(mkPlane(0, -100, 1, 0, 0, 0, 200, -100, 100, 0.65, 0.06, 0.06));    // left red (u=y, v=z)
+    planes.push(mkPlane(0, 100, -1, 0, 0, 0, 200, -100, 100, 0.12, 0.45, 0.15));    // right green
+    light = mkPlane(1, 199.9, 0, -1, 0, -65, 65, -65, 65, 1, 1, 1, 4, 25);
+    light.area = 130 * 130;
+    planes.push(light);
+    spheres.push(mkSphere('Glass', -20, 38, 10, 38, 3, 0.97, 1.0, 0.98, 0, 10));
+    spheres.push(mkSphere('Mirror', 50, 30, -40, 30, 1, 0.95, 0.95, 0.95, 0, 10));
+    spheres.push(mkSphere('Gold metal', -60, 28, -55, 28, 2, 1.0, 0.78, 0.34, 0.3, 10));
+    spheres.push(mkSphere('White diffuse', -72, 26, 70, 26, 0, 0.8, 0.8, 0.8, 0, 10));
+    spheres.push(mkSphere('Emissive', 80, 8, -80, 8, 4, 1.0, 0.75, 0.4, 0, 12));
+    spheres.push(mkSphere('Plastic', 55, 24, 45, 24, 5, 0.15, 0.3, 0.85, 0.05, 10));
+  } else {
+    sky = true;
+    planes.push(mkPlane(1, 0, 0, 1, 0, -INF, INF, -INF, INF, 0.75, 0.75, 0.75, 0, 1, true));
+    spheres.push(mkSphere('Glass', -168, 20, 0, 20, 3, 0.97, 1.0, 0.98, 0, 10));
+    for (let i = 0; i < 6; i++) {
+      spheres.push(mkSphere('Metal r=' + (i * 0.2).toFixed(1), (i - 2.5 + 0.5) * 48 - 24, 20, 0, 20, 2, 0.95, 0.8, 0.5, i * 0.2, 10));
+    }
+    spheres.push(mkSphere('Diffuse', 168, 20, 0, 20, 0, 0.8, 0.25, 0.25, 0, 10));
+  }
+  return { spheres, planes, light, sky };
+}
+
+// ---------- Camera ----------
+const cam = { yaw: 0, pitch: 0, dist: 400, tx: 0, ty: 100, tz: 0 };
+let cpx = 0, cpy = 0, cpz = 0, fx = 0, fy = 0, fz = -1, rx = 1, ry = 0, rz = 0, ux = 0, uy = 1, uz = 0;
+
+function defaultCamera() {
+  if (preset === 0) { cam.yaw = 0; cam.pitch = 0; cam.dist = 400; cam.tx = 0; cam.ty = 100; cam.tz = 0; }
+  else { cam.yaw = 0; cam.pitch = 0.18; cam.dist = 440; cam.tx = 0; cam.ty = 20; cam.tz = 0; }
+  focusDist = cam.dist;
+  syncFocusUI();
+}
+function updateCamera() {
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  cpx = cam.tx + cam.dist * Math.sin(cam.yaw) * cp;
+  cpy = cam.ty + cam.dist * sp;
+  cpz = cam.tz + cam.dist * Math.cos(cam.yaw) * cp;
+  let l = Math.hypot(cam.tx - cpx, cam.ty - cpy, cam.tz - cpz);
+  fx = (cam.tx - cpx) / l; fy = (cam.ty - cpy) / l; fz = (cam.tz - cpz) / l;
+  // right = normalize(cross(f, up(0,1,0))) = (-fz, 0, fx)
+  rx = -fz; ry = 0; rz = fx;
+  l = Math.hypot(rx, rz); rx /= l; rz /= l;
+  // up = cross(right, forward)
+  ux = ry * fz - rz * fy; uy = rz * fx - rx * fz; uz = rx * fy - ry * fx;
+}
+
+// ---------- Intersection ----------
+let hT = 0, hNx = 0, hNy = 0, hNz = 0, hObj = null;
+let rayCount = 0;
+
+function intersect(ox, oy, oz, dx, dy, dz, tmax, any) {
+  rayCount++;
+  let best = tmax, obj = null;
+  const sp = scene.spheres;
+  for (let i = 0; i < sp.length; i++) {
+    const s = sp[i];
+    const ex = ox - s.x, ey = oy - s.y, ez = oz - s.z;
+    const b = ex * dx + ey * dy + ez * dz;
+    const c = ex * ex + ey * ey + ez * ez - s.r2;
+    const disc = b * b - c;
+    if (disc < 0) continue;
+    const sq = Math.sqrt(disc);
+    let t = -b - sq;
+    if (t < EPS) t = -b + sq;
+    if (t >= EPS && t < best) {
+      best = t; obj = s;
+      if (any) return true;
+    }
+  }
+  const pl = scene.planes;
+  for (let i = 0; i < pl.length; i++) {
+    const p = pl[i];
+    let dA, oA, u, v;
+    const a = p.axis;
+    if (a === 0) { dA = dx; oA = ox; } else if (a === 1) { dA = dy; oA = oy; } else { dA = dz; oA = oz; }
+    if (dA === 0) continue;
+    const t = (p.pos - oA) / dA;
+    if (t < EPS || t >= best) continue;
+    if (a === 0) { u = oy + dy * t; v = oz + dz * t; }
+    else if (a === 1) { u = ox + dx * t; v = oz + dz * t; }
+    else { u = ox + dx * t; v = oy + dy * t; }
+    if (u < p.u0 || u > p.u1 || v < p.v0 || v > p.v1) continue;
+    best = t; obj = p;
+    if (any) return true;
+  }
+  if (!obj) return false;
+  hT = best; hObj = obj;
+  if (obj.sph) {
+    hNx = (ox + dx * best - obj.x) / obj.rad;
+    hNy = (oy + dy * best - obj.y) / obj.rad;
+    hNz = (oz + dz * best - obj.z) / obj.rad;
+  } else { hNx = obj.nx; hNy = obj.ny; hNz = obj.nz; }
+  return true;
+}
+
+// ---------- Sky ----------
+let SR = 0, SG = 0, SB = 0;
+const SUNX = 0.5 / 0.8631, SUNY = 0.55 / 0.8631, SUNZ = 0.45 / 0.8631;
+function skyColor(dx, dy, dz) {
+  let t = dy; if (t < 0) t = 0; if (t > 1) t = 1;
+  t = Math.sqrt(t);
+  SR = 0.85 + (0.25 - 0.85) * t; SG = 0.92 + (0.45 - 0.92) * t; SB = 1.0 + (0.9 - 1.0) * t;
+  const s = SUNX * dx + SUNY * dy + SUNZ * dz;
+  if (s > 0) {
+    const s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s64 = s16 * s16 * s16 * s16;
+    const g = s8 * 0.3 + s64 * s64 * s64 * 0 + s64 * s64 * 6;
+    SR += g * 1.0; SG += g * 0.9; SB += g * 0.7;
+  }
+}
+
+// ---------- Random helpers ----------
+let RX = 0, RY = 0, RZ = 0;
+function randInSphere() {
+  let x, y, z;
+  do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; } while (x * x + y * y + z * z > 1);
+  RX = x; RY = y; RZ = z;
+}
+
+// ---------- Next event estimation (area light quad facing down) ----------
+let NR = 0, NG = 0, NB = 0;
+function nee(px, py, pz, nx, ny, nz) {
+  NR = NG = NB = 0;
+  const L = scene.light;
+  if (!L) return;
+  const lx = L.u0 + rnd() * (L.u1 - L.u0), lz = L.v0 + rnd() * (L.v1 - L.v0), ly = L.pos;
+  let vx = lx - px, vy = ly - py, vz = lz - pz;
+  const d2 = vx * vx + vy * vy + vz * vz, d = Math.sqrt(d2);
+  vx /= d; vy /= d; vz /= d;
+  const cs = nx * vx + ny * vy + nz * vz;
+  const cl = vy; // light normal (0,-1,0) dotted with -w
+  if (cs <= 0 || cl <= 0) return;
+  if (intersect(px + nx * OFF, py + ny * OFF, pz + nz * OFF, vx, vy, vz, d - 0.1, true)) return;
+  const f = cs * cl / d2 * L.area * L.k / Math.PI;
+  NR = L.r * f; NG = L.g * f; NB = L.b * f;
+}
+
+// ---------- Radiance estimation ----------
+let LR = 0, LG = 0, LB = 0;
+function trace(ox, oy, oz, dx, dy, dz) {
+  let tr = 1, tg = 1, tb = 1, lr = 0, lg = 0, lb = 0, spec = true;
+  for (let depth = 0; depth <= maxDepth; depth++) {
+    if (!intersect(ox, oy, oz, dx, dy, dz, 1e30, false)) {
+      if (scene.sky) { skyColor(dx, dy, dz); lr += tr * SR; lg += tg * SG; lb += tb * SB; }
+      break;
+    }
+    const obj = hObj, t = hT;
+    let nx = hNx, ny = hNy, nz = hNz;
+    const px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t;
+    let cosd = nx * dx + ny * dy + nz * dz;
+    let inside = false;
+    if (cosd > 0) { nx = -nx; ny = -ny; nz = -nz; cosd = -cosd; inside = true; }
+    const cosi = -cosd;
+    const type = obj.type;
+
+    if (type === 4) {
+      if (obj !== scene.light || spec) {
+        const k = obj.k;
+        lr += tr * obj.r * k; lg += tg * obj.g * k; lb += tb * obj.b * k;
+      }
+      break;
+    }
+
+    let ar = obj.r, ag = obj.g, ab = obj.b;
+    if (obj.checker) {
+      if ((Math.floor(px / 40) + Math.floor(pz / 40)) & 1) { ar *= 0.4; ag *= 0.4; ab *= 0.4; }
+    }
+
+    let diffuse = false, alive = true;
+    if (type === 0) {
+      diffuse = true;
+    } else if (type === 1) {
+      dx += 2 * cosi * nx; dy += 2 * cosi * ny; dz += 2 * cosi * nz;
+      ox = px + nx * OFF; oy = py + ny * OFF; oz = pz + nz * OFF;
+      tr *= ar; tg *= ag; tb *= ab; spec = true;
+    } else if (type === 2 || type === 5) {
+      let doSpec = true;
+      if (type === 5) {
+        const m = 1 - cosi, m2 = m * m;
+        const F = 0.04 + 0.96 * m2 * m2 * m;
+        doSpec = rnd() < F;
+      }
+      if (doSpec) {
+        let rx_ = dx + 2 * cosi * nx, ry_ = dy + 2 * cosi * ny, rz_ = dz + 2 * cosi * nz;
+        if (obj.rough > 0) {
+          randInSphere();
+          rx_ += obj.rough * RX; ry_ += obj.rough * RY; rz_ += obj.rough * RZ;
+          const l = Math.sqrt(rx_ * rx_ + ry_ * ry_ + rz_ * rz_);
+          rx_ /= l; ry_ /= l; rz_ /= l;
+        }
+        if (rx_ * nx + ry_ * ny + rz_ * nz <= 0) alive = false;
+        else {
+          dx = rx_; dy = ry_; dz = rz_;
+          ox = px + nx * OFF; oy = py + ny * OFF; oz = pz + nz * OFF;
+          if (type === 2) { tr *= ar; tg *= ag; tb *= ab; }
+          spec = true;
+        }
+      } else diffuse = true;
+    } else if (type === 3) {
+      const eta = inside ? 1.5 : 1 / 1.5;
+      const s2 = eta * eta * (1 - cosi * cosi);
+      let refl = false, cost = 0;
+      if (s2 >= 1) refl = true;
+      else {
+        cost = Math.sqrt(1 - s2);
+        const c = inside ? cost : cosi;
+        const m = 1 - c, m2 = m * m;
+        const F = 0.04 + 0.96 * m2 * m2 * m;
+        refl = rnd() < F;
+      }
+      if (refl) {
+        dx += 2 * cosi * nx; dy += 2 * cosi * ny; dz += 2 * cosi * nz;
+        ox = px + nx * OFF; oy = py + ny * OFF; oz = pz + nz * OFF;
+      } else {
+        const k = eta * cosi - cost;
+        dx = eta * dx + k * nx; dy = eta * dy + k * ny; dz = eta * dz + k * nz;
+        ox = px - nx * OFF; oy = py - ny * OFF; oz = pz - nz * OFF;
+        if (!inside) { tr *= ar; tg *= ag; tb *= ab; }
+      }
+      spec = true;
+    }
+
+    if (diffuse) {
+      nee(px, py, pz, nx, ny, nz);
+      lr += tr * ar * NR; lg += tg * ag * NG; lb += tb * ab * NB;
+      tr *= ar; tg *= ag; tb *= ab;
+      // cosine-weighted hemisphere sample
+      const u1 = rnd(), u2 = rnd();
+      const r = Math.sqrt(u1), phi = 6.283185307179586 * u2;
+      const lx = r * Math.cos(phi), ly = r * Math.sin(phi), lz = Math.sqrt(1 - u1);
+      let ax, ay, az;
+      if (Math.abs(nx) > 0.9) { ax = 0; ay = 1; az = 0; } else { ax = 1; ay = 0; az = 0; }
+      // tangent = normalize(cross(a, n))
+      let tx = ay * nz - az * ny, ty = az * nx - ax * nz, tz = ax * ny - ay * nx;
+      const tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      tx /= tl; ty /= tl; tz /= tl;
+      const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
+      dx = tx * lx + bx * ly + nx * lz;
+      dy = ty * lx + by * ly + ny * lz;
+      dz = tz * lx + bz * ly + nz * lz;
+      ox = px + nx * OFF; oy = py + ny * OFF; oz = pz + nz * OFF;
+      spec = false;
+    }
+    if (!alive) break;
+
+    if (depth > 3) {
+      let q = Math.max(tr, tg, tb);
+      if (q < 0.1) q = 0.1; if (q > 0.95) q = 0.95;
+      if (rnd() > q) break;
+      tr /= q; tg /= q; tb /= q;
+    }
+  }
+  // light firefly clamp
+  if (lr > CLAMP_L) lr = CLAMP_L;
+  if (lg > CLAMP_L) lg = CLAMP_L;
+  if (lb > CLAMP_L) lb = CLAMP_L;
+  LR = lr; LG = lg; LB = lb;
+}
+
+// ---------- Render state ----------
+let W = 320, H = 240;
+let accum, avg, rowSamples, imgData;
+let nextRow = 0, rowsDone = 0, t0 = performance.now();
+
+function allocBuffers() {
+  W = Math.round(BASE_W * resScale); H = Math.round(BASE_H * resScale);
+  canvas.width = W; canvas.height = H;
+  accum = new Float32Array(W * H * 3);
+  avg = new Float32Array(W * H * 3);
+  rowSamples = new Uint32Array(H);
+  imgData = ctx.createImageData(W, H);
+  const d = imgData.data;
+  for (let i = 3; i < d.length; i += 4) d[i] = 255;
+  resetAccum();
+  fitCanvas();
+}
+function resetAccum() {
+  accum.fill(0);
+  rowSamples.fill(0);
+  nextRow = 0; rowsDone = 0; rayCount = 0;
+  t0 = performance.now();
+}
+
+function renderRow(y) {
+  const base = y * W * 3;
+  const useDof = dofOn && aperture > 0;
+  for (let x = 0; x < W; x++) {
+    const nxp = ((x + rnd()) / W * 2 - 1) * ASPECT * TAN_H;
+    const nyp = (1 - (y + rnd()) / H * 2) * TAN_H;
+    let dx = fx + rx * nxp + ux * nyp, dy = fy + ry * nxp + uy * nyp, dz = fz + rz * nxp + uz * nyp;
+    let ox = cpx, oy = cpy, oz = cpz;
+    if (useDof) {
+      const r = Math.sqrt(rnd()) * aperture, a = 6.283185307179586 * rnd();
+      const lx = r * Math.cos(a), ly = r * Math.sin(a);
+      const gx = cpx + dx * focusDist, gy = cpy + dy * focusDist, gz = cpz + dz * focusDist;
+      ox = cpx + rx * lx + ux * ly; oy = cpy + ry * lx + uy * ly; oz = cpz + rz * lx + uz * ly;
+      dx = gx - ox; dy = gy - oy; dz = gz - oz;
+    }
+    const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    trace(ox, oy, oz, dx / l, dy / l, dz / l);
+    const i = base + x * 3;
+    accum[i] += LR; accum[i + 1] += LG; accum[i + 2] += LB;
+  }
+}
+
+// ---------- Display ----------
+function toneMap(v) {
+  v *= 0.6; // exposure
+  v = (v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14); // ACES fit
+  if (v < 0) v = 0; if (v > 1) v = 1;
+  return Math.pow(v, 1 / 2.2) * 255;
+}
+function minSamples() {
+  let m = Infinity;
+  for (let y = 0; y < H; y++) if (rowSamples[y] < m) m = rowSamples[y];
+  return m === Infinity ? 0 : m;
+}
+function display(minS) {
+  for (let y = 0; y < H; y++) {
+    const rs = rowSamples[y], inv = rs ? 1 / rs : 0;
+    const b = y * W * 3, e = b + W * 3;
+    for (let i = b; i < e; i++) avg[i] = accum[i] * inv;
+  }
+  const out = imgData.data;
+  const blur = denoise && minS < 8;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3, o = (y * W + x) * 4;
+      let r = avg[i], g = avg[i + 1], b = avg[i + 2];
+      if (blur) {
+        let sr = 0, sg = 0, sb = 0, n = 0;
+        for (let yy = y - 1; yy <= y + 1; yy++) {
+          if (yy < 0 || yy >= H) continue;
+          for (let xx = x - 1; xx <= x + 1; xx++) {
+            if (xx < 0 || xx >= W) continue;
+            const j = (yy * W + xx) * 3;
+            sr += avg[j]; sg += avg[j + 1]; sb += avg[j + 2]; n++;
+          }
+        }
+        r = 0.25 * r + 0.75 * sr / n; g = 0.25 * g + 0.75 * sg / n; b = 0.25 * b + 0.75 * sb / n;
+      }
+      out[o] = toneMap(r); out[o + 1] = toneMap(g); out[o + 2] = toneMap(b);
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+function fmt(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'G';
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return n.toFixed(0);
+}
+function fmtTime(ms) {
+  const s = ms / 1000, m = Math.floor(s / 60);
+  return (m ? m + 'm ' : '') + (s - m * 60).toFixed(1) + 's';
+}
+
+function frame() {
+  const start = performance.now();
+  do {
+    renderRow(nextRow);
+    rowSamples[nextRow]++;
+    rowsDone++;
+    nextRow = (nextRow + 1) % H;
+  } while (performance.now() - start < 12);
+  const minS = minSamples();
+  display(minS);
+  const now = performance.now();
+  const el = Math.max(1, now - t0) / 1000;
+  statsEl.textContent = 'samples/px: ' + minS + '  |  samples/s: ' + fmt(rowsDone / H / el) +
+    '  |  rays/s: ' + fmt(rayCount / el) + '  |  elapsed: ' + fmtTime(now - t0) +
+    '  |  ' + W + 'x' + H;
+  requestAnimationFrame(frame);
+}
+
+// ---------- Canvas fitting ----------
+function fitCanvas() {
+  const aw = view.clientWidth, ah = view.clientHeight;
+  if (aw < 2 || ah < 2) return;
+  let w = aw, h = aw * BASE_H / BASE_W;
+  if (h > ah) { h = ah; w = ah * BASE_W / BASE_H; }
+  canvas.style.width = Math.floor(w) + 'px';
+  canvas.style.height = Math.floor(h) + 'px';
+}
+window.addEventListener('resize', fitCanvas);
+if (window.ResizeObserver) new ResizeObserver(fitCanvas).observe(view);
+
+// ---------- UI sync ----------
+function syncFocusUI() {
+  const f = Math.max(20, Math.min(1500, focusDist));
+  $('focus').value = f; $('focusV').textContent = Math.round(f);
+}
+
+function showMaterial() {
+  if (!selected) { $('matNone').style.display = ''; $('matEd').style.display = 'none'; return; }
+  $('matNone').style.display = 'none'; $('matEd').style.display = '';
+  $('matName').textContent = 'Selected: ' + selected.name;
+  $('mType').value = selected.type;
+  $('mColor').value = rgbToHex(selected.r, selected.g, selected.b);
+  $('mRough').value = selected.rough;
+  $('mRoughV').textContent = selected.rough.toFixed(2);
+}
+function rgbToHex(r, g, b) {
+  const h = v => ('0' + Math.max(0, Math.min(255, Math.round(v * 255))).toString(16)).slice(-2);
+  return '#' + h(r) + h(g) + h(b);
+}
+
+function loadPreset(p) {
+  preset = p;
+  scene = buildScene(p);
+  selected = null;
+  defaultCamera();
+  updateCamera();
+  showMaterial();
+  resetAccum();
+}
+
+$('preset').addEventListener('change', e => loadPreset(parseInt(e.target.value, 10)));
+$('depth').addEventListener('input', e => {
+  maxDepth = parseInt(e.target.value, 10); $('depthV').textContent = maxDepth; resetAccum();
+});
+$('res').addEventListener('change', e => { resScale = parseFloat(e.target.value); allocBuffers(); });
+$('denoise').addEventListener('change', e => { denoise = e.target.checked; });
+$('dof').addEventListener('change', e => { dofOn = e.target.checked; resetAccum(); });
+$('aperture').addEventListener('input', e => {
+  aperture = parseFloat(e.target.value); $('apertureV').textContent = aperture.toFixed(1); resetAccum();
+});
+$('focus').addEventListener('input', e => {
+  focusDist = parseFloat(e.target.value); $('focusV').textContent = Math.round(focusDist); resetAccum();
+});
+$('resetCam').addEventListener('click', () => { defaultCamera(); updateCamera(); resetAccum(); });
+$('savePng').addEventListener('click', () => {
+  canvas.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'pathtrace.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'image/png');
+});
+
+// material editor
+$('mType').addEventListener('change', e => {
+  if (!selected) return;
+  selected.type = parseInt(e.target.value, 10);
+  resetAccum();
+});
+$('mColor').addEventListener('input', e => {
+  if (!selected) return;
+  const h = e.target.value;
+  selected.r = parseInt(h.slice(1, 3), 16) / 255;
+  selected.g = parseInt(h.slice(3, 5), 16) / 255;
+  selected.b = parseInt(h.slice(5, 7), 16) / 255;
+  resetAccum();
+});
+$('mRough').addEventListener('input', e => {
+  if (!selected) return;
+  selected.rough = parseFloat(e.target.value);
+  $('mRoughV').textContent = selected.rough.toFixed(2);
+  resetAccum();
+});
+
+// ---------- Mouse interaction ----------
+let dragging = false, lastX = 0, lastY = 0, startX = 0, startY = 0, moved = 0;
+
+canvas.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  dragging = true; lastX = startX = e.clientX; lastY = startY = e.clientY; moved = 0;
+  canvas.style.cursor = 'grabbing';
+  e.preventDefault();
+});
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  moved = Math.max(moved, Math.hypot(e.clientX - startX, e.clientY - startY));
+  if (dx === 0 && dy === 0) return;
+  if (moved < 4) return;
+  if (e.shiftKey) {
+    const rect = canvas.getBoundingClientRect();
+    const s = cam.dist * TAN_H * 2 / Math.max(1, rect.height);
+    cam.tx += (-rx * dx + ux * dy) * s;
+    cam.ty += (-ry * dx + uy * dy) * s;
+    cam.tz += (-rz * dx + uz * dy) * s;
+  } else {
+    cam.yaw -= dx * 0.005;
+    cam.pitch += dy * 0.005;
+    cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch));
+  }
+  updateCamera();
+  resetAccum();
+});
+window.addEventListener('mouseup', e => {
+  if (!dragging) return;
+  dragging = false;
+  canvas.style.cursor = 'grab';
+  if (moved < 4) pick(e.clientX, e.clientY);
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.dist = Math.max(50, Math.min(2000, cam.dist * Math.exp(e.deltaY * 0.001)));
+  updateCamera();
+  resetAccum();
+}, { passive: false });
+
+function pick(cx, cy) {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
+  const px = (cx - rect.left) / rect.width, py = (cy - rect.top) / rect.height;
+  if (px < 0 || px > 1 || py < 0 || py > 1) return;
+  const nxp = (px * 2 - 1) * ASPECT * TAN_H, nyp = (1 - py * 2) * TAN_H;
+  let dx = fx + rx * nxp + ux * nyp, dy = fy + ry * nxp + uy * nyp, dz = fz + rz * nxp + uz * nyp;
+  const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  dx /= l; dy /= l; dz /= l;
+  const saved = rayCount;
+  const hit = intersect(cpx, cpy, cpz, dx, dy, dz, 1e30, false);
+  rayCount = saved;
+  if (hit) {
+    selected = hObj.sph ? hObj : null;
+    if (dofOn) {
+      focusDist = hT * (dx * fx + dy * fy + dz * fz);
+      syncFocusUI();
+      resetAccum();
+    }
+  } else selected = null;
+  showMaterial();
+}
+
+// ---------- Init ----------
+loadPreset(0);
+allocBuffers();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

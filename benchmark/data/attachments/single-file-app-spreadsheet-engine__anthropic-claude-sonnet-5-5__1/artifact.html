@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Spreadsheet</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:13px system-ui,Arial,sans-serif;display:flex;flex-direction:column;height:100vh;background:#f3f4f6;color:#111}
+#bar{display:flex;gap:6px;padding:6px;background:#fff;border-bottom:1px solid #ccc;flex-wrap:wrap;align-items:center}
+button{padding:4px 10px;border:1px solid #bbb;background:#f8f8f8;border-radius:4px;cursor:pointer}
+button:hover:not(:disabled){background:#e8eefc}button:disabled{opacity:.4;cursor:default}
+#fxrow{display:flex;gap:6px;padding:4px 6px;background:#fff;border-bottom:1px solid #ccc;align-items:center}
+#name{width:90px;text-align:center;font-weight:600}
+#fx{flex:1;font:13px monospace;padding:4px}
+#err{padding:3px 8px;background:#fff;color:#b00020;min-height:22px;border-bottom:1px solid #ccc;font-size:12px}
+#main{flex:1;display:flex;min-height:0}
+#wrap{flex:1;overflow:auto;background:#fff}
+table{border-collapse:separate;border-spacing:0;table-layout:fixed}
+th,td{border-right:1px solid #ddd;border-bottom:1px solid #ddd;height:24px;padding:0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+td{width:90px;min-width:90px;max-width:90px;position:relative}
+th{background:#f0f0f0;font-weight:600;text-align:center;position:sticky;top:0;z-index:2;cursor:pointer;user-select:none}
+th.rh{left:0;z-index:3;width:44px;min-width:44px}
+thead th.corner{left:0;z-index:4;width:44px;min-width:44px}
+th.hl{background:#d3e3fd}
+td.num{text-align:right}td.err{color:#b00020;font-weight:600;text-align:center;background:#fff1f1}
+td.rng{background:#e8f0fe}td.rng.err{background:#fbe0e0}
+td.act{outline:2px solid #1a73e8;outline-offset:-2px;z-index:1}
+td input{position:absolute;inset:0;width:100%;height:100%;border:2px solid #1a73e8;font:inherit;padding:0 3px;outline:none;background:#fff;z-index:5}
+#side{width:260px;background:#fff;border-left:1px solid #ccc;overflow:auto;padding:8px;font-size:12px}
+#side h4{margin:0 0 6px}
+#side .it{padding:3px;border-bottom:1px solid #eee;cursor:pointer}#side .it:hover{background:#eef}
+#status{padding:3px 8px;background:#fff;border-top:1px solid #ccc;font-size:12px;color:#444}
+#modal{position:fixed;inset:0;background:#0006;display:none;align-items:center;justify-content:center;z-index:50}
+#box{background:#fff;padding:14px;border-radius:6px;width:560px;max-width:95vw}
+#box textarea{width:100%;height:240px;font:12px monospace}
+</style></head><body>
+<div id="bar">
+<button id="bUndo">Undo</button><button id="bRedo">Redo</button>
+<button id="bCopy">Copy</button><button id="bCut">Cut</button><button id="bPaste">Paste</button><button id="bClear">Clear</button>
+<button id="bImport">Import CSV…</button><button id="bExport">Export CSV…</button><button id="bReset">Clear sheet</button>
+</div>
+<div id="fxrow"><input id="name" readonly><b>fx</b><input id="fx" placeholder="Value or =formula" spellcheck="false"></div>
+<div id="err"></div>
+<div id="main"><div id="wrap"><table id="t"></table></div>
+<div id="side"><h4>Errors</h4><div id="errs"></div></div></div>
+<div id="status"></div>
+<div id="modal"><div id="box"><h3 id="mt"></h3><textarea id="ta" spellcheck="false"></textarea>
+<div style="margin-top:8px;display:flex;gap:6px;align-items:center"><button id="mOk"></button><button id="mCopy">Copy text</button><label id="mOpt" style="display:none"><input type="checkbox" id="mForm" checked> include formulas (otherwise values)</label><span style="flex:1"></span><button id="mCancel">Close</button></div></div></div>
+<script>
+"use strict";
+const COLS=26,ROWS=100,LS="sheet_v1";
+const colName=c=>String.fromCharCode(65+c), keyOf=(c,r)=>colName(c)+(r+1);
+class CellErr{constructor(code,msg){this.code=code;this.msg=msg}}
+// ---------- Parser ----------
+function tokenize(s){
+  const t=[];let i=0;
+  while(i<s.length){
+    const ch=s[i];
+    if(/\s/.test(ch)){i++;continue}
+    if(/[0-9.]/.test(ch)){const m=/^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(s.slice(i));if(!m)throw new CellErr("#ERROR","Bad number at position "+i);t.push({k:"num",v:parseFloat(m[0])});i+=m[0].length;continue}
+    if(ch=='"'){let j=i+1,o="";for(;;){if(j>=s.length)throw new CellErr("#ERROR","Unterminated string");if(s[j]=='"'){if(s[j+1]=='"'){o+='"';j+=2;continue}break}o+=s[j++]}t.push({k:"str",v:o});i=j+1;continue}
+    if(/[A-Za-z_$]/.test(ch)){const m=/^[A-Za-z_$][A-Za-z0-9_$]*/.exec(s.slice(i))[0];t.push({k:"id",v:m});i+=m.length;continue}
+    const two=s.substr(i,2);
+    if(["<=",">=","<>"].includes(two)){t.push({k:"op",v:two});i+=2;continue}
+    if("+-*/^()<>=,:".includes(ch)){t.push({k:"op",v:ch});i++;continue}
+    throw new CellErr("#ERROR","Unexpected character '"+ch+"' at position "+(i+1));
+  }
+  return t;
+}
+function parseRef(id){
+  const m=/^\$?([A-Za-z]+)\$?(\d+)$/.exec(id);if(!m)return null;
+  const letters=m[1].toUpperCase(),row=parseInt(m[2],10);
+  if(letters.length!==1||row<1||row>ROWS)return {bad:true,text:id};
+  return {c:letters.charCodeAt(0)-65,r:row-1};
+}
+function parse(src){
+  const tk=tokenize(src);let p=0;
+  const peek=()=>tk[p],isOp=v=>tk[p]&&tk[p].k=="op"&&tk[p].v==v;
+  function expect(v){if(!isOp(v))throw new CellErr("#ERROR","Expected '"+v+"'"+(tk[p]?" but found '"+tk[p].v+"'":" but formula ended"));p++}
+  function cmp(){let l=add();while(tk[p]&&tk[p].k=="op"&&["=","<>","<",">","<=",">="].includes(tk[p].v)){const op=tk[p++].v;l={t:"bin",op,l,r:add()}}return l}
+  function add(){let l=mul();while(isOp("+")||isOp("-")){const op=tk[p++].v;l={t:"bin",op,l,r:mul()}}return l}
+  function mul(){let l=un();while(isOp("*")||isOp("/")){const op=tk[p++].v;l={t:"bin",op,l,r:un()}}return l}
+  function un(){if(isOp("-")){p++;return {t:"neg",e:un()}}if(isOp("+")){p++;return un()}return pow()}
+  function pow(){const b=prim();if(isOp("^")){p++;return {t:"bin",op:"^",l:b,r:un()}}return b}
+  function prim(){
+    const x=tk[p];if(!x)throw new CellErr("#ERROR","Formula ended unexpectedly");
+    if(x.k=="num"){p++;return {t:"lit",v:x.v}}
+    if(x.k=="str"){p++;return {t:"lit",v:x.v}}
+    if(isOp("(")){p++;const e=cmp();expect(")");return e}
+    if(x.k=="id"){
+      p++;
+      if(isOp("(")){p++;const args=[];if(!isOp(")")){for(;;){args.push(cmp());if(isOp(",")){p++;continue}break}}expect(")");return {t:"fn",name:x.v.toUpperCase(),args}}
+      const a=parseRef(x.v);if(!a)throw new CellErr("#ERROR","Unknown name '"+x.v+"'");
+      if(isOp(":")){p++;const y=tk[p];if(!y||y.k!="id")throw new CellErr("#ERROR","Range needs an end cell after ':'");p++;const b=parseRef(y.v);if(!b)throw new CellErr("#ERROR","Bad range end '"+y.v+"'");return {t:"range",a,b}}
+      return {t:"ref",a};
+    }
+    throw new CellErr("#ERROR","Unexpected '"+x.v+"'");
+  }
+  const e=cmp();if(p<tk.length)throw new CellErr("#ERROR","Unexpected '"+tk[p].v+"'");return e;
+}
+function collectRefs(n,set){
+  if(!n)return;
+  if(n.t=="ref"){if(!n.a.bad)set.add(keyOf(n.a.c,n.a.r))}
+  else if(n.t=="range"){if(!n.a.bad&&!n.b.bad){for(let c=Math.min(n.a.c,n.b.c);c<=Math.max(n.a.c,n.b.c);c++)for(let r=Math.min(n.a.r,n.b.r);r<=Math.max(n.a.r,n.b.r);r++)set.add(keyOf(c,r))}}
+  else if(n.t=="bin"){collectRefs(n.l,set);collectRefs(n.r,set)}
+  else if(n.t=="neg")collectRefs(n.e,set);
+  else if(n.t=="fn")n.args.forEach(a=>collectRefs(a,set));
+}
+// ---------- Model ----------
+const raws=new Map(), vals=new Map(), asts=new Map(); // asts: key -> {ast}|{err}
+const deps=new Map(), rev=new Map();
+function getRaw(k){return raws.has(k)?raws.get(k):""}
+function literal(raw){const s=raw.trim();if(s!==""&&!isNaN(Number(s))&&isFinite(Number(s)))return Number(s);return raw}
+function readVal(k){const v=vals.get(k);if(v instanceof CellErr)throw v;return v===undefined?null:v}
+function num(v){
+  if(v instanceof CellErr)throw v;
+  if(v===null||v==="")return 0;if(typeof v=="boolean")return v?1:0;
+  if(typeof v=="number")return v;
+  const n=Number(v);if(isNaN(n))throw new CellErr("#ERROR","Text \""+v+"\" cannot be used as a number");return n;
+}
+function rangeCells(n){
+  if(n.a.bad||n.b.bad)throw new CellErr("#REF","Invalid cell in range: "+(n.a.bad?n.a.text:n.b.text));
+  const o=[];for(let c=Math.min(n.a.c,n.b.c);c<=Math.max(n.a.c,n.b.c);c++)for(let r=Math.min(n.a.r,n.b.r);r<=Math.max(n.a.r,n.b.r);r++)o.push(keyOf(c,r));return o;
+}
+function ev(n){
+  switch(n.t){
+    case "lit":return n.v;
+    case "ref":if(n.a.bad)throw new CellErr("#REF","Invalid cell reference '"+n.a.text+"' (valid: A1 to Z100)");return readVal(keyOf(n.a.c,n.a.r));
+    case "range":throw new CellErr("#ERROR","A range can only be used inside a function");
+    case "neg":return -num(ev(n.e));
+    case "bin":{
+      const a=ev(n.l),b=ev(n.r);
+      switch(n.op){
+        case "+":return num(a)+num(b);case "-":return num(a)-num(b);case "*":return num(a)*num(b);
+        case "/":{const d=num(b);if(d===0)throw new CellErr("#DIV/0","Division by zero");return num(a)/d}
+        case "^":{const r=Math.pow(num(a),num(b));if(!isFinite(r))throw new CellErr("#ERROR","Power result is not a finite number");return r}
+        default:{
+          let x=a===null?(typeof b=="string"?"":0):a,y=b===null?(typeof a=="string"?"":0):b;
+          if(typeof x!=typeof y){x=typeof x=="string"?x:String(x);y=String(y)}
+          switch(n.op){case "=":return typeof x=="string"?x.toLowerCase()===y.toLowerCase():x===y;case "<>":return typeof x=="string"?x.toLowerCase()!==y.toLowerCase():x!==y;
+          case "<":return x<y;case ">":return x>y;case "<=":return x<=y;case ">=":return x>=y}
+        }
+      }
+    }
+    case "fn":return callFn(n);
+  }
+}
+function collect(args){
+  const out=[];
+  for(const a of args){
+    if(a.t=="range"){for(const k of rangeCells(a)){const v=readVal(k);if(typeof v=="number")out.push(v)}}
+    else{const v=ev(a);if(v===null)continue;if(typeof v=="string"&&a.t=="ref")continue;out.push(num(v))}
+  }
+  return out;
+}
+function callFn(n){
+  const f=n.name,a=n.args;
+  if(f=="IF"){if(a.length<2||a.length>3)throw new CellErr("#ERROR","IF needs 2 or 3 arguments");
+    const c=ev(a[0]);const t=typeof c=="string"?(c!==""):!!num(c);
+    if(t)return ev(a[1]);return a.length>2?ev(a[2]):false}
+  if(!["SUM","AVG","MIN","MAX","COUNT"].includes(f))throw new CellErr("#ERROR","Unknown function "+f);
+  if(a.length<1)throw new CellErr("#ERROR",f+" needs at least one argument");
+  const v=collect(a);
+  switch(f){
+    case "SUM":return v.reduce((x,y)=>x+y,0);
+    case "COUNT":return v.length;
+    case "AVG":if(!v.length)throw new CellErr("#DIV/0","AVG of no numbers (division by zero)");return v.reduce((x,y)=>x+y,0)/v.length;
+    case "MIN":return v.length?Math.min(...v):0;
+    case "MAX":return v.length?Math.max(...v):0;
+  }
+}
+function evalCell(k){
+  const raw=getRaw(k);
+  if(raw===""){vals.delete(k);return}
+  if(raw[0]!="="){vals.set(k,literal(raw));return}
+  const e=asts.get(k);
+  if(e.err){vals.set(k,e.err);return}
+  try{let v=ev(e.ast);if(v instanceof CellErr)throw v;vals.set(k,v)}
+  catch(x){if(x instanceof CellErr)vals.set(k,x);else if(x instanceof RangeError)vals.set(k,new CellErr("#ERROR","Formula too deeply nested"));else throw x}
+}
+// ---------- Dependency graph & recalculation ----------
+let lastRecalc=[];
+function setRaw(k,raw){
+  const old=deps.get(k);
+  if(old){for(const d of old){const s=rev.get(d);if(s){s.delete(k);if(!s.size)rev.delete(d)}}deps.delete(k)}
+  asts.delete(k);
+  if(raw==="")raws.delete(k);else raws.set(k,raw);
+  if(raw[0]=="="){
+    try{const ast=parse(raw.slice(1));asts.set(k,{ast});const s=new Set();collectRefs(ast,s);deps.set(k,s);
+      for(const d of s){if(!rev.has(d))rev.set(d,new Set());rev.get(d).add(k)}}
+    catch(x){if(x instanceof CellErr)asts.set(k,{err:x});else asts.set(k,{err:new CellErr("#ERROR","Cannot parse formula")})}
+  }
+}
+function recalc(changed){
+  const affected=new Set(),st=[...changed];
+  while(st.length){const k=st.pop();if(affected.has(k))continue;affected.add(k);const r=rev.get(k);if(r)for(const d of r)st.push(d)}
+  const indeg=new Map(),queue=[],done=new Set();
+  for(const k of affected){let n=0;const d=deps.get(k);if(d)for(const x of d)if(affected.has(x))n++;indeg.set(k,n);if(!n)queue.push(k)}
+  const release=k=>{const r=rev.get(k);if(r)for(const d of r)if(affected.has(d)&&!done.has(d)){const n=indeg.get(d)-1;indeg.set(d,n);if(n==0)queue.push(d)}};
+  for(;;){
+    while(queue.length){const k=queue.shift();if(done.has(k))continue;evalCell(k);done.add(k);release(k)}
+    if(done.size>=affected.size)break;
+    const rem=[...affected].filter(k=>!done.has(k));
+    const remSet=new Set(rem),cyc=findCycles(rem,remSet);
+    if(!cyc.length){for(const k of rem){vals.set(k,new CellErr("#CYCLE","Circular dependency"));done.add(k)}break}
+    for(const comp of cyc){const path=comp.slice().sort(cmpKey);const msg="Circular reference: "+path.join(" → ")+" → "+path[0];
+      for(const k of comp){vals.set(k,new CellErr("#CYCLE",msg));done.add(k)}}
+    for(const comp of cyc)for(const k of comp)release(k);
+  }
+  lastRecalc=[...affected];
+  for(const k of affected)paint(k);
+  refreshErrors();
+  return affected.size;
+}
+function cmpKey(a,b){const pa=parseRef(a),pb=parseRef(b);return pa.c-pb.c||pa.r-pb.r}
+function findCycles(nodes,set){
+  let idx=0;const index=new Map(),low=new Map(),on=new Set(),stack=[],out=[];
+  function sc(v){
+    index.set(v,idx);low.set(v,idx);idx++;stack.push(v);on.add(v);
+    const r=rev.get(v);
+    if(r)for(const w of r){if(!set.has(w))continue;
+      if(!index.has(w)){sc(w);low.set(v,Math.min(low.get(v),low.get(w)))}
+      else if(on.has(w))low.set(v,Math.min(low.get(v),index.get(w)))}
+    if(low.get(v)==index.get(v)){const comp=[];let w;do{w=stack.pop();on.delete(w);comp.push(w)}while(w!==v);
+      if(comp.length>1||(deps.get(v)&&deps.get(v).has(v)))out.push(comp)}
+  }
+  for(const v of nodes)if(!index.has(v))sc(v);
+  return out;
+}
+// ---------- History ----------
+let undoS=[],redoS=[];
+function apply(changes,useAfter){
+  const keys=[];
+  for(const c of changes){setRaw(c.k,useAfter?c.after:c.before);keys.push(c.k)}
+  const n=recalc(keys);save();return n;
+}
+function commit(changes,label){
+  changes=changes.filter(c=>c.before!==c.after);
+  if(!changes.length)return;
+  const n=apply(changes,true);undoS.push({changes,label});redoS=[];
+  setStatus(label+": "+changes.length+" cell(s) changed, "+n+" recalculated ("+(lastRecalc.length>8?lastRecalc.slice(0,8).join(", ")+"…":lastRecalc.join(", "))+")");
+  updButtons();showActive();
+}
+function undo(){const a=undoS.pop();if(!a)return;const n=apply(a.changes,false);redoS.push(a);setStatus("Undo "+a.label+": "+n+" recalculated");updButtons();showActive()}
+function redo(){const a=redoS.pop();if(!a)return;const n=apply(a.changes,true);undoS.push(a);setStatus("Redo "+a.label+": "+n+" recalculated");updButtons();showActive()}
+function save(){try{localStorage.setItem(LS,JSON.stringify([...raws]))}catch(e){}}
+// ---------- UI ----------
+const $=id=>document.getElementById(id);
+const tbl=$("t"),tds=[];
+let h="<thead><tr><th class='corner'></th>";
+for(let c=0;c<COLS;c++)h+="<th data-c='"+c+"' id='ch"+c+"'>"+colName(c)+"</th>";
+h+="</tr></thead><tbody>";
+for(let r=0;r<ROWS;r++){h+="<tr><th class='rh' data-r='"+r+"' id='rh"+r+"'>"+(r+1)+"</th>";for(let c=0;c<COLS;c++)h+="<td data-c='"+c+"' data-r='"+r+"'></td>";h+="</tr>"}
+tbl.innerHTML=h+"</tbody>";
+const rowsEl=tbl.tBodies[0].rows;
+for(let r=0;r<ROWS;r++){tds.push([]);for(let c=0;c<COLS;c++)tds[r].push(rowsEl[r].cells[c+1])}
+const td=k=>{const p=parseRef(k);return tds[p.r][p.c]};
+function fmt(v){
+  if(v instanceof CellErr)return v.code;
+  if(v===undefined||v===null)return "";
+  if(typeof v=="number")return String(parseFloat(v.toPrecision(12)));
+  if(typeof v=="boolean")return v?"TRUE":"FALSE";
+  return String(v);
+}
+function paint(k){
+  const el=td(k);if(el.querySelector("input"))return;
+  const v=vals.get(k);el.textContent=fmt(v);
+  el.className=el.className.replace(/\b(num|err)\b/g,"").trim();
+  if(v instanceof CellErr){el.classList.add("err");el.title=v.code+": "+v.msg}
+  else{el.title="";if(typeof v=="number")el.classList.add("num")}
+}
+let ac=0,ar=0,fc=0,fr=0,editing=null,clip=null,selEls=[];
+function setStatus(s){$("status").textContent=s}
+function updButtons(){$("bUndo").disabled=!undoS.length;$("bRedo").disabled=!redoS.length}
+function rect(){return {c1:Math.min(ac,fc),c2:Math.max(ac,fc),r1:Math.min(ar,fr),r2:Math.max(ar,fr)}}
+function showSel(){
+  for(const e of selEls)e.classList.remove("rng","act");selEls=[];
+  document.querySelectorAll("th.hl").forEach(e=>e.classList.remove("hl"));
+  const q=rect();
+  for(let r=q.r1;r<=q.r2;r++)for(let c=q.c1;c<=q.c2;c++){tds[r][c].classList.add("rng");selEls.push(tds[r][c])}
+  tds[ar][ac].classList.add("act");
+  for(let c=q.c1;c<=q.c2;c++)$("ch"+c).classList.add("hl");
+  for(let r=q.r1;r<=q.r2;r++)$("rh"+r).classList.add("hl");
+  $("name").value=keyOf(ac,ar)+(q.c1!=q.c2||q.r1!=q.r2?":"+keyOf(fc,fr):"");
+  showActive();
+  tds[fr][fc].scrollIntoView({block:"nearest",inline:"nearest"});
+}
+function showActive(){
+  const k=keyOf(ac,ar);
+  if(!editing)$("fx").value=getRaw(k);
+  const v=vals.get(k);
+  $("err").textContent=v instanceof CellErr?k+" → "+v.code+": "+v.msg:"";
+}
+function refreshErrors(){
+  const box=$("errs");const items=[];
+  for(const [k,v] of vals)if(v instanceof CellErr)items.push([k,v]);
+  items.sort((a,b)=>cmpKey(a[0],b[0]));
+  box.innerHTML="";
+  if(!items.length){box.textContent="No errors.";return}
+  for(const [k,v] of items){const d=document.createElement("div");d.className="it";d.textContent=k+" "+v.code+" — "+v.msg;d.onclick=()=>{ac=fc=parseRef(k).c;ar=fr=parseRef(k).r;showSel()};box.appendChild(d)}
+}
+function move(dc,dr,ext){
+  if(ext){fc=Math.max(0,Math.min(COLS-1,fc+dc));fr=Math.max(0,Math.min(ROWS-1,fr+dr))}
+  else{ac=Math.max(0,Math.min(COLS-1,ac+dc));ar=Math.max(0,Math.min(ROWS-1,ar+dr));fc=ac;fr=ar}
+  showSel();
+}
+function startEdit(initial){
+  if(editing)return;
+  const k=keyOf(ac,ar),el=tds[ar][ac];
+  const inp=document.createElement("input");inp.value=initial===undefined?getRaw(k):initial;
+  editing={k,orig:getRaw(k),inp};el.appendChild(inp);inp.focus();
+  if(initial===undefined)inp.setSelectionRange(inp.value.length,inp.value.length);
+  $("fx").value=inp.value;
+  inp.oninput=()=>{$("fx").value=inp.value};
+  inp.onkeydown=e=>{
+    if(e.key=="Enter"){e.preventDefault();endEdit(true);move(0,e.shiftKey?-1:1)}
+    else if(e.key=="Tab"){e.preventDefault();endEdit(true);move(e.shiftKey?-1:1,0)}
+    else if(e.key=="Escape"){e.preventDefault();endEdit(false)}
+    e.stopPropagation();
+  };
+  inp.onblur=()=>{if(editing&&editing.inp===inp)endEdit(true)};
+}
+function endEdit(ok){
+  if(!editing)return;
+  const {k,inp}=editing;editing=null;
+  const val=inp.value;inp.onblur=null;inp.remove();
+  if(ok)commit([{k,before:getRaw(k),after:val}],"Edit "+k);
+  paint(k);showActive();document.body.focus();
+}
+function selKeys(){const q=rect(),o=[];for(let r=q.r1;r<=q.r2;r++)for(let c=q.c1;c<=q.c2;c++)o.push(keyOf(c,r));return o}
+function clearSel(){const ch=selKeys().map(k=>({k,before:getRaw(k),after:""}));commit(ch,"Clear")}
+function toText(){const q=rect(),rows=[];for(let r=q.r1;r<=q.r2;r++){const row=[];for(let c=q.c1;c<=q.c2;c++)row.push(getRaw(keyOf(c,r)));rows.push(row.join("\t"))}return rows.join("\n")}
+function doCopy(cut){
+  clip=toText();
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(clip).catch(()=>{});
+  if(cut)clearSel();setStatus((cut?"Cut ":"Copied ")+$("name").value);
+}
+function doPaste(text){
+  if(text===null||text===undefined)text=clip;
+  if(text===null||text===""){setStatus("Nothing to paste");return}
+  const rows=text.replace(/\r\n?/g,"\n").replace(/\n$/,"").split("\n").map(l=>l.split("\t"));
+  const ch=[];let clipped=false;
+  rows.forEach((row,i)=>row.forEach((v,j)=>{
+    const c=ac+j,r=ar+i;if(c>=COLS||r>=ROWS){clipped=true;return}
+    ch.push({k:keyOf(c,r),before:getRaw(keyOf(c,r)),after:v});
+  }));
+  commit(ch,"Paste");
+  fc=Math.min(COLS-1,ac+Math.max(...rows.map(r=>r.length))-1);fr=Math.min(ROWS-1,ar+rows.length-1);showSel();
+  if(clipped)setStatus("Paste partly outside the sheet was dropped");
+}
+// CSV
+function parseCSV(s){
+  const rows=[];let row=[],f="",q=false,i=0,any=false;
+  for(;i<s.length;i++){
+    const ch=s[i];
+    if(q){if(ch=='"'){if(s[i+1]=='"'){f+='"';i++}else q=false}else f+=ch}
+    else if(ch=='"'){q=true;any=true}
+    else if(ch==","){row.push(f);f="";any=true}
+    else if(ch=="\n"||ch=="\r"){if(ch=="\r"&&s[i+1]=="\n")i++;row.push(f);rows.push(row);row=[];f="";any=false}
+    else{f+=ch;any=true}
+  }
+  if(any||f!==""||row.length){row.push(f);rows.push(row)}
+  return rows;
+}
+function toCSV(formulas){
+  let maxR=-1,maxC=-1;
+  for(const k of raws.keys()){const p=parseRef(k);maxR=Math.max(maxR,p.r);maxC=Math.max(maxC,p.c)}
+  const lines=[];
+  for(let r=0;r<=maxR;r++){const row=[];for(let c=0;c<=maxC;c++){
+    const k=keyOf(c,r);let v=formulas?getRaw(k):fmt(vals.get(k));
+    if(/[",\n\r]/.test(v))v='"'+v.replace(/"/g,'""')+'"';row.push(v)}lines.push(row.join(","))}
+  return lines.join("\n");
+}
+let mode="";
+function openModal(m){
+  mode=m;$("modal").style.display="flex";
+  $("mt").textContent=m=="import"?"Import CSV (replaces the whole sheet)":"Export CSV";
+  $("mOk").textContent=m=="import"?"Import":"Download .csv";
+  $("mOpt").style.display=m=="export"?"":"none";
+  $("mCopy").style.display=m=="export"?"":"none";
+  $("ta").value=m=="export"?toCSV($("mForm").checked):"";$("ta").readOnly=m=="export";
+  $("ta").focus();
+}
+$("mForm").onchange=()=>{$("ta").value=toCSV($("mForm").checked)};
+$("mCancel").onclick=()=>{$("modal").style.display="none"};
+$("mCopy").onclick=()=>{$("ta").select();if(navigator.clipboard)navigator.clipboard.writeText($("ta").value).catch(()=>{});try{document.execCommand("copy")}catch(e){}};
+$("mOk").onclick=()=>{
+  if(mode=="export"){
+    const b=new Blob([$("ta").value],{type:"text/csv"}),a=document.createElement("a");
+    a.href=URL.createObjectURL(b);a.download="sheet.csv";document.body.appendChild(a);a.click();a.remove();setStatus("Exported CSV");return}
+  const rows=parseCSV($("ta").value);const ch=[],seen=new Set();
+  rows.forEach((row,r)=>row.forEach((v,c)=>{if(r<ROWS&&c<COLS){const k=keyOf(c,r);seen.add(k);ch.push({k,before:getRaw(k),after:v})}}));
+  for(const k of raws.keys())if(!seen.has(k))ch.push({k,before:getRaw(k),after:""});
+  $("modal").style.display="none";commit(ch,"Import CSV");
+};
+// events
+let dragging=false;
+tbl.addEventListener("mousedown",e=>{
+  const t=e.target.closest("td,th");if(!t||(editing&&t.contains(editing.inp)))return;
+  if(editing)endEdit(true);
+  if(t.tagName=="TD"){const c=+t.dataset.c,r=+t.dataset.r;if(e.shiftKey){fc=c;fr=r}else{ac=fc=c;ar=fr=r}dragging=true;showSel();e.preventDefault()}
+  else if(t.dataset.c!==undefined){ac=+t.dataset.c;ar=0;fc=ac;fr=ROWS-1;showSel()}
+  else if(t.dataset.r!==undefined){ar=+t.dataset.r;ac=0;fr=ar;fc=COLS-1;showSel()}
+});
+tbl.addEventListener("mouseover",e=>{if(!dragging)return;const t=e.target.closest("td");if(t){fc=+t.dataset.c;fr=+t.dataset.r;showSel()}});
+document.addEventListener("mouseup",()=>dragging=false);
+tbl.addEventListener("dblclick",e=>{const t=e.target.closest("td");if(t)startEdit()});
+document.addEventListener("keydown",e=>{
+  if(e.target.tagName=="TEXTAREA"||e.target==$("fx")||(e.target.tagName=="INPUT"&&e.target.type=="checkbox"))return;
+  if($("modal").style.display=="flex")return;
+  const mod=e.ctrlKey||e.metaKey;
+  if(mod){
+    const k=e.key.toLowerCase();
+    if(k=="z"){e.preventDefault();e.shiftKey?redo():undo()}
+    else if(k=="y"){e.preventDefault();redo()}
+    return;
+  }
+  switch(e.key){
+    case "ArrowUp":e.preventDefault();move(0,-1,e.shiftKey);break;
+    case "ArrowDown":e.preventDefault();move(0,1,e.shiftKey);break;
+    case "ArrowLeft":e.preventDefault();move(-1,0,e.shiftKey);break;
+    case "ArrowRight":e.preventDefault();move(1,0,e.shiftKey);break;
+    case "Tab":e.preventDefault();move(e.shiftKey?-1:1,0);break;
+    case "Enter":e.preventDefault();move(0,e.shiftKey?-1:1);break;
+    case "Delete":case "Backspace":e.preventDefault();clearSel();break;
+    case "F2":e.preventDefault();startEdit();break;
+    case "Escape":break;
+    default:if(e.key.length==1&&!e.altKey){e.preventDefault();startEdit(e.key)}
+  }
+});
+document.addEventListener("copy",e=>{if(editing||e.target==$("fx")||e.target.tagName=="TEXTAREA")return;e.preventDefault();clip=toText();e.clipboardData.setData("text/plain",clip);setStatus("Copied "+$("name").value)});
+document.addEventListener("cut",e=>{if(editing||e.target==$("fx")||e.target.tagName=="TEXTAREA")return;e.preventDefault();clip=toText();e.clipboardData.setData("text/plain",clip);clearSel()});
+document.addEventListener("paste",e=>{if(editing||e.target==$("fx")||e.target.tagName=="TEXTAREA")return;e.preventDefault();doPaste(e.clipboardData.getData("text/plain"))});
+$("fx").addEventListener("keydown",e=>{
+  const k=keyOf(ac,ar);
+  if(e.key=="Enter"){e.preventDefault();commit([{k,before:getRaw(k),after:$("fx").value}],"Edit "+k);$("fx").blur();move(0,1)}
+  else if(e.key=="Escape"){e.preventDefault();$("fx").value=getRaw(k);$("fx").blur()}
+  else if(e.key=="Tab"){e.preventDefault();commit([{k,before:getRaw(k),after:$("fx").value}],"Edit "+k);$("fx").blur();move(1,0)}
+});
+$("fx").addEventListener("focus",()=>{if(editing)endEdit(true)});
+$("bUndo").onclick=undo;$("bRedo").onclick=redo;
+$("bCopy").onclick=()=>doCopy(false);$("bCut").onclick=()=>doCopy(true);
+$("bPaste").onclick=()=>{
+  if(navigator.clipboard&&navigator.clipboard.readText)navigator.clipboard.readText().then(t=>doPaste(t||clip),()=>doPaste(clip));
+  else doPaste(clip)};
+$("bClear").onclick=clearSel;
+$("bImport").onclick=()=>openModal("import");$("bExport").onclick=()=>openModal("export");
+$("bReset").onclick=()=>{commit([...raws.keys()].map(k=>({k,before:getRaw(k),after:""})),"Clear sheet")};
+// load
+let loaded=false;
+try{const s=localStorage.getItem(LS);if(s!==null){for(const [k,v] of JSON.parse(s)){const p=parseRef(k);if(p&&!p.bad&&typeof v=="string")setRaw(k,v)}loaded=true}}catch(e){}
+if(!loaded){
+  const demo={A1:"Item",B1:"Qty",C1:"Price",D1:"Total",A2:"Apple",B2:"3",C2:"1.5",D2:"=B2*C2",A3:"Pear",B3:"2",C3:"2.25",D3:"=B3*C3",A4:"Sum",B4:"=SUM(B2:B3)",D4:"=SUM(D2:D3)",A5:"Average",D5:"=AVG(D2:D3)",A6:"Check",D6:'=IF(D4>10,"big","small")'};
+  for(const k in demo)setRaw(k,demo[k]);save();
+}
+recalc([...raws.keys()]);
+for(const k of raws.keys())paint(k);
+refreshErrors();updButtons();showSel();
+setStatus("Ready. Type to edit, Enter/Tab to commit, Esc to cancel, Shift+arrows to select a range.");
+</script></body></html>

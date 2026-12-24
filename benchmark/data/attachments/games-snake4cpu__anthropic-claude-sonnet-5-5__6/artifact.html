@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Snake 4 CPU</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #0e1116;
+    color: #e6edf3;
+    font-family: "Segoe UI", Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  #app { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
+  #boardWrap { position: relative; width: 600px; height: 600px; border: 2px solid #30363d; border-radius: 6px; background: #010409; }
+  canvas { display: block; }
+  #side { width: 240px; }
+  h1 { font-size: 20px; margin: 0 0 12px; color: #58a6ff; }
+  #scoreboard { display: flex; flex-direction: column; gap: 8px; }
+  .row {
+    display: flex; align-items: center; gap: 8px;
+    background: #161b22; border: 1px solid #30363d; border-radius: 6px;
+    padding: 8px 10px; font-size: 14px;
+  }
+  .row .dot { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+  .row .name { flex: 1; }
+  .row .score { font-weight: bold; font-size: 16px; }
+  .row .status { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #3fb950; }
+  .row.dead { opacity: 0.5; }
+  .row.dead .status { color: #f85149; }
+  #hint { margin-top: 14px; font-size: 12px; color: #8b949e; line-height: 1.6; }
+  .overlay {
+    position: absolute; inset: 0;
+    background: rgba(1, 4, 9, 0.88);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 20px; gap: 12px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 { margin: 0; font-size: 34px; color: #58a6ff; }
+  .overlay p { margin: 2px 0; color: #c9d1d9; font-size: 14px; }
+  .btn {
+    background: #238636; color: #fff; border: 1px solid #2ea043; border-radius: 6px;
+    padding: 10px 18px; font-size: 15px; cursor: pointer; width: 280px;
+  }
+  .btn:hover { background: #2ea043; }
+  .controls { font-size: 12px; color: #8b949e; line-height: 1.6; margin-top: 6px; }
+  #finalScores { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+  #winner { font-size: 20px; font-weight: bold; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="boardWrap">
+    <canvas id="c" width="600" height="600"></canvas>
+
+    <div id="menu" class="overlay">
+      <h2>SNAKE</h2>
+      <p>Select a game mode</p>
+      <button class="btn" data-mode="1">1 &mdash; Human vs Human</button>
+      <button class="btn" data-mode="2">2 &mdash; CPU vs Human</button>
+      <button class="btn" data-mode="3">3 &mdash; 4 CPU (spectate)</button>
+      <div class="controls">
+        Player 1: Arrow keys &nbsp;|&nbsp; Player 2: W A S D<br>
+        P: pause &nbsp;|&nbsp; M: menu &nbsp;|&nbsp; Enter/Space: restart
+      </div>
+    </div>
+
+    <div id="over" class="overlay hidden">
+      <h2>GAME OVER</h2>
+      <div id="winner"></div>
+      <div id="finalScores"></div>
+      <p>Press Enter or Space to restart</p>
+      <p>Press M for menu</p>
+    </div>
+
+    <div id="pause" class="overlay hidden">
+      <h2>PAUSED</h2>
+      <p>Press P to resume</p>
+    </div>
+  </div>
+
+  <div id="side">
+    <h1>Scoreboard</h1>
+    <div id="scoreboard"></div>
+    <div id="hint">
+      P1: Arrow keys<br>
+      P2: W A S D<br>
+      P: pause &middot; M: menu
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const N = 30, CELL = 20, TICK = 110, FOOD_COUNT = 3;
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const menuEl = document.getElementById('menu');
+  const overEl = document.getElementById('over');
+  const pauseEl = document.getElementById('pause');
+  const boardEl = document.getElementById('scoreboard');
+  const winnerEl = document.getElementById('winner');
+  const finalEl = document.getElementById('finalScores');
+
+  const DIRS = {
+    up: { x: 0, y: -1 }, down: { x: 0, y: 1 },
+    left: { x: -1, y: 0 }, right: { x: 1, y: 0 }
+  };
+  const DIR_LIST = [DIRS.up, DIRS.down, DIRS.left, DIRS.right];
+
+  const COLORS = ['#3fb950', '#58a6ff', '#f0883e', '#d2a8ff'];
+  const HEAD_COLORS = ['#7ee787', '#a5d6ff', '#ffc680', '#eac9ff'];
+
+  let mode = 0, snakes = [], foods = [], timer = null;
+  let state = 'menu'; // menu, playing, paused, over
+
+  function key(x, y) { return x + ',' + y; }
+  function inBounds(x, y) { return x >= 0 && y >= 0 && x < N && y < N; }
+
+  function makeSnake(id, name, x, y, dir, human, keys) {
+    const body = [];
+    for (let i = 0; i < 3; i++) body.push({ x: x - dir.x * i, y: y - dir.y * i });
+    return {
+      id, name, body, dir, human, keys,
+      nextDir: null, alive: true, score: 0, grow: 0,
+      color: COLORS[id], headColor: HEAD_COLORS[id]
+    };
+  }
+
+  const P1KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  const P2KEYS = { w: 'up', s: 'down', a: 'left', d: 'right' };
+
+  function startGame(m) {
+    mode = m;
+    snakes = [];
+    const starts = [
+      [3, 3, DIRS.right],
+      [N - 4, N - 4, DIRS.left],
+      [N - 4, 3, DIRS.down],
+      [3, N - 4, DIRS.up]
+    ];
+    if (m === 1) {
+      snakes.push(makeSnake(0, 'Player 1', ...starts[0], true, P1KEYS));
+      snakes.push(makeSnake(1, 'Player 2', ...starts[1], true, P2KEYS));
+    } else if (m === 2) {
+      snakes.push(makeSnake(0, 'Player 1', ...starts[0], true, P1KEYS));
+      snakes.push(makeSnake(1, 'CPU', ...starts[1], false, null));
+    } else {
+      for (let i = 0; i < 4; i++) snakes.push(makeSnake(i, 'CPU ' + (i + 1), ...starts[i], false, null));
+    }
+    foods = [];
+    while (foods.length < FOOD_COUNT) spawnFood();
+    menuEl.classList.add('hidden');
+    overEl.classList.add('hidden');
+    pauseEl.classList.add('hidden');
+    state = 'playing';
+    buildScoreboard();
+    draw();
+    clearInterval(timer);
+    timer = setInterval(tick, TICK);
+  }
+
+  function occupied() {
+    const set = new Set();
+    for (const s of snakes) if (s.alive) for (const b of s.body) set.add(key(b.x, b.y));
+    for (const f of foods) set.add(key(f.x, f.y));
+    return set;
+  }
+
+  function spawnFood() {
+    const occ = occupied();
+    const free = [];
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) if (!occ.has(key(x, y))) free.push({ x, y });
+    if (!free.length) return;
+    foods.push(free[Math.floor(Math.random() * free.length)]);
+  }
+
+  function isReverse(a, b) { return a.x + b.x === 0 && a.y + b.y === 0 && (a.x !== 0 || a.y !== 0); }
+
+  // ---------- CPU AI ----------
+  function blockedSet(self, includeTails) {
+    const set = new Set();
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      const len = s.body.length;
+      for (let i = 0; i < len; i++) {
+        // tail will move away unless growing
+        if (i === len - 1 && s.grow === 0 && includeTails) continue;
+        set.add(key(s.body[i].x, s.body[i].y));
+      }
+    }
+    return set;
+  }
+
+  function dangerCells(self) {
+    const set = new Set();
+    for (const s of snakes) {
+      if (!s.alive || s === self) continue;
+      const h = s.body[0];
+      for (const d of DIR_LIST) set.add(key(h.x + d.x, h.y + d.y));
+    }
+    return set;
+  }
+
+  function bfsToFood(self, blocked, danger) {
+    const head = self.body[0];
+    const targets = new Set(foods.map(f => key(f.x, f.y)));
+    const visited = new Set([key(head.x, head.y)]);
+    const queue = [];
+    for (const d of DIR_LIST) {
+      if (isReverse(d, self.dir)) continue;
+      const nx = head.x + d.x, ny = head.y + d.y;
+      const k = key(nx, ny);
+      if (!inBounds(nx, ny) || blocked.has(k) || danger.has(k) || visited.has(k)) continue;
+      visited.add(k);
+      queue.push({ x: nx, y: ny, first: d });
+    }
+    let qi = 0;
+    while (qi < queue.length) {
+      const cur = queue[qi++];
+      if (targets.has(key(cur.x, cur.y))) return cur.first;
+      for (const d of DIR_LIST) {
+        const nx = cur.x + d.x, ny = cur.y + d.y;
+        const k = key(nx, ny);
+        if (!inBounds(nx, ny) || blocked.has(k) || danger.has(k) || visited.has(k)) continue;
+        visited.add(k);
+        queue.push({ x: nx, y: ny, first: cur.first });
+      }
+    }
+    return null;
+  }
+
+  function floodCount(sx, sy, blocked) {
+    const visited = new Set([key(sx, sy)]);
+    const stack = [{ x: sx, y: sy }];
+    let count = 0;
+    while (stack.length) {
+      const c = stack.pop();
+      count++;
+      if (count > 400) break;
+      for (const d of DIR_LIST) {
+        const nx = c.x + d.x, ny = c.y + d.y, k = key(nx, ny);
+        if (!inBounds(nx, ny) || blocked.has(k) || visited.has(k)) continue;
+        visited.add(k);
+        stack.push({ x: nx, y: ny });
+      }
+    }
+    return count;
+  }
+
+  function cpuChoose(self) {
+    const head = self.body[0];
+    const blocked = blockedSet(self, true);
+    const danger = dangerCells(self);
+
+    const toFood = bfsToFood(self, blocked, danger);
+    if (toFood) {
+      // make sure the move leaves enough room to avoid trapping
+      const nx = head.x + toFood.x, ny = head.y + toFood.y;
+      const b2 = new Set(blocked);
+      b2.add(key(nx, ny));
+      if (floodCount(nx, ny, b2) >= Math.min(self.body.length + 2, 40)) return toFood;
+    }
+
+    let best = null, bestSpace = -1, bestSafe = false;
+    for (const d of DIR_LIST) {
+      if (isReverse(d, self.dir)) continue;
+      const nx = head.x + d.x, ny = head.y + d.y, k = key(nx, ny);
+      if (!inBounds(nx, ny) || blocked.has(k)) continue;
+      const b2 = new Set(blocked);
+      b2.add(k);
+      let space = floodCount(nx, ny, b2);
+      const safe = !danger.has(k);
+      if (safe === bestSafe ? space > bestSpace : safe && !bestSafe) {
+        best = d; bestSpace = space; bestSafe = safe;
+      }
+    }
+    return best || self.dir;
+  }
+
+  // ---------- Game loop ----------
+  function tick() {
+    if (state !== 'playing') return;
+
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      if (s.human) {
+        if (s.nextDir && !isReverse(s.nextDir, s.dir)) s.dir = s.nextDir;
+        s.nextDir = null;
+      } else {
+        s.dir = cpuChoose(s);
+      }
+    }
+
+    // compute new heads
+    const newHeads = new Map();
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      const h = s.body[0];
+      newHeads.set(s, { x: h.x + s.dir.x, y: h.y + s.dir.y });
+    }
+
+    // determine eating
+    const eats = new Map();
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      const nh = newHeads.get(s);
+      eats.set(s, foods.findIndex(f => f.x === nh.x && f.y === nh.y));
+    }
+
+    // body cells after movement
+    const bodyAfter = new Set();
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      const willGrow = eats.get(s) >= 0 || s.grow > 0;
+      const len = s.body.length;
+      for (let i = 0; i < len; i++) {
+        if (i === len - 1 && !willGrow) continue;
+        bodyAfter.add(key(s.body[i].x, s.body[i].y));
+      }
+    }
+
+    const dead = new Set();
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      const nh = newHeads.get(s);
+      if (!inBounds(nh.x, nh.y)) { dead.add(s); continue; }
+      if (bodyAfter.has(key(nh.x, nh.y))) { dead.add(s); continue; }
+      for (const o of snakes) {
+        if (o === s || !o.alive) continue;
+        const oh = newHeads.get(o);
+        if (oh.x === nh.x && oh.y === nh.y) { dead.add(s); break; }
+      }
+    }
+
+    // move
+    const eatenIdx = new Set();
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      const nh = newHeads.get(s);
+      s.body.unshift(nh);
+      const ei = eats.get(s);
+      if (!dead.has(s) && ei >= 0) {
+        s.score++;
+        s.grow += 1;
+        eatenIdx.add(ei);
+      }
+      if (s.grow > 0) s.grow--;
+      else s.body.pop();
+    }
+
+    for (const s of dead) {
+      s.alive = false;
+    }
+    // remove dead snake heads that went out of bounds from drawing
+    for (const s of dead) {
+      if (!inBounds(s.body[0].x, s.body[0].y)) s.body.shift();
+    }
+
+    if (eatenIdx.size) {
+      foods = foods.filter((_, i) => !eatenIdx.has(i));
+    }
+    while (foods.length < FOOD_COUNT) {
+      const before = foods.length;
+      spawnFood();
+      if (foods.length === before) break;
+    }
+
+    buildScoreboard();
+    draw();
+    checkGameOver();
+  }
+
+  function checkGameOver() {
+    const alive = snakes.filter(s => s.alive);
+    let over = false;
+    if (mode === 1) over = alive.length <= 1;
+    else if (mode === 2) over = alive.length <= 1 || !snakes[0].alive;
+    else over = alive.length <= 1;
+    if (!over) return;
+    endGame();
+  }
+
+  function endGame() {
+    state = 'over';
+    clearInterval(timer);
+    const alive = snakes.filter(s => s.alive);
+    let text;
+    if (alive.length === 1) {
+      text = alive[0].name + ' wins!';
+    } else {
+      const max = Math.max(...snakes.map(s => s.score));
+      const top = snakes.filter(s => s.score === max);
+      text = top.length === 1 ? top[0].name + ' wins (highest score)!' : 'Draw!';
+    }
+    if (mode === 2 && !snakes[0].alive && alive.length === 1) text = alive[0].name + ' wins!';
+    winnerEl.textContent = text;
+    finalEl.innerHTML = '';
+    for (const s of snakes) {
+      const r = document.createElement('div');
+      r.className = 'row' + (s.alive ? '' : ' dead');
+      r.style.width = '260px';
+      r.innerHTML = '<span class="dot" style="background:' + s.color + '"></span>' +
+        '<span class="name">' + s.name + '</span><span class="score">' + s.score + '</span>';
+      finalEl.appendChild(r);
+    }
+    overEl.classList.remove('hidden');
+  }
+
+  function buildScoreboard() {
+    boardEl.innerHTML = '';
+    for (const s of snakes) {
+      const r = document.createElement('div');
+      r.className = 'row' + (s.alive ? '' : ' dead');
+      r.innerHTML = '<span class="dot" style="background:' + s.color + '"></span>' +
+        '<span class="name">' + s.name + '</span>' +
+        '<span class="score">' + s.score + '</span>' +
+        '<span class="status">' + (s.alive ? 'alive' : 'dead') + '</span>';
+      boardEl.appendChild(r);
+    }
+  }
+
+  // ---------- Rendering ----------
+  function draw() {
+    ctx.fillStyle = '#010409';
+    ctx.fillRect(0, 0, N * CELL, N * CELL);
+    ctx.strokeStyle = '#0d1117';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i <= N; i++) {
+      ctx.moveTo(i * CELL + 0.5, 0); ctx.lineTo(i * CELL + 0.5, N * CELL);
+      ctx.moveTo(0, i * CELL + 0.5); ctx.lineTo(N * CELL, i * CELL + 0.5);
+    }
+    ctx.stroke();
+
+    for (const f of foods) {
+      ctx.fillStyle = '#f85149';
+      ctx.beginPath();
+      ctx.arc(f.x * CELL + CELL / 2, f.y * CELL + CELL / 2, CELL / 2 - 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (const s of snakes) {
+      ctx.globalAlpha = s.alive ? 1 : 0.35;
+      s.body.forEach((b, i) => {
+        ctx.fillStyle = i === 0 ? s.headColor : s.color;
+        ctx.fillRect(b.x * CELL + 1, b.y * CELL + 1, CELL - 2, CELL - 2);
+      });
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ---------- Input ----------
+  function showMenu() {
+    clearInterval(timer);
+    state = 'menu';
+    overEl.classList.add('hidden');
+    pauseEl.classList.add('hidden');
+    menuEl.classList.remove('hidden');
+  }
+
+  function togglePause() {
+    if (state === 'playing') {
+      state = 'paused';
+      pauseEl.classList.remove('hidden');
+    } else if (state === 'paused') {
+      state = 'playing';
+      pauseEl.classList.add('hidden');
+    }
+  }
+
+  window.addEventListener('keydown', function (e) {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+
+    if (k.startsWith('Arrow') || k === ' ') e.preventDefault();
+
+    if (state === 'menu') {
+      if (k === '1' || k === '2' || k === '3') startGame(parseInt(k, 10));
+      return;
+    }
+
+    if (k === 'm') { showMenu(); return; }
+    if (k === 'p') { togglePause(); return; }
+
+    if (state === 'over') {
+      if (k === 'Enter' || k === ' ') startGame(mode);
+      return;
+    }
+
+    if (state !== 'playing') return;
+
+    for (const s of snakes) {
+      if (!s.human || !s.alive) continue;
+      const name = s.keys[k];
+      if (name && !s.nextDir) {
+        const d = DIRS[name];
+        if (!isReverse(d, s.dir)) s.nextDir = d;
+      }
+    }
+  });
+
+  document.querySelectorAll('.btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      startGame(parseInt(b.getAttribute('data-mode'), 10));
+      b.blur();
+    });
+  });
+
+  // initial render
+  ctx.fillStyle = '#010409';
+  ctx.fillRect(0, 0, N * CELL, N * CELL);
+})();
+</script>
+</body>
+</html>

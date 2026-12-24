@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transformer Explainer</title>
+<style>
+:root{--bg:#0e1117;--panel:#161b24;--panel2:#1d2430;--line:#2b3445;--tx:#e6eaf2;--mut:#93a0b8;--acc:#5aa9ff;--acc2:#ff9f5a;--ok:#4cd7a0;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+header{padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header h1{font-size:17px;margin:0 10px 0 0}
+.ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+label{color:var(--mut);font-size:12px}
+input[type=text],select{background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+input[type=text]{width:260px;max-width:100%}
+button{background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.primary{background:#1f4a7a;border-color:var(--acc)}
+main{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:12px;padding:12px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+h2{font-size:15px;margin:0 0 8px}
+#arch{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.blk{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:7px 10px;text-align:center;font-size:13px;transition:all .3s;position:relative}
+.blk small{display:block;color:var(--mut);font-size:11px}
+.blk.on{border-color:var(--acc2);background:#3a2a1a;box-shadow:0 0 12px #ff9f5a66}
+.arr{text-align:center;color:var(--mut);line-height:1;font-size:12px}
+.grp{border:1px dashed var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.grp>b{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.hidden{display:none!important}
+#right{display:flex;flex-direction:column;gap:12px;min-width:0}
+#viz{min-height:300px;overflow:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:#23324a;border:1px solid var(--acc);border-radius:6px;padding:3px 8px;font-family:monospace;cursor:pointer}
+.chip small{display:block;color:var(--mut);font-size:10px}
+.chip.sel{background:#5a3a1a;border-color:var(--acc2)}
+.row{display:flex;align-items:center;gap:8px;margin:4px 0;flex-wrap:wrap}
+.rl{width:70px;font-family:monospace;font-size:12px;color:var(--mut);flex:none;cursor:pointer}
+.cells{display:flex;gap:2px}
+.cell{width:26px;height:22px;border-radius:3px;font-size:9px;display:flex;align-items:center;justify-content:center;color:#fff;font-family:monospace}
+.cell.sm{width:16px;height:16px}
+.note{color:var(--mut);font-size:12px;margin:6px 0}
+.formula{font-family:monospace;background:#0b0e14;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:6px 0;font-size:12px;overflow:auto;white-space:pre-wrap}
+table.hm{border-collapse:collapse}
+table.hm td,table.hm th{width:38px;height:30px;text-align:center;font-size:10px;font-family:monospace;border:1px solid var(--bg);padding:0}
+table.hm th{color:var(--mut);font-weight:normal;width:auto;padding:0 4px}
+table.hm tr.hl td,table.hm tr.hl th{outline:1px solid var(--acc2)}
+.heads{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.bar{display:flex;align-items:center;gap:8px;margin:3px 0}
+.bar .n{width:70px;font-family:monospace;font-size:12px}
+.bar .b{height:16px;background:var(--acc);border-radius:3px;transition:width .3s}
+.bar .v{font-size:11px;color:var(--mut);font-family:monospace}
+.qkv{display:flex;gap:14px;flex-wrap:wrap}
+#explain{border-left:3px solid var(--acc)}
+#explain p{margin:4px 0}
+#steps{display:flex;flex-direction:column;gap:3px;padding:0;margin:0;list-style:none}
+#steps li{padding:4px 8px;border-radius:6px;cursor:pointer;color:var(--mut);display:flex;gap:8px}
+#steps li.done{color:var(--ok)}
+#steps li.cur{background:#1f4a7a;color:#fff}
+.prog{height:4px;background:var(--panel2);border-radius:2px;margin-top:8px}
+.prog div{height:100%;background:var(--acc);border-radius:2px;transition:width .3s}
+.tag{display:inline-block;font-size:11px;background:#23324a;border-radius:10px;padding:1px 8px;color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+<h1>Transformer Explainer</h1>
+<div class="ctl"><label for="txt">Sentence</label><input type="text" id="txt" value="The cat sat on the mat" maxlength="80" aria-label="Input sentence">
+<label for="pre" class="hidden">Preset</label>
+<select id="pre" aria-label="Preset sentences">
+<option value="">Presets…</option>
+<option>The cat sat on the mat</option>
+<option>I love learning about neural networks</option>
+<option>Attention is all you need</option>
+<option>The quick brown fox jumps over the dog</option>
+<option>Transformers read every word at once</option>
+</select></div>
+<div class="ctl">
+<button id="bPrev" aria-label="Previous step">⏮ Prev</button>
+<button id="bPlay" class="primary" aria-label="Play">▶ Play</button>
+<button id="bPause" aria-label="Pause">⏸ Pause</button>
+<button id="bNext" aria-label="Next step">Next ⏭</button>
+<button id="bReset" aria-label="Reset">↺ Reset</button>
+</div>
+<div class="ctl"><label for="spd">Speed</label><input type="range" id="spd" min="1" max="10" value="5" aria-label="Animation speed"></div>
+<div class="ctl"><label for="mode">Mode</label>
+<select id="mode" aria-label="Level of detail"><option value="s">Simplified</option><option value="a">Advanced</option></select>
+<label for="arch2">Architecture</label>
+<select id="arch2" aria-label="Architecture type"><option value="enc">Encoder-only</option><option value="dec" selected>Decoder-only</option><option value="ed">Encoder-decoder</option></select></div>
+</header>
+<main>
+<section class="card" aria-label="Architecture diagram">
+<h2>Architecture <span class="tag" id="archTag"></span></h2>
+<div id="arch">
+<div class="blk" data-s="0">Tokens<small>text → pieces → ids</small></div><div class="arr">▼</div>
+<div class="blk" data-s="1">Embeddings<small>ids → vectors</small></div><div class="arr">▼</div>
+<div class="blk" data-s="2">+ Positional Encoding<small>word order</small></div><div class="arr">▼</div>
+<div class="grp"><b id="encLbl">Transformer block ×N</b>
+<div class="blk" data-s="3,4,5" id="attnBlk">Self-Attention (Q K V)<small id="attnSub"></small></div>
+<div class="blk" data-s="5">Multi-Head Attention<small>4 heads → concat</small></div>
+<div class="blk" data-s="6">Add &amp; Norm<small>residual + LayerNorm</small></div>
+<div class="blk" data-s="7">Feed-Forward<small>expand 4× → project</small></div>
+<div class="blk" data-s="8">Add &amp; Norm</div></div>
+<div class="grp hidden" id="decGrp"><b>Decoder stack</b>
+<div class="blk" data-s="9">Masked Self-Attention</div>
+<div class="blk" data-s="9">Cross-Attention<small>queries from decoder, keys/values from encoder</small></div>
+<div class="blk" data-s="9">Feed-Forward + Add &amp; Norm</div></div>
+<div class="arr">▼</div>
+<div class="blk" data-s="9">Output head → Softmax<small id="outSub"></small></div>
+</div>
+</section>
+<div id="right">
+<section class="card" aria-live="polite"><h2 id="title"></h2><div id="viz"></div>
+<div class="prog"><div id="pbar"></div></div></section>
+<section class="card" id="explain" aria-live="polite"><h2>What's happening?</h2><div id="exp"></div></section>
+<section class="card"><h2>Steps</h2><ol id="steps"></ol></section>
+</div>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var D=8,H=4,DH=2,MAXT=8;
+var STEPS=["Tokenization","Embeddings","Positional encoding","Self-attention: Q, K, V","Attention scores & softmax","Multi-head attention","Residual + LayerNorm","Feed-forward network","Add & Norm again / stacking","Output probabilities"];
+var st={step:0,playing:false,timer:null,anim:0,raf:0,sel:0,t0:0};
+function hash(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){var a=seed>>>0;return function(){a=(a+0x6D2B79F5)>>>0;var t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+function vec(seed,n,sc){var r=rng(seed),o=[];for(var i=0;i<n;i++)o.push((r()*2-1)*(sc||1));return o}
+function mat(seed,r,c,sc){var m=[];var g=rng(seed);for(var i=0;i<r;i++){var row=[];for(var j=0;j<c;j++)row.push((g()*2-1)*sc);m.push(row)}return m}
+function mul(x,W){return W[0].map(function(_,j){var s=0;for(var i=0;i<x.length;i++)s+=x[i]*W[i][j];return s})}
+function softmax(a){var m=Math.max.apply(null,a),e=a.map(function(v){return v===-Infinity?0:Math.exp(v-m)}),s=e.reduce(function(p,c){return p+c},0);return e.map(function(v){return v/s})}
+function f(v,n){return v.toFixed(n==null?2:n)}
+function col(v,mx){mx=mx||1;var t=Math.max(-1,Math.min(1,v/mx));if(t>=0)return"rgb("+Math.round(30+20*(1-t))+","+Math.round(50+110*t)+","+Math.round(70+185*t)+")";t=-t;return"rgb("+Math.round(60+195*t)+","+Math.round(50+60*t)+","+Math.round(60)+")"}
+function heat(p){return"rgb("+Math.round(20+60*p)+","+Math.round(30+150*p)+","+Math.round(60+195*p)+")"}
+var VOCAB=["the","a","cat","dog","mat","sat","on","is","and","runs","big","."];
+var VOCAB_ENC=["the","cat","dog","mat","sat","big","good","red","fast","book","tree","house"];
+var VOCAB_TR=["le","chat","chien","tapis","assis","sur","est","et","un","la","grand","."];
+var M={};
+function tokenize(text){
+var words=text.trim().split(/\s+/).filter(Boolean),out=[];
+words.forEach(function(w){
+var parts=w.match(/[A-Za-z0-9']+|[^\sA-Za-z0-9]/g)||[w];
+parts.forEach(function(p){
+if(/^[A-Za-z]+$/.test(p)&&p.length>7){out.push(p.slice(0,4));out.push("##"+p.slice(4))}else out.push(p)})});
+return out.slice(0,MAXT)}
+function compute(){
+var mode=$("arch2").value;
+var toks=tokenize($("txt").value);if(!toks.length)toks=["hello"];
+var n=toks.length;
+M.mode=mode;M.toks=toks;M.n=n;
+M.ids=toks.map(function(t){return hash(t.toLowerCase())%5000});
+M.emb=toks.map(function(t){return vec(hash("e"+t.toLowerCase()),D,1)});
+M.pe=toks.map(function(_,p){var r=[];for(var i=0;i<D;i++){var k=Math.floor(i/2),a=p/Math.pow(10000,2*k/D);r.push(i%2?Math.cos(a):Math.sin(a))}return r});
+M.x=M.emb.map(function(e,i){return e.map(function(v,j){return v+M.pe[i][j]})});
+var causal=mode==="dec";M.causal=causal;
+M.Wq=mat(11,D,D,0.6);M.Wk=mat(22,D,D,0.6);M.Wv=mat(33,D,D,0.6);M.Wo=mat(44,D,D,0.5);
+M.Q=M.x.map(function(x){return mul(x,M.Wq)});
+M.K=M.x.map(function(x){return mul(x,M.Wk)});
+M.V=M.x.map(function(x){return mul(x,M.Wv)});
+M.heads=[];M.headOut=[];
+for(var h=0;h<H;h++){
+var A=[],O=[];
+for(var i=0;i<n;i++){
+var sc=[];
+for(var j=0;j<n;j++){
+if(causal&&j>i){sc.push(-Infinity);continue}
+var s=0;for(var d=0;d<DH;d++)s+=M.Q[i][h*DH+d]*M.K[j][h*DH+d];
+sc.push(s/Math.sqrt(DH))}
+A.push(softmax(sc))}
+for(var i2=0;i2<n;i2++){var o=[];for(var d2=0;d2<DH;d2++){var s2=0;for(var j2=0;j2<n;j2++)s2+=A[i2][j2]*M.V[j2][h*DH+d2];o.push(s2)}O.push(o)}
+M.heads.push(A);M.headOut.push(O)}
+M.rawS=[];
+for(var i3=0;i3<n;i3++){var r=[];for(var j3=0;j3<n;j3++){if(causal&&j3>i3){r.push(-Infinity);continue}var s3=0;for(var d3=0;d3<DH;d3++)s3+=M.Q[i3][d3]*M.K[j3][d3];r.push(s3)}M.rawS.push(r)}
+M.A0=M.heads[0];
+M.concat=[];for(var a=0;a<n;a++){var c=[];for(var hh=0;hh<H;hh++)c=c.concat(M.headOut[hh][a]);M.concat.push(c)}
+M.mha=M.concat.map(function(c){return mul(c,M.Wo)});
+M.res1=M.x.map(function(x,i){return x.map(function(v,j){return v+M.mha[i][j]})});
+M.ln1=M.res1.map(ln);
+M.W1=mat(55,D,D*4,0.5);M.W2=mat(66,D*4,D,0.3);
+M.hid=M.ln1.map(function(x){return mul(x,M.W1).map(gelu)});
+M.ffn=M.hid.map(function(h){return mul(h,M.W2)});
+M.res2=M.ln1.map(function(x,i){return x.map(function(v,j){return v+M.ffn[i][j]})});
+M.ln2=M.res2.map(ln);
+var voc=mode==="dec"?VOCAB:mode==="enc"?VOCAB_ENC:VOCAB_TR;M.voc=voc;
+M.Wout=mat(77,D,voc.length,1.2);
+var pos=mode==="dec"?n-1:mode==="enc"?Math.min(n-1,Math.max(0,1)):n-1;M.opos=pos;
+M.logits=mul(M.ln2[pos],M.Wout).map(function(v){return v*2});
+M.probs=softmax(M.logits);
+if(st.sel>=n)st.sel=0}
+function gelu(x){return 0.5*x*(1+Math.tanh(0.79788456*(x+0.044715*x*x*x)))}
+function mean(a){return a.reduce(function(p,c){return p+c},0)/a.length}
+function vr(a){var m=mean(a);return mean(a.map(function(v){return(v-m)*(v-m)}))}
+function ln(a){var m=mean(a),s=Math.sqrt(vr(a)+1e-5);return a.map(function(v){return(v-m)/s})}
+function adv(){return $("mode").value==="a"}
+function cells(v,mx,sm,show){return'<div class="cells">'+v.map(function(x){return'<div class="cell'+(sm?" sm":"")+'" style="background:'+col(x,mx)+'" title="'+f(x)+'">'+(show?f(x,1):"")+'</div>'}).join("")+'</div>'}
+function rowsOf(label,list,mx,prog,show,n2){
+var cnt=Math.ceil(prog*list.length),h="";
+for(var i=0;i<list.length;i++){if(i>=cnt)break;
+h+='<div class="row"><span class="rl" data-t="'+i+'">'+esc(M.toks[i])+'</span>'+cells(list[i],mx,false,show)+'</div>'}
+return h}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function heatTable(A,prog,small,raw){
+var n=M.n,cnt=Math.ceil(prog*n),sel=st.sel;
+var h='<table class="hm" aria-label="Attention heatmap"><tr><th></th>'+M.toks.map(function(t){return"<th>"+esc(t)+"</th>"}).join("")+"</tr>";
+for(var i=0;i<n;i++){
+if(i>=cnt)break;
+h+='<tr data-r="'+i+'" class="'+(i===sel?"hl":"")+'"><th>'+esc(M.toks[i])+"</th>";
+for(var j=0;j<n;j++){var p=A[i][j];
+var masked=M.causal&&j>i;
+h+='<td style="background:'+(masked?"#252a33":heat(p))+'" title="'+esc(M.toks[i])+" → "+esc(M.toks[j])+": "+(masked?"masked":f(p,3))+'">'+(masked?"×":(adv()?f(p):Math.round(p*100)+"%"))+"</td>"}
+h+="</tr>"}
+return h+"</table>"}
+function miniGrid(A,prog){
+var n=M.n,cnt=Math.ceil(prog*n),h='<div style="display:inline-grid;grid-template-columns:repeat('+n+',16px);gap:1px">';
+for(var i=0;i<cnt;i++)for(var j=0;j<n;j++){var m=M.causal&&j>i;h+='<div style="width:16px;height:16px;background:'+(m?"#252a33":heat(A[i][j]))+'" title="'+esc(M.toks[i])+"→"+esc(M.toks[j])+" "+(m?"masked":f(A[i][j],2))+'"></div>'}
+return h+"</div>"}
+function bars(vals,labels,prog,hlIdx){
+var mx=Math.max.apply(null,vals),h="";
+vals.forEach(function(v,i){h+='<div class="bar"><span class="n">'+esc(labels[i])+'</span><div class="b" style="width:'+Math.max(1,v/mx*prog*60)+'%;'+(i===hlIdx?"background:var(--acc2)":"")+'"></div><span class="v">'+(prog>.9?f(v*100,1)+"%":"")+"</span></div>"});
+return h}
+function render(){
+var s=st.step,p=Math.min(1,st.anim),a=adv(),v=$("viz"),h="",e="",n=M.n;
+$("title").textContent="Step "+(s+1)+" of 10: "+STEPS[s];
+var archName={enc:"Encoder-only (bidirectional)",dec:"Decoder-only (causal)",ed:"Encoder-decoder"}[M.mode];
+if(s===0){
+h='<div class="chips">'+M.toks.map(function(t,i){return i/n<=p?'<div class="chip">'+esc(t)+'<small>id '+M.ids[i]+'</small></div>':""}).join("")+"</div>";
+if(a)h+='<div class="formula">id = hash(token) mod 5000 (deterministic FNV-1a hash — real models use a learned vocabulary)\nSubword rule here: long words (&gt;7 letters) split into piece + ##rest</div>';
+e="<p>The computer can't read words directly. First the sentence is cut into <b>tokens</b> (words or word pieces). Each token gets a number called an <b>id</b>.</p><p>Here "+n+" tokens were found.</p>"}
+else if(s===1){
+h='<div class="note">Each token id is looked up in a table to get a vector of 8 numbers (blue = positive, red = negative).</div>'+rowsOf("e",M.emb,1,p,a);
+if(a)h+='<div class="formula">E ∈ ℝ^(vocab×d_model), d_model = '+D+'\nx_i = E[id_i]  → shape ['+n+' × '+D+']</div>';
+e="<p>An <b>embedding</b> turns each token into a list of numbers. Words with similar meaning end up with similar numbers after training. Here the values are pseudo-random but fixed per word.</p>"}
+else if(s===2){
+h='<div class="note">Positional encoding (sin/cos pattern) per position:</div>'+rowsOf("p",M.pe,1,p,a)+'<div class="note">Embedding + position = model input:</div>'+rowsOf("x",M.x,2,p,a);
+if(a)h+='<div class="formula">PE(pos,2k)   = sin(pos / 10000^(2k/d))\nPE(pos,2k+1) = cos(pos / 10000^(2k/d))\nx_i = emb_i + PE_i</div>';
+e="<p>Attention looks at all words at once, so it can't tell their order. We add a <b>position signal</b> — a unique wave pattern for each position — so “dog bites man” differs from “man bites dog”.</p>"}
+else if(s===3){
+var sel=st.sel;
+h='<div class="note">Click a token to select it.</div><div class="chips">'+M.toks.map(function(t,i){return'<div class="chip'+(i===sel?" sel":"")+'" data-t="'+i+'" tabindex="0" role="button">'+esc(t)+"</div>"}).join("")+"</div>";
+h+='<div class="qkv"><div><b>Query (Q)</b> <span class="note">“what am I looking for?”</span>'+rowsOf("q",M.Q,2,p,a)+'</div><div><b>Key (K)</b> <span class="note">“what do I contain?”</span>'+rowsOf("k",M.K,2,p,a)+'</div><div><b>Value (V)</b> <span class="note">“what I give if chosen”</span>'+rowsOf("v",M.V,2,p,a)+"</div></div>";
+h+='<div class="note">Query of <b>'+esc(M.toks[sel])+"</b> compared with each key (dot product, head 1):</div>";
+for(var j=0;j<n;j++){if(j/n>p)break;var m=M.causal&&j>sel;h+='<div class="bar"><span class="n">'+esc(M.toks[j])+'</span><div class="b" style="width:'+(m?0:Math.min(100,Math.abs(M.rawS[sel][j])*40+3))+'%;background:'+(m?"#555":M.rawS[sel][j]>=0?"var(--acc)":"#c55")+'"></div><span class="v">'+(m?"masked":f(M.rawS[sel][j]))+"</span></div>"}
+if(a)h+='<div class="formula">Q = X·Wq, K = X·Wk, V = X·Wv   (W ∈ ℝ^'+D+'×'+D+', seeded)\nhead dim d_k = '+D+'/'+H+' = '+DH+'\nscore(i,j) = Q_i·K_j (first '+DH+' dims = head 1)</div>';
+e="<p>Each word makes three vectors: a <b>Query</b> (what it's looking for), a <b>Key</b> (what it offers) and a <b>Value</b> (its actual content). A word is related to another when its Query matches that word's Key.</p>"}
+else if(s===4){
+h='<div class="note">Head 1 attention weights (each row sums to 100%). Hover or click a row\'s token.</div>'+heatTable(M.A0,p);
+if(a)h+='<div class="formula">Attention = softmax(Q·Kᵀ / √d_k) · V,  d_k = '+DH+', √d_k = '+f(Math.sqrt(DH),3)+'\nrow '+esc(M.toks[st.sel])+': scores = ['+M.rawS[st.sel].map(function(x){return x===-Infinity?"−∞":f(x/Math.sqrt(DH))}).join(", ")+']\nweights = ['+M.A0[st.sel].map(function(x){return f(x,3)}).join(", ")+']</div>';
+e="<p>Every word scores every other word, then <b>softmax</b> turns the scores into percentages. Bright cells = “pay more attention here”.</p>"+(M.causal?"<p><b>Causal mask:</b> in decoder-only models a word may only look at earlier words (× cells), since the future isn't known when generating.</p>":"<p>This mode is <b>bidirectional</b>: every word sees all others, before and after.</p>")}
+else if(s===5){
+h='<div class="note">4 heads, each learns a different pattern:</div><div class="heads">';
+for(var k=0;k<H;k++)h+='<div><b>Head '+(k+1)+'</b><br>'+miniGrid(M.heads[k],p)+"</div>";
+h+="</div>";
+if(p>.8){h+='<div class="note">Concatenate heads ('+H+'×'+DH+' = '+D+' dims), then project with W<sub>O</sub>:</div>'+rowsOf("o",M.mha,2,1,a)}
+if(a)h+='<div class="formula">MultiHead = Concat(head_1..head_'+H+')·Wo\nhead_h = softmax(Q_h K_hᵀ/√'+DH+')·V_h</div>';
+e="<p>Instead of one attention, the model runs several in parallel (<b>heads</b>). Each can focus on something different, e.g. grammar or nearby words. Their outputs are glued together and mixed by one more weight matrix.</p>"}
+else if(s===6){
+var sl=st.sel;
+h='<div class="note">Token <b>'+esc(M.toks[sl])+'</b> (click a chip in step 4 to change):</div>';
+var items=[["Input x",M.x[sl]],["Attention out",M.mha[sl]],["x + attention (residual)",M.res1[sl]],["After LayerNorm",M.ln1[sl]]];
+items.forEach(function(it,i){if(i/4<=p)h+='<div class="row"><span class="rl" style="width:170px">'+it[0]+"</span>"+cells(it[1],2,false,a)+(a?'<span class="note">μ='+f(mean(it[1]))+" σ²="+f(vr(it[1]))+"</span>":"")+"</div>"});
+if(a)h+='<div class="formula">y = LayerNorm(x + Attn(x)) = (z − μ)/√(σ²+ε)\nAfter norm: mean ≈ 0, variance ≈ 1</div>';
+e="<p>The <b>residual connection</b> adds the original input back, so information isn't lost. <b>LayerNorm</b> then rescales each vector to mean 0 and similar spread, keeping training stable.</p>"}
+else if(s===7){
+var t=st.sel;
+h='<div class="note">For <b>'+esc(M.toks[t])+'</b>: expand 8 → 32 dims, GELU activation, project back to 8.</div>';
+h+='<div class="row"><span class="rl">input</span>'+cells(M.ln1[t],2,false,false)+"</div>";
+var cnt=Math.ceil(p*32);
+h+='<div class="row"><span class="rl">hidden (32)</span>'+cells(M.hid[t].slice(0,cnt),1.5,true,false)+"</div>";
+if(p>.8)h+='<div class="row"><span class="rl">output</span>'+cells(M.ffn[t],1.5,false,a)+"</div>";
+if(a)h+='<div class="formula">FFN(x) = GELU(x·W1 + b1)·W2 + b2\nW1: '+D+'×'+D*4+', W2: '+D*4+'×'+D+'\n'+M.hid[t].filter(function(v){return v>0.05}).length+' of 32 hidden units strongly active</div>';
+e="<p>Each word's vector then passes alone through a small neural network: it grows to 4× the size, an activation keeps useful signals, and it shrinks back. This is where much of the model's “knowledge” is stored.</p>"}
+else if(s===8){
+var t2=st.sel;
+h='<div class="note">Add &amp; Norm again for <b>'+esc(M.toks[t2])+"</b>:</div>";
+[["Before FFN (x)",M.ln1[t2]],["+ FFN output",M.res2[t2]],["After LayerNorm",M.ln2[t2]]].forEach(function(it,i){if(i/3<=p)h+='<div class="row"><span class="rl" style="width:150px">'+it[0]+"</span>"+cells(it[1],2,false,a)+"</div>"});
+h+='<div class="note">This whole block (attention → Add&amp;Norm → FFN → Add&amp;Norm) is stacked N times (e.g. 12 or 96). Here we show one layer.</div>';
+if(a)h+='<div class="formula">out = LayerNorm(x + FFN(x))\nLayer ℓ output feeds layer ℓ+1 with same shape ['+n+' × '+D+']</div>';
+e="<p>The same trick is repeated after the feed-forward step. Then the whole block is <b>stacked</b> many times, each layer refining the meaning of every word.</p>"}
+else{
+var title=M.mode==="dec"?"Next-token prediction after “"+M.toks[n-1]+"”":M.mode==="enc"?"Masked-token fill (BERT-style)":"First translated token (decoder, French)";
+var top=M.probs.indexOf(Math.max.apply(null,M.probs));
+h='<div class="note"><b>'+title+'</b></div>'+bars(M.probs,M.voc,p,top);
+if(M.mode==="ed")h+='<div class="note">Cross-attention: the decoder\'s query asks the encoder\'s keys/values about the source sentence ('+n+' tokens) to choose the translation.</div>';
+if(M.mode==="enc")h+='<div class="note">Using the vector for token “'+esc(M.toks[M.opos])+'” as if it were [MASK]; encoders output a vector for every token.</div>';
+if(a)h+='<div class="formula">logits = h·W_out  (W_out: '+D+'×'+M.voc.length+')\nlogits = ['+M.logits.map(function(x){return f(x,1)}).join(", ")+']\nP = softmax(logits); top = “'+M.voc[top]+'” ('+f(M.probs[top]*100,1)+"%)</div>";
+e="<p>The final vector is multiplied by an output matrix to give one score (<b>logit</b>) per vocabulary word, and softmax turns them into probabilities. ";
+e+=M.mode==="dec"?"A decoder-only model (like GPT) picks the next word from these and repeats.</p>":M.mode==="enc"?"An encoder-only model (like BERT) uses this to guess a hidden word or classify text.</p>":"In an encoder-decoder model (like the original Transformer), the decoder uses <b>cross-attention</b> to read the encoder's output while producing translated words one at a time.</p>"}
+v.innerHTML=h;
+$("exp").innerHTML=e;
+$("pbar").style.width=((s+Math.min(1,p))/10*100)+"%";
+$("archTag").textContent=archName;
+document.querySelectorAll(".blk").forEach(function(b){var ss=b.getAttribute("data-s").split(",").map(Number);b.classList.toggle("on",ss.indexOf(s)>=0)});
+var li=$("steps").children;for(var i=0;i<li.length;i++){li[i].className=i===s?"cur":i<s?"done":""}
+}
+function layout(){
+var m=$("arch2").value;
+$("decGrp").classList.toggle("hidden",m!=="ed");
+$("attnBlk").firstChild.nodeValue=m==="dec"?"Masked Self-Attention (Q K V)":m==="enc"?"Bidirectional Self-Attention (Q K V)":"Encoder Self-Attention (Q K V)";
+$("attnSub").textContent=m==="dec"?"causal mask: only look left":"every token sees all tokens";
+$("encLbl").textContent=m==="ed"?"Encoder stack ×N":"Transformer block ×N";
+$("outSub").textContent=m==="dec"?"next-token probabilities":m==="enc"?"per-token / masked-token probs":"translation token probs"}
+function animate(){
+cancelAnimationFrame(st.raf);st.anim=0;st.t0=performance.now();
+var dur=function(){return 2200/Number($("spd").value)*1.2};
+(function tick(now){
+st.anim=Math.min(1,(now-st.t0)/dur());
+render();
+if(st.anim<1)st.raf=requestAnimationFrame(tick)})(performance.now())}
+function go(i){st.step=Math.max(0,Math.min(9,i));animate()}
+function schedule(){
+clearTimeout(st.timer);
+if(!st.playing)return;
+st.timer=setTimeout(function(){
+if(st.step>=9){st.playing=false;return}
+go(st.step+1);schedule()},4200/Number($("spd").value)+900)}
+function play(){if(st.step>=9)go(0);st.playing=true;schedule()}
+function pause(){st.playing=false;clearTimeout(st.timer)}
+function refresh(){compute();layout();animate()}
+var ol=$("steps");
+STEPS.forEach(function(s,i){var li=document.createElement("li");li.innerHTML="<span>"+(i+1)+".</span><span>"+s+"</span>";li.tabIndex=0;li.addEventListener("click",function(){go(i)});li.addEventListener("keydown",function(e){if(e.key==="Enter")go(i)});ol.appendChild(li)});
+$("bPlay").onclick=play;$("bPause").onclick=pause;
+$("bNext").onclick=function(){pause();go(st.step+1)};
+$("bPrev").onclick=function(){pause();go(st.step-1)};
+$("bReset").onclick=function(){pause();st.sel=0;go(0)};
+$("txt").addEventListener("input",refresh);
+$("pre").onchange=function(){if($("pre").value){$("txt").value=$("pre").value;refresh()}};
+$("arch2").onchange=refresh;
+$("mode").onchange=render;
+$("spd").oninput=function(){if(st.playing)schedule()};
+$("viz").addEventListener("click",function(e){
+var t=e.target.closest("[data-t],[data-r]");if(!t)return;
+var i=t.getAttribute("data-t");if(i===null)i=t.getAttribute("data-r");
+st.sel=Number(i);render()});
+$("viz").addEventListener("mouseover",function(e){
+var t=e.target.closest("tr[data-r]");if(!t||st.step!==4)return;
+var i=Number(t.getAttribute("data-r"));if(i===st.sel)return;
+st.sel=i;var rows=$("viz").querySelectorAll("tr[data-r]");rows.forEach(function(r){r.classList.toggle("hl",Number(r.getAttribute("data-r"))===i)})});
+refresh();
+})();
+</script>
+</body>
+</html>

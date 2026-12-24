@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Snake 4 CPU</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #0f1115;
+    color: #e6e6e6;
+    font-family: "Segoe UI", Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  h1 { margin: 0 0 10px; font-size: 24px; letter-spacing: 2px; color: #7CFC9A; }
+  #scoreboard {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+    width: 600px;
+    justify-content: center;
+    flex-wrap: wrap;
+    min-height: 44px;
+  }
+  .score {
+    background: #1a1d24;
+    border: 2px solid #333;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    min-width: 130px;
+  }
+  .score .name { font-weight: bold; }
+  .score .pts { font-size: 18px; }
+  .score.dead { opacity: 0.45; text-decoration: line-through; }
+  #wrap { position: relative; width: 600px; height: 600px; }
+  canvas {
+    background: #14171d;
+    border: 2px solid #2b303b;
+    border-radius: 4px;
+    display: block;
+  }
+  .overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(10, 12, 16, 0.93);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 12px;
+    border-radius: 4px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 { margin: 0; font-size: 32px; color: #7CFC9A; }
+  button {
+    background: #232833;
+    color: #e6e6e6;
+    border: 2px solid #3a4150;
+    border-radius: 6px;
+    padding: 10px 20px;
+    font-size: 16px;
+    cursor: pointer;
+    width: 280px;
+  }
+  button:hover { background: #2f3644; border-color: #7CFC9A; }
+  .hint { font-size: 13px; color: #9aa3b2; line-height: 1.6; }
+  #finalScores { font-size: 16px; line-height: 1.8; }
+</style>
+</head>
+<body>
+<h1>SNAKE</h1>
+<div id="scoreboard"></div>
+<div id="wrap">
+  <canvas id="c" width="600" height="600"></canvas>
+  <div id="menu" class="overlay">
+    <h2>Select Mode</h2>
+    <button data-mode="1">1 - Human vs Human</button>
+    <button data-mode="2">2 - CPU vs Human</button>
+    <button data-mode="3">3 - 4 CPU</button>
+    <div class="hint">
+      P1: Arrow keys &nbsp;|&nbsp; P2: W A S D<br>
+      Press 1, 2 or 3 to start
+    </div>
+  </div>
+  <div id="gameover" class="overlay hidden">
+    <h2>Game Over</h2>
+    <div id="winner"></div>
+    <div id="finalScores"></div>
+    <div class="hint">Press R or Enter to restart<br>Press M for menu</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var N = 30, CELL = 20, TICK = 100, FOODS = 3;
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var menuEl = document.getElementById('menu');
+  var overEl = document.getElementById('gameover');
+  var boardEl = document.getElementById('scoreboard');
+  var winnerEl = document.getElementById('winner');
+  var finalEl = document.getElementById('finalScores');
+
+  var DIRS = {
+    up: { x: 0, y: -1 },
+    down: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 }
+  };
+  var DIRLIST = [DIRS.up, DIRS.down, DIRS.left, DIRS.right];
+  var COLORS = ['#4cd964', '#ff5a5f', '#4aa8ff', '#ffd23f'];
+
+  var snakes = [], foods = [], timer = null, mode = 0, state = 'menu';
+
+  function setupSnakes(m) {
+    var defs;
+    if (m === 1) {
+      defs = [
+        { name: 'P1', human: true, keys: 'arrows', x: 4, y: 15, d: DIRS.right },
+        { name: 'P2', human: true, keys: 'wasd', x: 25, y: 15, d: DIRS.left }
+      ];
+    } else if (m === 2) {
+      defs = [
+        { name: 'P1', human: true, keys: 'arrows', x: 4, y: 15, d: DIRS.right },
+        { name: 'CPU 1', human: false, x: 25, y: 15, d: DIRS.left }
+      ];
+    } else {
+      defs = [
+        { name: 'CPU 1', human: false, x: 4, y: 15, d: DIRS.right },
+        { name: 'CPU 2', human: false, x: 25, y: 15, d: DIRS.left },
+        { name: 'CPU 3', human: false, x: 15, y: 4, d: DIRS.down },
+        { name: 'CPU 4', human: false, x: 15, y: 25, d: DIRS.up }
+      ];
+    }
+    return defs.map(function (s, i) {
+      var body = [];
+      for (var k = 0; k < 3; k++) {
+        body.push({ x: s.x - s.d.x * k, y: s.y - s.d.y * k });
+      }
+      return {
+        name: s.name, human: s.human, keys: s.keys, color: COLORS[i],
+        body: body, dir: s.d, queue: [], alive: true, score: 0, grow: 0
+      };
+    });
+  }
+
+  function occupied(x, y) {
+    for (var i = 0; i < snakes.length; i++) {
+      if (!snakes[i].alive) continue;
+      for (var j = 0; j < snakes[i].body.length; j++) {
+        if (snakes[i].body[j].x === x && snakes[i].body[j].y === y) return true;
+      }
+    }
+    for (var f = 0; f < foods.length; f++) {
+      if (foods[f].x === x && foods[f].y === y) return true;
+    }
+    return false;
+  }
+
+  function spawnFood() {
+    var tries = 0;
+    while (tries++ < 2000) {
+      var x = Math.floor(Math.random() * N), y = Math.floor(Math.random() * N);
+      if (!occupied(x, y)) { foods.push({ x: x, y: y }); return; }
+    }
+  }
+
+  function startGame(m) {
+    mode = m;
+    snakes = setupSnakes(m);
+    foods = [];
+    for (var i = 0; i < FOODS; i++) spawnFood();
+    state = 'playing';
+    menuEl.classList.add('hidden');
+    overEl.classList.add('hidden');
+    buildBoard();
+    updateBoard();
+    draw();
+    clearInterval(timer);
+    timer = setInterval(tick, TICK);
+  }
+
+  function showMenu() {
+    clearInterval(timer);
+    state = 'menu';
+    snakes = [];
+    foods = [];
+    boardEl.innerHTML = '';
+    overEl.classList.add('hidden');
+    menuEl.classList.remove('hidden');
+    draw();
+  }
+
+  function buildBoard() {
+    boardEl.innerHTML = '';
+    snakes.forEach(function (s, i) {
+      var d = document.createElement('div');
+      d.className = 'score';
+      d.id = 'sc' + i;
+      d.style.borderColor = s.color;
+      boardEl.appendChild(d);
+    });
+  }
+
+  function updateBoard() {
+    snakes.forEach(function (s, i) {
+      var d = document.getElementById('sc' + i);
+      if (!d) return;
+      d.className = 'score' + (s.alive ? '' : ' dead');
+      d.innerHTML = '<div class="name" style="color:' + s.color + '">' + s.name +
+        ' &mdash; ' + (s.alive ? 'ALIVE' : 'DEAD') + '</div><div class="pts">' + s.score + '</div>';
+    });
+  }
+
+  function isOpposite(a, b) { return a.x === -b.x && a.y === -b.y; }
+
+  function lastDir(s) { return s.queue.length ? s.queue[s.queue.length - 1] : s.dir; }
+
+  function inBounds(x, y) { return x >= 0 && y >= 0 && x < N && y < N; }
+
+  function blockedSet(ignoreHeads) {
+    var set = {};
+    snakes.forEach(function (s) {
+      if (!s.alive) return;
+      s.body.forEach(function (p, idx) {
+        if (idx === 0 && ignoreHeads) return;
+        set[p.x + ',' + p.y] = true;
+      });
+    });
+    return set;
+  }
+
+  function cpuChoose(s) {
+    var head = s.body[0];
+    var blocked = blockedSet(false);
+    // tails will move away, free them (unless growing) - keep conservative: don't
+    var dangerous = {};
+    snakes.forEach(function (o) {
+      if (o === s || !o.alive) return;
+      var h = o.body[0];
+      DIRLIST.forEach(function (d) {
+        dangerous[(h.x + d.x) + ',' + (h.y + d.y)] = true;
+      });
+    });
+
+    var moves = DIRLIST.filter(function (d) {
+      if (isOpposite(d, s.dir)) return false;
+      var nx = head.x + d.x, ny = head.y + d.y;
+      return inBounds(nx, ny) && !blocked[nx + ',' + ny];
+    });
+    if (!moves.length) return s.dir;
+
+    var safe = moves.filter(function (d) {
+      return !dangerous[(head.x + d.x) + ',' + (head.y + d.y)];
+    });
+    var cand = safe.length ? safe : moves;
+
+    // BFS to nearest food
+    var foodSet = {};
+    foods.forEach(function (f) { foodSet[f.x + ',' + f.y] = true; });
+    var candKeys = {};
+    cand.forEach(function (d, i) { candKeys[(head.x + d.x) + ',' + (head.y + d.y)] = d; });
+
+    var visited = {}, queue = [];
+    visited[head.x + ',' + head.y] = true;
+    cand.forEach(function (d) {
+      var k = (head.x + d.x) + ',' + (head.y + d.y);
+      visited[k] = true;
+      queue.push({ x: head.x + d.x, y: head.y + d.y, first: d });
+    });
+    var qi = 0, best = null;
+    while (qi < queue.length) {
+      var cur = queue[qi++];
+      if (foodSet[cur.x + ',' + cur.y]) { best = cur.first; break; }
+      for (var i = 0; i < 4; i++) {
+        var nx = cur.x + DIRLIST[i].x, ny = cur.y + DIRLIST[i].y, k = nx + ',' + ny;
+        if (!inBounds(nx, ny) || visited[k] || blocked[k] || dangerous[k]) continue;
+        visited[k] = true;
+        queue.push({ x: nx, y: ny, first: cur.first });
+      }
+    }
+
+    if (best) {
+      // make sure the chosen move leaves enough room
+      var sp = floodCount(head.x + best.x, head.y + best.y, blocked);
+      if (sp >= Math.min(s.body.length, 20)) return best;
+    }
+
+    // fallback: move with most free space
+    var bestMove = cand[0], bestSpace = -1;
+    cand.forEach(function (d) {
+      var sp2 = floodCount(head.x + d.x, head.y + d.y, blocked);
+      if (sp2 > bestSpace) { bestSpace = sp2; bestMove = d; }
+    });
+    return bestMove;
+  }
+
+  function floodCount(sx, sy, blocked) {
+    var seen = {}, stack = [{ x: sx, y: sy }], count = 0;
+    seen[sx + ',' + sy] = true;
+    while (stack.length) {
+      var c = stack.pop();
+      count++;
+      for (var i = 0; i < 4; i++) {
+        var nx = c.x + DIRLIST[i].x, ny = c.y + DIRLIST[i].y, k = nx + ',' + ny;
+        if (!inBounds(nx, ny) || seen[k] || blocked[k]) continue;
+        seen[k] = true;
+        stack.push({ x: nx, y: ny });
+      }
+    }
+    return count;
+  }
+
+  function tick() {
+    if (state !== 'playing') return;
+
+    // decide directions
+    snakes.forEach(function (s) {
+      if (!s.alive) return;
+      if (s.human) {
+        if (s.queue.length) s.dir = s.queue.shift();
+      } else {
+        s.dir = cpuChoose(s);
+      }
+    });
+
+    // compute new heads
+    var newHeads = snakes.map(function (s) {
+      if (!s.alive) return null;
+      return { x: s.body[0].x + s.dir.x, y: s.body[0].y + s.dir.y };
+    });
+
+    // move: add heads, remove tails unless growing
+    var ate = snakes.map(function () { return false; });
+    snakes.forEach(function (s, i) {
+      if (!s.alive) return;
+      var h = newHeads[i];
+      var fi = -1;
+      for (var f = 0; f < foods.length; f++) {
+        if (foods[f].x === h.x && foods[f].y === h.y) { fi = f; break; }
+      }
+      if (fi >= 0) ate[i] = true;
+    });
+
+    snakes.forEach(function (s, i) {
+      if (!s.alive) return;
+      s.body.unshift(newHeads[i]);
+      if (!ate[i]) s.body.pop();
+    });
+
+    // collisions
+    var dead = snakes.map(function () { return false; });
+    snakes.forEach(function (s, i) {
+      if (!s.alive) return;
+      var h = s.body[0];
+      if (!inBounds(h.x, h.y)) { dead[i] = true; return; }
+      snakes.forEach(function (o, j) {
+        if (!o.alive) return;
+        for (var k = 0; k < o.body.length; k++) {
+          if (i === j && k === 0) continue;
+          if (o.body[k].x === h.x && o.body[k].y === h.y) { dead[i] = true; return; }
+        }
+      });
+    });
+
+    snakes.forEach(function (s, i) {
+      if (dead[i]) { s.alive = false; return; }
+      if (s.alive && ate[i]) {
+        s.score += 10;
+        var h = s.body[0];
+        for (var f = 0; f < foods.length; f++) {
+          if (foods[f].x === h.x && foods[f].y === h.y) { foods.splice(f, 1); break; }
+        }
+      }
+    });
+
+    while (foods.length < FOODS) {
+      var before = foods.length;
+      spawnFood();
+      if (foods.length === before) break;
+    }
+
+    updateBoard();
+    draw();
+    checkEnd();
+  }
+
+  function checkEnd() {
+    var alive = snakes.filter(function (s) { return s.alive; }).length;
+    var over;
+    if (snakes.length > 1) over = alive <= 1;
+    else over = alive === 0;
+    if (over) endGame();
+  }
+
+  function endGame() {
+    state = 'over';
+    clearInterval(timer);
+    var alive = snakes.filter(function (s) { return s.alive; });
+    var winner = null;
+    if (alive.length === 1) {
+      winner = alive[0];
+    } else {
+      var top = -1, tie = false;
+      snakes.forEach(function (s) {
+        if (s.score > top) { top = s.score; winner = s; tie = false; }
+        else if (s.score === top) tie = true;
+      });
+      if (tie) winner = null;
+    }
+    if (winner) {
+      winnerEl.innerHTML = '<span style="color:' + winner.color + ';font-size:22px;font-weight:bold">Winner: ' +
+        winner.name + ' (' + winner.score + ')</span>';
+    } else {
+      winnerEl.innerHTML = '<span style="font-size:22px;font-weight:bold">Draw!</span>';
+    }
+    var sorted = snakes.slice().sort(function (a, b) { return b.score - a.score; });
+    finalEl.innerHTML = sorted.map(function (s) {
+      return '<div style="color:' + s.color + '">' + s.name + ': ' + s.score + (s.alive ? ' (alive)' : ' (dead)') + '</div>';
+    }).join('');
+    overEl.classList.remove('hidden');
+  }
+
+  function draw() {
+    ctx.fillStyle = '#14171d';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#1b1f27';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var i = 1; i < N; i++) {
+      ctx.moveTo(i * CELL + 0.5, 0); ctx.lineTo(i * CELL + 0.5, canvas.height);
+      ctx.moveTo(0, i * CELL + 0.5); ctx.lineTo(canvas.width, i * CELL + 0.5);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = '#ff9f1c';
+    foods.forEach(function (f) {
+      ctx.beginPath();
+      ctx.arc(f.x * CELL + CELL / 2, f.y * CELL + CELL / 2, CELL / 2 - 3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    snakes.forEach(function (s) {
+      if (!s.alive) return;
+      s.body.forEach(function (p, idx) {
+        ctx.fillStyle = s.color;
+        ctx.globalAlpha = idx === 0 ? 1 : 0.8;
+        ctx.fillRect(p.x * CELL + 1, p.y * CELL + 1, CELL - 2, CELL - 2);
+      });
+      ctx.globalAlpha = 1;
+      var h = s.body[0];
+      ctx.fillStyle = '#000';
+      ctx.fillRect(h.x * CELL + 6, h.y * CELL + 6, 3, 3);
+      ctx.fillRect(h.x * CELL + 11, h.y * CELL + 6, 3, 3);
+    });
+  }
+
+  function queueDir(s, d) {
+    if (!s.alive || s.queue.length >= 1) return;
+    var ref = lastDir(s);
+    if (isOpposite(d, ref) || (d.x === ref.x && d.y === ref.y)) return;
+    s.queue.push(d);
+  }
+
+  var ARROWS = { ArrowUp: DIRS.up, ArrowDown: DIRS.down, ArrowLeft: DIRS.left, ArrowRight: DIRS.right };
+  var WASD = { w: DIRS.up, s: DIRS.down, a: DIRS.left, d: DIRS.right };
+
+  document.addEventListener('keydown', function (e) {
+    var key = e.key;
+    if (ARROWS[key] || key === ' ') e.preventDefault();
+
+    if (state === 'menu') {
+      if (key === '1') startGame(1);
+      else if (key === '2') startGame(2);
+      else if (key === '3') startGame(3);
+      return;
+    }
+    if (state === 'over') {
+      if (key === 'r' || key === 'R' || key === 'Enter') { e.preventDefault(); startGame(mode); }
+      else if (key === 'm' || key === 'M') showMenu();
+      return;
+    }
+    if (state === 'playing') {
+      var lk = key.length === 1 ? key.toLowerCase() : key;
+      snakes.forEach(function (s) {
+        if (!s.human) return;
+        if (s.keys === 'arrows' && ARROWS[key]) queueDir(s, ARROWS[key]);
+        else if (s.keys === 'wasd' && WASD[lk]) queueDir(s, WASD[lk]);
+      });
+    }
+  });
+
+  Array.prototype.forEach.call(menuEl.querySelectorAll('button'), function (b) {
+    b.addEventListener('click', function () {
+      b.blur();
+      startGame(parseInt(b.getAttribute('data-mode'), 10));
+    });
+  });
+
+  draw();
+})();
+</script>
+</body>
+</html>

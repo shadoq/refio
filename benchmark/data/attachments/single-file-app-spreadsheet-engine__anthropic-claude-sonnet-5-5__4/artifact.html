@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Spreadsheet</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:13px Arial,sans-serif;display:flex;flex-direction:column;height:100vh;background:#f3f3f3}
+#bar{display:flex;gap:6px;padding:6px;background:#fff;border-bottom:1px solid #ccc;align-items:center;flex-wrap:wrap}
+button{padding:4px 10px;border:1px solid #aaa;background:#fafafa;border-radius:3px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+#fb{display:flex;align-items:center;padding:4px 6px;background:#fff;border-bottom:1px solid #ccc;gap:6px}
+#name{width:70px;text-align:center;font-weight:bold;border:1px solid #bbb;padding:3px;background:#f7f7f7}
+#fx{flex:1;padding:4px;border:1px solid #bbb;font:13px monospace}
+#wrap{flex:1;overflow:auto;background:#fff;position:relative}
+table{border-collapse:separate;border-spacing:0;table-layout:fixed}
+th{position:sticky;top:0;background:#eee;border-right:1px solid #ccc;border-bottom:1px solid #ccc;z-index:2;font-weight:normal;height:22px;width:90px;user-select:none}
+th.rh{left:0;position:sticky;width:44px;z-index:3;top:auto;height:22px}
+thead th.rh{top:0;z-index:4}
+th.hl{background:#d6e4f7;font-weight:bold}
+td{border-right:1px solid #e0e0e0;border-bottom:1px solid #e0e0e0;height:22px;width:90px;max-width:90px;padding:0 4px;overflow:hidden;white-space:nowrap;text-overflow:clip;cursor:cell}
+td.n{text-align:right}td.e{color:#c00;text-align:center;font-weight:bold}
+td.sel{background:#e3eefc}
+td.act{outline:2px solid #1a73e8;outline-offset:-2px;background:#fff}
+td input{width:100%;height:100%;border:0;outline:0;font:inherit;padding:0;background:#fff}
+td.err{background:#fff0f0}
+#status{padding:5px 8px;background:#fff;border-top:1px solid #ccc;display:flex;gap:16px;min-height:28px}
+#msg.bad{color:#c00;font-weight:bold}
+#dlg{position:fixed;inset:0;background:#0006;display:none;align-items:center;justify-content:center;z-index:10}
+#dlg div{background:#fff;padding:14px;width:520px;border-radius:6px}
+#dlg textarea{width:100%;height:220px;font:12px monospace}
+</style></head><body>
+<div id="bar">
+<button id="bUndo">Undo</button><button id="bRedo">Redo</button>
+<button id="bCopy">Copy</button><button id="bCut">Cut</button><button id="bPaste">Paste</button>
+<button id="bClear">Clear</button>
+<button id="bImport">Import CSV…</button><button id="bExport">Export CSV</button>
+<label><input type="checkbox" id="cbF"> export formulas</label>
+<button id="bReset">New sheet</button>
+</div>
+<div id="fb"><div id="name">A1</div><b>fx</b><input id="fx" spellcheck="false"></div>
+<div id="wrap"><table id="t"></table></div>
+<div id="status"><span id="msg">Ready</span><span id="stat"></span></div>
+<div id="dlg"><div><b>Import CSV</b> (replaces the sheet, starts at A1)<br><textarea id="csv" placeholder="a,b,c&#10;1,2,=A2+B2"></textarea><br>
+<button id="iOk">Import</button> <button id="iNo">Cancel</button></div></div>
+<script>
+"use strict";
+const COLS=26,ROWS=100,LS="sheet_v1";
+const colName=i=>String.fromCharCode(65+i);
+const key=(c,r)=>colName(c)+(r+1);
+class FErr{constructor(code,msg){this.code=code;this.msg=msg}}
+// ---------- engine ----------
+const raw=new Map(),vals=new Map(),asts=new Map(),prec=new Map(),dependents=new Map();
+let lastRecalc=0;
+function tokenize(s){
+  const out=[];let i=0;
+  while(i<s.length){
+    const ch=s[i];
+    if(/\s/.test(ch)){i++;continue}
+    let m;const rest=s.slice(i);
+    if((m=/^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(rest))){out.push({t:"num",v:parseFloat(m[0])});i+=m[0].length;continue}
+    if(ch=='"'){let j=i+1,str="";for(;;){if(j>=s.length)throw new FErr("#ERROR","unterminated string");
+      if(s[j]=='"'){if(s[j+1]=='"'){str+='"';j+=2;continue}break}str+=s[j++]}
+      out.push({t:"str",v:str});i=j+1;continue}
+    if((m=/^[A-Za-z_$][A-Za-z0-9_.$]*/.exec(rest))){out.push({t:"id",v:m[0]});i+=m[0].length;continue}
+    if((m=/^(<=|>=|<>|[-+*\/^()<>=,:])/.exec(rest))){out.push({t:"op",v:m[0]});i+=m[0].length;continue}
+    throw new FErr("#ERROR","unexpected character '"+ch+"'");
+  }
+  return out;
+}
+function parseRef(id){
+  const m=/^\$?([A-Za-z]+)\$?(\d+)$/.exec(id);if(!m)return null;
+  const letters=m[1].toUpperCase();let c=-1;
+  if(letters.length==1)c=letters.charCodeAt(0)-65;
+  const r=parseInt(m[2],10)-1;
+  const ok=letters.length==1&&c>=0&&c<COLS&&r>=0&&r<ROWS;
+  return {c,r,ok,text:id.replace(/\$/g,"").toUpperCase()};
+}
+function parse(src){
+  const tk=tokenize(src);let p=0;
+  const peek=()=>tk[p],isOp=v=>tk[p]&&tk[p].t=="op"&&tk[p].v==v;
+  const expect=v=>{if(!isOp(v))throw new FErr("#ERROR","expected '"+v+"'"+(tk[p]?" but found '"+tk[p].v+"'":" at end of formula"));p++};
+  function cmp(){let l=add();while(tk[p]&&tk[p].t=="op"&&["=","<>","<",">","<=",">="].includes(tk[p].v)){const o=tk[p++].v;l={k:"bin",o,l,r:add()}}return l}
+  function add(){let l=mul();while(isOp("+")||isOp("-")){const o=tk[p++].v;l={k:"bin",o,l,r:mul()}}return l}
+  function mul(){let l=un();while(isOp("*")||isOp("/")){const o=tk[p++].v;l={k:"bin",o,l,r:un()}}return l}
+  function un(){if(isOp("-")){p++;return {k:"neg",e:un()}}if(isOp("+")){p++;return un()}return pow()}
+  function pow(){const b=prim();if(isOp("^")){p++;return {k:"bin",o:"^",l:b,r:un()}}return b}
+  function prim(){
+    const t=tk[p];if(!t)throw new FErr("#ERROR","unexpected end of formula");
+    if(t.t=="num"){p++;return {k:"num",v:t.v}}
+    if(t.t=="str"){p++;return {k:"str",v:t.v}}
+    if(t.t=="op"&&t.v=="("){p++;const e=cmp();expect(")");return e}
+    if(t.t=="id"){
+      p++;
+      if(isOp("(")){p++;const args=[];
+        if(!isOp(")")){for(;;){args.push(cmp());if(isOp(",")){p++;continue}break}}
+        expect(")");const name=t.v.toUpperCase();
+        if(!FN[name])throw new FErr("#ERROR","unknown function "+name);
+        return {k:"fn",name,args}}
+      const up=t.v.toUpperCase();
+      if(up=="TRUE"||up=="FALSE")return {k:"bool",v:up=="TRUE"};
+      const a=parseRef(t.v);if(!a)throw new FErr("#ERROR","unknown name '"+t.v+"'");
+      if(isOp(":")){p++;const t2=tk[p];if(!t2||t2.t!="id")throw new FErr("#ERROR","range needs an end cell");p++;
+        const b=parseRef(t2.v);if(!b)throw new FErr("#ERROR","bad range end '"+t2.v+"'");return {k:"range",a,b}}
+      return {k:"ref",a}}
+    throw new FErr("#ERROR","unexpected '"+t.v+"'");
+  }
+  const e=cmp();if(p<tk.length)throw new FErr("#ERROR","unexpected '"+tk[p].v+"'");return e;
+}
+function rangeCells(a,b){
+  if(!a.ok||!b.ok)throw new FErr("#REF","invalid cell in range "+a.text+":"+b.text+" (grid is A1:Z100)");
+  const out=[];for(let r=Math.min(a.r,b.r);r<=Math.max(a.r,b.r);r++)for(let c=Math.min(a.c,b.c);c<=Math.max(a.c,b.c);c++)out.push(key(c,r));return out;
+}
+function refsOf(n,acc){
+  if(!n)return acc;
+  if(n.k=="ref"&&n.a.ok)acc.add(n.a.text);
+  else if(n.k=="range"&&n.a.ok&&n.b.ok)rangeCells(n.a,n.b).forEach(x=>acc.add(x));
+  else if(n.k=="bin"){refsOf(n.l,acc);refsOf(n.r,acc)}
+  else if(n.k=="neg")refsOf(n.e,acc);
+  else if(n.k=="fn")n.args.forEach(a=>refsOf(a,acc));
+  return acc;
+}
+function sc(v){if(Array.isArray(v))throw new FErr("#ERROR","a range cannot be used as a single value");return v}
+function num(v){v=sc(v);if(v==null||v==="")return 0;if(typeof v=="boolean")return v?1:0;if(typeof v=="number")return v;
+  const n=Number(v);if(isNaN(n))throw new FErr("#ERROR","text '"+v+"' is not a number");return n}
+function flat(args,direct){const o=[];for(const a of args){if(Array.isArray(a))a.forEach(x=>{if(typeof x=="number")o.push(x)});
+  else if(a!=null&&a!=="")o.push(num(a))}return o}
+const FN={
+  SUM:a=>flat(a).reduce((x,y)=>x+y,0),
+  AVG:a=>{const f=flat(a);if(!f.length)throw new FErr("#DIV/0","AVG of no numbers");return f.reduce((x,y)=>x+y,0)/f.length},
+  MIN:a=>{const f=flat(a);return f.length?Math.min(...f):0},
+  MAX:a=>{const f=flat(a);return f.length?Math.max(...f):0},
+  COUNT:a=>flat(a).length,
+};
+function truthy(v){v=sc(v);if(typeof v=="string")return v!==""&&v.toUpperCase()!="FALSE";return !!v}
+function ev(n){
+  switch(n.k){
+    case "num":case "str":case "bool":return n.v;
+    case "ref":{if(!n.a.ok)throw new FErr("#REF","invalid cell reference "+n.a.text+" (grid is A1:Z100)");return getVal(n.a.text)}
+    case "range":return rangeCells(n.a,n.b).map(getVal);
+    case "neg":return -num(ev(n.e));
+    case "fn":{
+      if(n.name=="IF"){if(n.args.length<2||n.args.length>3)throw new FErr("#ERROR","IF needs 2 or 3 arguments");
+        if(truthy(ev(n.args[0])))return sc(ev(n.args[1]));return n.args[2]?sc(ev(n.args[2])):false}
+      return FN[n.name](n.args.map(ev))}
+    case "bin":{
+      const l=sc(ev(n.l)),r=sc(ev(n.r));
+      switch(n.o){
+        case "+":return num(l)+num(r);case "-":return num(l)-num(r);case "*":return num(l)*num(r);
+        case "/":{const d=num(r);if(d===0)throw new FErr("#DIV/0","division by zero");return num(l)/d}
+        case "^":{const x=Math.pow(num(l),num(r));if(!isFinite(x))throw new FErr("#ERROR","power result is not a finite number");return x}
+        default:{let a=l==null?(typeof r=="string"?"":0):l,b=r==null?(typeof l=="string"?"":0):r;
+          if(typeof a!=typeof b){a=String(a);b=String(b)}
+          if(typeof a=="string"){a=a.toLowerCase();b=b.toLowerCase()}
+          switch(n.o){case "=":return a===b;case "<>":return a!==b;case "<":return a<b;case ">":return a>b;case "<=":return a<=b;default:return a>=b}}
+      }}
+  }
+}
+function getVal(k){const v=vals.get(k);if(v instanceof FErr)throw v;return v===undefined?null:v}
+function evalCell(k){
+  const s=raw.get(k);
+  if(s===undefined){vals.delete(k);return}
+  if(s[0]=="="){
+    try{const a=asts.get(k);if(a instanceof FErr)throw a;let v=ev(a);if(Array.isArray(v))throw new FErr("#ERROR","a range cannot be used as a single value");vals.set(k,v)}
+    catch(e){if(e instanceof FErr)vals.set(k,e);else if(e instanceof RangeError)vals.set(k,new FErr("#ERROR","expression too deep"));else throw e}
+  }else{
+    const t=s.trim();
+    if(t!==""&&!isNaN(Number(t)))vals.set(k,Number(t));else vals.set(k,s);
+  }
+}
+function setRaw(k,s){ // update raw + graph edges; returns nothing
+  const old=prec.get(k);
+  if(old)for(const p of old){const d=dependents.get(p);if(d){d.delete(k);if(!d.size)dependents.delete(p)}}
+  prec.delete(k);asts.delete(k);
+  if(s===undefined||s===""){raw.delete(k);return}
+  raw.set(k,s);
+  if(s[0]=="="){
+    let a;try{a=parse(s.slice(1));
+      const set=refsOf(a,new Set());prec.set(k,set);
+      for(const p of set){if(!dependents.has(p))dependents.set(p,new Set());dependents.get(p).add(k)}
+    }catch(e){if(e instanceof FErr)a=e;else throw e}
+    asts.set(k,a);
+  }
+}
+function recalc(changed){
+  // affected = changed + transitive dependents
+  const S=new Set(changed),st=[...changed];
+  while(st.length){const x=st.pop();const d=dependents.get(x);if(d)for(const y of d)if(!S.has(y)){S.add(y);st.push(y)}}
+  const indeg=new Map();
+  for(const c of S){let n=0;const p=prec.get(c);if(p)for(const q of p)if(S.has(q))n++;indeg.set(c,n)}
+  const q=[...S].filter(c=>indeg.get(c)==0),done=new Set();
+  while(q.length){const c=q.pop();done.add(c);evalCell(c);
+    const d=dependents.get(c);if(d)for(const y of d)if(S.has(y)){const n=indeg.get(y)-1;indeg.set(y,n);if(n==0)q.push(y)}}
+  if(done.size<S.size){
+    const left=new Set([...S].filter(c=>!done.has(c)));
+    // true cycle members: those that can reach themselves within `left`
+    for(const c of left){
+      let inCycle=false;const seen=new Set(),stk=[c];
+      while(stk.length&&!inCycle){const x=stk.pop();const d=dependents.get(x);if(d)for(const y of d){if(y==c){inCycle=true;break}if(left.has(y)&&!seen.has(y)){seen.add(y);stk.push(y)}}}
+      vals.set(c,new FErr("#CYCLE",inCycle?"circular reference: "+c+" depends on itself through a loop":"depends on a circular reference"));
+    }
+  }
+  lastRecalc=S.size;
+  for(const c of S)renderCell(c);
+}
+// ---------- history / persistence ----------
+let undo=[],redo=[];
+function applyChanges(ch,useAfter,record){
+  ch=ch.filter(x=>(x.before||"")!==(x.after||""));
+  if(!ch.length)return;
+  for(const x of ch)setRaw(x.k,useAfter?x.after:x.before);
+  recalc(ch.map(x=>x.k));
+  if(record){undo.push(ch);if(undo.length>500)undo.shift();redo=[]}
+  save();updateUI();
+}
+function save(){try{localStorage.setItem(LS,JSON.stringify([...raw]))}catch(e){}}
+function load(){try{const d=JSON.parse(localStorage.getItem(LS)||"[]");const ks=[];for(const[k,v]of d){setRaw(k,v);ks.push(k)}recalc(ks)}catch(e){}}
+// ---------- UI ----------
+const t=document.getElementById("t"),els={};
+let anchor={c:0,r:0},act={c:0,r:0},editing=null,clip=null;
+(function build(){
+  let h="<thead><tr><th class='rh'></th>";for(let c=0;c<COLS;c++)h+="<th id='ch"+c+"'>"+colName(c)+"</th>";h+="</tr></thead><tbody>";
+  for(let r=0;r<ROWS;r++){h+="<tr><th class='rh' id='rh"+r+"'>"+(r+1)+"</th>";for(let c=0;c<COLS;c++)h+="<td data-c='"+c+"' data-r='"+r+"'></td>";h+="</tr>"}
+  t.innerHTML=h+"</tbody>";
+  t.querySelectorAll("td").forEach(td=>els[key(+td.dataset.c,+td.dataset.r)]=td);
+})();
+function fmt(v){if(v instanceof FErr)return v.code;if(v==null)return "";if(typeof v=="number")return String(+v.toPrecision(12));if(typeof v=="boolean")return v?"TRUE":"FALSE";return v}
+function renderCell(k){
+  const td=els[k];if(!td||(editing&&editing.k==k))return;
+  const v=vals.get(k);td.textContent=fmt(v);
+  td.className=(v instanceof FErr?"e err ":typeof v=="number"?"n ":"")+selClass(k);
+  td.title=v instanceof FErr?v.code+": "+v.msg:"";
+}
+function selClass(k){const p=/^([A-Z])(\d+)$/.exec(k),c=p[1].charCodeAt(0)-65,r=+p[2]-1,b=box();
+  return (c==act.c&&r==act.r?"act ":"")+(c>=b.c1&&c<=b.c2&&r>=b.r1&&r<=b.r2?"sel":"")}
+function box(){return {c1:Math.min(anchor.c,act.c),c2:Math.max(anchor.c,act.c),r1:Math.min(anchor.r,act.r),r2:Math.max(anchor.r,act.r)}}
+let lastBox=null;
+function paintSel(){
+  const all=[];const b=box();
+  const add=bb=>{if(bb)for(let r=bb.r1;r<=bb.r2;r++)for(let c=bb.c1;c<=bb.c2;c++)all.push(key(c,r))};
+  add(lastBox);add(b);lastBox=b;
+  for(const k of new Set(all))renderCell(k);
+  document.querySelectorAll("th.hl").forEach(x=>x.classList.remove("hl"));
+  for(let c=b.c1;c<=b.c2;c++)document.getElementById("ch"+c).classList.add("hl");
+  for(let r=b.r1;r<=b.r2;r++)document.getElementById("rh"+r).classList.add("hl");
+  els[key(act.c,act.r)].scrollIntoView({block:"nearest",inline:"nearest"});
+  updateUI();
+}
+const fx=document.getElementById("fx");
+function updateUI(){
+  const k=key(act.c,act.r),v=vals.get(k);
+  document.getElementById("name").textContent=k;
+  if(!editing&&document.activeElement!==fx)fx.value=raw.get(k)||"";
+  document.getElementById("bUndo").disabled=!undo.length;document.getElementById("bRedo").disabled=!redo.length;
+  const m=document.getElementById("msg");
+  if(v instanceof FErr){m.textContent=k+" "+v.code+" — "+v.msg;m.className="bad"}
+  else{const errs=[...vals].filter(([,x])=>x instanceof FErr);
+    m.className=errs.length?"bad":"";
+    m.textContent=errs.length?errs.length+" error cell(s): "+errs.slice(0,3).map(([a,x])=>a+" "+x.code+" ("+x.msg+")").join("; "):k+(v===undefined?" empty":" = "+fmt(v))}
+  document.getElementById("stat").textContent="Last recalculation: "+lastRecalc+" cell(s) | "+raw.size+" non-empty";
+}
+function select(c,r,ext){c=Math.max(0,Math.min(COLS-1,c));r=Math.max(0,Math.min(ROWS-1,r));act={c,r};if(!ext)anchor={c,r};paintSel()}
+function startEdit(init){
+  if(editing)return;const k=key(act.c,act.r),td=els[k];
+  const inp=document.createElement("input");inp.value=init!==undefined?init:(raw.get(k)||"");
+  td.textContent="";td.appendChild(inp);editing={k,inp,orig:raw.get(k)||""};
+  inp.focus();if(init===undefined)inp.select();else inp.setSelectionRange(inp.value.length,inp.value.length);
+  fx.value=inp.value;inp.oninput=()=>fx.value=inp.value;
+  inp.onkeydown=e=>{
+    if(e.key=="Enter"){e.preventDefault();commit(e.shiftKey?-1:1,0,true)}
+    else if(e.key=="Tab"){e.preventDefault();commit(0,e.shiftKey?-1:1,false)}
+    else if(e.key=="Escape"){e.preventDefault();cancel()}
+    e.stopPropagation();
+  };
+}
+function endEditDom(){const k=editing.k;editing=null;renderCell(k);}
+function commit(dr,dc,rowMove){
+  if(!editing)return;const k=editing.k,v=editing.inp.value,before=editing.orig;
+  endEditDom();document.body.focus();
+  applyChanges([{k,before,after:v}],true,true);
+  select(act.c+dc,act.r+dr,false);
+}
+function cancel(){if(!editing)return;endEditDom();fx.value=raw.get(key(act.c,act.r))||"";paintSel()}
+fx.addEventListener("focus",()=>{fx.select()});
+fx.addEventListener("keydown",e=>{
+  e.stopPropagation();const k=key(act.c,act.r);
+  if(e.key=="Enter"){e.preventDefault();if(editing)endEditDom();applyChanges([{k,before:raw.get(k)||"",after:fx.value}],true,true);fx.blur();select(act.c,act.r+1)}
+  else if(e.key=="Escape"){if(editing)endEditDom();fx.value=raw.get(k)||"";fx.blur();paintSel()}
+});
+fx.addEventListener("input",()=>{if(!editing&&document.activeElement===fx){/* bar editing */}else if(editing)editing.inp.value=fx.value});
+t.addEventListener("mousedown",e=>{
+  const td=e.target.closest("td");if(!td)return;
+  if(editing){if(editing.inp==e.target)return;commit(0,0,false)}
+  select(+td.dataset.c,+td.dataset.r,e.shiftKey);
+  const mv=ev2=>{const x=ev2.target.closest&&ev2.target.closest("td");if(x&&(+x.dataset.c!=act.c||+x.dataset.r!=act.r))select(+x.dataset.c,+x.dataset.r,true)};
+  const up=()=>{document.removeEventListener("mousemove",mv);document.removeEventListener("mouseup",up)};
+  document.addEventListener("mousemove",mv);document.addEventListener("mouseup",up);e.preventDefault();
+});
+t.addEventListener("dblclick",e=>{if(e.target.closest("td")&&!editing)startEdit()});
+function clearRange(){
+  const b=box(),ch=[];
+  for(let r=b.r1;r<=b.r2;r++)for(let c=b.c1;c<=b.c2;c++){const k=key(c,r);if(raw.has(k))ch.push({k,before:raw.get(k),after:""})}
+  applyChanges(ch,true,true);
+}
+function doUndo(){const ch=undo.pop();if(!ch)return;for(const x of ch)setRaw(x.k,x.before);recalc(ch.map(x=>x.k));redo.push(ch);save();updateUI()}
+function doRedo(){const ch=redo.pop();if(!ch)return;for(const x of ch)setRaw(x.k,x.after);recalc(ch.map(x=>x.k));undo.push(ch);save();updateUI()}
+function rangeText(){const b=box(),rows=[];
+  for(let r=b.r1;r<=b.r2;r++){const row=[];for(let c=b.c1;c<=b.c2;c++)row.push(raw.get(key(c,r))||"");rows.push(row)}
+  return rows}
+function toTSV(rows){return rows.map(r=>r.map(x=>/[\t\n"]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x).join("\t")).join("\n")}
+function parseDelim(text,d){
+  const rows=[];let row=[],cur="",q=false,i=0;text=text.replace(/\r\n?/g,"\n");
+  for(;i<text.length;i++){const ch=text[i];
+    if(q){if(ch=='"'){if(text[i+1]=='"'){cur+='"';i++}else q=false}else cur+=ch}
+    else if(ch=='"'&&cur==="")q=true;
+    else if(ch==d){row.push(cur);cur=""}
+    else if(ch=="\n"){row.push(cur);rows.push(row);row=[];cur=""}
+    else cur+=ch}
+  if(cur!==""||row.length){row.push(cur);rows.push(row)}
+  return rows}
+function doCopy(cut){const rows=rangeText();clip=rows;const tx=toTSV(rows);
+  try{navigator.clipboard&&navigator.clipboard.writeText(tx).catch(()=>{})}catch(e){}
+  if(cut)clearRange();return tx}
+function doPaste(rows){
+  if(!rows||!rows.length)return;const ch=[];
+  rows.forEach((row,i)=>row.forEach((v,j)=>{const c=act.c+j,r=act.r+i;if(c<COLS&&r<ROWS){const k=key(c,r);ch.push({k,before:raw.get(k)||"",after:v})}}));
+  applyChanges(ch,true,true);
+  anchor={c:act.c,r:act.r};
+  act={c:Math.min(COLS-1,act.c+Math.max(...rows.map(r=>r.length))-1),r:Math.min(ROWS-1,act.r+rows.length-1)};paintSel();
+}
+document.addEventListener("copy",e=>{if(editing||document.activeElement==fx)return;e.clipboardData.setData("text/plain",doCopy(false));e.preventDefault()});
+document.addEventListener("cut",e=>{if(editing||document.activeElement==fx)return;e.clipboardData.setData("text/plain",doCopy(true));e.preventDefault()});
+document.addEventListener("paste",e=>{if(editing||document.activeElement==fx||document.activeElement.tagName=="TEXTAREA")return;
+  const tx=e.clipboardData.getData("text/plain");e.preventDefault();doPaste(tx?parseDelim(tx,"\t"):clip)});
+document.addEventListener("keydown",e=>{
+  if(editing||document.activeElement==fx||document.activeElement.tagName=="TEXTAREA")return;
+  const mod=e.ctrlKey||e.metaKey,k=e.key;
+  if(mod){const l=k.toLowerCase();
+    if(l=="z"){e.preventDefault();e.shiftKey?doRedo():doUndo()}
+    else if(l=="y"){e.preventDefault();doRedo()}
+    return}
+  const mv={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[k];
+  if(mv){e.preventDefault();select(act.c+mv[0],act.r+mv[1],e.shiftKey)}
+  else if(k=="Tab"){e.preventDefault();select(act.c+(e.shiftKey?-1:1),act.r)}
+  else if(k=="Enter"){e.preventDefault();select(act.c,act.r+(e.shiftKey?-1:1))}
+  else if(k=="F2"){e.preventDefault();startEdit()}
+  else if(k=="Delete"||k=="Backspace"){e.preventDefault();clearRange()}
+  else if(k.length==1){e.preventDefault();startEdit(k)}
+});
+const $=id=>document.getElementById(id);
+$("bUndo").onclick=doUndo;$("bRedo").onclick=doRedo;
+$("bCopy").onclick=()=>doCopy(false);$("bCut").onclick=()=>doCopy(true);
+$("bPaste").onclick=async()=>{let rows=null;
+  try{const tx=await navigator.clipboard.readText();if(tx)rows=parseDelim(tx,"\t")}catch(e){}
+  doPaste(rows||clip)};
+$("bClear").onclick=clearRange;
+$("bReset").onclick=()=>{const ch=[...raw].map(([k,v])=>({k,before:v,after:""}));applyChanges(ch,true,true)};
+$("bImport").onclick=()=>{$("dlg").style.display="flex";$("csv").focus()};
+$("iNo").onclick=()=>$("dlg").style.display="none";
+$("iOk").onclick=()=>{
+  const text=$("csv").value;if(!text.trim())return;
+  const rows=parseDelim(text,","),ch=[],seen=new Set();
+  rows.forEach((row,r)=>row.forEach((v,c)=>{if(c<COLS&&r<ROWS){const k=key(c,r);seen.add(k);ch.push({k,before:raw.get(k)||"",after:v})}}));
+  for(const [k,v] of raw)if(!seen.has(k))ch.push({k,before:v,after:""});
+  applyChanges(ch,true,true);$("dlg").style.display="none";$("csv").value="";select(0,0);
+};
+$("bExport").onclick=()=>{
+  const useF=$("cbF").checked;let mc=0,mr=0;
+  for(const k of raw.keys()){const p=/^([A-Z])(\d+)$/.exec(k);mc=Math.max(mc,p[1].charCodeAt(0)-64);mr=Math.max(mr,+p[2])}
+  const lines=[];
+  for(let r=0;r<mr;r++){const row=[];for(let c=0;c<mc;c++){const k=key(c,r);
+    let s=useF?(raw.get(k)||""):fmt(vals.get(k));
+    if(/[",\n]/.test(s))s='"'+s.replace(/"/g,'""')+'"';row.push(s)}lines.push(row.join(","))}
+  const blob=new Blob([lines.join("\n")+"\n"],{type:"text/csv"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="sheet.csv";document.body.appendChild(a);a.click();a.remove();
+  $("msg").className="";$("msg").textContent="Exported "+mr+" rows x "+mc+" columns to sheet.csv";
+};
+load();for(const k of Object.keys(els))renderCell(k);
+paintSel();
+</script></body></html>

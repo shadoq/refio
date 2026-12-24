@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perceptron Lab</title>
+<style>
+:root{
+  --bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--border:#2a3342;--text:#d6dde8;--muted:#8693a6;
+  --c0:#4aa3ff;--c1:#ffa04a;--good:#3fb97a;--bad:#ff5566;--accent:#7c8cff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,Segoe UI,Roboto,sans-serif}
+body{display:grid;grid-template-rows:auto 1fr;height:100vh;overflow:hidden}
+button,select,input{font:inherit}
+#toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border)}
+#toolbar h1{font-size:16px;margin:0 12px 0 0;color:var(--accent);letter-spacing:.5px}
+#toolbar label{color:var(--muted);display:flex;align-items:center;gap:6px}
+select{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:#2c3a8c;border-color:#4254c8}
+button:disabled{opacity:.45;cursor:default}
+#main{display:grid;grid-template-columns:230px minmax(0,1fr) 270px;grid-template-rows:minmax(0,1fr) 210px;gap:8px;padding:8px;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px;min-height:0;min-width:0;overflow:auto}
+.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:0 0 8px}
+#config{grid-row:1}
+#workspace{grid-column:2;grid-row:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;min-height:0;min-width:0}
+.section{background:var(--panel);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;min-width:0;min-height:0;padding:6px}
+.section h2{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:2px 4px 6px}
+.cwrap{position:relative;flex:1;min-height:0;min-width:0}
+.cwrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#diag{grid-column:3;grid-row:1}
+#analysis{grid-column:1/4;grid-row:2;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-height:0}
+#analysis .panel{display:flex;flex-direction:column;padding:8px}
+#analysis .cwrap{flex:1}
+.ctl{margin-bottom:11px}
+.ctl label{display:flex;justify-content:space-between;color:var(--muted);margin-bottom:3px}
+.ctl label b{color:var(--text);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.chk{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.info{background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:8px;color:var(--muted);font-size:12px}
+.info code{color:var(--text)}
+.row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed #263041}
+.row span:first-child{color:var(--muted)}
+.row span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+.bar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin:6px 0 10px;border:1px solid var(--border)}
+.bar div{height:100%;width:0;background:var(--good);transition:width .3s}
+#xorCanvasWrap{position:relative;height:110px;margin:6px 0}
+#xorCanvasWrap canvas{position:absolute;inset:0;width:100%;height:100%}
+.xor p{margin:4px 0;color:var(--muted);font-size:12px}
+#log{flex:1;overflow:auto;font:11.5px/1.45 ui-monospace,Consolas,monospace;background:var(--panel2);border-radius:6px;padding:6px;min-height:0}
+#log div{border-bottom:1px solid #222b3a;padding:1px 0}
+#log .upd{color:#ffb4bc}#log .ok{color:var(--good)}#log .inf{color:var(--muted)}
+@media (max-width:1000px){
+  html,body{overflow:auto;height:auto}
+  body{height:auto;display:block}
+  #main{display:flex;flex-direction:column;height:auto}
+  #workspace{height:340px;flex:none}
+  #analysis{display:grid;grid-template-columns:1fr;height:auto}
+  #analysis .panel{height:180px}
+  .panel{overflow:visible}
+}
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <h1>Perceptron Lab</h1>
+  <label>Dataset
+    <select id="preset">
+      <option value="sep">Linearly separable</option>
+      <option value="noisy">Noisy / non-separable</option>
+      <option value="xor">XOR</option>
+      <option value="blobs">Random blobs</option>
+    </select>
+  </label>
+  <button id="btnStart" class="primary">Start</button>
+  <button id="btnPause" disabled>Pause</button>
+  <button id="btnStep">Step</button>
+  <button id="btnReset">Reset</button>
+  <button id="btnRand">Randomize</button>
+  <label>Speed <input type="range" id="speed" min="1" max="100" value="40"></label>
+</div>
+<div id="main">
+  <aside id="config" class="panel">
+    <h2>Configuration</h2>
+    <div class="ctl"><label>Learning rate <b id="lrV">0.10</b></label><input type="range" id="lr" min="0.01" max="1" step="0.01" value="0.1"></div>
+    <div class="ctl"><label>Points <b id="nV">60</b></label><input type="range" id="np" min="10" max="200" step="2" value="60"></div>
+    <div class="ctl"><label>Noise <b id="noiseV">0.10</b></label><input type="range" id="noise" min="0" max="0.5" step="0.01" value="0.1"></div>
+    <label class="chk"><input type="checkbox" id="randInit" checked> Random initial weights</label>
+    <label class="chk"><input type="checkbox" id="margin" checked> Show margin shading</label>
+    <label class="chk"><input type="checkbox" id="shuffle"> Shuffle each epoch</label>
+    <div class="info">
+      <b>Activation</b><br>
+      Step function:<br>
+      <code>z = w1·x1 + w2·x2 + b</code><br>
+      <code>y = 1 if z ≥ 0 else 0</code><br>
+      Update on mistake:<br>
+      <code>w += lr·(t−y)·x</code><br>
+      <code>b += lr·(t−y)</code>
+    </div>
+  </aside>
+  <main id="workspace">
+    <section class="section"><h2>2D Plane &amp; Decision Boundary</h2><div class="cwrap"><canvas id="plane"></canvas></div></section>
+    <section class="section"><h2>Perceptron Diagram</h2><div class="cwrap"><canvas id="diagram"></canvas></div></section>
+  </main>
+  <aside id="diag" class="panel">
+    <h2>Diagnostics</h2>
+    <div class="row"><span>w1</span><span id="rW1">0</span></div>
+    <div class="row"><span>w2</span><span id="rW2">0</span></div>
+    <div class="row"><span>bias b</span><span id="rB">0</span></div>
+    <div class="row"><span>learning rate</span><span id="rLr">0</span></div>
+    <div class="row"><span>epoch</span><span id="rEp">0</span></div>
+    <div class="row"><span>iteration</span><span id="rIt">0</span></div>
+    <div class="row"><span>mistakes this epoch</span><span id="rMis">0</span></div>
+    <div class="row"><span>last update Δ</span><span id="rDelta">—</span></div>
+    <div class="row"><span>accuracy</span><span id="rAcc">0%</span></div>
+    <div class="bar"><div id="accBar"></div></div>
+    <div class="info xor">
+      <b>Why not XOR?</b>
+      <div id="xorCanvasWrap"><canvas id="xorCanvas"></canvas></div>
+      <p>XOR labels (0,0),(1,1) as 0 and (0,1),(1,0) as 1. No single straight line separates the two classes: any line that splits one diagonal pair leaves the other misclassified.</p>
+      <p>A single-layer perceptron only draws one line (linear boundary). Adding a hidden layer lets the network combine several lines (e.g. OR and NAND, then AND) to solve XOR.</p>
+    </div>
+  </aside>
+  <section id="analysis">
+    <div class="panel"><h2>Accuracy history (per epoch)</h2><div class="cwrap"><canvas id="accChart"></canvas></div></div>
+    <div class="panel"><h2>Mistakes per epoch</h2><div class="cwrap"><canvas id="misChart"></canvas></div></div>
+    <div class="panel"><h2>Event log</h2><div id="log"></div></div>
+  </section>
+</div>
+<script>
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const MAX_EPOCHS=500, TWEEN_MS=350, RANGE=1;
+
+const S={
+  data:[], w:[0,0], b:0,
+  dw:[0,0], db:0,
+  lr:0.1, epoch:0, iter:0, idx:0, order:[],
+  epochMistakes:0, lastDelta:null,
+  accHist:[], misHist:[],
+  running:false, timer:null, converged:false,
+  current:-1, lastSample:null, lastZ:null, lastY:null,
+  flash:{pt:-1,t:0,conn:null,ct:0},
+  tween:null
+};
+
+function rnd(a,b){return a+Math.random()*(b-a)}
+function randn(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+
+function generate(){
+  const preset=$('preset').value, n=+$('np').value, noise=+$('noise').value;
+  const pts=[];
+  if(preset==='sep'||preset==='noisy'){
+    const a=rnd(0,Math.PI), nx=Math.cos(a), ny=Math.sin(a), off=rnd(-0.15,0.15), gap=0.12;
+    while(pts.length<n){
+      const x=rnd(-.95,.95), y=rnd(-.95,.95);
+      const d=x*nx+y*ny-off;
+      if(Math.abs(d)<gap)continue;
+      let t=d>0?1:0;
+      if(preset==='noisy'){
+        if(Math.random()<Math.max(noise,0.08)*1.2)t=1-t;
+      }
+      pts.push({x,y,t});
+    }
+  }else if(preset==='xor'){
+    const s=0.12+noise*0.6;
+    for(let i=0;i<n;i++){
+      const qx=i%2?1:-1, qy=(i>>1)%2?1:-1;
+      const x=clamp(qx*0.5+randn()*s*0.6,-.98,.98), y=clamp(qy*0.5+randn()*s*0.6,-.98,.98);
+      pts.push({x,y,t:qx*qy>0?0:1});
+    }
+  }else{
+    const c0=[rnd(-.6,-.2),rnd(-.6,.6)], c1=[rnd(.2,.6),rnd(-.6,.6)], s=0.12+noise*0.6;
+    for(let i=0;i<n;i++){
+      const t=i%2, c=t?c1:c0;
+      pts.push({x:clamp(c[0]+randn()*s,-.98,.98),y:clamp(c[1]+randn()*s,-.98,.98),t});
+    }
+  }
+  S.data=pts;
+}
+
+function resetModel(){
+  stop();
+  if($('randInit').checked){S.w=[rnd(-1,1),rnd(-1,1)];S.b=rnd(-.5,.5)}
+  else{S.w=[0,0];S.b=0}
+  S.dw=S.w.slice();S.db=S.b;S.tween=null;
+  S.lr=+$('lr').value;
+  S.epoch=0;S.iter=0;S.idx=0;S.epochMistakes=0;S.lastDelta=null;
+  S.accHist=[];S.misHist=[];S.converged=false;
+  S.current=-1;S.lastSample=null;S.lastZ=null;S.lastY=null;
+  S.flash={pt:-1,t:0,conn:null,ct:0};
+  S.order=S.data.map((_,i)=>i);
+  S.accHist.push(accuracy());
+  $('log').innerHTML='';
+  log('Reset: w=['+S.w.map(f2).join(', ')+'], b='+f2(S.b),'inf');
+  updateReadouts();draw();
+}
+
+const f2=v=>(v>=0?'':'')+v.toFixed(2);
+const f3=v=>v.toFixed(3);
+function predictWith(w,b,p){const z=w[0]*p.x+w[1]*p.y+b;return {z,y:z>=0?1:0}}
+function predict(p){return predictWith(S.w,S.b,p)}
+function accuracy(){
+  if(!S.data.length)return 0;
+  let c=0;for(const p of S.data)if(predict(p).y===p.t)c++;
+  return c/S.data.length;
+}
+
+function log(msg,cls){
+  const el=$('log'),d=document.createElement('div');
+  d.className=cls||'';d.textContent=msg;el.appendChild(d);
+  while(el.children.length>400)el.removeChild(el.firstChild);
+  el.scrollTop=el.scrollHeight;
+}
+
+function startEpochIfNeeded(){
+  if(S.idx===0){
+    S.epoch++;S.epochMistakes=0;
+    S.order=S.data.map((_,i)=>i);
+    if($('shuffle').checked){
+      for(let i=S.order.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[S.order[i],S.order[j]]=[S.order[j],S.order[i]]}
+    }
+  }
+}
+
+function step(){
+  if(S.converged||!S.data.length)return false;
+  if(S.epoch>=MAX_EPOCHS&&S.idx===0)return false;
+  S.lr=+$('lr').value;
+  startEpochIfNeeded();
+  const i=S.order[S.idx],p=S.data[i];
+  const {z,y}=predict(p);
+  S.iter++;S.current=i;S.lastSample=p;S.lastZ=z;S.lastY=y;
+  const err=p.t-y;
+  if(err!==0){
+    S.epochMistakes++;
+    const d1=S.lr*err*p.x,d2=S.lr*err*p.y,db=S.lr*err;
+    startTween();
+    S.w[0]+=d1;S.w[1]+=d2;S.b+=db;
+    S.lastDelta=[d1,d2,db];
+    S.flash.pt=i;S.flash.t=performance.now();
+    S.flash.conn=[d1,d2,db];S.flash.ct=performance.now();
+    log('Epoch '+S.epoch+' #'+(S.idx+1)+' misclassified (x='+f2(p.x)+', y='+f2(p.y)+') -> w += lr*err*x  [Δw1='+sgn(d1)+', Δw2='+sgn(d2)+', Δb='+sgn(db)+']','upd');
+  }else{
+    S.lastDelta=S.lastDelta;
+    if(!S.tween){S.dw=S.w.slice();S.db=S.b}
+  }
+  S.idx++;
+  if(S.idx>=S.data.length){endEpoch()}
+  updateReadouts();requestDraw();
+  return true;
+}
+const sgn=v=>(v>=0?'+':'')+v.toFixed(3);
+
+function endEpoch(){
+  const acc=accuracy();
+  S.accHist.push(acc);S.misHist.push(S.epochMistakes);
+  log('Epoch '+S.epoch+' done: '+S.epochMistakes+' mistakes, accuracy '+(acc*100).toFixed(1)+'%','inf');
+  S.idx=0;
+  if(S.epochMistakes===0){
+    S.converged=true;
+    log('Converged after '+S.epoch+' epochs (zero mistakes).','ok');
+    stop();
+  }else if(S.epoch>=MAX_EPOCHS){
+    log('Reached max '+MAX_EPOCHS+' epochs without converging.','inf');
+    stop();
+  }
+}
+
+function startTween(){
+  S.tween={from:[S.dw[0],S.dw[1],S.db],start:performance.now()};
+  requestDraw();
+}
+
+let rafId=0;
+function requestDraw(){if(!rafId)rafId=requestAnimationFrame(frame)}
+function frame(now){
+  rafId=0;
+  let active=false;
+  if(S.tween){
+    const t=clamp((now-S.tween.start)/TWEEN_MS,0,1),e=1-Math.pow(1-t,3),f=S.tween.from;
+    S.dw[0]=f[0]+(S.w[0]-f[0])*e;S.dw[1]=f[1]+(S.w[1]-f[1])*e;S.db=f[2]+(S.b-f[2])*e;
+    if(t>=1){S.tween=null;S.dw=S.w.slice();S.db=S.b}else active=true;
+  }
+  if(now-S.flash.t<600||now-S.flash.ct<700)active=true;
+  draw(now);updateReadouts();
+  if(active)requestDraw();
+}
+
+function start(){
+  if(S.running||S.converged)return;
+  if(S.epoch>=MAX_EPOCHS&&S.idx===0&&S.epoch>0)return;
+  S.running=true;$('btnStart').disabled=true;$('btnPause').disabled=false;
+  schedule();
+}
+function schedule(){
+  const sp=+$('speed').value;
+  const delay=Math.round(700*Math.pow(1-sp/101,2.2))+8;
+  S.timer=setTimeout(()=>{
+    if(!S.running)return;
+    const ok=step();
+    if(ok&&S.running)schedule();else if(!ok)stop();
+  },delay);
+}
+function stop(){
+  S.running=false;clearTimeout(S.timer);S.timer=null;
+  $('btnStart').disabled=false;$('btnPause').disabled=true;
+}
+
+function updateReadouts(){
+  const w=S.dw,b=S.db;
+  $('rW1').textContent=f3(w[0]);$('rW2').textContent=f3(w[1]);$('rB').textContent=f3(b);
+  $('rLr').textContent=(+$('lr').value).toFixed(2);
+  $('rEp').textContent=S.epoch;$('rIt').textContent=S.iter;
+  $('rMis').textContent=S.epochMistakes;
+  $('rDelta').textContent=S.lastDelta?'('+S.lastDelta.map(sgn).join(', ')+')':'—';
+  const acc=accuracy();
+  $('rAcc').textContent=(acc*100).toFixed(1)+'%';
+  $('accBar').style.width=(acc*100)+'%';
+  $('accBar').style.background=acc>0.95?'var(--good)':acc>0.7?'#d6b13f':'var(--bad)';
+}
+
+/* ---------- canvas helpers ---------- */
+const canvases={};
+function setupCanvas(id,drawFn){
+  const c=$(id),ctx=c.getContext('2d');
+  const o={c,ctx,w:0,h:0,drawFn};
+  canvases[id]=o;
+  const ro=new ResizeObserver(()=>{
+    const r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+    o.w=Math.max(1,r.width);o.h=Math.max(1,r.height);
+    c.width=Math.round(o.w*dpr);c.height=Math.round(o.h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    drawFn(o,performance.now());
+  });
+  ro.observe(c.parentElement);
+  ro.observe(c);
+  return o;
+}
+function draw(now){
+  now=now||performance.now();
+  for(const k in canvases){const o=canvases[k];if(o.w)o.drawFn(o,now)}
+}
+
+const COL0='#4aa3ff',COL1='#ffa04a';
+
+/* ---------- plane ---------- */
+function drawPlane(o,now){
+  const {ctx,w,h}=o;
+  ctx.clearRect(0,0,w,h);
+  const pad=26,size=Math.min(w,h)-pad*2;
+  if(size<10)return;
+  const ox=(w-size)/2,oy=(h-size)/2;
+  const X=x=>ox+(x+RANGE)/(2*RANGE)*size, Y=y=>oy+size-(y+RANGE)/(2*RANGE)*size;
+  ctx.fillStyle='#10151d';ctx.fillRect(ox,oy,size,size);
+  const [w1,w2]=S.dw,b=S.db;
+  ctx.save();
+  ctx.beginPath();ctx.rect(ox,oy,size,size);ctx.clip();
+  // half planes
+  const N=40,cell=size/N;
+  const mag=Math.hypot(w1,w2);
+  const showMargin=$('margin').checked;
+  for(let i=0;i<N;i++)for(let j=0;j<N;j++){
+    const x=-RANGE+(i+.5)/N*2*RANGE,y=-RANGE+(j+.5)/N*2*RANGE;
+    const z=w1*x+w2*y+b;
+    const cls=z>=0;
+    let a=0.1;
+    if(showMargin&&mag>1e-9)a=0.06+0.28*Math.min(1,Math.abs(z)/mag/0.8);
+    ctx.fillStyle=cls?`rgba(255,160,74,${a})`:`rgba(74,163,255,${a})`;
+    ctx.fillRect(ox+i*cell,oy+size-(j+1)*cell,cell+0.6,cell+0.6);
+  }
+  // grid
+  ctx.strokeStyle='#243044';ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let v=-1;v<=1.001;v+=0.25){ctx.moveTo(X(v),oy);ctx.lineTo(X(v),oy+size);ctx.moveTo(ox,Y(v));ctx.lineTo(ox+size,Y(v))}
+  ctx.stroke();
+  // axes
+  ctx.strokeStyle='#5b6a82';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(X(0),oy);ctx.lineTo(X(0),oy+size);ctx.moveTo(ox,Y(0));ctx.lineTo(ox+size,Y(0));ctx.stroke();
+  // boundary
+  const seg=boundarySegment(w1,w2,b);
+  if(seg){
+    ctx.strokeStyle='#ffffff';ctx.lineWidth=2.5;ctx.shadowColor='#7c8cff';ctx.shadowBlur=8;
+    ctx.beginPath();ctx.moveTo(X(seg[0]),Y(seg[1]));ctx.lineTo(X(seg[2]),Y(seg[3]));ctx.stroke();
+    ctx.shadowBlur=0;
+  }
+  // points
+  for(let i=0;i<S.data.length;i++){
+    const p=S.data[i],wrong=predictWith(S.w,S.b,p).y!==p.t;
+    const px=X(p.x),py=Y(p.y);
+    ctx.beginPath();ctx.arc(px,py,5,0,7);
+    ctx.fillStyle=p.t?COL1:COL0;ctx.fill();
+    ctx.lineWidth=wrong?2:1;
+    ctx.strokeStyle=wrong?'#ff3b4e':'rgba(0,0,0,.5)';ctx.stroke();
+  }
+  // flash
+  const fa=now-S.flash.t;
+  if(S.flash.pt>=0&&fa<600){
+    const p=S.data[S.flash.pt],k=1-fa/600;
+    ctx.beginPath();ctx.arc(X(p.x),Y(p.y),6+(1-k)*16,0,7);
+    ctx.strokeStyle=`rgba(255,60,80,${k})`;ctx.lineWidth=3;ctx.stroke();
+  }
+  // current ring
+  if(S.current>=0&&S.data[S.current]){
+    const p=S.data[S.current];
+    ctx.beginPath();ctx.arc(X(p.x),Y(p.y),10,0,7);
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.setLineDash([3,3]);ctx.stroke();ctx.setLineDash([]);
+  }
+  ctx.restore();
+  ctx.strokeStyle='#3a475c';ctx.lineWidth=1;ctx.strokeRect(ox,oy,size,size);
+  ctx.fillStyle='#8693a6';ctx.font='11px system-ui';ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.fillText('x₁',ox+size/2,oy+size+6);
+  ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText('x₂',ox-6,oy+size/2);
+  ctx.textAlign='left';ctx.textBaseline='top';
+  ctx.fillText('-1',ox,oy+size+6);
+  ctx.textAlign='right';ctx.fillText('1',ox+size,oy+size+6);
+}
+
+// segment of w1*x+w2*y+b=0 clipped to [-R,R]^2 (robust to w2==0 and zeros)
+function boundarySegment(w1,w2,b){
+  const R=RANGE,eps=1e-9,pts=[];
+  if(Math.abs(w1)<eps&&Math.abs(w2)<eps)return null;
+  if(Math.abs(w2)>eps){
+    for(const x of [-R,R]){const y=-(w1*x+b)/w2;if(y>=-R-1e-9&&y<=R+1e-9)pts.push([x,y])}
+  }
+  if(Math.abs(w1)>eps){
+    for(const y of [-R,R]){const x=-(w2*y+b)/w1;if(x>=-R-1e-9&&x<=R+1e-9)pts.push([x,y])}
+  }
+  if(pts.length<2)return null;
+  let best=null,bd=-1;
+  for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){
+    const d=Math.hypot(pts[i][0]-pts[j][0],pts[i][1]-pts[j][1]);
+    if(d>bd){bd=d;best=[pts[i],pts[j]]}
+  }
+  if(bd<1e-9)return null;
+  return [best[0][0],best[0][1],best[1][0],best[1][1]];
+}
+
+/* ---------- diagram ---------- */
+function drawDiagram(o,now){
+  const {ctx,w,h}=o;
+  ctx.clearRect(0,0,w,h);
+  if(w<80||h<80)return;
+  const r=Math.max(12,Math.min(20,h/14,w/12));
+  const inX=w*0.14,nX=w*0.58,outX=w*0.9;
+  const inY=[h*0.2,h*0.5,h*0.8],nY=h*0.5;
+  const nr=Math.min(34,w*0.1,h*0.12)+4;
+  const W=[S.dw[0],S.dw[1],S.db];
+  const labels=['x₁','x₂','1'];
+  const vals=S.lastSample?[S.lastSample.x,S.lastSample.y,1]:[null,null,1];
+  const fl=S.flash.conn,fa=now-S.flash.ct;
+  const maxW=Math.max(1,...W.map(Math.abs));
+  for(let i=0;i<3;i++){
+    const wt=W[i],pos=wt>=0;
+    const lw=1+Math.min(6,Math.abs(wt)/maxW*6);
+    let col=pos?'#4fd08a':'#ff6b7c';
+    ctx.lineWidth=lw;ctx.strokeStyle=col;ctx.globalAlpha=0.85;
+    if(fl&&fa<700&&Math.abs(fl[i])>0){
+      const k=1-fa/700;
+      ctx.shadowColor='#ffee66';ctx.shadowBlur=18*k;ctx.strokeStyle=k>0.3?'#ffee66':col;
+    }
+    ctx.beginPath();ctx.moveTo(inX+r,inY[i]);ctx.lineTo(nX-nr,nY);ctx.stroke();
+    ctx.shadowBlur=0;ctx.globalAlpha=1;
+    // label
+    const mx=inX+r+(nX-nr-inX-r)*0.45,my=inY[i]+(nY-inY[i])*0.45;
+    const name=i<2?'w'+(i+1):'b';
+    const txt=name+'='+W[i].toFixed(2);
+    ctx.font='12px system-ui';
+    const tw=ctx.measureText(txt).width+8;
+    ctx.fillStyle='rgba(13,17,23,.9)';ctx.fillRect(mx-tw/2,my-9,tw,18);
+    ctx.fillStyle=col;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(txt,mx,my);
+    if(fl&&fa<700&&Math.abs(fl[i])>0){
+      const k=1-fa/700;
+      ctx.globalAlpha=k;ctx.fillStyle='#ffee66';ctx.font='bold 12px system-ui';
+      ctx.fillText((fl[i]>=0?'+':'')+fl[i].toFixed(3),mx,my-16-(1-k)*10);
+      ctx.globalAlpha=1;
+    }
+  }
+  // inputs
+  for(let i=0;i<3;i++){
+    ctx.beginPath();ctx.arc(inX,inY[i],r,0,7);
+    ctx.fillStyle=i===2?'#2a3342':'#1c2a44';ctx.fill();
+    ctx.strokeStyle=i===2?'#8693a6':'#4a7cc8';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle='#d6dde8';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(labels[i],inX,inY[i]);
+    if(vals[i]!==null){
+      ctx.fillStyle='#8693a6';ctx.font='11px system-ui';ctx.textAlign='right';
+      ctx.fillText(i<2?vals[i].toFixed(2):'bias',inX-r-4,inY[i]);
+    }
+  }
+  // neuron
+  ctx.beginPath();ctx.arc(nX,nY,nr,0,7);
+  ctx.fillStyle='#202a4a';ctx.fill();ctx.strokeStyle='#7c8cff';ctx.lineWidth=2.5;ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font='bold '+Math.round(nr*0.7)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('Σ',nX,nY-nr*0.15);
+  // step icon
+  const sx=nX-nr*0.45,sy=nY+nr*0.5,sw=nr*0.9,sh=nr*0.3;
+  ctx.strokeStyle='#ffd27a';ctx.lineWidth=1.5;ctx.beginPath();
+  ctx.moveTo(sx,sy+sh/2);ctx.lineTo(sx+sw/2,sy+sh/2);ctx.lineTo(sx+sw/2,sy-sh/2);ctx.lineTo(sx+sw,sy-sh/2);ctx.stroke();
+  // line to output
+  ctx.strokeStyle='#7c8cff';ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(nX+nr,nY);ctx.lineTo(outX-r-2,nY);ctx.stroke();
+  // arrow
+  ctx.fillStyle='#7c8cff';ctx.beginPath();ctx.moveTo(outX-r-2,nY);ctx.lineTo(outX-r-10,nY-5);ctx.lineTo(outX-r-10,nY+5);ctx.fill();
+  // output
+  const hasY=S.lastY!==null;
+  ctx.beginPath();ctx.arc(outX,nY,r+2,0,7);
+  ctx.fillStyle=hasY?(S.lastY?COL1:COL0):'#2a3342';ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle=hasY?'#0d1117':'#8693a6';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(hasY?String(S.lastY):'?',outX,nY);
+  ctx.fillStyle='#8693a6';ctx.font='11px system-ui';
+  ctx.fillText('output ŷ',outX,nY+r+16);
+  // info text
+  ctx.textAlign='left';ctx.font='12px ui-monospace,Consolas,monospace';
+  let lines=[];
+  if(S.lastSample){
+    const p=S.lastSample;
+    lines.push('sample: x₁='+p.x.toFixed(2)+'  x₂='+p.y.toFixed(2));
+    lines.push('z = '+S.lastZ.toFixed(3)+'  → ŷ='+S.lastY+'  target='+p.t);
+    lines.push(S.lastY===p.t?'correct':'MISTAKE → update');
+  }else lines.push('no sample processed yet');
+  const col=S.lastSample&&S.lastY!==S.lastSample.t?'#ff7b8a':'#9fb0c8';
+  ctx.fillStyle=col;
+  lines.forEach((t,i)=>ctx.fillText(t,10,h-8-(lines.length-1-i)*16));
+  ctx.fillStyle='#8693a6';ctx.font='11px system-ui';ctx.textAlign='center';
+  ctx.fillText('inputs',inX,12);ctx.fillText('weighted sum + step',nX,12);
+}
+
+/* ---------- charts ---------- */
+function chartBase(o,maxY,fmt){
+  const {ctx,w,h}=o;ctx.clearRect(0,0,w,h);
+  const L=34,R=8,T=8,B=18;
+  const pw=w-L-R,ph=h-T-B;
+  if(pw<10||ph<10)return null;
+  ctx.strokeStyle='#243044';ctx.fillStyle='#8693a6';ctx.font='10px system-ui';ctx.lineWidth=1;
+  ctx.textAlign='right';ctx.textBaseline='middle';
+  for(let i=0;i<=4;i++){
+    const y=T+ph-ph*i/4;
+    ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+pw,y);ctx.stroke();
+    ctx.fillText(fmt(maxY*i/4),L-4,y);
+  }
+  return {L,T,pw,ph};
+}
+function drawAccChart(o){
+  const g=chartBase(o,1,v=>Math.round(v*100)+'%');if(!g)return;
+  const {ctx}=o,d=S.accHist,n=d.length;
+  const X=i=>g.L+(n<=1?0:i/(n-1))*g.pw,Y=v=>g.T+g.ph-v*g.ph;
+  ctx.strokeStyle='#3fb97a';ctx.lineWidth=2;ctx.beginPath();
+  d.forEach((v,i)=>{i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))});ctx.stroke();
+  ctx.fillStyle='#3fb97a';
+  if(n<=60)d.forEach((v,i)=>{ctx.beginPath();ctx.arc(X(i),Y(v),2.5,0,7);ctx.fill()});
+  ctx.fillStyle='#8693a6';ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.fillText('epoch 0',g.L+12,g.T+g.ph+4);
+  ctx.fillText('epoch '+(n-1),g.L+g.pw-18,g.T+g.ph+4);
+}
+function drawMisChart(o){
+  const d=S.misHist;
+  const mx=Math.max(4,...d);
+  const g=chartBase(o,mx,v=>String(Math.round(v)));if(!g)return;
+  const {ctx}=o,n=d.length;
+  if(!n){ctx.fillStyle='#8693a6';ctx.textAlign='center';ctx.fillText('no epochs yet',g.L+g.pw/2,g.T+g.ph/2);return}
+  const bw=g.pw/Math.max(n,1);
+  ctx.fillStyle='#ff6b7c';
+  d.forEach((v,i)=>{
+    const bh=v/mx*g.ph;
+    ctx.fillRect(g.L+i*bw+Math.min(1,bw*0.1),g.T+g.ph-bh,Math.max(1,bw-Math.min(2,bw*0.2)),bh);
+  });
+  ctx.fillStyle='#8693a6';ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.fillText('epoch 1',g.L+16,g.T+g.ph+4);
+  ctx.fillText('epoch '+n,g.L+g.pw-18,g.T+g.ph+4);
+}
+
+/* ---------- XOR mini ---------- */
+function drawXor(o){
+  const {ctx,w,h}=o;ctx.clearRect(0,0,w,h);
+  const s=Math.min(w,h)-16,ox=(w-s)/2,oy=(h-s)/2;
+  const P=(x,y)=>[ox+s*(0.15+0.7*x),oy+s*(0.85-0.7*y)];
+  ctx.fillStyle='#10151d';ctx.fillRect(ox,oy,s,s);
+  ctx.strokeStyle='#3a475c';ctx.strokeRect(ox,oy,s,s);
+  const lines=[[[0,.5],[1,.5]],[[.5,0],[.5,1]],[[-.1,.5],[.5,1.1]]];
+  ctx.setLineDash([4,3]);ctx.lineWidth=1.5;
+  const cols=['#ff6b7c','#ff6b7c','#ff6b7c'];
+  lines.forEach((l,i)=>{
+    const a=P(l[0][0],l[0][1]),b=P(l[1][0],l[1][1]);
+    ctx.strokeStyle=cols[i];ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  [[0,0,0],[1,1,0],[0,1,1],[1,0,1]].forEach(([x,y,t])=>{
+    const [px,py]=P(x,y);
+    ctx.beginPath();ctx.arc(px,py,6,0,7);ctx.fillStyle=t?COL1:COL0;ctx.fill();
+    ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke();
+  });
+  ctx.fillStyle='#ff6b7c';ctx.font='10px system-ui';ctx.textAlign='left';ctx.textBaseline='top';
+  ctx.fillText('every line fails',ox+4,oy+3);
+}
+
+/* ---------- wiring ---------- */
+setupCanvas('plane',drawPlane);
+setupCanvas('diagram',drawDiagram);
+setupCanvas('accChart',drawAccChart);
+setupCanvas('misChart',drawMisChart);
+setupCanvas('xorCanvas',drawXor);
+
+function newData(){generate();resetModel()}
+
+$('btnStart').onclick=start;
+$('btnPause').onclick=stop;
+$('btnStep').onclick=()=>{stop();step()};
+$('btnReset').onclick=resetModel;
+$('btnRand').onclick=newData;
+$('preset').onchange=newData;
+$('np').oninput=()=>{$('nV').textContent=$('np').value};
+$('np').onchange=newData;
+$('noise').oninput=()=>{$('noiseV').textContent=(+$('noise').value).toFixed(2)};
+$('noise').onchange=newData;
+$('lr').oninput=()=>{
+  S.lr=+$('lr').value;$('lrV').textContent=S.lr.toFixed(2);updateReadouts();
+};
+$('margin').onchange=()=>draw();
+$('speed').oninput=()=>{
+  if(S.running){clearTimeout(S.timer);schedule()}
+};
+
+newData();
+})();
+</script>
+</body>
+</html>

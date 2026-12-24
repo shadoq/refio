@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Progressive Path Tracer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;background:#16181d;color:#ddd;font:13px system-ui,sans-serif;overflow:hidden}
+#left{flex:1;display:flex;flex-direction:column;min-width:0;padding:8px}
+#view{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;min-width:0}
+canvas{background:#000;cursor:grab;image-rendering:auto;box-shadow:0 0 12px #000}
+#stats{padding-top:6px;font-family:monospace;font-size:12px;color:#9cf;display:flex;gap:18px;flex-wrap:wrap;justify-content:center}
+#panel{width:290px;padding:12px;background:#20232a;overflow-y:auto;border-left:1px solid #333}
+#panel h3{margin:12px 0 6px;font-size:13px;color:#fff;border-bottom:1px solid #444;padding-bottom:3px}
+#panel label{display:flex;justify-content:space-between;align-items:center;margin:5px 0;gap:8px}
+#panel input[type=range]{flex:1}
+select,button,input[type=color]{background:#333;color:#eee;border:1px solid #555;border-radius:3px;padding:3px 6px}
+button{cursor:pointer;width:100%;padding:6px;margin-top:8px}button:hover{background:#444}
+.v{min-width:34px;text-align:right;color:#9cf}
+small{color:#889}
+</style></head><body>
+<div id="left"><div id="view"><canvas id="cv"></canvas></div>
+<div id="stats"><span id="sSpp"></span><span id="sSps"></span><span id="sRps"></span><span id="sTime"></span><span id="sRes"></span></div></div>
+<div id="panel">
+<h3>Scene</h3>
+<label>Preset <select id="preset"><option value="cornell">Cornell box</option><option value="outdoor">Outdoor</option></select></label>
+<label>Max bounces <input type="range" id="depth" min="1" max="12" value="6"><span class="v" id="depthV">6</span></label>
+<label>Resolution <select id="scale"><option value="0.25">25%</option><option value="0.5" selected>50%</option><option value="1">100%</option></select></label>
+<label>Denoise preview <input type="checkbox" id="dn" checked></label>
+<h3>Depth of field</h3>
+<label>Enable <input type="checkbox" id="dof"></label>
+<label>Aperture <input type="range" id="ap" min="0" max="0.5" step="0.005" value="0.1"><span class="v" id="apV">0.10</span></label>
+<label>Focus dist <input type="range" id="fd" min="1" max="25" step="0.05" value="9"><span class="v" id="fdV">9.0</span></label>
+<small>Click the image to focus on the clicked object (when DoF is on).</small>
+<h3>Material editor</h3>
+<div id="selName"><small>Click a sphere to select it.</small></div>
+<label>Type <select id="mType"><option>diffuse</option><option>mirror</option><option>metal</option><option>glass</option><option>plastic</option><option>emissive</option></select></label>
+<label>Color <input type="color" id="mCol" value="#ffffff"></label>
+<label>Roughness <input type="range" id="mRough" min="0" max="1" step="0.01" value="0"><span class="v" id="mRoughV">0</span></label>
+<button id="save">Save PNG</button>
+<p><small>Drag: orbit · Wheel: zoom · Shift+drag: pan. Any change restarts accumulation.</small></p>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const cv=$("cv"),ctx=cv.getContext("2d");
+const EPS=1e-3,PI=Math.PI;
+const DIFF=0,MIRR=1,METAL=2,GLASS=3,PLAS=4,EMIS=5;
+const TYPES=["diffuse","mirror","metal","glass","plastic","emissive"];
+// ---------- RNG ----------
+let seed=(Math.random()*4294967295)>>>0||12345;
+function rnd(){seed^=seed<<13;seed>>>=0;seed^=seed>>>17;seed^=seed<<5;seed>>>=0;return seed/4294967296;}
+// ---------- scene ----------
+let spheres=[],planes=[],light=null,useSky=false,cam,names=[];
+function mat(type,col,rough,es){return{type,col:col.slice(),rough:rough||0,ior:1.5,es:es||1,checker:false};}
+function sph(x,y,z,r,m){return{x,y,z,r,m};}
+function buildScene(name){
+ spheres=[];planes=[];light=null;useSky=false;names=[];
+ if(name==="cornell"){
+  const W=[0.73,0.73,0.73];
+  const bl=[-2,0,-4],bh=[2,4,2.5];
+  planes.push({a:1,s:1,p:0,lo:bl,hi:bh,m:mat(DIFF,W)});
+  planes.push({a:1,s:-1,p:4,lo:bl,hi:bh,m:mat(DIFF,W)});
+  planes.push({a:2,s:1,p:-4,lo:bl,hi:bh,m:mat(DIFF,W)});
+  planes.push({a:0,s:1,p:-2,lo:bl,hi:bh,m:mat(DIFF,[0.75,0.1,0.1])});
+  planes.push({a:0,s:-1,p:2,lo:bl,hi:bh,m:mat(DIFF,[0.1,0.6,0.15])});
+  light={a:1,s:-1,p:3.995,lo:[-0.8,0,-2.8],hi:[0.8,9,-1.2],m:mat(EMIS,[1,0.93,0.8],0,18),area:1.6*1.6};
+  planes.push(light);
+  const add=(n,s)=>{names.push(n);spheres.push(s);};
+  add("Glass sphere",sph(0.7,0.9,-0.5,0.9,mat(GLASS,[1,1,1])));
+  add("Mirror sphere",sph(-1.1,0.7,-2.6,0.7,mat(MIRR,[0.95,0.95,0.95])));
+  add("Gold rough metal",sph(-1.2,0.6,-0.7,0.6,mat(METAL,[1,0.78,0.34],0.3)));
+  add("White diffuse",sph(1.3,0.55,-2.6,0.55,mat(DIFF,[0.85,0.85,0.85])));
+  add("Emissive sphere",sph(-1.7,0.22,-3.6,0.22,mat(EMIS,[1,0.6,0.25],0,8)));
+  add("Glossy plastic",sph(-0.2,0.5,1.0,0.5,mat(PLAS,[0.1,0.3,0.85],0.05)));
+  cam={yaw:0,pitch:0,dist:9,t:[0,2,-1],fov:45};
+ }else{
+  useSky=true;
+  const g=mat(DIFF,[0.6,0.6,0.55]);g.checker=true;
+  planes.push({a:1,s:1,p:0,lo:null,hi:null,m:g});
+  for(let i=0;i<7;i++){
+   const rough=i/6;
+   names.push("Metal sphere, roughness "+rough.toFixed(2));
+   spheres.push(sph(-6+i*2,0.8,0,0.8,mat(METAL,[0.95,0.75,0.45],rough)));
+  }
+  names.push("Glass sphere");spheres.push(sph(-2,0.8,3,0.8,mat(GLASS,[1,1,1])));
+  names.push("Diffuse sphere");spheres.push(sph(1,0.8,3,0.8,mat(DIFF,[0.8,0.2,0.2])));
+  names.push("Plastic sphere");spheres.push(sph(4,0.8,3,0.8,mat(PLAS,[0.2,0.4,0.9],0.05)));
+  cam={yaw:0.25,pitch:0.2,dist:15,t:[0,0.9,0.5],fov:40};
+ }
+}
+// ---------- intersection ----------
+const O=new Float64Array(3),D=new Float64Array(3);
+let HT=0,HM=null,HO=null,HNX=0,HNY=0,HNZ=0;
+function intersect(){
+ const ox=O[0],oy=O[1],oz=O[2],dx=D[0],dy=D[1],dz=D[2];
+ let best=1e30;HO=null;
+ for(let i=0;i<spheres.length;i++){
+  const s=spheres[i],cx=ox-s.x,cy=oy-s.y,cz=oz-s.z;
+  const b=cx*dx+cy*dy+cz*dz,c=cx*cx+cy*cy+cz*cz-s.r*s.r,disc=b*b-c;
+  if(disc>0){const q=Math.sqrt(disc);let t=-b-q;if(t<EPS)t=-b+q;if(t>EPS&&t<best){best=t;HO=s;}}
+ }
+ let isSph=HO!==null;
+ for(let i=0;i<planes.length;i++){
+  const p=planes[i],a=p.a,den=D[a];
+  if(den*p.s>=0)continue;
+  const t=(p.p-O[a])/den;
+  if(t>EPS&&t<best){
+   if(p.lo){
+    let ok=true;
+    for(let k=0;k<3;k++){if(k===a)continue;const v=O[k]+D[k]*t;if(v<p.lo[k]||v>p.hi[k]){ok=false;break;}}
+    if(!ok)continue;
+   }
+   best=t;HO=p;isSph=false;
+  }
+ }
+ if(!HO)return false;
+ HT=best;HM=HO.m;
+ if(isSph){const s=HO;HNX=(ox+dx*best-s.x)/s.r;HNY=(oy+dy*best-s.y)/s.r;HNZ=(oz+dz*best-s.z)/s.r;}
+ else{HNX=HNY=HNZ=0;if(HO.a===0)HNX=HO.s;else if(HO.a===1)HNY=HO.s;else HNZ=HO.s;}
+ return true;
+}
+function occluded(px,py,pz,dx,dy,dz,dist){
+ for(let i=0;i<spheres.length;i++){
+  const s=spheres[i],cx=px-s.x,cy=py-s.y,cz=pz-s.z;
+  const b=cx*dx+cy*dy+cz*dz,c=cx*cx+cy*cy+cz*cz-s.r*s.r,disc=b*b-c;
+  if(disc>0){const q=Math.sqrt(disc);let t=-b-q;if(t<EPS)t=-b+q;if(t>EPS&&t<dist)return true;}
+ }
+ return false;
+}
+// ---------- tracing ----------
+let maxDepth=6,rays=0,LR=0,LG=0,LB=0;
+function trace(){
+ let r=0,g=0,b=0,tr=1,tg=1,tb=1,spec=true;
+ for(let depth=0;;depth++){
+  rays++;
+  if(!intersect()){
+   if(useSky){const tt=0.5*(D[1]+1),k=1.1;r+=tr*k*(1-tt+0.35*tt);g+=tg*k*(1-tt+0.55*tt);b+=tb*k;}
+   break;
+  }
+  const m=HM;
+  if(m.type===EMIS){
+   if(m!==(light&&light.m)||spec){r+=tr*m.col[0]*m.es;g+=tg*m.col[1]*m.es;b+=tb*m.col[2]*m.es;}
+   break;
+  }
+  if(depth>=maxDepth)break;
+  let nx=HNX,ny=HNY,nz=HNZ,inside=false;
+  let cd=D[0]*nx+D[1]*ny+D[2]*nz;
+  if(cd>0){nx=-nx;ny=-ny;nz=-nz;cd=-cd;inside=true;}
+  const px=O[0]+D[0]*HT,py=O[1]+D[1]*HT,pz=O[2]+D[2]*HT;
+  const cosi=-cd;
+  let type=m.type,cr=m.col[0],cg=m.col[1],cb=m.col[2];
+  if(type===PLAS){
+   const F=0.04+0.96*Math.pow(1-cosi,5);
+   if(rnd()<F){type=MIR2;}else type=DIFF;
+  }
+  if(type===DIFF){
+   if(m.checker&&((Math.floor(px*0.8)+Math.floor(pz*0.8))&1)){cr*=0.45;cg*=0.45;cb*=0.45;}
+   if(light){ // next event estimation
+    const L=light,lx=L.lo[0]+rnd()*(L.hi[0]-L.lo[0]),lz=L.lo[2]+rnd()*(L.hi[2]-L.lo[2]);
+    let wx=lx-px,wy=L.p-py,wz=lz-pz;const d2=wx*wx+wy*wy+wz*wz,dist=Math.sqrt(d2);
+    wx/=dist;wy/=dist;wz/=dist;
+    const cs=nx*wx+ny*wy+nz*wz,cl=wy;
+    if(cs>0&&cl>0&&!occluded(px+nx*EPS,py+ny*EPS,pz+nz*EPS,wx,wy,wz,dist-0.01)){
+     rays++;
+     const k=cs*cl*L.area/d2/PI*L.m.es;
+     r+=tr*cr*L.m.col[0]*k;g+=tg*cg*L.m.col[1]*k;b+=tb*cb*L.m.col[2]*k;
+    }
+   }
+   const u1=2*PI*rnd(),u2=rnd(),s=Math.sqrt(u2),lx=Math.cos(u1)*s,ly=Math.sin(u1)*s,lz=Math.sqrt(1-u2);
+   let ax=0,ay=0,az=0;if(Math.abs(nx)>0.9)ay=1;else ax=1;
+   let tx=ay*nz-az*ny,ty=az*nx-ax*nz,tz=ax*ny-ay*nx;const tl=1/Math.sqrt(tx*tx+ty*ty+tz*tz);tx*=tl;ty*=tl;tz*=tl;
+   const bx=ny*tz-nz*ty,by=nz*tx-nx*tz,bz=nx*ty-ny*tx;
+   D[0]=tx*lx+bx*ly+nx*lz;D[1]=ty*lx+by*ly+ny*lz;D[2]=tz*lx+bz*ly+nz*lz;
+   O[0]=px+nx*EPS;O[1]=py+ny*EPS;O[2]=pz+nz*EPS;
+   tr*=cr;tg*=cg;tb*=cb;spec=false;
+  }else if(type===GLASS){
+   const ior=m.ior,eta=inside?ior:1/ior;
+   const s2=eta*eta*(1-cosi*cosi);
+   let refl=true;
+   if(s2<1){
+    const cost=Math.sqrt(1-s2),R0=(1-ior)/(1+ior),R=R0*R0,c=inside?cost:cosi;
+    const F=R+(1-R)*Math.pow(1-c,5);
+    if(rnd()>=F){
+     refl=false;const kk=eta*cosi-cost;
+     D[0]=eta*D[0]+kk*nx;D[1]=eta*D[1]+kk*ny;D[2]=eta*D[2]+kk*nz;
+     O[0]=px-nx*EPS;O[1]=py-ny*EPS;O[2]=pz-nz*EPS;
+    }
+   }
+   if(refl){
+    D[0]+=2*cosi*nx;D[1]+=2*cosi*ny;D[2]+=2*cosi*nz;
+    O[0]=px+nx*EPS;O[1]=py+ny*EPS;O[2]=pz+nz*EPS;
+   }
+   tr*=cr;tg*=cg;tb*=cb;spec=true;
+  }else{ // mirror, metal, plastic coat
+   let rough=type===METAL?m.rough:(type===MIR2?m.rough:0);
+   D[0]+=2*cosi*nx;D[1]+=2*cosi*ny;D[2]+=2*cosi*nz;
+   if(rough>0){
+    let ux,uy,uz;
+    do{ux=rnd()*2-1;uy=rnd()*2-1;uz=rnd()*2-1;}while(ux*ux+uy*uy+uz*uz>1);
+    const rr=rough*rough*0+rough;
+    let qx=D[0]+rr*ux,qy=D[1]+rr*uy,qz=D[2]+rr*uz;const ql=1/Math.sqrt(qx*qx+qy*qy+qz*qz);
+    qx*=ql;qy*=ql;qz*=ql;
+    if(qx*nx+qy*ny+qz*nz<=0)break;
+    D[0]=qx;D[1]=qy;D[2]=qz;
+   }
+   O[0]=px+nx*EPS;O[1]=py+ny*EPS;O[2]=pz+nz*EPS;
+   if(type!==MIR2){tr*=cr;tg*=cg;tb*=cb;}
+   spec=true;
+  }
+  if(depth>=3){
+   const q=Math.min(0.95,Math.max(tr,tg,tb));
+   if(rnd()>q)break;
+   tr/=q;tg/=q;tb/=q;
+  }
+ }
+ LR=r;LG=g;LB=b;
+}
+const MIR2=99; // plastic specular coat (uncoloured)
+// ---------- render state ----------
+let W=0,H=0,accum,cnt,avg,img,cursor=0,passes=0,pixSamples=0,startTime=0,running=true,cssW=0,cssH=0;
+let dofOn=false,aperture=0.1,focusDist=9,selected=-1;
+let cpx,cpy,cpz,fx,fy,fz,rx,ry,rz,ux_,uy_,uz_,tanH,aspect;
+function setupCamera(){
+ const cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch);
+ cpx=cam.t[0]+cam.dist*Math.sin(cam.yaw)*cp;cpy=cam.t[1]+cam.dist*sp;cpz=cam.t[2]+cam.dist*Math.cos(cam.yaw)*cp;
+ fx=cam.t[0]-cpx;fy=cam.t[1]-cpy;fz=cam.t[2]-cpz;let l=Math.hypot(fx,fy,fz);fx/=l;fy/=l;fz/=l;
+ rx=fz;ry=0;rz=-fx;l=Math.hypot(rx,rz);rx/=l;rz/=l; // forward x up(0,1,0)
+ ux_=ry*fz-rz*fy;uy_=rz*fx-rx*fz;uz_=rx*fy-ry*fx; // right x forward ... fix sign below
+ // up = right x forward
+ ux_=ry*fz-rz*fy;uy_=rz*fx-rx*fz;uz_=rx*fy-ry*fx;
+ tanH=Math.tan(cam.fov*PI/360);aspect=W/H;
+}
+function makeRay(sx,sy,lens){
+ const px=(2*sx/W-1)*aspect*tanH,py=(1-2*sy/H)*tanH;
+ let dx=fx+rx*px+ux_*py,dy=fy+ry*px+uy_*py,dz=fz+rz*px+uz_*py;
+ let ox=cpx,oy=cpy,oz=cpz;
+ if(lens&&dofOn&&aperture>0){
+  const fxp=ox+dx*focusDist,fyp=oy+dy*focusDist,fzp=oz+dz*focusDist;
+  let a,b;do{a=rnd()*2-1;b=rnd()*2-1;}while(a*a+b*b>1);
+  a*=aperture;b*=aperture;
+  ox+=rx*a+ux_*b;oy+=ry*a+uy_*b;oz+=rz*a+uz_*b;
+  dx=fxp-ox;dy=fyp-oy;dz=fzp-oz;
+ }
+ const l=1/Math.hypot(dx,dy,dz);
+ O[0]=ox;O[1]=oy;O[2]=oz;D[0]=dx*l;D[1]=dy*l;D[2]=dz*l;
+}
+function fit(){
+ const v=$("view"),aw=v.clientWidth-4,ah=v.clientHeight-4;
+ let w=aw,h=aw*3/4;if(h>ah){h=ah;w=ah*4/3;}
+ cssW=Math.max(64,Math.floor(w));cssH=Math.max(48,Math.floor(h));
+ cv.style.width=cssW+"px";cv.style.height=cssH+"px";
+}
+function restart(resize){
+ maxDepth=+$("depth").value;
+ if(resize||!accum){
+  const sc=+$("scale").value;
+  W=Math.max(16,Math.round(cssW*sc));H=Math.max(12,Math.round(cssH*sc));
+  cv.width=W;cv.height=H;
+  accum=new Float32Array(W*H*3);cnt=new Uint16Array(W*H);avg=new Float32Array(W*H*3);
+  img=ctx.createImageData(W,H);
+  for(let i=3;i<img.data.length;i+=4)img.data[i]=255;
+  $("sRes").textContent="res "+W+"×"+H;
+ }else{accum.fill(0);cnt.fill(0);}
+ cursor=0;passes=0;pixSamples=0;rays=0;startTime=performance.now();running=true;
+ setupCamera();
+}
+// ---------- main loop ----------
+const LUT=new Uint8Array(1025);
+for(let i=0;i<=1024;i++)LUT[i]=Math.round(255*Math.pow(i/1024,1/2.2));
+const MAXPASS=3000;
+function work(budget){
+ const t0=performance.now(),N=W*H;
+ while(running){
+  for(let k=0;k<32;k++){
+   const i=cursor,x=i%W,y=(i/W)|0;
+   makeRay(x+rnd(),y+rnd(),true);
+   trace();
+   let r=LR,g=LG,b=LB;
+   if(!(r===r))r=0;if(!(g===g))g=0;if(!(b===b))b=0;
+   if(r>40)r=40;if(g>40)g=40;if(b>40)b=40;
+   accum[3*i]+=r;accum[3*i+1]+=g;accum[3*i+2]+=b;cnt[i]++;pixSamples++;
+   if(++cursor>=N){cursor=0;passes++;if(passes>=MAXPASS){running=false;break;}}
+  }
+  if(performance.now()-t0>budget)break;
+ }
+}
+function display(){
+ const N=W*H,dn=$("dn").checked&&passes<8;
+ for(let i=0;i<N;i++){const c=cnt[i],inv=c?1/c:0;avg[3*i]=accum[3*i]*inv;avg[3*i+1]=accum[3*i+1]*inv;avg[3*i+2]=accum[3*i+2]*inv;}
+ const d=img.data;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const i=y*W+x;let r,g,b;
+  if(dn){
+   const xl=x>0?i-1:i,xr=x<W-1?i+1:i,yu=y>0?i-W:i,yd=y<H-1?i+W:i;
+   r=0.4*avg[3*i]+0.15*(avg[3*xl]+avg[3*xr]+avg[3*yu]+avg[3*yd]);
+   g=0.4*avg[3*i+1]+0.15*(avg[3*xl+1]+avg[3*xr+1]+avg[3*yu+1]+avg[3*yd+1]);
+   b=0.4*avg[3*i+2]+0.15*(avg[3*xl+2]+avg[3*xr+2]+avg[3*yu+2]+avg[3*yd+2]);
+  }else{r=avg[3*i];g=avg[3*i+1];b=avg[3*i+2];}
+  r=r*(1+r/9)/(1+r);g=g*(1+g/9)/(1+g);b=b*(1+b/9)/(1+b);
+  const o=4*i;
+  d[o]=LUT[r>=1?1024:(r*1024)|0];d[o+1]=LUT[g>=1?1024:(g*1024)|0];d[o+2]=LUT[b>=1?1024:(b*1024)|0];
+ }
+ ctx.putImageData(img,0,0);
+}
+let lastStat=performance.now(),lastPix=0,lastRays=0,sps=0,rps=0,endTime=0;
+function frame(){
+ if(running)work(12);
+ display();
+ const now=performance.now();
+ if(!running&&!endTime)endTime=now;
+ if(running)endTime=0;
+ if(now-lastStat>500){
+  const dt=(now-lastStat)/1000;
+  if(running){sps=(pixSamples-lastPix)/dt;rps=(rays-lastRays)/dt;}else{sps=rps=0;}
+  if(pixSamples<lastPix){sps=0;rps=0;}
+  lastPix=pixSamples;lastRays=rays;lastStat=now;
+ }
+ const el=((endTime||now)-startTime)/1000;
+ $("sSpp").textContent="spp: "+(passes+(cursor/(W*H))).toFixed(1);
+ $("sSps").textContent="samples/s: "+fmt(sps);
+ $("sRps").textContent="rays/s: "+fmt(rps);
+ $("sTime").textContent="time: "+el.toFixed(1)+"s";
+ requestAnimationFrame(frame);
+}
+function fmt(v){return v>=1e6?(v/1e6).toFixed(2)+"M":v>=1e3?(v/1e3).toFixed(1)+"k":v.toFixed(0);}
+// ---------- UI ----------
+function hex2c(h){return[parseInt(h.substr(1,2),16)/255,parseInt(h.substr(3,2),16)/255,parseInt(h.substr(5,2),16)/255];}
+function c2hex(c){return"#"+c.map(v=>("0"+Math.round(Math.min(1,v)*255).toString(16)).slice(-2)).join("");}
+function loadPreset(n){
+ buildScene(n);selected=-1;$("selName").innerHTML="<small>Click a sphere to select it.</small>";
+ focusDist=cam.dist;$("fd").value=focusDist;$("fdV").textContent=focusDist.toFixed(1);
+ restart(false);
+}
+function syncMat(){
+ if(selected<0)return;
+ const m=spheres[selected].m;
+ $("selName").textContent="Selected: "+names[selected];
+ $("mType").value=TYPES[m.type];$("mCol").value=c2hex(m.col);$("mRough").value=m.rough;$("mRoughV").textContent=(+m.rough).toFixed(2);
+}
+function editMat(){
+ if(selected<0)return;
+ const m=spheres[selected].m,t=TYPES.indexOf($("mType").value);
+ if(t===EMIS&&m.type!==EMIS)m.es=6;
+ m.type=t;m.col=hex2c($("mCol").value);m.rough=+$("mRough").value;
+ $("mRoughV").textContent=m.rough.toFixed(2);restart(false);
+}
+["mType","mCol","mRough"].forEach(id=>$(id).addEventListener("input",editMat));
+$("depth").addEventListener("input",()=>{$("depthV").textContent=$("depth").value;restart(false);});
+$("scale").addEventListener("change",()=>restart(true));
+$("preset").addEventListener("change",()=>loadPreset($("preset").value));
+$("dof").addEventListener("change",()=>{dofOn=$("dof").checked;restart(false);});
+$("ap").addEventListener("input",()=>{aperture=+$("ap").value;$("apV").textContent=aperture.toFixed(2);restart(false);});
+$("fd").addEventListener("input",()=>{focusDist=+$("fd").value;$("fdV").textContent=focusDist.toFixed(1);restart(false);});
+$("save").addEventListener("click",()=>{
+ cv.toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="path_trace_"+passes+"spp.png";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);});
+});
+window.addEventListener("resize",()=>{fit();restart(true);});
+// camera interaction
+let drag=null;
+cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false};cv.style.cursor="grabbing";});
+cv.addEventListener("pointermove",e=>{
+ if(!drag)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
+ if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>4)drag.moved=true;
+ if(!drag.moved||(dx===0&&dy===0))return;
+ if(e.shiftKey){
+  const k=cam.dist*2*tanH/cssH;
+  for(let i=0;i<3;i++)cam.t[i]+=(-rr()[i]*dx+uu()[i]*dy)*k;
+ }else{
+  cam.yaw-=dx*0.006;cam.pitch=Math.max(-1.45,Math.min(1.45,cam.pitch+dy*0.006));
+ }
+ restart(false);
+});
+function rr(){return[rx,ry,rz];}function uu(){return[ux_,uy_,uz_];}
+cv.addEventListener("pointerup",e=>{
+ cv.style.cursor="grab";
+ if(drag&&!drag.moved){
+  const r=cv.getBoundingClientRect(),sx=(e.clientX-r.left)/r.width*W,sy=(e.clientY-r.top)/r.height*H;
+  makeRay(sx,sy,false);
+  const dl=Math.hypot(fx+rx*((2*sx/W-1)*aspect*tanH)+ux_*((1-2*sy/H)*tanH),0,0);
+  if(intersect()){
+   const px=(2*sx/W-1)*aspect*tanH,py=(1-2*sy/H)*tanH;
+   const un=Math.hypot(fx+rx*px+ux_*py,fy+ry*px+uy_*py,fz+rz*px+uz_*py);
+   const idx=spheres.indexOf(HO);
+   if(idx>=0){selected=idx;syncMat();}
+   if(dofOn){focusDist=HT/un;$("fd").value=Math.min(25,focusDist);$("fdV").textContent=focusDist.toFixed(1);restart(false);}
+  }
+ }
+ drag=null;
+});
+cv.addEventListener("wheel",e=>{e.preventDefault();cam.dist=Math.max(1.5,Math.min(40,cam.dist*Math.exp(e.deltaY*0.001)));restart(false);},{passive:false});
+// ---------- start ----------
+fit();
+buildScene("cornell");
+focusDist=cam.dist;
+restart(true);
+requestAnimationFrame(frame);
+</script></body></html>

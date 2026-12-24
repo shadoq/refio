@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transformer Explained - Interactive Visualization</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--bd:#2d3748;--tx:#e6edf3;--mut:#8b98a9;--ac:#4dabf7;--or:#ff9f43;--gr:#2ec4b6;--pk:#f06595;--pu:#b197fc;--dur:1.2s}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+header{padding:10px 16px;border-bottom:1px solid var(--bd);background:var(--panel);position:sticky;top:0;z-index:20}
+h1{font-size:17px;margin:0 0 8px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls input[type=text]{background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:6px 10px;border-radius:6px;min-width:230px;flex:1 1 230px}
+select,button{background:var(--panel2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ac)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.pri{background:#1f6feb;border-color:#1f6feb}
+label.sp{display:flex;align-items:center;gap:6px;color:var(--mut)}
+.tog.on{background:var(--ac);color:#06121f;border-color:var(--ac)}
+.progress{height:6px;background:var(--bd);border-radius:3px;margin-top:10px;overflow:hidden}
+.progress div{height:100%;background:linear-gradient(90deg,var(--ac),var(--gr));width:0;transition:width .3s}
+main{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:12px}
+.card h3{margin:0 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.left{display:flex;flex-direction:column;gap:14px}
+.inp{text-align:center;color:var(--mut);font-style:italic;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.blk{border:1px solid var(--bd);background:var(--panel2);border-radius:8px;padding:6px 8px;text-align:center;transition:all .3s}
+.blk b{display:block;font-size:12.5px}
+.blk small{color:var(--mut);font-size:10.5px;display:block;line-height:1.3}
+.blk.on{border-color:var(--or);box-shadow:0 0 14px 2px rgba(255,159,67,.65);background:#2a2216}
+.blk.on small{color:#ffd8a8}
+.conn{height:16px;position:relative;width:2px;margin:0 auto;background:var(--bd)}
+.conn i{position:absolute;left:-2px;width:6px;height:6px;border-radius:50%;background:var(--or);opacity:0;top:0}
+.conn.on{background:var(--or)}
+.conn.on i{opacity:1;animation:flow var(--dur) linear infinite}
+.conn.on i:nth-child(2){animation-delay:calc(var(--dur)/3)}
+.conn.on i:nth-child(3){animation-delay:calc(var(--dur)*2/3)}
+@keyframes flow{from{top:-4px}to{top:14px}}
+.grp{border:2px dashed var(--bd);border-radius:10px;padding:6px 8px 8px;margin:2px 0;position:relative;transition:all .3s}
+.grp.on{border-color:var(--or)}
+.glabel{font-size:11px;color:var(--ac);font-weight:700;text-align:right;margin-bottom:2px}
+.grp .skip{position:absolute;left:-1px;top:30%;bottom:10%;width:0;border-left:3px solid var(--pu);border-radius:4px;opacity:.5}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.two h4{margin:0 0 4px;text-align:center;font-size:12px;color:var(--ac)}
+.vh{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px}
+.vh h2{margin:0;font-size:19px}
+.badge{font-size:11px;background:var(--panel2);border:1px solid var(--bd);padding:2px 8px;border-radius:10px;color:var(--mut)}
+.expl{background:var(--panel2);border-left:4px solid var(--ac);padding:8px 12px;border-radius:6px;margin:10px 0}
+.f{display:block;font-family:Consolas,monospace;background:#0a0e14;border:1px solid var(--bd);padding:6px 10px;border-radius:6px;margin-top:6px;color:#ffd8a8;font-size:12.5px;overflow-x:auto}
+.chip{display:inline-block;background:#12233a;border:1px solid #27476e;border-radius:6px;padding:2px 8px;margin:2px;font-family:Consolas,monospace}
+.chip small{color:var(--or);margin-left:5px}
+.chip.s{outline:2px solid var(--or);background:#2a2216}
+.chip.clk{cursor:pointer}
+.vrow{display:flex;align-items:center;gap:8px;margin:3px 0;flex-wrap:wrap}
+.vrow .lab{min-width:84px;font-family:Consolas,monospace;font-size:12px;color:var(--mut)}
+.vrow.s{background:rgba(255,159,67,.1);border-radius:6px}
+.vec{display:inline-flex;gap:2px}
+.vc{width:17px;height:17px;border-radius:3px;display:inline-block;font-size:8px;text-align:center;line-height:17px;color:#fff}
+.vc.n{width:34px;font-size:10px}
+.qk{color:var(--pk)}.kk{color:var(--gr)}.vk{color:var(--pu)}
+.hm{display:inline-grid;gap:2px;align-items:center}
+.hm .cell{height:30px;border-radius:3px;font-size:9px;text-align:center;line-height:30px;color:#fff;text-shadow:0 0 3px #000;transition:opacity .25s}
+.hm.sm .cell{height:14px;line-height:14px}
+.hm .cell.mk{background:#2b2f36;color:#555}
+.cell.hide{opacity:0}
+.hc,.hr{font-size:10.5px;color:var(--mut);font-family:Consolas,monospace;text-align:center;overflow:hidden;white-space:nowrap}
+.hr{text-align:right;padding-right:4px;cursor:pointer}
+.hr.s{color:var(--or);font-weight:700}
+.legend{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mut);margin:6px 0}
+.legend i{display:inline-block;width:120px;height:10px;border-radius:5px}
+.hov{min-height:20px;font-family:Consolas,monospace;font-size:12px;color:var(--or);margin-top:6px}
+.bar{display:flex;align-items:center;gap:8px;margin:3px 0}
+.bar .nm{width:90px;text-align:right;font-family:Consolas,monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .tr{flex:1;background:var(--panel2);height:16px;border-radius:4px;overflow:hidden}
+.bar .fl{height:100%;background:linear-gradient(90deg,var(--ac),var(--gr));transition:width .5s}
+.bar .vl{width:70px;font-family:Consolas,monospace;font-size:12px;color:var(--mut)}
+.heads{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.heads>div{background:var(--panel2);padding:8px;border-radius:8px}
+.heads b{font-size:12px;display:block;margin-bottom:4px}
+.neu{display:flex;gap:2px;align-items:flex-end;height:60px}
+.neu span{flex:1;background:var(--or);border-radius:2px 2px 0 0;min-height:1px}
+.stack{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.stack div{border:1px solid var(--ac);border-radius:6px;padding:4px 10px;font-size:12px;background:#12233a}
+ol.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+ol.steps li{padding:4px 8px;border-radius:6px;cursor:pointer;color:var(--mut);font-size:13px;border:1px solid transparent}
+ol.steps li:hover{border-color:var(--bd)}
+ol.steps li.cur{background:var(--panel2);color:var(--tx);border-color:var(--or)}
+ol.steps li.done{color:var(--gr)}
+.term{border-bottom:1px dotted var(--ac);cursor:help;position:relative;color:#a5d8ff}
+.term:hover::after{content:attr(data-tip);position:absolute;left:0;top:100%;z-index:30;background:#000;color:#fff;border:1px solid var(--ac);padding:6px 8px;border-radius:6px;width:240px;font-size:12px;font-weight:400;white-space:normal;line-height:1.35}
+.gloss{display:flex;flex-wrap:wrap;gap:6px 16px}
+.note{color:var(--mut);font-size:12px;margin-top:6px}
+.kbd{font-family:Consolas,monospace;background:var(--panel2);padding:0 5px;border-radius:4px;border:1px solid var(--bd)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Transformer, step by step <span class="badge">interactive &middot; all numbers computed live in your browser</span></h1>
+  <div class="controls">
+    <input type="text" id="txt" maxlength="120" aria-label="Sentence" placeholder="Type a sentence...">
+    <select id="preset" aria-label="Preset sentences">
+      <option value="">Custom</option>
+      <option>The cat sat on the mat</option>
+      <option>I love learning about neural networks</option>
+      <option>The quick brown fox jumps over the lazy dog</option>
+      <option>Attention is all you need</option>
+    </select>
+    <select id="mode" aria-label="Architecture">
+      <option value="dec">Decoder-only</option>
+      <option value="enc">Encoder-only</option>
+      <option value="encdec">Encoder-decoder</option>
+    </select>
+    <button id="bPlay" class="pri">&#9654; Play</button>
+    <button id="bPause">&#10074;&#10074; Pause</button>
+    <button id="bPrev">&#9664; Prev</button>
+    <button id="bNext">Next &#9654;</button>
+    <button id="bReset">&#8634; Reset</button>
+    <label class="sp">Speed <input type="range" id="speed" min="0.5" max="3" step="0.25" value="1"><span id="spv">1x</span></label>
+    <button id="bAdv" class="tog">Simplified</button>
+  </div>
+  <div class="progress"><div id="prog"></div></div>
+</header>
+<main>
+  <div class="left">
+    <div class="card">
+      <h3>Architecture (always visible)</h3>
+      <div id="diagram"></div>
+    </div>
+    <div class="card">
+      <h3>Steps (click to jump)</h3>
+      <ol class="steps" id="steplist"></ol>
+      <div class="note">Keys: <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> step, <span class="kbd">Space</span> play/pause</div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="card" id="panel">
+      <div class="vh"><h2 id="vtitle"></h2><span class="badge" id="vmode"></span></div>
+      <div id="viz"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Glossary (hover terms)</h3>
+      <div class="gloss" id="gloss"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+'use strict';
+const D=8,NH=4,DH=2,FF=32;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const short=t=>t.length>5?t.slice(0,4)+'\u2026':t;
+
+/* ---------- math ---------- */
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function rng(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
+function mat(name,r,c,s){const g=rng(hash(name));return Array.from({length:r},()=>Array.from({length:c},()=>(g()*2-1)*s));}
+function mm(A,B){const n=A.length,k=B.length,m=B[0].length;const R=[];for(let i=0;i<n;i++){const row=new Array(m).fill(0);for(let t=0;t<k;t++){const a=A[i][t];for(let j=0;j<m;j++)row[j]+=a*B[t][j];}R.push(row);}return R;}
+function tr(A){return A[0].map((_,j)=>A.map(r=>r[j]));}
+function softmax(row){const m=Math.max.apply(null,row);const e=row.map(x=>Math.exp(x-m));const s=e.reduce((a,b)=>a+b,0);return e.map(x=>x/s);}
+function stats(v){const m=v.reduce((a,b)=>a+b,0)/v.length;const va=v.reduce((a,b)=>a+(b-m)*(b-m),0)/v.length;return{mean:m,v:va};}
+function layerNorm(v){const s=stats(v);const out=v.map(x=>(x-s.mean)/Math.sqrt(s.v+1e-5));const a=stats(out);return{inp:v,out:out,mean:s.mean,v:s.v,meanA:a.mean,vA:a.v};}
+function embOf(w){const g=rng(hash(w.toLowerCase()));return Array.from({length:D},()=>g()*2-1);}
+function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s;}
+function addV(a,b){return a.map((x,i)=>x+b[i]);}
+function peRow(pos){return Array.from({length:D},(_,i)=>{const k=Math.floor(i/2)*2;const f=pos/Math.pow(10000,k/D);return i%2===0?Math.sin(f):Math.cos(f);});}
+
+const W={Wq:mat('Wq',D,D,1.5),Wk:mat('Wk',D,D,1.5),Wv:mat('Wv',D,D,1.5),Wo:mat('Wo',D,D,1.2),
+ W1:mat('W1',D,FF,1),W2:mat('W2',FF,D,.5),
+ cq:mat('cq',D,D,1.5),ck:mat('ck',D,D,1.5),cv:mat('cv',D,D,1.5),co:mat('co',D,D,1.2),
+ dv:mat('dv',D,D,1.5),dO:mat('dO',D,D,1.2)};
+
+/* ---------- colors ---------- */
+function mix(a,b,t){return 'rgb('+a.map((x,i)=>Math.round(x+(b[i]-x)*t)).join(',')+')';}
+function cDiv(t){t=Math.max(-1,Math.min(1,t));return t>=0?mix([27,34,48],[255,159,67],t):mix([27,34,48],[77,171,247],-t);}
+function cHeat(t){t=Math.max(0,Math.min(1,t));return t<.5?mix([19,26,42],[46,196,182],t*2):mix([46,196,182],[255,209,102],(t-.5)*2);}
+
+/* ---------- state ---------- */
+const PRE=['The cat sat on the mat','I love learning about neural networks','The quick brown fox jumps over the lazy dog','Attention is all you need'];
+const state={text:PRE[0],mode:'dec',adv:false,step:0,playing:false,speed:1,sel:0};
+let M=null,playT=null,animT=null;
+
+function tokenize(text){
+  const raw=text.match(/[A-Za-z0-9']+|[^\sA-Za-z0-9']/g)||[];
+  const out=[];
+  raw.forEach(w=>{
+    if(w.length>7){out.push(w.slice(0,5));out.push('##'+w.slice(5));}else out.push(w);
+  });
+  return out.slice(0,12);
+}
+
+function compute(){
+  let words=tokenize(state.text);
+  if(!words.length)words=['hello'];
+  const toks=words.map(w=>({t:w,id:hash(w.toLowerCase())%5000}));
+  let orig=null;
+  if(state.mode==='enc'){orig=toks[toks.length-1].t;toks[toks.length-1]={t:'[MASK]',id:4};}
+  const N=toks.length;
+  const causal=state.mode==='dec';
+  const E=toks.map(t=>embOf(t.t));
+  const PE=toks.map((_,i)=>peRow(i));
+  const X=E.map((e,i)=>addV(e,PE[i]));
+  const Q=mm(X,W.Wq),K=mm(X,W.Wk),V=mm(X,W.Wv);
+  const S5=Q.map((q,i)=>K.map((k,j)=>(causal&&j>i)?-Infinity:dot(q,k)/Math.sqrt(D)));
+  const A5=S5.map(softmax);
+  const ctx5=mm(A5,V);
+  const heads=[];
+  for(let h=0;h<NH;h++){
+    const sl=Mx=>Mx.map(r=>r.slice(h*DH,h*DH+DH));
+    const q=sl(Q),k=sl(K),v=sl(V);
+    const S=q.map((qi,i)=>k.map((kj,j)=>{
+      if(causal&&j>i)return -Infinity;
+      let s=dot(qi,kj)/Math.sqrt(DH);
+      if(h===0&&j===i-1)s+=3;
+      if(h===1&&j===i)s+=3;
+      if(h===2)s*=0.25;
+      if(h===3&&j===0)s+=3;
+      return s;
+    }));
+    const A=S.map(softmax);
+    heads.push({A:A,O:mm(A,v)});
+  }
+  const concat=X.map((_,i)=>[].concat.apply([],heads.map(hd=>hd.O[i])));
+  const attnOut=mm(concat,W.Wo);
+  const ln1=X.map((x,i)=>layerNorm(addV(x,attnOut[i])));
+  const R1=ln1.map(l=>l.out);
+  const Hid=mm(R1,W.W1).map(r=>r.map(x=>Math.max(0,x)));
+  const F=mm(Hid,W.W2);
+  const ln2=R1.map((x,i)=>layerNorm(addV(x,F[i])));
+  const R2=ln2.map(l=>l.out);
+  let outVec=R2[N-1],dec=null;
+  if(state.mode==='encdec'){
+    const ds=addV(embOf('[START]'),peRow(0));
+    const sa=mm(mm([ds],W.dv),W.dO)[0];
+    const d1=layerNorm(addV(ds,sa)).out;
+    const cq=mm([d1],W.cq)[0],ck=mm(R2,W.ck),cv=mm(R2,W.cv);
+    const sc=ck.map(k=>dot(cq,k)/Math.sqrt(D));
+    const ca=softmax(sc);
+    const cctx=mm(mm([ca],cv),W.co)[0];
+    const d2=layerNorm(addV(d1,cctx)).out;
+    const fh=mm([d2],W.W1)[0].map(x=>Math.max(0,x));
+    const ff=mm([fh],W.W2)[0];
+    const d3=layerNorm(addV(d2,ff)).out;
+    dec={ds:ds,d1:d1,ca:ca,sc:sc,cctx:cctx,d2:d2,d3:d3};
+    outVec=d3;
+  }
+  const base=state.mode==='encdec'
+   ?['le','chat','la','je',"j'",'aime','attention','est','tout','ce','que','un','renard','brun','rapide','sur','les','r\u00e9seaux','de','neurones','tapis','assis','et','vous']
+   :['the','a','and','is','was','on','in','of','to','mat','cat','dog','dream','.',',','network','fox','learning','you','need','it','that','with','very'];
+  const cands=base.slice();
+  let boostWord=null;
+  if(state.mode==='enc'&&orig){boostWord=orig.toLowerCase();if(cands.indexOf(boostWord)<0)cands.push(boostWord);}
+  const logits=cands.map(w=>dot(outVec,embOf(w))+(w===boostWord?1.5:0));
+  const probs=softmax(logits);
+  const ranked=cands.map((w,i)=>({w:w,l:logits[i],p:probs[i]})).sort((a,b)=>b.p-a.p);
+  M={toks:toks,N:N,causal:causal,orig:orig,E:E,PE:PE,X:X,Q:Q,K:K,V:V,S5:S5,A5:A5,ctx5:ctx5,heads:heads,concat:concat,attnOut:attnOut,ln1:ln1,R1:R1,Hid:Hid,F:F,ln2:ln2,R2:R2,dec:dec,ranked:ranked,outVec:outVec,nc:cands.length};
+  if(state.sel>=N)state.sel=N-1;
+}
+
+/* ---------- steps ---------- */
+function steps(){
+  const s=[['tok','Tokenization'],['emb','Embeddings'],['pos','Positional encoding'],['qkv','Self-attention: Q, K, V'],['attn','Attention matrix'],['mha','Multi-head attention'],['an1','Residual + LayerNorm'],['ffn','Feed-forward network'],['an2','Second Add&Norm / N layers']];
+  if(state.mode==='encdec')s.push(['cross','Cross-attention']);
+  s.push(['out','Output probabilities']);
+  return s.map(a=>({id:a[0],name:a[1]}));
+}
+const HL={tok:['tok'],emb:['emb'],pos:['pos'],qkv:['attn'],attn:['attn'],mha:['attn'],an1:['an1'],ffn:['ffn'],an2:['an2','layers'],cross:['cross','dlayers'],out:['out']};
+
+const TIPS={
+ token:'A token is a small chunk of text (a word or piece of a word) that the model reads as one unit.',
+ embedding:'A list of numbers (a vector) that represents the meaning of a token.',
+ positional:'Extra numbers added to each embedding so the model knows word order.',
+ query:'Q: what this token is looking for.',
+ key:'K: what each token advertises about itself.',
+ value:'V: the actual information a token hands over when attended to.',
+ softmax:'Turns raw scores into probabilities that are positive and sum to 1.',
+ residual:'A skip connection: the input is added back to the output of a sublayer, which helps training.',
+ layernorm:'Rescales a vector to mean 0 and variance 1 so numbers stay stable.',
+ causal:'A mask that stops a token from looking at future tokens.',
+ head:'One independent attention mechanism; several run in parallel to learn different relations.',
+ ffn:'A small 2-layer neural net applied to each token separately.'
+};
+function term(w,k){return '<span class="term" data-tip="'+esc(TIPS[k])+'">'+w+'</span>';}
+function ex(simple,adv,formula){
+  return '<div class="expl">'+(state.adv?adv:simple)+(state.adv&&formula?'<code class="f">'+formula+'</code>':'')+'</div>';
+}
+function vec(v,s){
+  return '<span class="vec">'+v.map(x=>'<span class="vc'+(state.adv?' n':'')+'" style="background:'+cDiv(x/(s||1.5))+'" title="'+x.toFixed(3)+'">'+(state.adv?x.toFixed(1):'')+'</span>').join('')+'</span>';
+}
+function legendDiv(){return '<div class="legend">negative <i style="background:linear-gradient(90deg,#4dabf7,#1b2230,#ff9f43)"></i> positive</div>';}
+function legendHeat(){return '<div class="legend">0 <i style="background:linear-gradient(90deg,#131a2a,#2ec4b6,#ffd166)"></i> 1 (attention weight)</div>';}
+function vrow(l,c,s){return '<div class="vrow'+(s?' s':'')+'"><span class="lab">'+l+'</span>'+c+'</div>';}
+function selChips(){
+  return '<div>Selected token (click): '+M.toks.map((t,i)=>'<span class="chip clk'+(i===state.sel?' s':'')+'" data-sel="'+i+'">'+esc(t.t)+'</span>').join('')+'</div>';
+}
+function heatmap(A,o){
+  const m=A[0].length,small=!!o.small;
+  const cs=small?'14px':(state.adv?'40px':'30px');
+  let h='<div class="hm'+(small?' sm':'')+'" style="grid-template-columns:'+(small?'':'auto ')+'repeat('+m+','+cs+')">';
+  if(!small)h+='<span></span>'+o.col.map(c=>'<span class="hc" title="'+esc(c)+'">'+esc(short(c))+'</span>').join('');
+  for(let i=0;i<A.length;i++){
+    if(!small)h+='<span class="hr'+(i===state.sel?' s':'')+'" data-sel="'+i+'" title="'+esc(o.row[i])+'">'+esc(short(o.row[i]))+'</span>';
+    for(let j=0;j<m;j++){
+      const masked=o.mask&&j>i;
+      if(masked)h+='<span class="cell mk" data-r="'+i+'" data-h="'+esc(o.row[i]+' \u2192 '+o.col[j])+': masked (future)">\u00d7</span>';
+      else h+='<span class="cell" data-r="'+i+'" data-h="'+esc(o.row[i]+' \u2192 '+o.col[j])+': '+A[i][j].toFixed(3)+'" style="background:'+cHeat(A[i][j])+'">'+(state.adv&&!small?A[i][j].toFixed(2):'')+'</span>';
+    }
+  }
+  return h+'</div>';
+}
+function bars(items,max){
+  return items.map(it=>'<div class="bar"><span class="nm" title="'+esc(it.n)+'">'+esc(it.n)+'</span><div class="tr"><div class="fl" style="width:'+(max?Math.max(0,it.v/max*100):0)+'%"></div></div><span class="vl">'+it.t+'</span></div>').join('');
+}
+function names(){return M.toks.map(t=>t.t);}
+function selName(){return esc(M.toks[state.sel].t);}
+
+const R={
+tok:function(){
+  return ex('Computers cannot read words, only numbers. First we cut the sentence into small pieces called '+term('tokens','token')+' and give each piece an ID number, like numbering books in a library.',
+   'The text is split by a tokenizer (here a simple word/punctuation splitter with subword splitting for long words, marked with ##). Each token gets an integer ID from a deterministic hash modulo a vocabulary of 5000. Real models use BPE/WordPiece vocabularies of 30k-100k entries.','ids = vocab[token]  \u2192  shape [N] = ['+M.N+']')
+  +'<div>'+M.toks.map(t=>'<span class="chip">'+esc(t.t)+'<small>#'+t.id+'</small></span>').join('')+'</div>'
+  +'<p class="note">'+M.N+' tokens (max 12).'+(M.orig?' In encoder-only mode the last word "'+esc(M.orig)+'" is hidden as [MASK] so the model can guess it.':'')+'</p>';
+},
+emb:function(){
+  return ex('Each token ID is looked up in a big table and replaced by a list of numbers (a '+term('vector','embedding')+') that stands for its meaning. Here each list has 8 numbers; real models use hundreds or thousands. Orange = positive, blue = negative.',
+   'Embedding lookup: each ID indexes a row of the embedding matrix E \u2208 R^(V\u00d7d). Here d_model = 8 and values come from a seeded PRNG keyed on the token string, so equal words always get equal vectors.','x_i = E[id_i]   \u2208 R^8')
+  +legendDiv()+M.toks.map((t,i)=>vrow(esc(t.t),vec(M.E[i],1))).join('');
+},
+pos:function(){
+  return ex('The model reads all words at once, so it would not know their order! We add a '+term('position','positional')+' pattern of waves to each word vector so "cat sat" differs from "sat cat".',
+   'Sinusoidal positional encoding is added element-wise to the embeddings. Even dimensions use sin, odd use cos, with geometrically spaced wavelengths.','PE(pos,2i)=sin(pos/10000^(2i/d))\nPE(pos,2i+1)=cos(pos/10000^(2i/d))\nX = E + PE'.replace(/\n/g,' &nbsp;|&nbsp; '))
+  +legendDiv()
+  +'<b>Positional encoding (PE)</b>'+M.toks.map((t,i)=>vrow('pos '+i,vec(M.PE[i],1))).join('')
+  +'<b>Embedding + PE = input X</b>'+M.toks.map((t,i)=>vrow(esc(t.t),vec(M.E[i],1)+' <span>+</span> '+vec(M.PE[i],1)+' <span>=</span> '+vec(M.X[i],2))).join('');
+},
+qkv:function(){
+  const i=state.sel,rows=M.toks.map((t,r)=>vrow(esc(t.t),'<span class="qk">Q</span>'+vec(M.Q[r],3)+'<span class="kk">K</span>'+vec(M.K[r],3)+'<span class="vk">V</span>'+vec(M.V[r],3),r===i)).join('');
+  const sc=M.toks.map((t,j)=>({n:t.t,raw:M.causal&&j>i?null:dot(M.Q[i],M.K[j])}));
+  const ok=sc.filter(s=>s.raw!==null).map(s=>Math.abs(s.raw));const mx=Math.max.apply(null,ok.concat([0.001]));
+  return ex('Think of a library. Every word makes three things: a <b class="qk">Query</b> (the question "what am I looking for?"), a <b class="kk">Key</b> (the label on its book spine), and a <b class="vk">Value</b> (the contents of the book). A word compares its query with every key; the better the match, the more of that word\'s value it reads.',
+   'Three learned linear projections of X give queries, keys and values. Per-token scores are dot products Q\u00b7K, scaled by \u221ad_k.','Q = X\u00b7Wq, K = X\u00b7Wk, V = X\u00b7Wv  (each [N\u00d78])\nscore(i,j) = Q_i\u00b7K_j / \u221a8'.replace(/\n/g,' &nbsp;|&nbsp; '))
+  +legendDiv()+selChips()+'<div style="margin-top:8px">'+rows+'</div>'
+  +'<h4>Match scores: Q of "'+selName()+'" \u00b7 each K'+'</h4>'
+  +bars(sc.map(s=>({n:s.n,v:s.raw===null?0:Math.abs(s.raw),t:s.raw===null?'masked':(s.raw/Math.sqrt(D)).toFixed(2)})),mx)
+  +'<p class="note">Right column = scaled score (Q\u00b7K / \u221a8). Bar length = size of raw dot product.</p>';
+},
+attn:function(){
+  const i=state.sel;
+  return ex('We now do this for every pair of words and get a grid. Each <b>row</b> is one word asking "who should I listen to?", and brighter cells mean more attention. Each row adds up to 100% (that is what '+term('softmax','softmax')+' does).'+(M.causal?' Grey cells are hidden: in decoder mode a word may not peek at '+term('future words','causal')+'.':''),
+   'Scores for all pairs are computed as a matrix, optionally masked, and passed through softmax row-wise. The result weights the value vectors.','Attention(Q,K,V) = softmax(QK^T/\u221ad_k + mask)\u00b7V ,  d_k = 8'+(M.causal?' &nbsp;(causal mask: -\u221e above diagonal)':' &nbsp;(no mask: bidirectional)'))
+  +legendHeat()+'<div class="big">'+heatmap(M.A5,{row:names(),col:names(),mask:M.causal})+'</div><div class="hov" id="hov">Hover a cell to see its value. Click a row label to select a token.</div>'
+  +'<h4>Where does "'+selName()+'" look?</h4>'
+  +bars(M.toks.map((t,j)=>({n:t.t,v:M.A5[i][j],t:(M.A5[i][j]*100).toFixed(1)+'%'})),1);
+},
+mha:function(){
+  const labs=['head 1: previous word','head 2: self / same token','head 3: broad (spread out)','head 4: first token'];
+  const i=state.sel;
+  return ex('One attention pattern is not enough. The model runs 4 '+term('heads','head')+' side by side, like 4 readers each paying attention to something different (the previous word, the word itself, everything, the first word). Their findings are glued together and mixed.',
+   'h = 4 heads, each of dimension d_k = d_model/h = 2. Heads attend in parallel on slices of Q, K, V; outputs are concatenated ([N\u00d78]) and projected with Wo. (Here the heads get small built-in biases so their patterns are easy to see; real heads learn them.)','head_h = softmax(Q_h K_h^T/\u221a2)\u00b7V_h ;  MHA = Concat(head_1..4)\u00b7Wo')
+  +legendHeat()+selChips()
+  +'<div class="heads">'+M.heads.map((hd,h)=>'<div><b>'+labs[h]+'</b>'+heatmap(hd.A,{small:true,row:names(),col:names(),mask:M.causal})+'<div class="note">"'+selName()+'" row: '+hd.A[i].map(x=>x.toFixed(2)).join(', ')+'</div></div>').join('')+'</div>'
+  +'<h4>Combine for "'+selName()+'"</h4>'
+  +vrow('head outputs',M.heads.map(hd=>vec(hd.O[i],2)).join(' <span>|</span> '))
+  +vrow('concat (8)',vec(M.concat[i],2))
+  +vrow('\u00d7 Wo \u2192 out',vec(M.attnOut[i],2));
+},
+an1:function(){
+  const i=state.sel,l=M.ln1[i];
+  return ex('Two safety tricks. <b>Residual</b>: we add the original word vector back so nothing useful is lost (like keeping your first draft next to the edit). <b>LayerNorm</b>: we rescale the numbers so they have average 0 and similar size, which keeps training stable.',
+   'Post-LN residual block: the sublayer output is added to its input (skip connection) and each token vector is normalized across its d_model features (eps = 1e-5).','out = LayerNorm(x + Sublayer(x)) ;  LN(v) = (v-\u03bc)/\u221a(\u03c3\u00b2+\u03b5)')
+  +legendDiv()+selChips()
+  +vrow('x (input)',vec(M.X[i],2))+vrow('Sublayer(x)',vec(M.attnOut[i],2))+vrow('x + Sublayer',vec(l.inp,2))
+  +vrow('LayerNorm',vec(l.out,2))
+  +'<p class="note">Before LN: mean = '+l.mean.toFixed(3)+', variance = '+l.v.toFixed(3)+'. After LN: mean = '+l.meanA.toFixed(3)+', variance = '+l.vA.toFixed(3)+'.</p>';
+},
+ffn:function(){
+  const i=state.sel,h=M.Hid[i],mx=Math.max.apply(null,h.concat([0.001]));
+  return ex('After words share information, each word "thinks alone" with a small '+term('feed-forward network','ffn')+': it widens the vector into many neurons (8 \u2192 32), switches off negative ones (ReLU), then squeezes back to 8 numbers.',
+   'Position-wise MLP applied identically to each token: expansion to d_ff = 4\u00b7d_model = 32, non-linearity (ReLU shown; GELU in many models), projection back, followed by residual + LayerNorm.','FFN(x) = max(0, x\u00b7W1 + b1)\u00b7W2 + b2 ;  [8] \u2192 [32] \u2192 [8]')
+  +legendDiv()+selChips()
+  +vrow('input (8)',vec(M.R1[i],2))
+  +'<div class="vrow"><span class="lab">hidden (32)</span><div class="neu" style="flex:1;min-width:200px">'+h.map((x,k)=>'<span title="neuron '+k+': '+x.toFixed(3)+'" style="height:'+(x/mx*100)+'%"></span>').join('')+'</div></div>'
+  +'<p class="note">'+h.filter(x=>x>0).length+' of 32 neurons active (bars = activation after ReLU).</p>'
+  +vrow('output (8)',vec(M.F[i],2));
+},
+an2:function(){
+  const i=state.sel,l=M.ln2[i];
+  return ex('The feed-forward result gets the same two tricks: add the input back, then normalize. That finishes <b>one layer</b>. Real Transformers stack many identical layers (6, 12, 96...), each with its own settings, so words get understood deeper and deeper.',
+   'Second sublayer wrapper. One encoder/decoder layer = MHA \u2192 Add&Norm \u2192 FFN \u2192 Add&Norm. The output has the same shape [N\u00d78], so N layers compose directly (we compute one layer here).','y = LayerNorm(x + FFN(x)) ;  Transformer = Layer_N(\u2026Layer_2(Layer_1(X)))')
+  +legendDiv()+selChips()
+  +vrow('x',vec(M.R1[i],2))+vrow('FFN(x)',vec(M.F[i],2))+vrow('LayerNorm',vec(l.out,2))
+  +'<p class="note">After LN: mean = '+l.meanA.toFixed(3)+', variance = '+l.vA.toFixed(3)+'.</p>'
+  +'<div class="stack"><div>Layer 1 (shown)</div><div>Layer 2</div><div>Layer 3</div><div>\u2026</div><div>Layer N</div></div>';
+},
+cross:function(){
+  const d=M.dec,mx=Math.max.apply(null,d.ca);
+  return ex('Now the decoder starts writing the answer (e.g. a translation). With <b>cross-attention</b> the decoder asks questions (queries) about the input sentence, which the encoder already understood (keys and values), like looking things up in your notes while writing.',
+   'Cross-attention: Q comes from the decoder state of the [START] token; K and V come from the encoder output. The decoder self-attention (masked) and FFN wrap around this sublayer.','CrossAttn = softmax(Q_dec\u00b7K_enc^T/\u221ad_k)\u00b7V_enc')
+  +'<h4>Decoder [START] token attends to the encoder\'s words</h4>'
+  +bars(M.toks.map((t,j)=>({n:t.t,v:d.ca[j],t:(d.ca[j]*100).toFixed(1)+'%'})),mx)
+  +legendDiv()+vrow('context (8)',vec(d.cctx,2))+vrow('after Add&Norm',vec(d.d2,2));
+},
+out:function(){
+  const top=M.ranked.slice(0,8);
+  const title=state.mode==='dec'?'Next-word prediction after "'+esc(state.text)+'"':state.mode==='enc'?'Fill-in-the-mask: "'+esc(M.toks.map(t=>t.t).join(' '))+'"':'First word produced by the decoder';
+  return ex('The last vector is compared with every word the model knows, giving a score for each. '+term('Softmax','softmax')+' turns scores into percentages. '+(state.mode==='dec'?'The most likely word is picked as the next word, then the process repeats.':state.mode==='enc'?'Encoder-only models (like BERT) predict hidden words using context from both sides; the output head runs on every token, here we show the [MASK] position.':'The decoder emits the first output word; then it feeds it back in and continues, one word at a time.'),
+   'Output head: linear projection to vocabulary logits followed by softmax. We use a toy vocabulary of '+M.nc+' candidate words; logits = vector \u00b7 candidate embedding'+(M.orig?' (+1.5 bias for the true hidden word)':'')+'. Weights are random, so the ranking is illustrative, not meaningful.','p = softmax(h\u00b7W_vocab^T + b) ;  [8] \u2192 [V] ;  token = argmax(p)')
+  +'<h4>'+title+'</h4>'
+  +bars(top.map(r=>({n:r.w,v:r.p,t:(r.p*100).toFixed(1)+'%'+(state.adv?' ('+r.l.toFixed(2)+')':'')})),top[0].p)
+  +'<p class="note">Top 8 of '+M.nc+' toy candidates. Because the weights are untrained, the model is not truly predicting language here; the demo shows the math pipeline.</p>';
+}
+};
+
+/* ---------- diagram ---------- */
+function blk(k,t,s){return '<div class="conn" data-k="'+k+'"><i></i><i></i><i></i></div><div class="blk" data-k="'+k+'"><b>'+t+'</b><small>'+s+'</small></div>';}
+function buildDiagram(){
+  const m=state.mode;
+  const attnT=m==='dec'?'Masked Multi-Head Self-Attention':'Multi-Head Self-Attention';
+  const attnS=m==='dec'?'causal mask: only look left':m==='enc'?'bidirectional: look both ways':'bidirectional';
+  const stack=(p)=>blk('tok','Tokens','text \u2192 IDs')+blk('emb','Embeddings','ID \u2192 vector')+blk('pos','Positional Encoding','+ word order');
+  let h='';
+  if(m==='encdec'){
+    h+='<div class="two"><div><h4>Encoder</h4>'
+     +stack()
+     +'<div class="grp" data-k="layers"><div class="glabel">\u00d7 N layers</div><span class="skip"></span>'
+     +blk('attn',attnT,attnS)+blk('an1','Add &amp; Norm','residual + LayerNorm')+blk('ffn','Feed-Forward','8 \u2192 32 \u2192 8')+blk('an2','Add &amp; Norm','residual + LayerNorm')
+     +'</div></div><div><h4>Decoder</h4>'
+     +blk('dtok','Output tokens','[START] + shifted')+blk('demb','Embeddings + Positional','vector + order')
+     +'<div class="grp" data-k="dlayers"><div class="glabel">\u00d7 N layers</div><span class="skip"></span>'
+     +blk('dattn','Masked Self-Attention','+ Add &amp; Norm')+blk('cross','Cross-Attention','\u2190 K,V from encoder')+blk('dffn','Feed-Forward','+ Add &amp; Norm')
+     +'</div>'+blk('out','Output Head','Linear + Softmax')+'</div></div>';
+  }else{
+    h+='<div class="inp">"'+esc(state.text||'')+'"</div>'+stack()
+     +'<div class="grp" data-k="layers"><div class="glabel">\u00d7 N layers</div><span class="skip"></span>'
+     +blk('attn',attnT,attnS)+blk('an1','Add &amp; Norm','x + Sublayer(x) \u2192 LayerNorm')+blk('ffn','Feed-Forward','expand 8 \u2192 32, back to 8')+blk('an2','Add &amp; Norm','x + Sublayer(x) \u2192 LayerNorm')+'</div>'
+     +blk('out','Output Head (Linear + Softmax)',m==='dec'?'next-token probabilities':'per-token probabilities (e.g. [MASK])');
+  }
+  $('diagram').innerHTML=h;
+}
+function highlight(){
+  const id=steps()[state.step].id;
+  document.querySelectorAll('#diagram [data-k]').forEach(e=>e.classList.remove('on'));
+  (HL[id]||[]).forEach(k=>document.querySelectorAll('#diagram [data-k="'+k+'"]').forEach(e=>e.classList.add('on')));
+}
+
+/* ---------- render ---------- */
+function renderStep(anim){
+  clearInterval(animT);
+  const st=steps()[state.step];
+  $('vtitle').textContent='Step '+(state.step+1)+'/'+steps().length+': '+st.name;
+  $('vmode').textContent=({dec:'Decoder-only (GPT-style)',enc:'Encoder-only (BERT-style)',encdec:'Encoder-decoder (T5 / original Transformer)'})[state.mode]+' \u00b7 '+(state.adv?'Advanced':'Simplified');
+  $('viz').innerHTML=R[st.id]();
+  if(st.id==='attn'&&anim)animateRows();
+  highlight();
+  const n=steps().length;
+  $('prog').style.width=((state.step+1)/n*100)+'%';
+  $('steplist').innerHTML=steps().map((s,i)=>'<li data-i="'+i+'" class="'+(i===state.step?'cur':i<state.step?'done':'')+'">'+(i+1)+'. '+s.name+'</li>').join('');
+  updateButtons();
+}
+function animateRows(){
+  const cells=Array.prototype.slice.call(document.querySelectorAll('#viz .big .cell'));
+  cells.forEach(c=>c.classList.add('hide'));
+  let r=0;
+  animT=setInterval(function(){
+    cells.forEach(c=>{if(+c.dataset.r===r)c.classList.remove('hide');});
+    r++;
+    if(r>=M.N){clearInterval(animT);}
+  },300/state.speed);
+}
+function updateButtons(){
+  const n=steps().length;
+  $('bPrev').disabled=state.step<=0;
+  $('bNext').disabled=state.step>=n-1;
+  $('bPlay').disabled=state.playing;
+  $('bPause').disabled=!state.playing;
+  $('bAdv').textContent=state.adv?'Advanced':'Simplified';
+  $('bAdv').classList.toggle('on',state.adv);
+}
+function renderAll(){
+  compute();buildDiagram();renderStep(true);
+}
+
+/* ---------- control ---------- */
+function goStep(i){
+  const n=steps().length;
+  state.step=Math.max(0,Math.min(n-1,i));
+  renderStep(true);
+}
+function schedule(){
+  clearTimeout(playT);
+  playT=setTimeout(function(){
+    if(!state.playing)return;
+    if(state.step<steps().length-1){goStep(state.step+1);schedule();}
+    else pause();
+  },4200/state.speed);
+}
+function play(){
+  if(state.playing)return;
+  if(state.step>=steps().length-1)goStep(0);
+  state.playing=true;updateButtons();schedule();
+}
+function pause(){state.playing=false;clearTimeout(playT);updateButtons();}
+function reset(){pause();goStep(0);}
+
+function init(){
+  $('txt').value=state.text;
+  $('preset').value=PRE[0];
+  $('gloss').innerHTML=Object.keys(TIPS).map(k=>term(k,k)).join('');
+  $('txt').addEventListener('input',function(){
+    state.text=this.value;
+    $('preset').value=PRE.indexOf(this.value)>=0?this.value:'';
+    renderAll();
+  });
+  $('preset').addEventListener('change',function(){
+    if(!this.value)return;
+    state.text=this.value;$('txt').value=this.value;renderAll();
+  });
+  $('mode').addEventListener('change',function(){
+    state.mode=this.value;
+    if(state.step>=steps().length)state.step=steps().length-1;
+    renderAll();
+  });
+  $('bPlay').addEventListener('click',play);
+  $('bPause').addEventListener('click',pause);
+  $('bPrev').addEventListener('click',()=>goStep(state.step-1));
+  $('bNext').addEventListener('click',()=>goStep(state.step+1));
+  $('bReset').addEventListener('click',reset);
+  $('bAdv').addEventListener('click',function(){state.adv=!state.adv;renderStep(false);});
+  $('speed').addEventListener('input',function(){
+    state.speed=parseFloat(this.value);
+    $('spv').textContent=state.speed+'x';
+    document.documentElement.style.setProperty('--dur',(1.2/state.speed)+'s');
+    if(state.playing)schedule();
+  });
+  $('steplist').addEventListener('click',function(e){
+    const li=e.target.closest('li[data-i]');
+    if(li)goStep(+li.dataset.i);
+  });
+  $('viz').addEventListener('click',function(e){
+    const t=e.target.closest('[data-sel]');
+    if(t){state.sel=+t.dataset.sel;renderStep(false);}
+  });
+  $('viz').addEventListener('mouseover',function(e){
+    const c=e.target.closest('[data-h]');
+    const hv=$('hov');
+    if(c&&hv)hv.textContent=c.dataset.h;
+  });
+  document.addEventListener('keydown',function(e){
+    const tg=e.target.tagName;
+    if(tg==='INPUT'&&e.target.type==='text')return;
+    if(tg==='SELECT'||tg==='TEXTAREA')return;
+    if(e.key==='ArrowRight'){e.preventDefault();if(state.step<steps().length-1)goStep(state.step+1);}
+    else if(e.key==='ArrowLeft'){e.preventDefault();if(state.step>0)goStep(state.step-1);}
+    else if(e.key===' '){e.preventDefault();state.playing?pause():play();}
+  });
+  renderAll();
+}
+init();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Stable Fluids Smoke</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font:12px/1.3 system-ui,sans-serif;color:#dde}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%;touch-action:none;display:block}
+#panel{position:fixed;top:8px;right:8px;width:230px;background:rgba(15,15,25,.78);border:1px solid #445;border-radius:8px;padding:6px 10px;backdrop-filter:blur(4px);max-height:96vh;overflow:auto;user-select:none}
+#panel.c .body{display:none}
+#hdr{cursor:pointer;font-weight:bold;display:flex;justify-content:space-between}
+.row{display:flex;align-items:center;justify-content:space-between;margin:3px 0;gap:6px}
+.row input[type=range]{width:110px}
+.row span.v{width:38px;text-align:right;color:#9cf}
+button,select{background:#2a2a45;color:#dde;border:1px solid #556;border-radius:4px;padding:3px 6px;cursor:pointer}
+button:hover{background:#3a3a60}
+.btns{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+#stats{margin-top:4px;color:#9fc;font-family:monospace;white-space:pre}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div id="panel"><div id="hdr"><span>Fluid controls</span><span id="tg">–</span></div>
+<div class="body"><div id="sl"></div>
+<div class="row"><span>View</span><select id="view"><option value="dye">Dye</option><option value="vel">Velocity</option><option value="pre">Pressure</option><option value="cur">Curl</option></select></div>
+<div class="row"><span>Resolution</span><select id="res"><option>64</option><option>128</option><option selected>192</option><option>256</option></select></div>
+<div class="row"><label><input type="checkbox" id="bloom"> bloom</label><label><input type="checkbox" id="gamma" checked> gamma</label><label><input type="checkbox" id="arrows"> arrows</label></div>
+<div class="btns"><button id="bp">Pause (P)</button><button id="bc">Clear (C)</button><button id="bd">Demo (D)</button><button id="bs">Shot (S)</button></div>
+<div id="stats"></div>
+<div style="color:#889;margin-top:4px">Drag: smoke · click: burst · right/Shift-drag: velocity only</div></div></div>
+<script>
+"use strict";
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const P={visc:0.02,diff:0,vort:30,iters:20,fade:0.995,radius:3,force:30,dt:1};
+const defs=[['visc','Viscosity',0,2,0.01,0.02],['diff','Diffusion',0,2,0.01,0],['vort','Vorticity',0,80,1,30],['iters','Pressure iter',1,60,1,20],
+['fade','Dye fade',0.95,1,0.0005,0.995],['radius','Splat radius %',1,10,0.1,3],['force','Splat force',1,100,1,30],['dt','Time step',0.1,2,0.05,1]];
+const sl=document.getElementById('sl');
+for(const [k,n,mn,mx,st,df] of defs){
+  const d=document.createElement('div');d.className='row';
+  d.innerHTML=`<span>${n}</span><input type="range" min="${mn}" max="${mx}" step="${st}" value="${df}"><span class="v">${df}</span>`;
+  const inp=d.children[1],lab=d.children[2];
+  inp.oninput=()=>{P[k]=parseFloat(inp.value);lab.textContent=inp.value};
+  sl.appendChild(d);
+}
+let paused=false,demo=true,NX,NY,W,SZ,res=192;
+let u,v,u0,v0,r,g,b,r0,g0,b0,p,dv,cu;
+let off,octx,img,pix32;
+function alloc(){
+  const w=innerWidth,h=innerHeight;
+  cv.width=w;cv.height=h;
+  if(w>=h){NY=res;NX=Math.max(8,Math.round(res*w/h));}else{NX=res;NY=Math.max(8,Math.round(res*h/w));}
+  W=NX+2;SZ=W*(NY+2);
+  const F=()=>new Float32Array(SZ);
+  u=F();v=F();u0=F();v0=F();r=F();g=F();b=F();r0=F();g0=F();b0=F();p=F();dv=F();cu=F();
+  off=document.createElement('canvas');off.width=NX;off.height=NY;octx=off.getContext('2d');
+  img=octx.createImageData(NX,NY);pix32=new Uint32Array(img.data.buffer);
+  document.getElementById('stats').dataset.g=NX+'x'+NY;
+}
+function clearAll(){for(const a of [u,v,u0,v0,r,g,b,r0,g0,b0,p,dv,cu])a.fill(0);}
+function bnd(t,x){
+  for(let i=1;i<=NX;i++){x[i]=t==2?-x[i+W]:x[i+W];x[i+(NY+1)*W]=t==2?-x[i+NY*W]:x[i+NY*W];}
+  for(let j=1;j<=NY;j++){const a=j*W;x[a]=t==1?-x[a+1]:x[a+1];x[a+NX+1]=t==1?-x[a+NX]:x[a+NX];}
+  x[0]=.5*(x[1]+x[W]);x[NX+1]=.5*(x[NX]+x[NX+1+W]);
+  x[(NY+1)*W]=.5*(x[(NY+1)*W+1]+x[NY*W]);x[(NY+1)*W+NX+1]=.5*(x[(NY+1)*W+NX]+x[NY*W+NX+1]);
+}
+function linSolve(t,x,x0,a,c,it){
+  const ic=1/c;
+  for(let k=0;k<it;k++){
+    for(let j=1;j<=NY;j++){let q=j*W+1;
+      for(let i=1;i<=NX;i++,q++)x[q]=(x0[q]+a*(x[q-1]+x[q+1]+x[q-W]+x[q+W]))*ic;}
+    bnd(t,x);
+  }
+}
+function project(iters){
+  for(let j=1;j<=NY;j++){let q=j*W+1;
+    for(let i=1;i<=NX;i++,q++){dv[q]=-.5*(u[q+1]-u[q-1]+v[q+W]-v[q-W]);p[q]=0;}}
+  bnd(0,dv);bnd(0,p);
+  linSolve(0,p,dv,1,4,iters);
+  for(let j=1;j<=NY;j++){let q=j*W+1;
+    for(let i=1;i<=NX;i++,q++){u[q]-=.5*(p[q+1]-p[q-1]);v[q]-=.5*(p[q+W]-p[q-W]);}}
+  bnd(1,u);bnd(2,v);
+}
+function advect(t,d,d0,dt){
+  for(let j=1;j<=NY;j++){let q=j*W+1;
+    for(let i=1;i<=NX;i++,q++){
+      let x=i-dt*u[q],y=j-dt*v[q];
+      if(x<.5)x=.5;else if(x>NX+.5)x=NX+.5;
+      if(y<.5)y=.5;else if(y>NY+.5)y=NY+.5;
+      const i0=x|0,j0=y|0,s1=x-i0,t1=y-j0,s0=1-s1,t0=1-t1,m=i0+j0*W;
+      d[q]=s0*(t0*d0[m]+t1*d0[m+W])+s1*(t0*d0[m+1]+t1*d0[m+1+W]);
+    }}
+  bnd(t,d);
+}
+function vorticity(dt){
+  for(let j=1;j<=NY;j++){let q=j*W+1;
+    for(let i=1;i<=NX;i++,q++)cu[q]=.5*(v[q+1]-v[q-1]-(u[q+W]-u[q-W]));}
+  bnd(0,cu);
+  const s=P.vort*dt;
+  for(let j=2;j<NY;j++){let q=j*W+2;
+    for(let i=2;i<NX;i++,q++){
+      const dx=.5*(Math.abs(cu[q+1])-Math.abs(cu[q-1])),dy=.5*(Math.abs(cu[q+W])-Math.abs(cu[q-W]));
+      const l=Math.sqrt(dx*dx+dy*dy)+1e-5,nx=dx/l,ny=dy/l;
+      u[q]+=s*ny*cu[q];v[q]-=s*nx*cu[q];
+    }}
+}
+function step(dt){
+  vorticity(dt);
+  if(P.visc>0.0005){u0.set(u);v0.set(v);const a=dt*P.visc;linSolve(1,u,u0,a,1+4*a,10);linSolve(2,v,v0,a,1+4*a,10);}
+  project(P.iters);
+  u0.set(u);v0.set(v);
+  advect(1,u,u0,dt);advect(2,v,v0,dt);
+  project(P.iters);
+  if(P.diff>0.0005){const a=dt*P.diff,c=1+4*a;
+    r0.set(r);g0.set(g);b0.set(b);linSolve(0,r,r0,a,c,10);linSolve(0,g,g0,a,c,10);linSolve(0,b,b0,a,c,10);}
+  r0.set(r);g0.set(g);b0.set(b);
+  advect(0,r,r0,dt);advect(0,g,g0,dt);advect(0,b,b0,dt);
+  const f=Math.pow(P.fade,dt*60);
+  for(let q=0;q<SZ;q++){r[q]*=f;g[q]*=f;b[q]*=f;}
+}
+function hsv(h,s,vv){h=((h%1)+1)%1;const i=Math.floor(h*6),f=h*6-i,p_=vv*(1-s),q=vv*(1-f*s),t=vv*(1-(1-f)*s);
+  switch(i%6){case 0:return[vv,t,p_];case 1:return[q,vv,p_];case 2:return[p_,vv,t];case 3:return[p_,q,vv];case 4:return[t,p_,vv];default:return[vv,p_,q];}}
+function splat(cx,cy,rad,fu,fv,col,amt){
+  const x0=Math.max(1,Math.floor(cx-rad*2.5)),x1=Math.min(NX,Math.ceil(cx+rad*2.5));
+  const y0=Math.max(1,Math.floor(cy-rad*2.5)),y1=Math.min(NY,Math.ceil(cy+rad*2.5));
+  const ir=1/(rad*rad);
+  for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+    const dx=i-cx,dy=j-cy,w=Math.exp(-(dx*dx+dy*dy)*ir),q=i+j*W;
+    u[q]+=fu*w;v[q]+=fv*w;
+    if(col){r[q]=Math.min(4,r[q]+col[0]*amt*w);g[q]=Math.min(4,g[q]+col[1]*amt*w);b[q]=Math.min(4,b[q]+col[2]*amt*w);}
+  }
+}
+function burst(cx,cy,rad,col){
+  const R=rad*2.5;
+  for(let j=Math.max(1,Math.floor(cy-R));j<=Math.min(NY,Math.ceil(cy+R));j++)
+  for(let i=Math.max(1,Math.floor(cx-R));i<=Math.min(NX,Math.ceil(cx+R));i++){
+    const dx=i-cx,dy=j-cy,d=Math.sqrt(dx*dx+dy*dy)+1e-3,w=Math.exp(-d*d/(rad*rad)),q=i+j*W;
+    u[q]+=dx/d*P.force*3*w;v[q]+=dy/d*P.force*3*w;
+    r[q]=Math.min(4,r[q]+col[0]*w);g[q]=Math.min(4,g[q]+col[1]*w);b[q]=Math.min(4,b[q]+col[2]*w);
+  }
+}
+const radCells=()=>P.radius/100*Math.min(NX,NY);
+let hue=0,T=0;
+function emitters(dt){
+  const m=Math.min(NX,NY),cx=NX/2,cy=NY/2;
+  for(let k=0;k<3;k++){
+    const a=T*0.35+k*2.0944,R=m*0.38;
+    const ex=cx+Math.cos(a)*R*(NX/m>1?1.3:1)*(NX>NY?1:1),ey=cy+Math.sin(a)*R;
+    const dx=cx-ex,dy=cy-ey,l=Math.hypot(dx,dy)||1;
+    const tx=-dy/l,ty=dx/l,sp=m*1.1;
+    const col=hsv(k/3+T*0.04,0.9,1);
+    splat(ex,ey,m*0.025,(dx/l+tx*0.5)*sp,(dy/l+ty*0.5)*sp,col,0.9);
+  }
+}
+// ---- input
+const ptr=new Map();
+function gpos(e){return[e.clientX/innerWidth*NX+0.5,e.clientY/innerHeight*NY+0.5];}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);
+  const [x,y]=gpos(e);ptr.set(e.pointerId,{x,y,sx:e.clientX,sy:e.clientY,moved:false,vel:e.button==2||e.shiftKey});});
+cv.addEventListener('pointermove',e=>{
+  const s=ptr.get(e.pointerId);if(!s)return;
+  const [x,y]=gpos(e),dx=x-s.x,dy=y-s.y;
+  if(Math.hypot(e.clientX-s.sx,e.clientY-s.sy)>3)s.moved=true;
+  if(s.moved){
+    hue+=0.004;
+    const col=s.vel?null:hsv(hue,0.85,1);
+    const n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/(radCells()*0.6)));
+    for(let k=1;k<=n;k++){const f=k/n;splat(s.x+dx*f,s.y+dy*f,radCells(),dx/n*P.force,dy/n*P.force,col,0.5/n*1.5);}
+  }
+  s.x=x;s.y=y;});
+function up(e){const s=ptr.get(e.pointerId);if(!s)return;ptr.delete(e.pointerId);
+  if(!s.moved){burst(s.x,s.y,radCells(),s.vel?[0,0,0]:hsv(hue+=0.08,0.85,1.2));}}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+// ---- render
+let pmax=1e-3,cmax=1e-3;
+function tone(c,ex,gm){let t=gm?1-Math.exp(-c*ex):(c>1?1:c);return (gm?Math.pow(t,0.8):t)*255|0;}
+function diverge(x,m){const t=Math.max(-1,Math.min(1,x/m)),a=Math.abs(t),k=Math.pow(a,.7);
+  return t>0?[255*k,255*k*0.25*(1-a*0.5)+30*(1-a),30*(1-a)+0]:[30*(1-a),90*k*(1-a)+60*k,255*k];}
+function render(){
+  const mode=document.getElementById('view').value,gm=document.getElementById('gamma').checked;
+  if(mode=='dye'){
+    for(let j=0;j<NY;j++){let q=(j+1)*W+1,o=j*NX;
+      for(let i=0;i<NX;i++,q++,o++)pix32[o]=0xff000000|(tone(b[q],1.4,gm)<<16)|(tone(g[q],1.4,gm)<<8)|tone(r[q],1.4,gm);}
+  }else if(mode=='vel'){
+    for(let j=0;j<NY;j++){let q=(j+1)*W+1,o=j*NX;
+      for(let i=0;i<NX;i++,q++,o++){
+        const sp=Math.hypot(u[q],v[q]),h=Math.atan2(v[q],u[q])/6.2832,br=Math.min(1,sp/(P.force*3));
+        const c=hsv(h,1,Math.pow(br,.6));pix32[o]=0xff000000|((c[2]*255|0)<<16)|((c[1]*255|0)<<8)|(c[0]*255|0);}}
+  }else{
+    const A=mode=='pre'?p:cu;let mx=1e-6;
+    for(let j=1;j<=NY;j++){let q=j*W+1;for(let i=1;i<=NX;i++,q++){const a=Math.abs(A[q]);if(a>mx)mx=a;}}
+    if(mode=='pre')pmax=Math.max(mx,pmax*0.98);else cmax=Math.max(mx,cmax*0.98);
+    const m=(mode=='pre'?pmax:cmax)*0.7;
+    for(let j=0;j<NY;j++){let q=(j+1)*W+1,o=j*NX;
+      for(let i=0;i<NX;i++,q++,o++){const c=diverge(A[q],m);pix32[o]=0xff000000|((c[2]|0)<<16)|((c[1]|0)<<8)|(c[0]|0);}}
+  }
+  octx.putImageData(img,0,0);
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.globalCompositeOperation='source-over';
+  ctx.drawImage(off,0,0,cv.width,cv.height);
+  if(mode=='dye'&&document.getElementById('bloom').checked){
+    ctx.globalCompositeOperation='lighter';ctx.filter='blur(10px)';ctx.globalAlpha=0.6;
+    ctx.drawImage(off,0,0,cv.width,cv.height);
+    ctx.filter='none';ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  }
+  if(document.getElementById('arrows').checked){
+    const sx=cv.width/NX,sy=cv.height/NY,step_=Math.max(2,Math.round(18/sx));
+    ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1;ctx.beginPath();
+    for(let j=step_;j<=NY;j+=step_)for(let i=step_;i<=NX;i+=step_){
+      const q=i+j*W,px=(i-.5)*sx,py=(j-.5)*sy,k=sx*0.12,dx=u[q]*k,dy=v[q]*k,l=Math.hypot(dx,dy);
+      if(l<.5)continue;const s=Math.min(1,step_*sx*.9/l),ex=px+dx*s,ey=py+dy*s,a=Math.atan2(dy,dx);
+      ctx.moveTo(px,py);ctx.lineTo(ex,ey);
+      ctx.lineTo(ex-5*Math.cos(a-.5),ey-5*Math.sin(a-.5));ctx.moveTo(ex,ey);ctx.lineTo(ex-5*Math.cos(a+.5),ey-5*Math.sin(a+.5));
+    }
+    ctx.stroke();
+  }
+}
+// ---- main loop
+let last=performance.now(),fpsA=60,solMs=0,tick=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const real=Math.min(0.05,(now-last)/1000);last=now;
+  if(real>0)fpsA+=(1/Math.max(real,1e-3)-fpsA)*0.05;
+  if(!paused){
+    const dt=Math.min(0.033,Math.max(real,0.008))*P.dt;
+    T+=dt;
+    const t0=performance.now();
+    if(demo)emitters(dt);
+    step(dt);
+    solMs+=(performance.now()-t0-solMs)*0.1;
+  }
+  render();
+  if(++tick%10==0)document.getElementById('stats').textContent=
+    'FPS  '+fpsA.toFixed(0)+'\nGrid '+NX+'x'+NY+'\nSolver '+solMs.toFixed(1)+' ms';
+}
+// ---- ui
+const $=id=>document.getElementById(id);
+function setPause(){paused=!paused;$('bp').textContent=paused?'Resume (P)':'Pause (P)';}
+function setDemo(){demo=!demo;$('bd').style.opacity=demo?1:.5;}
+function shot(){cv.toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='fluid.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);});}
+$('bp').onclick=setPause;$('bc').onclick=clearAll;$('bd').onclick=setDemo;$('bs').onclick=()=>{render();shot();};
+$('res').onchange=e=>{res=parseInt(e.target.value);alloc();};
+$('hdr').onclick=()=>{const c=$('panel').classList.toggle('c');$('tg').textContent=c?'+':'–';};
+addEventListener('keydown',e=>{if(e.target.tagName=='SELECT')return;const k=e.key.toLowerCase();
+  if(k=='p')setPause();else if(k=='c')clearAll();else if(k=='d')setDemo();else if(k=='s'){render();shot();}});
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(alloc,150);});
+alloc();requestAnimationFrame(frame);
+</script></body></html>

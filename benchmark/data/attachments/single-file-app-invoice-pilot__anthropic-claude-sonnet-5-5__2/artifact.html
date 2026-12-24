@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INVOICE PILOT</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#1c2333;--muted:#6b7488;--line:#e3e7f0;--brand:#3b5bdb;--brand2:#2f49b3;--ok:#2b9348;--warn:#e08e0b;--bad:#d62839;--radius:10px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.45}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline}
+header.top{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.top-in{max-width:1100px;margin:0 auto;display:flex;align-items:center;gap:20px;padding:10px 16px;flex-wrap:wrap}
+.logo{font-weight:800;letter-spacing:.08em;color:var(--brand)}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{padding:7px 12px;border-radius:8px;color:var(--ink);font-weight:500}
+nav a:hover{background:var(--bg);text-decoration:none}
+nav a.active{background:var(--brand);color:#fff}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:18px;margin:0 0 12px}
+.page-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:16px}
+.grid{display:grid;gap:14px}
+.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.stat .label{color:var(--muted);font-size:13px}
+.stat .val{font-size:24px;font-weight:700;margin-top:4px}
+.btn{display:inline-block;border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer;font:inherit;font-weight:500}
+.btn:hover{background:var(--bg);text-decoration:none}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.primary:hover{background:var(--brand2)}
+.btn.danger{color:var(--bad);border-color:#f3c0c6}
+.btn.danger:hover{background:#fdecee}
+.btn.sm{padding:4px 9px;font-size:13px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right}
+.table-wrap{overflow-x:auto}
+tr.click{cursor:pointer}
+tr.click:hover{background:#f8f9fd}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.b-draft{background:#e9ecf3;color:#555e75}
+.b-sent{background:#dce6ff;color:#2a47b8}
+.b-paid{background:#d8f2e0;color:#1d7236}
+.b-overdue{background:#fde0e3;color:#b3182a}
+label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid #cdd3e0;border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid #bac8ff;border-color:var(--brand)}
+.field{margin-bottom:12px}
+.err{color:var(--bad);font-size:12px;margin-top:3px;min-height:0}
+.invalid{border-color:var(--bad)!important}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.toolbar input,.toolbar select{width:auto;min-width:160px;flex:1}
+.items input{padding:6px 8px}
+.items td{border-bottom:none;padding:4px 4px}
+.items th{padding:4px}
+.totals{margin-left:auto;max-width:340px;margin-top:12px}
+.totals div{display:flex;justify-content:space-between;padding:3px 0}
+.totals .gross{font-weight:700;font-size:18px;border-top:2px solid var(--ink);margin-top:6px;padding-top:6px}
+.empty{text-align:center;color:var(--muted);padding:26px}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:100}
+.toast{background:#1c2333;color:#fff;padding:10px 16px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);max-width:320px}
+.toast.success{background:#1d7236}
+.toast.error{background:#b3182a}
+.overlay{position:fixed;inset:0;background:rgba(20,25,40,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal{background:#fff;border-radius:12px;padding:20px;width:100%;max-width:480px;max-height:90vh;overflow:auto}
+.modal h2{margin-top:0}
+.modal .actions{justify-content:flex-end;margin-top:12px}
+.doc{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:36px;margin-bottom:16px}
+.doc-head{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:24px}
+.doc h1{font-size:28px;letter-spacing:.05em}
+.doc .parties{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:20px}
+.doc .small{font-size:13px;color:#444;white-space:pre-line}
+.doc table th{border-bottom:2px solid #222;color:#222}
+.doc table td{border-bottom:1px solid #ccc}
+.doc tr{page-break-inside:avoid;break-inside:avoid}
+.print-only{display:none}
+@page{size:A4;margin:16mm}
+@media print{
+ html,body{background:#fff!important;color:#000;font-size:12pt}
+ header.top,.toolbar,.page-head,.no-print,#toasts,.overlay,form,.builder{display:none!important}
+ main{max-width:none;padding:0;margin:0}
+ .doc{border:none;padding:0;margin:0;border-radius:0}
+ .doc table{border:1px solid #999}
+ .doc th,.doc td{border:1px solid #999;padding:6px 8px}
+ .doc .small{color:#000}
+ .print-only{display:block}
+ .badge{border:1px solid #666;background:#fff!important;color:#000!important}
+ a{color:#000}
+}
+@media(max-width:640px){.doc{padding:18px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+<div class="logo">INVOICE PILOT</div>
+<nav id="nav">
+<a href="#/dashboard" data-r="dashboard">Dashboard</a>
+<a href="#/clients" data-r="clients">Clients</a>
+<a href="#/invoices" data-r="invoices">Invoices</a>
+<a href="#/settings" data-r="settings">Settings</a>
+</nav></div></header>
+<main id="app"></main>
+<div id="toasts"></div>
+<script>
+(function(){
+'use strict';
+var KEY='invoicePilot.v1';
+var app=document.getElementById('app');
+var state=null;
+var editMode=false;
+var draft=null;
+
+function uid(p){return p+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function r2(n){return Math.round((Number(n)+Number.EPSILON)*100)/100}
+function todayStr(){var d=new Date();return fmtDate(d)}
+function fmtDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function addDays(s,n){var p=s.split('-');var d=new Date(+p[0],+p[1]-1,+p[2]+n);return fmtDate(d)}
+function showDate(s){if(!s)return '';var p=s.split('-');if(p.length!==3)return esc(s);var d=new Date(+p[0],+p[1]-1,+p[2]);return d.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}
+function money(n){
+ var c=(state&&state.settings.currency)||'USD';
+ try{return new Intl.NumberFormat(undefined,{style:'currency',currency:c}).format(n||0)}catch(e){return new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(n||0)}
+}
+
+/* data */
+function demo(){
+ var t=todayStr();
+ var c1=uid('c_'),c2=uid('c_'),c3=uid('c_');
+ var clients=[
+  {id:c1,name:'Acme Corporation',email:'billing@acme.example',address:'12 Industrial Way\nSpringfield, 12345',taxId:'US-99-1234567',notes:'Net 30 customer.'},
+  {id:c2,name:'Globex Studio',email:'accounts@globex.example',address:'48 Creative Lane\nPortland, OR 97201',taxId:'',notes:'Prefers PDF invoices.'},
+  {id:c3,name:'Initech Ltd',email:'ap@initech.example',address:'5 Office Park\nAustin, TX 78701',taxId:'TX-554433',notes:''}
+ ];
+ function inv(n,cid,issue,due,status,items,notes){return {id:uid('i_'),number:n,clientId:cid,issueDate:issue,dueDate:due,status:status,items:items,notes:notes||''}}
+ var invoices=[
+  inv('INV-0001',c1,addDays(t,-5),addDays(t,25),'draft',[{description:'Website design',qty:1,price:1800,vat:20,discount:0},{description:'Logo variations',qty:3,price:150,vat:20,discount:10}],'Draft awaiting approval.'),
+  inv('INV-0002',c2,addDays(t,-10),addDays(t,20),'sent',[{description:'Monthly retainer',qty:1,price:2400,vat:20,discount:0}],'Thank you for your business.'),
+  inv('INV-0003',c3,addDays(t,-40),addDays(t,-10),'paid',[{description:'Consulting hours',qty:12,price:95,vat:10,discount:0},{description:'Travel expenses',qty:1,price:120,vat:0,discount:0}],''),
+  inv('INV-0004',c1,addDays(t,-60),addDays(t,-30),'sent',[{description:'Software license',qty:5,price:240,vat:20,discount:5}],'Payment overdue - please remit.')
+ ];
+ return {clients:clients,invoices:invoices,settings:{companyName:'Pilot Studio LLC',address:'100 Main Street\nMetropolis, NY 10001',email:'hello@pilotstudio.example',taxId:'VAT-123456789',currency:'USD',defaultVat:20,defaultDueDays:30,invoicePrefix:'INV-',nextNumber:5}};
+}
+function load(){
+ try{var raw=localStorage.getItem(KEY);if(raw){var d=JSON.parse(raw);if(valid(d))return d}}catch(e){}
+ var d2=demo();try{localStorage.setItem(KEY,JSON.stringify(d2))}catch(e){}
+ return d2;
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast('Could not save to localStorage','error')}}
+function valid(d){
+ if(!d||typeof d!=='object')return false;
+ if(!Array.isArray(d.clients)||!Array.isArray(d.invoices)||!d.settings||typeof d.settings!=='object')return false;
+ for(var i=0;i<d.clients.length;i++){var c=d.clients[i];if(!c||typeof c.id!=='string'||typeof c.name!=='string')return false}
+ for(var j=0;j<d.invoices.length;j++){var v=d.invoices[j];if(!v||typeof v.id!=='string'||!Array.isArray(v.items)||typeof v.clientId!=='string')return false}
+ return true;
+}
+function normalize(d){
+ var s=d.settings;
+ var def={companyName:'',address:'',email:'',taxId:'',currency:'USD',defaultVat:20,defaultDueDays:30,invoicePrefix:'INV-',nextNumber:1};
+ Object.keys(def).forEach(function(k){if(s[k]===undefined||s[k]===null)s[k]=def[k]});
+ d.clients.forEach(function(c){c.email=c.email||'';c.address=c.address||'';c.taxId=c.taxId||'';c.notes=c.notes||''});
+ d.invoices.forEach(function(v){
+  v.number=v.number||'';v.issueDate=v.issueDate||todayStr();v.dueDate=v.dueDate||v.issueDate;v.notes=v.notes||'';
+  if(['draft','sent','paid'].indexOf(v.status)<0)v.status='draft';
+  v.items=v.items.map(function(it){return{description:String(it.description||''),qty:Number(it.qty)||0,price:Number(it.price)||0,vat:Number(it.vat)||0,discount:Number(it.discount)||0}});
+ });
+ return d;
+}
+
+/* calc */
+function lineNet(it){return r2((Number(it.qty)||0)*(Number(it.price)||0)*(1-(Number(it.discount)||0)/100))}
+function calc(items){
+ var net=0,vat=0,by={};
+ items.forEach(function(it){
+  var n=lineNet(it);var rate=Number(it.vat)||0;var v=r2(n*rate/100);
+  net+=n;vat+=v;
+  if(!by[rate])by[rate]={net:0,vat:0};
+  by[rate].net+=n;by[rate].vat+=v;
+ });
+ net=r2(net);vat=r2(vat);
+ return{net:net,vat:vat,gross:r2(net+vat),by:by};
+}
+function effStatus(v){return(v.status==='sent'&&v.dueDate<todayStr())?'overdue':v.status}
+function badge(s){return '<span class="badge b-'+s+'">'+s.charAt(0).toUpperCase()+s.slice(1)+'</span>'}
+function client(id){return state.clients.filter(function(c){return c.id===id})[0]}
+function invoice(id){return state.invoices.filter(function(c){return c.id===id})[0]}
+function gross(v){return calc(v.items).gross}
+
+/* ui helpers */
+function toast(msg,type){
+ var el=document.createElement('div');el.className='toast '+(type||'');el.textContent=msg;
+ document.getElementById('toasts').appendChild(el);
+ setTimeout(function(){el.remove()},3200);
+}
+function modal(html){
+ var o=document.createElement('div');o.className='overlay';
+ o.innerHTML='<div class="modal" role="dialog" aria-modal="true">'+html+'</div>';
+ document.body.appendChild(o);return o;
+}
+function confirmBox(title,msg,okLabel){
+ return new Promise(function(res){
+  var o=modal('<h2>'+esc(title)+'</h2><p>'+esc(msg)+'</p><div class="actions"><button class="btn" data-a="no">Cancel</button><button class="btn danger" data-a="yes">'+esc(okLabel||'Confirm')+'</button></div>');
+  function done(v){document.removeEventListener('keydown',key);o.remove();res(v)}
+  function key(e){if(e.key==='Escape')done(false)}
+  document.addEventListener('keydown',key);
+  o.addEventListener('click',function(e){var a=e.target.getAttribute&&e.target.getAttribute('data-a');if(a==='yes')done(true);else if(a==='no'||e.target===o)done(false)});
+  var y=o.querySelector('[data-a=yes]');if(y)y.focus();
+ });
+}
+function setErr(form,name,msg){
+ var e=form.querySelector('[data-err="'+name+'"]');if(e)e.textContent=msg||'';
+ var i=form.querySelector('[name="'+name+'"]');if(i){i.classList.toggle('invalid',!!msg)}
+}
+function emailOk(s){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)}
+
+/* router */
+function parse(){
+ var h=location.hash||'';if(!h||h==='#'||h==='#/'){return{r:'dashboard',q:{}}}
+ var s=h.slice(1);var q={};var i=s.indexOf('?');
+ if(i>=0){s.slice(i+1).split('&').forEach(function(p){var kv=p.split('=');if(kv[0])q[decodeURIComponent(kv[0])]=decodeURIComponent(kv[1]||'')});s=s.slice(0,i)}
+ var parts=s.split('/').filter(Boolean);
+ return{r:parts[0]||'dashboard',id:parts[1],q:q,n:parts.length};
+}
+var lastKey='';
+function render(){
+ var p=parse();var key=p.r+'/'+(p.id||'');
+ if(key!==lastKey){editMode=false;draft=null;lastKey=key}
+ document.querySelectorAll('#nav a').forEach(function(a){
+  var r=a.getAttribute('data-r');var act=r===p.r||(r==='clients'&&p.r==='client')||(r==='invoices'&&p.r==='invoice');
+  a.classList.toggle('active',act);
+ });
+ var f=null;
+ if(p.r==='dashboard'&&p.n<=1)f=vDash;
+ else if(p.r==='clients'&&p.n===1)f=vClients;
+ else if(p.r==='client'&&p.id&&p.n===2)f=vClient;
+ else if(p.r==='invoices'&&p.n===1)f=vInvoices;
+ else if(p.r==='invoice'&&p.id&&p.n===2)f=vInvoice;
+ else if(p.r==='settings'&&p.n===1)f=vSettings;
+ try{
+  if(f)f(p);else app.innerHTML='<div class="card empty"><h1>404</h1><p>Page not found.</p><a class="btn primary" href="#/dashboard">Go to dashboard</a></div>';
+ }catch(e){console.error(e);app.innerHTML='<div class="card empty">Something went wrong.</div>'}
+ window.scrollTo(0,0);
+}
+
+/* dashboard */
+function vDash(){
+ var tb=0,paid=0,out=0,od=0,cnt={draft:0,sent:0,paid:0,overdue:0};
+ state.invoices.forEach(function(v){
+  var g=gross(v),s=effStatus(v);cnt[s]++;
+  if(v.status!=='draft')tb+=g;
+  if(s==='paid')paid+=g;
+  if(s==='sent'||s==='overdue')out+=g;
+  if(s==='overdue')od+=g;
+ });
+ var recent=state.invoices.slice().sort(function(a,b){return b.issueDate<a.issueDate?-1:b.issueDate>a.issueDate?1:0}).slice(0,5);
+ var tot={};
+ state.invoices.forEach(function(v){if(v.status!=='draft'){tot[v.clientId]=(tot[v.clientId]||0)+gross(v)}});
+ var top=Object.keys(tot).map(function(id){return{id:id,t:tot[id]}}).sort(function(a,b){return b.t-a.t}).slice(0,5);
+ app.innerHTML='<div class="page-head"><div><h1>Dashboard</h1><div class="muted">Overview of your billing</div></div><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>'+
+ '<div class="grid g4" style="margin-bottom:16px">'+
+ stat('Total billed',money(r2(tb)))+stat('Paid',money(r2(paid)))+stat('Outstanding',money(r2(out)))+stat('Overdue',money(r2(od)))+'</div>'+
+ '<div class="card"><h2>Invoices by status</h2><div class="actions">'+
+ ['draft','sent','paid','overdue'].map(function(s){return badge(s)+' <strong>'+cnt[s]+'</strong>'}).join('&nbsp;&nbsp;&nbsp;')+'</div></div>'+
+ '<div class="grid g2"><div class="card"><h2>Recent invoices</h2>'+
+ (recent.length?'<div class="table-wrap"><table><thead><tr><th>Number</th><th>Client</th><th class="num">Gross</th><th>Status</th></tr></thead><tbody>'+
+ recent.map(function(v){var c=client(v.clientId);return '<tr class="click" data-go="#/invoice/'+esc(v.id)+'"><td>'+esc(v.number)+'</td><td>'+esc(c?c.name:'—')+'</td><td class="num">'+money(gross(v))+'</td><td>'+badge(effStatus(v))+'</td></tr>'}).join('')+'</tbody></table></div>':'<div class="empty">No invoices yet.</div>')+'</div>'+
+ '<div class="card"><h2>Top clients</h2>'+
+ (top.length?'<div class="table-wrap"><table><thead><tr><th>Client</th><th class="num">Billed</th></tr></thead><tbody>'+
+ top.map(function(t){var c=client(t.id);return '<tr class="click" data-go="#/client/'+esc(t.id)+'"><td>'+esc(c?c.name:'Unknown')+'</td><td class="num">'+money(r2(t.t))+'</td></tr>'}).join('')+'</tbody></table></div>':'<div class="empty">No billed invoices yet.</div>')+'</div></div>';
+ bindGo();
+}
+function stat(l,v){return '<div class="card stat" style="margin:0"><div class="label">'+esc(l)+'</div><div class="val">'+esc(v)+'</div></div>'}
+function bindGo(){app.querySelectorAll('[data-go]').forEach(function(el){el.addEventListener('click',function(){location.hash=el.getAttribute('data-go')})})}
+
+/* clients */
+function vClients(){
+ var q='';
+ app.innerHTML='<div class="page-head"><div><h1>Clients</h1><div class="muted">Manage your customers</div></div><button class="btn primary" id="addC">+ Add client</button></div>'+
+ '<div class="card"><div class="toolbar"><input id="cs" type="search" placeholder="Search clients…"></div><div id="cl"></div></div>';
+ function list(){
+  var arr=state.clients.filter(function(c){var s=(c.name+' '+c.email+' '+c.taxId).toLowerCase();return s.indexOf(q)>=0}).sort(function(a,b){return a.name.localeCompare(b.name)});
+  var h=document.getElementById('cl');
+  if(!arr.length){h.innerHTML='<div class="empty">No clients found.</div>';return}
+  h.innerHTML='<div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Tax ID</th><th class="num">Invoices</th><th></th></tr></thead><tbody>'+
+  arr.map(function(c){var n=state.invoices.filter(function(v){return v.clientId===c.id}).length;
+   return '<tr class="click" data-go="#/client/'+esc(c.id)+'"><td><strong>'+esc(c.name)+'</strong></td><td>'+esc(c.email)+'</td><td>'+esc(c.taxId)+'</td><td class="num">'+n+'</td><td class="num"><button class="btn sm" data-e="'+esc(c.id)+'">Edit</button> <button class="btn sm danger" data-d="'+esc(c.id)+'">Delete</button></td></tr>'}).join('')+'</tbody></table></div>';
+  bindGo();
+  h.querySelectorAll('[data-e]').forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();clientForm(client(b.getAttribute('data-e')))})});
+  h.querySelectorAll('[data-d]').forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();delClient(b.getAttribute('data-d'))})});
+ }
+ document.getElementById('cs').addEventListener('input',function(e){q=e.target.value.toLowerCase();list()});
+ document.getElementById('addC').addEventListener('click',function(){clientForm(null)});
+ list();
+}
+function clientForm(c){
+ var isNew=!c;c=c||{name:'',email:'',address:'',taxId:'',notes:''};
+ var o=modal('<h2>'+(isNew?'Add client':'Edit client')+'</h2><form novalidate>'+
+ '<div class="field"><label>Name *</label><input name="name" value="'+esc(c.name)+'"><div class="err" data-err="name"></div></div>'+
+ '<div class="field"><label>Email</label><input name="email" value="'+esc(c.email)+'"><div class="err" data-err="email"></div></div>'+
+ '<div class="field"><label>Address</label><textarea name="address" rows="3">'+esc(c.address)+'</textarea></div>'+
+ '<div class="field"><label>Tax ID</label><input name="taxId" value="'+esc(c.taxId)+'"></div>'+
+ '<div class="field"><label>Notes</label><textarea name="notes" rows="2">'+esc(c.notes)+'</textarea></div>'+
+ '<div class="actions"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+ var f=o.querySelector('form');
+ function close(){document.removeEventListener('keydown',key);o.remove()}
+ function key(e){if(e.key==='Escape')close()}
+ document.addEventListener('keydown',key);
+ o.querySelector('[data-x]').addEventListener('click',close);
+ f.name.focus();
+ f.addEventListener('submit',function(e){
+  e.preventDefault();var ok=true;
+  var name=f.name.value.trim(),email=f.email.value.trim();
+  setErr(f,'name',name?'':'Name is required');if(!name)ok=false;
+  var em=email&&!emailOk(email);setErr(f,'email',em?'Enter a valid email address':'');if(em)ok=false;
+  if(!ok)return;
+  if(isNew){c.id=uid('c_');state.clients.push(c)}
+  c.name=name;c.email=email;c.address=f.address.value.trim();c.taxId=f.taxId.value.trim();c.notes=f.notes.value.trim();
+  save();close();toast(isNew?'Client added':'Client updated','success');render();
+ });
+}
+function delClient(id){
+ var c=client(id);if(!c)return;
+ var n=state.invoices.filter(function(v){return v.clientId===id}).length;
+ var msg=n?'"'+c.name+'" has '+n+' invoice(s). Deleting this client will also permanently delete those invoices. Continue?':'Delete "'+c.name+'"? This cannot be undone.';
+ return confirmBox('Delete client',msg,'Delete').then(function(ok){
+  if(!ok)return;
+  state.invoices=state.invoices.filter(function(v){return v.clientId!==id});
+  state.clients=state.clients.filter(function(x){return x.id!==id});
+  save();toast('Client deleted','success');
+  if(parse().r==='client')location.hash='#/clients';else render();
+ });
+}
+function vClient(p){
+ var c=client(p.id);
+ if(!c){app.innerHTML='<div class="card empty"><h1>Client not found</h1><a class="btn primary" href="#/clients">Back to clients</a></div>';return}
+ var invs=state.invoices.filter(function(v){return v.clientId===c.id}).sort(function(a,b){return a.issueDate<b.issueDate?1:-1});
+ var billed=0,paid=0,out=0;
+ invs.forEach(function(v){var g=gross(v),s=effStatus(v);if(v.status!=='draft')billed+=g;if(s==='paid')paid+=g;if(s==='sent'||s==='overdue')out+=g});
+ app.innerHTML='<div class="page-head"><div><h1>'+esc(c.name)+'</h1><a href="#/clients">← All clients</a></div><div class="actions"><a class="btn primary" href="#/invoice/new?client='+esc(c.id)+'">+ New invoice</a><button class="btn" id="ec">Edit</button><button class="btn danger" id="dc">Delete</button></div></div>'+
+ '<div class="grid g4" style="margin-bottom:16px">'+stat('Total billed',money(r2(billed)))+stat('Paid',money(r2(paid)))+stat('Outstanding',money(r2(out)))+'</div>'+
+ '<div class="card"><h2>Details</h2><div class="row"><div><div class="muted">Email</div>'+esc(c.email||'—')+'</div><div><div class="muted">Tax ID</div>'+esc(c.taxId||'—')+'</div><div><div class="muted">Address</div><div style="white-space:pre-line">'+esc(c.address||'—')+'</div></div><div><div class="muted">Notes</div><div style="white-space:pre-line">'+esc(c.notes||'—')+'</div></div></div></div>'+
+ '<div class="card"><h2>Invoices</h2>'+(invs.length?'<div class="table-wrap"><table><thead><tr><th>Number</th><th>Issued</th><th>Due</th><th class="num">Gross</th><th>Status</th></tr></thead><tbody>'+
+ invs.map(function(v){return '<tr class="click" data-go="#/invoice/'+esc(v.id)+'"><td>'+esc(v.number)+'</td><td>'+showDate(v.issueDate)+'</td><td>'+showDate(v.dueDate)+'</td><td class="num">'+money(gross(v))+'</td><td>'+badge(effStatus(v))+'</td></tr>'}).join('')+'</tbody></table></div>':'<div class="empty">No invoices for this client.</div>')+'</div>';
+ bindGo();
+ document.getElementById('ec').addEventListener('click',function(){clientForm(c)});
+ document.getElementById('dc').addEventListener('click',function(){delClient(c.id)});
+}
+
+/* invoices list */
+function vInvoices(){
+ var fs='',q='',dir=-1;
+ app.innerHTML='<div class="page-head"><div><h1>Invoices</h1><div class="muted">All your invoices</div></div><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>'+
+ '<div class="card"><div class="toolbar"><input id="is" type="search" placeholder="Search number or client…"><select id="ifs"><option value="">All statuses</option><option value="draft">Draft</option><option value="sent">Sent</option><option value="paid">Paid</option><option value="overdue">Overdue</option></select><select id="iso"><option value="-1">Newest first</option><option value="1">Oldest first</option></select></div><div id="il"></div></div>';
+ function list(){
+  var arr=state.invoices.filter(function(v){
+   var c=client(v.clientId);var s=(v.number+' '+(c?c.name:'')).toLowerCase();
+   return s.indexOf(q)>=0&&(!fs||effStatus(v)===fs);
+  }).sort(function(a,b){return a.issueDate===b.issueDate?0:(a.issueDate<b.issueDate?dir*-1:dir)});
+  var h=document.getElementById('il');
+  if(!arr.length){h.innerHTML='<div class="empty">No invoices match.</div>';return}
+  h.innerHTML='<div class="table-wrap"><table><thead><tr><th>Number</th><th>Client</th><th>Issued</th><th>Due</th><th class="num">Gross</th><th>Status</th></tr></thead><tbody>'+
+  arr.map(function(v){var c=client(v.clientId);return '<tr class="click" data-go="#/invoice/'+esc(v.id)+'"><td><strong>'+esc(v.number)+'</strong></td><td>'+esc(c?c.name:'—')+'</td><td>'+showDate(v.issueDate)+'</td><td>'+showDate(v.dueDate)+'</td><td class="num">'+money(gross(v))+'</td><td>'+badge(effStatus(v))+'</td></tr>'}).join('')+'</tbody></table></div>';
+  bindGo();
+ }
+ document.getElementById('is').addEventListener('input',function(e){q=e.target.value.toLowerCase();list()});
+ document.getElementById('ifs').addEventListener('change',function(e){fs=e.target.value;list()});
+ document.getElementById('iso').addEventListener('change',function(e){dir=+e.target.value;list()});
+ list();
+}
+
+/* invoice page */
+function nextNumber(){var s=state.settings;return s.invoicePrefix+String(s.nextNumber).padStart(4,'0')}
+function newDraft(clientId){
+ var t=todayStr();
+ return{id:null,number:nextNumber(),clientId:clientId||'',issueDate:t,dueDate:addDays(t,Number(state.settings.defaultDueDays)||0),status:'draft',notes:'',
+  items:[{description:'',qty:1,price:0,vat:Number(state.settings.defaultVat)||0,discount:0}]};
+}
+function vInvoice(p){
+ var isNew=p.id==='new';
+ if(isNew){
+  if(!draft){
+   var cid=p.q.client||'';
+   try{if(!cid){cid=sessionStorage.getItem('invoicePilot.client')||'';}sessionStorage.removeItem('invoicePilot.client')}catch(e){}
+   if(cid&&!client(cid))cid='';
+   draft=newDraft(cid);
+  }
+  return builder(true);
+ }
+ var v=invoice(p.id);
+ if(!v){app.innerHTML='<div class="card empty"><h1>Invoice not found</h1><a class="btn primary" href="#/invoices">Back to invoices</a></div>';return}
+ if(editMode){if(!draft)draft=JSON.parse(JSON.stringify(v));return builder(false)}
+ preview(v);
+}
+function docHtml(v){
+ var c=client(v.clientId)||{name:'(unknown client)',address:'',email:'',taxId:''};
+ var s=state.settings;var t=calc(v.items);var st=effStatus(v);
+ var rates=Object.keys(t.by).map(Number).sort(function(a,b){return a-b});
+ return '<div class="doc" id="doc"><div class="doc-head"><div><h1>INVOICE</h1><div><strong>'+esc(v.number)+'</strong></div><div style="margin-top:6px">'+badge(st)+'</div></div>'+
+ '<div style="text-align:right"><strong>'+esc(s.companyName)+'</strong><div class="small">'+esc(s.address)+'</div><div class="small">'+esc(s.email)+'</div>'+(s.taxId?'<div class="small">Tax ID: '+esc(s.taxId)+'</div>':'')+'</div></div>'+
+ '<div class="parties"><div><div class="muted">Billed to</div><strong>'+esc(c.name)+'</strong><div class="small">'+esc(c.address)+'</div><div class="small">'+esc(c.email)+'</div>'+(c.taxId?'<div class="small">Tax ID: '+esc(c.taxId)+'</div>':'')+'</div>'+
+ '<div><div><span class="muted">Issue date:</span> '+showDate(v.issueDate)+'</div><div><span class="muted">Due date:</span> '+showDate(v.dueDate)+'</div></div></div>'+
+ '<div class="table-wrap"><table><thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">VAT</th><th class="num">Disc.</th><th class="num">Net total</th></tr></thead><tbody>'+
+ v.items.map(function(it){return '<tr><td>'+esc(it.description)+'</td><td class="num">'+esc(it.qty)+'</td><td class="num">'+money(it.price)+'</td><td class="num">'+esc(it.vat)+'%</td><td class="num">'+esc(it.discount)+'%</td><td class="num">'+money(lineNet(it))+'</td></tr>'}).join('')+'</tbody></table></div>'+
+ '<div class="totals"><div><span>Net</span><span>'+money(t.net)+'</span></div>'+
+ rates.map(function(r){return '<div class="muted"><span>VAT '+r+'% on '+money(r2(t.by[r].net))+'</span><span>'+money(r2(t.by[r].vat))+'</span></div>'}).join('')+
+ '<div><span>VAT total</span><span>'+money(t.vat)+'</span></div><div class="gross"><span>Total due</span><span>'+money(t.gross)+'</span></div></div>'+
+ (v.notes?'<div style="margin-top:24px"><div class="muted">Notes</div><div class="small">'+esc(v.notes)+'</div></div>':'')+'</div>';
+}
+function preview(v){
+ var st=effStatus(v);
+ app.innerHTML='<div class="page-head"><div><h1>Invoice '+esc(v.number)+'</h1><a href="#/invoices">← All invoices</a></div><div class="actions">'+
+ '<button class="btn primary" id="pr">Print / Save as PDF</button><button class="btn" id="ed">Edit</button>'+
+ (v.status==='draft'?'<button class="btn" id="ms">Mark as sent</button>':'')+
+ (v.status!=='paid'?'<button class="btn" id="mp">Mark as paid</button>':'')+
+ '<button class="btn" id="du">Duplicate</button><button class="btn danger" id="de">Delete</button></div></div>'+docHtml(v);
+ document.getElementById('pr').addEventListener('click',function(){window.print()});
+ document.getElementById('ed').addEventListener('click',function(){editMode=true;draft=null;render()});
+ var ms=document.getElementById('ms');if(ms)ms.addEventListener('click',function(){v.status='sent';save();toast('Marked as sent','success');render()});
+ var mp=document.getElementById('mp');if(mp)mp.addEventListener('click',function(){v.status='paid';save();toast('Marked as paid','success');render()});
+ document.getElementById('du').addEventListener('click',function(){duplicate(v)});
+ document.getElementById('de').addEventListener('click',function(){delInvoice(v)});
+ void st;
+}
+function duplicate(v){
+ var n=JSON.parse(JSON.stringify(v));n.id=uid('i_');n.number=nextNumber();state.settings.nextNumber=Number(state.settings.nextNumber)+1;
+ n.status='draft';n.issueDate=todayStr();n.dueDate=addDays(n.issueDate,Number(state.settings.defaultDueDays)||0);
+ state.invoices.push(n);save();toast('Invoice duplicated as '+n.number,'success');location.hash='#/invoice/'+n.id;
+}
+function delInvoice(v){
+ return confirmBox('Delete invoice','Delete invoice '+v.number+'? This cannot be undone.','Delete').then(function(ok){
+  if(!ok)return;
+  state.invoices=state.invoices.filter(function(x){return x.id!==v.id});
+  save();toast('Invoice deleted','success');location.hash='#/invoices';
+ });
+}
+function builder(isNew){
+ var d=draft;
+ var opts='<option value="">Select client…</option>'+state.clients.slice().sort(function(a,b){return a.name.localeCompare(b.name)}).map(function(c){return '<option value="'+esc(c.id)+'"'+(c.id===d.clientId?' selected':'')+'>'+esc(c.name)+'</option>'}).join('');
+ app.innerHTML='<div class="page-head"><div><h1>'+(isNew?'New invoice':'Edit invoice '+esc(d.number))+'</h1><a href="#/invoices">← All invoices</a></div></div>'+
+ '<form id="bf" class="builder" novalidate><div class="card"><div class="row">'+
+ '<div class="field"><label>Client *</label><select name="clientId">'+opts+'</select><div class="err" data-err="clientId"></div></div>'+
+ '<div class="field"><label>Invoice number</label><input name="number" value="'+esc(d.number)+'"><div class="err" data-err="number"></div></div>'+
+ '<div class="field"><label>Issue date</label><input type="date" name="issueDate" value="'+esc(d.issueDate)+'"><div class="err" data-err="issueDate"></div></div>'+
+ '<div class="field"><label>Due date</label><input type="date" name="dueDate" value="'+esc(d.dueDate)+'"><div class="err" data-err="dueDate"></div></div>'+
+ '<div class="field"><label>Status</label><select name="status">'+['draft','sent','paid'].map(function(s){return '<option value="'+s+'"'+(d.status===s?' selected':'')+'>'+s.charAt(0).toUpperCase()+s.slice(1)+'</option>'}).join('')+'</select></div>'+
+ '</div></div>'+
+ '<div class="card"><h2>Line items</h2><div class="err" data-err="items"></div><div class="table-wrap"><table class="items"><thead><tr><th style="min-width:200px">Description</th><th style="width:80px">Qty</th><th style="width:110px">Unit price</th><th style="width:80px">VAT %</th><th style="width:90px">Disc. %</th><th class="num" style="width:110px">Line total</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>'+
+ '<button type="button" class="btn sm" id="addRow" style="margin-top:8px">+ Add line</button><div class="totals" id="tot"></div></div>'+
+ '<div class="card"><div class="field"><label>Notes</label><textarea name="notes" rows="3">'+esc(d.notes)+'</textarea></div></div>'+
+ '<div class="actions"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" id="pv">Preview</button>'+
+ (!isNew?'<button type="button" class="btn" id="ms">Mark as sent</button><button type="button" class="btn" id="mp">Mark as paid</button><button type="button" class="btn" id="du">Duplicate</button><button type="button" class="btn danger" id="de">Delete</button>':'')+
+ '<button type="button" class="btn" id="cn">Cancel</button></div></form>'+
+ '<div id="pvbox"></div>';
+ var f=document.getElementById('bf');
+ var rows=document.getElementById('rows');
+ function rowsHtml(){
+  rows.innerHTML=d.items.map(function(it,i){
+   return '<tr data-i="'+i+'"><td><input data-f="description" value="'+esc(it.description)+'"><div class="err" data-le="description"></div></td>'+
+   '<td><input data-f="qty" type="number" step="any" value="'+esc(it.qty)+'"><div class="err" data-le="qty"></div></td>'+
+   '<td><input data-f="price" type="number" step="0.01" value="'+esc(it.price)+'"><div class="err" data-le="price"></div></td>'+
+   '<td><input data-f="vat" type="number" step="any" value="'+esc(it.vat)+'"><div class="err" data-le="vat"></div></td>'+
+   '<td><input data-f="discount" type="number" step="any" value="'+esc(it.discount)+'"><div class="err" data-le="discount"></div></td>'+
+   '<td class="num" data-lt>'+money(lineNet(it))+'</td>'+
+   '<td><button type="button" class="btn sm danger" data-rm="'+i+'" title="Remove line">✕</button></td></tr>';
+  }).join('');
+ }
+ function totals(){
+  var t=calc(d.items);var rates=Object.keys(t.by).map(Number).sort(function(a,b){return a-b});
+  document.getElementById('tot').innerHTML='<div><span>Net</span><span>'+money(t.net)+'</span></div>'+
+  rates.map(function(r){return '<div class="muted"><span>VAT '+r+'% on '+money(r2(t.by[r].net))+'</span><span>'+money(r2(t.by[r].vat))+'</span></div>'}).join('')+
+  '<div><span>VAT total</span><span>'+money(t.vat)+'</span></div><div class="gross"><span>Gross</span><span>'+money(t.gross)+'</span></div>';
+ }
+ rowsHtml();totals();
+ rows.addEventListener('input',function(e){
+  var tr=e.target.closest('tr');if(!tr)return;var i=+tr.getAttribute('data-i');var fld=e.target.getAttribute('data-f');
+  d.items[i][fld]=fld==='description'?e.target.value:(e.target.value===''?'':Number(e.target.value));
+  tr.querySelector('[data-lt]').textContent=money(lineNet(d.items[i]));totals();
+ });
+ rows.addEventListener('click',function(e){
+  var b=e.target.closest('[data-rm]');if(!b)return;
+  if(d.items.length<=1){toast('At least one line is required','error');return}
+  d.items.splice(+b.getAttribute('data-rm'),1);rowsHtml();totals();
+ });
+ document.getElementById('addRow').addEventListener('click',function(){
+  d.items.push({description:'',qty:1,price:0,vat:Number(state.settings.defaultVat)||0,discount:0});rowsHtml();totals();
+  var last=rows.querySelector('tr:last-child input');if(last)last.focus();
+ });
+ function sync(){
+  ['clientId','number','issueDate','dueDate','status','notes'].forEach(function(k){d[k]=f.elements[k].value});
+ }
+ function validate(){
+  sync();var ok=true;
+  var e1=!d.clientId;setErr(f,'clientId',e1?'Client is required':'');if(e1)ok=false;
+  var e2=!d.number.trim();setErr(f,'number',e2?'Invoice number is required':'');if(e2)ok=false;
+  var e3=!d.issueDate;setErr(f,'issueDate',e3?'Issue date is required':'');if(e3)ok=false;
+  var e4=!d.dueDate?'Due date is required':(d.issueDate&&d.dueDate<d.issueDate?'Due date must be on or after issue date':'');setErr(f,'dueDate',e4);if(e4)ok=false;
+  rows.querySelectorAll('tr').forEach(function(tr){
+   var it=d.items[+tr.getAttribute('data-i')];
+   function le(n,m){var el=tr.querySelector('[data-le="'+n+'"]');el.textContent=m||'';tr.querySelector('[data-f="'+n+'"]').classList.toggle('invalid',!!m);if(m)ok=false}
+   le('description',String(it.description).trim()?'':'Required');
+   le('qty',(it.qty!==''&&Number(it.qty)>0)?'':'Must be > 0');
+   le('price',(it.price!==''&&Number(it.price)>=0)?'':'Must be ≥ 0');
+   le('vat',(it.vat!==''&&Number(it.vat)>=0&&Number(it.vat)<=100)?'':'0–100');
+   le('discount',(it.discount!==''&&Number(it.discount)>=0&&Number(it.discount)<=100)?'':'0–100');
+  });
+  if(!ok)toast('Please fix the highlighted errors','error');
+  return ok;
+ }
+ function persist(){
+  var items=d.items.map(function(it){return{description:String(it.description).trim(),qty:Number(it.qty),price:Number(it.price),vat:Number(it.vat),discount:Number(it.discount)}});
+  var rec;
+  if(isNew){
+   rec={id:uid('i_')};state.invoices.push(rec);
+   if(d.number===nextNumber())state.settings.nextNumber=Number(state.settings.nextNumber)+1;
+  }else{rec=invoice(p0.id)}
+  rec.number=d.number.trim();rec.clientId=d.clientId;rec.issueDate=d.issueDate;rec.dueDate=d.dueDate;rec.status=d.status;rec.notes=d.notes.trim();rec.items=items;
+  save();return rec;
+ }
+ var p0=parse();
+ f.addEventListener('submit',function(e){
+  e.preventDefault();if(!validate())return;
+  var rec=persist();toast('Invoice saved','success');
+  editMode=false;draft=null;
+  if(isNew){location.hash='#/invoice/'+rec.id}else{render()}
+ });
+ document.getElementById('pv').addEventListener('click',function(){
+  if(!validate())return;
+  sync();
+  var tmp=JSON.parse(JSON.stringify(d));tmp.items=tmp.items.map(function(it){return{description:it.description,qty:Number(it.qty),price:Number(it.price),vat:Number(it.vat),discount:Number(it.discount)}});
+  var box=document.getElementById('pvbox');
+  box.innerHTML='<div class="actions no-print" style="margin-bottom:10px"><button class="btn primary" id="pp" type="button">Print / Save as PDF</button></div>'+docHtml(tmp);
+  document.getElementById('pp').addEventListener('click',function(){
+   var hidden=f.style.display;f.style.display='none';window.print();f.style.display=hidden;
+  });
+  box.scrollIntoView({behavior:'smooth'});
+ });
+ document.getElementById('cn').addEventListener('click',function(){
+  editMode=false;draft=null;
+  if(isNew)location.hash='#/invoices';else render();
+ });
+ if(!isNew){
+  var rec0=invoice(p0.id);
+  document.getElementById('ms').addEventListener('click',function(){if(!validate())return;var r=persist();r.status='sent';save();toast('Marked as sent','success');editMode=false;draft=null;render()});
+  document.getElementById('mp').addEventListener('click',function(){if(!validate())return;var r=persist();r.status='paid';save();toast('Marked as paid','success');editMode=false;draft=null;render()});
+  document.getElementById('du').addEventListener('click',function(){duplicate(rec0)});
+  document.getElementById('de').addEventListener('click',function(){delInvoice(rec0)});
+ }
+}
+
+/* settings */
+function vSettings(){
+ var s=state.settings;
+ app.innerHTML='<div class="page-head"><div><h1>Settings</h1><div class="muted">Company profile and data</div></div></div>'+
+ '<div class="card"><h2>Company profile</h2><form id="sf" novalidate><div class="row">'+
+ '<div class="field"><label>Company name *</label><input name="companyName" value="'+esc(s.companyName)+'"><div class="err" data-err="companyName"></div></div>'+
+ '<div class="field"><label>Email</label><input name="email" value="'+esc(s.email)+'"><div class="err" data-err="email"></div></div>'+
+ '<div class="field"><label>Tax ID</label><input name="taxId" value="'+esc(s.taxId)+'"></div>'+
+ '<div class="field"><label>Currency (ISO code)</label><input name="currency" value="'+esc(s.currency)+'" maxlength="3"><div class="err" data-err="currency"></div></div>'+
+ '<div class="field"><label>Default VAT %</label><input name="defaultVat" type="number" step="any" value="'+esc(s.defaultVat)+'"><div class="err" data-err="defaultVat"></div></div>'+
+ '<div class="field"><label>Default due days</label><input name="defaultDueDays" type="number" step="1" value="'+esc(s.defaultDueDays)+'"><div class="err" data-err="defaultDueDays"></div></div>'+
+ '<div class="field"><label>Invoice prefix</label><input name="invoicePrefix" value="'+esc(s.invoicePrefix)+'"></div>'+
+ '<div class="field"><label>Next number</label><input name="nextNumber" type="number" step="1" value="'+esc(s.nextNumber)+'"><div class="err" data-err="nextNumber"></div></div>'+
+ '</div><div class="field"><label>Address</label><textarea name="address" rows="3">'+esc(s.address)+'</textarea></div>'+
+ '<button class="btn primary" type="submit">Save settings</button></form></div>'+
+ '<div class="card"><h2>Data</h2><p class="muted">Export a backup, import a previous export, or reset to demo data.</p><div class="actions">'+
+ '<button class="btn" id="ex">Export JSON</button><button class="btn" id="im">Import JSON</button><button class="btn danger" id="rs">Reset demo data</button></div>'+
+ '<input type="file" id="fi" accept="application/json,.json" style="display:none"></div>';
+ var f=document.getElementById('sf');
+ f.addEventListener('submit',function(e){
+  e.preventDefault();var ok=true;
+  var name=f.companyName.value.trim();setErr(f,'companyName',name?'':'Company name is required');if(!name)ok=false;
+  var em=f.email.value.trim();var e1=em&&!emailOk(em);setErr(f,'email',e1?'Enter a valid email address':'');if(e1)ok=false;
+  var cur=f.currency.value.trim().toUpperCase();var e2=false;
+  try{new Intl.NumberFormat(undefined,{style:'currency',currency:cur})}catch(x){e2=true}
+  if(!/^[A-Z]{3}$/.test(cur))e2=true;setErr(f,'currency',e2?'Enter a valid 3-letter currency code':'');if(e2)ok=false;
+  var vt=f.defaultVat.value;var e3=vt===''||isNaN(vt)||+vt<0||+vt>100;setErr(f,'defaultVat',e3?'Must be 0–100':'');if(e3)ok=false;
+  var dd=f.defaultDueDays.value;var e4=dd===''||isNaN(dd)||+dd<0||Math.floor(+dd)!==+dd;setErr(f,'defaultDueDays',e4?'Must be a whole number ≥ 0':'');if(e4)ok=false;
+  var nn=f.nextNumber.value;var e5=nn===''||isNaN(nn)||+nn<1||Math.floor(+nn)!==+nn;setErr(f,'nextNumber',e5?'Must be a whole number ≥ 1':'');if(e5)ok=false;
+  if(!ok){toast('Please fix the errors','error');return}
+  s.companyName=name;s.email=em;s.taxId=f.taxId.value.trim();s.currency=cur;s.defaultVat=+vt;s.defaultDueDays=+dd;s.invoicePrefix=f.invoicePrefix.value;s.nextNumber=+nn;s.address=f.address.value.trim();
+  save();toast('Settings saved','success');
+ });
+ document.getElementById('ex').addEventListener('click',function(){
+  var blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='invoice-pilot-'+todayStr()+'.json';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+  toast('Export downloaded','success');
+ });
+ var fi=document.getElementById('fi');
+ document.getElementById('im').addEventListener('click',function(){fi.click()});
+ fi.addEventListener('change',function(){
+  var file=fi.files[0];if(!file)return;
+  var rd=new FileReader();
+  rd.onload=function(){
+   var d;
+   try{d=JSON.parse(rd.result)}catch(e){toast('Import failed: invalid JSON','error');fi.value='';return}
+   if(!valid(d)){toast('Import failed: unexpected file structure','error');fi.value='';return}
+   confirmBox('Import data','This will replace all current data ('+d.clients.length+' clients, '+d.invoices.length+' invoices). Continue?','Replace').then(function(ok){
+    fi.value='';if(!ok)return;
+    state=normalize(d);save();toast('Data imported','success');render();
+   });
+  };
+  rd.onerror=function(){toast('Could not read file','error')};
+  rd.readAsText(file);
+ });
+ document.getElementById('rs').addEventListener('click',function(){
+  confirmBox('Reset demo data','This replaces ALL your data with the demo data. Continue?','Reset').then(function(ok){
+   if(!ok)return;state=demo();save();toast('Demo data restored','success');render();
+  });
+ });
+}
+
+/* init */
+state=normalize(load());
+window.addEventListener('hashchange',render);
+if(!location.hash)location.hash='#/dashboard';else render();
+})();
+</script>
+</body>
+</html>

@@ -1,150 +1,67 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Gouraud Shaded Cube - Canvas 2D</title>
+<html><head><meta charset="utf-8"><title>Gouraud Shaded Cube</title>
 <style>
-  html,body{margin:0;height:100%;background:#0b0d12;color:#cfe;font:14px monospace;overflow:hidden}
-  body{display:flex;align-items:center;justify-content:center}
-  canvas{width:min(96vw,128vh*0.9);aspect-ratio:4/3;image-rendering:auto;background:#10131b;box-shadow:0 0 30px #000}
-  #hud{position:fixed;left:12px;top:10px;line-height:1.5;text-shadow:0 0 4px #000;pointer-events:none}
-</style>
-</head>
-<body>
+html,body{margin:0;height:100%;background:#0a0a12;color:#9fd;font:14px monospace;overflow:hidden}
+canvas{display:block;margin:0 auto;height:100vh;max-width:100vw;image-rendering:auto;object-fit:contain}
+#hud{position:fixed;left:10px;top:8px;white-space:pre;text-shadow:0 0 4px #000}
+</style></head><body>
 <canvas id="c" width="640" height="480"></canvas>
 <div id="hud"></div>
 <script>
-(() => {
-"use strict";
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-const W = cv.width, H = cv.height, hud = document.getElementById('hud');
-const img = ctx.createImageData(W, H), buf = img.data;
-
-// ---------- Geometry: cube faces subdivided into grids (shared-style smooth normals) ----------
-const N = 8, S = 1;
-const faces = [ // origin, u axis, v axis (outward normal = u x v)
-  {o:[ S,-S,-S], u:[0,2*S,0], v:[0,0,2*S]}, {o:[-S,-S, S], u:[0,2*S,0], v:[0,0,-2*S]},
-  {o:[-S, S,-S], u:[2*S,0,0], v:[0,0,2*S]}, {o:[-S,-S, S], u:[0,0,-2*S], v:[2*S,0,0]},
-  {o:[-S,-S, S], u:[2*S,0,0], v:[0,2*S,0]}, {o:[ S,-S,-S], u:[-2*S,0,0], v:[0,2*S,0]}
-];
-const verts = [], norms = [], tris = [], baseCol = [];
-const faceColors = [[255,90,80],[80,170,255],[110,240,120],[255,210,70],[200,110,255],[80,230,220]];
-faces.forEach((f, fi) => {
-  const start = verts.length;
-  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-    const a = i / N, b = j / N;
-    const p = [0,1,2].map(k => f.o[k] + f.u[k]*a + f.v[k]*b);
-    verts.push(p);
-    const l = Math.hypot(...p);
-    norms.push(p.map(x => x / l));          // smoothed normal -> visible Gouraud gradients
-    baseCol.push(faceColors[fi]);
-  }
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const a = start + j*(N+1) + i, b = a + 1, c = a + N + 1, d = c + 1;
-    tris.push([a,b,d], [a,d,c]);            // quad -> 2 triangles
-  }
-});
-
-// ---------- Math ----------
-const mul = (A,B) => { const R = []; for (let i=0;i<3;i++) for (let j=0;j<3;j++) R[i*3+j] = A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j]; return R; };
-const rx = t => [1,0,0, 0,Math.cos(t),-Math.sin(t), 0,Math.sin(t),Math.cos(t)];
-const ry = t => [Math.cos(t),0,Math.sin(t), 0,1,0, -Math.sin(t),0,Math.cos(t)];
-const rz = t => [Math.cos(t),-Math.sin(t),0, Math.sin(t),Math.cos(t),0, 0,0,1];
-const apply = (M,p) => [M[0]*p[0]+M[1]*p[1]+M[2]*p[2], M[3]*p[0]+M[4]*p[1]+M[5]*p[2], M[6]*p[0]+M[7]*p[1]+M[8]*p[2]];
-
-const CAM = 6, FOV = 420;
-let wire = false, paused = false, angle = 0, ltime = 0, last = performance.now(), fps = 0, acc = 0, frames = 0;
-const ambient = 0.18;
-
-addEventListener('keydown', e => {
-  const k = e.key.toLowerCase();
-  if (k === 'w') wire = !wire; else if (k === 'p') paused = !paused;
-});
-
-// ---------- Gouraud triangle rasterizer (barycentric, per-pixel color interpolation) ----------
-function fillTri(x0,y0,c0, x1,y1,c1, x2,y2,c2) {
-  const minX = Math.max(0, Math.floor(Math.min(x0,x1,x2))), maxX = Math.min(W-1, Math.ceil(Math.max(x0,x1,x2)));
-  const minY = Math.max(0, Math.floor(Math.min(y0,y1,y2))), maxY = Math.min(H-1, Math.ceil(Math.max(y0,y1,y2)));
-  const area = (x1-x0)*(y2-y0) - (x2-x0)*(y1-y0);
-  if (Math.abs(area) < 1e-6) return;
-  const inv = 1 / area, eps = -0.5 * Math.abs(inv); // slight overdraw to avoid seams
-  for (let y = minY; y <= maxY; y++) {
-    const py = y + 0.5;
-    for (let x = minX; x <= maxX; x++) {
-      const px = x + 0.5;
-      const w0 = ((x1-px)*(y2-py) - (x2-px)*(y1-py)) * inv;
-      const w1 = ((x2-px)*(y0-py) - (x0-px)*(y2-py)) * inv;
-      const w2 = 1 - w0 - w1;
-      if (w0 < eps || w1 < eps || w2 < eps) continue;
-      const o = (y*W + x) * 4;
-      buf[o]   = w0*c0[0] + w1*c1[0] + w2*c2[0];
-      buf[o+1] = w0*c0[1] + w1*c1[1] + w2*c2[1];
-      buf[o+2] = w0*c0[2] + w1*c1[2] + w2*c2[2];
-      buf[o+3] = 255;
-    }
-  }
-}
-
-function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  acc += dt; frames++;
-  if (acc >= 0.5) { fps = frames / acc; acc = 0; frames = 0; }
-  if (!paused) { angle += dt; ltime += dt; }
-
-  // Transform
-  const M = mul(rz(angle*0.4), mul(ry(angle*0.8), rx(angle*0.6)));
-  // Moving light (orbits the cube), world space
-  const L = [Math.cos(ltime*1.3)*4, Math.sin(ltime*0.9)*3, Math.sin(ltime*1.3)*4 - 1];
-
-  const n = verts.length, sx = new Float64Array(n), sy = new Float64Array(n), col = new Array(n);
-  for (let i = 0; i < n; i++) {
-    const p = apply(M, verts[i]), nn = apply(M, norms[i]);
-    const z = p[2] + CAM;
-    sx[i] = W/2 + p[0]*FOV/z; sy[i] = H/2 - p[1]*FOV/z;   // perspective projection
-    // per-vertex Lambert: ambient + diffuse * max(0, N·L)
-    let lx = L[0]-p[0], ly = L[1]-p[1], lz = L[2]-(p[2]);
-    const ll = Math.hypot(lx,ly,lz); lx/=ll; ly/=ll; lz/=ll;
-    const d = Math.max(0, nn[0]*lx + nn[1]*ly + nn[2]*lz);
-    const k = Math.min(1, ambient + (1-ambient)*d), b = baseCol[i];
-    col[i] = [b[0]*k, b[1]*k, b[2]*k];
-  }
-
-  // clear
-  for (let i = 0; i < buf.length; i += 4) { buf[i]=16; buf[i+1]=19; buf[i+2]=27; buf[i+3]=255; }
-
-  const visible = [];
-  for (const t of tris) {
-    const [a,b,c] = t;
-    // backface culling via signed screen area (y is flipped, so CCW-in-world => negative here)
-    const ar = (sx[b]-sx[a])*(sy[c]-sy[a]) - (sx[c]-sx[a])*(sy[b]-sy[a]);
-    if (ar >= 0) continue;
-    visible.push(t);
-    fillTri(sx[a],sy[a],col[a], sx[b],sy[b],col[b], sx[c],sy[c],col[c]);
-  }
-  ctx.putImageData(img, 0, 0);
-
-  if (wire) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1; ctx.beginPath();
-    for (const [a,b,c] of visible) {
-      ctx.moveTo(sx[a],sy[a]); ctx.lineTo(sx[b],sy[b]); ctx.lineTo(sx[c],sy[c]); ctx.closePath();
-    }
-    ctx.stroke();
-  }
-
-  // light marker (projected)
-  const lz = L[2] + CAM;
-  if (lz > 0.1) {
-    const lxs = W/2 + L[0]*FOV/lz, lys = H/2 - L[1]*FOV/lz;
-    ctx.fillStyle = '#fff'; ctx.shadowColor = '#ffd'; ctx.shadowBlur = 14;
-    ctx.beginPath(); ctx.arc(lxs, lys, 5, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
-  }
-
-  hud.innerHTML = `FPS: ${fps.toFixed(0)}<br>Triangles: ${visible.length}/${tris.length} (culled ${tris.length-visible.length})<br>` +
-    `[W] wireframe: ${wire?'ON':'off'} &nbsp; [P] ${paused?'PAUSED':'running'}`;
-  requestAnimationFrame(frame);
-}
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),hud=document.getElementById('hud');
+const W=cv.width,H=cv.height;
+const img=ctx.createImageData(W,H),buf=new Uint32Array(img.data.buffer);
+const BG=0xff120a0a; // ABGR
+// cube: 8 vertices; smooth normals = normalized position (gives Gouraud gradients)
+const V=[];for(let i=0;i<8;i++)V.push([i&1?1:-1,i&2?1:-1,i&4?1:-1]);
+const N=V.map(v=>{const l=Math.hypot(...v);return v.map(x=>x/l)});
+// quads (CCW seen from outside) split into triangles
+const Q=[[1,3,7,5],[0,4,6,2],[2,6,7,3],[0,1,5,4],[4,5,7,6],[0,2,3,1]];
+const T=[];Q.forEach(q=>{T.push([q[0],q[1],q[2]],[q[0],q[2],q[3]])});
+const base=[255,150,60],amb=0.12;
+let ax=0,ay=0,paused=false,wire=false,time=0,last=performance.now(),fps=0,fc=0,ft=last;
+function rot(a,b){const sa=Math.sin(a),ca=Math.cos(a),sb=Math.sin(b),cb=Math.cos(b);
+ // Ry(b)*Rx(a)
+ return [[cb,sb*sa,sb*ca],[0,ca,-sa],[-sb,cb*sa,cb*ca]];}
+const mul=(m,v)=>[m[0][0]*v[0]+m[0][1]*v[1]+m[0][2]*v[2],m[1][0]*v[0]+m[1][1]*v[1]+m[1][2]*v[2],m[2][0]*v[0]+m[2][1]*v[1]+m[2][2]*v[2]];
+function tri(p0,p1,p2){
+ const minY=Math.max(0,Math.ceil(Math.min(p0.y,p1.y,p2.y))),maxY=Math.min(H-1,Math.floor(Math.max(p0.y,p1.y,p2.y)));
+ const minX=Math.max(0,Math.floor(Math.min(p0.x,p1.x,p2.x))),maxX=Math.min(W-1,Math.ceil(Math.max(p0.x,p1.x,p2.x)));
+ const d=(p1.y-p2.y)*(p0.x-p2.x)+(p2.x-p1.x)*(p0.y-p2.y);if(!d)return;
+ const id=1/d,e=-1e-4;
+ for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
+  const l0=((p1.y-p2.y)*(x-p2.x)+(p2.x-p1.x)*(y-p2.y))*id,l1=((p2.y-p0.y)*(x-p2.x)+(p0.x-p2.x)*(y-p2.y))*id,l2=1-l0-l1;
+  if(l0<e||l1<e||l2<e)continue;
+  buf[y*W+x]=0xff000000|((p0.b*l0+p1.b*l1+p2.b*l2)&255)<<16|((p0.g*l0+p1.g*l1+p2.g*l2)&255)<<8|((p0.r*l0+p1.r*l1+p2.r*l2)&255);
+ }}
+function frame(now){
+ const dt=Math.min(0.05,(now-last)/1000);last=now;
+ if(!paused){time+=dt;ax+=dt*0.7;ay+=dt*1.1;}
+ buf.fill(BG);
+ const m=rot(ax,ay),lp=[Math.cos(time*1.7)*3.5,Math.sin(time*1.1)*2.5,Math.sin(time*1.7)*3.5+1];
+ const pv=V.map((v,i)=>{
+  const w=mul(m,v),n=mul(m,N[i]);w[2]+=4.5; // world pos
+  let lx=lp[0]-w[0],ly=lp[1]-w[1],lz=lp[2]-(w[2]-4.5+0)-0; lz=lp[2]-(w[2]-4.5);
+  // light in cube-centred space: use pre-translation position
+  const px=w[0],py=w[1],pz=w[2]-4.5;
+  lx=lp[0]-px;ly=lp[1]-py;lz=lp[2]-pz;
+  const ll=Math.hypot(lx,ly,lz),dif=Math.max(0,(n[0]*lx+n[1]*ly+n[2]*lz)/ll),k=Math.min(1,amb+dif*0.95);
+  const f=380/w[2];
+  return {x:W/2+w[0]*f,y:H/2-w[1]*f,r:base[0]*k,g:base[1]*k,b:base[2]*k,w:w};});
+ const vis=T.filter(t=>{const[a,b,c]=t.map(i=>pv[i]);
+  // backface culling in camera space (camera at origin)
+  const ux=b.w[0]-a.w[0],uy=b.w[1]-a.w[1],uz=b.w[2]-a.w[2],vx=c.w[0]-a.w[0],vy=c.w[1]-a.w[1],vz=c.w[2]-a.w[2];
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  return nx*a.w[0]+ny*a.w[1]+nz*a.w[2]<0;});
+ if(!wire)vis.forEach(t=>tri(pv[t[0]],pv[t[1]],pv[t[2]]));
+ ctx.putImageData(img,0,0);
+ if(wire){ctx.strokeStyle='#7fffd4';ctx.lineWidth=1.5;ctx.beginPath();
+  vis.forEach(t=>{ctx.moveTo(pv[t[0]].x,pv[t[0]].y);ctx.lineTo(pv[t[1]].x,pv[t[1]].y);ctx.lineTo(pv[t[2]].x,pv[t[2]].y);ctx.closePath();});ctx.stroke();}
+ // light marker
+ const lf=380/(lp[2]+4.5);if(lp[2]+4.5>0.5){ctx.fillStyle='#ffe066';ctx.beginPath();ctx.arc(W/2+lp[0]*lf,H/2-lp[1]*lf,5,0,7);ctx.fill();}
+ fc++;if(now-ft>=500){fps=fc*1000/(now-ft);fc=0;ft=now;}
+ hud.textContent='FPS: '+fps.toFixed(1)+'\nW: wireframe ('+(wire?'on':'off')+')  P: pause ('+(paused?'on':'off')+')';
+ requestAnimationFrame(frame);}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k==='w')wire=!wire;else if(k==='p')paused=!paused;});
 requestAnimationFrame(frame);
-})();
-</script>
-</body>
-</html>
+</script></body></html>

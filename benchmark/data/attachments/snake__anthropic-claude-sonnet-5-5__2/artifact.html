@@ -2,142 +2,111 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Snake - 30x30</title>
+<title>Snake</title>
 <style>
   * { box-sizing: border-box; }
-  html, body {
+  body {
     margin: 0;
-    height: 100%;
     background: #0f1115;
     color: #e6e6e6;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-  }
-  body {
+    font-family: "Segoe UI", Arial, sans-serif;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    min-height: 100vh;
   }
-  #app { width: 600px; }
-  #hud {
+  h1 { margin: 0 0 10px; letter-spacing: 4px; font-weight: 600; }
+  #scores {
+    width: 600px;
     display: flex;
     justify-content: space-between;
-    align-items: center;
     margin-bottom: 8px;
     font-size: 18px;
     font-weight: 600;
   }
   #s1 { color: #4cd964; }
-  #s2 { color: #ff9f43; }
-  #modeLabel {
-    color: #9aa0a6;
-    font-size: 14px;
-    font-weight: 400;
-    text-align: center;
-  }
-  #wrap {
-    position: relative;
-    width: 600px;
-    height: 600px;
+  #s2 { color: #4aa3ff; }
+  #wrap { position: relative; width: 600px; height: 600px; }
+  canvas {
+    background: #171a21;
     border: 2px solid #2a2f3a;
-    border-radius: 6px;
-    overflow: hidden;
-    background: #161a22;
+    border-radius: 4px;
+    display: block;
   }
-  canvas { display: block; }
   .overlay {
     position: absolute;
-    inset: 0;
+    top: 0; left: 0; right: 0; bottom: 0;
     background: rgba(10, 12, 16, 0.88);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
-    padding: 20px;
+    border-radius: 4px;
   }
-  .hidden { display: none !important; }
-  h1 { margin: 0 0 6px; font-size: 44px; letter-spacing: 4px; color: #4cd964; }
-  h2 { margin: 0 0 10px; font-size: 36px; }
-  .btn {
-    display: block;
-    width: 320px;
-    margin: 6px 0;
-    padding: 12px;
-    background: #222835;
+  .overlay.hidden { display: none; }
+  .overlay h2 { margin: 0 0 16px; font-size: 32px; }
+  .overlay p { margin: 6px 0; color: #b5bac5; }
+  button {
+    background: #232836;
     color: #e6e6e6;
-    border: 1px solid #39404f;
+    border: 1px solid #3a4152;
     border-radius: 6px;
-    font-size: 17px;
+    padding: 12px 24px;
+    margin: 6px;
+    font-size: 16px;
     cursor: pointer;
+    width: 260px;
   }
-  .btn:hover { background: #2e3646; border-color: #4cd964; }
-  .help {
-    margin-top: 14px;
-    font-size: 13px;
-    color: #9aa0a6;
-    line-height: 1.6;
-  }
-  .help b { color: #e6e6e6; }
-  #result { font-size: 30px; font-weight: 700; margin-bottom: 10px; }
-  #finalScores { font-size: 20px; margin-bottom: 18px; line-height: 1.6; }
-  #hint { font-size: 15px; color: #9aa0a6; line-height: 1.6; }
-  .p1c { color: #4cd964; }
-  .p2c { color: #ff9f43; }
+  button:hover { background: #2f3646; border-color: #5a647c; }
+  .hint { font-size: 14px; margin-top: 14px; line-height: 1.6; }
+  .g { color: #4cd964; }
+  .b { color: #4aa3ff; }
 </style>
 </head>
 <body>
-<div id="app">
-  <div id="hud">
-    <div id="s1">P1: 0</div>
-    <div id="modeLabel">—</div>
-    <div id="s2">P2: 0</div>
+<h1>SNAKE</h1>
+<div id="scores">
+  <span id="s1">P1: 0</span>
+  <span id="s2">P2: 0</span>
+</div>
+<div id="wrap">
+  <canvas id="c" width="600" height="600"></canvas>
+  <div id="menu" class="overlay">
+    <h2>Select Mode</h2>
+    <button data-mode="1">1 - Human vs Human</button>
+    <button data-mode="2">2 - CPU vs Human</button>
+    <button data-mode="3">3 - CPU vs CPU</button>
+    <div class="hint">
+      <span class="g">P1 (green): W A S D</span><br>
+      <span class="b">P2 (blue): Arrow keys</span><br>
+      In CPU vs Human, you play P2 (arrows). P = pause.
+    </div>
   </div>
-  <div id="wrap">
-    <canvas id="c" width="600" height="600"></canvas>
-
-    <div id="menu" class="overlay">
-      <h1>SNAKE</h1>
-      <div style="color:#9aa0a6;margin-bottom:16px">30 × 30 arena &mdash; two snakes</div>
-      <button class="btn" data-mode="1">1 &mdash; Human vs Human</button>
-      <button class="btn" data-mode="2">2 &mdash; CPU vs Human</button>
-      <button class="btn" data-mode="3">3 &mdash; CPU vs CPU</button>
-      <div class="help">
-        <b class="p1c">P1 (green)</b>: W A S D<br>
-        <b class="p2c">P2 (orange)</b>: Arrow keys<br>
-        In CPU vs Human, the human (P1) can use <b>WASD or Arrows</b><br>
-        <b>P</b> pause &nbsp;|&nbsp; <b>M / Esc</b> menu
-      </div>
-    </div>
-
-    <div id="over" class="overlay hidden">
-      <h2>Game Over</h2>
-      <div id="result"></div>
-      <div id="finalScores"></div>
-      <div id="hint">Press <b>SPACE</b> or <b>Enter</b> to restart with the same mode<br><b>M</b> / <b>Esc</b> for menu</div>
-    </div>
-
-    <div id="pause" class="overlay hidden">
-      <h2>Paused</h2>
-      <div id="hint">Press <b>P</b> to resume</div>
-    </div>
+  <div id="over" class="overlay hidden">
+    <h2 id="result"></h2>
+    <p id="final"></p>
+    <p>Press Enter or Space to restart</p>
+    <p>Press M for menu</p>
+  </div>
+  <div id="pause" class="overlay hidden">
+    <h2>Paused</h2>
+    <p>Press P to resume</p>
   </div>
 </div>
 
 <script>
 (function () {
   var N = 30, CELL = 20, TICK = 110;
-  var canvas = document.getElementById('c');
-  var ctx = canvas.getContext('2d');
-  var menuEl = document.getElementById('menu');
-  var overEl = document.getElementById('over');
-  var pauseEl = document.getElementById('pause');
-  var s1El = document.getElementById('s1');
-  var s2El = document.getElementById('s2');
-  var modeLabel = document.getElementById('modeLabel');
-  var resultEl = document.getElementById('result');
-  var finalEl = document.getElementById('finalScores');
+  var canvas = document.getElementById("c");
+  var ctx = canvas.getContext("2d");
+  var menuEl = document.getElementById("menu");
+  var overEl = document.getElementById("over");
+  var pauseEl = document.getElementById("pause");
+  var s1El = document.getElementById("s1");
+  var s2El = document.getElementById("s2");
 
-  var MODE_NAMES = { 1: 'Human vs Human', 2: 'CPU vs Human', 3: 'CPU vs CPU' };
   var DIRS = {
     up: { x: 0, y: -1 },
     down: { x: 0, y: 1 },
@@ -146,60 +115,50 @@
   };
   var DIR_LIST = [DIRS.up, DIRS.down, DIRS.left, DIRS.right];
 
-  var state = 'menu'; // menu, playing, paused, over
   var mode = 0;
+  var state = "menu"; // menu, playing, paused, over
   var timer = null;
   var snakes = [];
   var foods = [];
 
-  function same(a, b) { return a.x === b.x && a.y === b.y; }
-  function opposite(a, b) { return a.x === -b.x && a.y === -b.y; }
-  function inBounds(x, y) { return x >= 0 && y >= 0 && x < N && y < N; }
-
-  function makeSnake(id, x, y, dir, color, headColor, isCpu) {
+  function makeSnake(id, startX, dir, color, headColor, isCpu) {
     var body = [];
     for (var i = 0; i < 3; i++) {
-      body.push({ x: x - dir.x * i, y: y - dir.y * i });
+      body.push({ x: startX - dir.x * i, y: 15 });
     }
     return {
-      id: id, body: body, dir: dir, queue: [], color: color, headColor: headColor,
-      cpu: isCpu, alive: true, score: 0, grow: 0
+      id: id, body: body, dir: dir, queue: [], color: color,
+      headColor: headColor, cpu: isCpu, alive: true, score: 0, grow: 0
     };
   }
 
   function startGame(m) {
     mode = m;
+    var p1Cpu = (m === 2 || m === 3);
+    var p2Cpu = (m === 3);
     snakes = [
-      makeSnake(1, 6, 15, DIRS.right, '#2fb34a', '#8dff9f', mode === 3),
-      makeSnake(2, N - 7, 15, DIRS.left, '#e67e22', '#ffc27a', mode === 2 || mode === 3)
+      makeSnake(1, 5, DIRS.right, "#2fb34a", "#7dff94", p1Cpu),
+      makeSnake(2, 24, DIRS.left, "#2f7fd6", "#8ec5ff", p2Cpu)
     ];
     foods = [];
     spawnFood();
     spawnFood();
-    modeLabel.textContent = MODE_NAMES[mode];
     updateScores();
-    menuEl.classList.add('hidden');
-    overEl.classList.add('hidden');
-    pauseEl.classList.add('hidden');
-    state = 'playing';
-    draw();
+    menuEl.classList.add("hidden");
+    overEl.classList.add("hidden");
+    pauseEl.classList.add("hidden");
+    state = "playing";
     clearInterval(timer);
     timer = setInterval(tick, TICK);
+    draw();
   }
 
   function showMenu() {
     clearInterval(timer);
-    timer = null;
-    state = 'menu';
-    menuEl.classList.remove('hidden');
-    overEl.classList.add('hidden');
-    pauseEl.classList.add('hidden');
-    modeLabel.textContent = '—';
-    s1El.textContent = 'P1: 0';
-    s2El.textContent = 'P2: 0';
-    snakes = [];
-    foods = [];
-    draw();
+    state = "menu";
+    overEl.classList.add("hidden");
+    pauseEl.classList.add("hidden");
+    menuEl.classList.remove("hidden");
   }
 
   function occupied(x, y) {
@@ -209,227 +168,204 @@
         if (b[j].x === x && b[j].y === y) return true;
       }
     }
-    for (var k = 0; k < foods.length; k++) {
-      if (foods[k].x === x && foods[k].y === y) return true;
-    }
     return false;
+  }
+
+  function foodAt(x, y) {
+    for (var i = 0; i < foods.length; i++) {
+      if (foods[i].x === x && foods[i].y === y) return i;
+    }
+    return -1;
   }
 
   function spawnFood() {
     var free = [];
-    for (var y = 0; y < N; y++) {
-      for (var x = 0; x < N; x++) {
-        if (!occupied(x, y)) free.push({ x: x, y: y });
+    for (var x = 0; x < N; x++) {
+      for (var y = 0; y < N; y++) {
+        if (!occupied(x, y) && foodAt(x, y) < 0) free.push({ x: x, y: y });
       }
     }
-    if (free.length === 0) return;
-    foods.push(free[Math.floor(Math.random() * free.length)]);
+    if (free.length) foods.push(free[Math.floor(Math.random() * free.length)]);
   }
 
   function updateScores() {
-    if (!snakes.length) return;
-    s1El.textContent = 'P1: ' + snakes[0].score + (snakes[0].alive ? '' : ' ✖');
-    s2El.textContent = 'P2: ' + snakes[1].score + (snakes[1].alive ? '' : ' ✖');
+    var l1 = snakes[0].cpu ? "CPU (P1)" : "P1";
+    var l2 = snakes[1].cpu ? "CPU (P2)" : "P2";
+    s1El.textContent = l1 + ": " + snakes[0].score;
+    s2El.textContent = l2 + ": " + snakes[1].score;
   }
 
   // ---------- AI ----------
-  function buildBlocked(skipTails) {
-    var blocked = [];
-    for (var y = 0; y < N; y++) {
-      blocked.push(new Array(N).fill(false));
+  function blockedGrid(self) {
+    var g = [];
+    for (var x = 0; x < N; x++) {
+      g.push([]);
+      for (var y = 0; y < N; y++) g[x].push(false);
     }
     snakes.forEach(function (s) {
       if (!s.alive) return;
-      var len = s.body.length;
-      for (var i = 0; i < len; i++) {
-        // tail will move away next tick unless growing
-        if (skipTails && i === len - 1 && s.grow === 0) continue;
-        blocked[s.body[i].y][s.body[i].x] = true;
-      }
+      s.body.forEach(function (c, idx) {
+        // tail will move away unless growing
+        if (idx === s.body.length - 1 && s.grow === 0) return;
+        g[c.x][c.y] = true;
+      });
     });
-    return blocked;
+    return g;
   }
 
-  function bfsFirstStep(start, blocked, targets) {
-    var visited = [];
-    for (var y = 0; y < N; y++) visited.push(new Array(N).fill(false));
+  function inBounds(x, y) { return x >= 0 && y >= 0 && x < N && y < N; }
+
+  function bfsFirstStep(s, grid) {
+    var head = s.body[0];
+    var visited = {};
     var queue = [];
-    var head = 0;
-    visited[start.y][start.x] = true;
-    for (var d = 0; d < 4; d++) {
-      var nx = start.x + DIR_LIST[d].x, ny = start.y + DIR_LIST[d].y;
-      if (!inBounds(nx, ny) || blocked[ny][nx] || visited[ny][nx]) continue;
-      visited[ny][nx] = true;
-      queue.push({ x: nx, y: ny, first: DIR_LIST[d] });
+    visited[head.x + "," + head.y] = true;
+    for (var i = 0; i < DIR_LIST.length; i++) {
+      var d = DIR_LIST[i];
+      if (d.x === -s.dir.x && d.y === -s.dir.y) continue;
+      var nx = head.x + d.x, ny = head.y + d.y;
+      if (!inBounds(nx, ny) || grid[nx][ny]) continue;
+      var k = nx + "," + ny;
+      if (visited[k]) continue;
+      visited[k] = true;
+      queue.push({ x: nx, y: ny, first: d });
     }
-    while (head < queue.length) {
-      var cur = queue[head++];
-      for (var t = 0; t < targets.length; t++) {
-        if (cur.x === targets[t].x && cur.y === targets[t].y) return cur.first;
-      }
-      for (var k = 0; k < 4; k++) {
-        var ax = cur.x + DIR_LIST[k].x, ay = cur.y + DIR_LIST[k].y;
-        if (!inBounds(ax, ay) || blocked[ay][ax] || visited[ay][ax]) continue;
-        visited[ay][ax] = true;
+    var qi = 0;
+    while (qi < queue.length) {
+      var cur = queue[qi++];
+      if (foodAt(cur.x, cur.y) >= 0) return cur.first;
+      for (var j = 0; j < DIR_LIST.length; j++) {
+        var dd = DIR_LIST[j];
+        var ax = cur.x + dd.x, ay = cur.y + dd.y;
+        if (!inBounds(ax, ay) || grid[ax][ay]) continue;
+        var kk = ax + "," + ay;
+        if (visited[kk]) continue;
+        visited[kk] = true;
         queue.push({ x: ax, y: ay, first: cur.first });
       }
     }
     return null;
   }
 
-  function floodCount(sx, sy, blocked) {
-    var visited = [];
-    for (var y = 0; y < N; y++) visited.push(new Array(N).fill(false));
+  function floodCount(sx, sy, grid) {
+    var seen = {};
     var stack = [{ x: sx, y: sy }];
-    visited[sy][sx] = true;
+    seen[sx + "," + sy] = true;
     var count = 0;
     while (stack.length) {
       var c = stack.pop();
       count++;
-      for (var k = 0; k < 4; k++) {
-        var nx = c.x + DIR_LIST[k].x, ny = c.y + DIR_LIST[k].y;
-        if (!inBounds(nx, ny) || blocked[ny][nx] || visited[ny][nx]) continue;
-        visited[ny][nx] = true;
+      for (var i = 0; i < DIR_LIST.length; i++) {
+        var nx = c.x + DIR_LIST[i].x, ny = c.y + DIR_LIST[i].y;
+        if (!inBounds(nx, ny) || grid[nx][ny]) continue;
+        var k = nx + "," + ny;
+        if (seen[k]) continue;
+        seen[k] = true;
         stack.push({ x: nx, y: ny });
       }
     }
     return count;
   }
 
-  function cpuChoose(snake) {
-    var head = snake.body[0];
-    var other = snakes[snake.id === 1 ? 1 : 0];
-    var blocked = buildBlocked(true);
-
-    // cells the other head could move into next tick (avoid head-to-head risk)
-    var danger = [];
-    if (other.alive) {
-      var oh = other.body[0];
-      DIR_LIST.forEach(function (d) {
-        if (opposite(d, other.dir)) return;
-        danger.push({ x: oh.x + d.x, y: oh.y + d.y });
-      });
+  function aiChoose(s) {
+    var grid = blockedGrid(s);
+    var head = s.body[0];
+    var step = bfsFirstStep(s, grid);
+    if (step) {
+      // verify the step leaves some room to move
+      var nx = head.x + step.x, ny = head.y + step.y;
+      var room = floodCount(nx, ny, grid);
+      if (room > s.body.length) return step;
     }
-    function isDanger(x, y) {
-      for (var i = 0; i < danger.length; i++) {
-        if (danger[i].x === x && danger[i].y === y) return true;
-      }
-      return false;
+    var best = null, bestSpace = -1;
+    for (var i = 0; i < DIR_LIST.length; i++) {
+      var d = DIR_LIST[i];
+      if (d.x === -s.dir.x && d.y === -s.dir.y) continue;
+      var ax = head.x + d.x, ay = head.y + d.y;
+      if (!inBounds(ax, ay) || grid[ax][ay]) continue;
+      var space = floodCount(ax, ay, grid);
+      if (space > bestSpace) { bestSpace = space; best = d; }
     }
-
-    // legal, safe moves
-    var safe = [];
-    DIR_LIST.forEach(function (d) {
-      if (opposite(d, snake.dir)) return;
-      var nx = head.x + d.x, ny = head.y + d.y;
-      if (!inBounds(nx, ny) || blocked[ny][nx]) return;
-      safe.push({ dir: d, x: nx, y: ny, risky: isDanger(nx, ny) });
-    });
-    if (safe.length === 0) return snake.dir;
-
-    var preferred = safe.filter(function (m) { return !m.risky; });
-    var pool = preferred.length ? preferred : safe;
-
-    // BFS to nearest food
-    var blockedForPath = blocked.map(function (r) { return r.slice(); });
-    var step = bfsFirstStep(head, blockedForPath, foods);
-    if (step && !opposite(step, snake.dir)) {
-      var pick = null;
-      for (var i = 0; i < pool.length; i++) {
-        if (pool[i].dir === step) { pick = pool[i]; break; }
-      }
-      if (pick) {
-        // make sure it doesn't trap us in a tiny pocket
-        var b2 = blocked.map(function (r) { return r.slice(); });
-        b2[head.y][head.x] = true;
-        var space = floodCount(pick.x, pick.y, b2);
-        if (space >= snake.body.length + 2) return pick.dir;
-      }
+    if (best) return best;
+    if (step) return step;
+    for (var k = 0; k < DIR_LIST.length; k++) {
+      var dk = DIR_LIST[k];
+      if (dk.x !== -s.dir.x || dk.y !== -s.dir.y) return dk;
     }
-
-    // fallback: most free space
-    var best = pool[0], bestSpace = -1;
-    pool.forEach(function (m) {
-      var b3 = blocked.map(function (r) { return r.slice(); });
-      b3[head.y][head.x] = true;
-      var sp = floodCount(m.x, m.y, b3);
-      if (sp > bestSpace) { bestSpace = sp; best = m; }
-    });
-    return best.dir;
+    return s.dir;
   }
 
   // ---------- Game loop ----------
   function tick() {
-    if (state !== 'playing') return;
+    if (state !== "playing") return;
 
     // choose directions
     snakes.forEach(function (s) {
+      if (!s.alive) return;
       if (s.cpu) {
-        s.dir = cpuChoose(s);
+        s.dir = aiChoose(s);
       } else if (s.queue.length) {
-        var nd = s.queue.shift();
-        if (!opposite(nd, s.dir)) s.dir = nd;
+        s.dir = s.queue.shift();
       }
     });
 
     // compute new heads
     var newHeads = snakes.map(function (s) {
+      if (!s.alive) return null;
       return { x: s.body[0].x + s.dir.x, y: s.body[0].y + s.dir.y };
     });
 
-    // determine food eaten
-    var eaten = snakes.map(function (s, i) {
-      for (var f = 0; f < foods.length; f++) {
-        if (same(foods[f], newHeads[i])) return f;
-      }
-      return -1;
-    });
-
-    // collisions (evaluated against bodies after this tick's movement)
     var dead = [false, false];
+
     snakes.forEach(function (s, i) {
+      if (!s.alive) return;
       var h = newHeads[i];
       if (!inBounds(h.x, h.y)) { dead[i] = true; return; }
-      snakes.forEach(function (o, j) {
-        var len = o.body.length;
-        // tail vacates unless growing (or about to grow by eating)
-        var tailFree = (o.grow === 0 && eaten[j] === -1);
-        for (var k = 0; k < len; k++) {
-          if (k === len - 1 && tailFree) continue;
-          if (same(o.body[k], h)) { dead[i] = true; return; }
+      // collision with bodies (tails move away unless growing)
+      snakes.forEach(function (o) {
+        if (!o.alive) return;
+        for (var j = 0; j < o.body.length; j++) {
+          var isTail = j === o.body.length - 1;
+          if (isTail && o.grow === 0) continue;
+          if (o.body[j].x === h.x && o.body[j].y === h.y) dead[i] = true;
         }
       });
     });
-    // head to head
-    if (same(newHeads[0], newHeads[1])) { dead[0] = true; dead[1] = true; }
 
-    // apply movement
+    // head-on collision
+    if (snakes[0].alive && snakes[1].alive &&
+        newHeads[0].x === newHeads[1].x && newHeads[0].y === newHeads[1].y) {
+      dead[0] = true;
+      dead[1] = true;
+    }
+
+    // move surviving snakes
+    var ate = false;
     snakes.forEach(function (s, i) {
-      if (dead[i]) { s.alive = false; return; }
+      if (!s.alive || dead[i]) return;
       s.body.unshift(newHeads[i]);
-      if (eaten[i] !== -1) {
+      var fi = foodAt(newHeads[i].x, newHeads[i].y);
+      if (fi >= 0) {
+        foods.splice(fi, 1);
         s.score++;
         s.grow += 1;
+        ate = true;
       }
       if (s.grow > 0) s.grow--;
       else s.body.pop();
     });
 
-    // replace eaten food
-    var toRemove = eaten.filter(function (e, i) { return e !== -1 && !dead[i]; });
-    if (toRemove.length) {
-      var uniq = toRemove.filter(function (v, i, a) { return a.indexOf(v) === i; })
-        .sort(function (a, b) { return b - a; });
-      uniq.forEach(function (idx) { foods.splice(idx, 1); });
-      for (var n = 0; n < uniq.length; n++) spawnFood();
-    }
-    while (foods.length < 2 && foods.length < 2) {
-      var before = foods.length;
-      spawnFood();
-      if (foods.length === before) break;
+    snakes.forEach(function (s, i) { if (dead[i]) s.alive = false; });
+
+    if (ate) {
+      while (foods.length < 2) {
+        var before = foods.length;
+        spawnFood();
+        if (foods.length === before) break;
+      }
+      updateScores();
     }
 
-    updateScores();
     draw();
 
     if (!snakes[0].alive || !snakes[1].alive) endGame();
@@ -437,119 +373,112 @@
 
   function endGame() {
     clearInterval(timer);
-    timer = null;
-    state = 'over';
+    state = "over";
     var a = snakes[0], b = snakes[1];
-    var html;
-    if (!a.alive && !b.alive) {
-      html = 'Draw!';
-    } else if (a.alive) {
-      html = '<span class="p1c">' + playerName(a) + ' (P1) wins!</span>';
-    } else {
-      html = '<span class="p2c">' + playerName(b) + ' (P2) wins!</span>';
-    }
-    resultEl.innerHTML = html;
-    finalEl.innerHTML =
-      '<span class="p1c">' + playerName(a) + ' (P1): ' + a.score + '</span><br>' +
-      '<span class="p2c">' + playerName(b) + ' (P2): ' + b.score + '</span>';
-    overEl.classList.remove('hidden');
+    var name = function (s) {
+      return s.cpu ? "CPU " + (s.id === 1 ? "P1 (green)" : "P2 (blue)")
+                   : (s.id === 1 ? "Player 1 (green)" : "Player 2 (blue)");
+    };
+    var res;
+    if (!a.alive && !b.alive) res = "Draw!";
+    else if (!a.alive) res = name(b) + " wins!";
+    else res = name(a) + " wins!";
+    document.getElementById("result").textContent = res;
+    document.getElementById("final").textContent =
+      "Final scores - P1: " + a.score + "  |  P2: " + b.score;
+    overEl.classList.remove("hidden");
   }
-
-  function playerName(s) { return s.cpu ? 'CPU' : 'Human'; }
 
   // ---------- Rendering ----------
   function draw() {
-    ctx.fillStyle = '#161a22';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.strokeStyle = '#1e2430';
+    ctx.fillStyle = "#171a21";
+    ctx.fillRect(0, 0, 600, 600);
+    ctx.strokeStyle = "#1e222b";
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (var i = 1; i < N; i++) {
       ctx.moveTo(i * CELL + 0.5, 0);
-      ctx.lineTo(i * CELL + 0.5, N * CELL);
+      ctx.lineTo(i * CELL + 0.5, 600);
       ctx.moveTo(0, i * CELL + 0.5);
-      ctx.lineTo(N * CELL, i * CELL + 0.5);
+      ctx.lineTo(600, i * CELL + 0.5);
     }
     ctx.stroke();
 
+    ctx.fillStyle = "#ff5a5f";
     foods.forEach(function (f) {
-      ctx.fillStyle = '#ff4d4d';
       ctx.beginPath();
       ctx.arc(f.x * CELL + CELL / 2, f.y * CELL + CELL / 2, CELL / 2 - 3, 0, Math.PI * 2);
       ctx.fill();
     });
 
     snakes.forEach(function (s) {
-      for (var k = s.body.length - 1; k >= 0; k--) {
-        var seg = s.body[k];
-        ctx.globalAlpha = s.alive ? 1 : 0.45;
-        ctx.fillStyle = k === 0 ? s.headColor : s.color;
-        ctx.fillRect(seg.x * CELL + 1, seg.y * CELL + 1, CELL - 2, CELL - 2);
-      }
+      s.body.forEach(function (c, idx) {
+        ctx.globalAlpha = s.alive ? 1 : 0.35;
+        ctx.fillStyle = idx === 0 ? s.headColor : s.color;
+        ctx.fillRect(c.x * CELL + 1, c.y * CELL + 1, CELL - 2, CELL - 2);
+      });
       ctx.globalAlpha = 1;
     });
   }
 
   // ---------- Input ----------
-  var KEYMAP_WASD = { KeyW: DIRS.up, KeyS: DIRS.down, KeyA: DIRS.left, KeyD: DIRS.right };
-  var KEYMAP_ARROWS = { ArrowUp: DIRS.up, ArrowDown: DIRS.down, ArrowLeft: DIRS.left, ArrowRight: DIRS.right };
+  var KEYMAP = {
+    w: [0, DIRS.up], s: [0, DIRS.down], a: [0, DIRS.left], d: [0, DIRS.right],
+    ArrowUp: [1, DIRS.up], ArrowDown: [1, DIRS.down],
+    ArrowLeft: [1, DIRS.left], ArrowRight: [1, DIRS.right]
+  };
 
-  function queueDir(snake, d) {
-    var last = snake.queue.length ? snake.queue[snake.queue.length - 1] : snake.dir;
-    if (same(last, d) || opposite(last, d)) return;
-    if (snake.queue.length >= 2) return;
-    snake.queue.push(d);
+  function queueDir(idx, d) {
+    var s = snakes[idx];
+    if (!s || !s.alive || s.cpu) return;
+    var last = s.queue.length ? s.queue[s.queue.length - 1] : s.dir;
+    if (d.x === -last.x && d.y === -last.y) return;
+    if (d.x === last.x && d.y === last.y) return;
+    if (s.queue.length < 3) s.queue.push(d);
   }
 
-  function togglePause() {
-    if (state === 'playing') {
-      state = 'paused';
-      pauseEl.classList.remove('hidden');
-    } else if (state === 'paused') {
-      state = 'playing';
-      pauseEl.classList.add('hidden');
-    }
-  }
+  document.addEventListener("keydown", function (e) {
+    var key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key.indexOf("Arrow") === 0 || key === " ") e.preventDefault();
 
-  window.addEventListener('keydown', function (e) {
-    var code = e.code;
-    if (KEYMAP_ARROWS[code] || code === 'Space') e.preventDefault();
-
-    if (state === 'menu') {
-      if (code === 'Digit1' || code === 'Numpad1') startGame(1);
-      else if (code === 'Digit2' || code === 'Numpad2') startGame(2);
-      else if (code === 'Digit3' || code === 'Numpad3') startGame(3);
+    if (state === "menu") {
+      if (key === "1") startGame(1);
+      else if (key === "2") startGame(2);
+      else if (key === "3") startGame(3);
       return;
     }
-
-    if (state === 'over') {
-      if (code === 'Space' || code === 'Enter') startGame(mode);
-      else if (code === 'KeyM' || code === 'Escape') showMenu();
+    if (state === "over") {
+      if (key === "Enter" || key === " ") startGame(mode);
+      else if (key === "m") showMenu();
       return;
     }
-
-    if (code === 'KeyP') { togglePause(); return; }
-    if (code === 'KeyM' || code === 'Escape') { showMenu(); return; }
-    if (state !== 'playing') return;
-
-    var p1 = snakes[0], p2 = snakes[1];
-    if (mode === 1) {
-      if (KEYMAP_WASD[code]) queueDir(p1, KEYMAP_WASD[code]);
-      else if (KEYMAP_ARROWS[code]) queueDir(p2, KEYMAP_ARROWS[code]);
-    } else if (mode === 2) {
-      var d = KEYMAP_WASD[code] || KEYMAP_ARROWS[code];
-      if (d) queueDir(p1, d);
+    if (key === "p") {
+      if (state === "playing") {
+        state = "paused";
+        pauseEl.classList.remove("hidden");
+      } else if (state === "paused") {
+        state = "playing";
+        pauseEl.classList.add("hidden");
+      }
+      return;
+    }
+    if (state === "playing" && KEYMAP[key]) {
+      queueDir(KEYMAP[key][0], KEYMAP[key][1]);
     }
   });
 
-  Array.prototype.forEach.call(document.querySelectorAll('.btn'), function (btn) {
-    btn.addEventListener('click', function () {
-      startGame(parseInt(btn.getAttribute('data-mode'), 10));
-      btn.blur();
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-mode]"), function (b) {
+    b.addEventListener("click", function () {
+      startGame(parseInt(b.getAttribute("data-mode"), 10));
+      b.blur();
     });
   });
 
+  // initial render
+  snakes = [
+    makeSnake(1, 5, DIRS.right, "#2fb34a", "#7dff94", false),
+    makeSnake(2, 24, DIRS.left, "#2f7fd6", "#8ec5ff", false)
+  ];
   draw();
 })();
 </script>

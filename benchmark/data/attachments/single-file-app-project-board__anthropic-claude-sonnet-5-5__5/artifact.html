@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROJECT BOARD MINI</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--text:#1f2937;--muted:#6b7280;--primary:#4f46e5;--primary-d:#4338ca;--border:#e5e7eb;--danger:#dc2626;--ok:#16a34a;--warn:#d97706}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.45}
+a{color:var(--primary);text-decoration:none}
+a:hover{text-decoration:underline}
+nav{background:#111827;color:#fff;display:flex;align-items:center;gap:8px;padding:0 20px;flex-wrap:wrap;position:sticky;top:0;z-index:10}
+nav .brand{font-weight:800;letter-spacing:1px;margin-right:16px;padding:14px 0}
+nav a{color:#d1d5db;padding:14px 12px;font-size:14px;border-bottom:3px solid transparent}
+nav a:hover{text-decoration:none;color:#fff}
+nav a.active{color:#fff;border-bottom-color:var(--primary)}
+main{max-width:1200px;margin:0 auto;padding:24px 20px}
+h1{margin:0 0 16px;font-size:26px}
+h2{font-size:18px;margin:24px 0 10px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.grid{display:grid;gap:16px}
+.cards{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.pgrid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.stat .n{font-size:32px;font-weight:700}
+.stat .l{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.5px}
+.stat.bad .n{color:var(--danger)}
+.stat.good .n{color:var(--ok)}
+.btn{display:inline-block;background:var(--primary);color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:14px;cursor:pointer;font-family:inherit}
+.btn:hover{background:var(--primary-d);text-decoration:none}
+.btn.sec{background:#fff;color:var(--text);border:1px solid var(--border)}
+.btn.sec:hover{background:#f3f4f6}
+.btn.danger{background:var(--danger)}
+.btn.sm{padding:4px 8px;font-size:12px}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font:inherit;background:#fff}
+input:focus,select:focus,textarea:focus{outline:2px solid #c7d2fe;border-color:var(--primary)}
+label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+.field{margin-bottom:14px}
+.field.err input,.field.err select,.field.err textarea{border-color:var(--danger)}
+.errmsg{color:var(--danger);font-size:12px;margin-top:3px}
+.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+@media(max-width:640px){.formgrid{grid-template-columns:1fr}}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#e5e7eb;color:#374151}
+.b-Urgent{background:#fee2e2;color:#991b1b}.b-High{background:#ffedd5;color:#9a3412}.b-Medium{background:#fef9c3;color:#854d0e}.b-Low{background:#dcfce7;color:#166534}
+.b-Active{background:#dcfce7;color:#166534}.b-Planning{background:#e0e7ff;color:#3730a3}.b-OnHold{background:#fef3c7;color:#92400e}.b-Completed{background:#e5e7eb;color:#374151}
+.muted{color:var(--muted);font-size:13px}
+.progress{height:8px;background:#e5e7eb;border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.progress div{height:100%;background:var(--primary)}
+.overdue{color:var(--danger);font-weight:600}
+.empty{text-align:center;padding:36px 16px;color:var(--muted);background:#fff;border:2px dashed var(--border);border-radius:10px}
+.kanban{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:14px;overflow-x:auto}
+.col{background:#e9ecf5;border-radius:10px;padding:10px;min-height:150px}
+.col h3{margin:0 0 10px;font-size:14px;display:flex;justify-content:space-between}
+.col h3 span{background:#fff;border-radius:99px;padding:0 8px}
+.tcard{background:#fff;border-radius:8px;padding:10px;margin-bottom:10px;border:1px solid var(--border);border-left:4px solid #9ca3af}
+.tcard.od{border-left-color:var(--danger);background:#fff5f5}
+.tcard .t{font-weight:600;margin-bottom:4px;word-break:break-word}
+.tcard .ctl{display:flex;gap:4px;margin-top:8px;align-items:center}
+.tcard .ctl select{padding:3px;font-size:12px}
+.colempty{color:var(--muted);font-size:13px;text-align:center;padding:16px 4px}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border);font-size:14px}
+th{background:#f9fafb;font-size:12px;text-transform:uppercase;color:var(--muted)}
+.tablewrap{overflow-x:auto}
+.filters{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:10px;margin-bottom:16px}
+@media(max-width:800px){.filters{grid-template-columns:1fr 1fr}}
+.overlay{position:fixed;inset:0;background:rgba(17,24,39,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.dialog{background:#fff;border-radius:10px;padding:20px;max-width:420px;width:100%}
+.dialog h3{margin:0 0 8px}
+.dialog .row{justify-content:flex-end;margin-top:16px}
+#toasts{position:fixed;right:16px;bottom:16px;z-index:100;display:flex;flex-direction:column;gap:8px}
+.toast{background:#111827;color:#fff;padding:10px 16px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.2);border-left:4px solid var(--ok);font-size:14px}
+.toast.error{border-left-color:var(--danger)}
+ul.plain{list-style:none;margin:0;padding:0}
+ul.plain li{padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+ul.plain li:last-child{border:0}
+</style>
+</head>
+<body>
+<nav>
+<span class="brand">PROJECT BOARD MINI</span>
+<a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+<a href="#/projects" data-nav="projects">Projects</a>
+<a href="#/tasks" data-nav="tasks">Tasks</a>
+<a href="#/settings" data-nav="settings">Settings</a>
+</nav>
+<main id="app"></main>
+<div id="toasts"></div>
+<script>
+(function(){
+'use strict';
+var KEY='pbm_data';
+var STATUSES=[['todo','Todo'],['inprogress','In Progress'],['review','Review'],['done','Done']];
+var PRIORITIES=['Low','Medium','High','Urgent'];
+var PSTATUS=['Planning','Active','On Hold','Completed'];
+var data={projects:[],tasks:[]};
+var app=document.getElementById('app');
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function uid(p){return p+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);}
+function pad(n){return n<10?'0'+n:''+n;}
+function fmt(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+function today(){return fmt(new Date());}
+function rel(n){var d=new Date();d.setDate(d.getDate()+n);return fmt(d);}
+function statusLabel(s){for(var i=0;i<STATUSES.length;i++)if(STATUSES[i][0]===s)return STATUSES[i][1];return s;}
+function isOverdue(t){return t.status!=='done'&&t.due&&t.due<today();}
+function getProject(id){for(var i=0;i<data.projects.length;i++)if(data.projects[i].id===id)return data.projects[i];return null;}
+function getTask(id){for(var i=0;i<data.tasks.length;i++)if(data.tasks[i].id===id)return data.tasks[i];return null;}
+function pname(id){var p=getProject(id);return p?p.name:'(none)';}
+function dstr(s){return s?esc(s):'—';}
+
+function seed(){
+var now=Date.now();
+var projects=[
+{id:'p1',name:'Website Redesign',description:'Refresh the marketing site with a new brand look and faster pages.',status:'Active',client:'Acme Corp',start:rel(-30),due:rel(20)},
+{id:'p2',name:'Mobile App Launch',description:'Ship v1 of the customer mobile app to both app stores.',status:'Active',client:'Globex',start:rel(-45),due:rel(-3)},
+{id:'p3',name:'Data Migration',description:'Move legacy CRM records into the new platform.',status:'On Hold',client:'Initech',start:rel(-10),due:rel(60)},
+{id:'p4',name:'Brand Guidelines',description:'Produce a complete brand guidelines document.',status:'Planning',client:'Umbrella Ltd',start:rel(5),due:rel(45)}
+];
+function T(i,title,desc,pid,who,pri,st,due){return {id:'t'+i,title:title,description:desc,projectId:pid,assignee:who,priority:pri,status:st,due:due,created:now-i*3600000,updated:now-i*3600000};}
+var tasks=[
+T(1,'Design homepage mockups','Create three layout options for review.','p1','Alice','High','done',rel(-12)),
+T(2,'Build responsive navigation','Mobile-first nav with dropdowns.','p1','Bob','Medium','inprogress',rel(4)),
+T(3,'Optimize image assets','Compress and convert to WebP.','p1','Carol','Low','todo',rel(10)),
+T(4,'Content audit','Review all existing pages for relevance.','p1','Alice','Medium','review',rel(-2)),
+T(5,'Submit to App Store','Prepare screenshots and metadata.','p2','Dave','Urgent','inprogress',rel(-5)),
+T(6,'Fix login crash on Android','Crash on API 28 devices.','p2','Eve','Urgent','todo',rel(-1)),
+T(7,'Push notification setup','Configure FCM and APNs.','p2','Dave','High','review',rel(2)),
+T(8,'Write release notes','Summarize v1 features.','p2','Bob','Low','done',rel(-8)),
+T(9,'Map legacy fields','Document field mapping for contacts.','p3','Carol','High','todo',rel(14)),
+T(10,'Run test migration','Dry run with 1000 records.','p3','Eve','Medium','todo',rel(-4)),
+T(11,'Collect brand assets','Logos, fonts, and colors.','p4','Alice','Medium','todo',rel(12)),
+T(12,'Draft tone of voice section','Outline voice and messaging principles.','p4','Bob','Low','inprogress',rel(25)),
+T(13,'Stakeholder interviews','Interview five key stakeholders.','p4','Carol','High','done',rel(-1))
+];
+return {projects:projects,tasks:tasks};
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){toast('Could not save data','error');}}
+function validShape(d){
+if(!d||typeof d!=='object'||!Array.isArray(d.projects)||!Array.isArray(d.tasks))return false;
+for(var i=0;i<d.projects.length;i++){var p=d.projects[i];if(!p||typeof p!=='object'||typeof p.id!=='string'||typeof p.name!=='string')return false;}
+for(var j=0;j<d.tasks.length;j++){var t=d.tasks[j];if(!t||typeof t!=='object'||typeof t.id!=='string'||typeof t.title!=='string'||typeof t.projectId!=='string')return false;}
+return true;
+}
+function load(){
+var raw=null;
+try{raw=localStorage.getItem(KEY);}catch(e){}
+if(raw){try{var d=JSON.parse(raw);if(validShape(d)){data=d;return;}}catch(e){}}
+data=seed();save();
+}
+function normalize(d){
+var now=Date.now();
+d.projects.forEach(function(p){p.description=p.description||'';p.status=PSTATUS.indexOf(p.status)>=0?p.status:'Planning';p.client=p.client||'';p.start=p.start||'';p.due=p.due||'';});
+d.tasks.forEach(function(t){t.description=t.description||'';t.assignee=t.assignee||'';t.priority=PRIORITIES.indexOf(t.priority)>=0?t.priority:'Medium';
+if(!STATUSES.some(function(s){return s[0]===t.status;}))t.status='todo';
+t.due=t.due||'';t.created=t.created||now;t.updated=t.updated||t.created;});
+return d;
+}
+
+function toast(msg,type){
+var box=document.getElementById('toasts');
+var el=document.createElement('div');
+el.className='toast'+(type==='error'?' error':'');
+el.textContent=msg;
+box.appendChild(el);
+setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el);},3500);
+}
+function confirmDialog(title,msg,okLabel,onOk){
+var ov=document.createElement('div');
+ov.className='overlay';
+ov.innerHTML='<div class="dialog" role="dialog" aria-modal="true"><h3>'+esc(title)+'</h3><div class="muted">'+esc(msg)+'</div><div class="row"><button class="btn sec" data-a="no">Cancel</button><button class="btn danger" data-a="yes">'+esc(okLabel||'Confirm')+'</button></div></div>';
+function close(){document.removeEventListener('keydown',key);if(ov.parentNode)ov.parentNode.removeChild(ov);}
+function key(e){if(e.key==='Escape')close();}
+ov.addEventListener('click',function(e){
+var a=e.target.getAttribute&&e.target.getAttribute('data-a');
+if(a==='yes'){close();onOk();}else if(a==='no'||e.target===ov)close();
+});
+document.addEventListener('keydown',key);
+document.body.appendChild(ov);
+var b=ov.querySelector('[data-a="no"]');if(b)b.focus();
+}
+
+function badge(cls,text){return '<span class="badge b-'+esc(String(cls).replace(/\s/g,''))+'">'+esc(text)+'</span>';}
+function opts(list,sel,labelFn){return list.map(function(v){var val=Array.isArray(v)?v[0]:v;var lab=Array.isArray(v)?v[1]:v;return '<option value="'+esc(val)+'"'+(val===sel?' selected':'')+'>'+esc(lab)+'</option>';}).join('');}
+function projOpts(sel,blank){return (blank?'<option value="">'+esc(blank)+'</option>':'')+data.projects.map(function(p){return '<option value="'+esc(p.id)+'"'+(p.id===sel?' selected':'')+'>'+esc(p.name)+'</option>';}).join('');}
+function fieldErr(msg){return msg?'<div class="errmsg">'+esc(msg)+'</div>':'';}
+
+function taskRow(t){
+return '<li><div><a href="#/task/'+esc(t.id)+'">'+esc(t.title)+'</a><div class="muted">'+esc(pname(t.projectId))+' · '+esc(statusLabel(t.status))+'</div></div><div>'+badge(t.priority,t.priority)+' <span class="'+(isOverdue(t)?'overdue':'muted')+'">'+(t.due?'Due '+esc(t.due):'No due date')+'</span></div></li>';
+}
+
+function viewDashboard(){
+var open=data.tasks.filter(function(t){return t.status!=='done';}).length;
+var od=data.tasks.filter(isOverdue).length;
+var done=data.tasks.filter(function(t){return t.status==='done';}).length;
+var recent=data.tasks.slice().sort(function(a,b){return (b.updated||b.created||0)-(a.updated||a.created||0);}).slice(0,6);
+app.innerHTML='<h1>Dashboard</h1><div class="grid cards">'+
+'<div class="card stat"><div class="n">'+data.projects.length+'</div><div class="l">Total projects</div></div>'+
+'<div class="card stat"><div class="n">'+open+'</div><div class="l">Open tasks</div></div>'+
+'<div class="card stat bad"><div class="n">'+od+'</div><div class="l">Overdue tasks</div></div>'+
+'<div class="card stat good"><div class="n">'+done+'</div><div class="l">Completed tasks</div></div></div>'+
+'<h2>Recent tasks</h2><div class="card">'+(recent.length?'<ul class="plain">'+recent.map(taskRow).join('')+'</ul>':'<div class="empty">No tasks yet. <a href="#/task/new">Create one</a></div>')+'</div>';
+}
+
+function projectForm(p,errors){
+errors=errors||{};
+p=p||{};
+function f(name,label,input){return '<div class="field'+(errors[name]?' err':'')+'"><label for="pf_'+name+'">'+label+'</label>'+input+fieldErr(errors[name])+'</div>';}
+return '<form id="pform" novalidate><div class="formgrid">'+
+f('name','Name *','<input id="pf_name" name="name" value="'+esc(p.name)+'">')+
+f('client','Client *','<input id="pf_client" name="client" value="'+esc(p.client)+'">')+
+f('start','Start date *','<input id="pf_start" type="date" name="start" value="'+esc(p.start)+'">')+
+f('due','Due date *','<input id="pf_due" type="date" name="due" value="'+esc(p.due)+'">')+
+f('status','Status','<select id="pf_status" name="status">'+opts(PSTATUS,p.status||'Planning')+'</select>')+
+'</div>'+f('description','Description','<textarea id="pf_description" name="description" rows="3">'+esc(p.description)+'</textarea>')+
+'<div class="row"><button class="btn" type="submit">Save project</button><button class="btn sec" type="button" data-cancel>Cancel</button></div></form>';
+}
+function openProjectModal(id,prefill,errors){
+var existing=id?getProject(id):null;
+if(id&&!existing){toast('Project not found','error');return;}
+var old=document.getElementById('pmodal');if(old)old.parentNode.removeChild(old);
+var ov=document.createElement('div');
+ov.className='overlay';ov.id='pmodal';
+ov.innerHTML='<div class="dialog" style="max-width:620px;max-height:90vh;overflow:auto"><h3>'+(existing?'Edit project':'New project')+'</h3>'+projectForm(prefill||existing,errors)+'</div>';
+function close(){document.removeEventListener('keydown',key);if(ov.parentNode)ov.parentNode.removeChild(ov);}
+function key(e){if(e.key==='Escape')close();}
+document.addEventListener('keydown',key);
+ov.addEventListener('click',function(e){if(e.target===ov||e.target.hasAttribute('data-cancel'))close();});
+ov.querySelector('#pform').addEventListener('submit',function(e){
+e.preventDefault();
+var fm=e.target;
+var v={name:fm.name.value.trim(),client:fm.client.value.trim(),start:fm.start.value,due:fm.due.value,status:fm.status.value,description:fm.description.value.trim()};
+var er={};
+if(!v.name)er.name='Name is required';
+if(!v.client)er.client='Client is required';
+if(!v.start)er.start='Start date is required';
+if(!v.due)er.due='Due date is required';
+if(v.start&&v.due&&v.due<v.start)er.due='Due date must be on or after start date';
+if(Object.keys(er).length){close();openProjectModal(id,v,er);return;}
+if(existing){existing.name=v.name;existing.client=v.client;existing.start=v.start;existing.due=v.due;existing.status=v.status;existing.description=v.description;toast('Project updated');}
+else{data.projects.push({id:uid('p'),name:v.name,client:v.client,start:v.start,due:v.due,status:v.status,description:v.description});toast('Project created');}
+save();close();route();
+});
+document.body.appendChild(ov);
+var first=ov.querySelector('.field.err input')||ov.querySelector('input');if(first)first.focus();
+}
+function progressOf(pid){
+var ts=data.tasks.filter(function(t){return t.projectId===pid;});
+if(!ts.length)return {pct:0,total:0,done:0};
+var d=ts.filter(function(t){return t.status==='done';}).length;
+return {pct:Math.round(d/ts.length*100),total:ts.length,done:d};
+}
+function deleteProject(id){
+var p=getProject(id);if(!p)return;
+confirmDialog('Delete project','Delete "'+p.name+'" and all of its tasks? This cannot be undone.','Delete',function(){
+data.projects=data.projects.filter(function(x){return x.id!==id;});
+data.tasks=data.tasks.filter(function(t){return t.projectId!==id;});
+save();toast('Project deleted');
+if(/^#\/project\//.test(location.hash))location.hash='#/projects';else route();
+});
+}
+
+function viewProjects(){
+var h='<div class="row between"><h1>Projects</h1><button class="btn" data-act="newproj">+ New project</button></div>';
+if(!data.projects.length)h+='<div class="empty">No projects yet. Create your first project to get started.</div>';
+else h+='<div class="grid pgrid">'+data.projects.map(function(p){
+var pr=progressOf(p.id);
+return '<div class="card"><div class="row between"><h3 style="margin:0"><a href="#/project/'+esc(p.id)+'">'+esc(p.name)+'</a></h3>'+badge(p.status,p.status)+'</div>'+
+'<div class="muted" style="margin:6px 0">'+esc(p.client)+'</div><div style="font-size:14px">'+esc(p.description)+'</div>'+
+'<div class="progress"><div style="width:'+pr.pct+'%"></div></div><div class="muted">'+pr.done+'/'+pr.total+' tasks done ('+pr.pct+'%)</div>'+
+'<div class="muted">'+dstr(p.start)+' → '+dstr(p.due)+'</div>'+
+'<div class="row" style="margin-top:10px"><a class="btn sm" href="#/project/'+esc(p.id)+'">Open</a><button class="btn sm sec" data-act="editproj" data-id="'+esc(p.id)+'">Edit</button><button class="btn sm danger" data-act="delproj" data-id="'+esc(p.id)+'">Delete</button></div></div>';
+}).join('')+'</div>';
+app.innerHTML=h;
+}
+
+function viewProject(id){
+var p=getProject(id);
+if(!p){app.innerHTML='<div class="empty"><h2>Project not found</h2><a href="#/projects">Back to projects</a></div>';return;}
+var pr=progressOf(p.id);
+var h='<div class="card"><div class="row between"><div><h1 style="margin:0">'+esc(p.name)+'</h1><div class="muted">Client: '+esc(p.client)+' · '+dstr(p.start)+' → '+dstr(p.due)+'</div></div>'+
+'<div class="row">'+badge(p.status,p.status)+'<a class="btn" href="#/task/new?project='+esc(p.id)+'">+ Add task</a><button class="btn sec" data-act="editproj" data-id="'+esc(p.id)+'">Edit</button><button class="btn danger" data-act="delproj" data-id="'+esc(p.id)+'">Delete</button></div></div>'+
+'<p>'+esc(p.description)+'</p><div class="progress"><div style="width:'+pr.pct+'%"></div></div><div class="muted">'+pr.done+'/'+pr.total+' tasks done</div></div>'+
+'<h2>Board</h2><div class="kanban">';
+STATUSES.forEach(function(s,idx){
+var ts=data.tasks.filter(function(t){return t.projectId===p.id&&t.status===s[0];});
+h+='<div class="col"><h3>'+esc(s[1])+'<span>'+ts.length+'</span></h3>';
+if(!ts.length)h+='<div class="colempty">No tasks</div>';
+ts.forEach(function(t){
+h+='<div class="tcard'+(isOverdue(t)?' od':'')+'"><div class="t"><a href="#/task/'+esc(t.id)+'">'+esc(t.title)+'</a></div>'+
+'<div>'+badge(t.priority,t.priority)+'</div><div class="muted">'+esc(t.assignee||'Unassigned')+'</div>'+
+'<div class="'+(isOverdue(t)?'overdue':'muted')+'">'+(t.due?(isOverdue(t)?'Overdue: ':'Due ')+esc(t.due):'No due date')+'</div>'+
+'<div class="ctl"><button class="btn sm sec" data-act="move" data-dir="-1" data-id="'+esc(t.id)+'"'+(idx===0?' disabled':'')+' title="Move left" aria-label="Move left">←</button>'+
+'<select data-act="setstatus" data-id="'+esc(t.id)+'" aria-label="Status">'+opts(STATUSES,t.status)+'</select>'+
+'<button class="btn sm sec" data-act="move" data-dir="1" data-id="'+esc(t.id)+'"'+(idx===3?' disabled':'')+' title="Move right" aria-label="Move right">→</button></div></div>';
+});
+h+='</div>';
+});
+h+='</div>';
+app.innerHTML=h;
+}
+function setStatus(id,status){
+var t=getTask(id);if(!t)return;
+t.status=status;t.updated=Date.now();save();toast('Moved to '+statusLabel(status));route();
+}
+
+var filt={q:'',project:'',status:'',priority:'',sort:'due'};
+function viewTasks(){
+app.innerHTML='<div class="row between"><h1>Tasks</h1><a class="btn" href="#/task/new">+ New task</a></div>'+
+'<div class="filters"><input id="f_q" type="search" placeholder="Search tasks..." value="'+esc(filt.q)+'" aria-label="Search">'+
+'<select id="f_project" aria-label="Project">'+projOpts(filt.project,'All projects')+'</select>'+
+'<select id="f_status" aria-label="Status"><option value="">All statuses</option>'+opts(STATUSES,filt.status)+'</select>'+
+'<select id="f_priority" aria-label="Priority"><option value="">All priorities</option>'+opts(PRIORITIES,filt.priority)+'</select>'+
+'<select id="f_sort" aria-label="Sort"><option value="due"'+(filt.sort==='due'?' selected':'')+'>Sort: Due date</option><option value="priority"'+(filt.sort==='priority'?' selected':'')+'>Sort: Priority</option></select></div>'+
+'<div id="tlist"></div>';
+function bind(id,key,ev){document.getElementById(id).addEventListener(ev,function(e){filt[key]=e.target.value;renderTaskList();});}
+bind('f_q','q','input');bind('f_project','project','change');bind('f_status','status','change');bind('f_priority','priority','change');bind('f_sort','sort','change');
+renderTaskList();
+}
+function renderTaskList(){
+var q=filt.q.trim().toLowerCase();
+var list=data.tasks.filter(function(t){
+if(filt.project&&t.projectId!==filt.project)return false;
+if(filt.status&&t.status!==filt.status)return false;
+if(filt.priority&&t.priority!==filt.priority)return false;
+if(q&&(t.title+' '+t.description+' '+t.assignee).toLowerCase().indexOf(q)<0)return false;
+return true;
+});
+list.sort(function(a,b){
+if(filt.sort==='priority'){return PRIORITIES.indexOf(b.priority)-PRIORITIES.indexOf(a.priority);}
+if(!a.due&&!b.due)return 0;if(!a.due)return 1;if(!b.due)return -1;
+return a.due<b.due?-1:a.due>b.due?1:0;
+});
+var el=document.getElementById('tlist');if(!el)return;
+if(!list.length){el.innerHTML='<div class="empty">'+(data.tasks.length?'No tasks match your filters.':'No tasks yet.')+' <a href="#/task/new">Create a task</a></div>';return;}
+el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Title</th><th>Project</th><th>Assignee</th><th>Priority</th><th>Status</th><th>Due</th></tr></thead><tbody>'+
+list.map(function(t){return '<tr><td><a href="#/task/'+esc(t.id)+'">'+esc(t.title)+'</a></td><td>'+esc(pname(t.projectId))+'</td><td>'+esc(t.assignee||'—')+'</td><td>'+badge(t.priority,t.priority)+'</td><td>'+esc(statusLabel(t.status))+'</td><td class="'+(isOverdue(t)?'overdue':'')+'">'+dstr(t.due)+'</td></tr>';}).join('')+'</tbody></table></div>';
+}
+
+function viewTaskForm(id,query,prefill,errors){
+errors=errors||{};
+var t=null;
+if(id){t=getTask(id);if(!t){app.innerHTML='<div class="empty"><h2>Task not found</h2><a href="#/tasks">Back to tasks</a></div>';return;}}
+var v=prefill||t||{projectId:query.project&&getProject(query.project)?query.project:'',status:'todo',priority:'Medium'};
+function f(name,label,input){return '<div class="field'+(errors[name]?' err':'')+'"><label for="tf_'+name+'">'+label+'</label>'+input+fieldErr(errors[name])+'</div>';}
+app.innerHTML='<h1>'+(t?'Edit task':'New task')+'</h1><div class="card"><form id="tform" novalidate>'+
+f('title','Title *','<input id="tf_title" name="title" value="'+esc(v.title)+'">')+
+f('description','Description','<textarea id="tf_description" name="description" rows="3">'+esc(v.description)+'</textarea>')+
+'<div class="formgrid">'+
+f('projectId','Project *','<select id="tf_projectId" name="projectId">'+projOpts(v.projectId,'Select a project...')+'</select>')+
+f('assignee','Assignee','<input id="tf_assignee" name="assignee" value="'+esc(v.assignee)+'">')+
+f('priority','Priority','<select id="tf_priority" name="priority">'+opts(PRIORITIES,v.priority||'Medium')+'</select>')+
+f('status','Status','<select id="tf_status" name="status">'+opts(STATUSES,v.status||'todo')+'</select>')+
+f('due','Due date','<input id="tf_due" type="date" name="due" value="'+esc(v.due)+'">')+
+'</div><div class="row"><button class="btn" type="submit">Save task</button><button class="btn sec" type="button" data-act="cancel">Cancel</button>'+
+(t?'<button class="btn danger" type="button" data-act="deltask">Delete</button>':'')+'</div></form></div>';
+var form=document.getElementById('tform');
+form.addEventListener('submit',function(e){
+e.preventDefault();
+var nv={title:form.title.value.trim(),description:form.description.value.trim(),projectId:form.projectId.value,assignee:form.assignee.value.trim(),priority:form.priority.value,status:form.status.value,due:form.due.value};
+var er={};
+if(!nv.title)er.title='Title is required';
+if(!nv.projectId||!getProject(nv.projectId))er.projectId='Project is required';
+if(Object.keys(er).length){viewTaskForm(id,query,nv,er);return;}
+if(t){for(var k in nv)t[k]=nv[k];t.updated=Date.now();toast('Task updated');}
+else{nv.id=uid('t');nv.created=nv.updated=Date.now();data.tasks.push(nv);toast('Task created');}
+save();
+location.hash='#/project/'+nv.projectId;
+});
+form.addEventListener('click',function(e){
+var a=e.target.getAttribute('data-act');
+if(a==='cancel')history.length>1?history.back():(location.hash='#/tasks');
+if(a==='deltask')confirmDialog('Delete task','Delete "'+t.title+'"? This cannot be undone.','Delete',function(){
+data.tasks=data.tasks.filter(function(x){return x.id!==t.id;});save();toast('Task deleted');location.hash='#/tasks';
+});
+});
+}
+
+function viewSettings(){
+app.innerHTML='<h1>Settings</h1><div class="grid pgrid">'+
+'<div class="card"><h3>Export data</h3><p class="muted">Download all projects and tasks as a JSON file.</p><button class="btn" data-act="export">Export JSON</button></div>'+
+'<div class="card"><h3>Import data</h3><p class="muted">Replace all data with a previously exported JSON file.</p><input type="file" id="importfile" accept=".json,application/json"></div>'+
+'<div class="card"><h3>Reset demo data</h3><p class="muted">Discard all changes and restore the demo data.</p><button class="btn danger" data-act="reset">Reset demo data</button></div></div>';
+document.getElementById('importfile').addEventListener('change',function(e){
+var file=e.target.files&&e.target.files[0];
+if(!file)return;
+var input=e.target;
+var r=new FileReader();
+r.onload=function(){
+var d;
+try{d=JSON.parse(String(r.result));}catch(err){toast('Invalid JSON file','error');input.value='';return;}
+if(!validShape(d)){toast('Invalid data structure','error');input.value='';return;}
+confirmDialog('Import data','This will replace all current data with '+d.projects.length+' projects and '+d.tasks.length+' tasks.','Import',function(){
+data=normalize({projects:d.projects,tasks:d.tasks});save();toast('Data imported');route();
+});
+input.value='';
+};
+r.onerror=function(){toast('Could not read file','error');};
+r.readAsText(file);
+});
+}
+function doExport(){
+try{
+var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+var url=URL.createObjectURL(blob);
+var a=document.createElement('a');
+a.href=url;a.download='project-board-data.json';
+document.body.appendChild(a);a.click();document.body.removeChild(a);
+setTimeout(function(){URL.revokeObjectURL(url);},1000);
+toast('Export started');
+}catch(e){toast('Export failed','error');}
+}
+
+function route(){
+var raw=location.hash||'#/dashboard';
+var parts=raw.slice(1).split('?');
+var path=parts[0];
+var query={};
+if(parts[1])parts[1].split('&').forEach(function(kv){var s=kv.split('=');try{query[decodeURIComponent(s[0])]=decodeURIComponent(s[1]||'');}catch(e){}});
+var seg=path.split('/').filter(Boolean);
+var name=seg[0]||'dashboard';
+var arg=seg[1]?decodeURIComponent(seg[1]):null;
+var navKey=name;
+try{
+if(name==='dashboard'&&seg.length===1)viewDashboard();
+else if(name==='projects'&&seg.length===1)viewProjects();
+else if(name==='project'&&seg.length===2){viewProject(arg);navKey='projects';}
+else if(name==='tasks'&&seg.length===1)viewTasks();
+else if(name==='task'&&seg.length===2){navKey='tasks';viewTaskForm(arg==='new'?null:arg,query);}
+else if(name==='settings'&&seg.length===1)viewSettings();
+else{location.hash='#/dashboard';return;}
+}catch(e){app.innerHTML='<div class="empty">Something went wrong.</div>';}
+var links=document.querySelectorAll('nav a');
+for(var i=0;i<links.length;i++)links[i].classList.toggle('active',links[i].getAttribute('data-nav')===navKey);
+window.scrollTo(0,0);
+}
+
+document.addEventListener('click',function(e){
+var el=e.target.closest?e.target.closest('[data-act]'):null;
+if(!el)return;
+var a=el.getAttribute('data-act'),id=el.getAttribute('data-id');
+if(a==='newproj')openProjectModal(null);
+else if(a==='editproj')openProjectModal(id);
+else if(a==='delproj')deleteProject(id);
+else if(a==='move'){
+var t=getTask(id);if(!t)return;
+var idx=0;STATUSES.forEach(function(s,i){if(s[0]===t.status)idx=i;});
+var ni=idx+parseInt(el.getAttribute('data-dir'),10);
+if(ni>=0&&ni<STATUSES.length)setStatus(id,STATUSES[ni][0]);
+}
+else if(a==='export')doExport();
+else if(a==='reset')confirmDialog('Reset demo data','All current projects and tasks will be replaced with demo data.','Reset',function(){data=seed();save();toast('Demo data restored');route();});
+});
+document.addEventListener('change',function(e){
+var el=e.target;
+if(el.getAttribute&&el.getAttribute('data-act')==='setstatus')setStatus(el.getAttribute('data-id'),el.value);
+});
+window.addEventListener('hashchange',route);
+
+load();
+data=normalize(data);
+route();
+})();
+</script>
+</body>
+</html>

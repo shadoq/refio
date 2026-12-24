@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perceptron Visualization</title>
+<style>
+  :root {
+    --bg: #0e1117;
+    --panel: #161b24;
+    --panel2: #1d2430;
+    --border: #2a3342;
+    --text: #d8dee9;
+    --muted: #8a94a6;
+    --a: #4da3ff;
+    --b: #ff9f43;
+    --bad: #ff4d5e;
+    --good: #3ddc97;
+    --accent: #7c8cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, Segoe UI, Roboto, sans-serif; font-size: 13px; overflow: hidden; }
+  #app {
+    display: grid;
+    height: 100vh;
+    width: 100vw;
+    grid-template-rows: 48px minmax(0, 1fr) 210px;
+    grid-template-columns: 220px minmax(0, 1fr) 270px;
+    grid-template-areas:
+      "top top top"
+      "left center right"
+      "bottom bottom bottom";
+    gap: 6px;
+    padding: 6px;
+    min-width: 1000px;
+    min-height: 600px;
+  }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; min-height: 0; min-width: 0; }
+  #toolbar { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+  #toolbar h1 { font-size: 16px; margin: 0 14px 0 0; color: var(--accent); white-space: nowrap; }
+  #toolbar .sp { flex: 1; }
+  button, select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #2c3a78; border-color: #4a5bc0; }
+  #config { grid-area: left; padding: 10px; overflow-y: auto; }
+  #diag { grid-area: right; padding: 10px; overflow-y: auto; }
+  #center { grid-area: center; display: grid; grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr); gap: 6px; min-height: 0; min-width: 0; }
+  .view { position: relative; overflow: hidden; }
+  .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .view .tag { position: absolute; top: 6px; left: 8px; color: var(--muted); font-size: 11px; pointer-events: none; }
+  #bottom { grid-area: bottom; display: grid; grid-template-columns: 1fr 1fr 1.1fr; gap: 6px; min-height: 0; }
+  .box { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #log { overflow-y: auto; padding: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; line-height: 1.5; }
+  #log div { border-bottom: 1px solid #222a37; padding: 1px 0; }
+  #log .err { color: #ff8b97; }
+  #log .ok { color: var(--good); }
+  h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .ctl { margin-bottom: 11px; }
+  .ctl label { display: flex; justify-content: space-between; margin-bottom: 3px; color: var(--text); }
+  .ctl label span { color: var(--accent); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=number] { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px; }
+  .row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid #222a37; }
+  .row b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .status-conv { color: var(--good); }
+  .status-run { color: var(--b); }
+  #formula { background: var(--panel2); border-radius: 6px; padding: 6px; margin: 8px 0; font-family: ui-monospace, Consolas, monospace; font-size: 11px; line-height: 1.45; min-height: 52px; }
+  #xorBox { margin-top: 10px; background: var(--panel2); border-radius: 6px; padding: 8px; }
+  #xorBox canvas { width: 100%; height: 110px; display: block; }
+  #xorBox p { margin: 6px 0 0; font-size: 11px; color: var(--muted); line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="toolbar" class="panel">
+    <h1>Perceptron Lab</h1>
+    <select id="preset" title="Dataset preset">
+      <option value="sep">Linearly separable</option>
+      <option value="noisy">Non-separable (noisy)</option>
+      <option value="xor">XOR</option>
+      <option value="clusters">Random clusters</option>
+    </select>
+    <button id="btnStart" class="primary">▶ Start</button>
+    <button id="btnPause" disabled>⏸ Pause</button>
+    <button id="btnStep">⏭ Step</button>
+    <button id="btnReset">⟲ Reset</button>
+    <button id="btnRand">🎲 Randomize</button>
+    <div class="sp"></div>
+    <span style="color:var(--muted)">Click: class A · Shift+click: class B</span>
+  </div>
+
+  <div id="config" class="panel">
+    <h3>Configuration</h3>
+    <div class="ctl"><label>Learning rate <span id="lrV">0.10</span></label><input type="range" id="lr" min="0.01" max="1" step="0.01" value="0.1"></div>
+    <div class="ctl"><label>Points per class <span id="nV">25</span></label><input type="range" id="npc" min="5" max="100" step="1" value="25"></div>
+    <div class="ctl"><label>Noise <span id="noiseV">0.10</span></label><input type="range" id="noise" min="0" max="0.5" step="0.01" value="0.1"></div>
+    <div class="ctl"><label>Speed <span id="spV">5</span></label><input type="range" id="speed" min="1" max="10" step="1" value="5"></div>
+    <div class="ctl"><label><span style="color:var(--text)">Shuffle each epoch</span><input type="checkbox" id="shuffle" checked></label></div>
+    <div class="ctl"><label>Max epochs</label><input type="number" id="maxEp" min="1" max="1000" value="50"></div>
+    <button id="btnInit" style="width:100%">Init weights</button>
+    <p style="color:var(--muted);font-size:11px;line-height:1.4;margin-top:12px">
+      Step activation: y = 1 if w·x + b ≥ 0 else 0. Class A = 0, class B = 1. Changing sliders for points/noise regenerates the dataset.
+    </p>
+  </div>
+
+  <div id="center">
+    <div class="panel view"><canvas id="plane"></canvas><div class="tag">2D plane (x1, x2 ∈ [-1, 1])</div></div>
+    <div class="panel view"><canvas id="diagram"></canvas><div class="tag">Perceptron diagram</div></div>
+  </div>
+
+  <div id="diag" class="panel">
+    <h3>Diagnostics</h3>
+    <div class="row"><span>w1</span><b id="dW1">0</b></div>
+    <div class="row"><span>w2</span><b id="dW2">0</b></div>
+    <div class="row"><span>bias</span><b id="dB">0</b></div>
+    <div class="row"><span>learning rate</span><b id="dLr">0</b></div>
+    <div class="row"><span>epoch</span><b id="dEp">0</b></div>
+    <div class="row"><span>iteration</span><b id="dIt">0</b></div>
+    <div class="row"><span>accuracy</span><b id="dAcc">0%</b></div>
+    <div class="row"><span>mistakes in epoch</span><b id="dMis">0</b></div>
+    <div class="row"><span>status</span><b id="dStat">Idle</b></div>
+    <div id="formula">w += lr · (t − y) · x<br>No update yet</div>
+    <div id="xorBox">
+      <h3>Why not XOR?</h3>
+      <canvas id="xor"></canvas>
+      <p>XOR labels (0,0),(1,1) as one class and (0,1),(1,0) as the other. The classes sit on opposite diagonals, so no single straight line can separate them. A single-layer perceptron only draws one line, so it cannot solve XOR; a hidden layer is needed.</p>
+    </div>
+  </div>
+
+  <div id="bottom">
+    <div class="panel box"><canvas id="accChart"></canvas></div>
+    <div class="panel box"><canvas id="misChart"></canvas></div>
+    <div class="panel box"><div id="log" style="height:100%"></div></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const C = { a: '#4da3ff', b: '#ff9f43', bad: '#ff4d5e', good: '#3ddc97', text: '#d8dee9', muted: '#8a94a6', grid: '#252d3b', accent: '#7c8cff' };
+
+  // ---------- State ----------
+  let points = [];
+  let w = [0, 0], bias = 0;
+  let disp = { w1: 0, w2: 0, b: 0 };
+  let order = [];
+  let pos = 0;             // position within epoch
+  let epoch = 0;           // completed epochs
+  let iter = 0;
+  let mistakesEpoch = 0;   // mistakes in current (in progress) epoch
+  let lastEpochMistakes = null;
+  let accHist = [], misHist = [];
+  let converged = false, finished = false;
+  let running = false, timer = null;
+  let current = -1;        // index of current sample
+  let lastUpdate = null;   // {x, t, y, d:[dw1,dw2,db], time}
+  let flashTime = 0;
+  let lastPred = null;
+
+  const ui = {
+    lr: $('lr'), npc: $('npc'), noise: $('noise'), speed: $('speed'), shuffle: $('shuffle'), maxEp: $('maxEp'),
+  };
+
+  // ---------- Utils ----------
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function fmt(v, d) { d = d === undefined ? 3 : d; return (v >= 0 ? '' : '') + v.toFixed(d); }
+  function sgn(v, d) { d = d === undefined ? 3 : d; return (v >= 0 ? '+' : '') + v.toFixed(d); }
+  function predict(x1, x2) { return (w[0] * x1 + w[1] * x2 + bias) >= 0 ? 1 : 0; }
+  function log(msg, cls) {
+    const el = $('log');
+    const d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.textContent = msg;
+    el.appendChild(d);
+    while (el.children.length > 200) el.removeChild(el.firstChild);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // ---------- Dataset ----------
+  function generate() {
+    const n = parseInt(ui.npc.value, 10);
+    const noise = parseFloat(ui.noise.value);
+    const preset = $('preset').value;
+    points = [];
+    if (preset === 'sep' || preset === 'noisy') {
+      // random separating line with a margin
+      const ang = rnd(0, Math.PI);
+      const nx = Math.cos(ang), ny = Math.sin(ang);
+      const off = rnd(-0.15, 0.15);
+      const margin = preset === 'sep' ? 0.12 : 0.02;
+      for (let c = 0; c < 2; c++) {
+        let cnt = 0, guard = 0;
+        while (cnt < n && guard < 20000) {
+          guard++;
+          const x = rnd(-0.95, 0.95), y = rnd(-0.95, 0.95);
+          const s = nx * x + ny * y - off;
+          if (c === 0 ? s < -margin : s > margin) {
+            points.push({ x, y, t: c });
+            cnt++;
+          }
+        }
+      }
+      if (preset === 'noisy') {
+        const flip = Math.max(noise, 0.05) * 1.0;
+        points.forEach(p => {
+          p.x = clamp(p.x + gauss() * noise * 0.5, -0.98, 0.98);
+          p.y = clamp(p.y + gauss() * noise * 0.5, -0.98, 0.98);
+          if (Math.random() < flip * 0.6) p.t = 1 - p.t;
+        });
+      }
+    } else if (preset === 'xor') {
+      const centers = [[-0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 1], [0.5, -0.5, 1]];
+      const per = Math.max(1, Math.round(n / 2));
+      centers.forEach(c => {
+        for (let i = 0; i < per; i++) {
+          points.push({ x: clamp(c[0] + gauss() * (0.06 + noise * 0.4), -0.98, 0.98), y: clamp(c[1] + gauss() * (0.06 + noise * 0.4), -0.98, 0.98), t: c[2] });
+        }
+      });
+    } else {
+      const sp = 0.08 + noise * 0.6;
+      const ca = [rnd(-0.7, -0.2), rnd(-0.7, 0.7)];
+      const cb = [rnd(0.2, 0.7), rnd(-0.7, 0.7)];
+      for (let i = 0; i < n; i++) {
+        points.push({ x: clamp(ca[0] + gauss() * sp, -0.98, 0.98), y: clamp(ca[1] + gauss() * sp, -0.98, 0.98), t: 0 });
+        points.push({ x: clamp(cb[0] + gauss() * sp, -0.98, 0.98), y: clamp(cb[1] + gauss() * sp, -0.98, 0.98), t: 1 });
+      }
+    }
+  }
+
+  // ---------- Training ----------
+  function initWeights() {
+    w = [rnd(-0.2, 0.2), rnd(-0.2, 0.2)];
+    bias = rnd(-0.1, 0.1);
+  }
+  function newOrder() {
+    order = points.map((_, i) => i);
+    if (ui.shuffle.checked) {
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+    }
+  }
+  function accuracy() {
+    if (!points.length) return 0;
+    let ok = 0;
+    points.forEach(p => { if (predict(p.x, p.y) === p.t) ok++; });
+    return ok / points.length;
+  }
+  function resetTraining(keepWeights) {
+    stop();
+    if (!keepWeights) initWeights();
+    epoch = 0; iter = 0; pos = 0; mistakesEpoch = 0; lastEpochMistakes = null;
+    accHist = []; misHist = [];
+    converged = false; finished = false; current = -1; lastUpdate = null; lastPred = null;
+    newOrder();
+    updateButtons();
+    updateDiag();
+  }
+  function endEpoch() {
+    epoch++;
+    const acc = accuracy();
+    accHist.push(acc);
+    misHist.push(mistakesEpoch);
+    lastEpochMistakes = mistakesEpoch;
+    log('Epoch ' + epoch + ' done: ' + mistakesEpoch + ' mistakes, accuracy ' + (acc * 100).toFixed(1) + '%', mistakesEpoch === 0 ? 'ok' : '');
+    if (mistakesEpoch === 0) {
+      converged = true; finished = true;
+      log('Converged after ' + epoch + ' epochs.', 'ok');
+    } else if (epoch >= parseInt(ui.maxEp.value, 10)) {
+      finished = true;
+      log('Max epochs reached without convergence.', 'err');
+    }
+    mistakesEpoch = 0;
+    pos = 0;
+    newOrder();
+    if (finished) stop();
+  }
+  function step() {
+    if (finished || !points.length) { stop(); return; }
+    if (order.length !== points.length) { newOrder(); pos = 0; }
+    const idx = order[pos];
+    const p = points[idx];
+    current = idx;
+    const y = predict(p.x, p.y);
+    lastPred = y;
+    iter++;
+    const err = p.t - y;
+    if (err !== 0) {
+      const lr = parseFloat(ui.lr.value);
+      const d = [lr * err * p.x, lr * err * p.y, lr * err];
+      w[0] += d[0]; w[1] += d[1]; bias += d[2];
+      mistakesEpoch++;
+      lastUpdate = { x: [p.x, p.y], t: p.t, y, d, time: performance.now(), lr };
+      flashTime = performance.now();
+      log('#' + iter + ' (' + fmt(p.x, 2) + ', ' + fmt(p.y, 2) + ') t=' + p.t + ' y=' + y + ' → Δw=(' + sgn(d[0]) + ', ' + sgn(d[1]) + ') Δb=' + sgn(d[2]), 'err');
+    }
+    pos++;
+    if (pos >= order.length) endEpoch();
+    updateDiag();
+    updateButtons();
+  }
+  function start() {
+    if (finished) return;
+    running = true;
+    schedule();
+    updateButtons();
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!running) return;
+    const s = parseInt(ui.speed.value, 10);
+    const delay = Math.round(1000 / Math.pow(1.6, s - 1) + 15);
+    timer = setTimeout(() => { if (!running) return; step(); schedule(); }, delay);
+  }
+  function stop() {
+    running = false;
+    clearTimeout(timer);
+    timer = null;
+    updateButtons();
+  }
+  function updateButtons() {
+    $('btnStart').disabled = running || finished;
+    $('btnPause').disabled = !running;
+    $('btnStep').disabled = running || finished;
+  }
+  function updateDiag() {
+    $('dW1').textContent = fmt(w[0]);
+    $('dW2').textContent = fmt(w[1]);
+    $('dB').textContent = fmt(bias);
+    $('dLr').textContent = parseFloat(ui.lr.value).toFixed(2);
+    $('dEp').textContent = epoch;
+    $('dIt').textContent = iter;
+    $('dAcc').textContent = (accuracy() * 100).toFixed(1) + '%';
+    $('dMis').textContent = mistakesEpoch + (lastEpochMistakes !== null ? ' (prev ' + lastEpochMistakes + ')' : '');
+    const st = $('dStat');
+    if (converged) { st.textContent = 'Converged'; st.className = 'status-conv'; }
+    else if (finished) { st.textContent = 'Max epochs'; st.className = ''; st.style.color = C.bad; }
+    else if (running) { st.textContent = 'Training…'; st.className = 'status-run'; st.style.color = ''; }
+    else { st.textContent = iter ? 'Paused' : 'Idle'; st.className = ''; st.style.color = ''; }
+    if (finished && !converged) st.style.color = C.bad; else if (!finished) st.style.color = '';
+    const f = $('formula');
+    if (lastUpdate) {
+      const u = lastUpdate;
+      f.innerHTML = 'w += lr·(t−y)·x<br>lr=' + u.lr.toFixed(2) + ', t=' + u.t + ', y=' + u.y + ' (t−y=' + (u.t - u.y) + ')<br>Δw1=' + sgn(u.d[0]) + ' Δw2=' + sgn(u.d[1]) + ' Δb=' + sgn(u.d[2]);
+    } else {
+      f.innerHTML = 'w += lr·(t−y)·x<br>No update yet';
+    }
+  }
+
+  // ---------- Canvas helpers ----------
+  const views = {};
+  function setupCanvas(id) {
+    const cv = $(id);
+    const v = { cv, ctx: cv.getContext('2d'), w: 0, h: 0, dpr: 1 };
+    function resize() {
+      const r = cv.getBoundingClientRect();
+      v.dpr = window.devicePixelRatio || 1;
+      v.w = Math.max(1, r.width); v.h = Math.max(1, r.height);
+      cv.width = Math.max(1, Math.round(v.w * v.dpr));
+      cv.height = Math.max(1, Math.round(v.h * v.dpr));
+    }
+    resize();
+    new ResizeObserver(resize).observe(cv);
+    views[id] = v;
+    return v;
+  }
+  function begin(v) {
+    v.ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+    v.ctx.clearRect(0, 0, v.w, v.h);
+    return v.ctx;
+  }
+
+  const plane = setupCanvas('plane');
+  const diagram = setupCanvas('diagram');
+  const accC = setupCanvas('accChart');
+  const misC = setupCanvas('misChart');
+  const xorC = setupCanvas('xor');
+
+  // ---------- Plane ----------
+  function planeGeom() {
+    const pad = 26;
+    const size = Math.max(10, Math.min(plane.w, plane.h) - pad * 2);
+    const x0 = (plane.w - size) / 2, y0 = (plane.h - size) / 2 + 6;
+    return { x0, y0, size, toX: v => x0 + (v + 1) / 2 * size, toY: v => y0 + (1 - (v + 1) / 2) * size };
+  }
+  function drawPlane() {
+    const ctx = begin(plane);
+    const g = planeGeom();
+    ctx.save();
+    ctx.beginPath(); ctx.rect(g.x0, g.y0, g.size, g.size); ctx.clip();
+    ctx.fillStyle = '#10151d'; ctx.fillRect(g.x0, g.y0, g.size, g.size);
+
+    // shaded regions by pixel-ish polygon clipping
+    const a = disp.w1, b = disp.w2, c = disp.b;
+    const R = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    function clipPoly(sign) {
+      const out = [];
+      for (let i = 0; i < 4; i++) {
+        const p = R[i], q = R[(i + 1) % 4];
+        const fp = sign * (a * p[0] + b * p[1] + c), fq = sign * (a * q[0] + b * q[1] + c);
+        if (fp >= 0) out.push(p);
+        if ((fp >= 0) !== (fq >= 0)) {
+          const t = fp / (fp - fq);
+          out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+        }
+      }
+      return out;
+    }
+    function fillPoly(poly, color) {
+      if (poly.length < 3) return;
+      ctx.beginPath();
+      poly.forEach((p, i) => { const X = g.toX(p[0]), Y = g.toY(p[1]); if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); });
+      ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+    }
+    if (Math.abs(a) < 1e-9 && Math.abs(b) < 1e-9) {
+      fillPoly(R, c >= 0 ? 'rgba(255,159,67,0.10)' : 'rgba(77,163,255,0.10)');
+    } else {
+      fillPoly(clipPoly(1), 'rgba(255,159,67,0.12)');
+      fillPoly(clipPoly(-1), 'rgba(77,163,255,0.12)');
+    }
+
+    // grid
+    ctx.lineWidth = 1;
+    for (let i = -1; i <= 1.001; i += 0.25) {
+      const major = Math.abs(i) < 1e-9;
+      ctx.strokeStyle = major ? '#4a566b' : C.grid;
+      ctx.beginPath(); ctx.moveTo(g.toX(i), g.y0); ctx.lineTo(g.toX(i), g.y0 + g.size); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(g.x0, g.toY(i)); ctx.lineTo(g.x0 + g.size, g.toY(i)); ctx.stroke();
+    }
+
+    // decision boundary
+    if (Math.abs(a) > 1e-9 || Math.abs(b) > 1e-9) {
+      const pts = [];
+      if (Math.abs(b) > 1e-9) {
+        [-1, 1].forEach(x => { const y = -(a * x + c) / b; pts.push([x, y]); });
+      }
+      if (Math.abs(a) > 1e-9) {
+        [-1, 1].forEach(y => { const x = -(b * y + c) / a; pts.push([x, y]); });
+      }
+      const inside = pts.filter(p => p[0] >= -1.0001 && p[0] <= 1.0001 && p[1] >= -1.0001 && p[1] <= 1.0001);
+      if (inside.length >= 2) {
+        let best = [inside[0], inside[1]], bd = -1;
+        for (let i = 0; i < inside.length; i++) for (let j = i + 1; j < inside.length; j++) {
+          const d = Math.hypot(inside[i][0] - inside[j][0], inside[i][1] - inside[j][1]);
+          if (d > bd) { bd = d; best = [inside[i], inside[j]]; }
+        }
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
+        ctx.shadowColor = C.accent; ctx.shadowBlur = 8;
+        ctx.beginPath(); ctx.moveTo(g.toX(best[0][0]), g.toY(best[0][1])); ctx.lineTo(g.toX(best[1][0]), g.toY(best[1][1])); ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = '#4a566b'; ctx.lineWidth = 1; ctx.strokeRect(g.x0 + .5, g.y0 + .5, g.size, g.size);
+    ctx.fillStyle = C.muted; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    [-1, -0.5, 0, 0.5, 1].forEach(v => {
+      ctx.fillText(v.toString(), g.toX(v), g.y0 + g.size + 12);
+    });
+    ctx.textAlign = 'right';
+    [-1, -0.5, 0, 0.5, 1].forEach(v => {
+      ctx.fillText(v.toString(), g.x0 - 4, g.toY(v) + 3);
+    });
+    ctx.textAlign = 'center';
+    ctx.fillText('x1', g.x0 + g.size / 2, g.y0 + g.size + 23);
+    ctx.save(); ctx.translate(g.x0 - 18, g.y0 + g.size / 2); ctx.rotate(-Math.PI / 2); ctx.fillText('x2', 0, 0); ctx.restore();
+
+    // points
+    const rad = clamp(g.size / 70, 3.5, 7);
+    points.forEach((p, i) => {
+      const X = g.toX(p.x), Y = g.toY(p.y);
+      const wrong = predict(p.x, p.y) !== p.t;
+      ctx.beginPath(); ctx.arc(X, Y, rad, 0, Math.PI * 2);
+      ctx.fillStyle = p.t === 0 ? C.a : C.b; ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1; ctx.stroke();
+      if (wrong) {
+        ctx.beginPath(); ctx.arc(X, Y, rad + 3, 0, Math.PI * 2);
+        ctx.strokeStyle = C.bad; ctx.lineWidth = 2; ctx.stroke();
+      }
+    });
+    if (current >= 0 && current < points.length) {
+      const p = points[current];
+      const X = g.toX(p.x), Y = g.toY(p.y);
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 150);
+      ctx.beginPath(); ctx.arc(X, Y, rad + 7 + pulse * 3, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffee58'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    // legend
+    ctx.textAlign = 'left'; ctx.font = '11px system-ui';
+    const lx = g.x0 + 6, ly = g.y0 + 14;
+    ctx.fillStyle = 'rgba(14,17,23,.7)'; ctx.fillRect(lx - 3, ly - 11, 150, 34);
+    ctx.fillStyle = C.a; ctx.beginPath(); ctx.arc(lx + 4, ly - 3, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = C.text; ctx.fillText('Class A (0)', lx + 14, ly);
+    ctx.fillStyle = C.b; ctx.beginPath(); ctx.arc(lx + 4, ly + 12, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = C.text; ctx.fillText('Class B (1)', lx + 14, ly + 15);
+    ctx.strokeStyle = C.bad; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(lx + 85, ly + 5, 5, 0, 7); ctx.stroke();
+    ctx.fillStyle = C.text; ctx.fillText('error', lx + 94, ly + 9);
+  }
+
+  // ---------- Diagram ----------
+  function drawDiagram() {
+    const ctx = begin(diagram);
+    const W = diagram.w, H = diagram.h;
+    const now = performance.now();
+    const flash = lastUpdate ? clamp(1 - (now - flashTime) / 1400, 0, 1) : 0;
+    const cur = current >= 0 && current < points.length ? points[current] : null;
+    const x1v = cur ? cur.x : 0, x2v = cur ? cur.y : 0;
+
+    const nodeR = clamp(Math.min(W, H) / 14, 16, 26);
+    const ix = Math.max(nodeR + 14, W * 0.14);
+    const nx = W * 0.62, ny = H * 0.5;
+    const nr = clamp(Math.min(W, H) / 8, 28, 52);
+    const ox = W - Math.max(nodeR + 14, W * 0.1);
+    const ys = [H * 0.2, H * 0.5, H * 0.8];
+    const ws = [w[0], w[1], bias];
+    const dl = lastUpdate ? lastUpdate.d : [0, 0, 0];
+    const labels = ['x1', 'x2', 'bias'];
+    const vals = [x1v, x2v, 1];
+    const maxW = Math.max(1, Math.abs(w[0]), Math.abs(w[1]), Math.abs(bias));
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < 3; i++) {
+      const sx = ix + nodeR, sy = ys[i];
+      const ex = nx - nr, ey = ny;
+      const wi = ws[i];
+      const thick = 1 + Math.abs(wi) / maxW * 6;
+      const col = wi >= 0 ? '#4da3ff' : '#ff6b81';
+      const changed = lastUpdate && dl[i] !== 0;
+      ctx.strokeStyle = col; ctx.lineWidth = thick; ctx.globalAlpha = 0.85;
+      if (changed && flash > 0) {
+        ctx.shadowColor = '#ffee58'; ctx.shadowBlur = 18 * flash;
+        ctx.strokeStyle = flash > 0.4 ? '#ffee58' : col;
+        ctx.lineWidth = thick + 3 * flash;
+      }
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+
+      // weight label
+      const mx = sx + (ex - sx) * 0.5, my = sy + (ey - sy) * 0.5;
+      const txt = (i === 2 ? 'b=' : 'w' + (i + 1) + '=') + wi.toFixed(3);
+      ctx.font = '12px ui-monospace, Consolas, monospace';
+      const tw = ctx.measureText(txt).width + 10;
+      ctx.fillStyle = 'rgba(14,17,23,.9)'; ctx.fillRect(mx - tw / 2, my - 9, tw, 18);
+      ctx.fillStyle = col; ctx.fillText(txt, mx, my);
+      if (changed && flash > 0) {
+        ctx.globalAlpha = flash;
+        ctx.fillStyle = dl[i] > 0 ? C.good : C.bad;
+        ctx.font = 'bold 12px ui-monospace, Consolas, monospace';
+        ctx.fillText(sgn(dl[i], 3), mx, my - 18 - (1 - flash) * 10);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // input nodes
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.arc(ix, ys[i], nodeR, 0, Math.PI * 2);
+      ctx.fillStyle = i === 2 ? '#2a3342' : '#1d2a44'; ctx.fill();
+      ctx.strokeStyle = i === 2 ? C.muted : C.a; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = C.text; ctx.font = 'bold 13px system-ui';
+      ctx.fillText(labels[i], ix, ys[i] - 1);
+      ctx.font = '11px ui-monospace, Consolas, monospace'; ctx.fillStyle = C.muted;
+      ctx.fillText(i === 2 ? '1' : vals[i].toFixed(2), ix, ys[i] + nodeR + 11);
+    }
+
+    // sum
+    const sum = w[0] * x1v + w[1] * x2v + bias;
+    const yOut = sum >= 0 ? 1 : 0;
+    // neuron
+    ctx.beginPath(); ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+    ctx.fillStyle = '#1d2430'; ctx.fill();
+    ctx.strokeStyle = flash > 0 ? '#ffee58' : C.accent; ctx.lineWidth = 3 + flash * 3; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(nx, ny - nr); ctx.lineTo(nx, ny + nr);
+    ctx.strokeStyle = '#3a4560'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = C.text; ctx.font = 'bold 14px system-ui';
+    ctx.fillText('Σ', nx - nr / 2, ny - 7);
+    ctx.font = '10px ui-monospace, Consolas, monospace'; ctx.fillStyle = C.muted;
+    ctx.fillText(sum.toFixed(2), nx - nr / 2, ny + 9);
+    // step icon
+    const sx0 = nx + nr * 0.2, sx1 = nx + nr * 0.8, sy0 = ny + 9, sy1 = ny - 9;
+    ctx.strokeStyle = C.good; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx0, sy0); ctx.lineTo(nx + nr / 2, sy0); ctx.lineTo(nx + nr / 2, sy1); ctx.lineTo(sx1, sy1); ctx.stroke();
+    ctx.font = '10px system-ui'; ctx.fillStyle = C.muted;
+    ctx.fillText('step', nx + nr / 2, ny + nr + 12);
+    ctx.fillText('Σ = w1·x1 + w2·x2 + b', nx, ny - nr - 12);
+
+    // edge to output
+    const ex0 = nx + nr, ex1 = ox - nodeR;
+    ctx.strokeStyle = '#4a566b'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(ex0, ny); ctx.lineTo(ex1, ny); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex1, ny); ctx.lineTo(ex1 - 8, ny - 5); ctx.lineTo(ex1 - 8, ny + 5); ctx.closePath(); ctx.fillStyle = '#4a566b'; ctx.fill();
+
+    // output node
+    const outCol = cur ? (yOut === 1 ? C.b : C.a) : '#2a3342';
+    ctx.beginPath(); ctx.arc(ox, ny, nodeR, 0, Math.PI * 2);
+    ctx.fillStyle = outCol; ctx.fill();
+    ctx.strokeStyle = C.text; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#0e1117'; ctx.font = 'bold 15px system-ui';
+    ctx.fillText(cur ? String(yOut) : '?', ox, ny);
+    ctx.fillStyle = C.muted; ctx.font = '11px system-ui';
+    ctx.fillText('output ŷ', ox, ny + nodeR + 12);
+    if (cur) {
+      ctx.fillText('class ' + (yOut === 1 ? 'B' : 'A'), ox, ny + nodeR + 25);
+      ctx.fillStyle = yOut === cur.t ? C.good : C.bad;
+      ctx.fillText('target ' + cur.t + (yOut === cur.t ? ' ✓' : ' ✗'), ox, ny - nodeR - 12);
+    }
+
+    // sample info
+    ctx.textAlign = 'left'; ctx.font = '12px ui-monospace, Consolas, monospace'; ctx.fillStyle = C.text;
+    const info = cur
+      ? 'sample: x1=' + cur.x.toFixed(3) + '  x2=' + cur.y.toFixed(3) + '  target=' + cur.t
+      : 'sample: (none yet) – press Step or Start';
+    ctx.fillText(info, 10, H - 14);
+    ctx.textAlign = 'center';
+  }
+
+  // ---------- Charts ----------
+  function drawChart(v, title, data, opts) {
+    const ctx = begin(v);
+    const W = v.w, H = v.h;
+    const L = 38, R = 12, T = 26, B = 22;
+    const pw = W - L - R, ph = H - T - B;
+    ctx.fillStyle = C.muted; ctx.font = '11px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(title, 10, 16);
+    if (pw < 10 || ph < 10) return;
+    const maxV = opts.max !== undefined ? opts.max : Math.max(1, ...data);
+    ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.fillStyle = C.muted; ctx.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) {
+      const y = T + ph - ph * i / 4;
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
+      const val = maxV * i / 4;
+      ctx.fillText(opts.pct ? Math.round(val * 100) + '%' : String(Math.round(val)), L - 4, y + 3);
+    }
+    ctx.textAlign = 'center';
+    const n = data.length;
+    if (!n) {
+      ctx.fillStyle = C.muted; ctx.fillText('no epochs yet', L + pw / 2, T + ph / 2);
+      return;
+    }
+    const slots = Math.max(n, 2);
+    if (opts.bars) {
+      const bw = pw / slots;
+      data.forEach((d, i) => {
+        const h = d / maxV * ph;
+        ctx.fillStyle = d === 0 ? C.good : C.bad;
+        ctx.fillRect(L + i * bw + bw * 0.1, T + ph - h, Math.max(1, bw * 0.8), h);
+      });
+    } else {
+      ctx.strokeStyle = C.good; ctx.lineWidth = 2; ctx.beginPath();
+      data.forEach((d, i) => {
+        const x = L + (n === 1 ? pw / 2 : i / (n - 1) * pw);
+        const y = T + ph - d / maxV * ph;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      });
+      ctx.stroke();
+      ctx.fillStyle = C.good;
+      data.forEach((d, i) => {
+        const x = L + (n === 1 ? pw / 2 : i / (n - 1) * pw);
+        const y = T + ph - d / maxV * ph;
+        ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill();
+      });
+    }
+    ctx.fillStyle = C.muted;
+    ctx.fillText('epoch 1', L + 14, H - 6);
+    ctx.fillText('epoch ' + n, L + pw - 18, H - 6);
+  }
+
+  function drawXor() {
+    const ctx = begin(xorC);
+    const W = xorC.w, H = xorC.h;
+    const s = Math.min(W, H) - 20;
+    const x0 = (W - s) / 2, y0 = (H - s) / 2;
+    ctx.strokeStyle = '#4a566b'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, s, s);
+    const P = [[0, 0, 0], [1, 1, 0], [0, 1, 1], [1, 0, 1]];
+    const px = v => x0 + 10 + v * (s - 20), py = v => y0 + s - 10 - v * (s - 20);
+    // candidate lines (all fail)
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
+    const tries = [[0, 0.5, 1, 0.5], [0.5, 0, 0.5, 1], [0, 1.1, 1.1, 0]];
+    const lc = ['rgba(255,77,94,.6)', 'rgba(255,77,94,.6)', 'rgba(255,77,94,.6)'];
+    tries.forEach((t, i) => {
+      ctx.strokeStyle = lc[i];
+      ctx.beginPath(); ctx.moveTo(px(t[0]), py(t[1])); ctx.lineTo(px(t[2]), py(t[3])); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    P.forEach(p => {
+      ctx.beginPath(); ctx.arc(px(p[0]), py(p[1]), 7, 0, Math.PI * 2);
+      ctx.fillStyle = p[2] ? C.b : C.a; ctx.fill();
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
+    });
+    ctx.fillStyle = C.bad; ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('? no line works', x0 + s / 2, y0 + s / 2);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  // ---------- Render loop ----------
+  function frame() {
+    const k = 0.15;
+    disp.w1 += (w[0] - disp.w1) * k;
+    disp.w2 += (w[1] - disp.w2) * k;
+    disp.b += (bias - disp.b) * k;
+    if (Math.abs(w[0] - disp.w1) < 1e-5) disp.w1 = w[0];
+    if (Math.abs(w[1] - disp.w2) < 1e-5) disp.w2 = w[1];
+    if (Math.abs(bias - disp.b) < 1e-5) disp.b = bias;
+    drawPlane();
+    drawDiagram();
+    drawChart(accC, 'Accuracy per epoch', accHist, { max: 1, pct: true });
+    drawChart(misC, 'Mistakes per epoch', misHist, { bars: true });
+    drawXor();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Events ----------
+  function syncLabels() {
+    $('lrV').textContent = parseFloat(ui.lr.value).toFixed(2);
+    $('nV').textContent = ui.npc.value;
+    $('noiseV').textContent = parseFloat(ui.noise.value).toFixed(2);
+    $('spV').textContent = ui.speed.value;
+  }
+  function newDataset(msg) {
+    stop();
+    generate();
+    resetTraining(false);
+    log(msg + ' (' + points.length + ' points)');
+  }
+  $('btnStart').addEventListener('click', start);
+  $('btnPause').addEventListener('click', stop);
+  $('btnStep').addEventListener('click', () => { if (!running) step(); });
+  $('btnReset').addEventListener('click', () => { resetTraining(false); log('Reset: new random weights, data kept.'); });
+  $('btnRand').addEventListener('click', () => newDataset('Randomized dataset'));
+  $('btnInit').addEventListener('click', () => { resetTraining(false); log('Weights re-initialized.'); });
+  $('preset').addEventListener('change', () => newDataset('Preset: ' + $('preset').selectedOptions[0].textContent));
+  ui.lr.addEventListener('input', () => { syncLabels(); $('dLr').textContent = parseFloat(ui.lr.value).toFixed(2); });
+  ui.speed.addEventListener('input', () => { syncLabels(); if (running) schedule(); });
+  ui.npc.addEventListener('input', syncLabels);
+  ui.noise.addEventListener('input', syncLabels);
+  ui.npc.addEventListener('change', () => newDataset('Points per class changed'));
+  ui.noise.addEventListener('change', () => newDataset('Noise changed'));
+  ui.maxEp.addEventListener('change', () => {
+    let v = parseInt(ui.maxEp.value, 10);
+    if (!(v >= 1)) v = 1;
+    ui.maxEp.value = v;
+    if (finished && !converged && epoch < v) { finished = false; updateButtons(); updateDiag(); }
+  });
+
+  $('plane').addEventListener('click', e => {
+    const r = $('plane').getBoundingClientRect();
+    const g = planeGeom();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    if (mx < g.x0 || mx > g.x0 + g.size || my < g.y0 || my > g.y0 + g.size) return;
+    const x = (mx - g.x0) / g.size * 2 - 1;
+    const y = 1 - (my - g.y0) / g.size * 2;
+    const t = e.shiftKey ? 1 : 0;
+    points.push({ x, y, t });
+    order.push(points.length - 1);
+    if (finished) { finished = false; converged = false; }
+    log('Added point (' + x.toFixed(2) + ', ' + y.toFixed(2) + ') class ' + (t ? 'B' : 'A'));
+    updateButtons();
+    updateDiag();
+  });
+
+  // ---------- Init ----------
+  syncLabels();
+  generate();
+  initWeights();
+  disp.w1 = w[0]; disp.w2 = w[1]; disp.b = bias;
+  resetTraining(true);
+  log('Ready. ' + points.length + ' points. Press Start or Step.');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
