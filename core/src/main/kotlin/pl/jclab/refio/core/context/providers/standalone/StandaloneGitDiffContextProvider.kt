@@ -2,6 +2,9 @@ package pl.jclab.refio.core.context.providers.standalone
 
 import pl.jclab.refio.core.context.*
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.services.attempts.GIT_CONTEXT_TIMEOUT_SECONDS
+import pl.jclab.refio.core.services.attempts.GitRunner
+import pl.jclab.refio.core.services.attempts.ProcessGitRunner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -11,7 +14,9 @@ private val logger = dualLogger("StandaloneGitDiffContextProvider")
 /**
  * Standalone version of GitDiffContextProvider — uses git CLI instead of IntelliJ VCS API.
  */
-class StandaloneGitDiffContextProvider : BaseContextProvider() {
+class StandaloneGitDiffContextProvider(
+    private val git: GitRunner = ProcessGitRunner(GIT_CONTEXT_TIMEOUT_SECONDS),
+) : BaseContextProvider() {
 
     override val description = ContextProviderDescription(
         title = "diff",
@@ -91,17 +96,10 @@ class StandaloneGitDiffContextProvider : BaseContextProvider() {
         }
     }
 
+    /** The output of git, or a failure when git refused. Throws when git gave no answer at all. */
     private fun executeGit(workingDir: File, args: List<String>): Result<String> {
-        return try {
-            val process = ProcessBuilder(listOf("git") + args)
-                .directory(workingDir)
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.bufferedReader().readText()
-            val exitCode = process.waitFor()
-            if (exitCode == 0) Result.success(output) else Result.failure(Exception("git exit $exitCode"))
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        val result = git.run(workingDir.toPath(), args)
+        check(result.exitCode >= 0) { result.error }
+        return if (result.ok) Result.success(result.output) else Result.failure(Exception("git exit ${result.exitCode}: ${result.error}"))
     }
 }

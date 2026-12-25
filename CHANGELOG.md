@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
 - TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.
 - Attempts in git worktrees: a git command that hangs is stopped after 5 minutes instead of blocking the turn, and a file system monitor started by git (`core.fsmonitor`) no longer holds up its result.
+- `@diff` and `@commit` give up on a git command after 30 seconds instead of blocking the message, and say so rather than reporting no changes or an unknown commit.
 - `--no-egress` also applies to `--print-config` and `--mcp-probe`.
 
 ### Security

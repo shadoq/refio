@@ -17,6 +17,9 @@ data class GitResult(val exitCode: Int, val output: String, val error: String) {
     val ok: Boolean get() = exitCode == 0
 }
 
+/** Time limit of one git command whose output goes into a prompt: the user waits for it before the model starts. */
+const val GIT_CONTEXT_TIMEOUT_SECONDS = 30L
+
 /**
  * [GitRunner] over the `git` on the PATH.
  *
