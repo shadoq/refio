@@ -41,7 +41,9 @@ import pl.jclab.refio.core.services.monitoring.OperationInfo
 import pl.jclab.refio.core.debug.TurnFileWriteTracker
 import pl.jclab.refio.core.tools.base.Tool
 import pl.jclab.refio.core.tools.base.ToolCategory
+import pl.jclab.refio.core.tools.base.ToolInternalParams
 import pl.jclab.refio.core.tools.base.ToolMode
+import pl.jclab.refio.core.tools.base.ToolOrigin
 import pl.jclab.refio.core.tools.base.ToolRegistry
 import pl.jclab.refio.core.tools.base.ToolResult
 import pl.jclab.refio.core.tools.implementations.BatchTool
@@ -1283,7 +1285,11 @@ class TurnToolExecutor(
 
             listener?.onToolExecutionStarted(taskId, toolCall)
 
+            val tool = toolRegistry.getTool(toolCall.name)
             val argumentsMap = TurnJsonUtils.parseJsonToMap(toolCall.arguments).toMutableMap()
+            // Only Refio sets these: a mode, a task or a depth the model wrote itself would be
+            // taken for the real one (`_mode: AGENT` in a PLAN turn).
+            argumentsMap.keys.removeAll(ToolInternalParams.ALL)
             injectNestedSubagentMetadata(
                 args = argumentsMap,
                 toolCall = toolCall,
@@ -1301,22 +1307,22 @@ class TurnToolExecutor(
             // their token/cost usage to the owning task. Kept as legacy magic-string key
             // for tools that read params["taskId"]; typed ToolInternalParams.TASK_ID is
             // injected below for tools that prefer the constant.
-            argumentsMap.putIfAbsent("taskId", taskId)
+            // An MCP server's tool may have an argument of its own with that name.
+            if (tool?.origin == ToolOrigin.MCP) argumentsMap.putIfAbsent("taskId", taskId) else argumentsMap["taskId"] = taskId
 
             // Inject internal metadata for SYSTEM tools (tasks, memory, etc.)
             // Also inject TASK_ID/SUBTASK_ID (via ToolInternalParams) for tools that
             // internally call llmClient.complete (AdvCodeEditor, MultiLineEditor,
             // fetch_webpage) so those calls auto-attribute via LLMClient centralization.
-            val tool = toolRegistry.getTool(toolCall.name)
             val isSystemOrDelegation = tool?.category == ToolCategory.SYSTEM || isDelegationTool(toolCall.name)
             val isInnerLlmTool = toolCall.name in codingToolNames || toolCall.name == "fetch_webpage"
             if (isSystemOrDelegation || isInnerLlmTool) {
                 argumentsMap.putIfAbsent(pl.jclab.refio.core.tools.base.ToolInternalParams.TASK_ID, taskId)
                 argumentsMap.putIfAbsent(pl.jclab.refio.core.tools.base.ToolInternalParams.SUBTASK_ID, subtaskId)
             }
-            if (toolCall.name == "check_code") {
-                // check_code decides from these whether it may build and reach the network;
-                // set them always, so a value the model put in its arguments never counts.
+            if (toolCall.name == "check_code" || toolCall.name == "monitor_process") {
+                // check_code decides from these whether it may build and reach the network,
+                // monitor_process whether it may stop a process.
                 argumentsMap[pl.jclab.refio.core.tools.base.ToolInternalParams.TASK_ID] = taskId
                 argumentsMap[pl.jclab.refio.core.tools.base.ToolInternalParams.MODE] = mode.name
             }
@@ -2076,17 +2082,15 @@ class TurnToolExecutor(
         val chain = (profileOverrides?.subagentChain.orEmpty() + listOfNotNull(profileOverrides?.subagentName))
             .distinct()
 
-        args.putIfAbsent("_task_id", taskId)
-        args.putIfAbsent("_mode", mode.name)
-        args.putIfAbsent("_execution_mode", executionMode.name)
-        args.putIfAbsent("_parent_run_id", runId)
-        args.putIfAbsent("_parent_depth", depth)
-        args.putIfAbsent("_subagent_chain", chain)
+        args[ToolInternalParams.TASK_ID] = taskId
+        args[ToolInternalParams.MODE] = mode.name
+        args[ToolInternalParams.EXECUTION_MODE] = executionMode.name
+        args[ToolInternalParams.PARENT_RUN_ID] = runId
+        args[ToolInternalParams.PARENT_DEPTH] = depth
+        args[ToolInternalParams.SUBAGENT_CHAIN] = chain
 
         // Inject the turn event listener so the subagent can stream progress back to the UI
-        if (listener != null && !args.containsKey("_turn_event_listener")) {
-            args["_turn_event_listener"] = listener
-        }
+        if (listener != null) args[ToolInternalParams.TURN_EVENT_LISTENER] = listener
     }
 
     /**

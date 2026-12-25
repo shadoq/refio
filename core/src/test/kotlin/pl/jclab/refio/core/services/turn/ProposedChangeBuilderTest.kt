@@ -69,6 +69,62 @@ class ProposedChangeBuilderTest {
     }
 
     @Test
+    fun `the preview shows the occurrence start_line names, not the first one`() {
+        writeFile("conf.txt", "allow = false\nother\nallow = false\n")
+
+        val change = builder.build(
+            "code_editing",
+            mapOf("path" to "conf.txt", "old_string" to "allow = false", "new_string" to "allow = true", "start_line" to 3.0),
+        )
+
+        assertEquals("allow = false\nother\nallow = true\n", change?.newContent)
+    }
+
+    @Test
+    fun `an edit the tool refuses as ambiguous or misplaced has no preview`() {
+        writeFile("conf.txt", "x = 1\nother\nx = 1\n")
+        val edit = mapOf("path" to "conf.txt", "old_string" to "x = 1", "new_string" to "x = 2")
+
+        assertNull(builder.build("code_editing", edit))
+        assertNull(builder.build("code_editing", edit + ("start_line" to 2)))
+        assertNull(builder.build("code_editing", edit + ("start_line" to "abc")))
+        assertNull(builder.build("multi_edit", mapOf("edits" to listOf(edit))))
+    }
+
+    @Test
+    fun `a file with Windows line endings is previewed the way it is written`() {
+        writeFile("win.txt", "a\r\nb\r\nc\r\n")
+        val edit = mapOf("path" to "win.txt", "old_string" to "a\nb", "new_string" to "a\nB")
+
+        assertEquals("a\r\nB\r\nc\r\n", builder.build("code_editing", edit)?.newContent)
+        assertEquals("a\r\nB\r\nc\r\n", builder.build("multi_edit", mapOf("edits" to listOf(edit)))?.newContent)
+    }
+
+    @Test
+    fun `multi_edit with replace_all previews every occurrence`() {
+        writeFile("conf.txt", "x = 1\nx = 1\n")
+
+        val change = builder.build(
+            "multi_edit",
+            mapOf("edits" to listOf(mapOf("path" to "conf.txt", "old_string" to "x = 1", "new_string" to "x = 2", "replace_all" to true))),
+        )
+
+        assertEquals("x = 2\nx = 2\n", change?.newContent)
+    }
+
+    @Test
+    fun `content generated from a description is not previewed as the replacement given next to it`() {
+        writeFile("gen.kt", "val a = 1\n")
+
+        assertNull(
+            builder.build(
+                "advance_code_editing",
+                mapOf("path" to "gen.kt", "edit_description" to "rewrite it", "old_string" to "a = 1", "new_string" to "a = 2"),
+            ),
+        )
+    }
+
+    @Test
     fun `multi_edit spanning multiple files yields no preview`() {
         writeFile("a.txt", "one\n")
         writeFile("b.txt", "two\n")

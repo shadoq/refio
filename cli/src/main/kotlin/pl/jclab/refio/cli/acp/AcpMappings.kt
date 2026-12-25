@@ -18,6 +18,7 @@ import pl.jclab.refio.core.debug.TurnStopReason
 import pl.jclab.refio.core.services.TurnResult
 import pl.jclab.refio.core.services.context.ConversationContextBuilder
 import pl.jclab.refio.core.services.context.ConversationImages
+import pl.jclab.refio.core.services.turn.ApprovalText
 import pl.jclab.refio.core.services.turn.ProposedChange
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
 import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
@@ -80,7 +81,7 @@ object AcpMappings {
     fun toolTitle(toolName: String, arguments: Map<String, Any>): String {
         val detail = TITLE_KEYS.firstNotNullOfOrNull { key -> (arguments[key] as? String)?.takeIf { it.isNotBlank() } }
             ?: return toolName
-        val oneLine = detail.replace('\n', ' ')
+        val oneLine = ApprovalText.visible(detail).replace('\n', ' ')
         return "$toolName ${if (oneLine.length > MAX_TITLE_DETAIL) oneLine.take(MAX_TITLE_DETAIL) + "..." else oneLine}"
     }
 

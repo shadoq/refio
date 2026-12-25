@@ -3,6 +3,8 @@ package pl.jclab.refio.core.context.providers
 import com.intellij.openapi.project.Project
 import pl.jclab.refio.core.context.*
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.services.attempts.GIT_CONTEXT_TIMEOUT_SECONDS
+import pl.jclab.refio.core.services.attempts.ProcessGitRunner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -18,6 +20,8 @@ private val logger = dualLogger("GitCommitContextProvider")
  * Note: Uses git4idea API for git integration.
  */
 class GitCommitContextProvider : BaseContextProvider() {
+
+    private val git = ProcessGitRunner(GIT_CONTEXT_TIMEOUT_SECONDS)
 
     override val description = ContextProviderDescription(
         title = "commit",
@@ -151,27 +155,14 @@ class GitCommitContextProvider : BaseContextProvider() {
         }
     }
 
-    /**
-     * Execute a git command and return the output
-     */
+    /** The output of git, or a failure when git refused. Throws when git gave no answer at all. */
     private fun executeGitCommand(workingDir: File, args: List<String>): Result<String> {
-        return try {
-            val command = listOf("git") + args
-            val process = ProcessBuilder(command)
-                .directory(workingDir)
-                .redirectErrorStream(true)
-                .start()
-
-            val output = process.inputStream.bufferedReader().readText()
-            val exitCode = process.waitFor()
-
-            if (exitCode == 0) {
-                Result.success(output)
-            } else {
-                Result.failure(Exception("Git command failed with exit code $exitCode: $output"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+        val result = git.run(workingDir.toPath(), args)
+        check(result.exitCode >= 0) { result.error }
+        return if (result.ok) {
+            Result.success(result.output)
+        } else {
+            Result.failure(Exception("Git command failed with exit code ${result.exitCode}: ${result.error}"))
         }
     }
 

@@ -19,6 +19,13 @@ class TerminalSafetyTest {
     }
 
     @Test
+    fun `a sequence without its end removes no text after it`() {
+        assertEquals("one0;x\ntwo", TuiRenderBuffer.cleanText("one$esc]0;x\ntwo"))
+        assertEquals("one0;x\ntwo", TuiRenderBuffer.cleanText("one\u009d0;x\ntwo"))
+        assertEquals("one1\ntwo", TuiRenderBuffer.cleanText("one${esc}P1\ntwo"))
+    }
+
+    @Test
     fun `tabs become spaces and line breaks stay, so widths and lines are right`() {
         assertEquals("a    b\nc", TuiRenderBuffer.cleanText("a\tb\r\nc"))
     }

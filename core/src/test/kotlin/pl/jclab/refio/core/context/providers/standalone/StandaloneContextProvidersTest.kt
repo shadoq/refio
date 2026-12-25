@@ -6,9 +6,12 @@ import org.junit.jupiter.api.TestInstance.Lifecycle
 import pl.jclab.refio.core.context.ContextProviderExtras
 import pl.jclab.refio.core.context.LoadSubmenuItemsArgs
 import pl.jclab.refio.core.context.ProviderType
+import pl.jclab.refio.core.services.attempts.GitResult
+import pl.jclab.refio.core.services.attempts.GitRunner
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -118,6 +121,29 @@ class StandaloneContextProvidersTest {
         // We modified App.kt, so diff should mention it
         assertTrue(items[0].content.contains("App.kt") || items[0].content.contains("modified") || items[0].content.contains("diff"),
             "Should show App.kt change in diff")
+    }
+
+    /** Git answers the repository check, then hangs on everything else until its time limit. */
+    private val hangingGit = GitRunner { _, args ->
+        if ("--git-dir" in args) GitResult(0, ".git", "") else GitResult(-1, "", "git ${args.first()} did not finish within 30 s")
+    }
+
+    @Test
+    fun `a diff git did not finish is reported, not shown as no changes`() = runBlocking {
+        val content = StandaloneGitDiffContextProvider(hangingGit)
+            .getContextItems("", ContextProviderExtras(workspacePath = tempDir.toString())).single().content
+
+        assertTrue("did not finish within 30 s" in content, content)
+        assertFalse("No uncommitted changes" in content, content)
+    }
+
+    @Test
+    fun `a commit git did not finish looking up is reported, not shown as not found`() = runBlocking {
+        val content = StandaloneGitCommitContextProvider(hangingGit)
+            .getContextItems("abc123", ContextProviderExtras(workspacePath = tempDir.toString())).single().content
+
+        assertTrue("did not finish within 30 s" in content, content)
+        assertFalse("not found" in content, content)
     }
 
     // ========== GitCommitContextProvider ==========

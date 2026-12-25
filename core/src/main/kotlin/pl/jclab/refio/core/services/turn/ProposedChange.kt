@@ -2,6 +2,7 @@ package pl.jclab.refio.core.services.turn
 
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.tools.DiffUtils
+import pl.jclab.refio.core.tools.ExactReplacement
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -81,21 +82,16 @@ class ProposedChangeBuilder(private val projectRoot: Path) {
         if (!isInsideRoot(path)) {
             return null
         }
-        val oldContent = readFileOrNull(path)
-            ?: if (oldString.isEmpty()) "" else return null
-        val newContent = if (oldString.isEmpty()) {
-            newString
-        } else {
-            if (!oldContent.contains(oldString)) {
-                return null
-            }
-            if (arguments["replace_all"] == true) {
-                oldContent.replace(oldString, newString)
-            } else {
-                oldContent.replaceFirst(oldString, newString)
-            }
+        // The tool generates the content from the description; the replacement next to it is not made.
+        if (arguments["edit_description"] != null) {
+            return null
         }
-        return assemble(path, oldContent, newContent)
+        val oldContent = readFileOrNull(path)
+            ?: return if (oldString.isEmpty()) assemble(path, "", newString) else null
+        // The tool's own replacement: an edit it refuses throws here too and gets no preview.
+        val replaceAll = arguments["replace_all"] == true
+        val startLine = ExactReplacement.startLine(arguments["start_line"], oldString, replaceAll)
+        return assemble(path, oldContent, ExactReplacement.apply(path, oldContent, oldString, newString, replaceAll, startLine).content)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -115,10 +111,7 @@ class ProposedChangeBuilder(private val projectRoot: Path) {
         for (edit in edits) {
             val oldString = edit["old_string"] as? String ?: return null
             val newString = edit["new_string"] as? String ?: return null
-            if (!newContent.contains(oldString)) {
-                return null
-            }
-            newContent = newContent.replaceFirst(oldString, newString)
+            newContent = ExactReplacement.apply(path, newContent, oldString, newString, edit["replace_all"] == true).content
         }
         return assemble(path, oldContent, newContent)
     }

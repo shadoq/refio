@@ -40,7 +40,7 @@ class AcpPermissionBridge(
         // The turn loop builds the request id as "<taskId>_<toolCallId>"; reusing the tool call id
         // lets the IDE show the approval and the later execution as one entry.
         val toolCallId = request.requestId.removePrefix("${request.taskId}_")
-        val toolCall = session.announceToolCall(toolCallId, request.toolName, request.arguments, "pending", request.proposedChange)
+        val toolCall = session.announceToolCall(toolCallId, request.toolName, request.arguments, "pending", request.proposedChange, forApproval = true)
 
         val answer = try {
             peer.request("session/request_permission", buildJsonObject {

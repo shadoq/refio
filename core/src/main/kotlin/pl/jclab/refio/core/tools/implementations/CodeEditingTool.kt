@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.tools.implementations
 
 import pl.jclab.refio.core.tools.DiffUtils
+import pl.jclab.refio.core.tools.ExactReplacement
 import pl.jclab.refio.core.tools.PathSandbox
 import pl.jclab.refio.core.tools.base.FileTool
 import pl.jclab.refio.core.tools.base.ToolCategory
@@ -62,13 +63,7 @@ class CodeEditingTool(
                 ?: return ToolResult.error("Missing required parameter: 'new_string'")
             val replaceAll = (params["replace_all"] as? Boolean) ?: false
 
-            val startLine = params["start_line"]?.let {
-                it.toString().removeSuffix(".0").toIntOrNull()?.takeIf { line -> line > 0 }
-                    ?: return ToolResult.error("start_line must be a positive integer")
-            }
-            if (startLine != null && (replaceAll || oldString.isEmpty())) {
-                return ToolResult.error("start_line requires nonempty old_string and a single replacement")
-            }
+            val startLine = ExactReplacement.startLine(params["start_line"], oldString, replaceAll)
             val path = resolveSandboxPath(pathStr)
 
             logger.info { "Editing file: relative='$pathStr', absolute='${path.toAbsolutePath()}', sandbox_root='${getSandboxRoot()}', oldString=${oldString.length} chars, newString=${newString.length} chars, replaceAll=$replaceAll" }
@@ -164,63 +159,7 @@ class CodeEditingTool(
                 // Read current content
                 content = Files.readString(path)
 
-                // Reconcile line endings: read_file feeds the model LF, but this file may be CRLF
-                // on disk (Windows checkout). Match/replace in the file's own EOL so the edit lands
-                // and the file keeps its line endings (no whole-file churn).
-                val oldMatch = pl.jclab.refio.core.tools.LineEndings.toFileEol(oldString, content)
-                val newMatch = pl.jclab.refio.core.tools.LineEndings.toFileEol(newString, content)
-
-                // Check if old_string exists
-                if (!content.contains(oldMatch)) {
-                    return@withLockedFile ToolResult.error(
-                        message = "String not found in file: '${oldString.take(80)}${if (oldString.length > 80) "…" else ""}' (${oldString.length} chars).",
-                        recovery = "Read the file first to see the actual content, then retry with the exact substring (including whitespace).",
-                        nextActionHints = listOf(
-                            "read_file(path=\"$pathStr\") to inspect actual content",
-                            "Try grep_search to locate the intended substring",
-                            "Use multi_line_editor if the exact bytes are uncertain"
-                        )
-                    )
-                }
-
-                val offset = startLine?.let { line ->
-                    val start = if (line == 1) 0 else content.indices.asSequence()
-                        .filter { content[it] == '\n' }.drop(line - 2).firstOrNull()?.plus(1)
-                        ?: return@withLockedFile ToolResult.error("start_line exceeds the file length")
-                    val end = content.indexOf('\n', start).let { if (it < 0) content.length else it }
-                    val found = content.indexOf(oldMatch, start)
-                    if (found !in start..end || content.indexOf(oldMatch, found + 1) in start..end) {
-                        return@withLockedFile ToolResult.error("Expected one exact match starting on line $line. Read that range and retry.")
-                    }
-                    found
-                }
-                if (!replaceAll && offset == null) {
-                    val occurrences = countOccurrences(content, oldMatch)
-                    if (occurrences > 1) {
-                        val candidates = Regex(Regex.escape(oldMatch)).findAll(content).take(6)
-                            .map { match -> 1 + content.subSequence(0, match.range.first).count { it == '\n' } }
-                            .distinct().joinToString()
-                        return@withLockedFile ToolResult.error(
-                            message = "String appears $occurrences times in file. Candidate lines: $candidates.",
-                            recovery = "Choose start_line for one exact match, extend old_string, or pass replace_all=true to change every occurrence.",
-                            nextActionHints = listOf(
-                                "Add more surrounding context to old_string",
-                                "Pass replace_all=true if every occurrence should change"
-                            )
-                        )
-                    }
-                }
-
-                // Perform replacement
-                val newContent = if (offset != null) {
-                    content.replaceRange(offset, offset + oldMatch.length, newMatch)
-                } else if (replaceAll) {
-                    content.replace(oldMatch, newMatch)
-                } else {
-                    content.replaceFirst(oldMatch, newMatch)
-                }
-
-                val replacements = if (offset == null) countOccurrences(content, oldMatch) else 1
+                val (newContent, replacements) = ExactReplacement.apply(pathStr, content, oldString, newString, replaceAll, startLine)
 
                 // Build the unified diff (LCS-based, 3 lines context) via shared DiffUtils BEFORE
                 // writing. The diff is the expensive step here, so doing it first means a failure
@@ -278,6 +217,9 @@ class CodeEditingTool(
                 )
             }
 
+        } catch (e: ExactReplacement.Refused) {
+            return ToolResult.error(e.message!!, e.recovery, e.nextActionHints.ifEmpty { null })
+
         } catch (e: SecurityException) {
             logger.warn { "Security violation in code_editing: ${e.message}" }
             return ToolResult.error("Security error: ${e.message}")
@@ -290,20 +232,6 @@ class CodeEditingTool(
 
     private fun getSandboxRoot(): String {
         return sandbox.getProjectRoot().toString()
-    }
-
-    private fun countOccurrences(text: String, substring: String): Int {
-        if (substring.isEmpty()) return 0
-
-        var count = 0
-        var index = 0
-
-        while (text.indexOf(substring, index).also { index = it } != -1) {
-            count++
-            index += substring.length
-        }
-
-        return count
     }
 
     override fun getParameterSchema(): Map<String, Any> {

@@ -158,6 +158,25 @@ class AcpAgentFlowTest {
     }
 
     @Test
+    fun `the IDE gets the whole call to show, with hidden characters made visible`(@TempDir cwd: Path) = runBlocking<Unit> {
+        val command = "echo " + "a".repeat(200) + "\u001b[8m; rm -rf build"
+        val backend = ScriptedBackend { taskId, _ ->
+            ask(taskId, "c3", "run_terminal_command", mapOf("command" to command))
+            done("Stopped.")
+        }
+        AcpTestClient().use { client ->
+            val session = openSession(client, backend, cwd)
+            client.request(3, "session/prompt", promptParams(session, "Say it"))
+
+            val permission = client.readUntil { it.str("method") == "session/request_permission" }.last()
+            val content = permission.obj("params").obj("toolCall")["content"].toString()
+            assertTrue(content.contains("command: echo aaa") && content.contains("u001b[8m; rm -rf build"), content)
+            client.respond(permission["id"]!!, selected("reject_once"))
+            client.readUntil { it.isResponse(3) }
+        }
+    }
+
+    @Test
     fun `always allow for a command is asked once, the next command starting with the same words runs without a prompt`(@TempDir cwd: Path) = runBlocking<Unit> {
         val decisions = mutableListOf<ApprovalDecision>()
         val backend = ScriptedBackend { taskId, _ ->

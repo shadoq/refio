@@ -1,6 +1,6 @@
 # Package & File Reference
 
-740 main Kotlin source files: 521 in `:core`, 135 in `:intellij-plugin`, 84 in `:cli` (state as of 2026-12-16).
+759 main Kotlin source files: 531 in `:core`, 140 in `:intellij-plugin`, 88 in `:cli` (state as of 2026-12-25).
 
 ## `core/api/` - Core API Contracts
 
@@ -267,6 +267,7 @@
 - **base/FileTool.kt** - Abstract base for sandboxed file-editing tools: `path` validation, sandbox resolution, and file lock plus re-validation before I/O.
 - **base/ToolInternalParams.kt** - Names of internal metadata parameters (`_task_id`, `_mode`, `_iteration`, ...) injected into tool arguments by `TurnToolExecutor`.
 - **DiffUtils.kt** - Single source of unified-diff generation, hashing and `ChangeSummary` construction for the write tools.
+- **ExactReplacement.kt** - The old-string/new-string replacement of `code_editing`, shared with the diff shown before approval, so both change the same place or refuse alike.
 - **LineEndings.kt** - Reconciles LF model strings with CRLF files so exact-match edits (`code_editing`, `multi_edit`) do not miss on Windows checkouts.
 
 ### Security
@@ -480,6 +481,7 @@
 - **TurnBudgetGuard.kt** - Pure per-turn wall-clock budget check (`agent.max_turn_minutes`), the brake that also works for free local models.
 - **AutoApprover.kt** - Pure decision for headless `--auto-approve <regex>`: a match approves, anything else is denied immediately (fail-closed).
 - **FileDeleteDenialHint.kt** - Extra guidance attached to a denied in-project file delete, pointing the model to rewrite the file in place.
+- **ApprovalText.kt** - The text of a tool call shown before approval: every argument in full, hidden and direction-changing characters as codes.
 - **ProposedChange.kt** - The concrete file change (full contents or unified diff) attached to an approval request so the user can review it before the write.
 - **SubagentInstanceId.kt** - Resolves the agent-instance id stored on every chat row of a turn, isolating a subagent's history from the parent thread.
 - **ToolBatchSummary.kt** - Short human-readable labels for batches of tool calls, shown in the chat UI instead of verbose results.
@@ -926,7 +928,7 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **tui/state/Transcript.kt** - Pairs each tool call with its result into one transcript row (`ToolCallRow`: running, done, failed, recovered, no result) and groups rows for the chat view.
 - **tui/state/StoredChatMessages.kt** - Maps messages read from the database to chat messages in the same shape the live listener builds, so a reloaded session looks like a live one.
 - **tui/state/FolderTrustRule.kt** - Session rule "allow this tool in this folder" as an anchored pattern for the approval service; never matches arguments that contain a `..` path segment.
-- **tui/state/TuiModelOverride.kt** - Run-scope config overrides of a TUI session: `--model` becomes `ui.selected_model` for every model slot, replaced for this run by a model picked later.
+- **tui/state/TuiModelOverride.kt** - Run-scope config overrides of a TUI session: `--model` becomes `ui.selected_model` for every model slot, replaced for this run by a model picked later; `--no-egress` becomes `general.no_egress_enabled`, replaced by Ctrl+N.
 - **tui/state/BulkShowGuard.kt** - `a` / `n` on the Models settings section change every listed model; a list longer than the limit needs the key pressed twice.
 - **tui/state/TuiToolCallListener.kt** - `AbstractToolCallLifecycleListener` variant that renders tool-call lifecycle as `TuiChatMessage` entries.
 - **tui/state/TuiWorkflowListener.kt** - `WorkflowEventListener` with 500ms debounce on stream chunks; accumulates content, marks steps complete, extracts metrics.

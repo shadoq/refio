@@ -188,6 +188,22 @@ class ProcessManagerTest {
     }
 
     /**
+     * The checks before a background command assume the shell of the agent's terminal. Another shell
+     * reads the same line differently: cmd.exe replaced `%NAME%`, so a path nobody checked was used.
+     */
+    @Test
+    @Timeout(30)
+    fun `a background command runs in the same shell as a terminal command`() {
+        val managed = manager.start("echo '%PATH%'", workDir)
+        assertTrue(managed.process.waitFor(20, TimeUnit.SECONDS))
+        Thread.sleep(200)
+
+        val (lines, _) = runBlocking { manager.readOutput(managed.processId) }
+
+        assertTrue(lines.any { it.trim() == "%PATH%" }, "output was: $lines")
+    }
+
+    /**
      * `run_process_background` used to build its own process and hand the model's command the
      * whole environment of Refio, API keys included.
      */

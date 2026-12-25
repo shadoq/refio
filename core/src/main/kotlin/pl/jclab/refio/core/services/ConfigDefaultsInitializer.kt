@@ -190,7 +190,7 @@ internal class ConfigDefaultsInitializer(
         private const val PROJECT_ROW_DESCRIPTION = "From project config file"
 
         /** Bumped whenever [ProjectConfigGate] starts dropping more settings. */
-        private const val PROJECT_FILTER_VERSION = "filter-v1:"
+        private const val PROJECT_FILTER_VERSION = "filter-v2:"
 
         /**
          * (key, value, description) triples seeded on first run. Order is intentional —

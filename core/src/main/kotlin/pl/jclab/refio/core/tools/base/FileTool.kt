@@ -47,10 +47,12 @@ abstract class FileTool(protected val sandbox: PathSandbox) : Tool {
      *
      * Zamyka TOCTOU window: między `sandbox.resolve` a operacją I/O ktoś mógłby wstawić symlink
      * poza sandbox. `revalidateBeforeIO` pod mutexem sprawdza ponownie.
+     * Wszystkie narzędzia używające tej metody zapisują, więc odmawia też plików samego gita.
      */
     protected suspend fun <T> withLockedFile(path: Path, block: suspend () -> T): T {
         return FileLockManager.withFileLock(path.toAbsolutePath().toString()) {
             sandbox.revalidateBeforeIO(path)
+            sandbox.requireWritable(path)
             block()
         }
     }

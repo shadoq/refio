@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.debug.VerificationSummary
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.security.ChildEnvironment
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.ProcessTreeTracker
 import pl.jclab.refio.core.tools.implementations.RunTerminalCommandTool
@@ -80,6 +81,8 @@ internal class OutputTail(private val capacity: Int) {
  * process tree is killed.
  */
 class ProcessVerificationCommandRunner(
+    /** Takes secret-looking variables out of the environment; null leaves it as it is. */
+    private val childEnvironment: ChildEnvironment? = null,
     /**
      * Wraps the command in the shell it runs in. By default that is the agent's own terminal
      * (PowerShell on Windows): a check must accept every command the agent runs without trouble,
@@ -92,6 +95,7 @@ class ProcessVerificationCommandRunner(
         val process = ProcessBuilder(shellCommand(command))
             .directory(workingDir)
             .redirectErrorStream(true)
+            .also { childEnvironment?.scrub(it.environment()) }
             .start()
         // A build tool may leave a daemon running with our output pipe inherited (Gradle does).
         // Its handle has to be taken while the command is alive: once the shell exits, the

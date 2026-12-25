@@ -192,7 +192,7 @@ JUnit 5 + MockK. Tests mirror source structure under `src/test/kotlin/`. The `:i
 ## Documentation
 
 - [docs/onboarding.md](docs/onboarding.md) - Onboarding guide for new team members
-- [docs/files.md](docs/files.md) - Per-package file reference (740 main Kotlin files with 1-2 sentence descriptions)
+- [docs/files.md](docs/files.md) - Per-package file reference (759 main Kotlin files with 1-2 sentence descriptions)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - Architecture reference for contributors and advanced users, opening with a digest of recent notable changes
 - [docs/overview.md](docs/overview.md) - Technical architecture overview with the main flows hop by hop (~1760 lines); both architecture documents are kept current (user)
 - [docs/stack.md](docs/stack.md) - This project's rules for Kotlin, Exposed/SQLite and tests: where new files go, errors, keys, test conventions; read before writing or testing code
@@ -266,7 +266,9 @@ See [docs/files.md](docs/files.md) for the full per-package file reference.
 ## Traps
 
 - A message is run by `MessageTurnRunner` for all four front ends; a front end only shows it. Slash commands (`/until`, `/goal`, ...) do not reach ACP: the text goes to the model as a prompt, so ACP runs rounds only on a task whose end condition was set elsewhere.
-- `<project>/.refio/config.yaml` passes through `ProjectConfigGate` in both of its readers (`HierarchicalConfigLoader.loadMergedConfig`, `ConfigDefaultsInitializer.materializeProjectConfig`): provider addresses, API keys, `tools.env_passthrough` and `general.no_egress_enabled: false` are always dropped, hooks, `verify.command` and `mcp:` unless the project is trusted. A new key that decides where data or keys go, or runs a command, must be added to the gate's lists. Trust comes from the provider attached to the loader (`ProjectTrustService.attach`) before a project router is created; a new place that builds a project router must attach it, or it runs as untrusted.
-- Processes the model starts get their environment through `ChildEnvironment` (secret-named variables removed); a new tool that starts processes must use it too. `CodeIntelligenceTool` and `CheckCodeTool` do not yet.
+- `<project>/.refio/config.yaml` passes through `ProjectConfigGate` in both of its readers (`HierarchicalConfigLoader.loadMergedConfig`, `ConfigDefaultsInitializer.materializeProjectConfig`): provider addresses, API keys, `tools.env_passthrough`, `general.no_egress_enabled: false` and `advanced.read_only_mode: false` are always dropped, hooks, `verify.command` and `mcp:` unless the project is trusted. A new key that decides where data or keys go, runs a command or switches a protection off must be added to the gate's lists (and `PROJECT_FILTER_VERSION` raised). Trust comes from the provider attached to the loader (`ProjectTrustService.attach`) before a project router is created; a new place that builds a project router must attach it, or it runs as untrusted.
+- Processes the model starts get their environment through `ChildEnvironment` (secret-named variables removed); a new tool that starts processes must use it too. `CodeIntelligenceTool` does not yet.
+- A tool that writes files calls `PathSandbox.requireWritable` before the write (`FileTool.withLockedFile` does it), or it can plant a program in `.git/config`. Parameters Refio adds to a call are listed in `ToolInternalParams.ALL`; a new one must be there, or the model can set it itself.
+- An approval prompt shows the call through `ApprovalText`; do not shorten or clean that text elsewhere, or the user approves something they did not see.
 - `general.execution_isolation`, `execution_isolation.extra_writable_roots`, `execution_isolation.scope` and `execution_isolation.excluded_commands` have no YAML accessor (Settings or `--config`); the sandbox backend is probed once per process (`ExecutionSandboxes.detect()`), so a newly installed bwrap needs a restart.
 - `apiVersion` / `languageVersion` are pinned to 1.9 while the compiler is 2.3.20: a language feature newer than 1.9 compiles nowhere in the project.

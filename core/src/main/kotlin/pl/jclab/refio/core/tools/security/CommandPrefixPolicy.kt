@@ -66,7 +66,8 @@ object CommandPrefixPolicy {
             }
         }
         // A prefix that would not cover the very command it is offered for is not offered.
-        if (words.drop(prefix.size).any { isExecFlag(it, words) }) return null
+        val received = receivedWords(command, windows) ?: return null
+        if (hasExecFlag(words, received, prefix.size)) return null
         return prefix.takeIf { isAllowedPrefix(it, blockMatcher) }
     }
 
@@ -93,11 +94,12 @@ object CommandPrefixPolicy {
         val words = words(command)
         if (words.isEmpty()) return null
         if (blockMatcher.match(command).action == RuleAction.BLOCK) return null
+        val received = receivedWords(command, windows) ?: return null
         return prefixes.firstOrNull { prefix ->
             prefix.isNotEmpty() &&
                 words.size >= prefix.size &&
                 prefix.indices.all { words[it] == prefix[it] } &&
-                words.drop(prefix.size).none { isExecFlag(it, words) } &&
+                !hasExecFlag(words, received, prefix.size) &&
                 isAllowedPrefix(prefix, blockMatcher)
         }
     }
@@ -114,12 +116,15 @@ object CommandPrefixPolicy {
         if (command.isBlank() || runsMoreThanItsProgram(command, windows)) return false
         val words = words(command)
         if (words.isEmpty()) return false
+        val received = receivedWords(command, windows) ?: return false
+        // `rg""x` starts another program than the rule that matched `rg` had in mind.
+        if (received.firstOrNull() != words[0]) return false
         val program = programName(words[0])
         // The read-and-print programs run nothing else except through the options listed for them,
         // so their `-c` (`wc -c`) or `-e` (`grep -e`) is harmless.
         val risky = READ_ONLY_PROGRAM_RISKY_OPTIONS[program]
         val readOnly = program in BARE_PROGRAMS
-        return words.drop(1).none { word ->
+        return (words.drop(1) + received.drop(1)).none { word ->
             val flag = word.substringBefore('=')
             val shortCluster = word.startsWith("-") && !word.startsWith("--") && word.length > 1
             val unsafeOption = when {
@@ -127,18 +132,49 @@ object CommandPrefixPolicy {
                 readOnly && risky == null -> false
                 readOnly && word.startsWith("--") -> risky!!.long.any { abbreviates(flag, it) }
                 readOnly && shortCluster -> word.drop(1).any { it in risky!!.short }
-                else -> isExecFlag(word, words)
+                else -> isExecFlag(word, received)
             }
-            unsafeOption || valuesOf(word).any { pointsOutsideProject(it, projectRoot) }
+            unsafeOption || valuesOf(word, windows).any {
+                pointsOutsideProject(it, projectRoot) || (windows && program in POWERSHELL_GLOBBING && '[' in it)
+            } || (windows && program !in TAKES_ARGUMENTS_LITERALLY && expandedByProgram(word, projectRoot))
         }
     }
 
-    /** The values a word carries: itself, the part after `=`, or what is attached to a short option (`-f/path`). */
-    private fun valuesOf(word: String): List<String> = when {
-        word.startsWith("--") -> listOfNotNull(word.substringAfter('=', "").takeIf { it.isNotEmpty() })
-        word.startsWith("-") && word.length > 2 -> listOf(word.drop(2))
-        word.startsWith("-") -> emptyList()
-        else -> listOf(word)
+    /**
+     * The values a word carries: itself, the part after `=`, or what is attached to a short option
+     * (`-f/path`). On Windows also the part after the `:` of a PowerShell parameter (`-Path:../x`)
+     * and every item of a list (`a.txt,../b.txt`), which `cat` and `ls` read as separate paths there.
+     */
+    private fun valuesOf(word: String, windows: Boolean): List<String> {
+        val values = when {
+            word.startsWith("--") -> listOfNotNull(word.substringAfter('=', "").takeIf { it.isNotEmpty() })
+            word.startsWith("-") && word.length > 2 -> listOf(word.drop(2))
+            word.startsWith("-") -> emptyList()
+            else -> listOf(word)
+        }
+        if (!windows) return values
+        val parameterValue = word.takeIf { it.startsWith("-") }?.substringAfter(':', "").orEmpty()
+        return (values + parameterValue).flatMap { it.split(',') + it }
+    }
+
+    /**
+     * The Unix tools of Git for Windows expand their arguments themselves, after PowerShell:
+     * `.[.]/x` and `.?/x` become `../x`, and `@list.txt` the lines of that file.
+     */
+    private fun expandedByProgram(word: String, projectRoot: java.nio.file.Path?): Boolean {
+        val climbs = word.split('/', '\\').any { segment ->
+            (segment.startsWith(".") || segment.startsWith("[")) && segment.any { it in "*?[" } &&
+                BRACKET_GLOB.replace(segment) { if (canMatchDot(it.value)) "?" else "x" }.all { it in ".*?" }
+        }
+        if (climbs || !word.startsWith("@") || projectRoot == null) return climbs
+        return runCatching { java.nio.file.Files.exists(projectRoot.resolve(word.drop(1))) }.getOrDefault(true)
+    }
+
+    /** Whether a glob's `[...]` can stand for a dot: it names one, a range around it, a class, or excludes others. */
+    private fun canMatchDot(bracket: String): Boolean {
+        val set = bracket.substring(1, bracket.length - 1)
+        return set.startsWith("!") || set.startsWith("^") || '.' in set || "[:" in set ||
+            set.windowed(3).any { it[1] == '-' && it[0] <= '.' && it[2] >= '.' }
     }
 
     /** A path that leaves the project, lexically or, under [projectRoot], through a symbolic link. */
@@ -249,6 +285,86 @@ object CommandPrefixPolicy {
         command.trim().split(WHITESPACE).filter { it.isNotEmpty() }
 
     /**
+     * The words of [command] as its program receives them, once the shell has removed quotes and
+     * escapes: `"--pre"`, `-"-pre"` and `\--pre` are all the option `--pre`, and `./.''./x` is
+     * `./../x`. The checks look at these besides the words as typed. Null when the line leaves
+     * that open (an unclosed quote), so the caller has to ask.
+     *
+     * On Windows the line goes through PowerShell, which also takes typographic quotes and dashes,
+     * splits at a no-break space, and starts a new argument right after a quoted one
+     * (`"x"--pre`); the last case returns null. It hands arguments to a program without escaping
+     * the quotes inside them, so the program can split one again or drop its quotes: the pieces are
+     * added too.
+     */
+    private fun receivedWords(command: String, windows: Boolean): List<String>? {
+        val words = mutableListOf<String>()
+        val word = StringBuilder()
+        var started = false
+        var i = 0
+        while (i < command.length) {
+            val c = command[i]
+            val quotes = quotesLike(c, windows)
+            when {
+                isSeparator(c, windows) -> {
+                    if (started) words += word.toString()
+                    word.clear()
+                    started = false
+                }
+                quotes != null -> {
+                    val opensWord = !started
+                    started = true
+                    i++
+                    while (true) {
+                        val q = command.getOrNull(i) ?: return null
+                        val next = command.getOrNull(i + 1)
+                        if (q in quotes) {
+                            if (!windows || next == null || next !in quotes) break
+                            i++ // a doubled quote is a quote character inside the argument
+                        } else if (!windows && c == '"' && q == '\\' && next != null && next in POSIX_DOUBLE_QUOTE_ESCAPES) {
+                            i++
+                        }
+                        word.append(command[i])
+                        i++
+                    }
+                    if (windows && opensWord && command.getOrNull(i + 1)?.let { !isSeparator(it, windows) } == true) return null
+                }
+                !windows && c == '\\' -> {
+                    started = true
+                    i++
+                    word.append(command.getOrNull(i) ?: return null)
+                }
+                else -> {
+                    started = true
+                    word.append(if (windows && c in TYPOGRAPHIC_DASHES) '-' else c)
+                }
+            }
+            i++
+        }
+        if (started) words += word.toString()
+        if (!windows) return words
+        return words + words.drop(1).flatMap { w ->
+            val pieces = w.filter { it != '"' && it != '\'' }.split(WHITESPACE)
+            // PowerShell cuts an option at its first dot: `-uu../x` arrives as `-uu` and `../x`.
+            val cut = if (w.startsWith("-") && '.' in w) listOf(w.substring(w.indexOf('.'))) else emptyList()
+            (pieces + cut).filter { it.isNotEmpty() && it != w }
+        }
+    }
+
+    private fun quotesLike(c: Char, windows: Boolean): Set<Char>? = when {
+        c == '"' || (windows && c in POWERSHELL_DOUBLE_QUOTES) -> if (windows) POWERSHELL_DOUBLE_QUOTES else setOf('"')
+        c == '\'' || (windows && c in POWERSHELL_SINGLE_QUOTES) -> if (windows) POWERSHELL_SINGLE_QUOTES else setOf('\'')
+        else -> null
+    }
+
+    /** What separates arguments; the no-break space and its relatives do so in PowerShell only. */
+    private fun isSeparator(c: Char, windows: Boolean): Boolean =
+        if (windows) c.isWhitespace() || c == '\u0085' else c == ' ' || c == '\t' || c == '\n'
+
+    /** An option that runs another program, as typed or as received, after the first [skip] words. */
+    private fun hasExecFlag(words: List<String>, received: List<String>, skip: Int): Boolean =
+        (words.drop(skip) + received.drop(skip)).any { isExecFlag(it, received) }
+
+    /**
      * An option that makes a program run another command (`tar --to-command`, `find -exec`,
      * `zip -TT`, `-c` / `-e` of interpreters and shells), as itself or in `--flag=value` form.
      * Checked for every program: a prefix vouches for the program, not for what such an option
@@ -265,7 +381,8 @@ object CommandPrefixPolicy {
     private fun runsMoreThanItsProgram(command: String, windows: Boolean): Boolean =
         ShellCommandAnalyzer.hasControlOperators(command) ||
             command.any { it in POWERSHELL_EXPRESSION_CHARS } ||
-            (if (windows) command.contains('$') else hasExpandedDollar(command) || hasExpandedGlob(command))
+            // `--%` hands the rest of the line over raw, with `%NAME%` replaced by its value.
+            (if (windows) command.contains('$') || command.contains("--%") else hasExpandedDollar(command) || hasExpandedGlob(command))
 
     /**
      * True when a POSIX shell would expand a `${'$'}` of [command]: one that is neither inside single
@@ -414,6 +531,21 @@ object CommandPrefixPolicy {
 
     /** `C:` at the start of a value: a path on another drive or the drive root. */
     private val WINDOWS_DRIVE = Regex("^[A-Za-z]:")
+
+    private val POSIX_DOUBLE_QUOTE_ESCAPES: Set<Char> = setOf('"', '\\', '$', '`')
+
+    /** PowerShell reads each of these as a plain quote or a plain dash. */
+    private val POWERSHELL_DOUBLE_QUOTES: Set<Char> = setOf('"', '\u201C', '\u201D', '\u201E')
+    private val POWERSHELL_SINGLE_QUOTES: Set<Char> = setOf('\'', '\u2018', '\u2019', '\u201A', '\u201B')
+    private val TYPOGRAPHIC_DASHES: Set<Char> = setOf('\u2013', '\u2014', '\u2015')
+
+    /** PowerShell commands behind these names expand `[...]` in a path, so the folder it names is not seen here. */
+    private val POWERSHELL_GLOBBING: Set<String> = setOf("cat", "ls", "type", "dir")
+
+    /** Programs known not to expand their arguments; `rg '.*'` is an ordinary search. */
+    private val TAKES_ARGUMENTS_LITERALLY: Set<String> = setOf("rg", "git")
+
+    private val BRACKET_GLOB = Regex("""\[[!^]?]?(?:\[:\w+:]|[^]])*]""")
 
     /** Characters that start a PowerShell expression evaluated inside an argument. */
     private val POWERSHELL_EXPRESSION_CHARS: Set<Char> = setOf('(', ')', '{', '}')

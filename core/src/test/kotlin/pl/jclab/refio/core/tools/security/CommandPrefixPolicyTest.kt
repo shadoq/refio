@@ -1,8 +1,11 @@
 package pl.jclab.refio.core.tools.security
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -91,6 +94,16 @@ class CommandPrefixPolicyTest {
         assertFalse(CommandPrefixPolicy.matches("rg --pre=./x.sh foo .", listOf(rg)))
         assertFalse(CommandPrefixPolicy.matches("rg --pre ./x.sh foo .", listOf(rg)))
         assertFalse(CommandPrefixPolicy.matches("rg --pre-glob '*.pdf' --pre ./x.sh foo", listOf(rg)))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["cargo build \"--config\" x", "cargo build --con'fig' x", "git \"clone\" -u x", "./gradlew test \"-I\" x.gradle", "rg '--pre' ./x.sh foo"])
+    fun `an approved prefix does not cover an option hidden in quotes`(command: String) {
+        val prefixes = listOf(listOf("cargo", "build"), listOf("./gradlew", "test"), listOf("rg"))
+        for (windows in listOf(false, true)) {
+            assertFalse(CommandPrefixPolicy.matches(command, prefixes, windows = windows), command)
+            assertNull(CommandPrefixPolicy.derive(command, windows = windows), command)
+        }
     }
 
     @Test
@@ -245,5 +258,19 @@ class CommandPrefixPolicyTest {
             assertFalse(CommandPrefixPolicy.matches("./gradlew test *", listOf(gradle), windows = false))
             assertTrue(CommandPrefixPolicy.matches("./gradlew test --tests '*Foo*'", listOf(gradle), windows = false))
         }
+    }
+
+    @Test
+    fun `a file whose lines become arguments asks on Windows, a word that only looks like one does not`(@TempDir project: Path) {
+        Files.writeString(project.resolve("args.txt"), "../secret.txt")
+
+        assertFalse(CommandPrefixPolicy.runsWithoutAsking("head '@args.txt'", windows = true, projectRoot = project))
+        assertTrue(CommandPrefixPolicy.runsWithoutAsking("grep '@Test' src", windows = true, projectRoot = project))
+    }
+
+    @Test
+    fun `a no-break space is part of a file name for sh, so the name is checked whole`() {
+        assertTrue(CommandPrefixPolicy.runsWithoutAsking("cat \"a\"\u00a0../b", windows = false))
+        assertFalse(CommandPrefixPolicy.runsWithoutAsking("cat \"a\"\u00a0../b", windows = true))
     }
 }

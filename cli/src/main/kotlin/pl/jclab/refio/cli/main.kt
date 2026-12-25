@@ -281,12 +281,12 @@ class RefioCommand : CliktCommand(name = "refio") {
             )
 
         if (printConfig) {
-            runPrintConfig(effectiveOverrides)
+            runPrintConfig(withNoEgress(effectiveOverrides, noEgress))
             return
         }
 
         if (mcpProbe) {
-            runMcpProbe(effectiveOverrides)
+            runMcpProbe(withNoEgress(effectiveOverrides, noEgress))
             return
         }
 
@@ -343,9 +343,8 @@ class RefioCommand : CliktCommand(name = "refio") {
         validateSessionFlags(effectivePrompt != null)
         validateLongTaskFlags()
 
-        // --no-egress is a hard switch. The interactive TUI applies it via its own runtime
-        // toggle (and must stay user-toggleable), so we only fold it into the overrides for the
-        // headless / multi-agent paths, where it must reach the egress gate via config.
+        // --no-egress reaches the egress gate as a run-scope override. The interactive TUI folds it
+        // in by itself, because Ctrl+N must be able to replace it during the session.
         if (headless && multiAgent != null) {
             runMultiAgent(withSelectedModel(withNoEgress(effectiveOverrides, noEgress), model), autoApproveRegex)
         } else if (headless && resume != null && effectivePrompt == null) {

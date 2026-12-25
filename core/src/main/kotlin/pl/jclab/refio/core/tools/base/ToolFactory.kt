@@ -12,6 +12,7 @@ import pl.jclab.refio.core.security.sandbox.IsolatingExecutionSandbox
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.ProcessManager
 import pl.jclab.refio.core.services.PromptsService
+import pl.jclab.refio.core.services.turn.ProcessVerificationCommandRunner
 import pl.jclab.refio.core.services.turn.UserQuestionService
 import pl.jclab.refio.core.tools.PathSandbox
 import pl.jclab.refio.core.tools.check.ToolchainChecker
@@ -176,7 +177,12 @@ class ToolFactory(
                 projectRoot = projectRoot,
                 sandbox = sandbox,
                 limits = fileLimits,
-                toolchainChecker = ToolchainChecker(projectRoot, commandRuleMatcher()),
+                toolchainChecker = ToolchainChecker(
+                    projectRoot,
+                    commandRuleMatcher(),
+                    runner = ProcessVerificationCommandRunner(childEnvironment = childEnvironment),
+                    projectTrusted = configService::isProjectTrusted,
+                ),
                 networkAllowed = { taskId -> !networkPolicy.isNoEgressEnabled(taskId) },
                 compilerTimeoutSeconds = { taskId -> configService.getTyped(ConfigKeys.TOOL_EXECUTION_TIMEOUT, taskId) },
             ),

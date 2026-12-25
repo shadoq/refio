@@ -7,7 +7,7 @@ import java.nio.file.Path
  * Whether the git repository of a project folder has settings that make read-only git commands
  * run a program: `git status` runs `core.fsmonitor` and the clean filters, `git diff` runs
  * `diff.external` and text conversion drivers, `git log --show-signature` runs `gpg.program`.
- * The model can write `.git/config` with the file tools, so a built-in ALLOW rule for `git status`
+ * A script or an approved command can change `.git/config`, so a built-in ALLOW rule for `git status`
  * must not run such a repository's commands without asking.
  *
  * Git has many settings that run a program and gains new ones, so only settings known to be inert

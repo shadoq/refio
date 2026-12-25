@@ -81,10 +81,12 @@ object ProjectConfigGate {
 
     /**
      * Store keys that may only make Refio stricter when they come from the project file.
-     * `general.no_egress_enabled` is accepted as `true`; the passthrough list is never accepted.
+     * `general.no_egress_enabled` and `advanced.read_only_mode` are accepted as `true`; the
+     * passthrough list is never accepted.
      */
     val LOOSENS_PROTECTION: List<ConfigKey<*>> = listOf(
         ConfigKeys.GENERAL_NO_EGRESS_ENABLED,
+        ConfigKeys.READ_ONLY_MODE,
         ConfigKeys.TOOLS_ENV_PASSTHROUGH,
         ConfigKeys.TOOLS_PERMISSIONS,
     )
@@ -174,6 +176,19 @@ object ProjectConfigGate {
             }
         }
 
+        val advanced = raw.advanced?.let {
+            if (it.readOnlyMode == false) {
+                it.copy(
+                    readOnlyMode = drop(
+                        it.readOnlyMode, ConfigKeys.READ_ONLY_MODE,
+                        "advanced.readOnlyMode", ProjectSettingRisk.LOOSENS_PROTECTION,
+                    )
+                )
+            } else {
+                it
+            }
+        }
+
         // Tool permissions are one setting shared by every project; a repository must not change
         // what the user's tools may do, so the project file's `tools.permissions` is never applied.
         val tools = raw.tools?.let {
@@ -196,7 +211,7 @@ object ProjectConfigGate {
             return GatedProjectConfig(raw, emptyList())
         }
         return GatedProjectConfig(
-            raw.copy(providers = providers, verify = verify, general = general, tools = tools, hooks = hooks, mcp = mcp),
+            raw.copy(providers = providers, verify = verify, general = general, advanced = advanced, tools = tools, hooks = hooks, mcp = mcp),
             ignored.toList(),
             withheld,
         )

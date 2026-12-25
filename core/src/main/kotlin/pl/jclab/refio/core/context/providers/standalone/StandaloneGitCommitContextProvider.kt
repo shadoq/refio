@@ -2,6 +2,9 @@ package pl.jclab.refio.core.context.providers.standalone
 
 import pl.jclab.refio.core.context.*
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.services.attempts.GIT_CONTEXT_TIMEOUT_SECONDS
+import pl.jclab.refio.core.services.attempts.GitRunner
+import pl.jclab.refio.core.services.attempts.ProcessGitRunner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -13,7 +16,9 @@ private val logger = dualLogger("StandaloneGitCommitContextProvider")
  * uses workspacePath directly (original already uses git CLI,
  * only needs project.basePath fallback removed from loadSubmenuItems).
  */
-class StandaloneGitCommitContextProvider : BaseContextProvider() {
+class StandaloneGitCommitContextProvider(
+    private val git: GitRunner = ProcessGitRunner(GIT_CONTEXT_TIMEOUT_SECONDS),
+) : BaseContextProvider() {
 
     override val description = ContextProviderDescription(
         title = "commit",
@@ -24,30 +29,39 @@ class StandaloneGitCommitContextProvider : BaseContextProvider() {
     )
 
     override suspend fun getContextItems(query: String, extras: ContextProviderExtras): List<ContextItem> = withContext(Dispatchers.IO) {
+        try {
+            findCommits(query, extras)
+        } catch (e: IllegalStateException) {
+            logger.warn { "[GIT] commit lookup failed: ${e.message}" }
+            listOf(errorItem(e.message ?: "git gave no answer"))
+        }
+    }
+
+    private fun findCommits(query: String, extras: ContextProviderExtras): List<ContextItem> {
         val commitHash = query.trim()
-        if (commitHash.isEmpty()) return@withContext emptyList()
+        if (commitHash.isEmpty()) return emptyList()
 
         val projectPath = extras.workspacePath
-        if (projectPath.isEmpty()) return@withContext listOf(errorItem("No project path found"))
+        if (projectPath.isEmpty()) return listOf(errorItem("No project path found"))
 
         val workingDir = File(projectPath)
-        if (!workingDir.exists()) return@withContext listOf(errorItem("Project directory does not exist: $projectPath"))
+        if (!workingDir.exists()) return listOf(errorItem("Project directory does not exist: $projectPath"))
 
         val gitCheck = executeGit(workingDir, listOf("rev-parse", "--git-dir"))
-        if (gitCheck.isFailure) return@withContext listOf(errorItem("Not a git repository: $projectPath"))
+        if (gitCheck.isFailure) return listOf(errorItem("Not a git repository: $projectPath"))
 
         // Try direct hash resolve
         val resolvedHash = resolveHash(workingDir, commitHash)
         if (resolvedHash != null) {
             val details = fetchDetails(workingDir, resolvedHash)
-            if (details != null) return@withContext listOf(buildItem(details))
+            if (details != null) return listOf(buildItem(details))
         }
 
         // Search by message
         val matches = searchMessages(workingDir, commitHash)
-        if (matches.isEmpty()) return@withContext listOf(errorItem("Commit not found: $commitHash"))
+        if (matches.isEmpty()) return listOf(errorItem("Commit not found: $commitHash"))
 
-        matches.mapNotNull { fetchDetails(workingDir, it.first) }.map { buildItem(it) }
+        return matches.mapNotNull { fetchDetails(workingDir, it.first) }.map { buildItem(it) }
     }
 
     private fun resolveHash(dir: File, input: String): String? {
@@ -83,9 +97,10 @@ class StandaloneGitCommitContextProvider : BaseContextProvider() {
 
     private fun errorItem(msg: String) = ContextItem(description = "Git Error", content = msg, name = "Error", uri = ContextUri(type = "error", value = "git"))
 
-    private fun executeGit(dir: File, args: List<String>): Result<String> = try {
-        val p = ProcessBuilder(listOf("git") + args).directory(dir).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        if (p.waitFor() == 0) Result.success(out) else Result.failure(Exception("git exit ${p.exitValue()}"))
-    } catch (e: Exception) { Result.failure(e) }
+    /** The output of git, or a failure when git refused. Throws when git gave no answer at all. */
+    private fun executeGit(dir: File, args: List<String>): Result<String> {
+        val result = git.run(dir.toPath(), args)
+        check(result.exitCode >= 0) { result.error }
+        return if (result.ok) Result.success(result.output) else Result.failure(Exception("git exit ${result.exitCode}: ${result.error}"))
+    }
 }
