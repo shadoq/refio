@@ -145,4 +145,9 @@ class AcpMappingsTest {
         assertTrue(server.env.single().isSecret)
         assertEquals(emptyList(), AcpMappings.mcpServers(JsonArray(emptyList())))
     }
+
+    @Test
+    fun `a title shows control characters as codes`() {
+        assertEquals("run_terminal_command ls \\u001b[8m; rm a", AcpMappings.toolTitle("run_terminal_command", mapOf("command" to "ls \u001b[8m; rm a")))
+    }
 }

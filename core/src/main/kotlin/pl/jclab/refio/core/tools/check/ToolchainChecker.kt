@@ -31,6 +31,12 @@ class ToolchainChecker(
     private val isOnPath: (String) -> Boolean = ::defaultIsOnPath,
     private val isWindows: Boolean = System.getProperty("os.name").lowercase().contains("windows"),
     private val newTempDir: () -> Path = { Files.createTempDirectory("refio-check-out") },
+    /**
+     * Whether the user trusts the project's own commands. A build runs code from the repository
+     * (wrapper, build scripts, plugins, a compiler from `node_modules` or `rust-toolchain.toml`),
+     * so without trust only compilers that run nothing from the repository are started.
+     */
+    private val projectTrusted: () -> Boolean = { false },
 ) {
 
     /** Output folders for single-file compilers, removed after each check. */
@@ -62,11 +68,18 @@ class ToolchainChecker(
         val root = projectRoot.toAbsolutePath().normalize()
         val plans = linkedMapOf<Pair<String, Path>, Plan>()
         val unplanned = mutableListOf<Pair<String, String>>()
+        val trusted = projectTrusted()
 
         fun addTo(label: String, command: String, dir: Path, file: String) {
             val key = command to dir
             val existing = plans[key]
             plans[key] = existing?.copy(files = existing.files + file) ?: Plan(label, command, dir, listOf(file))
+        }
+
+        /** A step that runs code from the repository. */
+        fun addProjectBuild(label: String, command: String, dir: Path, file: String) {
+            if (trusted) addTo(label, command, dir, file)
+            else unplanned += file to "$label would run the project's own code and the project is not trusted"
         }
 
         for (file in files) {
@@ -80,17 +93,21 @@ class ToolchainChecker(
                     val mavenDir = nearest(dir, root) { d -> exists(d, "pom.xml") }
                     when {
                         gradleDir != null && exists(gradleDir, gradleWrapper()) ->
-                            addTo("gradle", "${invoke(if (isWindows) ".\\gradlew.bat" else "./gradlew")} testClasses -q --console=plain", gradleDir, file)
+                            addProjectBuild("gradle", "${invoke(if (isWindows) ".\\gradlew.bat" else "./gradlew")} testClasses -q --console=plain", gradleDir, file)
                         gradleDir != null && isOnPath("gradle") ->
-                            addTo("gradle", "${invoke("gradle")} testClasses -q --console=plain", gradleDir, file)
+                            addProjectBuild("gradle", "${invoke("gradle")} testClasses -q --console=plain", gradleDir, file)
                         mavenDir != null && exists(mavenDir, if (isWindows) "mvnw.cmd" else "mvnw") ->
-                            addTo("maven", "${invoke(if (isWindows) ".\\mvnw.cmd" else "./mvnw")} -q test-compile", mavenDir, file)
+                            addProjectBuild("maven", "${invoke(if (isWindows) ".\\mvnw.cmd" else "./mvnw")} -q test-compile", mavenDir, file)
                         mavenDir != null && isOnPath("mvn") ->
-                            addTo("maven", "${invoke("mvn")} -q test-compile", mavenDir, file)
+                            addProjectBuild("maven", "${invoke("mvn")} -q test-compile", mavenDir, file)
                         gradleDir != null || mavenDir != null ->
                             unplanned += file to "the project builds with ${if (gradleDir != null) "Gradle" else "Maven"}, but neither a wrapper nor the tool is available"
                         ext == "java" && isOnPath("javac") ->
-                            addTo("javac", "${invoke("javac")} -d ${quote(tempDir().toString())} ${quote(absolute.toString())}", root, file)
+                            // Without a processor path javac takes its plugins from the class path, which is
+                            // the project folder, and runs them even with annotation processing off.
+                            quote(tempDir().toString()).let { out ->
+                                addTo("javac", "${invoke("javac")} -proc:none -processorpath $out -d $out ${quote(absolute.toString())}", root, file)
+                            }
                         ext == "kt" && isOnPath("kotlinc") ->
                             addTo("kotlinc", "${invoke("kotlinc")} -d ${quote(tempDir().toString())} ${quote(absolute.toString())}", root, file)
                         ext == "kts" -> unplanned += file to "a Gradle script outside a Gradle build"
@@ -101,9 +118,9 @@ class ToolchainChecker(
                     val cargoDir = nearest(dir, root) { d -> exists(d, "Cargo.toml") }
                     when {
                         cargoDir != null && isOnPath("cargo") ->
-                            addTo("cargo", "${invoke("cargo")} check --all-targets --message-format short -q", cargoDir, file)
+                            addProjectBuild("cargo", "${invoke("cargo")} check --all-targets --message-format short -q", cargoDir, file)
                         cargoDir == null && isOnPath("rustc") ->
-                            addTo("rustc", "${invoke("rustc")} --edition 2021 --emit=metadata --out-dir ${quote(tempDir().toString())} ${quote(absolute.toString())}", root, file)
+                            addProjectBuild("rustc", "${invoke("rustc")} --edition 2021 --emit=metadata --out-dir ${quote(tempDir().toString())} ${quote(absolute.toString())}", root, file)
                         else -> unplanned += file to "no ${if (cargoDir != null) "cargo" else "rustc"} on PATH"
                     }
                 }
@@ -120,7 +137,7 @@ class ToolchainChecker(
                     when {
                         tsDir == null -> unplanned += file to "no tsconfig.json, so the TypeScript compiler options are unknown"
                         Files.isDirectory(tsDir.resolve("node_modules/typescript")) && isOnPath("npx") ->
-                            addTo("tsc", "${invoke("npx")} --no-install tsc --noEmit -p .", tsDir, file)
+                            addProjectBuild("tsc", "${invoke("npx")} --no-install tsc --noEmit -p .", tsDir, file)
                         else -> unplanned += file to "TypeScript is not installed in node_modules (run the project's install first)"
                     }
                 }
@@ -146,7 +163,7 @@ class ToolchainChecker(
                     if (python == null) {
                         unplanned += file to "no python on PATH"
                     } else {
-                        addTo("py_compile", "${invoke(python)} -m py_compile ${quote(absolute.toString())}", root, file)
+                        addTo("py_compile", "${invoke(python)} -I -m py_compile ${quote(absolute.toString())}", root, file)
                     }
                 }
                 else -> unplanned += file to "no compiler step for this file type"

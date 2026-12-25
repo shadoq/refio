@@ -9,6 +9,7 @@ import pl.jclab.refio.core.security.ExecutionSandbox
 import pl.jclab.refio.core.security.HostExecutionSandbox
 import pl.jclab.refio.core.security.PreparedProcess
 import pl.jclab.refio.core.security.sandbox.CommandIsolationPolicy
+import pl.jclab.refio.core.tools.implementations.RunTerminalCommandTool
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -132,8 +133,9 @@ class ProcessManager(
         val workingPath = workingDir.toPath().toAbsolutePath()
         val policy = commandIsolationPolicy?.forCommand(command, workingPath)
             ?: CommandIsolationPolicy.hostPolicy(workingPath)
+        // The same shell as the agent's terminal: the approval checks read the command by its rules.
         // Throws ExecutionIsolationUnavailable when the process must be confined and cannot be.
-        val prepared = executionSandbox.prepare(shellWrap(command), policy)
+        val prepared = executionSandbox.prepare(RunTerminalCommandTool.shellCommand(command), policy)
         val process = try {
             val pb = prepared.processBuilder.redirectErrorStream(true)
             val removedVariables = childEnvironment.scrub(pb.environment())
@@ -229,12 +231,6 @@ class ProcessManager(
         managed.tracker.destroyTree()
         managed.release()
     }
-
-    private fun shellWrap(cmd: String): List<String> =
-        if (System.getProperty("os.name").lowercase().contains("windows"))
-            listOf("cmd.exe", "/c", cmd)
-        else
-            listOf("/bin/sh", "-c", cmd)
 
     companion object {
         /** Cap on buffered, unread output per process; oldest lines are dropped first. */

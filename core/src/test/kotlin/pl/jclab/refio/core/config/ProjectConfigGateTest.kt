@@ -214,6 +214,24 @@ class ProjectConfigGateTest {
     }
 
     @Test
+    fun `project config can switch the user's read-only mode on but never off`() {
+        for (trusted in listOf(false, true)) {
+            val enabling = ProjectConfigGate.filter(ConfigYaml(advanced = AdvancedConfig(readOnlyMode = true)), trusted)
+            val disabling = ProjectConfigGate.filter(
+                ConfigYaml(advanced = AdvancedConfig(readOnlyMode = false, autoOptimizePercentage = 70)), trusted,
+            )
+
+            assertEquals(true, enabling.config.advanced?.readOnlyMode)
+            assertTrue(enabling.ignored.isEmpty())
+
+            assertNull(disabling.config.advanced?.readOnlyMode)
+            assertEquals(70, disabling.config.advanced?.autoOptimizePercentage, "other advanced settings stay")
+            assertEquals(listOf("advanced.readOnlyMode"), disabling.ignored.map { it.yamlPath })
+            assertEquals(ProjectSettingRisk.LOOSENS_PROTECTION, disabling.ignored.single().risk)
+        }
+    }
+
+    @Test
     fun `project config cannot pass secret variables to model commands`() {
         val raw = ConfigYaml(tools = ToolsConfig(envPassthrough = listOf("GITHUB_TOKEN")))
 

@@ -388,16 +388,21 @@ class RunTerminalCommandTool(
 
     companion object {
         /**
+         * Windows blocks script files by default, and many tools install one (`npm.ps1`), so local
+         * scripts are allowed for this process. Unsigned scripts marked as downloaded stay blocked,
+         * and a group policy still has the last word.
+         */
+        internal val WINDOWS_POWERSHELL: List<String> =
+            listOf("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned")
+
+        /**
          * How the agent's terminal runs [command]: PowerShell with UTF-8 output on Windows, sh
          * elsewhere. A long task's end command runs the same way, so a command that works for the
          * agent also works as the check.
          */
         fun shellCommand(command: String, osName: String = System.getProperty("os.name")): List<String> =
             if (osName.lowercase().contains("windows")) {
-                listOf(
-                    "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-                    escapeQuotesForWindowsArgument(WINDOWS_UTF8_PREFIX + command),
-                )
+                WINDOWS_POWERSHELL + listOf("-Command", escapeQuotesForWindowsArgument(WINDOWS_UTF8_PREFIX + command))
             } else {
                 listOf("/bin/sh", "-c", command)
             }

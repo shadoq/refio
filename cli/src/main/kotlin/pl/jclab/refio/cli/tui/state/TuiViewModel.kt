@@ -36,6 +36,7 @@ import pl.jclab.refio.core.logging.LogSinkRegistry
 import pl.jclab.refio.core.models.api.SetToolPermissionRequest
 import pl.jclab.refio.core.models.api.ToolPermissionDto
 import pl.jclab.refio.core.services.ConfigService
+import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.security.ProjectTrust
 import pl.jclab.refio.core.security.ProjectTrustDecision
 import pl.jclab.refio.core.security.ProjectTrustState
@@ -144,12 +145,13 @@ class TuiViewModel(
     // Created eagerly; wired to router/taskId lazily in initialize().
     // Order: session -> chat -> workflowListener -> obs (no circular deps).
 
-    /** `--model` for every model slot of this run; Ctrl+O replaces it. */
-    private val modelOverride = TuiModelOverride(runConfigOverrides, initialModel)
+    /** `--model` for every model slot and `--no-egress` for this run; Ctrl+O and Ctrl+N replace them. */
+    private val modelOverride = TuiModelOverride(runConfigOverrides, initialModel, noEgress)
 
     val session = TuiSessionViewModel(
         scope = scope,
         onModelPicked = { modelOverride.modelPicked(it) },
+        onNoEgressChosen = { modelOverride.noEgressChosen(it) },
         getRouter = { router },
         getTaskId = { taskId },
         setTaskId = { taskId = it },
@@ -431,11 +433,6 @@ class TuiViewModel(
                     session.applyReasoningEffort(pl.jclab.refio.core.llm.ReasoningEffort.parse(it) ?: pl.jclab.refio.core.llm.ReasoningEffort.OFF)
                 }
 
-                // No-egress enabled
-                settings["no_egress_enabled"]?.toString()?.toBooleanStrictOrNull()?.let {
-                    session.setNoEgressEnabled(it)
-                }
-
                 // Execution mode
                 settings["execution_mode"]?.toString()?.let { dbExecMode ->
                     if (dbExecMode == "AUTO" || dbExecMode == "INTERACTIVE") {
@@ -447,10 +444,7 @@ class TuiViewModel(
                 logger.debug(e) { "Failed to load UI state from config" }
             }
 
-            // CLI --no-egress flag always overrides
-            if (noEgress) {
-                session.setNoEgressEnabled(true)
-            }
+            showNoEgressInEffect(r)
 
             // Resolve model if none specified via CLI
             // Uses getModel() which checks ui.selected_model first (same as IntelliJ),
@@ -944,7 +938,10 @@ class TuiViewModel(
 
     /** Cached config section snapshot. Safe to call from render/input threads. */
     fun getConfigSection(section: String): Map<String, String> =
-        configSectionCache[section] ?: emptyMap()
+        (configSectionCache[section] ?: emptyMap()).let { stored ->
+            // The network block can come from `--no-egress`; the stored value would then contradict the status.
+            if (section == "general") stored + ("no_egress_enabled" to session.noEgressEnabled.value.toString()) else stored
+        }
 
     /** Built-in defaults of the section's keys that no database row or YAML file sets. */
     fun getConfigDefaults(section: String): Map<String, String> =
@@ -958,7 +955,12 @@ class TuiViewModel(
         }
     }
 
+    /** The status shows what the network gate does, wherever the setting came from. */
+    private fun showNoEgressInEffect(r: CoreApiRouter) =
+        session.setNoEgressEnabled(NetworkPolicy(r.configService).isNoEgressEnabled(taskId))
+
     private fun refreshSettingsCacheBlocking(r: CoreApiRouter) {
+        showNoEgressInEffect(r)
         for (section in settingsSections) {
             val stored = try {
                 r.configRouter.getConfig(section, "app").settings.mapValues { it.value.toString() }
@@ -1004,6 +1006,7 @@ class TuiViewModel(
         scope.launch(Dispatchers.IO) {
             try {
                 r.configRouter.updateConfig(section, "app", null, mapOf(key to value))
+                if ("$section.$key" == ConfigKeys.GENERAL_NO_EGRESS_ENABLED.key) modelOverride.noEgressChosen(value.toBoolean())
                 noteSaved()
             } catch (e: Exception) {
                 logger.warn(e) { "Failed to update config: $section.$key" }
@@ -1588,16 +1591,11 @@ class TuiViewModel(
         chat.updateInputBuffer(pl.jclab.refio.cli.tui.components.ApprovalFrame.CHANGE_REQUEST_PREFIX)
     }
 
-    /** `d`: show the whole proposed change in the viewer; the approval waits until it is closed. */
     /** `d`: the full diff of a write, or every argument of any other call, while the approval keeps waiting. */
     fun openApprovalDiff() {
         val req = chat._pendingToolApproval.value ?: return
-        val change = req.proposedChange
-        if (change != null) {
-            obs.openContentViewer("diff  ${change.filePath}", change.unifiedDiff)
-        } else {
-            obs.openContentViewer("call  ${req.toolName}", pl.jclab.refio.cli.tui.components.ApprovalFrame.callText(req))
-        }
+        val title = req.proposedChange?.let { "diff  ${it.filePath}" } ?: "call  ${req.toolName}"
+        obs.openContentViewer(title, pl.jclab.refio.cli.tui.components.ApprovalFrame.fullText(req))
     }
 
     fun approvalChoiceUp() = chat._approvalChoice.update { (it - 1).coerceAtLeast(0) }

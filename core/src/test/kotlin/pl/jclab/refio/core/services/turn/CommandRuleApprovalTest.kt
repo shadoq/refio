@@ -51,6 +51,43 @@ class CommandRuleApprovalTest {
         assertEquals(PermissionLevel.ASK, level(command, PermissionLevel.ON), command)
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "rg \"--pre\" ./x.sh foo .", "rg '--pre' ./x.sh foo .", "rg -\"-pre\" ./x.sh foo .", "rg --p\"r\"e=./x.sh foo .",
+            "rg \\--pre ./x.sh foo .", "git log \"--output=x\"", "git diff --out\"put\"=x", "rg \"-z\" secret .", "grep '-R' secret .",
+            "cat ./.''./secret.txt", "cat .\\./secret.txt", "cat \"\"/etc/passwd", "cat \"''/x\" ''~/.netrc", "rg\"\" -z secret .", "rg \"unclosed",
+        ],
+    )
+    fun `quotes and escapes do not hide an option or a path from the check`(command: String) {
+        assertEquals(PermissionLevel.ASK, level(command, PermissionLevel.ASK), command)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "rg \u201c--pre\u201d ./x.sh foo .", "rg \"x\"--pre ./x.sh .", "rg \"x\"-\"-pre\" ./x.sh .", "rg x\u00a0--pre\u00a0./x.sh .",
+            "rg 'a b\" --pre \"c' .", "rg 'a b\\' 'x --pre y'", "rg '--p\"r\"e' ./x.sh .", "rg --% --pre%X%", "echo --% %USERNAME%",
+            "cat a.txt,../b.txt", "cat -Path:../b.txt", "cat \u2013Path:../b.txt", "cat ./.''./b.txt", "cat key[s]/id_test",
+            "rg KEY -uu../other/.env", "grep KEY -rn../b.txt", "head .[.]/b.txt", "head \".?/b.txt\"", "tail '.*/b.txt'",
+            "head \"'..'/b.txt\"", "grep \"'-R'\" secret .",
+        ],
+    )
+    fun `what PowerShell makes of a line decides on Windows, not how the line looks`(command: String) {
+        assertEquals(PermissionLevel.ASK, windowsLevel(command), command)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["rg \"fun main\" src", "rg 'a-b' src", "rg \"[a-z]+Tool\" src", "cat \"docs/my notes.md\"", "rg '\"name\"' src", "git log --format=\"%h %s\" -5", "cat docs\\config.md", "grep 'foo.*bar' src", "grep '[a-z]x' src", "rg '.*' src", "rg KEY -g'*.kt' src", "grep '@Test' src"])
+    fun `ordinary quoting still runs without asking`(command: String) {
+        assertEquals(PermissionLevel.ON, windowsLevel(command), command)
+        if ('\\' !in command) assertEquals(PermissionLevel.ON, level(command, PermissionLevel.ASK), command)
+    }
+
+    private fun windowsLevel(command: String) = CommandRuleApproval.level(
+        PermissionLevel.ASK, "run_terminal_command", mapOf("command" to command), defaults, true, windows = true,
+    )
+
     @Test
     fun `a command no rule names keeps the tool's level`() {
         assertEquals(PermissionLevel.ON, level("./gradlew test", PermissionLevel.ON))

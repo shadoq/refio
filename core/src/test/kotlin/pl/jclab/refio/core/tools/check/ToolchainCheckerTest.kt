@@ -29,7 +29,7 @@ class ToolchainCheckerTest {
     }
 
     private fun checker(runner: VerificationCommandRunner, onPath: Set<String>, windows: Boolean = false) =
-        ToolchainChecker(root, CommandRuleDefaults.createDefaultMatcher(), runner, isOnPath = { it in onPath }, isWindows = windows)
+        ToolchainChecker(root, CommandRuleDefaults.createDefaultMatcher(), runner, isOnPath = { it in onPath }, isWindows = windows, projectTrusted = { true })
 
     private fun write(path: String, text: String = "") {
         val file = root.resolve(path)
@@ -128,6 +128,46 @@ class ToolchainCheckerTest {
         val command = runner.commands.single().first
         assertTrue(command.startsWith("sh './gradlew' testClasses"), command)
         assertTrue(result.note!!.contains(WrapperScriptLauncher.NOTE)) { result.note }
+    }
+
+    @Test
+    fun `a project the user did not trust has none of its build code run`() {
+        write("gradle-app/gradlew.bat")
+        write("gradle-app/gradlew")
+        write("gradle-app/A.kt")
+        write("maven-app/pom.xml")
+        write("maven-app/B.java")
+        write("crate/Cargo.toml")
+        write("crate/src/main.rs")
+        write("lone/x.rs")
+        write("web/tsconfig.json")
+        write("web/node_modules/typescript/package.json")
+        write("web/a.ts")
+        val runner = FakeRunner { VerificationExecution(0, "") }
+        val untrusted = ToolchainChecker(root, CommandRuleDefaults.createDefaultMatcher(), runner, isOnPath = { true })
+
+        val steps = untrusted.check(
+            listOf("gradle-app/A.kt", "maven-app/B.java", "crate/src/main.rs", "lone/x.rs", "web/a.ts"), 60,
+        )
+
+        assertTrue(runner.commands.isEmpty(), "ran: ${runner.commands}")
+        assertTrue(steps.all { it.status == CheckStatus.NOT_CHECKED })
+        assertTrue(steps.all { it.note!!.contains("not trusted") }, steps.toString())
+    }
+
+    @Test
+    fun `checking a single file loads no code lying next to it`() {
+        write("app.py", "x = 1")
+        write("Lone.java", "class Lone {}")
+        val runner = FakeRunner { VerificationExecution(0, "") }
+
+        ToolchainChecker(root, CommandRuleDefaults.createDefaultMatcher(), runner, isOnPath = { it in setOf("python", "python3", "javac") })
+            .check(listOf("app.py", "Lone.java"), 60)
+
+        val commands = runner.commands.map { it.first }
+        assertTrue(commands.any { " -I -m py_compile" in it }, "python must not import modules from the project: $commands")
+        assertTrue(commands.any { "-proc:none" in it }, "javac must not run annotation processors from the project: $commands")
+        assertTrue(commands.any { "-processorpath" in it }, "javac must not look for its plugins in the project: $commands")
     }
 
     @Test

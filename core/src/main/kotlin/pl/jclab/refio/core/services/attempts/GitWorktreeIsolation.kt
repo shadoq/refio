@@ -17,27 +17,43 @@ data class GitResult(val exitCode: Int, val output: String, val error: String) {
     val ok: Boolean get() = exitCode == 0
 }
 
-/** [GitRunner] over the `git` on the PATH. */
+/**
+ * [GitRunner] over the `git` on the PATH.
+ *
+ * The output goes to a file, not a pipe: reading a pipe lasts until its last holder closes it, which
+ * a hung git never does and a file system monitor git starts in the background does only when it
+ * ends, so the time limit would never be looked at.
+ */
 class ProcessGitRunner(private val timeoutSeconds: Long = 300) : GitRunner {
     override fun run(dir: Path, args: List<String>): GitResult {
+        val outFile = Files.createTempFile("refio-git", ".out")
         val errFile = Files.createTempFile("refio-git", ".err")
+        var process: Process? = null
         try {
-            val process = ProcessBuilder(listOf("git") + args)
+            process = ProcessBuilder(listOf("git") + args)
                 .directory(dir.toFile())
+                .redirectOutput(outFile.toFile())
                 .redirectError(errFile.toFile())
                 .start()
             process.outputStream.close()
-            val output = process.inputStream.bufferedReader().readText()
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return GitResult(-1, output, "git ${args.firstOrNull()} did not finish within $timeoutSeconds s")
+                return GitResult(-1, outFile.toFile().readText(), "git ${args.firstOrNull()} did not finish within $timeoutSeconds s")
             }
-            return GitResult(process.exitValue(), output, Files.readString(errFile).trim())
+            return GitResult(process.exitValue(), outFile.toFile().readText(), Files.readString(errFile).trim())
         } catch (e: Exception) {
             return GitResult(-1, "", e.message ?: e.javaClass.simpleName)
         } finally {
-            Files.deleteIfExists(errFile)
+            process?.takeIf { it.isAlive }?.let { hung ->
+                hung.descendants().forEach { it.destroyForcibly() }
+                hung.destroyForcibly().waitFor(KILL_GRACE_SECONDS, TimeUnit.SECONDS)
+            }
+            // Windows refuses to delete a file that a process git left running still holds.
+            listOf(outFile, errFile).forEach { file -> runCatching { Files.deleteIfExists(file) } }
         }
+    }
+
+    private companion object {
+        const val KILL_GRACE_SECONDS = 5L
     }
 }
 

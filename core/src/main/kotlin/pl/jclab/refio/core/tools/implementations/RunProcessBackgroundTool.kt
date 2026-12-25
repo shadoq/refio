@@ -59,7 +59,7 @@ class RunProcessBackgroundTool(
     override fun getParameterSchema(): Map<String, Any> = mapOf(
         "type" to "object",
         "properties" to mapOf(
-            "command" to mapOf("type" to "string", "description" to "Shell command to run in background")
+            "command" to mapOf("type" to "string", "description" to "Shell command to run in background, in the same shell as run_terminal_command")
         ),
         "required" to listOf("command")
     )

@@ -486,6 +486,7 @@ class HttpRequestTool(
         val activeSandbox = sandbox
             ?: throw SecurityException("Cannot write 'save_to_file' without a project sandbox")
         val resolvedPath = activeSandbox.resolve(filePath)
+        activeSandbox.requireWritable(resolvedPath)
 
         resolvedPath.parent?.let { parentDir ->
             if (!Files.exists(parentDir)) {
@@ -520,6 +521,7 @@ class HttpRequestTool(
         val activeSandbox = sandbox
             ?: throw SecurityException("Cannot write 'save_to_file' without a project sandbox")
         val resolvedPath = activeSandbox.resolve(filePath)
+        activeSandbox.requireWritable(resolvedPath)
 
         // Ensure parent directory exists
         resolvedPath.parent?.let { parentDir ->

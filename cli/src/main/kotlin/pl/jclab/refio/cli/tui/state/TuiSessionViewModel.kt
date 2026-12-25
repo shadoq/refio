@@ -41,6 +41,8 @@ class TuiSessionViewModel(
     internal val stateManager: pl.jclab.refio.core.session.SessionStateManager,
     /** A model picked in the session; it replaces `--model` for every slot of this run. */
     internal val onModelPicked: (String?) -> Unit = {},
+    /** The network block switched in the session; it replaces `--no-egress` for this run. */
+    internal val onNoEgressChosen: (Boolean) -> Unit = {},
 ) {
     // --- StateFlows owned by this sub-VM ---
 
@@ -707,8 +709,9 @@ class TuiSessionViewModel(
 
     fun toggleNoEgress() {
         val next = !stateManager.noEgressEnabled.value
+        onNoEgressChosen(next)
         stateManager.setNoEgressEnabled(next)
-        persistUiSetting("no_egress_enabled", next.toString())
+        getRouter()?.configRouter?.updateConfig("general", "app", null, mapOf("no_egress_enabled" to next.toString()))
     }
 
     fun toggleExecutionMode() {

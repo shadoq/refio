@@ -10,6 +10,7 @@ import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.ToolCallData
 import pl.jclab.refio.core.services.TurnResult
+import pl.jclab.refio.core.services.turn.ApprovalText
 import pl.jclab.refio.core.services.turn.ProposedChange
 import pl.jclab.refio.core.services.turn.ProposedChangeBuilder
 import pl.jclab.refio.core.services.turn.TurnEventListener
@@ -58,6 +59,8 @@ class AcpSession(
         arguments: Map<String, Any>,
         status: String,
         knownChange: ProposedChange? = null,
+        /** The user is about to decide, so a call the diff does not show whole is spelled out. */
+        forApproval: Boolean = false,
     ): JsonObject {
         val change = knownChange ?: diffBuilder.build(toolName, arguments)
         val diff = change?.let { AcpMappings.diffContent(it, cwd) }?.also { diffs[toolCallId] = it }
@@ -70,7 +73,8 @@ class AcpSession(
             put("locations", buildJsonArray {
                 AcpMappings.toolLocations(arguments, cwd).forEach { path -> add(buildJsonObject { put("path", path) }) }
             })
-            if (diff != null) put("content", buildJsonArray { add(diff) })
+            val wholeCall = if (forApproval && change?.newContent == null) AcpMappings.textContent(ApprovalText.arguments(arguments)) else null
+            if (diff != null || wholeCall != null) put("content", buildJsonArray { listOfNotNull(diff, wholeCall).forEach { add(it) } })
         }
         if (announced.add(toolCallId)) {
             update(buildJsonObject {

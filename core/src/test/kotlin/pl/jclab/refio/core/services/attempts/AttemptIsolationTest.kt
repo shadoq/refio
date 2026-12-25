@@ -175,6 +175,31 @@ class AttemptIsolationTest {
         }
     }
 
+    // Both run outside the temp dir: a process left behind would keep it from being deleted.
+    @Test
+    fun `a git command that hangs is given up at its time limit`() {
+        val git = ProcessGitRunner(timeoutSeconds = 2)
+        assumeTrue(ProcessGitRunner().run(Path.of("."), listOf("--version")).ok, "git is not installed")
+
+        val result = git.run(Path.of("."), listOf("-c", "alias.hang=!sleep 15", "hang"))
+
+        assertFalse(result.ok, "a command that did not finish must not count as done")
+        assertTrue("did not finish within 2 s" in result.error, result.error)
+    }
+
+    @Test
+    fun `a process git leaves running does not hold up its result`() {
+        val git = ProcessGitRunner()
+        assumeTrue(git.run(Path.of("."), listOf("--version")).ok, "git is not installed")
+
+        val started = System.nanoTime()
+        val result = git.run(Path.of("."), listOf("-c", "alias.leave=!sleep 15 & echo done", "leave"))
+        val seconds = (System.nanoTime() - started) / 1_000_000_000
+
+        assertEquals("done", result.output.trim(), result.error)
+        assertTrue(seconds < 12, "waited $seconds s for a process git does not wait for")
+    }
+
     @Test
     fun `a directory outside git cannot use worktrees`() {
         Files.createDirectories(project)

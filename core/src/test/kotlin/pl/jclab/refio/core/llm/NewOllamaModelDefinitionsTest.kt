@@ -67,4 +67,28 @@ class NewOllamaModelDefinitionsTest {
         val def = assertNotNull(ModelDefinitions.getDefinition("ollama", "nemotron-3.5-decision:latest"))
         assertTrue(isDecisionOnlyModel(def.capabilities.map { it.name }))
     }
+
+    @Test
+    fun `decision models that read images stay out of chat lists`() {
+        for (id in listOf("d3.1-nano:latest", "d3.1-nano:2b", "pplx-decider-flash:latest", "pplx-decider-flash:4b")) {
+            val def = assertNotNull(ModelDefinitions.getDefinition("ollama", id), "missing: $id")
+            assertTrue(isDecisionOnlyModel(def.capabilities.map { it.name }), id)
+            assertEquals(256_000, def.maxContext, id)
+            assertTrue(def.supportsVision, id)
+        }
+    }
+
+    @Test
+    fun `lfm3 speech models carry the 32K window of their model cards, not the 125K of the tag list`() {
+        val expected = mapOf(
+            "lfm3-vl" to Triple(125_000, true, true),
+            "lfm3-omni" to Triple(32_000, true, false),
+            "lfm3-audio" to Triple(32_000, false, false),
+        )
+        for ((family, facts) in expected) for (id in listOf("$family:latest", "$family:2b")) {
+            val def = assertNotNull(ModelDefinitions.getDefinition("ollama", id), "missing: $id")
+            assertEquals(facts, Triple(def.maxContext, def.supportsVision, def.supportsReasoning), id)
+            assertTrue(def.supportsFunctionCalling, "$id declares tools")
+        }
+    }
 }

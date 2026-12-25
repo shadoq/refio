@@ -232,6 +232,7 @@ class LlmCallTool(
         return try {
             val normalized = normalizePath(filePath)
             val resolved = sandbox.resolve(normalized)
+            sandbox.requireWritable(resolved)
 
             resolved.parent?.let { parentDir ->
                 if (!Files.exists(parentDir)) {

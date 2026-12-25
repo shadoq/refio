@@ -160,6 +160,15 @@ class RunTerminalCommandToolTest {
             assertEquals("zażółć", String(body, Charsets.UTF_8).trim())
         }
 
+        /** Windows blocks script files by default, and `npm` is one there (`npm.ps1`). */
+        @Test
+        fun `local script files may run, unsigned downloaded ones may not`() = runBlocking {
+            val result = tool.execute(mapOf("command" to "Get-ExecutionPolicy -Scope Process"))
+
+            assertTrue(result.success, "output was: ${result.output}")
+            assertEquals("RemoteSigned", result.output!!.trim())
+        }
+
         @Test
         fun `a command ending in a backslash runs unchanged`() = runBlocking {
             val result = tool.execute(mapOf("command" to "Write-Output C:\\dir\\"))

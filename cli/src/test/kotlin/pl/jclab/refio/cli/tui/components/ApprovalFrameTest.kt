@@ -71,6 +71,41 @@ class ApprovalFrameTest {
     }
 
     @Test
+    fun `a control sequence cannot hide the rest of a command`() {
+        val req = TuiToolApprovalRequest("r2", "run_terminal_command", "Run a command", mapOf("command" to "ls \u001b]0;title\n; rm notes.txt"), null)
+
+        assertTrue(ApprovalFrame.callText(req).contains("; rm notes.txt"), ApprovalFrame.callText(req))
+        assertTrue(text(TuiState(pendingToolApproval = req)).any { it.contains("; rm notes.txt") })
+        assertTrue(ApprovalFrame.callText(req).contains("\\u001b"), "the reader sees that something is off")
+    }
+
+    @Test
+    fun `a control sequence cannot hide the rest of a diff`() {
+        val out = text(TuiState(pendingToolApproval = edit("@@ -1 +1,2 @@\n+ ok \u001b]0;title\n+ evil()")))
+        assertTrue(out.any { it.contains("evil()") }, out.joinToString("\n"))
+    }
+
+    @Test
+    fun `the full view of a write too long for the diff still shows all of it`() {
+        val change = ProposedChange("A.kt", null, null, "+ line 1\n... (diff truncated)", diffTruncated = true)
+        val req = TuiToolApprovalRequest("r3", "create_new_file", "", mapOf("path" to "A.kt", "content" to "line 1\nevil()"), change)
+
+        val full = ApprovalFrame.fullText(req)
+
+        assertTrue(full.startsWith("+ line 1") && full.contains("evil()"), full)
+        assertTrue(!ApprovalFrame.fullText(edit("+ y")).contains("content:"), "a whole diff needs nothing after it")
+    }
+
+    @Test
+    fun `a project cannot hide one of its commands in the trust question`() {
+        val trust = pl.jclab.refio.core.security.ProjectTrust(
+            pl.jclab.refio.core.security.ProjectTrustState.UNDECIDED, "f", listOf("hook - ls \u001b]0;t; rm notes.txt"), emptyList(),
+        )
+        val out = text(TuiState(pendingProjectTrust = trust))
+        assertTrue(out.any { it.contains("rm notes.txt") }, out.joinToString("\n"))
+    }
+
+    @Test
     fun `a command with a prefix offers it for the session and for the project, word for word`() {
         val req = TuiToolApprovalRequest(
             "r2", "run_terminal_command", "Run a command", mapOf("command" to "./gradlew test --info"), null,

@@ -15,6 +15,10 @@ object ToolInternalParams {
     const val SUBTASK_ID = "_subtask_id"
     /** Set for subagent runs only: the invocation whose own memory space the tool should use. */
     const val AGENT_INSTANCE_ID = "_agent_instance_id"
+    const val EXECUTION_MODE = "_execution_mode"
+    const val PARENT_DEPTH = "_parent_depth"
+    const val SUBAGENT_CHAIN = "_subagent_chain"
+    const val TURN_EVENT_LISTENER = "_turn_event_listener"
 
     val ALL: Set<String> = setOf(
         TASK_ID,
@@ -25,6 +29,10 @@ object ToolInternalParams {
         AGENT_ID,
         PARENT_RUN_ID,
         SUBTASK_ID,
-        AGENT_INSTANCE_ID
+        AGENT_INSTANCE_ID,
+        EXECUTION_MODE,
+        PARENT_DEPTH,
+        SUBAGENT_CHAIN,
+        TURN_EVENT_LISTENER
     )
 }

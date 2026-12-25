@@ -3569,6 +3569,144 @@ internal val OLLAMA_MODELS = mapOf(
         defaultParams = mapOf("temperature" to 0.7),
         active = true
     ),
+    // LFM3 2B variants (Liquid AI). Omni and Audio also hear and speak, which Refio does not use. Their model
+    // cards give 32K for input and output together; the 125K in the Ollama tag list would over-declare them.
+    "lfm3-vl:latest" to ModelDefinition(
+        id = "lfm3-vl:latest",
+        name = "LFM3-VL 2B",
+        provider = "ollama",
+        description = "Liquid AI LFM3-VL 2B vision-language model with thinking for documents, charts and app screens, 125K context",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.TOOL_USE,
+            ModelCapability.VISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 125_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = true,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        defaultParams = mapOf("temperature" to 0.7),
+        active = true
+    ),
+    "lfm3-vl:2b" to ModelDefinition(
+        id = "lfm3-vl:2b",
+        name = "LFM3-VL 2B",
+        provider = "ollama",
+        description = "Liquid AI LFM3-VL 2B vision-language model with thinking for documents, charts and app screens, 125K context",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.TOOL_USE,
+            ModelCapability.VISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 125_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = true,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        defaultParams = mapOf("temperature" to 0.7),
+        active = true
+    ),
+    "lfm3-omni:latest" to ModelDefinition(
+        id = "lfm3-omni:latest",
+        name = "LFM3-Omni 2B",
+        provider = "ollama",
+        description = "Liquid AI LFM3-Omni 2B on-device model for text, images and speech, 32K context",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.TOOL_USE,
+            ModelCapability.VISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 32_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        defaultParams = mapOf("temperature" to 0.7),
+        active = true
+    ),
+    "lfm3-omni:2b" to ModelDefinition(
+        id = "lfm3-omni:2b",
+        name = "LFM3-Omni 2B",
+        provider = "ollama",
+        description = "Liquid AI LFM3-Omni 2B on-device model for text, images and speech, 32K context",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.TOOL_USE,
+            ModelCapability.VISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 32_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        defaultParams = mapOf("temperature" to 0.7),
+        active = true
+    ),
+    "lfm3-audio:latest" to ModelDefinition(
+        id = "lfm3-audio:latest",
+        name = "LFM3-Audio 2B",
+        provider = "ollama",
+        description = "Liquid AI LFM3-Audio 2B on-device model for text and speech, 32K context",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.TOOL_USE
+        ),
+        modelType = ModelType.TEXT,
+        maxContext = 32_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = false,
+        supportsReasoning = false,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        defaultParams = mapOf("temperature" to 0.7),
+        active = true
+    ),
+    "lfm3-audio:2b" to ModelDefinition(
+        id = "lfm3-audio:2b",
+        name = "LFM3-Audio 2B",
+        provider = "ollama",
+        description = "Liquid AI LFM3-Audio 2B on-device model for text and speech, 32K context",
+        capabilities = listOf(
+            ModelCapability.CHAT_COMPLETION,
+            ModelCapability.TEXT_COMPLETION,
+            ModelCapability.TOOL_USE
+        ),
+        modelType = ModelType.TEXT,
+        maxContext = 32_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = false,
+        supportsReasoning = false,
+        supportsStreaming = true,
+        supportsFunctionCalling = true,
+        defaultParams = mapOf("temperature" to 0.7),
+        active = true
+    ),
     // MedGemma 2 (Google) - health AI; e4b ships 128K, 26b ships 256K
     "medgemma2:latest" to ModelDefinition(
         id = "medgemma2:latest",
@@ -3640,7 +3778,7 @@ internal val OLLAMA_MODELS = mapOf(
         active = true
     ),
     // Decision models for the completion judge: they answer typed questions with probabilities through
-    // the decision API. d3 and AutoTrust JEV cannot chat, so they carry only DECISION and stay out of chat lists.
+    // the decision API. All but TEV1 cannot chat, so they carry only DECISION and stay out of chat lists.
     "d3:latest" to ModelDefinition(
         id = "d3:latest",
         name = "D3 4B",
@@ -3726,6 +3864,86 @@ internal val OLLAMA_MODELS = mapOf(
         name = "D3 27B",
         provider = "ollama",
         description = "D3 27B decision model: scored choices, yes/no answers and ratings from text, data and images",
+        capabilities = listOf(
+            ModelCapability.VISION,
+            ModelCapability.DECISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 256_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = false,
+        supportsFunctionCalling = false,
+        active = true
+    ),
+    "d3.1-nano:latest" to ModelDefinition(
+        id = "d3.1-nano:latest",
+        name = "D3.1 Nano 2B",
+        provider = "ollama",
+        description = "Semantic Router Labs D3.1 Nano 2.2B decision model: choices, yes/no answers and ratings from text and images",
+        capabilities = listOf(
+            ModelCapability.VISION,
+            ModelCapability.DECISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 256_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = false,
+        supportsFunctionCalling = false,
+        active = true
+    ),
+    "d3.1-nano:2b" to ModelDefinition(
+        id = "d3.1-nano:2b",
+        name = "D3.1 Nano 2B",
+        provider = "ollama",
+        description = "Semantic Router Labs D3.1 Nano 2.2B decision model: choices, yes/no answers and ratings from text and images",
+        capabilities = listOf(
+            ModelCapability.VISION,
+            ModelCapability.DECISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 256_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = false,
+        supportsFunctionCalling = false,
+        active = true
+    ),
+    "pplx-decider-flash:latest" to ModelDefinition(
+        id = "pplx-decider-flash:latest",
+        name = "pplx-decider-flash 4B",
+        provider = "ollama",
+        description = "Perplexity's 4B decision model: choices, yes/no probabilities and scores from text, data and images",
+        capabilities = listOf(
+            ModelCapability.VISION,
+            ModelCapability.DECISION
+        ),
+        modelType = ModelType.MULTIMODAL,
+        maxContext = 256_000,
+        maxOutputTokens = null,
+        costPer1MInput = 0.0,
+        costPer1MOutput = 0.0,
+        supportsVision = true,
+        supportsReasoning = false,
+        supportsStreaming = false,
+        supportsFunctionCalling = false,
+        active = true
+    ),
+    "pplx-decider-flash:4b" to ModelDefinition(
+        id = "pplx-decider-flash:4b",
+        name = "pplx-decider-flash 4B",
+        provider = "ollama",
+        description = "Perplexity's 4B decision model: choices, yes/no probabilities and scores from text, data and images",
         capabilities = listOf(
             ModelCapability.VISION,
             ModelCapability.DECISION

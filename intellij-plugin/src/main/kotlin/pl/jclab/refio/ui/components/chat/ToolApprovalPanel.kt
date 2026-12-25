@@ -9,7 +9,9 @@ import com.intellij.openapi.ui.DialogBuilder
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.JBUI
+import pl.jclab.refio.core.services.turn.ApprovalText
 import pl.jclab.refio.core.services.turn.ProposedChange
 import pl.jclab.refio.core.services.turn.ToolApprovalService
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
@@ -36,7 +38,14 @@ class ToolApprovalPanel(
 
     private val contentPanel = JPanel(BorderLayout())
     private val toolNameLabel = JBLabel()
-    private val descriptionLabel = JBLabel()
+    /** The whole call, not a summary: what is cut off here would be approved unseen. */
+    private val argumentsArea = JBTextArea().apply {
+        isEditable = false
+        lineWrap = true
+        wrapStyleWord = false
+        font = Font(Font.MONOSPACED, Font.PLAIN, font.size)
+    }
+    private val argumentsScroll = JBScrollPane(argumentsArea)
     private val buttonsPanel = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0))
     private val showDiffButton = JButton("Show diff")
     private val trustButton = JButton("Trust")
@@ -59,12 +68,11 @@ class ToolApprovalPanel(
         }
 
         toolNameLabel.font = toolNameLabel.font.deriveFont(Font.BOLD)
-        descriptionLabel.foreground = LCATheme.descriptionForeground
 
         val infoPanel = JPanel(BorderLayout(0, 4)).apply {
             isOpaque = false
             add(toolNameLabel, BorderLayout.NORTH)
-            add(descriptionLabel, BorderLayout.CENTER)
+            add(argumentsScroll, BorderLayout.CENTER)
         }
 
         val approveButton = JButton("Approve").apply {
@@ -119,7 +127,10 @@ class ToolApprovalPanel(
     fun showRequest(request: ApprovalRequest) {
         currentRequest = request
         toolNameLabel.text = "Tool: ${request.toolName}"
-        descriptionLabel.text = request.description
+        argumentsArea.text = ApprovalText.arguments(request.arguments)
+        argumentsArea.rows = argumentsArea.text.lines().sumOf { 1 + it.length / WRAP_ESTIMATE }.coerceIn(1, MAX_ARGUMENT_ROWS)
+        argumentsArea.caretPosition = 0
+        argumentsScroll.isVisible = request.arguments.isNotEmpty()
         showDiffButton.isVisible = request.proposedChange != null
         val command = request.toolName in CommandPrefixPolicy.COMMAND_TOOLS
         val prefix = request.commandPrefix?.let { CommandPrefixPolicy.display(it) }
@@ -165,7 +176,7 @@ class ToolApprovalPanel(
     }
 
     private fun showDiffTextDialog(change: ProposedChange) {
-        val textArea = javax.swing.JTextArea(change.unifiedDiff).apply {
+        val textArea = javax.swing.JTextArea(ApprovalText.visible(change.unifiedDiff)).apply {
             isEditable = false
             font = Font(Font.MONOSPACED, Font.PLAIN, font.size)
         }
@@ -190,5 +201,13 @@ class ToolApprovalPanel(
         val req = currentRequest ?: return
         hidePanel()
         approvalService.resolveApproval(req.requestId, decision)
+    }
+
+    private companion object {
+        /** Rows shown without scrolling; a longer call scrolls inside the panel. */
+        const val MAX_ARGUMENT_ROWS = 12
+
+        /** Characters per row assumed when sizing the area; the text itself wraps to the real width. */
+        const val WRAP_ESTIMATE = 80
     }
 }

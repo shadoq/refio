@@ -70,11 +70,12 @@ class TuiRenderBuffer(val maxWidth: Int, val maxHeight: Int) {
         // Control characters are written as regex escapes, never as raw characters in the pattern.
         /**
          * Any escape sequence: CSI, OSC (ended by BEL or ESC \), DCS/SOS/PM/APC (ended by ESC \) or a two-character one,
-         * and the one-character CSI and OSC introducers some terminals also obey.
+         * and the one-character CSI and OSC introducers some terminals also obey. A string sequence ends on its own
+         * line: without its end only the introducer goes, or it would take the text after it along.
          */
         private val ESCAPE_SEQUENCE = Regex(
-            "\\u001b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)?|[PX^_][^\\u001b]*(?:\\u001b\\\\)?|[ -~]?)" +
-                "|\\u009b[0-?]*[ -/]*[@-~]|\\u009d[^\\u0007\\u009c]*(?:\\u0007|\\u009c)?"
+            "\\u001b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\\u0007\\u001b\\n]*(?:\\u0007|\\u001b\\\\)|[PX^_][^\\u001b\\n]*\\u001b\\\\|[ -~]?)" +
+                "|\\u009b[0-?]*[ -/]*[@-~]|\\u009d[^\\u0007\\u009c\\n]*[\\u0007\\u009c]"
         )
         private val SGR = Regex("\\u001b\\[[0-9;:]*m")
         /** Control characters a drawn row must not contain; ESC is handled by [ESCAPE_SEQUENCE]. */

@@ -15,6 +15,7 @@ import pl.jclab.refio.cli.tui.state.TuiToolApprovalRequest
 import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
+import pl.jclab.refio.core.services.turn.ApprovalText
 import pl.jclab.refio.core.services.turn.ProposedChange
 import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
 
@@ -90,7 +91,17 @@ object ApprovalFrame {
 
     /** Every argument of the call as `name: value`, for the full view behind `d`. */
     fun callText(req: TuiToolApprovalRequest): String =
-        TuiRenderBuffer.cleanText(req.arguments.entries.joinToString("\n") { (name, value) -> "$name: $value" })
+        safe(ApprovalText.arguments(req.arguments))
+
+    /** What `d` opens: the diff of a write, or the whole call when there is none or the diff was cut. */
+    fun fullText(req: TuiToolApprovalRequest): String {
+        val change = req.proposedChange ?: return callText(req)
+        val diff = safe(change.unifiedDiff)
+        return if (change.diffTruncated) "$diff\n\nThe whole call:\n${callText(req)}" else diff
+    }
+
+    /** Text the user decides about: nothing is removed from it, only made safe to draw. */
+    private fun safe(text: String): String = TuiRenderBuffer.cleanText(ApprovalText.visible(text))
 
     /**
      * The frame, at most [maxRows] rows high (the chat area), so its title and the target of the call stay in view:
@@ -182,7 +193,7 @@ object ApprovalFrame {
             .map { theme.style(it, fg = ThemeColor.DIM) }
         val room = (maxRows - lines.size - footer.size).coerceAtLeast(1)
         val items = trust.items.flatMap { item ->
-            TextFit.wrapWords("${glyphs.attention} ${TuiRenderBuffer.cleanText(item)}", inner).ifEmpty { listOf("") }
+            TextFit.wrapWords("${glyphs.attention} ${safe(item)}", inner).ifEmpty { listOf("") }
         }
         lines += if (items.size <= room) {
             items.map { theme.style(it, fg = ThemeColor.WARN) }
@@ -201,7 +212,7 @@ object ApprovalFrame {
     /** Head line, then the diff of a write or every argument of any other call, in at most [maxRows] rows. */
     private fun toolContent(req: TuiToolApprovalRequest, inner: Int, theme: Theme, glyphs: Glyphs, maxRows: Int): List<String> {
         val change = req.proposedChange
-        val target = TuiRenderBuffer.cleanText(change?.filePath ?: TranscriptBuilder.mainArgument(argumentsJson(req.arguments)))
+        val target = safe(change?.filePath ?: TranscriptBuilder.mainArgument(argumentsJson(req.arguments)))
         val head = mutableListOf(theme.style(req.toolName, fg = ThemeColor.WARN, bold = true))
         if (target.isNotBlank()) head += theme.style(TextFit.truncateMiddle(target, (inner / 2).coerceAtLeast(8), glyphs.ellipsis), fg = ThemeColor.TEXT)
         if (change != null) {
@@ -212,7 +223,7 @@ object ApprovalFrame {
         }
         val lines = mutableListOf(TuiRenderBuffer.fitToWidth(head.joinToString("  "), inner).trimEnd())
         if (change == null && req.description.isNotBlank() && maxRows > 3) {
-            lines += theme.style(TextFit.truncateEnd(TuiRenderBuffer.cleanText(req.description).replace('\n', ' '), inner, glyphs.ellipsis), fg = ThemeColor.DIM)
+            lines += theme.style(TextFit.truncateEnd(safe(req.description).replace('\n', ' '), inner, glyphs.ellipsis), fg = ThemeColor.DIM)
         }
         lines += theme.style(glyphs.horizontal.repeat(inner.coerceAtMost(40)), fg = ThemeColor.FRAME)
         val room = (maxRows - lines.size).coerceAtLeast(1)
@@ -247,7 +258,7 @@ object ApprovalFrame {
         data class Row(val number: Int?, val sign: Char, val text: String)
         val rows = mutableListOf<Row>()
         var next = 1
-        for (line in TuiRenderBuffer.cleanText(change.unifiedDiff).trimEnd('\n').lines()) {
+        for (line in safe(change.unifiedDiff).trimEnd('\n').lines()) {
             when {
                 line.startsWith("+++") || line.startsWith("---") || line.startsWith("\\") -> {}
                 line.startsWith("@@") -> next = Regex("""\+(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: next

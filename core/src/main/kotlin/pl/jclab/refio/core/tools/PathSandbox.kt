@@ -140,6 +140,22 @@ class PathSandbox(
     }
 
     /**
+     * Refuses [path] as the target of a file tool's write when it lies in a `.git` folder of the
+     * project or a submodule, or is a `.git` file: git runs the programs its settings name and the
+     * hook scripts even on `git status`, which runs without asking. Reading stays allowed.
+     *
+     * @throws SecurityException if the path belongs to git
+     */
+    fun requireWritable(path: Path) {
+        val real = resolveComparablePath(path.normalize().toAbsolutePath())
+        if (!real.startsWith(normalizedRoot)) return // outside the project: refused by validatePath
+        // File systems of Windows and macOS ignore case, and Windows drops trailing dots and spaces.
+        if (normalizedRoot.relativize(real).any { it.toString().trimEnd('.', ' ').equals(".git", ignoreCase = true) }) {
+            throw SecurityException("Files of git itself (.git) cannot be written by a tool: $path")
+        }
+    }
+
+    /**
      * Checks if a path is within the sandbox (doesn't throw)
      */
     fun isPathAllowed(path: Path): Boolean {

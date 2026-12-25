@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Model definitions on Ollama: D3.1 Nano and pplx-decider-flash (decision models for the completion judge), LFM3-VL, LFM3-Omni and LFM3-Audio.
+
+### Changed
+- Background commands on Windows run in PowerShell, like terminal commands, instead of `cmd.exe`: `&&` and `%NAME%` no longer work in them.
+- Local script files such as `npm.ps1` run in the PowerShell processes Refio starts (`RemoteSigned`), also where Windows blocks scripts by default. Unsigned scripts marked as downloaded from the internet stay blocked, and a group policy still applies.
+- `check_code` builds a project (Gradle, Maven, Cargo, `rustc`, `tsc`) only when you trust it; elsewhere it says the compiler step was not checked. Refio does not ask about trust for a Maven project or a build only in a subfolder, so build those through the terminal.
+- Terminal commands with unusual quoting ask more often, because a line whose arguments cannot be read for certain is no longer run without a prompt.
+
+### Fixed
+- The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
+- TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.
+- Attempts in git worktrees: a git command that hangs is stopped after 5 minutes instead of blocking the turn, and a file system monitor started by git (`core.fsmonitor`) no longer holds up its result.
+- `--no-egress` also applies to `--print-config` and `--mcp-probe`.
+
+### Security
+- TUI: `--no-egress` and Ctrl+N now block network traffic. Before, they only changed the status. If you had switched the block on with Ctrl+N, switch it on again.
+- Terminal commands: an option or a path outside the project hidden in quotes or escapes (`rg "--pre" ...`, `./.''./file`) no longer runs without asking. On Windows the check also follows PowerShell's own rules and the arguments that the Unix tools of Git for Windows expand themselves (`.?/file`, `@file`).
+- `check_code` no longer runs code from a project you have not trusted, including annotation processors and compiler plugins for `javac` and modules lying next to a checked Python file. Its compilers do not get environment variables whose names look like secrets.
+- The approval prompt shows the whole call: the IDE panel and the ACP request list every argument in full, and control characters, text-direction marks and invisible characters are shown as codes instead of hiding the text after them.
+- File tools refuse to write inside `.git`, whose settings and hooks can run programs. This covers `save_to_file` of `http_request` and `llm_call` too.
+- The model can no longer set Refio's internal tool parameters, such as the mode a subagent runs in. Stopping a background process is refused in PLAN mode.
+- A project file can switch the read-only mode (`advanced.readOnlyMode`) on, never off. A value an earlier version took from a project file is dropped on the next start.
+
 ## [0.0.2.7]
 
 ### Added

@@ -392,10 +392,7 @@ class RunCodeTool(
     private fun getShellCommand(command: String): List<String> {
         val os = System.getProperty("os.name").lowercase()
         return when {
-            os.contains("windows") -> listOf(
-                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
-                "-Command", command
-            )
+            os.contains("windows") -> RunTerminalCommandTool.WINDOWS_POWERSHELL + listOf("-Command", command)
             else -> listOf("/bin/sh", "-c", command)
         }
     }
