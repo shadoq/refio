@@ -32,7 +32,8 @@ class ConfigYamlRoundtripTest {
             general = GeneralConfig(
                 formatMarkdown = true,
                 streamingEnabled = false,
-                advancedView = true
+                advancedView = true,
+                reviewChanges = true
             )
         )
 
@@ -44,6 +45,7 @@ class ConfigYamlRoundtripTest {
         assertEquals(true, loaded.general?.formatMarkdown)
         assertEquals(false, loaded.general?.streamingEnabled)
         assertEquals(true, loaded.general?.advancedView)
+        assertEquals(true, loaded.general?.reviewChanges)
     }
 
     @Test

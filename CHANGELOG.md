@@ -11,38 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Model definitions on Ollama: D3.1 Nano and pplx-decider-flash (decision models for the completion judge), LFM3-VL, LFM3-Omni and LFM3-Audio.
-
-### Changed
-- Background commands on Windows run in PowerShell, like terminal commands, instead of `cmd.exe`: `&&` and `%NAME%` no longer work in them.
-- Local script files such as `npm.ps1` run in the PowerShell processes Refio starts (`RemoteSigned`), also where Windows blocks scripts by default. Unsigned scripts marked as downloaded from the internet stay blocked, and a group policy still applies.
-- `check_code` builds a project (Gradle, Maven, Cargo, `rustc`, `tsc`) only when you trust it; elsewhere it says the compiler step was not checked. Refio does not ask about trust for a Maven project or a build only in a subfolder, so build those through the terminal.
-- Terminal commands with unusual quoting ask more often, because a line whose arguments cannot be read for certain is no longer run without a prompt.
-
-### Fixed
-- The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
-- TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.
-- Attempts in git worktrees: a git command that hangs is stopped after 5 minutes instead of blocking the turn, and a file system monitor started by git (`core.fsmonitor`) no longer holds up its result.
-- `@diff` and `@commit` give up on a git command after 30 seconds instead of blocking the message, and say so rather than reporting no changes or an unknown commit.
-- `--no-egress` also applies to `--print-config` and `--mcp-probe`.
-
-### Security
-- TUI: `--no-egress` and Ctrl+N now block network traffic. Before, they only changed the status. If you had switched the block on with Ctrl+N, switch it on again.
-- Terminal commands: an option or a path outside the project hidden in quotes or escapes (`rg "--pre" ...`, `./.''./file`) no longer runs without asking. On Windows the check also follows PowerShell's own rules and the arguments that the Unix tools of Git for Windows expand themselves (`.?/file`, `@file`).
-- `check_code` no longer runs code from a project you have not trusted, including annotation processors and compiler plugins for `javac` and modules lying next to a checked Python file. Its compilers do not get environment variables whose names look like secrets.
-- The approval prompt shows the whole call: the IDE panel and the ACP request list every argument in full, and control characters, text-direction marks and invisible characters are shown as codes instead of hiding the text after them.
-- File tools refuse to write inside `.git`, whose settings and hooks can run programs. This covers `save_to_file` of `http_request` and `llm_call` too.
-- The model can no longer set Refio's internal tool parameters, such as the mode a subagent runs in. Stopping a background process is refused in PLAN mode.
-- A project file can switch the read-only mode (`advanced.readOnlyMode`) on, never off. A value an earlier version took from a project file is dropped on the next start.
-
-## [0.0.2.7]
-
-### Added
 - Reasoning effort has two stronger levels, XHIGH and MAX: in Settings, `/effort` and Ctrl+T, `general.reasoningEffort`, and `reasoning_effort` of a subagent. A model without them gets its strongest level.
 - Model definitions: Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium; on Ollama Muse Glimmer 1.5, Mistral 5 Nano and Flash, MolmoWeb2, Molmo3, Nemotron 3.5 Decision and EmbeddingGemma Biomed; about 30 current models on OpenRouter.
 - Slow tools report phase timings under `[TOOL_PROFILE]`. Refio tracks recent file reads, edits and verification results locally. A clean check of the latest edit can preserve a ready final answer without another model call.
 - Background jobs now wait for queue state updates, preserve the source project's network restriction and handle added files with custom Git status and diff settings. Background mode rejects explicit PLAN and CHAT requests.
 - IntelliJ review retains accepted changes across subsequent edits. Fix with Refio retries while the window loads and shows the draft if delivery fails. Long tool previews retain named JVM exceptions.
-- IntelliJ can show recent tool activity and pause an agent between iterations. The review panel lets you inspect, accept or reject individual edits when Refio can verify the original and current file contents.
+- IntelliJ can show recent tool activity and pause an agent between iterations. The review panel lets you inspect, accept or reject individual edits when Refio can verify the original and current file contents. It is off by default: switch it on in Settings > General (IDE or TUI, `general.reviewChanges`). It appears under the last answer when the turn ends, and all its buttons stay visible in a narrow window.
 - **Fix with Refio** and **Explain with Refio** prepare editable requests from editor diagnostics, console selections and test results. The review panel can rerun a selected test when IntelliJ provides a matching run configuration.
 - The Context Inspector shows the latest model request's context usage and available tools. You can pin files for the session.
 - **Refio Debugger: Capture Current Frame** lets you compare numeric and boolean values from two suspended JVM frames locally.
@@ -56,8 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gemini text models have their real context window of 1,048,576 tokens instead of 128,000 (an explicit `limits.maxContextSize` still caps it); the 2.5 image, 2.5 speech and embedding models have their own smaller windows.
 - Top-level AGENT turns now default to the medium execution profile across providers. The profile narrows the initial tool set and checks changed source files before completion.
 - Plain tool results now reach the model in full up to 4096 characters by default. Set `context.toolOutputPreviewChars` in YAML or pass `--config "tool_summary.preview_chars=8192"` for one run. Longer logs retain both ends and excerpts around assertions, compiler errors and exceptions without an extra model call.
+- Background commands on Windows run in PowerShell, like terminal commands, instead of `cmd.exe`: `&&` and `%NAME%` no longer work in them.
+- Local script files such as `npm.ps1` run in the PowerShell processes Refio starts (`RemoteSigned`), also where Windows blocks scripts by default. Unsigned scripts marked as downloaded from the internet stay blocked, and a group policy still applies.
+- `check_code` builds a project (Gradle, Maven, Cargo, `rustc`, `tsc`) only when you trust it; elsewhere it says the compiler step was not checked. Refio does not ask about trust for a Maven project or a build only in a subfolder, so build those through the terminal.
+- Terminal commands with unusual quoting ask more often, because a line whose arguments cannot be read for certain is no longer run without a prompt.
 
 ### Fixed
+- The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
+- TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.
+- Attempts in git worktrees: a git command that hangs is stopped after 5 minutes instead of blocking the turn, and a file system monitor started by git (`core.fsmonitor`) no longer holds up its result.
+- `@diff` and `@commit` give up on a git command after 30 seconds instead of blocking the message, and say so rather than reporting no changes or an unknown commit.
+- `--no-egress` also applies to `--print-config` and `--mcp-probe`.
 - The chosen reasoning effort reaches every model under a name it accepts: Z.AI GLM 5.2 to 5.4 and Ollama models with levels got none and always reasoned at their own default, Gemini 3 and later got a token budget instead of a level, and so did Claude through OpenRouter. A level the model does not have becomes its next stronger one, or its strongest; a model whose levels are not known gets low.
 - Reasoning OFF switches reasoning off on GPT-5.1 to GPT-6 Sol, Claude Opus 5, Sonnet 5 and Haiku 5.5, which ran at low before; where it cannot be switched off (GPT-5.2 and 5.4 Pro, GLM 5.3 and 5.4, Gemini 3 and later, Gemini 2.5 Pro) it asks for a low level instead of a value the provider rejects.
 - An answer cut off at the output limit in the middle of a tool call is recognised for Anthropic and Gemini too, and is no longer repeated with the same request or ended as an empty answer.
@@ -68,6 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored plan details and supporting evidence when reopening sessions.
 - Improved exact edits when the same text appears more than once and distinguished new verification errors from existing failures.
 - Kept file locks exclusive during cache eviction.
+
+### Security
+- TUI: `--no-egress` and Ctrl+N now block network traffic. Before, they only changed the status. If you had switched the block on with Ctrl+N, switch it on again.
+- Terminal commands: an option or a path outside the project hidden in quotes or escapes (`rg "--pre" ...`, `./.''./file`) no longer runs without asking. On Windows the check also follows PowerShell's own rules and the arguments that the Unix tools of Git for Windows expand themselves (`.?/file`, `@file`).
+- `check_code` no longer runs code from a project you have not trusted, including annotation processors and compiler plugins for `javac` and modules lying next to a checked Python file. Its compilers do not get environment variables whose names look like secrets.
+- The approval prompt shows the whole call: the IDE panel and the ACP request list every argument in full, and control characters, text-direction marks and invisible characters are shown as codes instead of hiding the text after them.
+- File tools refuse to write inside `.git`, whose settings and hooks can run programs. This covers `save_to_file` of `http_request` and `llm_call` too.
+- The model can no longer set Refio's internal tool parameters, such as the mode a subagent runs in. Stopping a background process is refused in PLAN mode.
+- A project file can switch the read-only mode (`advanced.readOnlyMode`) on, never off. A value an earlier version took from a project file is dropped on the next start.
 
 ## [0.0.2.5] - 2026-12-17
 

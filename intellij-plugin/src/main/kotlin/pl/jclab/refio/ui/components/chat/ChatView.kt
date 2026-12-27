@@ -118,6 +118,7 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
     @Volatile
     private var onContinueRequested: (() -> Unit)? = null
     private var onMessageRewound: ((String) -> Unit)? = null
+    private var followUp: JPanel? = null
 
     // Format markdown setting (loaded from config)
     @Volatile
@@ -842,8 +843,14 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
             add(toolbarFactory.createConversationToolbar())
             add(SessionStatsBar.create(messages, sessionManager.activeSession.value))
         }
+        // One component for the row, so an append still finds the row and the glue as the last two.
+        val afterMessages = JPanel(BorderLayout()).apply {
+            isOpaque = false
+            followUp?.let { add(it, BorderLayout.NORTH) }
+            add(toolbarWithStats, BorderLayout.CENTER)
+        }
         messagesPanel.add(
-            toolbarWithStats,
+            afterMessages,
             GridBagConstraints().apply {
                 gridx = 0
                 gridy = toolbarRow
@@ -1007,6 +1014,17 @@ class ChatView(private val project: Project) : JBPanel<ChatView>(BorderLayout())
     /** Called with the text of a user message the timeline or Undo removed from the conversation. */
     fun setMessageRewoundHandler(handler: (String) -> Unit) {
         onMessageRewound = handler
+    }
+
+    /** A panel kept right under the last message, above the conversation toolbar. */
+    fun setFollowUp(panel: JPanel) {
+        followUp = panel
+    }
+
+    /** The follow-up panel changed its height; when it has just [appeared], the view scrolls to it. */
+    fun followUpResized(appeared: Boolean) {
+        revalidateMessagesArea()
+        if (appeared) firePropertyChange("messagesUpdated", false, true)
     }
 
     /** The transcript the timeline projects; the same snapshot this view last rendered. */

@@ -8,7 +8,7 @@
 
 ## IDE review and queued jobs
 
-The IDE subscribes to file changes by active task. Both editing paths converge after tool execution. Review requires matching before and after hashes and the exact snapshot linked to the subtask. The editor checks disk and document contents before changing a range in a write command. Rejecting invalidates the previous check result. The activity view records at most 64 tool operations per active top-level turn. The pause request takes effect between iterations.
+The IDE subscribes to file changes by active task, only while `general.review_changes` is on (off by default). The review panel sits in the transcript under the last answer and appears when the turn ends. Both editing paths converge after tool execution. Review requires matching before and after hashes and the exact snapshot linked to the subtask. The editor checks disk and document contents before changing a range in a write command. Rejecting invalidates the previous check result. The activity view records at most 64 tool operations per active top-level turn. The pause request takes effect between iterations.
 
 The optional Java debugger action reads the current suspended frame on the debugger manager thread. It shows a local comparison of numeric and boolean variables. The plugin does not send these observations to a provider. Fix and Explain actions insert an editable draft in the current prompt.
 

@@ -29,6 +29,7 @@ internal object ConfigYamlEmitter {
             general.formatMarkdown?.let { sb.appendLine("  formatMarkdown: $it") }
             general.streamingEnabled?.let { sb.appendLine("  streamingEnabled: $it") }
             general.advancedView?.let { sb.appendLine("  advancedView: $it") }
+            general.reviewChanges?.let { sb.appendLine("  reviewChanges: $it") }
             general.thinkingEnabled?.let { sb.appendLine("  thinkingEnabled: $it") }
             general.reasoningEffort?.let { sb.appendLine("  reasoningEffort: \"$it\"") }
             general.noEgressEnabled?.let { sb.appendLine("  noEgressEnabled: $it") }

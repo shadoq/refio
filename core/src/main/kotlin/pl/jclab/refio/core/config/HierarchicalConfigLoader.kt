@@ -159,6 +159,7 @@ class HierarchicalConfigLoader private constructor(
     fun getFormatMarkdown(): Boolean? = getConfig().general?.formatMarkdown
     fun getStreamingEnabled(): Boolean? = getConfig().general?.streamingEnabled
     fun getAdvancedView(): Boolean? = getConfig().general?.advancedView
+    fun getReviewChanges(): Boolean? = getConfig().general?.reviewChanges
     fun getGeneralThinkingEnabled(): Boolean? = getConfig().general?.thinkingEnabled
     fun getGeneralReasoningEffort(): String? = getConfig().general?.reasoningEffort
     fun getGeneralNoEgressEnabled(): Boolean? = getConfig().general?.noEgressEnabled

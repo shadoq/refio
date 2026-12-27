@@ -805,6 +805,8 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **components/agents/EventTimelinePanel.kt** - Table timeline of agent events with per-session totals from `GlobalMetrics`.
 - **execution/NowRunningBar.kt** - Sticky bar above the transcript while a turn runs: current tool, step, elapsed time, stop button.
 - **execution/NowRunningState.kt** - Pure mapping from turn state to what the now-running bar shows.
+- **execution/ReviewDiff.kt** - Lines the review panel draws for one edit, with their signs and the cut-off note.
+- **execution/ReviewPanel.kt** - The agent's saved edits under its last answer, to accept or reject one by one (`general.review_changes`).
 - **components/common/PromptDialog.kt** - Reusable multiline prompt dialog (add steps, re-plan).
 - **settings/ApiLogsPanel.kt** - API call logs with timestamps and durations.
 - **settings/ApiLogDetailsDialog.kt** - Detailed API call information dialog.
