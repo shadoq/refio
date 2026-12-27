@@ -189,6 +189,34 @@ test("a refused request, a dead server and a cancelled answer each leave a recor
   }
 });
 
+test("the recorder reaches only the server it was started for", async () => {
+  const seen = [];
+  const listen = async (name) => {
+    const server = http.createServer((req, res) => { seen.push(`${name} ${req.url}`); res.end("ok"); });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    return server;
+  };
+  const [model, other] = [await listen("model"), await listen("other")];
+  const elsewhere = `127.0.0.1:${other.address().port}`;
+  const recorder = await startRecorder({ target: `http://127.0.0.1:${model.address().port}`, onCall: () => {} });
+  const { port } = new URL(recorder.url);
+  // node:http sends the path as it is; fetch would tidy it up first.
+  const status = (path, headers = {}) => new Promise((resolve, reject) => {
+    http.get({ host: "127.0.0.1", port, path, headers, agent: false }, (res) => { res.resume(); resolve(res.statusCode); }).on("error", reject);
+  });
+  try {
+    for (const path of [`//${elsewhere}/x`, `/\\${elsewhere}/x`, `http://${elsewhere}/x`, "//[", "x"]) {
+      assert.equal(await status(path), 400, path);
+    }
+    assert.equal(await status("/api/tags", { host: "evil.example" }), 400);
+    assert.equal(await status("/api/tags?a=//b"), 200);
+    assert.deepEqual(seen, ["model /api/tags?a=//b"]);
+  } finally {
+    await recorder.close();
+    for (const s of [model, other]) { s.closeAllConnections(); s.close(); }
+  }
+});
+
 test("letters split between network packets survive, and a buffered answer gives no speed", () => {
   const line = Buffer.from(JSON.stringify({ message: { content: "żółć" }, done: false }) + "\n");
   const reader = new AnswerReader("ollama");

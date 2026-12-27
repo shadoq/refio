@@ -152,15 +152,32 @@ export async function startRecorder({ target, onCall, now = () => performance.no
   const base = new URL(target);
   const client = base.protocol === "https:" ? https : http;
   const server = http.createServer((req, res) => {
+    const url = destination(req);
+    if (!url) {
+      req.resume();
+      res.writeHead(400, { "content-type": "text/plain" }).end("not a request for the model server");
+      return;
+    }
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
-    req.on("end", () => forward(req, res, Buffer.concat(chunks)));
+    req.on("end", () => forward(req, res, url, Buffer.concat(chunks)));
   });
   // A model may load or think for many minutes; Refio has its own time limit.
   server.requestTimeout = 0;
   server.timeout = 0;
 
-  function forward(req, res, body) {
+  /**
+   * The address on the model server, or null. A path such as `//host/x` or a whole URL would lead to
+   * another server, and the agent under test may call loopback addresses, so this proxy would be its
+   * way out. A foreign Host is a web page that pointed its own name at this machine.
+   */
+  function destination(req) {
+    if (req.headers.host !== `127.0.0.1:${server.address()?.port}` || !req.url.startsWith("/")) return null;
+    const url = URL.canParse(req.url, base) ? new URL(req.url, base) : null;
+    return url?.origin === base.origin ? url : null;
+  }
+
+  function forward(req, res, url, body) {
     const format = req.method === "POST" ? RECORDED.get(req.url.split("?")[0]) : undefined;
     const startedAt = now();
     const reader = format && new AnswerReader(format);
@@ -184,7 +201,7 @@ export async function startRecorder({ target, onCall, now = () => performance.no
 
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP_HEADERS.includes(k)));
     if (body.length) headers["content-length"] = body.length;
-    const upstream = client.request(new URL(req.url, base), { method: req.method, headers }, (answer) => {
+    const upstream = client.request(url, { method: req.method, headers }, (answer) => {
       res.writeHead(answer.statusCode, Object.fromEntries(
         Object.entries(answer.headers).filter(([k]) => !["connection", "keep-alive", "transfer-encoding"].includes(k)),
       ));
