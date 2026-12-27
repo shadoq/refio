@@ -80,6 +80,14 @@ object ConfigKeys {
         yamlAccessor = { it.getAdvancedView() }
     )
 
+    /** Whether the IDE lists the agent's saved edits under its answer, to accept or reject one by one. */
+    val REVIEW_CHANGES = ConfigKey(
+        key = "general.review_changes",
+        parser = String::toBooleanStrictOrNull,
+        default = false,
+        yamlAccessor = { it.getReviewChanges() }
+    )
+
     // ==================== LIMITS ====================
 
     val API_CALL_TIMEOUT = ConfigKey(

@@ -90,6 +90,7 @@ class ConfigYamlApplier(
             applyKey(ConfigKeys.FORMAT_MARKDOWN.key, g.formatMarkdown?.toString(), "format markdown")
             applyKey(ConfigKeys.STREAMING_ENABLED.key, g.streamingEnabled?.toString(), "streaming enabled")
             applyKey(ConfigKeys.ADVANCED_VIEW.key, g.advancedView?.toString(), "advanced view")
+            applyKey(ConfigKeys.REVIEW_CHANGES.key, g.reviewChanges?.toString(), "review changes")
             // Prefer the new enum; fall back to the legacy boolean for old config.yaml files.
             val reasoningEffort = g.reasoningEffort
                 ?: g.thinkingEnabled?.let { if (it) "MEDIUM" else "OFF" }

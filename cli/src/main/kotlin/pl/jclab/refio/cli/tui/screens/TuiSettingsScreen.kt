@@ -573,6 +573,7 @@ object TuiSettingsScreen {
         boolItem(section, "format_markdown", "Markdown rendering", config),
         boolItem(section, "streaming_enabled", "Stream responses", config),
         boolItem(section, "advanced_view", "Advanced view (show all tabs)", config),
+        boolItem(section, "review_changes", "Accept/reject agent edits (IntelliJ)", config),
         HeaderItem("Execution"),
         cycleItem(section, "reasoning_effort", "Reasoning effort", config, REASONING_EFFORT_OPTIONS, "OFF"),
         boolItem(section, "no_egress_enabled", "No-egress (block network)", config),

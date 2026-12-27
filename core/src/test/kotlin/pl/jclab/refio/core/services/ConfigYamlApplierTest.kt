@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.config.ConfigYaml
 import pl.jclab.refio.core.config.ContextConfig
+import pl.jclab.refio.core.config.GeneralConfig
 import pl.jclab.refio.core.config.ToolsConfig
 import pl.jclab.refio.core.db.Config
 import pl.jclab.refio.core.db.ConfigScope
@@ -65,6 +66,13 @@ class ConfigYamlApplierTest {
         written[ConfigKeys.TOOLS_PERMISSIONS.key]
             ?.let { gson.fromJson(it, ToolPermissions::class.java) }
             ?.tools
+
+    @Test
+    fun `reviewing agent edits is off until the user or the YAML switches it on`() {
+        assertFalse(ConfigKeys.REVIEW_CHANGES.default)
+        applier().apply(ConfigYaml(general = GeneralConfig(reviewChanges = true)), overwrite = false)
+        assertEquals("true", written[ConfigKeys.REVIEW_CHANGES.key])
+    }
 
     @Test
     fun `tool permissions from YAML reach the stored permissions row`() {

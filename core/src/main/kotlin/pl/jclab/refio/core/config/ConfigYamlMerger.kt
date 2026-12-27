@@ -49,6 +49,7 @@ internal object ConfigYamlMerger {
             formatMarkdown = override.formatMarkdown ?: base.formatMarkdown,
             streamingEnabled = override.streamingEnabled ?: base.streamingEnabled,
             advancedView = override.advancedView ?: base.advancedView,
+            reviewChanges = override.reviewChanges ?: base.reviewChanges,
             thinkingEnabled = override.thinkingEnabled ?: base.thinkingEnabled,
             reasoningEffort = override.reasoningEffort ?: base.reasoningEffort,
             noEgressEnabled = override.noEgressEnabled ?: base.noEgressEnabled,

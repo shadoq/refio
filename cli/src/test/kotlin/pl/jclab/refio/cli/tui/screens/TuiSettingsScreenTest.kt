@@ -55,6 +55,13 @@ class TuiSettingsScreenTest {
     }
 
     @Test
+    fun `reviewing agent edits can be switched in General and starts off`() {
+        assertTrue(TuiSettingsScreen.fieldsFor(0).any { it.sectionKey == "general.review_changes" })
+        val out = text(TuiState(screen = TuiScreen.SETTINGS, settingsTab = 0), 140)
+        assertTrue(out.any { it.contains("[ ] Accept/reject agent edits") }, out.joinToString("\n"))
+    }
+
+    @Test
     fun `every model is a row the cursor reaches, and the filter narrows the rows`() {
         fun model(provider: String, id: String) = TuiSettingsScreen.CachedModelEntry(id, provider, id, 128_000, null, showInDropdown = false)
         TuiSettingsScreen.refreshModels((1..40).map { model("anthropic", "claude-$it") } + model("ollama", "qwen3.5:35b"))
