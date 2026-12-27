@@ -31,6 +31,7 @@ class GeneralSettingsPanel(
     private lateinit var formatMarkdownCheckbox: JBCheckBox
     private lateinit var streamingEnabledCheckbox: JBCheckBox
     private lateinit var advancedViewCheckbox: JBCheckBox
+    private lateinit var reviewChangesCheckbox: JBCheckBox
     private lateinit var reasoningEffortCombo: JComboBox<String>
     private lateinit var noEgressEnabledCheckbox: JBCheckBox
     private lateinit var executionModeCombo: JComboBox<String>
@@ -80,6 +81,12 @@ class GeneralSettingsPanel(
                     advancedViewCheckbox = checkBox("Advanced View")
                         .comment("Show additional metrics and the Context, RAG, Debug, Logs and API screens")
                         .applyToComponent { onToggle(ConfigKeys.ADVANCED_VIEW.key) }
+                        .component
+                }
+                row {
+                    reviewChangesCheckbox = checkBox("Accept or reject agent edits one by one")
+                        .comment("When a turn ends, list its edits under the answer. They are already saved; Reject puts the previous text back")
+                        .applyToComponent { onToggle(ConfigKeys.REVIEW_CHANGES.key) }
                         .component
                 }
                 row {
@@ -155,6 +162,8 @@ class GeneralSettingsPanel(
         advancedViewCheckbox.isSelected = enabled
     }
 
+    fun isReviewChangesEnabled(): Boolean = reviewChangesCheckbox.isSelected
+
     /**
      * Load general configuration from backend
      */
@@ -183,6 +192,7 @@ class GeneralSettingsPanel(
             formatMarkdownCheckbox.isSelected = (settings["format_markdown"] as? String).toBoolean()
             streamingEnabledCheckbox.isSelected = (settings["streaming_enabled"] as? String).toBoolean()
             advancedViewCheckbox.isSelected = (settings["advanced_view"] as? String).toBoolean()
+            reviewChangesCheckbox.isSelected = (settings["review_changes"] as? String).toBoolean()
             val reasoningEffort = ReasoningEffort.parse(settings["reasoning_effort"] as? String) ?: ReasoningEffort.OFF
             reasoningEffortCombo.selectedItem = reasoningEffort.name
             noEgressEnabledCheckbox.isSelected = (settings["no_egress_enabled"] as? String).toBoolean()
@@ -208,6 +218,7 @@ class GeneralSettingsPanel(
         formatMarkdownCheckbox.isSelected = true
         streamingEnabledCheckbox.isSelected = true
         advancedViewCheckbox.isSelected = false
+        reviewChangesCheckbox.isSelected = false
         reasoningEffortCombo.selectedItem = "OFF"
         noEgressEnabledCheckbox.isSelected = false
         executionModeCombo.selectedItem = "AUTO"

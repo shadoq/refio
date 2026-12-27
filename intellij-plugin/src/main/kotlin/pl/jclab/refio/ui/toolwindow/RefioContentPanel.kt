@@ -104,6 +104,10 @@ class RefioContentPanel(
         }
     }
 
+    private val reviewChangesChangedListener = PropertyChangeListener { evt ->
+        (evt.newValue as? Boolean)?.let { setReviewing(it) }
+    }
+
     init {
 
         logger.info { "Initialize main plugin content panel" }
@@ -131,9 +135,8 @@ class RefioContentPanel(
                     }
                 }
             }
-        }) {
-            promptInputPanel.appendDiagnostic(it)
-        }
+        }, { promptInputPanel.appendDiagnostic(it) }, { appeared -> chatView.followUpResized(appeared) })
+        chatView.setFollowUp(reviewPanel)
         nowRunningBar = NowRunningBar(this, { sessionManager.activeSession.value?.id }) { promptInputPanel.stopCurrentOperation() }
         agentExecutionPanel = pl.jclab.refio.ui.components.agents.AgentExecutionPanel()
 
@@ -174,10 +177,7 @@ class RefioContentPanel(
         // Single-column chat at every width: transcript only, no side timeline column.
         val chatPanel = JPanel(BorderLayout()).apply {
             background = LCATheme.backgroundColor
-            add(JPanel(BorderLayout()).apply {
-                add(nowRunningBar, BorderLayout.NORTH)
-                add(reviewPanel, BorderLayout.CENTER)
-            }, BorderLayout.NORTH)
+            add(nowRunningBar, BorderLayout.NORTH)
             add(chatScrollPane, BorderLayout.CENTER)
             add(promptInputPanel, BorderLayout.SOUTH)
         }
@@ -250,6 +250,11 @@ class RefioContentPanel(
                     setAdvancedViewEnabled(false)
                 }
             }
+        }
+
+        cs.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val review = coreApiClient.configService.getTyped(pl.jclab.refio.core.config.ConfigKeys.REVIEW_CHANGES)
+            SwingUtilities.invokeLater { if (!project.isDisposed) reviewPanel.setReviewing(review) }
         }
 
         sessionManager.setStatusBar(statusBar)
@@ -355,6 +360,7 @@ class RefioContentPanel(
             }
 
             settingsView!!.addPropertyChangeListener("advancedViewChanged", advancedViewChangedListener)
+            settingsView!!.addPropertyChangeListener("reviewChangesChanged", reviewChangesChangedListener)
 
             middlePanel.add(settingsView, "SETTINGS")
         }
@@ -470,6 +476,8 @@ class RefioContentPanel(
         }
     }
 
+    private fun setReviewing(on: Boolean) = reviewPanel.setReviewing(on)
+
     override fun dispose() {
         cs.cancel()
         chatView.removePropertyChangeListener("messagesUpdated", chatMessagesUpdatedListener)
@@ -477,6 +485,7 @@ class RefioContentPanel(
         historyPanel.removePropertyChangeListener("sessionLoaded", historySessionLoadedListener)
         historyPanel.removePropertyChangeListener("backToChat", historyBackToChatListener)
         settingsView?.removePropertyChangeListener("advancedViewChanged", advancedViewChangedListener)
+        settingsView?.removePropertyChangeListener("reviewChangesChanged", reviewChangesChangedListener)
         settingsView?.dispose()
         chatView.dispose()
         stepsQueueView.dispose()

@@ -264,6 +264,9 @@ class SettingsView(
             // Fire property change event to notify RefioMainPanel
             firePropertyChange("advancedViewChanged", !value, value)
         }
+        if (section == "general" && key == "review_changes" && value is Boolean) {
+            firePropertyChange("reviewChangesChanged", !value, value)
+        }
 
         saveJob?.cancel()
         saveJob = coroutineScope.launch {
@@ -594,6 +597,8 @@ class SettingsView(
      */
     private fun reloadAllPanels() {
         generalPanel.reload()
+        // A reset or a reload from YAML sets the checkbox without going through onSettingChanged.
+        firePropertyChange("reviewChangesChanged", null, generalPanel.isReviewChangesEnabled())
         providersPanel.reload()
         modelsPanel.reload()
         promptsPanel.reload()
