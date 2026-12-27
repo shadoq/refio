@@ -65,6 +65,8 @@ export const CaseAssertSchema = z.object({
   buildCmd: z.string().nullable().default(null),
   noContextOverflow: z.boolean().default(true),
   // Loop-quality gates. They are about HOW the run went, not what it left behind,
+  // Independent acceptance checks the runner applies after a green build (tools/e2e/lib/notes-holdout.mjs).
+  holdout: z.enum(["notes"]).nullable().default(null),
   // which is the one thing every other assertion here is blind to: a run that took
   // forty wasted turns, never checked its own work, or kept retrying a call that
   // could not work produced exactly the same files as one that did the job well.

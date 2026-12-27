@@ -28,7 +28,8 @@ export interface ScenarioAssert {
   output_absent?: { regex: string };
   file_unchanged?: string[];
   file_absent?: string[];
-  smoke?: { entry: string; dom_present: string[] };
+  smoke?: { entry: string; no_js_errors: boolean; dom_present: string[] };
+  holdout?: string;
   build_cmd?: string;
   no_context_overflow: boolean;
   // Loop-quality gates: how the run went, as opposed to what it left behind.
@@ -86,8 +87,12 @@ export function caseToScenario(c: CatalogCase): E2eScenario {
   if (c.assert.smoke) {
     assert.smoke = {
       entry: resolveModelTemplate(c.assert.smoke.entry, E2E_MODEL_TOKEN),
+      no_js_errors: true,
       dom_present: [...c.assert.smoke.domPresent],
     };
+  }
+  if (c.assert.holdout) {
+    assert.holdout = c.assert.holdout;
   }
   if (c.assert.buildCmd) {
     assert.build_cmd = c.assert.buildCmd;

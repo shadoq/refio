@@ -389,7 +389,7 @@ function Assert-Run {
     # HARD 2b — browser-smoke (docs/0071 §8.5 layer 2): when `smoke` is declared, the headless-Chromium
     # check must pass (exit 0). exit 2 = could not run (no node/playwright/browser) — still a HARD fail
     # with an install hint. Mirrors e2e-run.sh.
-    if ($s.PSObject.Properties.Name -contains 'smoke') {
+    if ($s.smoke -or $s.assert.smoke) {
         if ($SmokeExit -eq 2) {
             $hardFail = $true; $reasons += "browser-smoke unavailable (install: npm i -D playwright && npx playwright install chromium)"
         } elseif ($SmokeExit -ne 0) {
@@ -1218,7 +1218,7 @@ function Invoke-Scenario {
     # scenario instead of failing just it (observed 2026-07-01: every model's -All run died at the
     # first smoke-asserting scenario, silently dropping the remaining ~35 scenarios).
     $smokeExit = 0
-    if ($s.PSObject.Properties.Name -contains 'smoke') {
+    if ($s.smoke -or $s.assert.smoke) {
         $node = Get-Command node -ErrorAction SilentlyContinue
         if ($node) {
             $smokeScript = Join-Path $ScriptDir 'browser-smoke.mjs'
@@ -1372,6 +1372,9 @@ function Invoke-SelfTest {
     $cm = ConvertTo-FailureMode 'FAIL (build_cmd exit=1)' (Join-Path $sample 'sample-run.pass.json')
     Write-Host "  classify-build -> $cm"; if ($cm -ne 'build-fail') { $fails = 1 }
     $cm = ConvertTo-FailureMode 'FAIL (/x/ matched 0 line(s) in src/Main.kt, want [1..1000000])' (Join-Path $sample 'sample-run.pass.json')
+    # Generated scenarios declare the check as assert.smoke; it must gate just the same.
+    '{ "id":"smoke","assert":{"smoke":{"entry":"index.html","dom_present":["#x"]}}}' | Set-Content $smscen
+    $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 1; Write-Host "  smoke-assert   -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
     Write-Host "  classify-wrong -> $cm"; if ($cm -ne 'wrong-output') { $fails = 1 }
     $cm = ConvertTo-FailureMode 'FAIL (session.status=INCOMPLETE (want SUCCESS))' (Join-Path $sample 'sample-run.loop-aborted.json')
     Write-Host "  classify-loop  -> $cm"; if ($cm -ne 'loop-aborted') { $fails = 1 }

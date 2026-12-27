@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - IDE: the context bar follows a new context size of a provider as soon as you change it in Settings.
+- E2E: the check that opens a generated page in a browser now runs for catalog scenarios, where it was skipped without a word, and reports JavaScript errors.
 - The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
 - TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.
 - Attempts in git worktrees: a git command that hangs is stopped after 5 minutes instead of blocking the turn, and a file system monitor started by git (`core.fsmonitor`) no longer holds up its result.

@@ -593,7 +593,7 @@ assert_run() {
     # HARD 2b — browser-smoke (docs/0071 §8.5 layer 2): when `smoke` is declared, the headless-Chromium
     # check must pass (exit 0). exit 2 = could not run (no node/playwright/browser) — still a HARD fail
     # with an install hint, never a silent pass (a verifier you cannot run cannot certify success).
-    if [[ "$(jq -r 'has("smoke")' "$scenario")" == "true" ]]; then
+    if [[ "$(jq -r '(.assert.smoke // .smoke) != null' "$scenario")" == "true" ]]; then
         if [[ "$smoke_exit" == "2" ]]; then
             hard_fail=1; reasons+=("browser-smoke unavailable (install: npm i -D playwright && npx playwright install chromium)")
         elif [[ "$smoke_exit" != "0" ]]; then
@@ -1308,7 +1308,7 @@ run_scenario() {
     # check it actually runs. Needs node + playwright; exit 2 (unavailable) is surfaced as a HARD fail
     # by assert_run, not papered over.
     local smoke_exit=0
-    if [[ "$(jq -r 'has("smoke")' "$scenario")" == "true" ]]; then
+    if [[ "$(jq -r '(.assert.smoke // .smoke) != null' "$scenario")" == "true" ]]; then
         if command -v node >/dev/null 2>&1; then
             node "$SCRIPT_DIR/browser-smoke.mjs" "$scenario" "$work" >"$work/smoke.log" 2>&1 && smoke_exit=0 || smoke_exit=$?
         else
@@ -1623,6 +1623,14 @@ JSON
     echo "  case classify-pass  -> $cm" >&2
     [[ "$cm" == "none" ]] || { echo "  !! PASS must classify as none" >&2; fails=1; }
     cm="$(classify_failure_mode "FAIL (context overflow (silent truncation))" "$sample/sample-run.overflow.json")"
+    # Case 16b: generated scenarios declare the check as assert.smoke; it must gate just the same.
+    cat > "$smscen" <<'JSON'
+{ "id":"smoke", "assert": { "smoke": { "entry":"index.html", "dom_present":["#x"] } } }
+JSON
+    v="$(assert_run "$smscen" "$sample/sample-run.pass.json" "$proj" 0 1 2>/dev/null || true)"
+    echo "  case smoke-assert   -> $v" >&2
+    [[ "$v" == FAIL* ]] || { echo "  !! assert.smoke must FAIL when the runner exits 1" >&2; fails=1; }
+
     echo "  case classify-ovfl  -> $cm" >&2
     [[ "$cm" == "overflow" ]] || { echo "  !! an overflow run must classify as overflow" >&2; fails=1; }
     cm="$(classify_failure_mode "FAIL (session.status=FAILED (want SUCCESS))" "$sample/sample-run.failed.json")"
