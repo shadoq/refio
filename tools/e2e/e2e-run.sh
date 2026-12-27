@@ -323,15 +323,29 @@ require_cmd jq
 # back as HTTP 500 "timed out waiting for llama-server to start" and scores as a failed scenario
 # even though the model never ran. Pay that cost once, before the first scenario, and never count
 # it against a model.
+# The context window the scenarios will ask Ollama for: --ollama-ctx, unless a --config sets it.
+ollama_window() {
+    local c window="$OLLAMA_CTX"
+    for c in "${CONFIG_OVERRIDES[@]+"${CONFIG_OVERRIDES[@]}"}"; do
+        [[ "$c" == providers.ollama.ollama_context_size=* ]] && window="${c#*=}"
+    done
+    echo "$window"
+}
+
 warm_ollama_model() {
     local model="$1" endpoint="$2"
     [[ "$model" == ollama/* ]] || return 0
     local bare="${model#ollama/}"
     echo "> warming $bare (loading the model, not measured)" >&2
+    # The window the scenarios will ask for: with another one Ollama would load the model again on the
+    # first measured request.
+    local options='"num_predict":1' window
+    window="$(ollama_window)"
+    [[ -n "$window" ]] && options+=",\"num_ctx\":$window"
     local started ended
     started="$(date +%s)"
     curl -s --max-time 900 "$endpoint/api/generate" \
-        -d "{\"model\":\"$bare\",\"prompt\":\"hi\",\"stream\":false,\"options\":{\"num_predict\":1}}" \
+        -d "{\"model\":\"$bare\",\"prompt\":\"hi\",\"stream\":false,\"options\":{$options}}" \
         >/dev/null 2>&1 || echo "  warm-up request failed - continuing, the run will show it" >&2
     ended="$(date +%s)"
     echo "  warm-up took $((ended - started))s" >&2
@@ -1918,6 +1932,11 @@ JSON
     [[ "$(scenario_auto_approve "$aa_scen")" == "operator" ]] || { echo "  !! the operator's flag beats the scenario" >&2; fails=1; }
     AUTO_APPROVE="$aa_saved"; AUTO_APPROVE_FROM_CLI="$aa_from"
     echo "  case auto-approve    -> checked" >&2
+
+    # Case: the warm-up loads the model with the window the scenarios will use, however it was given.
+    v="$(OLLAMA_CTX=32768; CONFIG_OVERRIDES=(); ollama_window) $(OLLAMA_CTX=65536; CONFIG_OVERRIDES=(a.b=1 providers.ollama.ollama_context_size=16384); ollama_window)"
+    echo "  case ollama-window  -> $v" >&2
+    [[ "$v" == "32768 16384" ]] || { echo "  !! --ollama-ctx sets the window and --config beats it" >&2; fails=1; }
 
     # Case: score - how far a part-way run got, read from its score command's output.
     v="$(scenario_score $'PASS rle\nFAIL chunk: not implemented\nSUMMARY passed 9/12' 'SUMMARY passed ([0-9]+/[0-9]+)')"

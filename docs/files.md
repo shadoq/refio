@@ -964,7 +964,7 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 
 ## `tools/e2e/` - E2E harness
 
-- `tools/e2e/` - Headless e2e harness: `e2e-run.sh` / `.ps1` run the scenarios of `test_data/e2e/*.json` through the CLI and assert on `run.json`; the TypeScript case catalog (`gen-catalog.ts`, `lib/`, `src/`) generates those scenarios, and `npm run gen-catalog:check` fails on drift (CI job `e2e-catalog`).
+- `tools/e2e/` - Headless e2e harness: `e2e-run.sh` / `.ps1` run the scenarios of `test_data/e2e/*.json` through the CLI and assert on `run.json`; the TypeScript case catalog (`gen-catalog.ts`, `lib/`, `src/`) generates those scenarios, and `npm run gen-catalog:check` fails on drift (CI job `e2e-catalog`). `compare-providers.mjs` runs the same scenarios on two model servers in turn, through a recording proxy (`lib/provider-recorder.mjs`), and compares them.
 
 ## `test_data/docs/` - Documentation-indexing fixtures
 

@@ -14,6 +14,7 @@ tools/e2e/
   __tests__/              unit tests (node:test, no bundler)
   e2e-run.sh / .ps1       the runner: one scenario through the headless CLI, then assertions
   gate.sh / e2e-gate.sh   N-runs pass-rate stabilization gates
+  compare-providers.mjs   the same scenarios and model on two model servers, one after the other
   e2e-stats.sh            aggregate stats over results.jsonl
   browser-smoke.mjs       headless-Chromium DOM smoke for produced artifacts
   validate-*.sh           golden-solution / analysis-scenario validators
@@ -56,6 +57,15 @@ bash tools/e2e/e2e-run.sh --self-test          # assertion engine only: no CLI, 
 bash tools/e2e/e2e-run.sh --list
 bash tools/e2e/e2e-run.sh --model ollama/qwen3.5:9b website-web-aurora
 ```
+
+Comparing two model servers with the same model (also needs that approval):
+
+```bash
+node tools/e2e/compare-providers.mjs --target infergenic/<model>@192.168.5.60 --target ollama/qwen4:35b-a3b@192.168.5.60 \
+    --category showcase --filter '^showcase-oldschool-'      # or scenario ids; --dry-run only prints the order
+```
+
+Each scenario runs on the first server, which then frees the model, and only then on the second, so the two never share the graphics card. Both get the same context window (`--ctx`) and an explicit reasoning level (`--reasoning`, default off). A recording proxy between Refio and the server notes every request and answer with the time to the first token and the output speed. `compare.md` shows the first request, where the input is the same, apart from the whole runs, which go their own way after the first answer. The full requests and answers, prompts included, are in `<n>-<provider>/calls/`. For an Infergenic with an API key set `INFERGENIC_API_KEY`.
 
 Selecting and reporting (no LLM, no writes):
 

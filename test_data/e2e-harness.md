@@ -588,6 +588,10 @@ Twenty scenarios check how Refio plans longer work, on three levels. Each has a 
 
 The level-3 test runners print one `FAILED <name>` line per failing test, so `errorLines` in `run.json.longTask.rounds[]` counts failing tests and `errors_non_increasing` catches a round that broke a test that passed before.
 
+## Comparing model servers
+
+`node tools/e2e/compare-providers.mjs` runs the same scenarios with the same model on two servers (Ollama, Infergenic) in turn, frees the model in between and reports what each server did. It is about the servers, not about Refio; see [`tools/e2e/README.md`](../tools/e2e/README.md).
+
 ## Where scenarios come from
 
 Two kinds live side by side under `test_data/e2e/`:

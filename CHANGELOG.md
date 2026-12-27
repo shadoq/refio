@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Refio Debugger: Capture Current Frame** lets you compare numeric and boolean values from two suspended JVM frames locally.
 - Queue CLI jobs with `--background` or TUI `/bg`. Start a separate worker with `--jobs work`. Jobs run in Git worktrees based on HEAD. Use `--jobs` or `/jobs` to inspect changes before applying them.
 - The E2E calibration tool compares matching trials and saves the results.
+- `tools/e2e/compare-providers.mjs` runs the same e2e scenarios and model on Infergenic and Ollama, one after the other, and compares time to the first token, output speed, tokens, errors and results.
 - 243 `showcase-*` e2e scenarios made from example prompts of many fields (games, demoscene, sites, apps, neural networks and more). `e2e-run.ps1` selects a group with `-Category` and `-Filter`, like `e2e-run.sh`.
 
 ### Changed
