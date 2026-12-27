@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Refio Debugger: Capture Current Frame** lets you compare numeric and boolean values from two suspended JVM frames locally.
 - Queue CLI jobs with `--background` or TUI `/bg`. Start a separate worker with `--jobs work`. Jobs run in Git worktrees based on HEAD. Use `--jobs` or `/jobs` to inspect changes before applying them.
 - The E2E calibration tool compares matching trials and saves the results.
+- 243 `showcase-*` e2e scenarios made from example prompts of many fields (games, demoscene, sites, apps, neural networks and more). `e2e-run.ps1` selects a group with `-Category` and `-Filter`, like `e2e-run.sh`.
 
 ### Changed
 - Infergenic: the context size you set in Refio is now sent with every request and wins over the daemon's own setting, like `num_ctx` for Ollama. Before, it was only used when the daemon gave none. With no size set, the daemon still decides; a daemon too old for this keeps its own window.

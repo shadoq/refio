@@ -600,6 +600,8 @@ Two kinds live side by side under `test_data/e2e/`:
 For a generated scenario, **edit the case, not the emitted file**: a hand edit is reverted the next
 time anyone regenerates, and `npm run gen-catalog:check` (a CI job) fails on the drift meanwhile.
 
+The `showcase` category holds 243 example prompts from many fields, with ids `showcase-<field>-<topic>`. They show what an agent can build and are not meant for comparing models. Run a part of them with `--all --category showcase --filter '^showcase-game-'`; `--all` alone runs every scenario, these included.
+
 ```bash
 cd tools/e2e && npm ci
 npm run gen-catalog -- --all      # or: npm run gen-catalog -- website-web-aurora

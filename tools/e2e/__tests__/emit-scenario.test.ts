@@ -66,6 +66,13 @@ describe("caseToScenario (AGENT)", () => {
     assert.equal("holdout" in scn.assert, false);
   });
 
+  it("lets only showcase cases carry the showcase prefix", () => {
+    const showcase = { ...agentCase, category: "showcase" };
+    assert.equal(CatalogCaseSchema.safeParse(showcase).success, false);
+    assert.equal(CatalogCaseSchema.safeParse({ ...showcase, id: "showcase-app-todo" }).success, true);
+    assert.equal(CatalogCaseSchema.safeParse({ ...agentCase, id: "showcase-app-todo" }).success, false);
+  });
+
   it("omits keys that do not apply to an AGENT single-file case", () => {
     assert.equal("needle_in_output" in scn.assert, false);
     assert.equal("build_cmd" in scn.assert, false);

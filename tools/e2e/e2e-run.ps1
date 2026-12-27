@@ -51,6 +51,8 @@
 .EXAMPLE
   ./e2e-run.ps1 -List
 .EXAMPLE
+  ./e2e-run.ps1 -List -Category showcase -Filter '^showcase-site-'
+.EXAMPLE
   ./e2e-run.ps1 -Model "ollama/qwen3.5:9b" increase-retry-count
 .EXAMPLE
   ./e2e-run.ps1 -Model "ollama/qwen3.5:9b" -All
@@ -72,6 +74,9 @@ param(
     [switch]$SelfTest,
     [switch]$List,
     [switch]$All,
+    # Narrow -List and -All: -Category exactly, -Filter as a regex on the id (mirrors e2e-run.sh).
+    [string]$Category,
+    [string]$Filter,
     [string[]]$Config,
     # Headless auto-approval for verification commands. Without it, run_terminal_command (a
     # PermissionLevel.ASK tool) is rejected in headless (no human, no approver) -> the turn ends
@@ -109,7 +114,14 @@ if (-not $Cli) { $Cli = Join-Path $RepoRoot 'cli\build\install\cli\bin\cli.bat' 
 
 # --- scenario discovery & selection -----------------------------------------
 function Get-Scenarios {
-    Get-ChildItem -Path $E2EDir -Filter *.json -File | ForEach-Object { $_.FullName }
+    foreach ($f in Get-ChildItem -Path $E2EDir -Filter *.json -File) {
+        if ($Category -or $Filter) {
+            $sc = Get-Content -Raw $f.FullName | ConvertFrom-Json
+            if ($Category -and $sc.category -cne $Category) { continue }
+            if ($Filter -and $sc.id -cnotmatch $Filter) { continue }
+        }
+        $f.FullName
+    }
 }
 
 function Show-Scenarios {
@@ -1360,6 +1372,9 @@ function Invoke-SelfTest {
     $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 0; Write-Host "  smoke-ok       -> $v"; if ($v -notlike 'PASS*') { $fails = 1 }
     $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 1; Write-Host "  smoke-fail     -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
     $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 2; Write-Host "  smoke-unavail  -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
+    # Generated scenarios declare the check as assert.smoke; it must gate just the same.
+    '{ "id":"smoke","assert":{"smoke":{"entry":"index.html","dom_present":["#x"]}}}' | Set-Content $smscen
+    $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 1; Write-Host "  smoke-assert   -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
 
     # Case 17: stabilization-gate emission (docs/0069) - failure-mode classifier + results.jsonl
     # record. Pure: no LLM, reuses the bundled sample run.json files. Pins the buckets a gate counts.
@@ -1372,9 +1387,6 @@ function Invoke-SelfTest {
     $cm = ConvertTo-FailureMode 'FAIL (build_cmd exit=1)' (Join-Path $sample 'sample-run.pass.json')
     Write-Host "  classify-build -> $cm"; if ($cm -ne 'build-fail') { $fails = 1 }
     $cm = ConvertTo-FailureMode 'FAIL (/x/ matched 0 line(s) in src/Main.kt, want [1..1000000])' (Join-Path $sample 'sample-run.pass.json')
-    # Generated scenarios declare the check as assert.smoke; it must gate just the same.
-    '{ "id":"smoke","assert":{"smoke":{"entry":"index.html","dom_present":["#x"]}}}' | Set-Content $smscen
-    $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 1; Write-Host "  smoke-assert   -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
     Write-Host "  classify-wrong -> $cm"; if ($cm -ne 'wrong-output') { $fails = 1 }
     $cm = ConvertTo-FailureMode 'FAIL (session.status=INCOMPLETE (want SUCCESS))' (Join-Path $sample 'sample-run.loop-aborted.json')
     Write-Host "  classify-loop  -> $cm"; if ($cm -ne 'loop-aborted') { $fails = 1 }

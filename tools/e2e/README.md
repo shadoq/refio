@@ -26,6 +26,7 @@ tools/e2e/
 |---|---|
 | `test_data/e2e_catalog/<category>/<name>/` | `*.case.json` + `*.prompt.md` - the authored source |
 | `multi-file` category | a case whose deliverable is a set of modules, not a page: it carries a `build_cmd` (the fixture's own `node --test`) and a golden solution, so `validate-scenarios.sh` can prove the fixture fails and the golden passes |
+| `showcase` category | example prompts from many fields (`showcase-<field>-<topic>`: games, demoscene, Amiga, sites, apps, neural networks...) that show what an agent can build; not a benchmark. The checks are light: the file exists, contains what the prompt names, and opens in a browser without JavaScript errors. How good the result looks is for a person or the judge. Cases marked "Needs the network" load a library or pictures |
 | `test_data/e2e/<id>.json`, `prompts/<id>.md` | generated artifacts, committed |
 | `test_data/e2e/fixtures/<name>/` | starting project state for a scenario |
 | `test_data/e2e/golden/<id>/` | a correct solution, overlaid on the fixture by `validate-scenarios.sh` (must pass) |
@@ -60,6 +61,7 @@ Selecting and reporting (no LLM, no writes):
 
 ```bash
 bash tools/e2e/e2e-run.sh --list --category bugfix --filter '^fix-'   # --category exact, --filter ERE on id; also narrows --all
+bash tools/e2e/e2e-run.sh --list --category showcase --filter '^showcase-demoscene-'   # e2e-run.ps1: -List -Category ... -Filter ...
 bash tools/e2e/e2e-run.sh --list --json                               # machine-readable list
 bash tools/e2e/e2e-run.sh --catalog                                   # Markdown table: category, golden, negative, assert keys
 bash tools/e2e/e2e-stats.sh --junit --out junit.xml <results-dir>     # CI formats; --tap for TAP 13, default is Markdown
