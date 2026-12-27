@@ -13,7 +13,9 @@ import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
+import com.intellij.xml.util.XmlStringUtil
 import pl.jclab.refio.actions.TargetVerification
+import pl.jclab.refio.core.services.turn.ApprovalText
 import pl.jclab.refio.core.services.turn.ReviewSession
 import pl.jclab.refio.core.services.turn.TurnPause
 import pl.jclab.refio.core.tools.PathSandbox
@@ -199,8 +201,7 @@ class ReviewPanel(
         if (entry != null) {
             val (file, n) = entry
             val hunk = file.ranges[n]
-            fileLink.text = file.path.replace('\\', '/').substringAfterLast('/')
-            fileLink.toolTipText = "Open ${file.path}"
+            showFileName(fileLink, file.path)
             counts.clear()
             counts.append("+${ReviewDiff.count(hunk.inserted)}", colored(LCATheme.successColor))
             counts.append(" -${ReviewDiff.count(hunk.removed)}", colored(LCATheme.errorColor))
@@ -306,4 +307,12 @@ class ReviewPanel(
         /** Rows shown without scrolling. */
         const val MAX_ROWS = 14
     }
+}
+
+/** Shows the name of the file at [path] on [link] as plain text, whatever markup or hidden characters it holds. */
+internal fun showFileName(link: AbstractButton, path: String) {
+    link.putClientProperty("html.disable", true)
+    link.text = ApprovalText.visible(path.replace('\\', '/').substringAfterLast('/'))
+    // A tooltip may be drawn as HTML by the IDE, so its text is escaped rather than left plain.
+    link.toolTipText = XmlStringUtil.wrapInHtml(XmlStringUtil.escapeString("Open ${ApprovalText.visible(path)}"))
 }
