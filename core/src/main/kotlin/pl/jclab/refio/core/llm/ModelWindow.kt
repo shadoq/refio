@@ -2,11 +2,12 @@ package pl.jclab.refio.core.llm
 
 import pl.jclab.refio.core.config.ConfigKey
 import pl.jclab.refio.core.config.ConfigKeys
+import pl.jclab.refio.core.llm.adapters.InfergenicAdapter
 import pl.jclab.refio.core.services.ConfigService
 
 /** Which step of [ModelWindow]'s resolution order produced the window a UI shows. */
 enum class ContextWindowSource {
-    /** The user set the provider's own context size key (Ollama, LM Studio, custom OpenAI-compatible). */
+    /** The user set the provider's own context size key (Ollama, LM Studio, Infergenic, custom OpenAI-compatible). */
     PROVIDER_EXPLICIT,
 
     /** The provider's context size key was never set, so its built-in default answered (e.g. Ollama 32768). */
@@ -45,14 +46,16 @@ data class ResolvedContextWindow(val tokens: Int, val source: ContextWindowSourc
  * Resolution order:
  *  1. User-configured provider-specific override (`providers.ollama.ollama_context_size`,
  *     `providers.lmstudio.lmstudio_context_size`,
- *     `providers.generic_openai.generic_openai_context_size`)
+ *     `providers.generic_openai.generic_openai_context_size`,
+ *     `providers.infergenic.infergenic_context_size`)
  *  2. Static [ModelDefinitions.maxContext] for known cloud models
  *  3. The window discovered from the provider's own model listing (in-memory registry cache)
  *  4. [ConfigKeys.MAX_CONTEXT_SIZE] as the last-resort fallback
  *
- * Infergenic is the exception to step 1: its daemon decides the window of every load and Refio
- * cannot change it, so the window its model list reported comes first and
- * `providers.infergenic.infergenic_context_size` only answers when the list did not.
+ * Infergenic has a window of its own, so its key counts in step 1 only when the user set it: Refio
+ * then asks for that window in every request, as with Ollama. With none set, or with a daemon too
+ * old to take it from a request, the window its model list reported comes first and the key only
+ * answers when the list did not.
  *
  * On top of that, [ConfigKeys.MAX_CONTEXT_SIZE] acts as a **ceiling whenever the user set it
  * explicitly**: an explicit value means "never send more than this", regardless of how large
@@ -130,7 +133,9 @@ object ModelWindow {
         configService: ConfigService,
         taskId: String?,
     ): RawWindow {
-        if (model != null && provider.equals(INFERGENIC, ignoreCase = true)) {
+        if (model != null && provider.equals(INFERGENIC, ignoreCase = true) &&
+            InfergenicAdapter.requestedContextSize(configService, taskId) == null
+        ) {
             val discovered = getProviderModelFromCache(INFERGENIC, model)
             if (discovered != null) return RawWindow(discovered.maxContext, ContextWindowSource.DISCOVERED)
         }

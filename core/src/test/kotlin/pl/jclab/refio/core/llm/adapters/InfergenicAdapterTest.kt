@@ -57,13 +57,14 @@ class InfergenicAdapterTest {
         "max_tokens", "seed", "stream", "stream_options", "n", "user", "store", "metadata",
         "service_tier", "safety_identifier", "prompt_cache_key", "tools", "tool_choice",
         "parallel_tool_calls", "response_format", "logprobs", "presence_penalty", "frequency_penalty",
-        "modalities",
+        "modalities", "context_tokens",
     )
 
     @AfterEach
     fun tearDown() {
         ProviderToolSupport.reset()
         InfergenicAdapter.forgetToolSupport()
+        InfergenicAdapter.forgetContextRefusals()
     }
 
     @Test
@@ -84,6 +85,70 @@ class InfergenicAdapterTest {
         assertEquals(0.9, body.get("top_p").asDouble)
         val unknown = body.keySet() - acceptedFields
         assertTrue(unknown.isEmpty(), "fields Infergenic would refuse: $unknown")
+    }
+
+    @Test
+    fun `a context size the user set goes with every request and an unset one leaves the window to the daemon`() = runTest {
+        val set = captureChatBody(config = config(contextSize = 65536))
+        assertEquals(65536, set.get("context_tokens").asInt)
+
+        val unset = captureChatBody()
+        assertFalse(unset.has("context_tokens"), "a default of Refio must not replace the daemon's own setting")
+    }
+
+    @Test
+    fun `an explicit max context lowers the window asked of the daemon`() = runTest {
+        val body = captureChatBody(config = config(contextSize = 65536, maxContextSize = 40000))
+
+        assertEquals(40000, body.get("context_tokens").asInt)
+    }
+
+    @Test
+    fun `a daemon that does not know context_tokens is asked again without it and its own window counts`() = runTest {
+        for (streaming in listOf(false, true)) {
+            InfergenicAdapter.forgetContextRefusals()
+            val asked = mutableListOf<Boolean>()
+            val config = config(contextSize = 65536)
+            val adapter = adapter(client { request ->
+                val withContext = (request.body as TextContent).text.contains("context_tokens")
+                asked += withContext
+                when {
+                    withContext -> respondJson(OLD_DAEMON_REFUSAL, HttpStatusCode.BadRequest)
+                    streaming -> respondSse("""data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""" + "\n\ndata: [DONE]\n\n")
+                    else -> respondJson(okChat())
+                }
+            }, config)
+
+            repeat(2) {
+                val answer = adapter.chat(
+                    messages = listOf(LLMMessage("user", "hi")),
+                    systemMessages = emptyList(),
+                    maxTokens = 64,
+                    temperature = 0.2,
+                    streaming = streaming,
+                    onStreamChunk = { },
+                    kwargs = emptyMap(),
+                )
+                assertEquals("ok", answer.content)
+            }
+
+            assertEquals(listOf(true, false, false), asked, "refused once, then never sent again (streaming=$streaming)")
+            assertNull(InfergenicAdapter.requestedContextSize(config, null))
+        }
+    }
+
+    @Test
+    fun `a context size the daemon finds invalid is an error and is not dropped in silence`() = runTest {
+        val adapter = adapter(client {
+            respondJson(
+                """{"error":{"message":"context_tokens must be a whole number from 256 to 1048576","type":"invalid_request_error","param":"context_tokens","code":"invalid_request"}}""",
+                HttpStatusCode.BadRequest,
+            )
+        }, config(contextSize = 100))
+
+        val error = assertFailsWith<RefioError.LLMError> { adapter.chatOnce() }
+
+        assertTrue(error.message.orEmpty().contains("256"), "got: ${error.message}")
     }
 
     @Test
@@ -413,6 +478,8 @@ class InfergenicAdapterTest {
     private fun config(
         fallbackContextSize: Int = ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.default,
         reasoningEffort: String? = null,
+        contextSize: Int? = null,
+        maxContextSize: Int? = null,
     ): ConfigService {
         val config = mockk<ConfigService>()
         every { config.get(any(), any(), any(), any()) } returns null
@@ -421,7 +488,9 @@ class InfergenicAdapterTest {
         every { config.getTyped(ConfigKeys.MAX_OUTPUT_SIZE, any()) } returns ConfigKeys.MAX_OUTPUT_SIZE.default
         every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT, any()) } returns daemon
         every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_API_KEY, any()) } returns null
-        every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE, any()) } returns fallbackContextSize
+        every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE, any()) } returns (contextSize ?: fallbackContextSize)
+        every { config.get(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.key, any(), any(), any()) } returns contextSize?.toString()
+        every { config.get(ConfigKeys.MAX_CONTEXT_SIZE.key, any(), any(), any()) } returns maxContextSize?.toString()
         return config
     }
 
@@ -457,4 +526,10 @@ class InfergenicAdapterTest {
         description = "Read a file",
         parametersJsonSchema = mapOf("type" to "object", "properties" to mapOf("path" to mapOf("type" to "string"))),
     )
+
+    private companion object {
+        /** What a daemon from before the field answers, word for word. */
+        const val OLD_DAEMON_REFUSAL =
+            """{"error":{"message":"context_tokens are not supported by this version","type":"invalid_request_error","param":"context_tokens","code":"invalid_request"}}"""
+    }
 }

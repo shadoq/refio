@@ -38,7 +38,9 @@ import javax.swing.event.DocumentListener
  */
 class ProvidersSettingsPanel(
     private val onSettingChanged: (section: String, key: String, value: Any) -> Unit,
-    private val coreApiClient: CoreApiRouter?
+    private val coreApiClient: CoreApiRouter?,
+    /** Called after a provider's context size was saved, so that views of the window can follow. */
+    private val onContextSizeSaved: () -> Unit = {},
 ) : JBPanel<ProvidersSettingsPanel>(BorderLayout()), Disposable {
 
     private val logger = dualLogger("ProvidersSettingsPanel")
@@ -218,7 +220,7 @@ class ProvidersSettingsPanel(
                     ProviderField("Daemon Address", FieldType.TEXT, "infergenic_endpoint"),
                     ProviderField("API Key", FieldType.PASSWORD, "infergenic_api_key"),
                     ProviderField(
-                        label = "Context Size (fallback)",
+                        label = "Context Size",
                         type = FieldType.DROPDOWN,
                         key = "infergenic_context_size",
                         defaultValue = DEFAULT_CONTEXT_SIZE.toString(),
@@ -229,7 +231,8 @@ class ProvidersSettingsPanel(
                 description = "Local Infergenic daemon. Refio only connects to it: start it with \"infergenic start\" " +
                     "or Infergenic Studio. An empty address uses INFERGENIC_ADDR, then the address the daemon " +
                     "announces, then http://127.0.0.1:8737. The API key is needed only for a daemon on another " +
-                    "machine. The daemon sets the context window; the size here is used only when it gives none."
+                    "machine. The context size you choose is sent with every request; until you choose one, the " +
+                    "daemon's own setting is used."
             )
         )
 
@@ -442,6 +445,7 @@ class ProvidersSettingsPanel(
                         logger.error(e) { "Failed to refresh $providerName models after context size change" }
                     }
                 }
+                onContextSizeSaved()
             }
         }
     }

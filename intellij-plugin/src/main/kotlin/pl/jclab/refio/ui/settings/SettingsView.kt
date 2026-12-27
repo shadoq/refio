@@ -48,7 +48,9 @@ class SettingsView(
     // - Context + Index merged into ContextSettingsPanel
     // - Limits merged into AdvancedSettingsPanel
     private val generalPanel = GeneralSettingsPanel(::onSettingChanged, coreApiClient)
-    private val providersPanel = ProvidersSettingsPanel(::onSettingChanged, coreApiClient)
+    private val providersPanel = ProvidersSettingsPanel(::onSettingChanged, coreApiClient) {
+        pl.jclab.refio.services.session.SessionManager.getInstance(project).refreshMaxContextWindow()
+    }
     private val modelsPanel = ModelsSettingsPanel(::onSettingChanged, coreApiClient)
     private val promptsPanel = PromptsSettingsPanel(::onSettingChanged, coreApiClient)
     private val contextSettingsPanel = ContextSettingsPanel(project, ::onSettingChanged)

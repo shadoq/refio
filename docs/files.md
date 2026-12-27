@@ -206,7 +206,7 @@
 - **LMStudioAdapter.kt** - LM Studio local server: OpenAI-compatible wrapper; configurable base URL, optional API key; logs unsupported thinking mode.
 - **ZAIAdapter.kt** - Thin subclass of `GenericOpenAIAdapter` for the Z.AI provider; inherits rate-limit serialization and streaming.
 - **ToolCallContentNormalizer.kt** - Normalizes tool call formats from all providers into unified canonical JSON; includes `OpenAiStreamingToolCallAccumulator` for streaming.
-- **InfergenicAdapter.kt** - Adapter for the local Infergenic daemon: OpenAI-compatible chat with the request cut to the fields the daemon accepts, models, context window and tool support from its native /api/v1 routes, error codes mapped to Refio errors, daemon address discovery (setting, INFERGENIC_ADDR, daemon.addr, 127.0.0.1:8737).
+- **InfergenicAdapter.kt** - Adapter for the local Infergenic daemon: OpenAI-compatible chat with the request cut to the fields the daemon accepts and the context size the user set (`context_tokens`), models, the daemon's own window and tool support from its native /api/v1 routes, error codes mapped to Refio errors, daemon address discovery (setting, INFERGENIC_ADDR, daemon.addr, 127.0.0.1:8737).
 
 ## `core/context/` - Context Provider System
 

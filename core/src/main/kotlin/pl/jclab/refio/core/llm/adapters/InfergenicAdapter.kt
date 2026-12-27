@@ -14,12 +14,15 @@ import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.errors.LLMErrorMapper
 import pl.jclab.refio.core.errors.RefioError
+import pl.jclab.refio.core.llm.LLMResponse
 import pl.jclab.refio.core.llm.ModelCapability
 import pl.jclab.refio.core.llm.ModelConfig
 import pl.jclab.refio.core.llm.ModelDefinitions
+import pl.jclab.refio.core.llm.ModelWindow
 import pl.jclab.refio.core.llm.ReasoningEffort
 import pl.jclab.refio.core.llm.toModelConfig
 import pl.jclab.refio.core.llm.ReasoningLevels
+import pl.jclab.refio.core.llm.StreamChunk
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.OllamaRequestGate
 import pl.jclab.refio.core.utils.GsonInstance.gson
@@ -34,8 +37,10 @@ import java.util.concurrent.ConcurrentHashMap
  * streaming and tool-call handling of [OpenAICompatibleAdapter] applies. What differs:
  * - the daemon refuses every request field it does not know with a 400, so the body is cut down to
  *   the fields it accepts (no `request_id`, no `stop`, no penalty other than 0, no image parts);
- * - the model list and the context window come from its native `/api/v1` routes, which need the
- *   `X-Infergenic-Client` header; the daemon, not Refio, decides the window of every load;
+ * - the context window the user set goes with every request as `context_tokens` (Ollama's
+ *   `num_ctx`) and wins over the daemon's own setting; with none set the daemon decides;
+ * - the model list and the daemon's own window come from its native `/api/v1` routes, which need
+ *   the `X-Infergenic-Client` header;
  * - failures carry a code (`context_exceeded`, `does_not_fit`, `queue_full`, ...) that is mapped to
  *   a specific error, also when it arrives as the last event of a stream;
  * - requests to one daemon go one at a time, through the same per-address gate as Ollama.
@@ -71,12 +76,14 @@ class InfergenicAdapter(
         private const val NATIVE_PATH = "/api/v1"
         private const val ADDRESS_FILE = "daemon.addr"
         private const val CONVERSATION_TASK = "conversation"
-        private const val CONTEXT_SETTING = "context_tokens"
+
+        /** The context window in tokens: a setting of the daemon and a field of a chat request. */
+        private const val CONTEXT_FIELD = "context_tokens"
 
         /** Top-level fields of `/v1/chat/completions` this adapter may send; the daemon refuses any other. */
         private val ACCEPTED_FIELDS = setOf(
             "model", "messages", "temperature", "top_p", "max_tokens", "stream", "stream_options",
-            "tools", "tool_choice", "response_format", "reasoning_effort",
+            "tools", "tool_choice", "response_format", "reasoning_effort", CONTEXT_FIELD,
         )
 
         /** Accepted only when exactly 0. */
@@ -89,6 +96,26 @@ class InfergenicAdapter(
         private val toolSupport = ConcurrentHashMap<String, Boolean>()
 
         private fun toolKey(endpoint: String, model: String) = "$endpoint|$model"
+
+        /** Daemons too old for `context_tokens` in a request; each new model list asks them again. */
+        private val contextRefused: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /**
+         * The window every chat request asks the daemon for: the size the user set, lowered by an
+         * explicit [ConfigKeys.MAX_CONTEXT_SIZE]. Null when none is set or when the daemon is too
+         * old to take it from a request; its own window then counts.
+         */
+        fun requestedContextSize(configService: ConfigService, taskId: String?): Int? {
+            configService.get(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.key, taskId = taskId)?.toIntOrNull()
+                ?: return null
+            if (endpoint(configService, taskId) in contextRefused) return null
+            return ModelWindow.resolveProvider(PROVIDER, configService, taskId)
+        }
+
+        /** Test-only: ask every daemon for the user's window again. */
+        fun forgetContextRefusals() {
+            contextRefused.clear()
+        }
 
         /**
          * The daemon's address, without `/v1`, as Infergenic's own clients find it: the configured
@@ -223,6 +250,7 @@ class InfergenicAdapter(
             requestId = requestId,
         )
         val body = LinkedHashMap<String, Any>()
+        configService?.let { requestedContextSize(it, taskId) }?.let { body[CONTEXT_FIELD] = it }
         val dropped = mutableListOf<String>()
         full.forEach { (key, value) ->
             when {
@@ -247,6 +275,59 @@ class InfergenicAdapter(
         }
         return body
     }
+
+    override suspend fun executeStandard(
+        baseUrl: String,
+        apiKey: String?,
+        requestBody: Map<String, Any>,
+        requestJson: String,
+        startTime: Long,
+        logPrefix: String,
+    ): LLMResponse = withoutRefusedContext(requestBody, requestJson) { body, json ->
+        super.executeStandard(baseUrl, apiKey, body, json, startTime, logPrefix)
+    }
+
+    override suspend fun executeStreaming(
+        baseUrl: String,
+        apiKey: String?,
+        requestBody: Map<String, Any>,
+        requestJson: String,
+        startTime: Long,
+        onStreamChunk: (StreamChunk) -> Unit,
+        logPrefix: String,
+    ): LLMResponse = withoutRefusedContext(requestBody, requestJson) { body, json ->
+        super.executeStreaming(baseUrl, apiKey, body, json, startTime, onStreamChunk, logPrefix)
+    }
+
+    /**
+     * Sends a request, and once more without `context_tokens` when the daemon is too old to know
+     * the field. It refuses the request before any work, so nothing was answered or streamed yet.
+     */
+    private suspend fun withoutRefusedContext(
+        requestBody: Map<String, Any>,
+        requestJson: String,
+        send: suspend (Map<String, Any>, String) -> LLMResponse,
+    ): LLMResponse = try {
+        send(requestBody, requestJson)
+    } catch (e: RefioError.LLMError) {
+        if (e.originalCause !is ContextFieldUnknown || CONTEXT_FIELD !in requestBody) throw e
+        val daemon = endpoint()
+        contextRefused += daemon
+        logger.warn {
+            "[$providerTag] $daemon is too old to take the context window from a request, so its own setting " +
+                "decides. Update Infergenic, or set it there: infergenic config set $CONTEXT_FIELD=${requestBody[CONTEXT_FIELD]}"
+        }
+        val body = requestBody - CONTEXT_FIELD
+        send(body, gson.toJson(body))
+    }
+
+    /** The daemon does not know the field `context_tokens` of a request. */
+    private class ContextFieldUnknown(message: String) : IllegalStateException(message)
+
+    private fun refusesContextField(rawBody: String): Boolean = runCatching {
+        val error = gson.fromJson(rawBody, Map::class.java)?.get("error") as? Map<*, *>
+        error?.get("param") == CONTEXT_FIELD && error["message"].toString().contains("not supported")
+    }.getOrDefault(false)
 
     /**
      * The requested reasoning level, or `none` when the user switched reasoning off explicitly.
@@ -286,6 +367,9 @@ class InfergenicAdapter(
     override fun mapHttpError(httpStatus: Int, rawBody: String): RefioError {
         val parsed = parseProviderError(rawBody)
         val message = parsed.message ?: rawBody
+        if (refusesContextField(rawBody)) {
+            return RefioError.LLMError(providerName, model, ContextFieldUnknown(message))
+        }
         return when (parsed.code) {
             "context_exceeded" -> RefioError.LLMContextOverflow(providerName, model, IllegalStateException(message))
             "does_not_fit" -> RefioError.LLMError(
@@ -320,6 +404,7 @@ class InfergenicAdapter(
      */
     override suspend fun listModels(): List<ModelConfig> = withContext(Dispatchers.IO) {
         val daemon = endpoint()
+        contextRefused -= daemon
         try {
             val native = explainUnreachable(daemon) { fetchNative(daemon, "/models") }
                 ?.let { gson.fromJson(it, List::class.java) }
@@ -376,13 +461,13 @@ class InfergenicAdapter(
         return body
     }
 
-    /** The daemon's `context_tokens` setting, the context of every load of a conversation model. */
+    /** The daemon's `context_tokens` setting, the context of a load no request asked another for. */
     private suspend fun daemonContextTokens(daemon: String): Int? {
         val body = fetchNative(daemon, "/config") ?: return null
         val settings = runCatching { gson.fromJson(body, Map::class.java)?.get("settings") as? List<*> }.getOrNull()
         val value = settings.orEmpty()
             .mapNotNull { it as? Map<*, *> }
-            .firstOrNull { it["key"] == CONTEXT_SETTING }
+            .firstOrNull { it["key"] == CONTEXT_FIELD }
             ?.get("value")
         val tokens = when (value) {
             is Number -> value.toInt()
