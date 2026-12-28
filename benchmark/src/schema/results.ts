@@ -271,6 +271,21 @@ export const ThinkingSchema = z.object({
   tokens: z.number().int().nonnegative().optional(),
 });
 
+// The outcome of a task's automated behaviour checks, run on the produced page in a
+// headless browser. Absent means the task has no checks or they could not run, never
+// that everything failed.
+export const ChecksSummarySchema = z.object({
+  // Raised whenever a suite changes what it measures: counts of two versions of the
+  // same suite are not comparable.
+  version: z.number().int().positive(),
+  passed: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  items: z.array(
+    z.object({ id: z.string(), name: z.string(), ok: z.boolean(), note: z.string().optional() }),
+  ),
+  ranAt: z.string().datetime(),
+});
+
 export const ResultSchema = z.object({
   id: z.string(),
   taskId: z.string(),
@@ -289,6 +304,7 @@ export const ResultSchema = z.object({
   trace: TraceSummarySchema.optional(),
   thinking: ThinkingSchema.optional(),
   runContext: RunContextSchema.optional(),
+  checks: ChecksSummarySchema.optional(),
   runAt: z.string().datetime(),
   createdAt: z.string().datetime(),
 });
@@ -324,6 +340,7 @@ export const InboxEntrySchema = z
     trace: TraceSummarySchema.optional(),
     thinking: ThinkingSchema.optional(),
     runContext: RunContextSchema.optional(),
+    checks: ChecksSummarySchema.optional(),
     runAt: z.string().datetime(),
     createdAt: z.string().datetime(),
   })
@@ -350,6 +367,7 @@ export type StabilityJudge = z.infer<typeof StabilityJudgeSchema>;
 export type StabilityEntry = z.infer<typeof StabilityEntrySchema>;
 export type TraceSummary = z.infer<typeof TraceSummarySchema>;
 export type Thinking = z.infer<typeof ThinkingSchema>;
+export type ChecksSummary = z.infer<typeof ChecksSummarySchema>;
 export type RunContext = z.infer<typeof RunContextSchema>;
 export type Result = z.infer<typeof ResultSchema>;
 export type AutoVerdict = z.infer<typeof AutoVerdictSchema>;

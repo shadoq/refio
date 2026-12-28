@@ -9,6 +9,7 @@ import {
   discardInboxEntry,
 } from "@/lib/catalog/inbox";
 import { InboxEntrySchema, ResultsFileSchema, type ResultsFile } from "@/schema/results";
+import { summarizeChecks } from "@/lib/checks/summary";
 import { buildDeterministicJudge } from "@/lib/catalog/deterministic";
 
 const sampleRun = {
@@ -371,6 +372,16 @@ describe("trace on the queue entry", () => {
       "2026-07-26T09:00:00.000Z",
     );
     expect(next.results[0].trace).toBeUndefined();
+  });
+});
+
+describe("behaviour checks on the queue entry", () => {
+  it("carries the outcome of the checks from the queue entry into the promoted result", () => {
+    const checks = summarizeChecks(2, [{ id: "a", name: "adds", ok: false, note: "got 3" }], "2026-12-28T12:00:00.000Z");
+    const file = fileWithOneInboxEntry();
+    file.inbox[0].checks = checks;
+    const next = promoteInboxEntry(file, file.inbox[0].id, [{ criterionId: "look", value: 1 }], "2026-12-28T13:00:00.000Z");
+    expect(ResultsFileSchema.parse(next).results[0].checks).toEqual(checks);
   });
 });
 

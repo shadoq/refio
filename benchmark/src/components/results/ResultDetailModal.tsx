@@ -3,6 +3,7 @@ import { Button, Collapse, Empty, Modal, Space, Table, Tabs, Tag, Typography } f
 import { EyeOutlined } from "@ant-design/icons";
 import { AttachmentViewer } from "@/components/attachments/AttachmentViewer";
 import { HtmlSandbox } from "@/components/attachments/HtmlSandbox";
+import { ChecksBreakdown } from "@/components/results/ChecksBreakdown";
 import { JudgeBreakdown } from "@/components/results/JudgeBreakdown";
 import { TraceSummaryTags } from "@/components/results/TraceSummaryTags";
 import { TraceTimeline } from "@/components/results/TraceTimeline";
@@ -136,6 +137,8 @@ export function ResultDetailModal({
           },
         ]}
       />
+
+      <ChecksBreakdown checks={detailResult.checks} />
 
       <JudgeBreakdown detailResult={detailResult} criteria={criteria} />
 

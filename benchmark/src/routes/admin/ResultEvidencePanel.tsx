@@ -3,6 +3,7 @@ import { Button, Empty, Space, Tabs, Typography } from "antd";
 import { PlayCircleOutlined } from "@ant-design/icons";
 import { AttachmentViewer } from "@/components/attachments/AttachmentViewer";
 import { HtmlSandbox } from "@/components/attachments/HtmlSandbox";
+import { ChecksBreakdown } from "@/components/results/ChecksBreakdown";
 import { JudgeBreakdown } from "@/components/results/JudgeBreakdown";
 import { TraceSummaryTags } from "@/components/results/TraceSummaryTags";
 import type { Result } from "@/schema/results";
@@ -63,6 +64,7 @@ export function ResultEvidencePanel({ result, criteria }: ResultEvidencePanelPro
 
       <div style={{ flex: "1 1 38%", minWidth: 280, overflow: "auto", paddingRight: 4 }}>
         <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <ChecksBreakdown checks={result.checks} />
           <JudgeBreakdown detailResult={result} criteria={criteria} />
           {result.trace && (
             <div>

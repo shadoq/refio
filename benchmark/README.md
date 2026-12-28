@@ -199,6 +199,10 @@ sent: the prompt is always the one in `data/tasks.json`. A task without a case r
 work dir, its artifact is the single html file the run produced, and compliance is left to the
 judges and to you.
 
+Such a task can say the same things itself in `data/tasks.json`: `deliverable` (the file name, with
+`{{MODEL_ID}}`), `fixture` (a directory with starting files under `fixtures/`) and `tier`
+(`easy|medium|hard|stress`, the time and turn limits of external agents).
+
 Every benchmark task produces one html page, kept with its screenshots, so every result can be
 opened and looked at. A case that is scored only by a test suite, or a read-only analysis, has
 nothing to show and stays in the e2e tests; `bench` refuses such a case.
@@ -210,6 +214,30 @@ run uses and records), `--ollama-ctx N`, `--native-tools auto|always|never`, `--
 `--thinking-level low|medium|high`, `--max-output-tokens N`, `--no-render` (skip the screenshot).
 To score an existing run without calling a model, use `--from-run <run.json> --artifact <html>`
 with one task and one model. `--dry-run` lists what would run and starts nothing.
+
+#### Behaviour checks (no model, no cost)
+
+Twelve tasks have a suite of behaviour checks in `scripts/checks/suites/<taskId>.ts`. Their prompts
+describe a test interface, `window.bench`, that the page must expose. After each run `bench` loads the
+page in a browser without network access, calls that interface (or, for `fix-broken-app`, uses the
+controls) and compares the answers with known ones. The outcome is stored with the result as
+`checks`, decides the mechanical compliance score (every check passed = 4, otherwise by the share
+that passed), is handed to the judges as measured facts and is shown in the queue and in the result's
+details. `--no-render` skips the checks.
+
+```bash
+# check one page by hand
+npm run checks -- app-tiny-sql-engine path/to/page.html
+
+# check the checks: a page known to be right must pass all, hollow pages must pass none
+npm run checks -- --self-test
+npm run checks -- --self-test graphics-black-hole engine-3d-web
+```
+
+Run the self-test of a suite after changing it, and raise its `version` when the change alters what is
+measured. The self-tests of `education-git-internals` and `app-terminal-os` compare with the real git
+and bash, on Windows through WSL. Tasks built around shaders use the graphics card when there is one.
+The full self-test takes a few minutes.
 
 ### 2. On request: let the strong judges score the queue (spends judge CLI calls)
 

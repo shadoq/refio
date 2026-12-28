@@ -17,6 +17,13 @@ export const TaskSchema = z.object({
   // caps a score. Passed to the judge as its own section of the instructions; a human
   // reviewer edits it in the task editor. Absent = criterion descriptions alone.
   judgeInstructions: z.string().optional(),
+  // Name of the page the prompt asks for, with {{MODEL_ID}}. Absent = the single html
+  // file the run leaves behind.
+  deliverable: z.string().optional(),
+  // Starting files the agent gets, a directory under benchmark/fixtures.
+  fixture: z.string().regex(/^[a-z0-9_-]+$/).optional(),
+  // How long an external agent may work on it, see agent-limits.ts.
+  tier: z.enum(["easy", "medium", "hard", "stress"]).optional(),
   // When true, the task and its results are hidden from the public results view
   // and excluded from all measurements. Admin editors still see it. Absent = visible.
   hidden: z.boolean().optional(),

@@ -7,10 +7,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { captureShots, captureInteractions, MOTION_DELAYS_MS } from "./render";
 import { scenarioFor } from "./interactions";
+import { suiteFor } from "../../checks/suites/index";
 import {
   describeInteractions,
   INTERACTION_STEPS,
 } from "../../../src/lib/judge/interactions";
+import { describeChecks } from "../../../src/lib/checks/summary";
 import { collapseRepeatedErrors } from "../../../src/lib/judge/scoring";
 import type { Result } from "../../../src/schema/results";
 import type { Task, Criterion } from "../../../src/schema/tasks";
@@ -86,14 +88,17 @@ export async function buildEvidence(opts: {
   await copyFile(htmlSrcPath, join(evidenceDir, "artifact.html"));
   const at = (name: string) => join(evidenceDir, name);
 
+  const gpu = suiteFor(task.id)?.gpu;
   const render = await captureShots(htmlSrcPath, {
     motionPaths: MOTION_SHOTS.map(at),
     fullPagePath: at(FULL_SHOT),
+    gpu,
   });
   const interaction = await captureInteractions(
     htmlSrcPath,
     scenarioFor(task.id),
     INTERACT_SHOTS.map(at),
+    gpu,
   );
 
   const consoleErrors = collapseRepeatedErrors([
@@ -122,6 +127,7 @@ export async function buildEvidence(opts: {
 
   let promptText = renderPrompt(promptTemplate, task.systemPrompt, criteria, task.judgeInstructions);
   promptText += describeInteractions(interaction.records);
+  promptText += describeChecks(result.checks);
   if (render.renderError) {
     promptText += renderFailureNote(render.renderError, screenshots.length);
   }

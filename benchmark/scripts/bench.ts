@@ -36,8 +36,10 @@ import { runAgent, buildCommand, AGENT_HARNESS_IDS } from "./catalog/lib/run-age
 import { harnessVersion, readLoadedModel, readServedModel, warmUpOllama } from "./catalog/lib/run-context";
 import { buildTraceForRun, thinkingForRun } from "./catalog/lib/land-trace";
 import { captureShots } from "./judge/lib/render";
+import { runChecks } from "./checks/lib/runner";
+import { suiteFor } from "./checks/suites/index";
 import { saveResultsAtomic } from "./judge/lib/store";
-import { planTask, selectTasks, type BenchTask } from "../src/lib/catalog/bench-plan";
+import { planTask, selectTasks, type BenchTask, type PlannableTask } from "../src/lib/catalog/bench-plan";
 import { buildDeterministicJudge, type RenderEvidence } from "../src/lib/catalog/deterministic";
 import { pickDeliverable } from "../src/lib/catalog/deliverable";
 import {
@@ -62,6 +64,7 @@ import { ensureModel, ensureEnvironment, ensureHarness, upsertInbox } from "../s
 import {
   InboxEntrySchema,
   type Attachment,
+  type ChecksSummary,
   type InboxEntry,
   type RunContext,
   type Thinking,
@@ -190,6 +193,7 @@ async function buildEntry(
   let rendered: boolean | null = null;
   let consoleErrors: string[] = [];
   let renderEvidence: RenderEvidence | null = null;
+  let checks: ChecksSummary | null = null;
   const screenshots: string[] = [];
   const destDir = join(paths.dataDir, "attachments", inboxId);
 
@@ -204,6 +208,7 @@ async function buildEntry(
       await copyFile(deliverablePath, artifactDest);
 
       if (!args.noRender) {
+        const suite = suiteFor(task.id);
         const judgeDir = join(destDir, "_judge");
         await mkdir(judgeDir, { recursive: true });
         const shot = join(judgeDir, "shot-full.png");
@@ -211,7 +216,7 @@ async function buildEntry(
         // criterion is left unmeasured rather than scored zero, and the run, which cost
         // real tokens, is not thrown away over a local tooling gap.
         try {
-          const shots = await captureShots(artifactDest, { motionPaths: [], fullPagePath: shot });
+          const shots = await captureShots(artifactDest, { motionPaths: [], fullPagePath: shot, gpu: suite?.gpu });
           rendered = shots.renderError === null;
           consoleErrors = shots.consoleErrors;
           renderEvidence = shots.evidence ?? null;
@@ -222,6 +227,10 @@ async function buildEntry(
           }
         } catch (e) {
           console.error(`  render skipped: ${String(e).split("\n")[0]}`);
+        }
+        if (suite) {
+          checks = await runChecks(suite, artifactDest);
+          console.error(checks ? `  checks: ${checks.passed}/${checks.total} passed` : "  checks could not run");
         }
       }
     }
@@ -243,6 +252,7 @@ async function buildEntry(
     build: null,
     consoleErrors,
     renderEvidence,
+    checks,
     // The same arithmetic for every harness: what the action log says the loop did.
     loop: outcome.trace
       ? {
@@ -273,6 +283,7 @@ async function buildEntry(
     ...(outcome.trace ? { trace: outcome.trace } : {}),
     ...(outcome.thinking ? { thinking: outcome.thinking } : {}),
     ...(outcome.runContext ? { runContext: outcome.runContext } : {}),
+    ...(checks ? { checks } : {}),
   });
 }
 
@@ -299,7 +310,7 @@ async function main(): Promise<void> {
   };
 
   const tasksFile = JSON.parse(await readFile(join(paths.dataDir, "tasks.json"), "utf8")) as {
-    tasks: Array<{ id: string; systemPrompt: string; hidden?: boolean }>;
+    tasks: PlannableTask[];
   };
   const selected = selectTasks(tasksFile.tasks, args.ids, args.all);
   const cases = new Map<string, CatalogCase>(
@@ -321,7 +332,9 @@ async function main(): Promise<void> {
     `bench: ${plans.length} task(s) x ${args.models.length} model(s) x ${count} attempt(s), harness ${args.harness}`,
   );
   for (const p of plans) {
-    console.error(`  ${p.id}: ${p.fromCase ? `checks from e2e case (${p.assert.needles.length} needles)` : "no e2e case, no needles"}`);
+    const suite = suiteFor(p.id);
+    const source = p.fromCase ? `checks from e2e case (${p.assert.needles.length} needles)` : "no e2e case, no needles";
+    console.error(`  ${p.id}: ${suite ? `${suite.checks.length} behaviour checks` : source}`);
   }
 
   const resultsPath = join(paths.dataDir, "results.json");
@@ -377,7 +390,8 @@ async function main(): Promise<void> {
       const token = sanitizeModelId(args.harness === "refio" ? model : `${args.harness}-${model}`);
       const promptText = resolveModelTemplate(task.promptTemplate, token);
       const deliverable = task.deliverable ? resolveModelTemplate(task.deliverable, token) : null;
-      const fixtureDir = task.fixture ? join(paths.e2eDir, task.fixture) : null;
+      const fixtureRoot = task.fixtureRoot === "e2e" ? paths.e2eDir : join(benchmarkDir, "fixtures");
+      const fixtureDir = task.fixture ? join(fixtureRoot, task.fixture) : null;
 
       for (let attempt = args.startAttempt; attempt <= lastAttempt; attempt++) {
         console.error(`=== ${task.id} / ${args.harness} / ${model} / attempt ${attempt} ===`);

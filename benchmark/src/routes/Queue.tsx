@@ -19,6 +19,7 @@ import { useResults, useTasks } from "@/data/queries";
 import { useT } from "@/i18n/LanguageProvider";
 import { usePromoteInboxEntry, useDiscardInboxEntry } from "@/data/mutations";
 import { ArtifactPreview } from "@/components/attachments/ArtifactPreview";
+import { ChecksBreakdown } from "@/components/results/ChecksBreakdown";
 import { TraceSummaryTags } from "@/components/results/TraceSummaryTags";
 import { TraceTimeline } from "@/components/results/TraceTimeline";
 import { inboxScreenshots } from "@/lib/adminArtifacts";
@@ -185,6 +186,8 @@ function QueueCard({
               ))
             )}
           </div>
+
+          <ChecksBreakdown checks={entry.checks} />
 
           <Text strong>{t("queue.yourScores")}</Text>
           <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 8 }}>

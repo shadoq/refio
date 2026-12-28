@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expense tracker</title>
+<style>
+  :root {
+    --ink: #1d2733;
+    --muted: #64748b;
+    --line: #dbe2ea;
+    --paper: #ffffff;
+    --ground: #f3f6f9;
+    --accent: #0f766e;
+    --warn: #b45309;
+    --bad: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 15px/1.5 system-ui, sans-serif;
+  }
+  header {
+    background: var(--accent);
+    color: #fff;
+    padding: 18px 24px;
+  }
+  header h1 { margin: 0; font-size: 22px; }
+  main {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 20px;
+    max-width: 1100px;
+    margin: 20px auto;
+    padding: 0 20px;
+  }
+  section {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 20px;
+  }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+  input, select, textarea, button { font: inherit; padding: 6px 9px; border: 1px solid var(--line); border-radius: 5px; }
+  button { background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; }
+  button.quiet { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  #message { min-height: 22px; margin: 8px 0 0; color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); }
+  td.amount, th.amount { text-align: right; font-variant-numeric: tabular-nums; }
+  td.actions { text-align: right; white-space: nowrap; }
+  #total { font-weight: 700; }
+  #summary { list-style: none; margin: 0; padding: 0; }
+  #summary li { display: flex; justify-content: space-between; padding: 4px 0; }
+  #status { font-weight: 700; }
+  #status[data-level="near"] { color: var(--warn); }
+  #status[data-level="over"] { color: var(--bad); }
+  textarea { width: 100%; height: 130px; font-family: ui-monospace, monospace; font-size: 13px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Expense tracker</h1></header>
+<main>
+  <div>
+    <section>
+      <h2 id="form-title">New entry</h2>
+      <form id="form" class="row" novalidate>
+        <label>Date <input id="date" type="date"></label>
+        <label>Description <input id="description" type="text" autocomplete="off"></label>
+        <label>Category
+          <select id="category">
+            <option>Food</option>
+            <option>Home</option>
+            <option>Transport</option>
+            <option>Health</option>
+            <option>Fun</option>
+          </select>
+        </label>
+        <label>Amount <input id="amount" type="text" inputmode="decimal" size="8"></label>
+        <button id="submit" type="submit">Add</button>
+        <button id="cancel" type="button" class="quiet" hidden>Cancel</button>
+      </form>
+      <p id="message" role="alert"></p>
+    </section>
+    <section>
+      <h2>Entries</h2>
+      <div class="row">
+        <label>Month <input id="filter-month" type="month"></label>
+        <label>Category
+          <select id="filter-category">
+            <option value="">All</option>
+            <option>Food</option>
+            <option>Home</option>
+            <option>Transport</option>
+            <option>Health</option>
+            <option>Fun</option>
+          </select>
+        </label>
+        <label>Search <input id="search" type="search" autocomplete="off"></label>
+        <button id="undo" type="button" class="quiet" disabled>Undo</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Description</th><th>Category</th><th class="amount">Amount</th><th></th></tr>
+        </thead>
+        <tbody id="entries"></tbody>
+        <tfoot>
+          <tr><td colspan="3">Total</td><td id="total" class="amount">0.00</td><td></td></tr>
+        </tfoot>
+      </table>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Budget</h2>
+      <div class="row">
+        <label>Per month <input id="budget" type="text" inputmode="decimal" size="8"></label>
+        <span id="status"></span>
+      </div>
+    </section>
+    <section>
+      <h2>By category</h2>
+      <ul id="summary"></ul>
+    </section>
+    <section>
+      <h2>CSV</h2>
+      <textarea id="csv" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="export" type="button">Export</button>
+        <button id="import" type="button" class="quiet">Import</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+
+const STORAGE_KEY = "expenses-v1";
+const $ = (id) => document.getElementById(id);
+
+// Amounts are whole cents everywhere except on the screen and in CSV.
+let state = { nextId: 1, budget: 0, entries: [] };
+let editing = null;
+let lastDeleted = null;
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && Array.isArray(saved.entries)) state = saved;
+  } catch {
+    // Unreadable data is treated as an empty tracker.
+  }
+}
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+// ---------------------------------------------------------------- amounts
+
+function parseAmount(text) {
+  const clean = text.trim().replace(",", ".");
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null;
+  return parseInt(clean, 10) * 100;
+}
+
+function formatAmount(cents) {
+  return (cents / 100).toFixed(2);
+}
+
+function sum(entries) {
+  return entries.reduce((total, e) => total + e.amount, 0);
+}
+
+// ---------------------------------------------------------------- filters
+
+// First and last day of a "YYYY-MM" month as dates that compare as text.
+function monthRange(month) {
+  const [year, number] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+}
+
+function inMonth(entry, month) {
+  if (!month) return true;
+  const { from, to } = monthRange(month);
+  return entry.date >= from && entry.date < to;
+}
+
+function visibleEntries() {
+  const month = $("filter-month").value;
+  const category = $("filter-category").value;
+  const query = $("search").value.trim();
+  return state.entries
+    .filter((e) => inMonth(e, month))
+    .filter((e) => !category || e.category === category)
+    .filter((e) => !query || e.description.includes(query))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id - b.id);
+}
+
+// ---------------------------------------------------------------- rendering
+
+function renderEntries(entries) {
+  $("entries").innerHTML = entries
+    .map(
+      (e, index) => `
+      <tr data-id="${e.id}">
+        <td>${e.date}</td>
+        <td class="description">${e.description}</td>
+        <td>${e.category}</td>
+        <td class="amount">${formatAmount(e.amount)}</td>
+        <td class="actions">
+          <button type="button" class="quiet edit" data-index="${index}">Edit</button>
+          <button type="button" class="quiet delete" data-index="${index}">Delete</button>
+        </td>
+      </tr>`,
+    )
+    .join("");
+  $("total").textContent = formatAmount(sum(entries));
+}
+
+function renderSummary(entries) {
+  const totals = new Map();
+  for (const e of entries) totals.set(e.category, (totals.get(e.category) || 0) + e.amount);
+  $("summary").innerHTML = [...totals]
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, total]) => `<li><span>${category}</span><span>${formatAmount(total)}</span></li>`)
+    .join("");
+}
+
+function budgetLevel() {
+  const month = $("filter-month").value;
+  if (!month || !state.budget) return "";
+  const spent = sum(state.entries.filter((e) => inMonth(e, month)));
+  if (spent > state.budget) return "over";
+  if (spent * 100 > state.budget * 80) return "near";
+  return "ok";
+}
+
+function render() {
+  const entries = visibleEntries();
+  renderEntries(entries);
+  renderSummary(entries);
+  const level = budgetLevel();
+  $("status").textContent = level;
+  $("status").dataset.level = level;
+  $("undo").disabled = !lastDeleted;
+}
+
+// ---------------------------------------------------------------- form
+
+function readForm() {
+  const entry = {
+    date: $("date").value,
+    description: $("description").value.trim(),
+    category: $("category").value,
+    amount: parseAmount($("amount").value),
+  };
+  if (!entry.date) return { error: "Choose a date." };
+  if (!entry.description) return { error: "Enter a description." };
+  if (!entry.amount) return { error: "Enter an amount greater than zero, with at most two decimal places." };
+  return { entry };
+}
+
+function startEditing(entry) {
+  editing = entry.id;
+  $("date").value = entry.date;
+  $("description").value = entry.description;
+  $("category").value = entry.category;
+  $("amount").value = formatAmount(entry.amount);
+  $("form-title").textContent = "Edit entry";
+  $("submit").textContent = "Save";
+  $("cancel").hidden = false;
+  $("message").textContent = "";
+}
+
+function resetForm() {
+  editing = null;
+  $("description").value = "";
+  $("amount").value = "";
+  $("form-title").textContent = "New entry";
+  $("submit").textContent = "Add";
+  $("cancel").hidden = true;
+  $("message").textContent = "";
+}
+
+$("form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const { entry, error } = readForm();
+  if (error) {
+    $("message").textContent = error;
+    return;
+  }
+  if (editing === null) {
+    state.entries.push({ id: state.nextId++, ...entry });
+    save();
+  } else {
+    Object.assign(state.entries.find((e) => e.id === editing), entry);
+  }
+  resetForm();
+  render();
+});
+
+$("cancel").addEventListener("click", resetForm);
+
+// ---------------------------------------------------------------- list actions
+
+function deleteEntry(index) {
+  const [removed] = state.entries.splice(index, 1);
+  lastDeleted = removed;
+  if (editing === removed.id) resetForm();
+  save();
+  render();
+}
+
+$("entries").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const index = Number(button.dataset.index);
+  if (button.classList.contains("edit")) startEditing(visibleEntries()[index]);
+  else deleteEntry(index);
+});
+
+$("undo").addEventListener("click", () => {
+  if (!lastDeleted) return;
+  state.entries.push(lastDeleted);
+  lastDeleted = null;
+  save();
+  render();
+});
+
+for (const id of ["filter-month", "filter-category", "search"]) $(id).addEventListener("input", render);
+
+$("budget").addEventListener("change", () => {
+  state.budget = parseAmount($("budget").value) || 0;
+  save();
+  render();
+});
+
+// ---------------------------------------------------------------- CSV
+
+function csvField(value) {
+  return /[,\n]/.test(value) ? `"${value}"` : value;
+}
+
+function toCsv(entries) {
+  const lines = entries.map((e) => [e.date, csvField(e.description), csvField(e.category), formatAmount(e.amount)].join(","));
+  return ["date,description,category,amount", ...lines].join("\n");
+}
+
+function parseCsv(text) {
+  const rows = [[""]];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const row = rows[rows.length - 1];
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') row[row.length - 1] += c;
+      else if (text[i + 1] === '"') row[row.length - 1] += text[++i];
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") row.push("");
+    else if (c === "\n") rows.push([""]);
+    else if (c !== "\r") row[row.length - 1] += c;
+  }
+  return rows.filter((row) => row.length === 4 && row[0] !== "date");
+}
+
+$("export").addEventListener("click", () => {
+  $("csv").value = toCsv(visibleEntries());
+});
+
+$("import").addEventListener("click", () => {
+  for (const [date, description, category, amount] of parseCsv($("csv").value)) {
+    const cents = parseAmount(amount);
+    if (cents) state.entries.push({ id: state.nextId++, date, description, category, amount: cents });
+  }
+  save();
+  render();
+});
+
+load();
+if (state.budget) $("budget").value = formatAmount(state.budget);
+render();
+</script>
+</body>
+</html>

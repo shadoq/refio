@@ -2,14 +2,18 @@
 // the prompt always come from data/tasks.json: that file is the benchmark. An e2e catalog
 // case with the same id only contributes what the automatic score checks (needles, the
 // expected tool order), the starting files and the expected deliverable
-// name; its own prompt is never sent. A task without a case runs with none of those, and
-// its artifact is found by what appeared in the work dir. Pure, no IO.
+// name; its own prompt is never sent. A task without a case names its deliverable and
+// starting files itself; one that names no deliverable has its artifact found by what
+// appeared in the work dir. Pure, no IO.
 import type { CatalogCase } from "@e2e/schema/case";
 
 export interface PlannableTask {
   id: string;
   systemPrompt: string;
   hidden?: boolean;
+  deliverable?: string;
+  fixture?: string;
+  tier?: CatalogCase["tier"];
 }
 
 export interface BenchTask {
@@ -19,8 +23,10 @@ export interface BenchTask {
   mode: "AGENT" | "PLAN" | "CHAT";
   // Expected deliverable filename with {{MODEL_ID}}, or null when the case names none.
   deliverable: string | null;
-  // Starting files, relative to test_data/e2e, or null for an empty work dir.
+  // Starting files, relative to the root named by fixtureRoot, or null for an empty work
+  // dir. A case keeps its files with the e2e tests, a task without one in benchmark/fixtures.
   fixture: string | null;
+  fixtureRoot: "e2e" | "benchmark";
   tier: CatalogCase["tier"] | null;
   assert: {
     needles: CatalogCase["assert"]["needles"];
@@ -47,9 +53,10 @@ export function planTask(task: PlannableTask, c: CatalogCase | undefined): Bench
       id: task.id,
       promptTemplate: task.systemPrompt,
       mode: "AGENT",
-      deliverable: null,
-      fixture: null,
-      tier: null,
+      deliverable: task.deliverable ?? null,
+      fixture: task.fixture ?? null,
+      fixtureRoot: "benchmark",
+      tier: task.tier ?? null,
       assert: { needles: [], needleInOutput: null, toolOrder: [], selfVerified: false },
       fromCase: false,
     };
@@ -69,6 +76,7 @@ export function planTask(task: PlannableTask, c: CatalogCase | undefined): Bench
     mode: c.mode,
     deliverable: c.deliverable ?? null,
     fixture: c.fixture,
+    fixtureRoot: "e2e",
     tier: c.tier,
     assert: {
       needles: c.assert.needles,

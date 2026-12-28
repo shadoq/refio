@@ -51,6 +51,18 @@ describe("planTask", () => {
   });
 });
 
+describe("planTask on a task that describes itself", () => {
+  const repair = { id: "repair", systemPrompt: "Repair tracker.html", deliverable: "tracker.html", fixture: "repair", tier: "stress" as const };
+
+  it("uses the task's own deliverable, starting files and tier when there is no e2e case", () => {
+    expect(planTask(repair, undefined)).toMatchObject({ deliverable: "tracker.html", fixture: "repair", fixtureRoot: "benchmark", tier: "stress" });
+  });
+
+  it("looks for the starting files of an e2e case next to the e2e tests", () => {
+    expect(planTask(tasks[1], chip8Case).fixtureRoot).toBe("e2e");
+  });
+});
+
 describe("planTask refuses a task with nothing to look at", () => {
   const base = { title: "t", category: "multi-file", tier: "medium", judge: { criteria: ["x"] }, review: { description: "d" } };
 

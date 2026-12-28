@@ -8,7 +8,8 @@
 import { GOOD_SCORE, snapToScale } from "../judge/scoring";
 import { classifyTool } from "../trace/tool-classes";
 import type { ToolClass } from "../trace/types";
-import type { JudgeScoreSet } from "../../schema/results";
+import { complianceFromChecks } from "../checks/summary";
+import type { ChecksSummary, JudgeScoreSet } from "../../schema/results";
 
 export interface Needle {
   regex?: string;
@@ -321,6 +322,9 @@ export interface DeterministicInput {
   loop?: LoopEvidence | null;
   // The case declared that the agent must build or test what it wrote.
   expectsSelfVerification?: boolean;
+  // Outcome of the task's behaviour checks. When present they decide compliance: a
+  // measured answer beats a word found in the source.
+  checks?: ChecksSummary | null;
   judgedAt: string;
   screenshots: string[];
 }
@@ -329,7 +333,10 @@ export interface DeterministicInput {
 export function buildDeterministicJudge(input: DeterministicInput): JudgeScoreSet {
   const scores: Array<{ criterionId: string; value: number; rationale?: string }> = [];
 
-  if (input.mode === "AGENT" && input.deliverableText !== null) {
+  const measured = input.checks ? complianceFromChecks(input.checks) : null;
+  if (measured) {
+    scores.push({ criterionId: "compliance", ...measured });
+  } else if (input.mode === "AGENT" && input.deliverableText !== null) {
     const compliance = complianceFromNeedles(input.deliverableText, input.needles);
     if (compliance) scores.push({ criterionId: "compliance", ...compliance });
   } else if (input.needleInOutput) {

@@ -12,6 +12,13 @@ export const resultView = {
   judgeScreenshotAlt: "judge screenshot",
   aggregateMedian: "Aggregate (median):",
 
+  // Behaviour checks
+  behaviourChecks: "Behaviour checks",
+  checksPassed: "{passed}/{total} passed",
+  showChecks: "Show checks",
+  checkOk: "pass",
+  checkFailed: "fail",
+
   // Result card
   attempt: "attempt {n}",
   previewResult: "Preview result",

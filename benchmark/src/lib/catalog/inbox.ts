@@ -2,6 +2,7 @@
 // human scoring). No IO, so both vitest (@ alias) and the tsx importer (relative)
 // can use it. Type-only schema imports are erased at runtime.
 import type {
+  ChecksSummary,
   InboxEntry,
   RunContext,
   JudgeScoreSet,
@@ -182,6 +183,8 @@ export interface InboxEntryInput {
   thinking?: Thinking;
   // Everything needed to run this attempt again and get a comparable one.
   runContext?: RunContext;
+  // Outcome of the task's behaviour checks, when it has any and they ran.
+  checks?: ChecksSummary;
 }
 
 // Assemble the inbox entry. Optional metric fields are only set when the run
@@ -208,6 +211,7 @@ export function buildInboxEntry(input: InboxEntryInput): InboxEntry {
   if (input.trace !== undefined) entry.trace = input.trace;
   if (input.thinking !== undefined) entry.thinking = input.thinking;
   if (input.runContext !== undefined) entry.runContext = input.runContext;
+  if (input.checks !== undefined) entry.checks = input.checks;
   return entry;
 }
 
@@ -249,6 +253,7 @@ export function promoteInboxEntry(
   if (entry.trace !== undefined) result.trace = entry.trace;
   if (entry.thinking !== undefined) result.thinking = entry.thinking;
   if (entry.runContext !== undefined) result.runContext = entry.runContext;
+  if (entry.checks !== undefined) result.checks = entry.checks;
 
   return {
     ...file,

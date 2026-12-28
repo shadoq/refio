@@ -2,9 +2,9 @@
 // a whole-page screenshot, and one screenshot per interaction step.
 // Nothing here throws on a render failure - the reason is returned so a broken
 // artifact gets judged as broken instead of aborting the run.
-import { chromium } from "playwright";
 import type { Browser, Page } from "playwright";
 import { pathToFileURL } from "node:url";
+import { launchBrowser } from "../../checks/lib/browser";
 import type { Scenario } from "./interactions";
 import type { InteractionRecord } from "../../../src/lib/judge/interactions";
 import { withDeadline } from "../../../src/lib/judge/deadline";
@@ -148,10 +148,10 @@ async function scrollThroughPage(page: Page): Promise<void> {
 // `motionPaths` and `delaysMs` are positional pairs; extra paths are ignored.
 export async function captureShots(
   htmlPath: string,
-  opts: { motionPaths: string[]; delaysMs?: number[]; fullPagePath?: string },
+  opts: { motionPaths: string[]; delaysMs?: number[]; fullPagePath?: string; gpu?: boolean },
 ): Promise<RenderOutcome> {
   const delays = opts.delaysMs ?? MOTION_DELAYS_MS;
-  const browser = await chromium.launch();
+  const browser = await launchBrowser(opts.gpu);
   const consoleErrors: string[] = [];
 
   const run = async (): Promise<RenderOutcome> => {
@@ -205,8 +205,9 @@ export async function captureInteractions(
   htmlPath: string,
   scenario: Scenario,
   shotPaths: string[],
+  gpu?: boolean,
 ): Promise<{ records: InteractionRecord[]; consoleErrors: string[] }> {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser(gpu);
   const consoleErrors: string[] = [];
   const records: InteractionRecord[] = [];
   const artifactUrl = pathToFileURL(htmlPath).href;

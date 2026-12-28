@@ -13,6 +13,13 @@ export const resultView: Translation<typeof en> = {
   judgeScreenshotAlt: "zrzut ekranu wykonany przez sędziego",
   aggregateMedian: "Mediana ocen:",
 
+  // Behaviour checks
+  behaviourChecks: "Sprawdzenia działania",
+  checksPassed: "zaliczone: {passed}/{total}",
+  showChecks: "Pokaż sprawdzenia",
+  checkOk: "zaliczone",
+  checkFailed: "niezaliczone",
+
   // Result card
   attempt: "próba {n}",
   previewResult: "Podgląd wyniku",
