@@ -392,7 +392,7 @@ Read`, `codex exec --sandbox read-only`), validates the returned JSON (values
 snapped to each criterion's `scale.values`), and writes one `judgeScores` entry per
 judge into `data/results.json`. A `results.json.bak` holds the pre-write state.
 
-The evidence folder holds `artifact.html`, `console-errors.json`,
+The evidence folder holds `artifact.html`, `console-errors.json`, `behaviour-checks.json` (tasks with checks),
 `interactions.json` and seven screenshots:
 
 - `shot-1/2/3.png` - the 1280x800 viewport at 1s, 6s and 12s after load. The spread

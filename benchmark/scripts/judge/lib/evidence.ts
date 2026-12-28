@@ -12,7 +12,7 @@ import {
   describeInteractions,
   INTERACTION_STEPS,
 } from "../../../src/lib/judge/interactions";
-import { describeChecks } from "../../../src/lib/checks/summary";
+import { CHECKS_FILE, describeChecks } from "../../../src/lib/checks/summary";
 import { collapseRepeatedErrors } from "../../../src/lib/judge/scoring";
 import type { Result } from "../../../src/schema/results";
 import type { Task, Criterion } from "../../../src/schema/tasks";
@@ -128,6 +128,7 @@ export async function buildEvidence(opts: {
   let promptText = renderPrompt(promptTemplate, task.systemPrompt, criteria, task.judgeInstructions);
   promptText += describeInteractions(interaction.records);
   promptText += describeChecks(result.checks);
+  if (result.checks) await writeFile(join(evidenceDir, CHECKS_FILE), JSON.stringify(result.checks.items, null, 2));
   if (render.renderError) {
     promptText += renderFailureNote(render.renderError, screenshots.length);
   }

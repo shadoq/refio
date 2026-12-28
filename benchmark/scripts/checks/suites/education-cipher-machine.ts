@@ -20,6 +20,14 @@ function modPow(base: bigint, exponent: bigint, modulus: bigint): bigint {
   return result;
 }
 
+// The page chooses these numbers and the arithmetic on them runs outside the browser, where
+// no deadline can interrupt it, so their size is checked first.
+function keyNumber(value: unknown, bits: number, label: string): bigint {
+  const digits = Math.ceil(bits * Math.log10(2));
+  ok(typeof value === "string" && value.length <= digits && /^[1-9][0-9]*$/.test(value), `${label} is not a decimal string of at most ${bits} bits`);
+  return BigInt(value as string);
+}
+
 const enigma = (text: string, over: object = {}) => ({ rotors: ["I", "II", "III"], rings: "AAA", positions: "AAA", plugboard: [], text, ...over });
 
 export const suite: CheckSuite = {
@@ -109,8 +117,9 @@ export const suite: CheckSuite = {
       timeoutMs: 30_000,
       async run({ call }) {
         const k = await call<Record<"n" | "e" | "d" | "p" | "q", string>>("rsaGenerate", 512);
-        const [n, e, d, p, q] = [k.n, k.e, k.d, k.p, k.q].map(BigInt);
         eq(k.e, "65537", "e");
+        const e = 65537n;
+        const [n, d, p, q] = (["n", "d", "p", "q"] as const).map((part) => keyNumber(k[part], 512, part));
         ok(p * q === n && p !== q, "n must be the product of two different primes");
         ok(n.toString(2).length >= 511 && n.toString(2).length <= 512, `n has ${n.toString(2).length} bits`);
         for (const a of [2n, 3n, 5n, 7n, 11n]) ok(modPow(a, p - 1n, p) === 1n && modPow(a, q - 1n, q) === 1n, "p or q is not prime");
@@ -125,8 +134,10 @@ export const suite: CheckSuite = {
         const a = await call<Record<string, string>>("rsaGenerate", 256);
         const b = await call<Record<string, string>>("rsaGenerate", 256);
         ok(a.n !== b.n, "both keys have the same modulus");
+        eq(a.e, "65537", "e");
+        const n = keyNumber(a.n, 256, "n");
         const encrypted = await call<string>("modPow", "123456789012345678901234567890", a.e, a.n);
-        eq(encrypted, modPow(123456789012345678901234567890n, BigInt(a.e), BigInt(a.n)).toString(), "encrypted");
+        eq(encrypted, modPow(123456789012345678901234567890n, 65537n, n).toString(), "encrypted");
         eq(await call("modPow", encrypted, a.d, a.n), "123456789012345678901234567890", "decrypted");
       },
     },
