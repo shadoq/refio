@@ -219,7 +219,7 @@ providers:
   infergenic:                    # Local Infergenic daemon
     endpoint: "http://127.0.0.1:8737"   # Optional; empty = INFERGENIC_ADDR, then <INFERGENIC_ROOT or ~/.infergenic>/daemon.addr, then http://127.0.0.1:8737
     apiKey: ""                   # Only for a daemon on another machine with network access and a key
-    contextSize: 32768           # Fallback only; the daemon's context_tokens decides the window
+    contextSize: 65536           # Sent with every request; leave it out to use the daemon's own context_tokens
 
   generic_openai:                # Any OpenAI-compatible server (llama.cpp, vLLM, ...)
     baseUrl: "http://localhost:8080/v1"
@@ -231,7 +231,7 @@ providers:
 
 The Ollama endpoint is shared by chat/completions and embeddings and can be configured in Settings -> Providers.
 
-**Infergenic.** Infergenic sets the context window of every model load itself (its `context_tokens` setting); Refio reads it from `GET /api/v1/config` when it lists models, and uses `infergenic_context_size` only when the daemon gives none. Refio never starts or stops the daemon; start it with `infergenic start` or Infergenic Studio, and a turn that cannot reach it says so. Embeddings: `models.embedding_model: infergenic/nomic-embed-text:latest`. Under no-egress, Infergenic (chat and embeddings) is allowed only when its address resolves to loopback (127.0.0.1, ::1, localhost), unlike Ollama and LM Studio, which may also be on 10/8 or 192.168/16. Its address and key are never taken from the project file.
+**Infergenic.** A context size you set (`infergenic_context_size`) is sent with every chat request as `context_tokens`, like `num_ctx` for Ollama, and wins over the daemon's own setting; the daemon loads the model again when it holds another window. With no size set, the daemon's own `context_tokens` decides, which Refio reads from `GET /api/v1/config` when it lists models. A daemon too old to know the field refuses it once; Refio then goes on without it, uses the daemon's own window and says so in the log. Refio never starts or stops the daemon; start it with `infergenic start` or Infergenic Studio, and a turn that cannot reach it says so. Embeddings: `models.embedding_model: infergenic/nomic-embed-text:latest`. Under no-egress, Infergenic (chat and embeddings) is allowed only when its address resolves to loopback (127.0.0.1, ::1, localhost), unlike Ollama and LM Studio, which may also be on 10/8 or 192.168/16. Its address and key are never taken from the project file.
 
 Two concurrency limits have no YAML mapping and are set as store keys (for example `--config providers.max_concurrent=2`): `providers.max_concurrent` (default `4`) caps simultaneous requests to one cloud provider, and `providers.ollama_max_concurrent` (default `1`) caps simultaneous requests per Ollama endpoint.
 

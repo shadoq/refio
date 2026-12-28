@@ -20,6 +20,8 @@ export const CaseCategory = z.enum([
   // A task whose deliverable is a set of modules rather than one page: scored by
   // running the fixture's own tests, not by rendering.
   "multi-file",
+  // Prompts from many fields that show what an agent can build, not a comparison of models.
+  "showcase",
 ]);
 
 export const CaseTier = z.enum(["easy", "medium", "hard", "stress"]);
@@ -63,6 +65,8 @@ export const CaseAssertSchema = z.object({
   smoke: CaseSmokeSchema.nullable().default(null),
   // Build command for multi-file cases (exit 0). Null for single-file.
   buildCmd: z.string().nullable().default(null),
+  // Independent acceptance checks the runner applies after a green build (tools/e2e/lib/notes-holdout.mjs).
+  holdout: z.enum(["notes"]).nullable().default(null),
   noContextOverflow: z.boolean().default(true),
   // Loop-quality gates. They are about HOW the run went, not what it left behind,
   // which is the one thing every other assertion here is blind to: a run that took
@@ -117,6 +121,10 @@ export const CatalogCaseSchema = z
   .refine((c) => c.mode !== "AGENT" || !!c.deliverable, {
     message: "AGENT cases must declare a deliverable file",
     path: ["deliverable"],
+  })
+  .refine((c) => (c.category === "showcase") === c.id.startsWith("showcase-"), {
+    message: "showcase cases, and only they, have an id that starts with showcase-",
+    path: ["id"],
   });
 
 export type CaseNeedle = z.infer<typeof CaseNeedleSchema>;

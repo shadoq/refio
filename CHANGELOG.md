@@ -22,8 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Refio Debugger: Capture Current Frame** lets you compare numeric and boolean values from two suspended JVM frames locally.
 - Queue CLI jobs with `--background` or TUI `/bg`. Start a separate worker with `--jobs work`. Jobs run in Git worktrees based on HEAD. Use `--jobs` or `/jobs` to inspect changes before applying them.
 - The E2E calibration tool compares matching trials and saves the results.
+- `tools/e2e/compare-providers.mjs` runs the same e2e scenarios and model on Infergenic and Ollama, one after the other, and compares time to the first token, output speed, tokens, errors and results.
+- 243 `showcase-*` e2e scenarios made from example prompts of many fields (games, demoscene, sites, apps, neural networks and more). `e2e-run.ps1` selects a group with `-Category` and `-Filter`, like `e2e-run.sh`.
 
 ### Changed
+- Infergenic: the context size you set in Refio is now sent with every request and wins over the daemon's own setting, like `num_ctx` for Ollama. Before, it was only used when the daemon gave none. With no size set, the daemon still decides; a daemon too old for this keeps its own window.
 - A model with a known output limit now uses that limit, lowered only when the prompt and the answer would not fit in its context window; `limits.maxOutputSize` applies only to models whose limit is not known. Before, it cut every answer, so long files were never finished.
 - The TUI notice about a cut-off answer shows the limit that was in use, and offers `[l] raise limit` only when a higher setting would help.
 - Model presets: Anthropic and "Local + Claude" use Sonnet 5.6 and Opus 5.6, OpenAI uses GPT-6.3 Astra, "Gemini Economy" uses Gemini 3.5 Flash-Lite, and "Ollama Qwen 4" uses Qwen 4 in every slot so Ollama keeps one model loaded. A preset you already applied does not change until you apply it again.
@@ -36,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Terminal commands with unusual quoting ask more often, because a line whose arguments cannot be read for certain is no longer run without a prompt.
 
 ### Fixed
+- IDE: the context bar follows a new context size of a provider as soon as you change it in Settings.
+- E2E: the check that opens a generated page in a browser now runs for catalog scenarios, where it was skipped without a word, and reports JavaScript errors.
 - The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
 - TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.
 - Attempts in git worktrees: a git command that hangs is stopped after 5 minutes instead of blocking the turn, and a file system monitor started by git (`core.fsmonitor`) no longer holds up its result.

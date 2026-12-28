@@ -994,8 +994,9 @@ object ConfigKeys {
     )
 
     /**
-     * Context window used only when the daemon does not report its own `context_tokens`: the daemon
-     * decides the window of every load, Refio cannot change it.
+     * Context window asked of the daemon in every chat request (`context_tokens`, like Ollama's
+     * `num_ctx`) when the user set one. Unset, the daemon's own setting decides, and the default
+     * here answers only when the daemon does not report it.
      */
     val PROVIDER_INFERGENIC_CONTEXT_SIZE = ConfigKey(
         key = "providers.infergenic.infergenic_context_size",

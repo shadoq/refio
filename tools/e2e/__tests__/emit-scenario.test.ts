@@ -53,7 +53,24 @@ describe("caseToScenario (AGENT)", () => {
       { path: "todo_model_01.html", text: "Todo" },
     ]);
     assert.deepEqual(scn.assert.tool_order, ["create_new_file"]);
-    assert.deepEqual(scn.assert.smoke, { entry: "todo_model_01.html", dom_present: ["input"] });
+    assert.deepEqual(scn.assert.smoke, {
+      entry: "todo_model_01.html",
+      no_js_errors: true,
+      dom_present: ["input"],
+    });
+  });
+
+  it("keeps the independent acceptance checks of a case", () => {
+    const kept = caseToScenario({ ...agentCase, assert: { ...agentCase.assert, holdout: "notes" } });
+    assert.equal(kept.assert.holdout, "notes");
+    assert.equal("holdout" in scn.assert, false);
+  });
+
+  it("lets only showcase cases carry the showcase prefix", () => {
+    const showcase = { ...agentCase, category: "showcase" };
+    assert.equal(CatalogCaseSchema.safeParse(showcase).success, false);
+    assert.equal(CatalogCaseSchema.safeParse({ ...showcase, id: "showcase-app-todo" }).success, true);
+    assert.equal(CatalogCaseSchema.safeParse({ ...agentCase, id: "showcase-app-todo" }).success, false);
   });
 
   it("omits keys that do not apply to an AGENT single-file case", () => {

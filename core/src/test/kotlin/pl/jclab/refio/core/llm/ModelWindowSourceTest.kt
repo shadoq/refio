@@ -96,37 +96,50 @@ class ModelWindowSourceTest {
         assertEquals(ResolvedContextWindow(262_144, ContextWindowSource.DISCOVERED), window)
     }
 
-    @Test
-    fun `an infergenic window comes from the daemon's model list before the fallback size`() {
-        // The daemon decides the window of every load; the size set in Refio is only a fallback.
-        val config = config()
-        every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE, any<String>()) } returns 16_384
-        every { config.get(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.key, any(), any(), any()) } returns "16384"
+    private fun listedByDaemon(window: Int) {
         every { getProviderModelFromCache("infergenic", "qwen3:4b") } returns ModelConfig(
             id = "qwen3:4b",
             name = "qwen3:4b",
             provider = "infergenic",
             capabilities = listOf("CHAT_COMPLETION"),
-            maxContext = 65_536,
+            maxContext = window,
             costPer1mInput = 0.0,
             costPer1mOutput = 0.0,
         )
+    }
 
-        val window = resolved("infergenic", "qwen3:4b", config)
+    private fun infergenicConfig(size: Int?) = config().also { config ->
+        every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT, any()) } returns "http://127.0.0.1:8737"
+        every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE, any<String>()) } returns
+            (size ?: ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.default)
+        every { config.get(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.key, any(), any(), any()) } returns size?.toString()
+    }
+
+    @Test
+    fun `an infergenic size the user set wins over the daemon's own because every request asks for it`() {
+        listedByDaemon(32_768)
+
+        val window = resolved("infergenic", "qwen3:4b", infergenicConfig(65_536))
+
+        assertEquals(ResolvedContextWindow(65_536, ContextWindowSource.PROVIDER_EXPLICIT), window)
+    }
+
+    @Test
+    fun `an infergenic size nobody set leaves the window to the daemon`() {
+        listedByDaemon(65_536)
+
+        val window = resolved("infergenic", "qwen3:4b", infergenicConfig(null))
 
         assertEquals(ResolvedContextWindow(65_536, ContextWindowSource.DISCOVERED), window)
     }
 
     @Test
-    fun `an infergenic model the daemon did not list uses the fallback size`() {
-        val config = config()
-        every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE, any<String>()) } returns 16_384
-        every { config.get(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.key, any(), any(), any()) } returns "16384"
+    fun `an infergenic model the daemon did not list and no size set uses the default`() {
         every { getProviderModelFromCache("infergenic", "qwen3:4b") } returns null
 
-        val window = resolved("infergenic", "qwen3:4b", config)
+        val window = resolved("infergenic", "qwen3:4b", infergenicConfig(null))
 
-        assertEquals(ResolvedContextWindow(16_384, ContextWindowSource.PROVIDER_EXPLICIT), window)
+        assertEquals(ResolvedContextWindow(32_768, ContextWindowSource.PROVIDER_DEFAULT), window)
     }
 
     @Test

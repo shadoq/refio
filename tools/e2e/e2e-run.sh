@@ -158,12 +158,14 @@ require_cmd() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found on PATH (
 
 # --- scenario discovery & selection -----------------------------------------
 # Top-level *.json under E2E_DIR are scenarios; examples/ is a subdir (samples), so it is skipped.
-# One jq process for the whole directory: spawning jq per file costs ~0.3 s each on Windows.
+# As few jq processes as possible: spawning jq per file costs ~0.3 s each on Windows. xargs splits the
+# file names, which together are too long for one command line there.
 # Rows are "file<TAB>id<TAB>mode<TAB>category", narrowed by --category (exact) and --filter (ERE on id).
 scenario_rows() {
     local f
     for f in "$E2E_DIR"/*.json; do [[ -e "$f" ]] && break; return 0; done
-    jq -r '[(input_filename | split("/") | last), (.id // "?"), (.mode // "AGENT"), (.category // "-")] | @tsv' "$E2E_DIR"/*.json \
+    printf '%s\0' "$E2E_DIR"/*.json \
+        | xargs -0 jq -r '[(input_filename | split("/") | last), (.id // "?"), (.mode // "AGENT"), (.category // "-")] | @tsv' \
         | tr -d '\r' \
         | while IFS=$'\t' read -r f id mode cat; do
             [[ -z "$CATEGORY" || "$cat" == "$CATEGORY" ]] || continue
@@ -321,15 +323,29 @@ require_cmd jq
 # back as HTTP 500 "timed out waiting for llama-server to start" and scores as a failed scenario
 # even though the model never ran. Pay that cost once, before the first scenario, and never count
 # it against a model.
+# The context window the scenarios will ask Ollama for: --ollama-ctx, unless a --config sets it.
+ollama_window() {
+    local c window="$OLLAMA_CTX"
+    for c in "${CONFIG_OVERRIDES[@]+"${CONFIG_OVERRIDES[@]}"}"; do
+        [[ "$c" == providers.ollama.ollama_context_size=* ]] && window="${c#*=}"
+    done
+    echo "$window"
+}
+
 warm_ollama_model() {
     local model="$1" endpoint="$2"
     [[ "$model" == ollama/* ]] || return 0
     local bare="${model#ollama/}"
     echo "> warming $bare (loading the model, not measured)" >&2
+    # The window the scenarios will ask for: with another one Ollama would load the model again on the
+    # first measured request.
+    local options='"num_predict":1' window
+    window="$(ollama_window)"
+    [[ -n "$window" ]] && options+=",\"num_ctx\":$window"
     local started ended
     started="$(date +%s)"
     curl -s --max-time 900 "$endpoint/api/generate" \
-        -d "{\"model\":\"$bare\",\"prompt\":\"hi\",\"stream\":false,\"options\":{\"num_predict\":1}}" \
+        -d "{\"model\":\"$bare\",\"prompt\":\"hi\",\"stream\":false,\"options\":{$options}}" \
         >/dev/null 2>&1 || echo "  warm-up request failed - continuing, the run will show it" >&2
     ended="$(date +%s)"
     echo "  warm-up took $((ended - started))s" >&2
@@ -593,7 +609,7 @@ assert_run() {
     # HARD 2b — browser-smoke (docs/0071 §8.5 layer 2): when `smoke` is declared, the headless-Chromium
     # check must pass (exit 0). exit 2 = could not run (no node/playwright/browser) — still a HARD fail
     # with an install hint, never a silent pass (a verifier you cannot run cannot certify success).
-    if [[ "$(jq -r 'has("smoke")' "$scenario")" == "true" ]]; then
+    if [[ "$(jq -r '(.assert.smoke // .smoke) != null' "$scenario")" == "true" ]]; then
         if [[ "$smoke_exit" == "2" ]]; then
             hard_fail=1; reasons+=("browser-smoke unavailable (install: npm i -D playwright && npx playwright install chromium)")
         elif [[ "$smoke_exit" != "0" ]]; then
@@ -1308,7 +1324,7 @@ run_scenario() {
     # check it actually runs. Needs node + playwright; exit 2 (unavailable) is surfaced as a HARD fail
     # by assert_run, not papered over.
     local smoke_exit=0
-    if [[ "$(jq -r 'has("smoke")' "$scenario")" == "true" ]]; then
+    if [[ "$(jq -r '(.assert.smoke // .smoke) != null' "$scenario")" == "true" ]]; then
         if command -v node >/dev/null 2>&1; then
             node "$SCRIPT_DIR/browser-smoke.mjs" "$scenario" "$work" >"$work/smoke.log" 2>&1 && smoke_exit=0 || smoke_exit=$?
         else
@@ -1431,6 +1447,11 @@ JSON
     local byid; byid="$(resolve_scenario increase-retry-count 2>/dev/null || true)"
     echo "  case resolve-by-id  -> ${byid#"$REPO_ROOT"/}" >&2
     [[ "$byid" == *"/increase-retry-count.json" ]] || { echo "  !! resolve_scenario must find a scenario by id" >&2; fails=1; }
+    # The whole directory must fit: all file names on one command line are too long for Windows.
+    local listed files=("$E2E_DIR"/*.json)
+    listed="$(CATEGORY="" FILTER="" scenario_rows 2>/dev/null | wc -l | tr -d ' ')"
+    echo "  case list-all       -> $listed of ${#files[@]}" >&2
+    [[ "$listed" == "${#files[@]}" ]] || { echo "  !! every scenario file must be listed" >&2; fails=1; }
 
     # Case 9: absent needle — pattern must NOT appear (negative needle, for rename/dedup).
     local nscen="$proj/absent.scenario.json"
@@ -1615,6 +1636,14 @@ JSON
     v="$(assert_run "$smscen" "$sample/sample-run.pass.json" "$proj" 0 2 2>/dev/null || true)"
     echo "  case smoke-unavail  -> $v" >&2
     [[ "$v" == FAIL* ]] || { echo "  !! smoke must FAIL (loud) when the runner is unavailable (exit 2)" >&2; fails=1; }
+
+    # Case 16b: generated scenarios declare the check as assert.smoke; it must gate just the same.
+    cat > "$smscen" <<'JSON'
+{ "id":"smoke", "assert": { "smoke": { "entry":"index.html", "dom_present":["#x"] } } }
+JSON
+    v="$(assert_run "$smscen" "$sample/sample-run.pass.json" "$proj" 0 1 2>/dev/null || true)"
+    echo "  case smoke-assert   -> $v" >&2
+    [[ "$v" == FAIL* ]] || { echo "  !! assert.smoke must FAIL when the runner exits 1" >&2; fails=1; }
 
     # Case 17: stabilization-gate emission (docs/0069) — failure-mode classifier + results.jsonl
     # record. Pure: no LLM, reuses the bundled sample run.json files. Pins the buckets a gate counts.
@@ -1903,6 +1932,11 @@ JSON
     [[ "$(scenario_auto_approve "$aa_scen")" == "operator" ]] || { echo "  !! the operator's flag beats the scenario" >&2; fails=1; }
     AUTO_APPROVE="$aa_saved"; AUTO_APPROVE_FROM_CLI="$aa_from"
     echo "  case auto-approve    -> checked" >&2
+
+    # Case: the warm-up loads the model with the window the scenarios will use, however it was given.
+    v="$(OLLAMA_CTX=32768; CONFIG_OVERRIDES=(); ollama_window) $(OLLAMA_CTX=65536; CONFIG_OVERRIDES=(a.b=1 providers.ollama.ollama_context_size=16384); ollama_window)"
+    echo "  case ollama-window  -> $v" >&2
+    [[ "$v" == "32768 16384" ]] || { echo "  !! --ollama-ctx sets the window and --config beats it" >&2; fails=1; }
 
     # Case: score - how far a part-way run got, read from its score command's output.
     v="$(scenario_score $'PASS rle\nFAIL chunk: not implemented\nSUMMARY passed 9/12' 'SUMMARY passed ([0-9]+/[0-9]+)')"

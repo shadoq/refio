@@ -1,0 +1,26 @@
+Create a production-ready single-file web app in ONE `index.html`.
+
+GOAL
+Build **“SUPPORT DESK LITE”** - support inbox UI - SPA routes:
+#/inbox, #/ticket/:id, #/macros, #/analytics, #/settings
+
+TECH
+One file; no libs; hash routing; localStorage optional.
+
+FEATURES
+- Inbox list with statuses + SLA badges + filters
+- Ticket detail split view: thread + reply composer
+- Internal notes tab
+- Macros CRUD and macro picker in composer
+- “Send” simulates: toast + status update + timeline entry
+- Analytics: KPIs + simple charts (SVG)
+- Keyboard accessibility
+
+IMAGERY
+Avatar: https://source.unsplash.com/featured/256x256?portrait
+Credits in Settings/About.
+
+DELIVERABLE
+Single index.html only.
+
+Save the result as `index.html` in the project root.

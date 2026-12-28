@@ -14,6 +14,7 @@ tools/e2e/
   __tests__/              unit tests (node:test, no bundler)
   e2e-run.sh / .ps1       the runner: one scenario through the headless CLI, then assertions
   gate.sh / e2e-gate.sh   N-runs pass-rate stabilization gates
+  compare-providers.mjs   the same scenarios and model on two model servers, one after the other
   e2e-stats.sh            aggregate stats over results.jsonl
   browser-smoke.mjs       headless-Chromium DOM smoke for produced artifacts
   validate-*.sh           golden-solution / analysis-scenario validators
@@ -26,6 +27,7 @@ tools/e2e/
 |---|---|
 | `test_data/e2e_catalog/<category>/<name>/` | `*.case.json` + `*.prompt.md` - the authored source |
 | `multi-file` category | a case whose deliverable is a set of modules, not a page: it carries a `build_cmd` (the fixture's own `node --test`) and a golden solution, so `validate-scenarios.sh` can prove the fixture fails and the golden passes |
+| `showcase` category | example prompts from many fields (`showcase-<field>-<topic>`: games, demoscene, Amiga, sites, apps, neural networks...) that show what an agent can build; not a benchmark. The checks are light: the file exists, contains what the prompt names, and opens in a browser without JavaScript errors. How good the result looks is for a person or the judge. Cases marked "Needs the network" load a library or pictures |
 | `test_data/e2e/<id>.json`, `prompts/<id>.md` | generated artifacts, committed |
 | `test_data/e2e/fixtures/<name>/` | starting project state for a scenario |
 | `test_data/e2e/golden/<id>/` | a correct solution, overlaid on the fixture by `validate-scenarios.sh` (must pass) |
@@ -56,10 +58,20 @@ bash tools/e2e/e2e-run.sh --list
 bash tools/e2e/e2e-run.sh --model ollama/qwen3.5:9b website-web-aurora
 ```
 
+Comparing two model servers with the same model (also needs that approval):
+
+```bash
+node tools/e2e/compare-providers.mjs --target infergenic/<model>@192.168.5.60 --target ollama/qwen4:35b-a3b@192.168.5.60 \
+    --category showcase --filter '^showcase-oldschool-'      # or scenario ids; --dry-run only prints the order
+```
+
+Each scenario runs on the first server, which then frees the model, and only then on the second, so the two never share the graphics card. Both get the same context window (`--ctx`) and an explicit reasoning level (`--reasoning`, default off). A recording proxy between Refio and the server notes every request and answer with the time to the first token and the output speed. `compare.md` shows the first request, where the input is the same, apart from the whole runs, which go their own way after the first answer. The full requests and answers, prompts included, are in `<n>-<provider>/calls/`. For an Infergenic with an API key set `INFERGENIC_API_KEY`.
+
 Selecting and reporting (no LLM, no writes):
 
 ```bash
 bash tools/e2e/e2e-run.sh --list --category bugfix --filter '^fix-'   # --category exact, --filter ERE on id; also narrows --all
+bash tools/e2e/e2e-run.sh --list --category showcase --filter '^showcase-demoscene-'   # e2e-run.ps1: -List -Category ... -Filter ...
 bash tools/e2e/e2e-run.sh --list --json                               # machine-readable list
 bash tools/e2e/e2e-run.sh --catalog                                   # Markdown table: category, golden, negative, assert keys
 bash tools/e2e/e2e-stats.sh --junit --out junit.xml <results-dir>     # CI formats; --tap for TAP 13, default is Markdown

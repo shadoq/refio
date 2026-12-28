@@ -9,7 +9,7 @@
 //
 // Usage:  node browser-smoke.mjs <scenario.json> <project-dir>
 // Exit:   0 = all smoke checks passed · 1 = a check failed · 2 = could not run (no playwright/browser).
-// Reads the scenario's `smoke` block:
+// Reads the scenario's `assert.smoke` block, or a top-level `smoke` in older hand-written scenarios:
 //   { "entry": "snake.html", "no_js_errors": true,
 //     "dom_present": ["#score", "canvas"],
 //     "interactions": [ { "press": "ArrowRight", "expect_text_change": "#score" },
@@ -33,7 +33,7 @@ try {
 }
 
 const scenario = JSON.parse(readFileSync(scenarioPath, 'utf8'));
-const smoke = scenario.smoke;
+const smoke = scenario.assert?.smoke ?? scenario.smoke;
 if (!smoke || !smoke.entry) {
   console.error('browser-smoke: scenario has no smoke.entry');
   process.exit(2);
@@ -44,7 +44,7 @@ const failures = [];
 
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 } catch (e) {
   console.error(`browser-smoke: failed to launch chromium (${e.message}). Install it: npx playwright install chromium`);
   process.exit(2);
@@ -54,9 +54,16 @@ try {
   const page = await browser.newPage();
   const jsErrors = [];
   page.on('pageerror', (err) => jsErrors.push(String(err)));
-  page.on('console', (msg) => { if (msg.type() === 'error') jsErrors.push(msg.text()); });
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    // A remote picture or font that is gone says nothing about the page's own code; a file of the page does.
+    if (msg.text().startsWith('Failed to load resource') && /^https?:/.test(msg.location().url)) return;
+    jsErrors.push(msg.text());
+  });
 
-  await page.goto(pathToFileURL(entryPath).href, { waitUntil: 'load' });
+  await page.goto(pathToFileURL(entryPath).href, { waitUntil: 'domcontentloaded' });
+  // Slow remote pictures must not fail a page that already works.
+  await page.waitForLoadState('load', { timeout: 15000 }).catch(() => {});
   // Give scripts a tick to initialise (rAF games, deferred DOM).
   await page.waitForTimeout(300);
 

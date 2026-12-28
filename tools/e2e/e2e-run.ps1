@@ -51,6 +51,8 @@
 .EXAMPLE
   ./e2e-run.ps1 -List
 .EXAMPLE
+  ./e2e-run.ps1 -List -Category showcase -Filter '^showcase-site-'
+.EXAMPLE
   ./e2e-run.ps1 -Model "ollama/qwen3.5:9b" increase-retry-count
 .EXAMPLE
   ./e2e-run.ps1 -Model "ollama/qwen3.5:9b" -All
@@ -72,6 +74,9 @@ param(
     [switch]$SelfTest,
     [switch]$List,
     [switch]$All,
+    # Narrow -List and -All: -Category exactly, -Filter as a regex on the id (mirrors e2e-run.sh).
+    [string]$Category,
+    [string]$Filter,
     [string[]]$Config,
     # Headless auto-approval for verification commands. Without it, run_terminal_command (a
     # PermissionLevel.ASK tool) is rejected in headless (no human, no approver) -> the turn ends
@@ -109,7 +114,14 @@ if (-not $Cli) { $Cli = Join-Path $RepoRoot 'cli\build\install\cli\bin\cli.bat' 
 
 # --- scenario discovery & selection -----------------------------------------
 function Get-Scenarios {
-    Get-ChildItem -Path $E2EDir -Filter *.json -File | ForEach-Object { $_.FullName }
+    foreach ($f in Get-ChildItem -Path $E2EDir -Filter *.json -File) {
+        if ($Category -or $Filter) {
+            $sc = Get-Content -Raw $f.FullName | ConvertFrom-Json
+            if ($Category -and $sc.category -cne $Category) { continue }
+            if ($Filter -and $sc.id -cnotmatch $Filter) { continue }
+        }
+        $f.FullName
+    }
 }
 
 function Show-Scenarios {
@@ -389,7 +401,7 @@ function Assert-Run {
     # HARD 2b — browser-smoke (docs/0071 §8.5 layer 2): when `smoke` is declared, the headless-Chromium
     # check must pass (exit 0). exit 2 = could not run (no node/playwright/browser) — still a HARD fail
     # with an install hint. Mirrors e2e-run.sh.
-    if ($s.PSObject.Properties.Name -contains 'smoke') {
+    if ($s.smoke -or $s.assert.smoke) {
         if ($SmokeExit -eq 2) {
             $hardFail = $true; $reasons += "browser-smoke unavailable (install: npm i -D playwright && npx playwright install chromium)"
         } elseif ($SmokeExit -ne 0) {
@@ -1218,7 +1230,7 @@ function Invoke-Scenario {
     # scenario instead of failing just it (observed 2026-07-01: every model's -All run died at the
     # first smoke-asserting scenario, silently dropping the remaining ~35 scenarios).
     $smokeExit = 0
-    if ($s.PSObject.Properties.Name -contains 'smoke') {
+    if ($s.smoke -or $s.assert.smoke) {
         $node = Get-Command node -ErrorAction SilentlyContinue
         if ($node) {
             $smokeScript = Join-Path $ScriptDir 'browser-smoke.mjs'
@@ -1360,6 +1372,9 @@ function Invoke-SelfTest {
     $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 0; Write-Host "  smoke-ok       -> $v"; if ($v -notlike 'PASS*') { $fails = 1 }
     $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 1; Write-Host "  smoke-fail     -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
     $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 2; Write-Host "  smoke-unavail  -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
+    # Generated scenarios declare the check as assert.smoke; it must gate just the same.
+    '{ "id":"smoke","assert":{"smoke":{"entry":"index.html","dom_present":["#x"]}}}' | Set-Content $smscen
+    $v = Assert-Run $smscen (Join-Path $sample 'sample-run.pass.json') $proj 0 1; Write-Host "  smoke-assert   -> $v"; if ($v -notlike 'FAIL*') { $fails = 1 }
 
     # Case 17: stabilization-gate emission (docs/0069) - failure-mode classifier + results.jsonl
     # record. Pure: no LLM, reuses the bundled sample run.json files. Pins the buckets a gate counts.
