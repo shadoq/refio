@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.llm.NoEgressViolationException
 import pl.jclab.refio.core.security.NetworkPolicy
+import pl.jclab.refio.testutil.testNetworkPolicy
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +36,7 @@ class OpenAICompatibleEmbeddingProviderTest {
         var requestUrl: String? = null
         var requestBody: String? = null
         val provider = OpenAICompatibleEmbeddingProvider(
+            networkPolicy = testNetworkPolicy(noEgress = false),
             baseUrl = "http://localhost:8081/v1",
             httpClientOverride = mockClient(
                 onRequest = { url, body -> requestUrl = url; requestBody = body },
@@ -55,6 +57,7 @@ class OpenAICompatibleEmbeddingProviderTest {
     fun `a trailing slash on the base URL does not produce a double slash`() = runTest {
         var requestUrl: String? = null
         val provider = OpenAICompatibleEmbeddingProvider(
+            networkPolicy = testNetworkPolicy(noEgress = false),
             baseUrl = "http://localhost:8081/v1/",
             httpClientOverride = mockClient(
                 onRequest = { url, _ -> requestUrl = url },
@@ -79,7 +82,7 @@ class OpenAICompatibleEmbeddingProviderTest {
             )
         }) { install(ContentNegotiation) { gson() } }
 
-        OpenAICompatibleEmbeddingProvider(baseUrl = "http://localhost:8081/v1", httpClientOverride = client)
+        OpenAICompatibleEmbeddingProvider(networkPolicy = testNetworkPolicy(noEgress = false), baseUrl = "http://localhost:8081/v1", httpClientOverride = client)
             .generateEmbedding("hello", "jina-embeddings-v5")
 
         assertNull(authHeader, "sending an empty bearer token makes some servers reject the call")
@@ -90,6 +93,7 @@ class OpenAICompatibleEmbeddingProviderTest {
         // Not every OpenAI-compatible server fills `index`; dropping the response over that would
         // fail an otherwise valid batch.
         val provider = OpenAICompatibleEmbeddingProvider(
+            networkPolicy = testNetworkPolicy(noEgress = false),
             baseUrl = "http://localhost:8081/v1",
             httpClientOverride = mockClient(
                 onRequest = { _, _ -> },
@@ -133,6 +137,7 @@ class OpenAICompatibleEmbeddingProviderTest {
     @Test
     fun `the vector width is learned from the response instead of guessed`() = runTest {
         val provider = OpenAICompatibleEmbeddingProvider(
+            networkPolicy = testNetworkPolicy(noEgress = false),
             baseUrl = "http://localhost:8081/v1",
             httpClientOverride = mockClient({ _, _ -> }, embeddingResponse(listOf(listOf(1.0, 2.0, 3.0)))),
         )

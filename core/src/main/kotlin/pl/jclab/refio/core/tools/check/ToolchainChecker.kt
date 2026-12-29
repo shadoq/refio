@@ -8,8 +8,13 @@ import pl.jclab.refio.core.tools.security.CommandRuleMatcher
 import pl.jclab.refio.core.tools.security.RuleAction
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 private val logger = dualLogger("ToolchainChecker")
 
@@ -20,6 +25,10 @@ private val logger = dualLogger("ToolchainChecker")
  * single file, because only the build knows the classpath and the other files. A file outside any
  * build is checked alone (gcc/g++ -fsyntax-only, javac, rustc, go vet, node --check, py_compile,
  * kotlinc). The verdict comes from the exit code, never from searching the output for "error".
+ *
+ * A project build runs the build definition files, which the agent can edit without the approval a
+ * terminal command asks for. So once any of them differs from what it was when the project was
+ * first opened in this process, the build is not run here.
  *
  * Commands run through the agent's own shell (PowerShell on Windows), which also finds
  * `gradlew.bat` and `npx.cmd`, and are subject to the same command rules as the agent's terminal.
@@ -41,6 +50,10 @@ class ToolchainChecker(
 
     /** Output folders for single-file compilers, removed after each check. */
     private val tempDirs = mutableListOf<Path>()
+
+    /** Build files as first seen by this process, before any tool could have written them. */
+    private val buildFilesAtOpen: Map<String, String> =
+        openedProjects.computeIfAbsent(projectRoot.toAbsolutePath().normalize()) { buildFiles(it) }
 
     private fun tempDir(): Path = newTempDir().also { synchronized(tempDirs) { tempDirs.add(it) } }
 
@@ -69,6 +82,7 @@ class ToolchainChecker(
         val plans = linkedMapOf<Pair<String, Path>, Plan>()
         val unplanned = mutableListOf<Pair<String, String>>()
         val trusted = projectTrusted()
+        val changed by lazy { changedBuildFiles(root) }
 
         fun addTo(label: String, command: String, dir: Path, file: String) {
             val key = command to dir
@@ -78,8 +92,14 @@ class ToolchainChecker(
 
         /** A step that runs code from the repository. */
         fun addProjectBuild(label: String, command: String, dir: Path, file: String) {
-            if (trusted) addTo(label, command, dir, file)
-            else unplanned += file to "$label would run the project's own code and the project is not trusted"
+            when {
+                !trusted -> unplanned += file to "$label would run the project's own code and the project is not trusted"
+                changed.isNotEmpty() -> unplanned += file to
+                    "$label was skipped: build files changed since the project was opened " +
+                    "(${changed.take(MAX_LISTED_BUILD_FILES).joinToString()}) and the build would execute them. " +
+                    "Run the build with run_terminal_command instead"
+                else -> addTo(label, command, dir, file)
+            }
         }
 
         for (file in files) {
@@ -205,6 +225,11 @@ class ToolchainChecker(
         return CheckStepResult(step, plan.files, CheckStatus.ERRORS, problems, note = note)
     }
 
+    private fun changedBuildFiles(root: Path): List<String> {
+        val now = buildFiles(root)
+        return (buildFilesAtOpen.keys + now.keys).filter { buildFilesAtOpen[it] != now[it] }.sorted()
+    }
+
     private fun gradleWrapper() = if (isWindows) "gradlew.bat" else "gradlew"
 
     private fun exists(dir: Path, name: String) = Files.exists(dir.resolve(name))
@@ -242,6 +267,69 @@ class ToolchainChecker(
     companion object {
         const val STEP = "compiler"
         private const val MAX_ERROR_LINES = 40
+        private const val MAX_LISTED_BUILD_FILES = 5
+        private const val MAX_BUILD_FILE_DEPTH = 16
+
+        private val openedProjects = ConcurrentHashMap<Path, Map<String, String>>()
+
+        private val BUILD_FILE_NAMES = setOf(
+            "gradle.properties", "gradlew", "gradlew.bat", "pom.xml", "mvnw", "mvnw.cmd",
+            "Cargo.toml", "build.rs", "rust-toolchain", "rust-toolchain.toml", "package.json", ".npmrc",
+        )
+
+        /** Folders whose every file takes part in a build. */
+        private val BUILD_FOLDERS = setOf("buildSrc", "build-logic", ".mvn", ".cargo")
+
+        /** Output and tool folders; inside a source tree (`src/.../build`) the name is a package. */
+        private val OUTPUT_FOLDERS = setOf("build", "target", "out", ".gradle", ".kotlin")
+        private val SKIPPED_FOLDERS = setOf(".git", ".idea", ".refio")
+
+        /** The compiler `npx --no-install tsc` starts, the one part of `node_modules` looked at. */
+        private val TSC_FILES = listOf(".bin/tsc", ".bin/tsc.cmd", "typescript/bin/tsc", "typescript/lib/tsc.js")
+
+        /** Project-relative path to content digest of every file a build step executes or obeys. */
+        private fun buildFiles(projectRoot: Path): Map<String, String> {
+            // A project opened through a link must still be walked, not seen as one file.
+            val root = runCatching { projectRoot.toRealPath() }.getOrDefault(projectRoot)
+            val found = mutableMapOf<String, String>()
+            fun relative(path: Path) = root.relativize(path).joinToString("/")
+            fun add(file: Path) {
+                found[relative(file)] = runCatching {
+                    MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)).joinToString("") { "%02x".format(it) }
+                }.getOrDefault("unreadable")
+            }
+            val visitor = object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (dir == root) return FileVisitResult.CONTINUE
+                    val name = dir.fileName.toString()
+                    if (name == "node_modules") {
+                        TSC_FILES.map { dir.resolve(it) }.filter { Files.isRegularFile(it) }.forEach { add(it) }
+                        return FileVisitResult.SKIP_SUBTREE
+                    }
+                    val output = name in OUTPUT_FOLDERS && root.relativize(dir).none { it.toString() == "src" }
+                    return if (output || name in SKIPPED_FOLDERS) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    val segments = relative(file).split('/')
+                    val name = segments.last()
+                    val folders = segments.dropLast(1)
+                    val gradleFolder = "gradle" in folders && (name.endsWith(".toml") || "wrapper" in folders)
+                    if (name in BUILD_FILE_NAMES || name.endsWith(".gradle") || name.endsWith(".gradle.kts") ||
+                        gradleFolder || folders.any { it in BUILD_FOLDERS }
+                    ) {
+                        add(file)
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+            }
+            if (Files.isDirectory(root)) {
+                Files.walkFileTree(root, emptySet(), MAX_BUILD_FILE_DEPTH, visitor)
+            }
+            return found
+        }
 
         private val ERROR_LINE = Regex(
             // node --check and javac name the location on a line of its own ("file.js:2"), Python as

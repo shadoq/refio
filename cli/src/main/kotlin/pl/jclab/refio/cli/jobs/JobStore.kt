@@ -15,12 +15,15 @@ internal enum class JobState { QUEUED, RUNNING, CANCELLED, FAILED, INTERRUPTED, 
 
 internal class JobStore(project: Path) {
     val root = project.toRealPath()
-    private val home = RefioHome.resolve().toAbsolutePath().normalize()
+    // The real path, since git and the file system report a job's worktree by it.
+    private val home = RefioHome.resolve().toAbsolutePath().normalize().let { home ->
+        require(!home.resolve("jobs/v1").startsWith(root)) { "Job storage must be outside the project" }
+        Files.createDirectories(home).toRealPath()
+    }
     val dir = home.resolve("jobs/v1").resolve(DiffUtils.sha256(root.toString()))
 
     init {
         require(!dir.startsWith(root)) { "Job storage must be outside the project" }
-        Files.createDirectories(home)
         var current = home
         for (part in home.relativize(dir)) {
             current = current.resolve(part)

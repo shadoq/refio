@@ -4,6 +4,7 @@ import pl.jclab.refio.core.db.*
 import pl.jclab.refio.core.db.repositories.ChunkInsert
 import pl.jclab.refio.core.db.repositories.DocumentationRepository
 import pl.jclab.refio.core.db.repositories.RagRepository
+import pl.jclab.refio.core.llm.NoEgressViolationException
 import pl.jclab.refio.core.logging.dualLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +36,7 @@ class DocumentationIndexingService(
     private val documentationRepository: DocumentationRepository,
     private val ragRepository: RagRepository,
     private val chunkingStrategy: ChunkingStrategy = DefaultChunkingStrategy(),
-    private val fetcher: DocumentFetcher = DocumentFetcher(enableJs = true)
+    private val fetcher: DocumentFetcher
 ) {
     companion object {
         private const val DEFAULT_CRAWL_DEPTH = 2
@@ -74,12 +75,14 @@ class DocumentationIndexingService(
      * @param projectRoot Project root directory (isolates index per project)
      * @param url Base URL to index
      * @param crawlDepth Maximum crawl depth
+     * @param replaceExisting Drop the pages indexed before, but only once the start page was read
      * @return Flow of indexing progress
      */
     fun indexDocumentation(
         projectRoot: String,
         url: String,
-        crawlDepth: Int = DEFAULT_CRAWL_DEPTH
+        crawlDepth: Int = DEFAULT_CRAWL_DEPTH,
+        replaceExisting: Boolean = false
     ): Flow<DocIndexingProgress> = flow {
         logger.info { "Indexing documentation: url=$url, depth=$crawlDepth, projectRoot=$projectRoot" }
 
@@ -99,6 +102,7 @@ class DocumentationIndexingService(
         var pagesIndexed = 0
         var chunksCreated = 0
         var firstPageTitle: String? = null
+        var startPageError: String? = null
 
         try {
             while (toVisit.isNotEmpty() && pagesIndexed < MAX_PAGES_PER_SITE) {
@@ -125,6 +129,12 @@ class DocumentationIndexingService(
                 try {
                     // Fetch and parse HTML
                     val fetched = fetcher.fetch(current.url)
+                    val isStartPage = current.url == url
+                    if (fetched.error != null) {
+                        logger.warn { "Could not read ${current.url}: ${fetched.error}" }
+                        if (isStartPage) startPageError = fetched.error
+                        continue
+                    }
                     if (fetched.contentType?.contains("html", ignoreCase = true) == false) {
                         logger.debug { "Skipping non-HTML content at ${current.url} (contentType=${fetched.contentType})" }
                         continue
@@ -143,7 +153,11 @@ class DocumentationIndexingService(
 
                     if (textContent.isBlank()) {
                         logger.warn { "No text content extracted from ${current.url}" }
+                        if (isStartPage) startPageError = "no text on the page"
                         continue
+                    }
+                    if (isStartPage && replaceExisting) {
+                        ragRepository.deleteIndexedFilesBySourceUrl(projectRoot, url)
                     }
 
                     // Calculate hash
@@ -203,6 +217,9 @@ class DocumentationIndexingService(
                         }
                     }
 
+                } catch (e: NoEgressViolationException) {
+                    // Not a page failure: the whole source is refused and must end as FAILED.
+                    throw e
                 } catch (e: org.jsoup.UnsupportedMimeTypeException) {
                     logger.warn { "Skipping unsupported content type at ${current.url}: ${e.message}" }
                     // Continue with next page
@@ -214,6 +231,9 @@ class DocumentationIndexingService(
                     // Continue with next page
                 }
             }
+
+            // Without the start page nothing was indexed; the user has to learn why.
+            startPageError?.let { throw IllegalStateException("Could not read $url: $it") }
 
             // Update documentation source
             documentationRepository.updateDocSource(
@@ -249,11 +269,14 @@ class DocumentationIndexingService(
 
     /**
      * Index documentation from a local file (txt, md, pdf).
+     *
+     * @param replaceExisting Index the file again even when it has not changed
      */
     fun indexLocalFile(
         projectRoot: String,
         docId: Int,
-        filePath: String
+        filePath: String,
+        replaceExisting: Boolean = false
     ): Flow<DocIndexingProgress> = flow {
         logger.info { "Indexing local documentation file: path=$filePath, projectRoot=$projectRoot" }
 
@@ -282,6 +305,10 @@ class DocumentationIndexingService(
                 errorMessage = message
             )
             throw IllegalStateException(message)
+        }
+
+        if (replaceExisting) {
+            ragRepository.deleteIndexedFilesBySourceUrl(projectRoot, filePath)
         }
 
         val contentHash = calculateHash(content)

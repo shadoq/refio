@@ -17,6 +17,10 @@ private val logger = dualLogger("ApiLogRepository")
  */
 class ApiLogRepository {
 
+    private companion object {
+        val SUMMARY_COLUMNS = ApiLogsTable.columns - setOf(ApiLogsTable.requestPayload, ApiLogsTable.responsePayload)
+    }
+
     /**
      * Create a new API log entry
      */
@@ -37,13 +41,14 @@ class ApiLogRepository {
         errorMessage: String? = null,
         errorType: String? = null
     ): ApiLog {
-        return DatabaseFactory.writeTransaction {
-            val safeEndpoint = pl.jclab.refio.core.security.SecureLogger.redact(endpoint)
-            val safeRequestPayload = pl.jclab.refio.core.security.SecureLogger.redact(requestPayload)
-            val safeResponsePayload = responsePayload?.let { pl.jclab.refio.core.security.SecureLogger.redact(it) }
-            val safeErrorMessage = errorMessage?.let { pl.jclab.refio.core.security.SecureLogger.redact(it) }
+        // Redaction scans the whole request and answer, so it is done before the write lock is taken.
+        val safeEndpoint = pl.jclab.refio.core.security.SecureLogger.redact(endpoint)
+        val safeRequestPayload = pl.jclab.refio.core.security.SecureLogger.redact(requestPayload)
+        val safeResponsePayload = responsePayload?.let { pl.jclab.refio.core.security.SecureLogger.redact(it) }
+        val safeErrorMessage = errorMessage?.let { pl.jclab.refio.core.security.SecureLogger.redact(it) }
 
-            val logId = ApiLogsTable.insert {
+        return DatabaseFactory.writeTransaction {
+            val inserted = ApiLogsTable.insert {
                 it[ApiLogsTable.taskId] = taskId
                 it[ApiLogsTable.subtaskId] = subtaskId
                 it[ApiLogsTable.provider] = provider
@@ -59,14 +64,33 @@ class ApiLogRepository {
                 it[ApiLogsTable.latencyMs] = latencyMs
                 it[ApiLogsTable.errorMessage] = safeErrorMessage
                 it[ApiLogsTable.errorType] = errorType
-            } get ApiLogsTable.id
+            }
+            val logId = inserted[ApiLogsTable.id]
 
             logger.info {
                 "Created API log: id=$logId, provider=$provider, model=$model, " +
                 "tokens=$inputTokens/$outputTokens, cost=$costUsd, latency=${latencyMs}ms"
             }
 
-            findById(logId) ?: throw IllegalStateException("Failed to retrieve created API log")
+            ApiLog(
+                id = logId,
+                taskId = taskId,
+                subtaskId = subtaskId,
+                provider = provider,
+                model = model,
+                endpoint = safeEndpoint,
+                requestSource = source,
+                requestPayload = safeRequestPayload,
+                responsePayload = safeResponsePayload,
+                httpStatus = httpStatus,
+                inputTokens = inputTokens,
+                outputTokens = outputTokens,
+                costUsd = costUsd,
+                latencyMs = latencyMs,
+                errorMessage = safeErrorMessage,
+                errorType = errorType,
+                createdAt = inserted[ApiLogsTable.createdAt]
+            )
         }
     }
 
@@ -233,6 +257,38 @@ class ApiLogRepository {
         }
     }
 
+    /** [getRecentLogs] without the request and response payloads, for listings that do not show them. */
+    fun getRecentLogSummaries(limit: Int): List<ApiLogSummary> {
+        return transaction {
+            ApiLogsTable.select(SUMMARY_COLUMNS)
+                .orderBy(ApiLogsTable.createdAt to SortOrder.DESC)
+                .limit(limit)
+                .map { rowToSummary(it) }
+        }
+    }
+
+    /** [findByTaskId] without the request and response payloads. */
+    fun findSummariesByTaskId(taskId: String): List<ApiLogSummary> {
+        return transaction {
+            ApiLogsTable.select(SUMMARY_COLUMNS)
+                .where { ApiLogsTable.taskId eq taskId }
+                .orderBy(ApiLogsTable.createdAt to SortOrder.DESC)
+                .map { rowToSummary(it) }
+        }
+    }
+
+    /** Provider and model of the oldest logged call of a task, or null when it logged none. */
+    fun findFirstModelUsed(taskId: String): Pair<String, String>? {
+        return transaction {
+            ApiLogsTable.select(ApiLogsTable.provider, ApiLogsTable.model)
+                .where { ApiLogsTable.taskId eq taskId }
+                .orderBy(ApiLogsTable.createdAt to SortOrder.ASC)
+                .limit(1)
+                .map { it[ApiLogsTable.provider] to it[ApiLogsTable.model] }
+                .singleOrNull()
+        }
+    }
+
     /**
      * Get global statistics for all API calls
      */
@@ -275,20 +331,6 @@ class ApiLogRepository {
             val deleted = ApiLogsTable.deleteAll()
             logger.info { "Deleted all API logs: count=$deleted" }
             deleted
-        }
-    }
-
-    /**
-     * Get API logs for export, newest first. Bounded by [limit] because log rows
-     * carry large request/response payload text columns - an unbounded select can
-     * pull the whole table into memory.
-     */
-    fun getAllLogs(limit: Int = 500): List<ApiLog> {
-        return transaction {
-            ApiLogsTable.selectAll()
-                .orderBy(ApiLogsTable.createdAt to SortOrder.DESC)
-                .limit(limit)
-                .map { rowToApiLog(it) }
         }
     }
 
@@ -395,6 +437,24 @@ class ApiLogRepository {
                 .sorted()
         }
     }
+
+    private fun rowToSummary(row: ResultRow) = ApiLogSummary(
+        id = row[ApiLogsTable.id],
+        taskId = row[ApiLogsTable.taskId],
+        subtaskId = row[ApiLogsTable.subtaskId],
+        provider = row[ApiLogsTable.provider],
+        model = row[ApiLogsTable.model],
+        endpoint = row[ApiLogsTable.endpoint],
+        requestSource = row[ApiLogsTable.requestSource],
+        httpStatus = row[ApiLogsTable.httpStatus],
+        inputTokens = row[ApiLogsTable.inputTokens],
+        outputTokens = row[ApiLogsTable.outputTokens],
+        costUsd = row[ApiLogsTable.costUsd],
+        latencyMs = row[ApiLogsTable.latencyMs],
+        errorMessage = row[ApiLogsTable.errorMessage],
+        errorType = row[ApiLogsTable.errorType],
+        createdAt = row[ApiLogsTable.createdAt]
+    )
 
     /**
      * Map database row to ApiLog data class

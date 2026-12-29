@@ -4,6 +4,7 @@ import pl.jclab.refio.core.db.*
 import pl.jclab.refio.core.logging.dualLogger
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
 import org.jetbrains.exposed.sql.statements.api.ExposedBlob
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.io.ByteArrayOutputStream
@@ -34,7 +35,7 @@ class SnapshotRepository {
             val compressed = compress(content)
             val compressionRatio = originalSize.toDouble() / compressed.size
 
-            val snapshotId = SnapshotsTable.insert {
+            val inserted = SnapshotsTable.insert {
                 it[SnapshotsTable.taskId] = taskId
                 it[SnapshotsTable.groupId] = groupId
                 it[SnapshotsTable.filePath] = filePath
@@ -42,14 +43,27 @@ class SnapshotRepository {
                 it[contentCompressed] = ExposedBlob(compressed)
                 it[SnapshotsTable.originalSize] = originalSize
                 it[SnapshotsTable.compressionRatio] = compressionRatio
-            } get SnapshotsTable.id
+            }
+            val snapshotId = inserted[SnapshotsTable.id]
 
             logger.info {
                 "Created snapshot: id=$snapshotId, file=$filePath, " +
                 "originalSize=$originalSize, compressedSize=${compressed.size}, ratio=$compressionRatio"
             }
 
-            findById(snapshotId) ?: throw IllegalStateException("Failed to retrieve created snapshot")
+            // Built from what was written: reading the row back would load the blob again.
+            Snapshot(
+                id = snapshotId,
+                taskId = taskId,
+                groupId = groupId,
+                filePath = filePath,
+                contentHash = contentHash,
+                contentCompressed = compressed,
+                originalSize = originalSize,
+                compressionRatio = compressionRatio,
+                createdAt = inserted[SnapshotsTable.createdAt],
+                absent = false
+            )
         }
     }
 
@@ -94,6 +108,31 @@ class SnapshotRepository {
                 .where { SnapshotsTable.taskId eq taskId }
                 .orderBy(SnapshotsTable.createdAt to SortOrder.DESC)
                 .map { rowToSnapshot(it) }
+        }
+    }
+
+    /** A task's snapshots, newest first, without their content. */
+    fun listByTaskId(taskId: String): List<SnapshotSummary> {
+        return transaction {
+            SnapshotsTable
+                .select(
+                    SnapshotsTable.id,
+                    SnapshotsTable.groupId,
+                    SnapshotsTable.filePath,
+                    SnapshotsTable.contentHash,
+                    SnapshotsTable.createdAt
+                )
+                .where { SnapshotsTable.taskId eq taskId }
+                .orderBy(SnapshotsTable.createdAt to SortOrder.DESC)
+                .map {
+                    SnapshotSummary(
+                        id = it[SnapshotsTable.id],
+                        groupId = it[SnapshotsTable.groupId],
+                        filePath = it[SnapshotsTable.filePath],
+                        contentHash = it[SnapshotsTable.contentHash],
+                        createdAt = it[SnapshotsTable.createdAt]
+                    )
+                }
         }
     }
 
@@ -167,6 +206,29 @@ class SnapshotRepository {
             val deleted = SnapshotsTable.deleteWhere { SnapshotsTable.taskId eq taskId }
             logger.info { "Deleted $deleted snapshots for task: taskId=$taskId" }
             deleted
+        }
+    }
+
+    /**
+     * Deletes every snapshot of the tasks whose newest one was taken before [cutoffMs]. Nothing is
+     * deleted from a task still in use, however old. The groups stay: a group without snapshots is
+     * what tells a later rewind that it cannot restore everything.
+     *
+     * @return Number of snapshots deleted
+     */
+    fun deleteOfTasksIdleSince(cutoffMs: Long): Int {
+        val newest = SnapshotsTable.createdAt.max()
+        val idle = transaction {
+            SnapshotsTable.select(SnapshotsTable.taskId)
+                .groupBy(SnapshotsTable.taskId)
+                .having { newest less cutoffMs }
+                .map { it[SnapshotsTable.taskId] }
+        }
+        // One short transaction per task: the IDE and the CLI share this database.
+        return idle.sumOf { taskId ->
+            transaction {
+                SnapshotsTable.deleteWhere { (SnapshotsTable.taskId eq taskId) and (createdAt less cutoffMs) }
+            }
         }
     }
 

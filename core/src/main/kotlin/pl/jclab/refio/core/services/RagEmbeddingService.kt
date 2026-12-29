@@ -29,7 +29,7 @@ private val logger = dualLogger("RagEmbeddingService")
  *
  * Usage:
  * ```
- * val service = RagEmbeddingService(ragRepository, OpenAIEmbeddingProvider())
+ * val service = RagEmbeddingService(ragRepository, OpenAIEmbeddingProvider(networkPolicy))
  * service.generateEmbeddings(projectRoot, "ollama/nomic-embed-text")
  *     .collect { progress ->
  *         println("Progress: ${progress.progressPercent}% - ${progress.statusMessage}")

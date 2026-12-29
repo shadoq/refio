@@ -41,12 +41,15 @@ object RagDatabases {
     private var mainDatabase: Database? = null
 
     private val open = ConcurrentHashMap<String, Database>()
+    private val pools = ConcurrentHashMap<String, SqliteConnectionPool>()
 
     /** Called once the main database is open; [dir] null keeps the RAG tables in the main database. */
     fun configure(dir: Path?, main: Database?) {
         directory = dir?.toAbsolutePath()?.normalize()
         mainDatabase = main
         open.clear()
+        pools.values.forEach { it.close() }
+        pools.clear()
     }
 
     fun isEnabled(): Boolean = directory != null
@@ -99,17 +102,9 @@ object RagDatabases {
             }
         }
         val previousDefault = TransactionManager.defaultDatabase
-        val database = Database.connect(
-            url = jdbcUrl,
-            driver = "org.sqlite.JDBC",
-            setupConnection = { connection ->
-                connection.createStatement().use { stmt ->
-                    stmt.execute("PRAGMA synchronous=NORMAL")
-                    stmt.execute("PRAGMA busy_timeout=10000")
-                    stmt.execute("PRAGMA foreign_keys=ON")
-                }
-            },
-        )
+        val pool = DatabaseFactory.connectionPool(jdbcUrl)
+        pools.put(file.toString(), pool)?.close()
+        val database = Database.connect(pool)
         // Exposed makes the most recently connected database the default one. Every `transaction {}`
         // that names no database (sessions, config, logs) would then write into this RAG file.
         TransactionManager.defaultDatabase = mainDatabase ?: previousDefault

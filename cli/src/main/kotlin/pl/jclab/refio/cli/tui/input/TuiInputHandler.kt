@@ -243,6 +243,7 @@ class TuiInputHandler(
         when (action) {
             is TuiAction.BackToMain -> {
                 if (viewModel.isSettingsResetArmed()) viewModel.disarmSettingsReset()
+                else if (TuiSettingsScreen.presetListOpen) viewModel.showModelPresetList(false)
                 else viewModel.setScreen(TuiScreen.MAIN)
                 return true
             }
@@ -273,7 +274,15 @@ class TuiInputHandler(
             return
         }
         if (field.sectionKey.startsWith(TuiSettingsScreen.MODEL_PRESET_PREFIX)) {
-            field.sectionKey.removePrefix(TuiSettingsScreen.MODEL_PRESET_PREFIX).toIntOrNull()?.let { viewModel.applyModelPreset(it) }
+            field.sectionKey.removePrefix(TuiSettingsScreen.MODEL_PRESET_PREFIX).toIntOrNull()?.let { viewModel.pickModelPreset(it) }
+            return
+        }
+        if (field.sectionKey == TuiSettingsScreen.PRESET_FIELD) {
+            viewModel.showModelPresetList(!TuiSettingsScreen.presetListOpen)
+            return
+        }
+        if (field.sectionKey == TuiSettingsScreen.PRESET_APPLY_FIELD) {
+            viewModel.applyModelPreset(TuiSettingsScreen.presetIndex)
             return
         }
         if (field.sectionKey.startsWith(TuiSettingsScreen.TOOL_PERMISSION_PREFIX)) {

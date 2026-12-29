@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.services.context
 
 import mu.KotlinLogging
+import pl.jclab.refio.core.tools.staysInProject
 import pl.jclab.refio.core.utils.AiIgnoreMatcher
 import java.nio.file.Files
 import java.nio.file.Path
@@ -176,6 +177,10 @@ class ProjectInstructionsLoader {
 
     private fun loadFile(root: Path, path: Path, source: String, priority: Int, included: MutableSet<Path>): InstructionFile? {
         if (!Files.exists(path) || !Files.isRegularFile(path)) return null
+        if (!staysInProject(root, path)) {
+            logger.warn { "Skipped project instructions that lead outside the project: $path" }
+            return null
+        }
         val key = path.toAbsolutePath().normalize()
         // Already part of an earlier file through an import: loading it again would only repeat it.
         if (!included.add(key)) return null
@@ -233,7 +238,7 @@ class ProjectInstructionsLoader {
         if (pathText.isEmpty()) return match.value
         val suffix = token.substring(pathText.length)
         val target = resolveImport(file, pathText) ?: return match.value
-        if (!target.startsWith(root) || !isRealPathInside(root, target)) {
+        if (!target.startsWith(root) || !staysInProject(root, target)) {
             logger.warn { "Skipped instruction import outside the project: @$pathText in $file" }
             return match.value
         }
@@ -276,16 +281,6 @@ class ProjectInstructionsLoader {
         null
     }
 
-    /** A symlink inside the project may still point out of it. */
-    private fun isRealPathInside(root: Path, target: Path): Boolean {
-        if (!Files.exists(target)) return true
-        return try {
-            target.toRealPath().startsWith(root.toRealPath())
-        } catch (e: java.io.IOException) {
-            false
-        }
-    }
-
     private fun loadConditionalRules(
         projectRoot: Path,
         activeFiles: List<String>
@@ -301,6 +296,10 @@ class ProjectInstructionsLoader {
                 .sorted()
                 .forEach { rulePath ->
                     try {
+                        if (!staysInProject(projectRoot, rulePath)) {
+                            logger.warn { "Skipped rule file that leads outside the project: $rulePath" }
+                            return@forEach
+                        }
                         val content = Files.readString(rulePath).trim()
                         if (content.isBlank()) return@forEach
 

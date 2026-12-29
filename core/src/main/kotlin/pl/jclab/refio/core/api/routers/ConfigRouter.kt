@@ -132,10 +132,9 @@ class ConfigRouter(
     }
 
     /**
-     * Apply a preset: put its models in the model slots and show them in the pickers. A slot whose
-     * model is not available falls back to inherit (the default model); such models are reported in
-     * [ApplyModelPresetResult.missingModels]. A non-empty [ModelPreset.visibleModels] replaces the
-     * visibility of every known model.
+     * Apply a preset: put its models in the model slots. A slot whose model is not available falls
+     * back to inherit (the default model); such models are reported in
+     * [ApplyModelPresetResult.missingModels]. Which models the pickers offer does not change.
      */
     suspend fun applyModelPreset(preset: ModelPreset): ApplyModelPresetResult {
         logger.info { "[ConfigRouter] Applying model preset: ${preset.name}" }
@@ -148,7 +147,6 @@ class ConfigRouter(
         }
 
         val missing = mutableListOf<String>()
-        val used = mutableSetOf<String>()
         val slots = listOf(
             ModelOperation.DEFAULT to preset.defaultModel,
             ModelOperation.PLAN to preset.planModel,
@@ -166,22 +164,12 @@ class ConfigRouter(
         for ((operation, fullId) in slots) {
             val match = find(fullId)
             when {
-                match != null -> {
-                    configService.setDefaultModel(operation, match.id, match.provider, null)
-                    used += match.id
-                }
+                match != null -> configService.setDefaultModel(operation, match.id, match.provider, null)
                 else -> configService.setDefaultModel(
                     operation, ConfigService.INHERIT_MODEL_VALUE, ConfigService.INHERIT_MODEL_VALUE, null
                 )
             }
             if (match == null && fullId !in missing) missing += fullId
-        }
-
-        if (preset.visibleModels.isNotEmpty()) {
-            val visible = preset.visibleModels.mapNotNull { find(it)?.id }.toSet() + used
-            updateModelsVisibility(allModels.associate { it.id to (it.id in visible) })
-        } else if (used.isNotEmpty()) {
-            setModelsShown(used, shown = true)
         }
         return ApplyModelPresetResult(preset.name, missing)
     }

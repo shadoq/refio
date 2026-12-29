@@ -4,6 +4,7 @@ import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.context.*
 import pl.jclab.refio.core.db.repositories.ConfigRepository
 import pl.jclab.refio.core.db.repositories.RagRepository
+import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.services.*
 import pl.jclab.refio.core.services.rag.RagSearchConfig
 import pl.jclab.refio.core.utils.AiIgnoreMatcher
@@ -19,8 +20,9 @@ private val logger = dualLogger("StandaloneCodebaseContextProvider")
  * without com.intellij.openapi.project.Project import.
  * Uses workspacePath directly from extras.
  */
-class StandaloneCodebaseContextProvider : BaseContextProvider() {
-    private val configService = ConfigService(ConfigRepository())
+class StandaloneCodebaseContextProvider(
+    private val configService: ConfigService = ConfigService(ConfigRepository())
+) : BaseContextProvider() {
 
     override val description = ContextProviderDescription(
         title = "codebase",
@@ -89,8 +91,8 @@ class StandaloneCodebaseContextProvider : BaseContextProvider() {
     }
 
     private fun getEmbeddingProvider(providerId: String): EmbeddingProvider? = when (providerId) {
-        "openai" -> System.getProperty("OPENAI_API_KEY")?.takeIf { it.isNotBlank() }?.let { OpenAIEmbeddingProvider() }
-        "ollama" -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT))
+        "openai" -> System.getProperty("OPENAI_API_KEY")?.takeIf { it.isNotBlank() }?.let { OpenAIEmbeddingProvider(NetworkPolicy(configService)) }
+        "ollama" -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT), NetworkPolicy(configService))
         else -> null
     }
 

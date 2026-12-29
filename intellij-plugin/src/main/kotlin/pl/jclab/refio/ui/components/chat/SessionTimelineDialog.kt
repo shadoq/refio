@@ -12,6 +12,7 @@ import com.intellij.util.ui.JBUI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.SessionUndoService
 import pl.jclab.refio.core.services.SessionUndoService.FileChangeKind
 import pl.jclab.refio.core.services.SessionUndoService.FileRestoreAction
@@ -31,6 +32,8 @@ import javax.swing.JPanel
 import javax.swing.ListSelectionModel
 import kotlin.coroutines.resume
 
+private val logger = dualLogger("SessionTimelineDialog")
+
 /**
  * Asked when an earlier prompt is edited and sent again: should the files written by tools from that
  * turn on go back to how they were too? Keeping them is the default; nothing is asked when no tool
@@ -38,11 +41,14 @@ import kotlin.coroutines.resume
  */
 internal suspend fun askRestoreFilesOnResend(project: Project, sessionManager: SessionManager, messageId: String): Boolean {
     val taskId = sessionManager.activeSession.value?.id ?: return false
-    val plan = runCatching { sessionManager.apiRouter.snapshotRouter.planRestoreToBefore(taskId, messageId).files }
-        .getOrDefault(emptyList())
+    val restorePlan = runCatching { sessionManager.apiRouter.snapshotRouter.planRestoreToBefore(taskId, messageId) }
+        .onFailure { logger.warn(it) { "Failed to read which files a resend of task=$taskId could restore" } }
+        .getOrNull()
+    val plan = restorePlan?.files.orEmpty()
     if (plan.isEmpty()) {
         return false
     }
+    val warning = if (restorePlan?.incomplete == true) "\n\n${SessionUndoService.INCOMPLETE_RESTORE_WARNING}" else ""
     val listing = plan.take(MAX_LISTED_FILES).joinToString("\n") { step ->
         (if (step.action == FileRestoreAction.DELETE) "delete   " else "restore  ") + step.path
     } + if (plan.size > MAX_LISTED_FILES) "\n... and ${plan.size - MAX_LISTED_FILES} more" else ""
@@ -51,7 +57,7 @@ internal suspend fun askRestoreFilesOnResend(project: Project, sessionManager: S
             val answer = Messages.showDialog(
                 project,
                 "Tools changed these files from this message on:\n\n$listing\n\n" +
-                    "Restore them to how they were before the message? Changes made by terminal commands are not undone.",
+                    "Restore them to how they were before the message? Changes made by terminal commands are not undone.$warning",
                 "Resend Edited Message",
                 arrayOf("Keep Files", "Restore Files"),
                 0,
@@ -133,7 +139,8 @@ internal class SessionTimelineDialog(
                 append("<html><b>").append(escape(timeFormat.format(Date(turn.createdAt)))).append("</b> ")
                 append(escape(turn.preview))
                 if (turn.files.isEmpty()) {
-                    append("<br>&nbsp;&nbsp;<i>no file changes</i>")
+                    val note = if (turn.incomplete) SessionUndoService.COPIES_DELETED_NOTE else "no file changes"
+                    append("<br>&nbsp;&nbsp;<i>").append(note).append("</i>")
                 }
                 turn.files.forEach { change ->
                     val kind = if (change.kind == FileChangeKind.CREATED) "created" else "edited"
@@ -167,9 +174,15 @@ internal class SessionUndoActions(
     fun undoLastTurn() {
         val taskId = sessionManager.activeSession.value?.id ?: return
         launchSafely {
-            val turn = sessionManager.apiRouter.snapshotRouter.timeline(taskId).lastOrNull { it.restorable }
+            val turns = sessionManager.apiRouter.snapshotRouter.timeline(taskId)
+            val turn = turns.lastOrNull { it.restorable }
             if (turn == null) {
-                notify("Undo", "No turn in this session changed files with a tool.", false)
+                val reason = if (turns.any { it.incomplete }) {
+                    "Nothing to undo: ${SessionUndoService.COPIES_DELETED_REASON}."
+                } else {
+                    "No turn in this session changed files with a tool."
+                }
+                notify("Undo", reason, false)
                 return@launchSafely
             }
             confirmAndApply(taskId, turn, RewindChoice.FILES_AND_CONVERSATION)
@@ -196,11 +209,12 @@ internal class SessionUndoActions(
     }
 
     private fun confirmAndApply(taskId: String, turn: SessionUndoService.UndoTurn, choice: RewindChoice) {
-        val plan = if (choice.restoresFiles) {
-            sessionManager.apiRouter.snapshotRouter.planRestoreToBefore(taskId, turn.userMessageId).files
+        val restorePlan = if (choice.restoresFiles) {
+            sessionManager.apiRouter.snapshotRouter.planRestoreToBefore(taskId, turn.userMessageId)
         } else {
-            emptyList()
+            null
         }
+        val plan = restorePlan?.files.orEmpty()
         val message = buildString {
             append("Rewind to before \"").append(turn.preview).append("\" (").append(choice.label.lowercase()).append(")?\n\n")
             if (choice.restoresFiles) {
@@ -210,6 +224,9 @@ internal class SessionUndoActions(
                     plan.forEach { step ->
                         append(if (step.action == FileRestoreAction.DELETE) "delete   " else "restore  ").append(step.path).append('\n')
                     }
+                }
+                if (restorePlan?.incomplete == true) {
+                    append("\n").append(SessionUndoService.INCOMPLETE_RESTORE_WARNING).append('\n')
                 }
                 append("\nChanges made by terminal commands are not undone. Later edits of these files are overwritten; ")
                 append("their current content is saved as a snapshot first.\n")

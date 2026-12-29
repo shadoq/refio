@@ -1,6 +1,6 @@
 # Package & File Reference
 
-759 main Kotlin source files: 531 in `:core`, 140 in `:intellij-plugin`, 88 in `:cli` (state as of 2026-12-25).
+764 main Kotlin source files: 536 in `:core`, 140 in `:intellij-plugin`, 88 in `:cli` (state as of 2026-12-25).
 
 ## `core/api/` - Core API Contracts
 
@@ -95,20 +95,22 @@
 - **V8ConfigAndMcpUniqueness.kt** - Partial unique indexes on `config` and `mcp_servers` rows whose keys include nullable columns, because SQLite treats every NULL as distinct and concurrent writers could insert duplicate APP-scope or global rows.
 - **V10SharedToolOutput.kt** - Adds `subtasks.summary_is_result` and clears the copies of a tool's output in `chat_messages.raw_output` and `subtasks.summary`; repositories read `subtasks.result` in their place.
 - **V9SnapshotUndoColumns.kt** - Adds `snapshot_groups.user_message_id` and `snapshots.absent` (default false) for undo turn by turn; skips columns already present.
+- **V12ApiLogsIndexes.kt** - Migration 12: indexes `api_logs` on `created_at` and on `subtask_id`.
 - **V11SessionSearchIndex.kt** - Migration 11: the FTS5 table chat_messages_fts over USER and ASSISTANT messages, kept in step by three triggers; ensureIndex() also runs after table creation for fresh databases, and nothing is created without FTS5.
 
 ### `core/db/` - DatabaseFactory
 - **RagDatabases.kt** - One SQLite file per project for its RAG index (`<data>/rag/<folder>-<hash>.sqlite`), opened on first use; keeps the shared database the default one for Exposed.
 - **RagStoreMigration.kt** - Moves RAG rows an older version kept in the shared database into each project's file, then drops the old tables; safe to repeat.
+- **SqliteConnectionPool.kt** - DataSource that keeps a few open connections per SQLite database, sets each up once and returns them clean; never blocks a borrower.
 - **SqliteCompaction.kt** - Runs VACUUM at start when a database file is mostly free pages.
-- **DatabaseFactory.kt** - Initializes SQLite with WAL mode, pragma settings, connection pooling, transaction retry logic; creates all tables (singleton factory with eager init).
+- **DatabaseFactory.kt** - Initializes SQLite with WAL mode, pragma settings, connection reuse (`SqliteConnectionPool`), transaction retry logic; creates all tables (singleton factory with eager init).
 
 ### `core/db/repositories/` - Repositories
 - **TaskRepository.kt** - Full CRUD for tasks with filtering, status updates, metric increments, cursor pagination; `forkTask` copies a task's messages and subtasks into a new task under new ids, keeping their links consistent.
 - **SubtaskRepository.kt** - Subtask lifecycle: atomic shift-and-insert for plan reordering, approval workflow, metrics.
 - **ChatMessageRepository.kt** - Conversation history: append-only with selective deletion from pivot point for truncation.
-- **SnapshotRepository.kt** - Compressed snapshot storage/retrieval with decompression; hash-based deduplication.
-- **SnapshotGroupRepository.kt** - Creates and looks up snapshot groups (the snapshots captured before a single tool execution); lists a task's groups, deletes groups with their snapshots, and deletes groups left empty by pruning.
+- **SnapshotRepository.kt** - Compressed snapshot storage/retrieval with decompression; content-free listing of a task's snapshots; deletes the snapshots of tasks that wrote no file since a given time.
+- **SnapshotGroupRepository.kt** - Creates and looks up snapshot groups (the snapshots captured before a single tool execution); lists a task's groups and deletes groups with their snapshots. A group whose snapshots were deleted stays, as the trace that a rewind past it is incomplete.
 - **ApiLogRepository.kt** - API call logging with global statistics, filtering, secret redaction on insert.
 - **PromptsRepository.kt** - Prompt management: system prompts, rules, commands with type-based queries and enable/disable.
 - **ConfigRepository.kt** - Scope-aware configuration with precedence lookup (TASK > PROJECT > APP); handles DB-not-ready gracefully.
@@ -116,7 +118,7 @@
 - **ProjectAnalysisReportRepository.kt** - Upsert for cached reports with checksum-based invalidation.
 - **DocumentationRepository.kt** - RAG doc source management with lifecycle (PENDING > INDEXED > FAILED), URL normalization, batch ops.
 - **RagRepositories.kt** - Three specialized repos: `IndexFileRepository`, `IndexChunkRepository`, `EmbeddingRepository`, plus `IndexingProgressRepository`.
-- **RagRepository.kt** - Unified RAG facade over specialized repos with batch optimization (`getFilesBatch`, `getChunksBatch`).
+- **RagRepository.kt** - Unified RAG facade over specialized repos with batch optimization (`getFilesBatch`, `getChunkLocations`, `getChunkContents`).
 - **AgentSessionRepository.kt** - Multi-agent session creation and status tracking with project isolation.
 - **AgentInstanceRepository.kt** - Individual agent management within sessions with status/result updates and cost tracking.
 - **AgentEventSqlRepository.kt** - Event sourcing implementation with Gson serialization and polymorphic deserialization; supports replay.
@@ -133,6 +135,7 @@
 
 - **SessionDebugSnapshot.kt** - Stable, versioned public data contract of one session, emitted as `run.json` for the benchmark/e2e pipeline.
 - **SessionDebugExporter.kt** - Builds a `SessionDebugSnapshot` from core repositories by task id and serializes it; backs CLI `--output json`.
+- **OllamaPromptStats.kt** - Reads from a stored Ollama response how many input tokens came from the server's cache and how long the prompt took to read; feeds `run.json`.
 - **SessionDebugOptions.kt** - `DebugLevel` (MINIMAL/STANDARD/FULL/JUDGE) and the options controlling what the exporter includes.
 - **StabilizationGate.kt** - Aggregates per-run e2e verdict records (`results.jsonl`) into pass-rate and failure-mode statistics.
 - **ContextOverflowTracker.kt** - Records whether a task's prompt ever exceeded the model's context window (silent truncation counts as a failed run).
@@ -287,6 +290,7 @@
 - **ReadFileTool.kt** - Reads file contents with security validation, 2MB size limit, path normalization; returns size/line count metadata.
 - **ReadDirectoryTool.kt** - Lists directory contents with optional recursive traversal (max depth 3); formatted output with type/size/path.
 - **FileSearchTool.kt** - Finds files by glob pattern (converted to regex); depth limit 10, result limit 100, offset/limit pagination.
+- **PrunedWalk.kt** - Directory walk shared by the search tools that never lists an excluded directory.
 - **GrepSearchTool.kt** - Regex text search across files with case sensitivity, glob filtering, 2MB exclusion; formatted as `file:lineNumber: content`.
 - **ViewDiffTool.kt** - Compares two files or file vs content using line-by-line diff; unified diff format with add/remove/unchanged counts.
 - **WebSearchTool.kt** - Web search via Brave Search, SerpAPI, or DuckDuckGo Instant Answers; configurable provider/API key via `tools.web_search.*` config; returns titles, URLs, snippets.
@@ -358,7 +362,7 @@
 - **ConfigValidator.kt** - Runs every `ConfigKey` validator against the resolved value at startup and after reload; fails loud with `InvalidConfigException`.
 - **ConfigKeys.kt** - UI helper that splits full config keys (e.g. `limits.api_call_timeout`) into section and key for settings panels (the typed key registry lives in `core/config/ConfigKeys.kt`).
 - **ContextBudgetResolver.kt** - Translates raw config values (per-section overrides, compact-prompt detection, provider context sizes) into a `ContextBudget` snapshot.
-- **ModelPresets.kt** - `ModelPreset` (built-in model presets plus `models.presets` from config.yaml) and `ModelVisibilityDefaults` (whether a model with no saved choice is offered in the pickers); shared by the IDE and TUI settings.
+- **ModelPresets.kt** - `ModelPreset` (built-in model presets plus `models.presets` from config.yaml; a preset fills the model slots only) and `ModelVisibilityDefaults` (whether a model with no saved choice is offered in the pickers); shared by the IDE and TUI settings.
 - **ModelSelectionService.kt** - Model-slot resolution (default, strong, weak, embedding, per mode), slot writers, dropdown visibility and `provider/model` / `inherit` parsing helpers.
 - **PromptsService.kt** - Prompt templates with `{{variable}}` substitution for CHAT/PLAN/AGENT modes; manages user-defined rules and commands.
 - **ToolExecutor.kt** - Sequential tool execution with validation, error handling, streaming for code generation tools; snapshot creation.
@@ -386,8 +390,8 @@
 - **LLMRetryHandler.kt** - Exponential backoff retry for LLM API calls; does NOT retry cancellations, auth errors, or invalid requests.
 - **OllamaRequestGate.kt** - Semaphore-based rate limiting for Ollama (default 1 concurrent request per endpoint).
 - **ProviderRequestGate.kt** - Per-provider semaphore capping simultaneous outbound LLM requests (e.g. parallel subagents on OpenRouter); composes with the 429 retry.
-- **DocumentFetcher.kt** - HTML fetcher with optional JS rendering via HtmlUnit; configurable timeouts, best-effort error handling.
-- **DocumentationIndexingService.kt** - Web crawling and local file indexing; depth-limited, same-domain following, robots.txt respect, Flow-based progress.
+- **DocumentFetcher.kt** - HTML fetcher with optional JS rendering via HtmlUnit; configurable timeouts; a page that cannot be read comes back with the reason.
+- **DocumentationIndexingService.kt** - Web crawling and local file indexing; depth-limited, same-domain following, robots.txt respect, Flow-based progress. A source whose start page or folder cannot be read ends as FAILED and keeps its old index.
 - **PendingUserMessageQueue.kt** - Handles mid-execution user input (messages sent while agent is running); saves to ChatMessageRepository with `"mid_execution_input"` metadata; `enqueue()` is non-blocking, `consumePending()` called between AgentTurnLoop iterations; enables user feedback/correction without explicit approve/reject dialog.
 - **WorkingMemoryIntegration.kt** - Builds relevance-filtered working-memory sections for prompts from `WorkingMemoryService`.
 - **SessionStatsCalculator.kt** - Aggregate session stats (duration, generation time, tokens, cost) from the message list, preferring session-row totals.
@@ -418,7 +422,7 @@
 - **longtask/RoundLedger.kt** - What a long task remembers between rounds: the `Tried:` / `Ruled out:` note of each round and the failure that keeps coming back.
 - **maintenance/TaskReconciler.kt** - At start, repairs tasks a stopped process left running (closed IDE, Ctrl+C, crash): task INCOMPLETE, long-task loop INTERRUPTED, running steps CANCELED, a result for every interrupted tool call; tasks whose owner still runs are left alone.
 - **maintenance/TaskLease.kt** - Which process works on which task (pid plus start time, so a reused pid is not taken for the owner); `LeaseStore` is backed by `task_state`.
-- **maintenance/LogRetentionService.kt** - Deletes API call logs, agent events and rolled CLI log files older than the retention period.
+- **maintenance/LogRetentionService.kt** - Deletes API call logs, agent events and rolled CLI log files older than the retention period, and all file snapshots of a task once its last write is older than that.
 - **execution/unified/ExecutionEventListener.kt** - Listener interface for step execution events so UIs can react without coupling to execution logic.
 - **execution/unified/ExecutionModels.kt** - Step plan models (`StepPlan`, `ToolPlan`) returned by the prepare phase.
 - **hooks/HookService.kt** - Runs the configured hooks of an event (filtered by `modes` and `match`, prepared once per config), builds the stdin JSON and `REFIO_*` environment, turns a run into allow / block / failure and applies `on_failure`; tells the user once per hook and turn that a hook failed; `notify` reaches the turn listener's `onHookNotice`.
@@ -517,6 +521,7 @@
 - **DiffCompressor.kt** - Content-aware diff body elision applied inside ` ```diff ` fences. Three paths: small diff passes through; pure-create keeps headers + 15-line head + 8-line tail with `memory(get_subtask_output, subtask_id="…")` recovery hint (literal id when supplied); large mixed preserves every `+`/`-` line and elides context (1 line per hunk run). Idempotent.
 - **CompressionLevel.kt** - Enum for compression levels.
 - **FileListingCompression.kt** - Deterministic structural compression of directory listings (per-directory counts plus sample names) instead of an LLM summary.
+- **SearchResultCompression.kt** - Deterministic compression of search hit lists (grouped by file, a few hits per file, omitted counts stated) instead of an LLM summary.
 
 ## `core/services/analysis/` - Code Analysis
 

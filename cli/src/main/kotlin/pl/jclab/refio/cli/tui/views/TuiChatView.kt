@@ -9,6 +9,7 @@ import pl.jclab.refio.cli.tui.components.TuiMessageBubble
 import pl.jclab.refio.cli.tui.rendering.Frame
 import pl.jclab.refio.cli.tui.rendering.FrameState
 import pl.jclab.refio.cli.tui.rendering.TextFit
+import pl.jclab.refio.cli.tui.rendering.TuiColors
 import pl.jclab.refio.cli.tui.rendering.TuiRenderBuffer
 import pl.jclab.refio.cli.tui.state.ToolCallRow
 import pl.jclab.refio.cli.tui.state.ToolRowStatus
@@ -17,9 +18,11 @@ import pl.jclab.refio.cli.tui.state.TranscriptItem
 import pl.jclab.refio.cli.tui.state.TuiChatMessage
 import pl.jclab.refio.cli.tui.state.TuiMessageType
 import pl.jclab.refio.cli.tui.state.TuiState
+import pl.jclab.refio.cli.tui.theme.ColorDepth
 import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
 import pl.jclab.refio.cli.tui.theme.ThemeColor
+import pl.jclab.refio.cli.tui.theme.ThemePalette
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -32,7 +35,6 @@ import java.util.Locale
  */
 object TuiChatView {
 
-    private const val WRAP_CACHE_MAX = 500
     private const val USER_PREVIEW_LINES = 2
     private const val EXPANDED_TOOL_LINES = 5
     private const val TOOL_NAME_MAX = 22
@@ -41,16 +43,39 @@ object TuiChatView {
     // The zone is read on every call, so a header always shows the zone in force when it is drawn.
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
 
-    private data class CachedLines(val hash: Int, val lines: List<String>)
+    /** What, apart from the content itself, decides how cached lines look. */
+    private data class Style(
+        val width: Int,
+        val depth: ColorDepth,
+        val palette: ThemePalette,
+        val sharedDepth: ColorDepth,
+        val sharedPalette: ThemePalette,
+        val glyphs: Glyphs,
+        val terminal: Terminal,
+        val zone: ZoneId,
+    )
 
-    /**
-     * Rendered and wrapped lines per message, keyed by message id. A message re-renders only when it, the
-     * width or its selection changed; others reuse cached lines. Access is confined to the render path
-     * (rendering is synchronized). LRU-evicted so long sessions stay bounded.
-     */
-    private val cache = object : LinkedHashMap<String, CachedLines>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedLines>): Boolean = size > WRAP_CACHE_MAX
-    }
+    private class CachedMessage(var message: TuiChatMessage, val selected: Boolean, val style: Style, val lines: List<String>)
+
+    private data class GroupKey(
+        val rows: List<ToolCallRow>,
+        val selectedKey: String?,
+        val expanded: Set<String>,
+        val compact: Boolean,
+        val style: Style,
+    )
+
+    private class CachedGroup(val key: GroupKey, val group: GroupLines)
+
+    // Lines per message (by id) and per tool group (by its first row), so a frame renders only what changed.
+    // Both hold exactly what the last frame showed: a size cap below the transcript length would evict every
+    // entry before its next use. Access is confined to the render path (rendering is synchronized).
+    private val messageCache = HashMap<String, CachedMessage>()
+    private val groupCache = HashMap<String, CachedGroup>()
+
+    /** How many messages and tool groups were rendered because no cached lines fitted. */
+    internal var renderCount = 0
+        private set
 
     /**
      * Renders the transcript into a buffer of [width] x [height]. [compact] = the narrow layout: finished
@@ -69,58 +94,100 @@ object TuiChatView {
         val visible = TranscriptBuilder.visibleMessages(state.messages, state.agentFilter)
         val approval = ApprovalFrame.isPending(state)
         if (visible.isEmpty() && !approval) {
+            messageCache.clear()
+            groupCache.clear()
             welcome(state, theme).take(height).forEach { buf.addLine(it) }
             return buf
         }
 
         val items = TranscriptBuilder.build(visible)
         val selectedKey = TranscriptBuilder.units(items).getOrNull(state.selectedMessageIndex)?.key
-        val lines = mutableListOf<String>()
+        val style = Style(width, theme.depth, theme.palette, TuiColors.theme.depth, TuiColors.theme.palette, glyphs, terminal, ZoneId.systemDefault())
+        // The transcript as consecutive blocks of lines: only the visible window is copied out of them.
+        val blocks = mutableListOf<List<String>>()
+        var total = 0
+        fun add(block: List<String>) {
+            blocks.add(block)
+            total += block.size
+        }
+        val shownMessages = HashSet<String>()
+        val shownGroups = HashSet<String>()
         var selectedLine = -1
         items.forEachIndexed { index, item ->
-            if (index > 0) lines += ""
+            if (index > 0) add(listOf(""))
             when (item) {
                 is TranscriptItem.Message -> {
-                    if (item.message.id == selectedKey) selectedLine = lines.size
+                    if (item.message.id == selectedKey) selectedLine = total
                     val isLast = index == items.lastIndex
-                    lines += messageLines(terminal, state, item.message, width, theme, glyphs, item.message.id == selectedKey, isLast)
+                    shownMessages += item.message.id
+                    add(messageLines(terminal, state, item.message, style, theme, item.message.id == selectedKey, isLast))
                 }
                 is TranscriptItem.Tools -> {
-                    val group = toolGroupLines(item.rows, state, width, theme, glyphs, selectedKey, compact)
-                    if (group.selectedLine >= 0) selectedLine = lines.size + group.selectedLine
-                    lines += group.lines
+                    shownGroups += item.rows.first().key
+                    val group = cachedGroupLines(item.rows, state, style, theme, selectedKey, compact)
+                    if (group.selectedLine >= 0) selectedLine = total + group.selectedLine
+                    add(group.lines)
                 }
             }
         }
+        messageCache.keys.retainAll(shownMessages)
+        groupCache.keys.retainAll(shownGroups)
 
         // While the model reasons before answering, show the newest words of its thinking.
         state.liveThinking?.let { preview ->
             val maxChars = (width - 14).coerceAtLeast(10)
             val oneLine = preview.replace(Regex("\\s+"), " ").trim()
             val tail = if (oneLine.length > maxChars) glyphs.ellipsis + oneLine.takeLast(maxChars) else oneLine
-            lines += ""
-            lines += theme.style("Thinking:", fg = ThemeColor.INFO) + " " + theme.style(tail, fg = ThemeColor.DIM)
+            add(listOf("", theme.style("Thinking:", fg = ThemeColor.INFO) + " " + theme.style(tail, fg = ThemeColor.DIM)))
         }
 
         // While the model streams a native tool call's arguments, show which tool is coming.
         state.toolCallProgress?.let { progress ->
             val args = TextFit.truncateEnd(progress.accumulatedArguments.replace('\n', ' '), (width - 20).coerceAtLeast(10), glyphs.ellipsis)
-            lines += ""
-            lines += theme.style(glyphs.running, fg = ThemeColor.INFO) + " " + theme.style(progress.name ?: "tool", fg = ThemeColor.WARN) + " " + theme.style(args, fg = ThemeColor.DIM)
+            add(listOf("", theme.style(glyphs.running, fg = ThemeColor.INFO) + " " + theme.style(progress.name ?: "tool", fg = ThemeColor.WARN) + " " + theme.style(args, fg = ThemeColor.DIM)))
         }
 
         // A pending approval sits at the end of the transcript and keeps the view at the bottom, so it is always seen.
         if (approval) {
-            if (lines.isNotEmpty()) lines += ""
-            lines += ApprovalFrame.render(state, width, theme, glyphs, maxRows = height)
+            if (total > 0) add(listOf(""))
+            add(ApprovalFrame.render(state, width, theme, glyphs, maxRows = height))
         }
 
-        val window = visibleWindow(lines.size, height, if (approval) 0 else state.scrollOffset, if (approval) -1 else selectedLine)
-        for (line in lines.subList(window.first, window.last + 1)) {
-            if (buf.lineCount >= height) break
-            buf.addLine(line)
+        val window = visibleWindow(total, height, if (approval) 0 else state.scrollOffset, if (approval) -1 else selectedLine)
+        var blockStart = 0
+        for (block in blocks) {
+            val from = (window.first - blockStart).coerceAtLeast(0)
+            val to = (window.last + 1 - blockStart).coerceAtMost(block.size)
+            for (i in from until to) {
+                if (buf.lineCount >= height) break
+                buf.addLine(block[i])
+            }
+            blockStart += block.size
+            if (blockStart > window.last) break
         }
         return buf
+    }
+
+    private fun cachedGroupLines(
+        rows: List<ToolCallRow>,
+        state: TuiState,
+        style: Style,
+        theme: Theme,
+        selectedKey: String?,
+        compact: Boolean,
+    ): GroupLines {
+        val key = GroupKey(
+            rows = rows,
+            selectedKey = selectedKey?.takeIf { selected -> rows.any { it.key == selected } },
+            expanded = rows.mapNotNullTo(HashSet()) { row -> row.key.takeIf { it in state.expandedToolRows } },
+            compact = compact,
+            style = style,
+        )
+        groupCache[rows.first().key]?.takeIf { it.key == key }?.let { return it.group }
+        renderCount++
+        val group = toolGroupLines(rows, state, style.width, theme, style.glyphs, selectedKey, compact)
+        groupCache[rows.first().key] = CachedGroup(key, group)
+        return group
     }
 
     /** Lines shown for [height] rows: the bottom by default, scrolled by [scrollOffset], and always the selection. */
@@ -158,19 +225,25 @@ object TuiChatView {
         terminal: Terminal,
         state: TuiState,
         msg: TuiChatMessage,
-        width: Int,
+        style: Style,
         theme: Theme,
-        glyphs: Glyphs,
         selected: Boolean,
         isLast: Boolean,
     ): List<String> {
+        val width = style.width
+        val glyphs = style.glyphs
         if (OutputLimitNotice.applies(msg)) {
             // Not cached: the notice depends on the limits and the window, not only on the message.
             return listOf(header("REFIO", msg, width, theme, glyphs, selected, "")) +
                 OutputLimitNotice.render(state, width, theme, glyphs, keysActive = isLast && state.inputBuffer.isEmpty() && !state.isStreaming)
         }
-        val hash = arrayOf(msg, width, selected, theme.depth, glyphs.isAscii).contentHashCode()
-        cache[msg.id]?.takeIf { it.hash == hash }?.let { return it.lines }
+        val cached = messageCache[msg.id]
+        if (cached != null && cached.selected == selected && cached.style == style && cached.message == msg) {
+            // A reloaded message equals the cached one but is another instance; keep it, so the next frame compares by identity.
+            cached.message = msg
+            return cached.lines
+        }
+        renderCount++
         val clean = msg.copy(content = TuiRenderBuffer.cleanText(msg.content))
         val lines = when {
             msg.role == "user" && msg.messageType == TuiMessageType.TEXT -> userLines(clean, width, theme, glyphs, selected)
@@ -182,7 +255,7 @@ object TuiChatView {
                 if (selected && own.isNotEmpty()) listOf(theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) + " " + own.first()) + own.drop(1) else own
             }
         }
-        cache[msg.id] = CachedLines(hash, lines)
+        messageCache[msg.id] = CachedMessage(msg, selected, style, lines)
         return lines
     }
 

@@ -214,6 +214,29 @@ class ProjectAnalyzerServiceIntegrationTest {
     }
 
     @Test
+    fun `an ignored directory that cannot be listed does not spoil the cached analysis`() = runBlocking<Unit> {
+        // The freshness probe used to walk ignored directories too; failing on one made every call
+        // look like a changed project.
+        val locked = testProjectRoot.resolve("node_modules").createDirectories()
+        locked.resolve("dependency.js").writeText("x")
+        val service = ProjectAnalyzerService(configService, null)
+        locked.toFile().setReadable(false)
+
+        try {
+            // Only possible to tell as a non-root POSIX user.
+            org.junit.jupiter.api.Assumptions.assumeTrue(!java.nio.file.Files.isReadable(locked))
+
+            val first = service.analyzeProject(testProjectRoot)
+            Thread.sleep(5)
+            val second = service.analyzeProject(testProjectRoot)
+
+            assertSame(first, second)
+        } finally {
+            locked.toFile().setReadable(true)
+        }
+    }
+
+    @Test
     fun `should manually invalidate cache`() = runBlocking {
         // Given
         val mockRichReport = createMockProjectAnalysisReport()

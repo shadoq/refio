@@ -157,7 +157,8 @@ internal object CoreApiRouterBootstrap {
     }
 
     /**
-     * Deletes logs older than `logs.retention_days` now and then every 12 hours, on a background
+     * Deletes logs older than `logs.retention_days`, and the file snapshots of tasks that wrote
+     * nothing for as long, now and then every 12 hours, on a background
      * thread so start-up does not wait for it. Only for the database in the Refio home: a test or
      * scratch database passed by path is left alone. Rolled CLI log files are looked for in the
      * same home, so a run with its own home never touches the files of the real one.
@@ -174,6 +175,7 @@ internal object CoreApiRouterBootstrap {
         val retention = LogRetentionService(
             apiLogRepository = persistence.apiLogRepository,
             agentEventRepository = persistence.agentEventSqlRepository,
+            snapshotRepository = persistence.snapshotRepository,
             logDir = home,
             retentionDays = { router.configService.getTyped(ConfigKeys.LOGS_RETENTION_DAYS) },
         )

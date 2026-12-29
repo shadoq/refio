@@ -13,6 +13,7 @@ import pl.jclab.refio.cli.tui.state.TuiViewModel
 import pl.jclab.refio.cli.tui.theme.ColorDepth
 import pl.jclab.refio.cli.tui.theme.Glyphs
 import pl.jclab.refio.cli.tui.theme.Theme
+import pl.jclab.refio.core.services.ModelPreset
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -75,6 +76,63 @@ class TuiSettingsScreenTest {
         } finally {
             TuiSettingsScreen.modelFilter = ""
             TuiSettingsScreen.refreshModels(emptyList())
+        }
+    }
+
+    @Test
+    fun `the cursor stays on its setting when the model list above it grows or shrinks`() {
+        fun model(id: String) = TuiSettingsScreen.CachedModelEntry(id, "ollama", id, 128_000, null, showInDropdown = false)
+        fun keyAt(index: Int) = TuiSettingsScreen.fieldsFor(2)[index].sectionKey
+        try {
+            TuiSettingsScreen.refreshModels(listOf(model("a")))
+            val planning = TuiSettingsScreen.fieldsFor(2).indexOfFirst { it.sectionKey == "default_model.plan" }
+
+            val afterLoad = TuiSettingsScreen.fieldAfter(2, planning) { TuiSettingsScreen.refreshModels((1..40).map { model("m$it") }) }
+            assertEquals("default_model.plan", keyAt(afterLoad))
+
+            val lastModel = 39
+            val afterFilter = TuiSettingsScreen.fieldAfter(2, lastModel) { TuiSettingsScreen.modelFilter = "m1" }
+            assertTrue(keyAt(afterFilter).startsWith(TuiSettingsScreen.MODEL_ROW_PREFIX), "Enter would change ${keyAt(afterFilter)}")
+        } finally {
+            TuiSettingsScreen.modelFilter = ""
+            TuiSettingsScreen.refreshModels(emptyList())
+        }
+    }
+
+    private fun preset(name: String) = ModelPreset(
+        name = name, defaultModel = "ollama/a", planModel = "ollama/a", codingModel = "ollama/a",
+        weakModel = "ollama/a", strongModel = "ollama/a",
+    )
+
+    @Test
+    fun `the models tab lists models, then presets, then the model selection`() {
+        every { viewModel.getModelPresets() } returns listOf(preset("Cheap"), preset("Strong"))
+
+        val out = text(TuiState(screen = TuiScreen.SETTINGS, settingsTab = 2), 80, 60)
+
+        val order = listOf("─ MODELS", "─ PRESETS", "─ MODEL SELECTION").map { title -> out.indexOfFirst { it.contains(title) } }
+        assertTrue(order.all { it >= 0 } && order == order.sorted(), "$order\n" + out.joinToString("\n"))
+    }
+
+    @Test
+    fun `presets are one row with the picked name and an apply row, the list shows only when opened`() {
+        every { viewModel.getModelPresets() } returns listOf(preset("Cheap"), preset("Strong"))
+        fun presetKeys() = TuiSettingsScreen.fieldsFor(2).map { it.sectionKey }.filter { it.startsWith("modelpreset") }
+        try {
+            TuiSettingsScreen.presetIndex = 1
+            assertEquals(listOf(TuiSettingsScreen.PRESET_FIELD, TuiSettingsScreen.PRESET_APPLY_FIELD), presetKeys())
+            val closed = text(TuiState(screen = TuiScreen.SETTINGS, settingsTab = 2), 80, 60)
+            assertTrue(closed.any { it.contains("Strong") } && closed.none { it.contains("Cheap") }, closed.joinToString("\n"))
+            assertFalse(closed.any { it.contains("ollama/a") }, "a preset has no description")
+
+            TuiSettingsScreen.presetListOpen = true
+            assertEquals(
+                listOf(TuiSettingsScreen.PRESET_FIELD, "modelpreset.0", "modelpreset.1", TuiSettingsScreen.PRESET_APPLY_FIELD),
+                presetKeys(),
+            )
+        } finally {
+            TuiSettingsScreen.presetIndex = 0
+            TuiSettingsScreen.presetListOpen = false
         }
     }
 

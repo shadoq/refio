@@ -28,6 +28,7 @@ object MigrationRunner {
         V9SnapshotUndoColumns(),
         V10SharedToolOutput(),
         V11SessionSearchIndex(),
+        V12ApiLogsIndexes(),
     )
 
     fun run(database: Database) {

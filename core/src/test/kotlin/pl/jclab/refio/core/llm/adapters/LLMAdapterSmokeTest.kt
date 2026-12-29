@@ -189,6 +189,62 @@ class LLMAdapterSmokeTest {
     }
 
     @Test
+    fun `anthropic caches the tools and the history before the per-iteration state message`() = runTest {
+        var requestJson = ""
+        val adapter = AnthropicAdapter(
+            model = "claude-3-5-sonnet-20241022",
+            configService = mockProviderConfig(
+                key = ConfigKeys.PROVIDER_ANTHROPIC_API_KEY.key,
+                apiKey = "test-anthropic-key"
+            ),
+            baseUrlOverride = "https://mock.anthropic.test",
+            httpClientOverride = mockHttpClient { request ->
+                requestJson = request.bodyText()
+                respondJson(
+                    """{"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}"""
+                )
+            }
+        )
+        val schema = mapOf("type" to "object", "properties" to emptyMap<String, Any>())
+
+        adapter.chat(
+            messages = listOf(
+                LLMMessage(role = "user", content = "Fix the bug"),
+                LLMMessage(role = "assistant", content = "Reading the file"),
+                LLMMessage(role = "tool", content = "file content"),
+                LLMMessage(role = "user", content = "<system-reminder>\nstate\n</system-reminder>", turnReminder = true)
+            ),
+            systemMessages = listOf("Rules"),
+            maxTokens = 64,
+            temperature = 0.0,
+            streaming = false,
+            onStreamChunk = null,
+            kwargs = mapOf(
+                "native_tools" to listOf(
+                    ToolSchema("read_file", "Read", schema),
+                    ToolSchema("grep_search", "Search", schema)
+                )
+            )
+        )
+
+        val requestBody = parseJsonMap(requestJson)
+        @Suppress("UNCHECKED_CAST")
+        val tools = requestBody["tools"] as List<Map<String, Any?>>
+        @Suppress("UNCHECKED_CAST")
+        val messages = requestBody["messages"] as List<Map<String, Any?>>
+        @Suppress("UNCHECKED_CAST")
+        val cached = (messages[2]["content"] as List<Map<String, Any?>>).single()
+
+        assertFalse(tools[0].containsKey("cache_control"))
+        assertEquals(mapOf("type" to "ephemeral"), tools[1]["cache_control"])
+        assertEquals("file content", cached["text"])
+        assertEquals(mapOf("type" to "ephemeral"), cached["cache_control"])
+        assertEquals("Fix the bug", messages[0]["content"])
+        assertEquals("Reading the file", messages[1]["content"])
+        assertEquals("<system-reminder>\nstate\n</system-reminder>", messages[3]["content"])
+    }
+
+    @Test
     fun `gemini smoke test should send multimodal request and parse response`() = runTest {
         val configService = mockProviderConfig(
             key = ConfigKeys.PROVIDER_GEMINI_API_KEY.key,

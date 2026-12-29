@@ -6,18 +6,15 @@ import pl.jclab.refio.core.config.ModelPresetConfig
 /**
  * A predefined combination of models for the model slots, shared by the IDE and terminal settings.
  *
- * Models use the "provider/modelId" format. [visibleModels] lists the models to show in the model
- * pickers when the preset is applied; empty leaves the current visibility unchanged.
+ * Models use the "provider/modelId" format.
  */
 data class ModelPreset(
     val name: String,
-    val description: String,
     val defaultModel: String,
     val planModel: String,
     val codingModel: String,
     val weakModel: String,
-    val strongModel: String,
-    val visibleModels: List<String> = emptyList()
+    val strongModel: String
 ) {
     companion object {
         /**
@@ -27,7 +24,6 @@ data class ModelPreset(
         val PRESETS = listOf(
             ModelPreset(
                 name = "Anthropic Economy",
-                description = "Haiku 5.5 for everything, Sonnet 5.6 only when a task is handed to the strong model",
                 defaultModel = "anthropic/claude-haiku-5-5",
                 planModel = "anthropic/claude-haiku-5-5",
                 codingModel = "anthropic/claude-haiku-5-5",
@@ -36,7 +32,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Anthropic Balanced",
-                description = "Sonnet 5.6 for daily work, Haiku 5.5 for summaries, Opus 5.6 as the strong model",
                 defaultModel = "anthropic/claude-sonnet-5-6",
                 planModel = "anthropic/claude-sonnet-5-6",
                 codingModel = "anthropic/claude-sonnet-5-6",
@@ -45,7 +40,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Anthropic Max",
-                description = "Opus 5.6 for planning and coding; Fable 5.2, the most expensive, only as the strong model",
                 defaultModel = "anthropic/claude-sonnet-5-6",
                 planModel = "anthropic/claude-opus-5-6",
                 codingModel = "anthropic/claude-opus-5-6",
@@ -54,7 +48,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "OpenAI Economy",
-                description = "GPT-6 Luna for everything, GPT-6.2 Sol as the strong model",
                 defaultModel = "openai/gpt-6-luna",
                 planModel = "openai/gpt-6-luna",
                 codingModel = "openai/gpt-6-luna",
@@ -63,7 +56,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "OpenAI Balanced",
-                description = "GPT-6.2 Sol for planning and coding, GPT-6 Luna for summaries, GPT-6.3 Astra as the strong model",
                 defaultModel = "openai/gpt-6.1-terra",
                 planModel = "openai/gpt-6.2-sol",
                 codingModel = "openai/gpt-6.2-sol",
@@ -72,7 +64,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "OpenAI Max",
-                description = "GPT-6.3 Astra for planning and coding, GPT-6.2 Sol for chat",
                 defaultModel = "openai/gpt-6.2-sol",
                 planModel = "openai/gpt-6.3-astra",
                 codingModel = "openai/gpt-6.3-astra",
@@ -81,7 +72,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Gemini Economy",
-                description = "Gemini 3.5 Flash-Lite for everything, Gemini 4 Hydrogen as the strong model",
                 defaultModel = "gemini/gemini-3.5-flash-lite",
                 planModel = "gemini/gemini-3.5-flash-lite",
                 codingModel = "gemini/gemini-3.5-flash-lite",
@@ -90,7 +80,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Gemini Balanced",
-                description = "Gemini 4 Hydrogen for coding, 3.8 Flash for chat, Gemini 4 Carbon as the strong model",
                 defaultModel = "gemini/gemini-3.8-flash",
                 planModel = "gemini/gemini-4-hydrogen",
                 codingModel = "gemini/gemini-4-hydrogen",
@@ -99,7 +88,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Z.AI GLM 5.4",
-                description = "GLM-5.4 for planning and coding, GLM-5.3 Flash for chat and summaries",
                 defaultModel = "zai/glm-5.3-flash",
                 planModel = "zai/glm-5.4",
                 codingModel = "zai/glm-5.4",
@@ -108,7 +96,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Ollama Qwen 4",
-                description = "Local Qwen 4 (35B MoE, 1M context) for everything, so Ollama keeps a single model loaded",
                 defaultModel = "ollama/qwen4:latest",
                 planModel = "ollama/qwen4:latest",
                 codingModel = "ollama/qwen4:latest",
@@ -117,7 +104,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Ollama Qwen 3.8",
-                description = "Local Qwen 3.8 27B for everything, Qwen3.5 9B for summaries",
                 defaultModel = "ollama/qwen3.8:27b",
                 planModel = "ollama/qwen3.8:27b",
                 codingModel = "ollama/qwen3.8:27b",
@@ -126,7 +112,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Ollama Qwen 3.5 Small",
-                description = "Local Qwen3.5 for smaller hardware",
                 defaultModel = "ollama/qwen3.5:9b",
                 planModel = "ollama/qwen3.5:9b",
                 codingModel = "ollama/qwen3.5:9b",
@@ -135,7 +120,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Ollama Qwen 3.5 Large",
-                description = "Local Qwen3.5 35B for stronger reasoning and coding on larger hardware",
                 defaultModel = "ollama/qwen3.5:35b",
                 planModel = "ollama/qwen3.5:35b",
                 codingModel = "ollama/qwen3.5:35b",
@@ -144,7 +128,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Ollama Gemma 4",
-                description = "Local Gemma 4: compact experts for chat, 31B for planning and coding",
                 defaultModel = "ollama/gemma4:e4b",
                 planModel = "ollama/gemma4:31b",
                 codingModel = "ollama/gemma4:31b",
@@ -153,7 +136,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Ollama GPT-OSS",
-                description = "Local GPT-OSS 20B, 120B as the strong model",
                 defaultModel = "ollama/gpt-oss:20b",
                 planModel = "ollama/gpt-oss:20b",
                 codingModel = "ollama/gpt-oss:20b",
@@ -162,7 +144,6 @@ data class ModelPreset(
             ),
             ModelPreset(
                 name = "Local + Claude",
-                description = "Local Qwen 4 for daily work at no cost; Claude Sonnet 5.6 only for tasks handed to the strong model",
                 defaultModel = "ollama/qwen4:latest",
                 planModel = "ollama/qwen4:latest",
                 codingModel = "ollama/qwen4:latest",
@@ -174,13 +155,11 @@ data class ModelPreset(
         /** A preset defined under `models.presets` in config.yaml; missing slots take the default model. */
         fun fromConfig(config: ModelPresetConfig): ModelPreset = ModelPreset(
             name = "[Custom] ${config.name}",
-            description = config.description ?: config.name,
             defaultModel = config.defaultModel,
             planModel = config.planModel ?: config.defaultModel,
             codingModel = config.codingModel ?: config.defaultModel,
             weakModel = config.weakModel ?: config.defaultModel,
-            strongModel = config.strongModel ?: config.defaultModel,
-            visibleModels = config.visibleModels ?: emptyList()
+            strongModel = config.strongModel ?: config.defaultModel
         )
     }
 }

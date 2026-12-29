@@ -127,54 +127,29 @@ class FileSearchTool(
             val results = mutableListOf<String>()
             var matchedCount = 0
             var hasMore = false
-            Files.walk(path, effectiveMaxDepth).use { stream ->
-                val iterator = stream
-                    .filter { filePath ->
-                        // Exclude blacklisted directories from traversal
-                        val relativePath = try {
-                            path.relativize(filePath)
-                        } catch (e: Exception) {
-                            filePath
-                        }
+            walkPruned(path, effectiveMaxDepth, limits) walk@{ file ->
+                if (file.isDirectory()) return@walk true
 
-                        val shouldInclude = relativePath.none { segment ->
-                            limits.shouldExcludeDirectory(segment.toString())
-                        }
-                        shouldInclude
-                    }
-                    .filter { !it.isDirectory() }
-                    .filter { file ->
-                        // Skip excluded file extensions
-                        val fileName = file.fileName.toString()
-                        if (limits.shouldExcludeFile(fileName)) {
-                            return@filter false
-                        }
+                // Skip excluded file extensions
+                val fileName = file.fileName.toString()
+                if (limits.shouldExcludeFile(fileName)) return@walk true
 
-                        val relativePath = try {
-                            path.relativize(file)
-                        } catch (e: Exception) {
-                            file
-                        }
-                        val normalizedPath = relativePath.toString().replace('\\', '/')
-                        val candidate = if (patternUsesPath) normalizedPath else fileName
-                        regex.matches(candidate)
-                    }
-                    .iterator()
-
-                while (iterator.hasNext()) {
-                    val file = iterator.next()
-                    matchedCount += 1
-                    if (matchedCount <= offset) {
-                        continue
-                    }
-                    if (results.size < limit) {
-                        val relativePath = sandbox.resolve(".").relativize(file).toString()
-                        results.add(relativePath)
-                        continue
-                    }
-                    hasMore = true
-                    break
+                val pathInSearch = try {
+                    path.relativize(file)
+                } catch (e: Exception) {
+                    file
                 }
+                val candidate = if (patternUsesPath) pathInSearch.toString().replace('\\', '/') else fileName
+                if (!regex.matches(candidate)) return@walk true
+
+                matchedCount += 1
+                if (matchedCount <= offset) return@walk true
+                if (results.size < limit) {
+                    results.add(sandbox.resolve(".").relativize(file).toString())
+                    return@walk true
+                }
+                hasMore = true
+                false
             }
 
             // Format output (verbosity controlled by `detail`)

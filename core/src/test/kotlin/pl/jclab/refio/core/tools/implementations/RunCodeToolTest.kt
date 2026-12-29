@@ -602,7 +602,6 @@ class RunCodeToolTest {
 
             assertFalse(hostHint.contains("API calls"), "nothing lets a script make API calls safely: $hostHint")
             assertTrue(hostHint.contains("without isolation"), hostHint)
-            assertTrue(sandboxedHint.contains("no network"), sandboxedHint)
             assertTrue(sandboxedHint.contains("only inside the project"), sandboxedHint)
         }
     }

@@ -2,6 +2,7 @@ package pl.jclab.refio.core.registry
 
 import pl.jclab.refio.core.config.RefioHome
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.tools.staysInProject
 import java.net.JarURLConnection
 import java.nio.file.Files
 import java.nio.file.Path
@@ -296,6 +297,11 @@ abstract class FileBasedRegistry<T>(
                 stream
                     .filter { it.isRegularFile() && it.extension == "md" }
                     .forEach { file ->
+                        val root = projectRoot
+                        if (scope == DefinitionScope.PROJECT && root != null && !staysInProject(root, file)) {
+                            logger.warn { "Skipped $file: it leads outside the project" }
+                            return@forEach
+                        }
                         try {
                             val content = file.readText()
                             val definition = parseFile(content, file, scope)

@@ -17,6 +17,8 @@ private val logger = KotlinLogging.logger {}
 data class ChangesRow(
     val turn: SessionUndoService.TurnChanges?,
     val file: SessionUndoService.FileDiff?,
+    /** On a header: copies of the files changed there were deleted, so the files below are not all. */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -64,10 +66,10 @@ class TuiChangesViewModel(
 
     companion object {
         fun rows(changes: SessionUndoService.SessionChanges): List<ChangesRow> = buildList {
-            add(ChangesRow(null, null))
+            add(ChangesRow(null, null, changes.incomplete))
             changes.session.forEach { add(ChangesRow(null, it)) }
             changes.turns.forEach { turn ->
-                add(ChangesRow(turn, null))
+                add(ChangesRow(turn, null, turn.incomplete))
                 turn.files.forEach { add(ChangesRow(turn, it)) }
             }
         }

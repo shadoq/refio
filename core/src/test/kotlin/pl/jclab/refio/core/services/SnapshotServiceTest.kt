@@ -314,7 +314,7 @@ class SnapshotServiceTest {
 
         @Test
         fun `should not delete when under limit`() {
-            every { snapshotRepository.findByTaskId("task-1") } returns emptyList()
+            every { snapshotRepository.listByTaskId("task-1") } returns emptyList()
 
             val deleted = service.cleanupOldSnapshots("task-1", keepLatest = 10)
             assertEquals(0, deleted)

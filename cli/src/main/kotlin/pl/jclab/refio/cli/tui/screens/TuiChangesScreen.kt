@@ -46,7 +46,12 @@ object TuiChangesScreen {
 
     private fun listLines(rows: List<ChangesRow>, selected: Int, width: Int, height: Int): List<String> {
         if (rows.none { it.file != null }) {
-            return listOf("", TuiColors.muted("  No tool in this session changed a file."))
+            val reason = if (rows.any { it.incomplete }) {
+                "Nothing to show: ${SessionUndoService.COPIES_DELETED_REASON}."
+            } else {
+                "No tool in this session changed a file."
+            }
+            return listOf("", TuiColors.muted("  $reason"))
         }
         val lines = rows.mapIndexed { i, row -> rowLine(row, i == selected, width) }
         val start = (selected - height + 3).coerceIn(0, (lines.size - height).coerceAtLeast(0))
@@ -58,7 +63,11 @@ object TuiChangesScreen {
         val turn = row.turn
         if (file == null) {
             val text = if (turn == null) "Whole session" else "${timeFormat.format(Date(turn.createdAt))}  ${turn.preview}"
-            val suffix = if (turn != null && turn.files.isEmpty()) "  no file changes" else ""
+            val suffix = when {
+                row.incomplete -> "  ${SessionUndoService.COPIES_DELETED_NOTE}"
+                turn != null && turn.files.isEmpty() -> "  no file changes"
+                else -> ""
+            }
             return TuiColors.highlight(cut(text, (width - suffix.length - 1).coerceAtLeast(8))) + TuiColors.muted(suffix)
         }
         val stats = stats(file)

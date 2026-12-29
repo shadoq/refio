@@ -1,5 +1,7 @@
 package pl.jclab.refio.core.security
 
+import pl.jclab.refio.core.config.ConfigKeys
+import pl.jclab.refio.core.services.ConfigService
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -91,5 +93,12 @@ class UrlPolicy(
             }
             else -> false
         }
+    }
+
+    companion object {
+        /** The policy with the user's `security.allow_loopback`, read again on every check. */
+        fun withConfig(configService: ConfigService) = UrlPolicy(
+            allowLoopback = { runCatching { configService.getTyped(ConfigKeys.SECURITY_ALLOW_LOOPBACK) }.getOrDefault(false) }
+        )
     }
 }

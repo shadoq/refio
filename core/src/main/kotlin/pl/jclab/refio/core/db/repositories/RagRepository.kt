@@ -33,6 +33,18 @@ class EmbeddingInsert(
     val dimensions: Int
 )
 
+/** What the similarity scan reads of one embedding. */
+class EmbeddingVector(val id: Int, val chunkId: Int, val vector: ByteArray)
+
+/** What ranking needs of a chunk without its text; equal [contentHash] means equal text. */
+data class ChunkLocation(
+    val id: Int,
+    val fileId: Int,
+    val startLine: Int?,
+    val endLine: Int?,
+    val contentHash: String
+)
+
 /**
  * Repository for RAG (Retrieval-Augmented Generation) operations.
  *
@@ -349,19 +361,38 @@ class RagRepository {
             .firstOrNull()
     }
 
-    /**
-     * Get chunks by IDs in batch (OPTIMIZATION for RAG search)
-     * Fetches multiple chunks in a single query instead of N individual queries
-     */
-    fun getChunksBatch(projectRoot: String, chunkIds: List<Int>): List<IndexChunk> = tx(projectRoot) {
-        if (chunkIds.isEmpty()) {
-            return@tx emptyList()
-        }
-
+    /** Where each of [chunkIds] sits, without loading its text. */
+    fun getChunkLocations(projectRoot: String, chunkIds: List<Int>): List<ChunkLocation> = tx(projectRoot) {
         chunkIds.chunked(MAX_IN_LIST_SIZE).flatMap { window ->
-            IndexChunksTable.selectAll().where { IndexChunksTable.id inList window }
-                .map { mapIndexChunk(it) }
+            IndexChunksTable
+                .select(
+                    IndexChunksTable.id,
+                    IndexChunksTable.fileId,
+                    IndexChunksTable.startLine,
+                    IndexChunksTable.endLine,
+                    IndexChunksTable.contentHash
+                )
+                .where { IndexChunksTable.id inList window }
+                .map {
+                    ChunkLocation(
+                        id = it[IndexChunksTable.id].value,
+                        fileId = it[IndexChunksTable.fileId],
+                        startLine = it[IndexChunksTable.startLine],
+                        endLine = it[IndexChunksTable.endLine],
+                        contentHash = it[IndexChunksTable.contentHash]
+                    )
+                }
         }
+    }
+
+    /** Text of each of [chunkIds] that still exists. */
+    fun getChunkContents(projectRoot: String, chunkIds: List<Int>): Map<Int, String> = tx(projectRoot) {
+        chunkIds.chunked(MAX_IN_LIST_SIZE).flatMap { window ->
+            IndexChunksTable
+                .select(IndexChunksTable.id, IndexChunksTable.content)
+                .where { IndexChunksTable.id inList window }
+                .map { it[IndexChunksTable.id].value to it[IndexChunksTable.content] }
+        }.toMap()
     }
 
     /**
@@ -563,13 +594,14 @@ class RagRepository {
         contentType: RagContentType? = null,
         afterId: Int = 0,
         limit: Int
-    ): List<Embedding> = tx(projectRoot) {
+    ): List<EmbeddingVector> = tx(projectRoot) {
         // Keyset pagination (id > afterId) instead of OFFSET so paging over a large
         // embedding table stays O(page) per query rather than scanning skipped rows.
         val query = EmbeddingsTable
             .innerJoin(IndexChunksTable, { chunkId }, { IndexChunksTable.id })
             .innerJoin(IndexFilesTable, { IndexChunksTable.fileId }, { IndexFilesTable.id })
-            .selectAll().where {
+            .select(EmbeddingsTable.id, EmbeddingsTable.chunkId, EmbeddingsTable.vector)
+            .where {
                 (IndexFilesTable.projectRoot eq projectRoot) and
                     (EmbeddingsTable.model eq model) and
                     (EmbeddingsTable.id greater afterId)
@@ -584,7 +616,13 @@ class RagRepository {
         filtered
             .orderBy(EmbeddingsTable.id to SortOrder.ASC)
             .limit(limit)
-            .map(::mapEmbedding)
+            .map {
+                EmbeddingVector(
+                    id = it[EmbeddingsTable.id].value,
+                    chunkId = it[EmbeddingsTable.chunkId],
+                    vector = it[EmbeddingsTable.vector].bytes
+                )
+            }
     }
 
     /**

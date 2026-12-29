@@ -23,7 +23,7 @@ enum class RewindScope(val label: String, val restoresFiles: Boolean, val rewind
 /** A turn picked on the rewind screen, with what restoring its files would do, waiting for a scope. */
 data class TuiRewindChoice(
     val turn: SessionUndoService.UndoTurn,
-    val plan: List<SessionUndoService.FileRestoreStep>,
+    val plan: SessionUndoService.TurnRestorePlan,
     val selectedScope: Int = 0,
 )
 
@@ -67,16 +67,22 @@ class TuiRewindViewModel(
             addSystemMessage("Nothing to undo: no session.")
             return
         }
-        val turn = runCatching { r.snapshotRouter.timeline(tid) }
+        val turns = runCatching { r.snapshotRouter.timeline(tid) }
             .onFailure { logger.warn(it) { "Failed to read the timeline of task=$tid" } }
-            .getOrNull()
-            ?.lastOrNull { it.restorable }
+            .getOrDefault(emptyList())
+        val turn = turns.lastOrNull { it.restorable }
         if (turn == null) {
             pendingUndo = null
-            addSystemMessage("Nothing to undo: no turn in this session changed files with a tool.")
+            addSystemMessage(
+                if (turns.any { it.incomplete }) {
+                    "Nothing to undo: ${SessionUndoService.COPIES_DELETED_REASON}."
+                } else {
+                    "Nothing to undo: no turn in this session changed files with a tool."
+                }
+            )
             return
         }
-        val plan = runCatching { r.snapshotRouter.planRestoreToBefore(tid, turn.userMessageId).files }.getOrDefault(emptyList())
+        val plan = planFor(r, tid, turn.userMessageId)
         pendingUndo = tid to turn.userMessageId
         addSystemMessage(
             buildString {
@@ -154,9 +160,14 @@ class TuiRewindViewModel(
         val turn = _turns.value.getOrNull(_selectedIndex.value) ?: return
         val r = getRouter() ?: return
         val tid = getTaskId() ?: return
-        val plan = runCatching { r.snapshotRouter.planRestoreToBefore(tid, turn.userMessageId).files }.getOrDefault(emptyList())
+        val plan = planFor(r, tid, turn.userMessageId)
         _choice.value = TuiRewindChoice(turn, plan)
     }
+
+    private fun planFor(r: CoreApiRouter, taskId: String, userMessageId: String): SessionUndoService.TurnRestorePlan =
+        runCatching { r.snapshotRouter.planRestoreToBefore(taskId, userMessageId) }
+            .onFailure { logger.warn(it) { "Failed to read what a rewind of task=$taskId would restore" } }
+            .getOrDefault(SessionUndoService.TurnRestorePlan(taskId, userMessageId, emptyList(), incomplete = false))
 
     /** Applies scope number [index] (0-based) to the picked turn. */
     fun pickScope(index: Int) {
@@ -219,18 +230,26 @@ class TuiRewindViewModel(
     }
 
     companion object {
-        /** One line per file: what restoring it does. */
-        fun describePlan(plan: List<SessionUndoService.FileRestoreStep>): String = buildString {
-            if (plan.isEmpty()) {
-                appendLine("  no files to restore")
-                return@buildString
+        /**
+         * A warning when not everything can be restored, then one line per file: what restoring it does.
+         * Files after the first [maxFiles] are only counted.
+         */
+        fun describePlan(plan: SessionUndoService.TurnRestorePlan, maxFiles: Int = Int.MAX_VALUE): String = buildString {
+            if (plan.incomplete) {
+                SessionUndoService.INCOMPLETE_RESTORE_WARNING.lineSequence().forEach { appendLine("  $it") }
             }
-            plan.forEach { step ->
+            if (plan.files.isEmpty()) {
+                appendLine("  no files to restore")
+            }
+            plan.files.take(maxFiles).forEach { step ->
                 val verb = when (step.action) {
                     SessionUndoService.FileRestoreAction.RESTORE -> "restore"
                     SessionUndoService.FileRestoreAction.DELETE -> "delete "
                 }
                 appendLine("  $verb ${step.path}")
+            }
+            if (plan.files.size > maxFiles) {
+                appendLine("  ... and ${plan.files.size - maxFiles} more")
             }
         }
 

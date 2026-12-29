@@ -19,6 +19,9 @@ object TuiRewindScreen {
 
     private val timeFormat = SimpleDateFormat("MM-dd HH:mm")
 
+    /** Heading (4), warning (2), "... and N more" (1), scopes with blank lines (5), notes (3). */
+    private const val CHOICE_LINES_BESIDES_FILES = 15
+
     fun renderToLines(state: TuiState, width: Int, contentHeight: Int): List<String> {
         val buf = TuiRenderBuffer(width, contentHeight)
         val rule = TuiColors.border("─".repeat((width - 2).coerceAtLeast(10)))
@@ -29,7 +32,9 @@ object TuiRewindScreen {
             buf.addLine(rule)
             buf.addLine()
             buf.addLine("  Files written by tools from this turn on:")
-            TuiRewindViewModel.describePlan(choice.plan).lineSequence().filter { it.isNotBlank() }.forEach { buf.addLine("  $it") }
+            // The warning and the choices below must stay visible, so only the files that fit are listed.
+            val maxFiles = (contentHeight - CHOICE_LINES_BESIDES_FILES).coerceAtLeast(1)
+            TuiRewindViewModel.describePlan(choice.plan, maxFiles).lineSequence().filter { it.isNotBlank() }.forEach { buf.addLine("  $it") }
             buf.addLine()
             RewindScope.entries.forEachIndexed { i, rewindScope ->
                 val line = "  ${i + 1}. ${rewindScope.label}"
@@ -65,7 +70,7 @@ object TuiRewindScreen {
         val time = timeFormat.format(Date(turn.createdAt))
         val head = "${if (selected) "> " else "  "}$time  ${turn.preview}".take((width - 2).coerceAtLeast(10))
         val files = if (turn.files.isEmpty()) {
-            listOf(TuiColors.muted("      no file changes"))
+            listOf(TuiColors.muted(if (turn.incomplete) "      ${SessionUndoService.COPIES_DELETED_NOTE}" else "      no file changes"))
         } else {
             turn.files.map { change ->
                 val kind = when (change.kind) {

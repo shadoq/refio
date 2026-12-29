@@ -3,6 +3,7 @@ package pl.jclab.refio.core.llm
 import pl.jclab.refio.core.llm.adapters.InfergenicAdapter
 import pl.jclab.refio.core.llm.adapters.OllamaAdapter
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.services.ConfigService
 import java.util.concurrent.ConcurrentHashMap
 
@@ -57,6 +58,8 @@ object ProviderToolSupport {
         val endpoint = adapter.endpoint()
         val cacheKey = key(provider, endpoint, model)
         answers[cacheKey]?.let { return it }
+        // Not asked rather than failed: the conversation call that follows reports no-egress itself.
+        if (noEgress(configService) && !NetworkPolicy.isLocalTarget(endpoint)) return null
 
         val capabilities = adapter.fetchCapabilities(model) ?: return null
         val supported = OllamaAdapter.CAPABILITY_TOOLS in capabilities
@@ -72,6 +75,7 @@ object ProviderToolSupport {
         val adapter = InfergenicAdapter(configService = configService)
         val endpoint = adapter.endpoint()
         InfergenicAdapter.cachedToolSupport(endpoint, model)?.let { return it }
+        if (noEgress(configService) && !NetworkPolicy.isLoopbackTarget(endpoint)) return null
         return try {
             adapter.listModels()
             InfergenicAdapter.cachedToolSupport(endpoint, model).also { supported ->
@@ -87,6 +91,9 @@ object ProviderToolSupport {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { adapter.close() } }
         }
     }
+
+    private fun noEgress(configService: ConfigService?): Boolean =
+        configService != null && NetworkPolicy(configService).isNoEgressEnabled()
 
     /** Test-only: forget every cached answer. */
     fun reset() {

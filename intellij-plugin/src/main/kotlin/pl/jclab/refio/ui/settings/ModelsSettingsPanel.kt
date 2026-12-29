@@ -2,6 +2,7 @@ package pl.jclab.refio.ui.settings
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.ui.JBColor
+import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
@@ -78,7 +79,7 @@ class ModelsSettingsPanel(
     private var isUpdatingDropdowns = false
 
     // Mapping "provider/id" -> human-readable display text ("provider - name").
-    // Populated from the visible models in updateModelDropdowns; used by the shared
+    // Populated from all models in updateModelDropdowns; used by the shared
     // combo renderer so selectors show friendly names while the underlying item
     // value stays as "provider/id" (required for persistence).
     private var modelDisplayNames: Map<String, String> = emptyMap()
@@ -114,15 +115,15 @@ class ModelsSettingsPanel(
         val selection = createModelSelectionPanel()
 
         val form = settingsForm {
-            group("Presets") {
-                row {
-                    cell(presets).align(AlignX.FILL).resizableColumn()
-                }
-            }
             group("Models") {
                 row {
                     cell(table).align(Align.FILL).resizableColumn()
                 }.resizableRow()
+            }
+            group("Presets") {
+                row {
+                    cell(presets).align(AlignX.FILL).resizableColumn()
+                }
             }
             group("Model selection") {
                 row {
@@ -237,75 +238,23 @@ class ModelsSettingsPanel(
         return tablePanel
     }
 
-    /**
-     * Create presets panel with dropdown selector and Apply button.
-     */
-    private fun createPresetsPanel(): JPanel {
-        return JBPanel<JBPanel<*>>(BorderLayout()).apply {
-            // Title supplied by the wrapping DSL group.
-            // Horizontal padding is left to the wrapping DSL group, which already indents its content.
-            border = LCATheme.paddedBorder(LCATheme.gap, 0)
-
-            // Description label
-            val descLabel =
-                JLabel("<html><font color='gray'>Select a preset to quickly configure all model slots. You can customize individual models below. Custom presets can be defined in config.yaml.</font></html>")
-            add(descLabel, BorderLayout.NORTH)
-
-            // Dropdown and Apply button panel
-            val controlsPanel = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 8, 8))
-
-            // Combine built-in presets with YAML-defined presets
+    /** The preset to pick and the button that puts its models in the slots below. */
+    private fun createPresetsPanel(): JPanel =
+        // Horizontal padding is left to the wrapping DSL group, which already indents its content.
+        JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 8, 8)).apply {
             // Built-in presets plus the ones defined in config.yaml, shared with the terminal UI.
             val allPresets = coreApiClient?.configRouter?.listModelPresets() ?: ModelPreset.PRESETS
-
-            // Preset dropdown
             val presetCombo = JComboBox(allPresets.toTypedArray()).apply {
-                renderer = object : DefaultListCellRenderer() {
-                    override fun getListCellRendererComponent(
-                        list: JList<*>?,
-                        value: Any?,
-                        index: Int,
-                        isSelected: Boolean,
-                        cellHasFocus: Boolean
-                    ): Component {
-                        val label =
-                            super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus) as JLabel
-                        if (value is ModelPreset) {
-                            label.text = value.name
-                            label.toolTipText = buildString {
-                                append("<html>")
-                                append("<b>${value.description}</b><br><br>")
-                                append("Default: ${value.defaultModel}<br>")
-                                append("Plan: ${value.planModel}<br>")
-                                append("Coding: ${value.codingModel}<br>")
-                                append("Weak: ${value.weakModel}<br>")
-                                append("Strong: ${value.strongModel}")
-                                append("</html>")
-                            }
-                        }
-                        return label
-                    }
-                }
+                renderer = SimpleListCellRenderer.create("") { it.name }
                 preferredSize = Dimension(250, preferredSize.height)
             }
-            controlsPanel.add(presetCombo)
-
-            // Apply button
-            val applyButton = JButton("Apply").apply {
-                addActionListener {
-                    val selectedPreset = presetCombo.selectedItem as? ModelPreset
-                    if (selectedPreset != null) {
-                        applyPreset(selectedPreset)
-                    }
-                }
-            }
-            controlsPanel.add(applyButton)
-
-            add(controlsPanel, BorderLayout.CENTER)
+            add(presetCombo)
+            add(JButton("Apply").apply {
+                addActionListener { (presetCombo.selectedItem as? ModelPreset)?.let { applyPreset(it) } }
+            })
         }
-    }
 
-    /** Apply a model preset through core (model slots and visibility), then reload the table. */
+    /** Put the models of a preset in the model slots through core, then show the new selection. */
     private fun applyPreset(preset: ModelPreset) {
         logger.info { "Applying preset: ${preset.name}" }
 
@@ -315,7 +264,6 @@ class ModelsSettingsPanel(
                 logger.info { "Preset '${preset.name}' applied; missing models: ${result?.missingModels}" }
 
                 val updatedModels = coreApiClient?.configRouter?.getModelsWithVisibility(fetchIfMissing = false) ?: emptyList()
-                val visibleCount = updatedModels.count { it.showInDropdown }
 
                 if (result != null && !result.applied) {
                     ApplicationManager.getApplication().invokeLater {
@@ -335,7 +283,6 @@ class ModelsSettingsPanel(
 
                     // Show success notification
                     val notificationContent = buildString {
-                        append("Visible models: $visibleCount\n")
                         append("Default: ${preset.defaultModel}\n")
                         append("Plan: ${preset.planModel}\n")
                         append("Coding: ${preset.codingModel}\n")
@@ -721,12 +668,7 @@ class ModelsSettingsPanel(
                             defaultToInherit = true
                         )
 
-                        // Keep a saved decision model visible even when its provider is offline right now,
-                        // so the combo never pretends the slot is empty.
                         val decisionValue = decisionModel?.let { (model, provider) -> "$provider/$model" } ?: NOT_CONFIGURED_LABEL
-                        if ((0 until decisionModelCombo.itemCount).none { decisionModelCombo.getItemAt(it) == decisionValue }) {
-                            decisionModelCombo.addItem(decisionValue)
-                        }
                         selectModelInCombo(decisionModelCombo, decisionValue)
                         judgeBackend?.let { backend -> JUDGE_BACKEND_LABELS[backend]?.let { judgeBackendCombo.selectedItem = it } }
                         judgeThreshold?.let { judgeThresholdSpinner.value = it }
@@ -748,14 +690,15 @@ class ModelsSettingsPanel(
         }
     }
 
+    /**
+     * Selects the model a slot holds. One the list does not offer (hidden from the pickers, or its
+     * provider is offline) is added, so the slot never shows a model other than the saved one.
+     */
     private fun selectModelInCombo(combo: JComboBox<String>, value: String) {
-        for (i in 0 until combo.itemCount) {
-            if (combo.getItemAt(i) == value) {
-                combo.selectedIndex = i
-                return
-            }
+        if ((0 until combo.itemCount).none { combo.getItemAt(it) == value }) {
+            combo.addItem(value)
         }
-        logger.warn { "Model not found in combo: $value" }
+        combo.selectedItem = value
     }
 
     private fun selectStoredOrEffectiveModel(
@@ -974,7 +917,7 @@ class ModelsSettingsPanel(
             )
 
             // Rebuild display-name map for the combo renderer.
-            modelDisplayNames = (sortedVisibleModels + decisionModels).associate { model ->
+            modelDisplayNames = models.associate { model ->
                 "${model.provider}/${model.id}" to "${model.provider} - ${model.name}"
             }
 
@@ -1031,15 +974,8 @@ class ModelsSettingsPanel(
     }
 
     private fun restoreSelection(combo: JComboBox<String>, previousSelection: String?) {
-        if (previousSelection != null) {
-            for (i in 0 until combo.itemCount) {
-                if (combo.getItemAt(i) == previousSelection) {
-                    combo.selectedIndex = i
-                    return
-                }
-            }
-        }
-        // If not found, leave first element selected
+        // Nothing was selected before: leave the first element selected.
+        previousSelection?.let { selectModelInCombo(combo, it) }
     }
 
     private fun populateSampleModels() {

@@ -195,6 +195,7 @@ class SessionDebugExporter(
             } else emptyList(),
             apiLogs = if (options.includeApiLogs) {
                 apiLogs.map { log ->
+                    val promptStats = OllamaPromptStats.parse(log.responsePayload)
                     SessionDebugSnapshot.ApiLogInfo(
                         provider = log.provider,
                         model = log.model,
@@ -205,6 +206,8 @@ class SessionDebugExporter(
                         costUsd = log.costUsd,
                         latencyMs = log.latencyMs,
                         errorType = log.errorType,
+                        cachedInputTokens = promptStats.cachedInputTokens,
+                        promptEvalMs = promptStats.promptEvalMs,
                     )
                 }
             } else emptyList(),

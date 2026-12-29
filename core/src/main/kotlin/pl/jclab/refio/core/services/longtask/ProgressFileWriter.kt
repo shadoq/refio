@@ -2,6 +2,7 @@ package pl.jclab.refio.core.services.longtask
 
 import pl.jclab.refio.core.services.AgentPlanStep
 import pl.jclab.refio.core.services.PlanStepStatus
+import pl.jclab.refio.core.tools.staysInProject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -18,6 +19,8 @@ class ProgressFileWriter(private val projectRoot: Path, private val clock: () ->
     /** Replaces the file in one move, so a reader never sees half of it. */
     fun write(state: LongTaskState, goal: String?, steps: List<AgentPlanStep>): Path {
         val file = projectRoot.resolve(".refio").resolve("progress.md")
+        // A cloned repository can ship `.refio` as a link to a folder outside the project.
+        check(staysInProject(projectRoot, file.parent)) { "Progress file folder leads outside the project: ${file.parent}" }
         Files.createDirectories(file.parent)
         val tmp = Files.createTempFile(file.parent, "progress", ".tmp")
         try {

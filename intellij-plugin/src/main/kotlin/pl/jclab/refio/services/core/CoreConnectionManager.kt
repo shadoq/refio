@@ -137,7 +137,12 @@ class CoreConnectionManager : com.intellij.openapi.Disposable {
                     add(pl.jclab.refio.core.context.providers.GitDiffContextProvider())
                     // Phase 4: Advanced features
                     add(pl.jclab.refio.core.context.providers.CodebaseContextProvider())
-                    add(pl.jclab.refio.core.context.providers.UrlContextProvider())
+                    add(
+                        pl.jclab.refio.core.context.providers.UrlContextProvider(
+                            networkPolicyFor = { pl.jclab.refio.core.security.NetworkPolicy.forProject(it) },
+                            urlPolicy = pl.jclab.refio.core.security.UrlPolicy.withConfig(router.configService)
+                        )
+                    )
                     add(pl.jclab.refio.core.context.providers.GrepSearchContextProvider())
                     add(pl.jclab.refio.core.context.providers.GitCommitContextProvider())
                     add(pl.jclab.refio.core.context.providers.DocsContextProvider())

@@ -66,7 +66,7 @@ class EmbeddingProviderFactory(
         return when (providerId.lowercase()) {
             "ollama" -> {
                 val ollamaEndpoint = configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT)
-                OllamaEmbeddingProvider(ollamaEndpoint)
+                OllamaEmbeddingProvider(ollamaEndpoint, networkPolicy)
             }
             "openai" -> OpenAIEmbeddingProvider(networkPolicy = networkPolicy)
             OPENAI_COMPATIBLE_ID -> openAICompatible()

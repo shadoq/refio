@@ -3,11 +3,15 @@ package pl.jclab.refio.core.services.memory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.config.RefioHome
+import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.tools.FileLockManager
+import pl.jclab.refio.core.tools.staysInProject
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
+
+private val logger = dualLogger("ProjectMemoryStore")
 
 /** Which memory file an entry belongs to. */
 enum class MemoryScope(val id: String) {
@@ -45,6 +49,10 @@ class ProjectMemoryStore(
     fun read(scope: MemoryScope): String? {
         val file = path(scope) ?: return null
         if (!Files.isRegularFile(file)) return null
+        if (leavesProject(scope, file)) {
+            logger.warn { "Project memory not read, it leads outside the project: $file" }
+            return null
+        }
         return runCatching { Files.readString(file, StandardCharsets.UTF_8) }.getOrNull()
     }
 
@@ -55,6 +63,7 @@ class ProjectMemoryStore(
         require(entry.isNotEmpty()) { "Memory entry is empty" }
         return withContext(Dispatchers.IO) {
             FileLockManager.withFileLock(file.toString()) {
+                requireInProject(scope, file)
                 Files.createDirectories(file.parent)
                 val current = if (Files.isRegularFile(file)) Files.readString(file, StandardCharsets.UTF_8) else ""
                 val separator = if (current.isEmpty() || current.endsWith("\n")) "" else "\n"
@@ -71,6 +80,7 @@ class ProjectMemoryStore(
         return withContext(Dispatchers.IO) {
             FileLockManager.withFileLock(file.toString()) {
                 if (!Files.isRegularFile(file)) return@withFileLock 0
+                requireInProject(scope, file)
                 val lines = Files.readString(file, StandardCharsets.UTF_8).split("\n")
                 val kept = lines.filterNot { it.contains(text) }
                 val removed = lines.size - kept.size
@@ -79,6 +89,16 @@ class ProjectMemoryStore(
                 }
                 removed
             }
+        }
+    }
+
+    /** The user's own memory may link anywhere; the project's must stay in the project. */
+    private fun leavesProject(scope: MemoryScope, file: Path): Boolean =
+        scope == MemoryScope.PROJECT && projectRoot != null && !staysInProject(projectRoot, file)
+
+    private fun requireInProject(scope: MemoryScope, file: Path) {
+        require(!leavesProject(scope, file)) {
+            "Project memory not written: $file is a link that leads outside the project"
         }
     }
 

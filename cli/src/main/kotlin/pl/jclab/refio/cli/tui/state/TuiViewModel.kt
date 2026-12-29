@@ -596,6 +596,7 @@ class TuiViewModel(
 
     fun setSettingsTab(index: Int) {
         _settingsTab.value = index.coerceIn(0, 10)
+        TuiSettingsScreen.presetListOpen = false
         refreshSettingsCache()
         // Field indices are per-tab; start on the first field, or on the saved theme in the Theme tab so
         // its preview does not switch the colours before a key is pressed.
@@ -852,7 +853,9 @@ class TuiViewModel(
                 showInDropdown = model.showInDropdown
             )
         }
-        TuiSettingsScreen.refreshModels(entries)
+        _settingsSelectedField.value = TuiSettingsScreen.fieldAfter(_settingsTab.value, _settingsSelectedField.value) {
+            TuiSettingsScreen.refreshModels(entries)
+        }
         _settingsCacheVersion.update { it + 1 }
     }
 
@@ -896,7 +899,26 @@ class TuiViewModel(
         }
     }
 
-    /** Enter on a preset row: put its models in the model slots and show them in the pickers. */
+    /** Opens or closes the list of presets; the cursor goes to the picked preset, or back to its row. */
+    fun showModelPresetList(open: Boolean) {
+        TuiSettingsScreen.presetListOpen = open
+        selectSettingsField(if (open) "${TuiSettingsScreen.MODEL_PRESET_PREFIX}${TuiSettingsScreen.presetIndex}" else TuiSettingsScreen.PRESET_FIELD)
+    }
+
+    /** Enter in the open list: the preset becomes the picked one; nothing is applied yet. */
+    fun pickModelPreset(index: Int) {
+        TuiSettingsScreen.presetIndex = index
+        TuiSettingsScreen.presetListOpen = false
+        selectSettingsField(TuiSettingsScreen.PRESET_APPLY_FIELD)
+    }
+
+    private fun selectSettingsField(sectionKey: String) {
+        val index = TuiSettingsScreen.fieldsFor(_settingsTab.value).indexOfFirst { it.sectionKey == sectionKey }
+        if (index >= 0) settingsSelectField(index)
+        _settingsCacheVersion.update { it + 1 }
+    }
+
+    /** Put the models of a preset in the model slots. */
     fun applyModelPreset(index: Int) {
         val r = router ?: return
         val preset = modelPresetsCache.getOrNull(index) ?: return
@@ -922,8 +944,9 @@ class TuiViewModel(
 
     /** Filter of the model list on the Models tab; applied while typing. */
     private fun setModelFilter(text: String) {
-        TuiSettingsScreen.modelFilter = text
-        _settingsSelectedField.value = _settingsSelectedField.value.coerceAtMost((TuiSettingsScreen.fieldCount(_settingsTab.value) - 1).coerceAtLeast(0))
+        _settingsSelectedField.value = TuiSettingsScreen.fieldAfter(_settingsTab.value, _settingsSelectedField.value) {
+            TuiSettingsScreen.modelFilter = text
+        }
         _settingsCacheVersion.update { it + 1 }
     }
 

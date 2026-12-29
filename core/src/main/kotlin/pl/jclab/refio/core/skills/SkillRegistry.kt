@@ -5,6 +5,7 @@ import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
 import pl.jclab.refio.core.config.RefioHome
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.tools.staysInProject
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -48,7 +49,10 @@ class SkillRegistry(
     /** The directories searched, highest priority first. */
     fun searchDirectories(): List<Path> =
         // listOf: a Path is Iterable<Path>, so `+ path` would add its name segments, not the path.
-        PROJECT_DIRS.mapNotNull { projectRoot?.resolve(it)?.resolve(SKILLS_DIR) } + listOf(userSkillsDir())
+        projectDirectories() + listOf(userSkillsDir())
+
+    private fun projectDirectories(): List<Path> =
+        PROJECT_DIRS.mapNotNull { projectRoot?.resolve(it)?.resolve(SKILLS_DIR) }
 
     /** All skills, sorted by name. */
     fun list(): List<SkillDefinition> {
@@ -68,16 +72,19 @@ class SkillRegistry(
 
     private fun scan(): List<SkillDefinition> {
         val found = LinkedHashMap<String, SkillDefinition>()
-        searchDirectories().forEach { root ->
-            if (!root.isDirectory()) return@forEach
+        val projectCount = projectDirectories().size
+        searchDirectories().forEachIndexed { index, root ->
+            if (!root.isDirectory()) return@forEachIndexed
             val children = runCatching { Files.list(root).use { stream -> stream.sorted().toList() } }
                 .getOrElse {
                     logger.warn(it) { "Cannot list skills in $root" }
-                    return@forEach
+                    return@forEachIndexed
                 }
             children.filter { it.isDirectory() }.forEach { dir ->
                 val file = dir.resolve(SKILL_FILE)
-                if (file.isRegularFile()) {
+                if (index < projectCount && projectRoot != null && !staysInProject(projectRoot, file)) {
+                    logger.warn { "Skipping skill $file: it leads outside the project" }
+                } else if (file.isRegularFile()) {
                     load(file)?.let { skill -> found.putIfAbsent(skill.name.lowercase(), skill) }
                 }
             }

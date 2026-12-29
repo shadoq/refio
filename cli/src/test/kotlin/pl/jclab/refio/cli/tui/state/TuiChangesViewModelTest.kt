@@ -55,6 +55,15 @@ class TuiChangesViewModelTest {
     }
 
     @Test
+    fun `the headers carry the mark of deleted copies`() {
+        val turns = listOf(TurnChanges("m1", "old", 0, emptyList(), incomplete = true), TurnChanges("m2", "new", 1, emptyList()))
+
+        val rows = TuiChangesViewModel.rows(SessionChanges(turns, emptyList(), incomplete = true))
+
+        assertEquals(listOf(true, true, false), rows.map { it.incomplete })
+    }
+
+    @Test
     fun `a session without file changes has no file to select`() {
         val rows = TuiChangesViewModel.rows(SessionChanges(listOf(TurnChanges("m1", "hi", 0, emptyList())), emptyList()))
 

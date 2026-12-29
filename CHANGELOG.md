@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Queue CLI jobs with `--background` or TUI `/bg`. Start a separate worker with `--jobs work`. Jobs run in Git worktrees based on HEAD. Use `--jobs` or `/jobs` to inspect changes before applying them.
 - The E2E calibration tool compares matching trials and saves the results.
 - `tools/e2e/compare-providers.mjs` runs the same e2e scenarios and model on Infergenic and Ollama, one after the other, and compares time to the first token, output speed, tokens, errors and results.
-- 243 `showcase-*` e2e scenarios made from example prompts of many fields (games, demoscene, sites, apps, neural networks and more). `e2e-run.ps1` selects a group with `-Category` and `-Filter`, like `e2e-run.sh`.
+- 243 `showcase-*` e2e scenarios made from example prompts of many fields (games, demoscene, sites, apps, neural networks and more). `e2e-run.ps1` selects a group with `-Category` and `-Filter`, like `e2e-run.sh`. Every single-page task writes a file of its own, `<task>_{{MODEL_ID}}_01.html` (`01` is the attempt), so results of different tasks no longer overwrite each other; the prompts in `docs/prompts.md` follow the same pattern.
+- `run.json` and the session debug export show for each Ollama call how many prompt tokens came from the server's cache and how long reading the prompt took (`cachedInputTokens`, `promptEvalMs`).
+- `agent.plan_in_final_message` (off by default, not measured yet) sends the agent's plan at the end of the request instead of in the system prompt, so a local server does not read the whole conversation again after every finished step.
 
 ### Changed
 - Infergenic: the context size you set in Refio is now sent with every request and wins over the daemon's own setting, like `num_ctx` for Ollama. Before, it was only used when the daemon gave none. With no size set, the daemon still decides; a daemon too old for this keeps its own window.
@@ -37,6 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local script files such as `npm.ps1` run in the PowerShell processes Refio starts (`RemoteSigned`), also where Windows blocks scripts by default. Unsigned scripts marked as downloaded from the internet stay blocked, and a group policy still applies.
 - `check_code` builds a project (Gradle, Maven, Cargo, `rustc`, `tsc`) only when you trust it; elsewhere it says the compiler step was not checked. Refio does not ask about trust for a Maven project or a build only in a subfolder, so build those through the terminal.
 - Terminal commands with unusual quoting ask more often, because a line whose arguments cannot be read for certain is no longer run without a prompt.
+- Settings > Models (IDE and TUI) is ordered Models, Presets, Model Selection. A preset is a list and an Apply button, and it fills the model slots only: which models are shown stays as you set it. `description` and `visibleModels` of your own presets in `config.yaml` are ignored.
+- File copies kept for undo and rewind are deleted together once a session has written no file for 30 days (`logs.retention_days`, `0` keeps everything). This includes older sessions at the first start. A session still in use keeps all of them; a long task still keeps those of its 100 newest writes.
+- Undo and rewind say before you confirm when some file copies were already deleted and the files may not go all the way back. `/changes` says so too, instead of claiming that nothing changed.
+- A model written without a provider goes to the same provider in Settings, in a subagent file and in a request: for example `glm-...` in a subagent file goes to Z.AI and `gemini-...` in Settings to Gemini, where both went to Ollama. A name with a tag (`gpt-oss:20b`) always goes to Ollama.
+- Long results of `grep_search`, `rag_search`, `find_usages` and `code_intelligence` are grouped by file and shortened with the number of omitted hits, without an extra model call.
+- Anthropic: the conversation and the tool definitions are cached between the calls of a turn, not only the start of the system prompt.
+- Less waiting on large projects and long sessions: file and text search skip excluded folders instead of walking through them, the TUI draws only the messages that changed, database connections are reused, API logs are indexed, and lists and semantic search no longer load texts they do not show.
+- `check_code` skips the project build once a build file changed since the project was opened, and says which one: such a build would run what the agent wrote there without your approval. Run it through the terminal instead.
 
 ### Fixed
 - IDE: the context bar follows a new context size of a provider as soon as you change it in Settings.
@@ -56,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored plan details and supporting evidence when reopening sessions.
 - Improved exact edits when the same text appears more than once and distinguished new verification errors from existing failures.
 - Kept file locks exclusive during cache eviction.
+- Reindexing documentation no longer loses the old index when the site cannot be read (untrusted certificate, no connection, an error page such as 404 or 503, a page without text). The source ends as failed with the reason, and its old pages stay searchable. `/docs-reindex` in the TUI replaces the old pages like Reindex in the IDE.
+- Applying a preset or picking a model that two providers list under the same name (for example Ollama and Infergenic) saves the provider you picked; before, nothing was saved although the preset was reported as applied.
+- TUI: the cursor in Settings > Models stays on its setting when the model list loads or is filtered.
+- Background jobs work when the Refio folder lies behind a symbolic link.
 
 ### Security
 - TUI: `--no-egress` and Ctrl+N now block network traffic. Before, they only changed the status. If you had switched the block on with Ctrl+N, switch it on again.
@@ -65,8 +79,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - File tools refuse to write inside `.git`, whose settings and hooks can run programs. This covers `save_to_file` of `http_request` and `llm_call` too.
 - The model can no longer set Refio's internal tool parameters, such as the mode a subagent runs in. Stopping a background process is refused in PLAN mode.
 - A project file can switch the read-only mode (`advanced.readOnlyMode`) on, never off. A value an earlier version took from a project file is dropped on the next start.
+- No-egress now also covers `@url:` references, documentation indexing from a URL, embeddings through Ollama and in the `@codebase` and `@docs` references, and refreshing the model lists. Scripts of an indexed page, terminal commands and MCP servers started as local programs can still use the network; `docs/config.md` lists the limits.
+- `@url:` no longer follows a redirect from another site to this machine or a private network. A move from `http` to `https` on the same host is followed.
+- Documentation indexing checks the certificate of an `https` site. A site whose certificate Java does not trust, such as one signed by a company's own authority, is no longer indexed and ends with the reason.
+- A project can no longer lead Refio out of its folder with symbolic links: instructions, rules, memory, skills, subagent files, saved images and the progress file of a long task are skipped or refused when they point outside, and file tools refuse a link whose target does not exist yet.
+- BLOCK and ASK rules for commands also hold when the program is named by its path, in quotes or with an escape (`/bin/rm`, `"rm"`, `\rm`). A project's own script such as `./bin/format` is not taken for the program that formats a disk.
+- `manage_subagent` creates, changes and deletes saved agent files only in AGENT mode; temporary agents work in every mode.
 
-## [0.0.2.5] - 2026-12-17
+## [0.0.2.6] - 2026-12-17
 
 ### Security
 - Headless runs no longer wait out the approval timeout: without `--auto-approve` a call that needs approval is refused at once and the turn goes on (ALLOW rules and approved prefixes still apply), and a `git` command the `--auto-approve` pattern matches is refused while the repository has hooks or settings that run a program. `run.json` records how each call got permission (`toolCallDetails[].approval`).

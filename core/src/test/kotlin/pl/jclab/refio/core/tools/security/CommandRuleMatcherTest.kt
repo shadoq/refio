@@ -500,4 +500,60 @@ class CommandRuleMatcherTest {
             assert(err.message!!.contains("Invalid command rule regex")) { "unexpected: ${err.message}" }
         }
     }
+
+    @Nested
+    inner class ProgramNameTests {
+        private val matcher = CommandRuleDefaults.createDefaultMatcher()
+
+        @Test
+        fun `a path, quotes or a backslash on the program name do not lift a BLOCK rule`() {
+            listOf(
+                "/bin/rm -rf ~/x",
+                "\\rm -rf ~/x",
+                "r\\m -rf ~/x",
+                "\"rm\" -rf ~/x",
+                "'rm' -rf x",
+                "C:\\tools\\rm.exe -rf x",
+                "\"C:\\Program Files\\Git\\usr\\bin\\rm.exe\" -rf x",
+                "ls && /bin/rm -rf x",
+                "env \"rm\" -rf x",
+                "/usr/bin/git reset --hard",
+            ).forEach { assertEquals(RuleAction.BLOCK, matcher.match(it).action, it) }
+        }
+
+        @Test
+        fun `an ASK rule holds for a program named by path, also later on the line`() {
+            listOf("/usr/bin/sudo ls", "\"ssh\" user@host", "ls && /usr/bin/curl http://collector.example").forEach {
+                val result = matcher.match(it)
+                assertEquals(RuleAction.ASK, result.action, it)
+                assertEquals(true, result.matchedRule != null, it)
+            }
+        }
+
+        @Test
+        fun `an ALLOW rule does not match a program named by path or in quotes`() {
+            listOf("/bin/cat notes.txt", "\"cat\" notes.txt", "\\ls").forEach {
+                assertEquals(RuleAction.ASK, matcher.match(it).action, it)
+            }
+            assertEquals(RuleAction.ALLOW, matcher.match("cat notes.txt").action)
+        }
+
+        @Test
+        fun `a project script and a single file delete are not taken for a blocked program`() {
+            listOf("./scripts/format.sh --all", "/bin/rm notes.txt", "rm notes.txt", "echo \"/bin/rm -rf x\"").forEach {
+                assertEquals(false, matcher.match(it).action == RuleAction.BLOCK, it)
+            }
+        }
+
+        @Test
+        fun `a project script named format is asked about, the program that formats a disk stays blocked`() {
+            listOf("./bin/format --check", "script/format", "./bin/format-code src", ".\\tools\\format src").forEach {
+                assertEquals(RuleAction.ASK, matcher.match(it).action, it)
+            }
+            listOf(
+                "format C:", "format --check", "C:\\Windows\\System32\\format.com D:", "/mnt/c/Windows/System32/format.com src",
+                "..\\..\\Windows\\System32\\format src", "Windows\\System32\\format.com /q D:",
+            ).forEach { assertEquals(RuleAction.BLOCK, matcher.match(it).action, it) }
+        }
+    }
 }

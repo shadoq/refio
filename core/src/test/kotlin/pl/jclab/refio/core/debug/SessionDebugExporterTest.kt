@@ -115,6 +115,17 @@ class SessionDebugExporterTest {
     }
 
     @Test
+    fun `api log entries carry the Ollama prompt stats`() {
+        val payload = """{"raw_last_chunk":{"prompt_eval_cached_count":8191,"prompt_eval_duration":55400000000}}"""
+        stub(apiLogs = listOf(apiLog().copy(responsePayload = payload)))
+
+        val log = exporter.export("t1", SessionDebugOptions.forLevel(DebugLevel.STANDARD)).apiLogs.single()
+
+        assertEquals(8191, log.cachedInputTokens)
+        assertEquals(55_400L, log.promptEvalMs)
+    }
+
+    @Test
     fun `toJson carries schemaVersion and session metrics`() {
         stub(task = task(tokensIn = 123))
         val json = exporter.toJson(exporter.export("t1", SessionDebugOptions.forLevel(DebugLevel.STANDARD)))

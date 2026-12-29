@@ -292,7 +292,7 @@ class DebugPanel(private val project: Project) : JBPanel<DebugPanel>(BorderLayou
 
             // Fetch API logs and statistics
             val recentLogs = try {
-                apiLogRepository.getRecentLogs(10)
+                apiLogRepository.getRecentLogSummaries(10)
             } catch (e: Exception) {
                 emptyList()
             }
@@ -416,7 +416,7 @@ class DebugPanel(private val project: Project) : JBPanel<DebugPanel>(BorderLayou
             // has no model column, so its own field is always empty and this row used to read "-"
             // even on a session that had just made a dozen calls. "Selected Model" below is the
             // dropdown choice, which is a different thing: it says what the next turn would use.
-            appendLine("| Model | ${lastUsedModel(session.id) ?: "-"} |")
+            appendLine("| Model (first call) | ${firstUsedModel(session.id) ?: "-"} |")
             appendLine("| Selected Model | $selectedModel |")
             appendLine("| Status | ${session.status.name} |")
             appendLine("| Created | ${formatTimestamp(session.createdAt)} |")
@@ -670,9 +670,9 @@ class DebugPanel(private val project: Project) : JBPanel<DebugPanel>(BorderLayou
 
         // ── 6. API Logs (session-scoped) ──
         val sessionApiLogs = if (session != null) {
-            try { apiLogRepository.findByTaskId(session.id) } catch (_: Exception) { emptyList() }
+            try { apiLogRepository.findSummariesByTaskId(session.id) } catch (_: Exception) { emptyList() }
         } else emptyList()
-        val globalApiLogs = try { apiLogRepository.getRecentLogs(10) } catch (_: Exception) { emptyList() }
+        val globalApiLogs = try { apiLogRepository.getRecentLogSummaries(10) } catch (_: Exception) { emptyList() }
 
         if (sessionApiLogs.isNotEmpty()) {
             appendLine("## Session API Logs (${sessionApiLogs.size} calls)")
@@ -780,17 +780,17 @@ class DebugPanel(private val project: Project) : JBPanel<DebugPanel>(BorderLayou
     }
 
     /**
-     * The model of the most recent API call this session made, or null when it made none. Same
+     * The model of the first API call this session made, or null when it made none. Same
      * derivation the run-document exporter uses, so the panel and `run.json` agree on what "the
      * model" means for a session.
      */
-    private fun lastUsedModel(sessionId: String): String? = try {
-        apiLogRepository.findByTaskId(sessionId).lastOrNull()?.let { "${it.provider}/${it.model}" }
+    private fun firstUsedModel(sessionId: String): String? = try {
+        apiLogRepository.findFirstModelUsed(sessionId)?.let { (provider, model) -> "$provider/$model" }
     } catch (_: Exception) {
         null
     }
 
-    private fun formatApiLogStatus(log: pl.jclab.refio.core.db.ApiLog): String {
+    private fun formatApiLogStatus(log: pl.jclab.refio.core.db.ApiLogSummary): String {
         val errorMessage = log.errorMessage
         val httpStatus = log.httpStatus
         return when {
@@ -833,10 +833,10 @@ class DebugPanel(private val project: Project) : JBPanel<DebugPanel>(BorderLayou
      * so long provider/model/source strings size instead of being hard-truncated.
      */
     private inner class ApiLogsTableModel : AbstractTableModel() {
-        private var rows: List<pl.jclab.refio.core.db.ApiLog> = emptyList()
+        private var rows: List<pl.jclab.refio.core.db.ApiLogSummary> = emptyList()
         private val columns = arrayOf("Time", "Source", "Provider", "Model", "In", "Out", "Lat", "Cost", "Status")
 
-        fun updateRows(newRows: List<pl.jclab.refio.core.db.ApiLog>) {
+        fun updateRows(newRows: List<pl.jclab.refio.core.db.ApiLogSummary>) {
             rows = newRows
             fireTableDataChanged()
         }
@@ -861,7 +861,7 @@ class DebugPanel(private val project: Project) : JBPanel<DebugPanel>(BorderLayou
             }
         }
 
-        private fun statusText(log: pl.jclab.refio.core.db.ApiLog): String {
+        private fun statusText(log: pl.jclab.refio.core.db.ApiLogSummary): String {
             val errorMessage = log.errorMessage
             val httpStatus = log.httpStatus
             return when {

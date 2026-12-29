@@ -268,7 +268,11 @@ data class DocumentationSource(
     val lastIndexed: Long?,
     val createdAt: Long,
     val updatedAt: Long
-)
+) {
+    /** Whether there are pages to search: also after a failed reindex, which keeps the old ones. */
+    val searchable: Boolean
+        get() = status == DocIndexingStatus.INDEXED || (status == DocIndexingStatus.FAILED && pagesIndexed > 0)
+}
 
 /**
  * Documentation statistics data class

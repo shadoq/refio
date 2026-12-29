@@ -11,8 +11,12 @@ import pl.jclab.refio.core.services.analysis.project.ProjectAnalysisReport
 import pl.jclab.refio.core.services.analysis.project.RichProjectAnalysisEngine
 import pl.jclab.refio.core.services.monitoring.GlobalMetrics
 import pl.jclab.refio.core.utils.AiIgnoreMatcher
+import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.*
 
@@ -46,16 +50,15 @@ class ProjectAnalyzerService(
         val cacheKey = buildCacheKey(projectRoot, includeContent)
         val now = System.currentTimeMillis()
         val ignoreMatcher = resolveIgnoreMatcher(projectRoot)
-        val lastModified = getProjectLastModified(projectRoot, ignoreMatcher)
 
         // Check cache - invalidate if TTL expired OR files have been modified
-        getCachedAnalysis(cacheKey, now, lastModified)?.let { return it }
+        getCachedAnalysis(cacheKey, now) { getProjectLastModified(projectRoot, ignoreMatcher) }?.let { return it }
 
         val mutex = analysisMutexes.computeIfAbsent(cacheKey) { Mutex() }
         return mutex.withLock {
             val lockedNow = System.currentTimeMillis()
             val lockedLastModified = getProjectLastModified(projectRoot, ignoreMatcher)
-            getCachedAnalysis(cacheKey, lockedNow, lockedLastModified)?.let { return@withLock it }
+            getCachedAnalysis(cacheKey, lockedNow) { lockedLastModified }?.let { return@withLock it }
 
             logger.info { "Starting project analysis: $projectRoot (single-flight)" }
 
@@ -113,14 +116,16 @@ class ProjectAnalyzerService(
     private fun getCachedAnalysis(
         cacheKey: String,
         now: Long,
-        lastModified: Long
+        lastModified: () -> Long
     ): ProjectAnalysis? {
         cache[cacheKey]?.let { (analysis, cacheTime, cachedLastModified) ->
             // Files that changed during a turn were changed by the agent itself, and re-walking the
             // whole tree after every edit only tells it what it just did - while making the TTL
             // useless in the one mode where analysis is requested every iteration.
-            val filesUnchanged = lastModified <= cachedLastModified || GlobalMetrics.isAgentTurnActive()
-            val isCacheValid = (now - cacheTime < cacheTTL) && filesUnchanged
+            // The project is only walked when the answer depends on it: not for an expired entry, and
+            // not during a turn.
+            val isCacheValid = (now - cacheTime < cacheTTL) &&
+                (GlobalMetrics.isAgentTurnActive() || lastModified() <= cachedLastModified)
             if (isCacheValid) {
                 logger.debug { "Using cached project analysis for $cacheKey (age=${(now - cacheTime) / 1000}s)" }
                 return analysis
@@ -140,21 +145,48 @@ class ProjectAnalyzerService(
         return try {
             var newest = 0L
             var checkedFiles = 0
+            var visitedFiles = 0
             val maxFilesToCheck = 100 // Limit for performance
 
-            Files.walk(projectRoot, 5) // Max depth 5 to cover deeper project structures
-                .filter { !it.isDirectory() }
-                .filter { path -> !ignoreMatcher.isIgnored(relativePath(projectRoot, path), isDirectory = false) }
-                .limit(maxFilesToCheck.toLong())
-                .forEach { path ->
-                    try {
-                        val modified = Files.getLastModifiedTime(path).toMillis()
-                        if (modified > newest) newest = modified
-                        checkedFiles++
-                    } catch (e: Exception) {
-                        // Skip files we can't read
+            Files.walkFileTree(
+                projectRoot,
+                emptySet(),
+                5, // Max depth 5 to cover deeper project structures
+                object : SimpleFileVisitor<Path>() {
+                    override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
+                        if (dir != projectRoot && ignoreMatcher.isIgnored(relativePath(projectRoot, dir), isDirectory = true)) {
+                            FileVisitResult.SKIP_SUBTREE
+                        } else {
+                            FileVisitResult.CONTINUE
+                        }
+
+                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        // Directories at the depth limit and links to directories arrive here too.
+                        if (file.isDirectory() ||
+                            ignoreMatcher.isIgnored(relativePath(projectRoot, file), isDirectory = false)
+                        ) {
+                            return FileVisitResult.CONTINUE
+                        }
+                        try {
+                            val modified = Files.getLastModifiedTime(file).toMillis()
+                            if (modified > newest) newest = modified
+                            checkedFiles++
+                        } catch (e: Exception) {
+                            // Skip files we can't read
+                        }
+                        visitedFiles++
+                        return if (visitedFiles < maxFilesToCheck) FileVisitResult.CONTINUE else FileVisitResult.TERMINATE
                     }
+
+                    // An ignored directory is skipped even when it cannot be opened.
+                    override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult =
+                        if (ignoreMatcher.isIgnored(relativePath(projectRoot, file), isDirectory = true)) {
+                            FileVisitResult.CONTINUE
+                        } else {
+                            throw exc
+                        }
                 }
+            )
 
             logger.debug { "Checked $checkedFiles files, newest modification: $newest" }
             newest

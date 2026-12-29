@@ -50,7 +50,8 @@ class SessionUndoService(
                 userMessageId = message.id,
                 preview = preview(message.content),
                 createdAt = message.createdAt,
-                files = seen.map { (path, kind) -> TurnFileChange(path, kind) }
+                files = seen.map { (path, kind) -> TurnFileChange(path, kind) },
+                incomplete = groups.any { it.ownerPosition == position && it.snapshots.isEmpty() },
             )
         }
     }
@@ -90,18 +91,22 @@ class SessionUndoService(
                 perTurn.getOrPut(position) { mutableListOf() } += fileDiff(path, before(snapshot), after)
             }
         }
+        val emptied = groups.filter { it.snapshots.isEmpty() }.map { it.ownerPosition }.toSet()
         // The output of a `!command` is a USER row but no request: it is a turn only when writes fall in it.
         val turns = history.userTurns
-            .filter { (position, message) -> message.isUserRequest() || perTurn[position] != null }
+            .filter { (position, message) -> message.isUserRequest() || perTurn[position] != null || position in emptied }
             .map { (position, message) ->
-                TurnChanges(message.id, preview(message.content), message.createdAt, perTurn[position].orEmpty())
+                TurnChanges(
+                    message.id, preview(message.content), message.createdAt, perTurn[position].orEmpty(),
+                    incomplete = position in emptied,
+                )
             }
         val session = byFile.mapNotNull { (path, writes) ->
             val first = before(writes.first().second)
             val last = current(path)
             if (first == last) null else fileDiff(path, first, last)
         }
-        return SessionChanges(turns, session)
+        return SessionChanges(turns, session, incomplete = emptied.isNotEmpty())
     }
 
     private fun fileDiff(path: String, before: String?, after: String?): FileDiff {
@@ -124,13 +129,19 @@ class SessionUndoService(
      * file is deleted when it did not exist yet. Shown to the user before [restoreToBefore].
      */
     fun planRestoreToBefore(taskId: String, fromMessageId: String): TurnRestorePlan {
-        val steps = earliestSnapshotsFrom(taskId, fromMessageId).map { snapshot ->
+        val groups = groupsFrom(taskId, fromMessageId)
+        val steps = earliestSnapshots(groups).map { snapshot ->
             FileRestoreStep(
                 path = snapshot.filePath,
                 action = if (snapshot.absent) FileRestoreAction.DELETE else FileRestoreAction.RESTORE
             )
         }
-        return TurnRestorePlan(taskId = taskId, fromMessageId = fromMessageId, files = steps)
+        return TurnRestorePlan(
+            taskId = taskId,
+            fromMessageId = fromMessageId,
+            files = steps,
+            incomplete = groups.any { it.snapshots.isEmpty() },
+        )
     }
 
     /**
@@ -141,7 +152,7 @@ class SessionUndoService(
     fun restoreToBefore(taskId: String, fromMessageId: String): TurnRestoreResult {
         val service = snapshotService
             ?: throw IllegalStateException("Restoring files requires project context")
-        val snapshots = earliestSnapshotsFrom(taskId, fromMessageId)
+        val snapshots = earliestSnapshots(groupsFrom(taskId, fromMessageId))
         if (snapshots.isEmpty()) {
             return TurnRestoreResult(emptyList(), emptyList(), emptyList(), backupSnapshotId = null)
         }
@@ -184,19 +195,22 @@ class SessionUndoService(
         }
     }
 
-    private fun earliestSnapshotsFrom(taskId: String, fromMessageId: String): List<Snapshot> {
+    private fun groupsFrom(taskId: String, fromMessageId: String): List<OwnedGroup> {
         val history = loadHistory(taskId)
         val pivot = history.pivot(fromMessageId)
+        return ownedGroups(taskId, history).filter { history.isAtOrAfter(it, pivot) }
+    }
+
+    private fun earliestSnapshots(groups: List<OwnedGroup>): List<Snapshot> {
         val earliest = LinkedHashMap<String, Snapshot>()
-        ownedGroups(taskId, history)
-            .filter { history.isAtOrAfter(it, pivot) }
-            .forEach { owned -> owned.snapshots.forEach { earliest.putIfAbsent(it.filePath, it) } }
+        groups.forEach { owned -> owned.snapshots.forEach { earliest.putIfAbsent(it.filePath, it) } }
         return earliest.values.toList()
     }
 
     /**
      * The task's tool snapshot groups, oldest first, each with the history position of the user
      * message it belongs to. Backups a restore took (no subtask) are left out: they are not a turn.
+     * A group without snapshots is a write whose file copies were deleted since.
      */
     private fun ownedGroups(taskId: String, history: TaskHistory): List<OwnedGroup> {
         val snapshotsByGroup = snapshotRepository.findByTaskId(taskId)
@@ -205,13 +219,7 @@ class SessionUndoService(
         return snapshotGroupRepository.findByTaskId(taskId)
             .filter { it.subtaskId != null }
             .sortedBy { it.createdAt }
-            .mapNotNull { group ->
-                val snapshots = snapshotsByGroup[group.id].orEmpty()
-                if (snapshots.isEmpty()) {
-                    return@mapNotNull null
-                }
-                OwnedGroup(group, history.ownerPosition(group), snapshots)
-            }
+            .map { group -> OwnedGroup(group, history.ownerPosition(group), snapshotsByGroup[group.id].orEmpty()) }
     }
 
     private fun loadHistory(taskId: String) = TaskHistory(chatMessageRepository.findByTaskId(taskId))
@@ -257,6 +265,8 @@ class SessionUndoService(
         val preview: String,
         val createdAt: Long,
         val files: List<TurnFileChange>,
+        /** Copies of files this turn changed were deleted since, so [files] may miss some. */
+        val incomplete: Boolean,
     ) {
         /** Only a turn whose tools changed files has anything to restore. */
         val restorable: Boolean get() = files.isNotEmpty()
@@ -284,15 +294,28 @@ class SessionUndoService(
         val preview: String,
         val createdAt: Long,
         val files: List<FileDiff>,
+        /** Copies this turn's writes left were deleted since, so [files] does not show all it did. */
+        val incomplete: Boolean = false,
     )
 
-    data class SessionChanges(val turns: List<TurnChanges>, val session: List<FileDiff>)
+    data class SessionChanges(
+        val turns: List<TurnChanges>,
+        val session: List<FileDiff>,
+        /** Some copies were deleted since: [session] starts from the oldest copy left. */
+        val incomplete: Boolean = false,
+    )
 
     enum class FileRestoreAction { RESTORE, DELETE }
 
     data class FileRestoreStep(val path: String, val action: FileRestoreAction)
 
-    data class TurnRestorePlan(val taskId: String, val fromMessageId: String, val files: List<FileRestoreStep>)
+    data class TurnRestorePlan(
+        val taskId: String,
+        val fromMessageId: String,
+        val files: List<FileRestoreStep>,
+        /** Copies taken from that message on were deleted since; show [INCOMPLETE_RESTORE_WARNING]. */
+        val incomplete: Boolean,
+    )
 
     data class TurnRestoreResult(
         val restoredFiles: List<String>,
@@ -304,7 +327,19 @@ class SessionUndoService(
         val success: Boolean get() = errors.isEmpty()
     }
 
-    private companion object {
-        const val PREVIEW_CHARS = 80
+    companion object {
+        private const val PREVIEW_CHARS = 80
+
+        /** Shown next to a turn whose file copies were deleted, in place of its files. */
+        const val COPIES_DELETED_NOTE = "copies of the changed files already deleted"
+
+        /** Why there is nothing to undo or to show although tools changed files in the session. */
+        const val COPIES_DELETED_REASON =
+            "the copies of the files this session changed were already deleted (logs.retention_days)"
+
+        /** What the user has to know before confirming a [TurnRestorePlan.incomplete] restore. */
+        const val INCOMPLETE_RESTORE_WARNING =
+            "Warning: some copies of files changed from this message on were already deleted.\n" +
+                "Those files will not go back to how they were before it."
     }
 }

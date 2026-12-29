@@ -229,4 +229,56 @@ class SubtaskRepositoryTest {
             }
         }
     }
+
+    @Nested
+    inner class NarrowStepQueryTests {
+
+        private fun step(order: Int, kind: SubtaskKind, status: TaskStatus): Subtask {
+            val created = repository.create(
+                taskId = "task-123", orderIndex = order, kind = kind,
+                description = "S$order", paramsJson = """{"path":"f$order"}""", status = status
+            )
+            repository.updateResult(created.id, result = "large output $order", summary = "large output $order")
+            return created
+        }
+
+        @Test
+        fun `latest steps come newest first, limited, without the excluded one or large texts`() {
+            createTestTask()
+            val first = step(1, SubtaskKind.READ_FILE, TaskStatus.SUCCESS)
+            val second = step(2, SubtaskKind.READ_FILE, TaskStatus.SUCCESS)
+            step(3, SubtaskKind.READ_FILE, TaskStatus.FAILED)
+            val current = step(4, SubtaskKind.READ_FILE, TaskStatus.SUCCESS)
+
+            val latest = repository.findLatestSteps("task-123", current.id, limit = 2, status = TaskStatus.SUCCESS)
+
+            assertEquals(listOf(second.id, first.id), latest.map { it.id })
+            assertEquals("""{"path":"f2"}""", latest.first().paramsJson)
+            assertNull(latest.first().result)
+            assertNull(latest.first().summary)
+        }
+
+        @Test
+        fun `latest steps can be restricted to kinds`() {
+            createTestTask()
+            val run = step(1, SubtaskKind.RUN_CODE, TaskStatus.FAILED)
+            step(2, SubtaskKind.READ_FILE, TaskStatus.SUCCESS)
+
+            val latest = repository.findLatestSteps("task-123", "none", kinds = listOf(SubtaskKind.RUN_CODE))
+
+            assertEquals(listOf(run.id), latest.map { it.id })
+        }
+
+        @Test
+        fun `failures and successful writes leave out successful reads`() {
+            createTestTask()
+            val write = step(1, SubtaskKind.CREATE_NEW_FILE, TaskStatus.SUCCESS)
+            step(2, SubtaskKind.READ_FILE, TaskStatus.SUCCESS)
+            val failedRead = step(3, SubtaskKind.READ_FILE, TaskStatus.FAILED)
+
+            val found = repository.findFailuresAndSuccessfulWrites("task-123", listOf(SubtaskKind.CREATE_NEW_FILE))
+
+            assertEquals(listOf(write.id, failedRead.id), found.map { it.id })
+        }
+    }
 }

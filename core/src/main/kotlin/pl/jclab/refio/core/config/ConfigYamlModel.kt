@@ -111,6 +111,7 @@ data class ModelDefaultsConfig(
     val decision: String? = null
 )
 
+/** [description] and [visibleModels] are still read from older files, but nothing uses them. */
 @Serializable
 data class ModelPresetConfig(
     val name: String,

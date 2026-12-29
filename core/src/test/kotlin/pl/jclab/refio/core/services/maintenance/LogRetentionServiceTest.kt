@@ -4,13 +4,20 @@ import org.jetbrains.exposed.sql.batchInsert
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.db.AgentEventsTable
 import pl.jclab.refio.core.db.ApiLogsTable
+import pl.jclab.refio.core.db.SnapshotGroupsTable
+import pl.jclab.refio.core.db.SnapshotsTable
+import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.repositories.AgentEventSqlRepository
 import pl.jclab.refio.core.db.repositories.ApiLogRepository
+import pl.jclab.refio.core.db.repositories.SnapshotGroupRepository
+import pl.jclab.refio.core.db.repositories.SnapshotRepository
+import pl.jclab.refio.core.db.repositories.TaskRepository
 import pl.jclab.refio.testutil.TestDatabase
 import java.nio.file.Files
 import java.nio.file.Path
@@ -48,6 +55,7 @@ class LogRetentionServiceTest {
     private fun service() = LogRetentionService(
         apiLogRepository = ApiLogRepository(),
         agentEventRepository = AgentEventSqlRepository(db.database),
+        snapshotRepository = SnapshotRepository(),
         logDir = logDir,
         retentionDays = { retentionDays },
         clock = { now },
@@ -85,6 +93,21 @@ class LogRetentionServiceTest {
 
     private fun agentEventCount() = transaction { AgentEventsTable.selectAll().count() }
 
+    /** A task with one file snapshot for each of [agesDays]. */
+    private fun snapshots(taskId: String, vararg agesDays: Double) {
+        TaskRepository().create(name = taskId, mode = TaskMode.AGENT, projectId = "p", projectPath = "/p", id = taskId)
+        agesDays.forEach { age ->
+            val group = SnapshotGroupRepository().create(taskId, subtaskId = "step")
+            val snapshot = SnapshotRepository().create(taskId, group.id, "a.txt", "text", "hash")
+            transaction {
+                SnapshotGroupsTable.update({ SnapshotGroupsTable.id eq group.id }) { it[createdAt] = ago(age) }
+                SnapshotsTable.update({ SnapshotsTable.id eq snapshot.id }) { it[createdAt] = ago(age) }
+            }
+        }
+    }
+
+    private fun snapshotCount(taskId: String) = SnapshotRepository().countByTaskId(taskId)
+
     private fun logFile(name: String, ageDays: Double): Path = logDir.resolve(name).also {
         Files.writeString(it, "12:00:00.000 [main] INFO  Refio - started")
         Files.setLastModifiedTime(it, FileTime.fromMillis(ago(ageDays)))
@@ -118,11 +141,13 @@ class LogRetentionServiceTest {
         retentionDays = 0
         apiLogs(1, ageDays = 400.0)
         agentEvent(ageDays = 400.0)
+        snapshots("t1", 400.0)
         val rolled = logFile("refio-cli.2025-10-01.0.log", ageDays = 400.0)
 
         val report = service().sweep()
 
         assertEquals(RetentionReport(0, 0, 0), report)
+        assertEquals(1, snapshotCount("t1"), "switching retention off keeps every snapshot too")
         assertEquals(1, apiLogCount())
         assertEquals(1, agentEventCount())
         assertTrue(Files.exists(rolled))
@@ -160,11 +185,25 @@ class LogRetentionServiceTest {
         apiLogs(3, ageDays = 9.0)
         agentEvent(ageDays = 9.0)
         logFile("refio-cli.2026-12-01.0.log", ageDays = 9.0)
+        snapshots("t1", 9.0, 8.0)
 
         val first = service().sweep()
         val second = service().sweep()
 
-        assertEquals(RetentionReport(3, 1, 1), first)
+        assertEquals(RetentionReport(3, 1, 1, 2), first)
         assertEquals(RetentionReport(0, 0, 0), second, "the IDE and the CLI both sweep the same database")
+    }
+
+    @Test
+    fun `snapshots of a task go together, once its last write is older than the retention period`() {
+        snapshots("finished", 30.0, 7.1)
+        snapshots("in-use", 30.0, 6.9)
+
+        val report = service().sweep()
+
+        assertEquals(2, report.snapshotsDeleted)
+        assertEquals(0, snapshotCount("finished"))
+        assertEquals(2, SnapshotGroupRepository().findByTaskId("finished").size, "the trace that lets a later rewind say it is incomplete")
+        assertEquals(2, snapshotCount("in-use"), "undo needs the first write too, however old")
     }
 }

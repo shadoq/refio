@@ -155,6 +155,62 @@ class PathSandboxTest {
         assertTrue(result.startsWith(tempDir.toRealPath()))
     }
 
+    @Test
+    fun `a link whose target does not exist yet cannot create a file outside the project`(@TempDir outside: Path) {
+        Assumptions.assumeTrue(isSymlinkSupported(), "Symlinks not supported")
+        val target = outside.resolve("created-by-the-tool")
+        val link = Files.createSymbolicLink(tempDir.resolve("notes.txt"), target)
+
+        for (candidate in listOf(sandbox, PathSandbox(tempDir) { true })) {
+            assertThrows(SecurityException::class.java) { candidate.validatePath(link) }
+            assertThrows(SecurityException::class.java) { candidate.revalidateBeforeIO(link) }
+            assertThrows(SecurityException::class.java) { candidate.requireWritable(link) }
+        }
+    }
+
+    @Test
+    fun `a parent folder linking to a missing place outside the project is refused`(@TempDir outside: Path) {
+        Assumptions.assumeTrue(isSymlinkSupported(), "Symlinks not supported")
+        val link = Files.createSymbolicLink(tempDir.resolve("docs"), outside.resolve("not-there-yet"))
+        val file = link.resolve("new.txt")
+
+        for (candidate in listOf(sandbox, PathSandbox(tempDir) { true })) {
+            assertThrows(SecurityException::class.java) { candidate.validatePath(file) }
+            assertThrows(SecurityException::class.java) { candidate.revalidateBeforeIO(file) }
+            assertThrows(SecurityException::class.java) { candidate.requireWritable(file) }
+        }
+    }
+
+    @Test
+    fun `a missing target inside the project is still a link and refused by default`() {
+        Assumptions.assumeTrue(isSymlinkSupported(), "Symlinks not supported")
+        val link = Files.createSymbolicLink(tempDir.resolve("alias.txt"), tempDir.resolve("later.txt"))
+
+        assertThrows(SecurityException::class.java) { sandbox.validatePath(link) }
+        assertThrows(SecurityException::class.java) { sandbox.revalidateBeforeIO(link) }
+    }
+
+    @Test
+    fun `links that form a loop are refused`() {
+        Assumptions.assumeTrue(isSymlinkSupported(), "Symlinks not supported")
+        val first = tempDir.resolve("first")
+        val second = tempDir.resolve("second")
+        Files.createSymbolicLink(first, second)
+        Files.createSymbolicLink(second, first)
+
+        assertThrows(SecurityException::class.java) { sandbox.validatePath(first) }
+    }
+
+    @Test
+    fun `a new file in a new folder is still allowed`() {
+        val file = tempDir.resolve("new-folder/new.txt")
+        val expected = tempDir.toRealPath().resolve("new-folder/new.txt")
+
+        assertEquals(expected, sandbox.validatePath(file))
+        sandbox.revalidateBeforeIO(expected)
+        sandbox.requireWritable(expected)
+    }
+
     private fun isSymlinkSupported(): Boolean {
         val target = tempDir.resolve("symlink-target.txt")
         val link = tempDir.resolve("symlink-link")

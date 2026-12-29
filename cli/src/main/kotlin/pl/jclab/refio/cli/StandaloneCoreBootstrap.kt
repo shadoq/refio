@@ -9,6 +9,8 @@ import pl.jclab.refio.core.context.providers.ClipboardContextProvider
 import pl.jclab.refio.core.context.providers.UrlContextProvider
 import pl.jclab.refio.core.context.providers.standalone.*
 import pl.jclab.refio.core.project.StandaloneProjectHandle
+import pl.jclab.refio.core.security.NetworkPolicy
+import pl.jclab.refio.core.security.UrlPolicy
 import pl.jclab.refio.core.security.ProjectTrust
 import pl.jclab.refio.core.security.ProjectTrustDecision
 import pl.jclab.refio.core.security.ProjectTrustService
@@ -110,26 +112,6 @@ class StandaloneCoreBootstrap(
         appRouter.configService.loadFromYamlIfMissing()
         appRouter.configService.initializeDefaults()
 
-        // 5. Context providers — non-IDE subset only
-        //    Note: Most providers (GitDiff, GitCommit, File, Folder, etc.) depend on
-        //    IntelliJ APIs and are excluded from the :core module.
-        //    Only ClipboardContextProvider and UrlContextProvider are available.
-        ContextProviderRegistry.providerFactory = { _ ->
-            buildList {
-                add(ClipboardContextProvider())
-                add(UrlContextProvider())
-                // Standalone providers — no IntelliJ dependency
-                add(StandaloneFileContextProvider())
-                add(StandaloneFolderContextProvider())
-                add(StandaloneGitDiffContextProvider())
-                add(StandaloneGitCommitContextProvider())
-                add(StandaloneGrepSearchContextProvider())
-                add(StandaloneCodebaseContextProvider())
-                add(StandaloneDocsContextProvider())
-            }
-        }
-        ContextProviderRegistry.initialize(isIdeEnvironment = false)
-
         // 6. The project's own commands (hooks, verify.command, MCP servers from its config file,
         //    the verification of its build) run only when the user trusts the project. Attached
         //    before the project router reads its config, so nothing of it runs before the decision.
@@ -147,6 +129,29 @@ class StandaloneCoreBootstrap(
         )
         projectRouter.initialize(dbPath)
         this.projectRouter = projectRouter
+
+        // Context providers — non-IDE subset only. Registered after the project router: the ones
+        // that reach the network read the no-egress setting from its config.
+        //    Note: Most providers (GitDiff, GitCommit, File, Folder, etc.) depend on
+        //    IntelliJ APIs and are excluded from the :core module.
+        //    Only ClipboardContextProvider and UrlContextProvider are available.
+        val projectConfig = projectRouter.configService
+        ContextProviderRegistry.providerFactory = { _ ->
+            buildList {
+                add(ClipboardContextProvider())
+                val networkPolicy = NetworkPolicy(projectConfig)
+                add(UrlContextProvider(networkPolicyFor = { networkPolicy }, urlPolicy = UrlPolicy.withConfig(projectConfig)))
+                // Standalone providers — no IntelliJ dependency
+                add(StandaloneFileContextProvider())
+                add(StandaloneFolderContextProvider())
+                add(StandaloneGitDiffContextProvider())
+                add(StandaloneGitCommitContextProvider())
+                add(StandaloneGrepSearchContextProvider())
+                add(StandaloneCodebaseContextProvider(projectConfig))
+                add(StandaloneDocsContextProvider(projectConfig))
+            }
+        }
+        ContextProviderRegistry.initialize(isIdeEnvironment = false)
 
         if (backgroundJob) {
             require(trustOverride == false)

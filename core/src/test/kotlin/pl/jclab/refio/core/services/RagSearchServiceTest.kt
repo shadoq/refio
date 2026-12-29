@@ -3,6 +3,7 @@ package pl.jclab.refio.core.services
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.db.IndexChunk
 import pl.jclab.refio.core.db.IndexFile
 import pl.jclab.refio.core.db.RagContentType
+import pl.jclab.refio.core.db.repositories.ChunkLocation
+import pl.jclab.refio.core.db.repositories.EmbeddingVector
 import pl.jclab.refio.core.db.repositories.RagRepository
 import pl.jclab.refio.core.services.rag.RagSearchConfig
 import java.nio.ByteBuffer
@@ -53,20 +56,24 @@ class RagSearchServiceTest {
     }
 
     private fun createEmbeddingRecord(id: Int, chunkId: Int, vector: FloatArray) =
-        pl.jclab.refio.core.db.Embedding(
-            id = id,
-            chunkId = chunkId,
-            model = model,
-            vector = serializeVector(vector),
-            dimensions = vector.size,
-            createdAt = System.currentTimeMillis()
-        )
+        EmbeddingVector(id = id, chunkId = chunkId, vector = serializeVector(vector))
+
+    private fun location(chunk: IndexChunk) =
+        ChunkLocation(chunk.id, chunk.fileId, chunk.startLine, chunk.endLine, chunk.contentHash)
+
+    private fun stubChunks(vararg chunks: IndexChunk) {
+        every { ragRepository.getChunkLocations(any(), any()) } returns chunks.map(::location)
+        every { ragRepository.getChunkContents(any(), any()) } answers {
+            val ids = secondArg<List<Int>>()
+            chunks.filter { it.id in ids }.associate { it.id to it.content }
+        }
+    }
 
     private fun createChunk(id: Int, fileId: Int, content: String) = IndexChunk(
         id = id,
         fileId = fileId,
         content = content,
-        contentHash = "hash-$id",
+        contentHash = "hash-of-$content",
         startLine = 1,
         endLine = 10,
         startChar = null,
@@ -80,7 +87,7 @@ class RagSearchServiceTest {
         id = id,
         fileId = fileId,
         content = content,
-        contentHash = "hash-$id",
+        contentHash = "hash-of-$content",
         startLine = startLine,
         endLine = endLine,
         startChar = null,
@@ -161,7 +168,7 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
+            stubChunks(
                 createChunk(1, 1, "relevant code")
             )
             every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
@@ -233,7 +240,7 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
+            stubChunks(
                 createChunk(1, 1, "code A"),
                 createChunk(2, 2, "code B"),
                 createChunk(3, 3, "code C")
@@ -273,7 +280,7 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
+            stubChunks(
                 createChunk(1, 1, "code A"),
                 createChunk(2, 2, "code B")
             )
@@ -315,7 +322,7 @@ class RagSearchServiceTest {
                 ragRepository.getEmbeddingsBatch(projectRoot, model, null, 0, 500)
             } returns embeddings
 
-            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
+            stubChunks(
                 createChunk(1, 1, "relevant content")
             )
             every { ragRepository.getFilesBatch(any(), any()) } returns listOf(
@@ -355,7 +362,7 @@ class RagSearchServiceTest {
                 createEmbeddingRecord(1, 1, unitVector(0, dims)),  // similarity = 1.0
                 createEmbeddingRecord(2, 2, unitVector(0, dims))   // similarity = 1.0 (identical)
             )
-            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
+            stubChunks(
                 createChunk(1, 1, "IDENTICAL CONTENT"),
                 createChunk(2, 2, "IDENTICAL CONTENT")
             )
@@ -390,7 +397,7 @@ class RagSearchServiceTest {
                 createEmbeddingRecord(1, 1, floatArrayOf(1f, 1f, 0f)),  // similarity 1.0 (outer)
                 createEmbeddingRecord(2, 2, floatArrayOf(1f, 0f, 0f))   // similarity ~0.707 (inner)
             )
-            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
+            stubChunks(
                 createChunkRanged(1, 1, "outer region text", startLine = 1, endLine = 100),
                 createChunkRanged(2, 1, "inner method text", startLine = 10, endLine = 20)
             )
@@ -425,7 +432,7 @@ class RagSearchServiceTest {
                 createEmbeddingRecord(1, 1, floatArrayOf(1f, 1f, 0f)),
                 createEmbeddingRecord(2, 2, floatArrayOf(1f, 0f, 0f))
             )
-            every { ragRepository.getChunksBatch(any(), any()) } returns listOf(
+            stubChunks(
                 createChunkRanged(1, 1, "first method", startLine = 1, endLine = 20),
                 createChunkRanged(2, 1, "second method", startLine = 30, endLine = 50)
             )
@@ -452,7 +459,7 @@ class RagSearchServiceTest {
         private fun similarityVector(cosine: Float): FloatArray =
             floatArrayOf(cosine, sqrt(1f - cosine * cosine), 0f)
 
-        private fun stubEmbeddings(records: List<pl.jclab.refio.core.db.Embedding>) {
+        private fun stubEmbeddings(records: List<EmbeddingVector>) {
             every { ragRepository.countEmbeddings(projectRoot, model, any()) } returns records.size
             every { ragRepository.getEmbeddingsBatch(projectRoot, model, any(), any(), any()) } answers {
                 val afterId = arg<Int>(3)
@@ -462,10 +469,13 @@ class RagSearchServiceTest {
         }
 
         private fun stubChunkAndFileLookup(requested: MutableList<List<Int>>, fileIdOf: (Int) -> Int = { it }) {
-            every { ragRepository.getChunksBatch(any(), capture(requested)) } answers {
+            every { ragRepository.getChunkLocations(any(), capture(requested)) } answers {
                 secondArg<List<Int>>().map { id ->
-                    createChunkRanged(id, fileIdOf(id), "content $id", startLine = id * 10, endLine = id * 10 + 5)
+                    location(createChunkRanged(id, fileIdOf(id), "content $id", startLine = id * 10, endLine = id * 10 + 5))
                 }
+            }
+            every { ragRepository.getChunkContents(any(), any()) } answers {
+                secondArg<List<Int>>().associateWith { id -> "content $id" }
             }
             every { ragRepository.getFilesBatch(any(), any()) } answers {
                 secondArg<List<Int>>().map { id -> createFile(id, "file$id.kt") }
@@ -517,6 +527,9 @@ class RagSearchServiceTest {
             )
 
             assertEquals(listOf(1, 2, 3, 4, 5), results.map { it.chunkId })
+            assertEquals((1..5).map { "content $it" }, results.map { it.content })
+            // Text is read once, for the returned chunks only.
+            verify(exactly = 1) { ragRepository.getChunkContents(any(), listOf(1, 2, 3, 4, 5)) }
         }
 
         @Test

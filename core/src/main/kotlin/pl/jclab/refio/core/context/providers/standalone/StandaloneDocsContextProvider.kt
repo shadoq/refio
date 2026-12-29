@@ -2,11 +2,11 @@ package pl.jclab.refio.core.context.providers.standalone
 
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.context.*
-import pl.jclab.refio.core.db.DocIndexingStatus
 import pl.jclab.refio.core.db.DocSourceType
 import pl.jclab.refio.core.db.repositories.ConfigRepository
 import pl.jclab.refio.core.db.repositories.DocumentationRepository
 import pl.jclab.refio.core.db.repositories.RagRepository
+import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.services.*
 import pl.jclab.refio.core.services.rag.RagSearchConfig
 import pl.jclab.refio.core.logging.dualLogger
@@ -39,7 +39,7 @@ class StandaloneDocsContextProvider(
     override suspend fun loadSubmenuItems(args: LoadSubmenuItemsArgs): List<ContextSubmenuItem> {
         val projectRoot = args.project as? String ?: return emptyList()
         if (projectRoot.isEmpty()) return emptyList()
-        val sources = getDocSources(projectRoot).filter { it.status == DocIndexingStatus.INDEXED }
+        val sources = getDocSources(projectRoot).filter { it.searchable }
         return sources.map { source ->
             val name = if (source.sourceType == DocSourceType.FILE) source.filePath?.let { Paths.get(it).fileName?.toString() } ?: source.url else source.title ?: source.url
             ContextSubmenuItem(id = source.id.toString(), title = name, description = "${source.pagesIndexed} pages | ${source.url}")
@@ -106,8 +106,8 @@ class StandaloneDocsContextProvider(
     private fun embeddingProviderFor(providerId: String): EmbeddingProvider =
         embeddingProviders.computeIfAbsent(providerId.lowercase()) { id ->
             when (id) {
-                "openai" -> OpenAIEmbeddingProvider()
-                else -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT))
+                "openai" -> OpenAIEmbeddingProvider(NetworkPolicy(configService))
+                else -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT), NetworkPolicy(configService))
             }
         }
 

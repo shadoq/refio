@@ -10,6 +10,49 @@ import kotlin.io.path.*
 
 private val logger = dualLogger("PathSandbox")
 
+/** More links than this in one path is taken for a loop. */
+private const val MAX_LINK_HOPS = 40
+
+/**
+ * Where [path] really leads: every symbolic link is followed, also one whose target does not exist
+ * yet (writing through such a link creates the target). The part that does not exist is kept as
+ * written; existing paths get their real form (e.g. macOS /var -> /private/var).
+ *
+ * @throws SecurityException if the links form a loop
+ */
+internal fun resolveLinks(path: Path, hops: Int = 0): Path {
+    if (path.exists()) {
+        return try {
+            path.toRealPath()
+        } catch (_: Exception) {
+            path
+        }
+    }
+    val parent = path.parent ?: return path
+    val realParent = resolveLinks(parent, hops)
+    when (path.fileName.toString()) {
+        "." -> return realParent
+        ".." -> return realParent.parent ?: realParent
+    }
+    val entry = realParent.resolve(path.fileName)
+    if (!Files.isSymbolicLink(entry)) return entry
+    if (hops >= MAX_LINK_HOPS) throw SecurityException("Too many symbolic links: $path")
+    return resolveLinks(realParent.resolve(Files.readSymbolicLink(entry)), hops + 1)
+}
+
+/**
+ * Whether a file the project itself supplies (instructions, memory, skills, agents) may be read or
+ * written: with every link followed it lies inside [projectRoot] and outside git's own folder. A
+ * cloned repository can ship any of these as a link to a file of the user's machine.
+ */
+internal fun staysInProject(projectRoot: Path, path: Path): Boolean = try {
+    val root = resolveLinks(projectRoot.toAbsolutePath())
+    val real = resolveLinks(path.toAbsolutePath())
+    real.startsWith(root) && root.relativize(real).none { it.toString().equals(".git", ignoreCase = true) }
+} catch (e: SecurityException) {
+    false
+}
+
 /**
  * Security sandbox for file operations
  * Restricts all file operations to project working directory
@@ -40,8 +83,10 @@ class PathSandbox(
     fun validatePath(path: Path, followSymlinks: Boolean = true): Path {
         val normalizedPath = path.normalize().toAbsolutePath()
         if (normalizedRoot in jobRoots) {
-            require(normalizedPath.startsWith(normalizedRoot))
-            val parts = normalizedRoot.relativize(normalizedPath)
+            // The caller may name the tree through a link above it (macOS /var -> /private/var).
+            val writtenRoot = if (normalizedPath.startsWith(normalizedRoot)) normalizedRoot else projectRoot.normalize()
+            require(normalizedPath.startsWith(writtenRoot))
+            val parts = writtenRoot.relativize(normalizedPath)
             require(parts.none {
                 val name = it.toString().trimEnd('.', ' ').lowercase()
                 name in protectedNames || (java.io.File.separatorChar == '\\' && '~' in name) || name.startsWith(".env.") || ':' in name
@@ -50,9 +95,9 @@ class PathSandbox(
         }
         val allowSymlinks = allowSymlinksProvider()
 
-        // Resolve parent chain to real path for consistent comparison on platforms
-        // where system paths contain symlinks (e.g. macOS /var -> /private/var)
-        val comparablePath = resolveComparablePath(normalizedPath)
+        // Resolve the links for consistent comparison on platforms where system paths contain
+        // them (e.g. macOS /var -> /private/var)
+        val comparablePath = resolveLinks(normalizedPath)
 
         if (!comparablePath.startsWith(normalizedRoot)) {
             throw SecurityException(
@@ -110,6 +155,13 @@ class PathSandbox(
             if (!allowSymlinksProvider()) {
                 rejectSymlinks(normalized)
             }
+            // A link whose target does not exist yet is invisible to the ancestor check below.
+            val destination = resolveLinks(normalized)
+            if (!destination.startsWith(normalizedRoot)) {
+                throw SecurityException(
+                    "Path leads outside sandbox: $path (real: $destination, sandbox: $normalizedRoot)"
+                )
+            }
             val realAncestor = try {
                 ancestor.toRealPath()
             } catch (e: Exception) {
@@ -147,8 +199,10 @@ class PathSandbox(
      * @throws SecurityException if the path belongs to git
      */
     fun requireWritable(path: Path) {
-        val real = resolveComparablePath(path.normalize().toAbsolutePath())
-        if (!real.startsWith(normalizedRoot)) return // outside the project: refused by validatePath
+        val real = resolveLinks(path.normalize().toAbsolutePath())
+        if (!real.startsWith(normalizedRoot)) {
+            throw SecurityException("Path outside sandbox: $path (real: $real, sandbox: $normalizedRoot)")
+        }
         // File systems of Windows and macOS ignore case, and Windows drops trailing dots and spaces.
         if (normalizedRoot.relativize(real).any { it.toString().trimEnd('.', ' ').equals(".git", ignoreCase = true) }) {
             throw SecurityException("Files of git itself (.git) cannot be written by a tool: $path")
@@ -189,54 +243,20 @@ class PathSandbox(
     }
 
     private fun rejectSymlinks(originalPath: Path) {
-        if (Files.exists(originalPath) && Files.isSymbolicLink(originalPath)) {
+        // isSymbolicLink looks at the link itself, so a link whose target does not exist counts too.
+        if (Files.isSymbolicLink(originalPath)) {
             throw SecurityException("Symbolic links are not allowed for security reasons: $originalPath")
         }
 
         var current = originalPath.parent
-        val realRoot = normalizedRoot
         while (current != null) {
-            val currentComparable = resolveComparablePath(current)
-            if (!currentComparable.startsWith(realRoot)) break
-            if (Files.exists(current) && Files.isSymbolicLink(current)) {
+            val holder = current.parent
+            // Only links that sit in the project count; system links above it are followed.
+            if (holder != null && Files.isSymbolicLink(current) && resolveLinks(holder).startsWith(normalizedRoot)) {
                 throw SecurityException("Path contains symbolic link in parent directory: $current")
             }
-            if (currentComparable == realRoot) break
-            current = current.parent
-        }
-    }
-
-    /**
-     * Resolve a path for consistent comparison with normalizedRoot.
-     * For existing paths, resolves the existing parent chain to real path
-     * (handles platform symlinks like macOS /var -> /private/var).
-     * For non-existing paths, resolves the existing ancestor to real path
-     * and appends the remaining relative portion.
-     */
-    private fun resolveComparablePath(path: Path): Path {
-        if (path.exists()) {
-            return try {
-                path.toRealPath()
-            } catch (_: Exception) {
-                path
-            }
-        }
-        // For non-existent paths, resolve the nearest existing ancestor
-        var existing = path.parent
-        val remaining = mutableListOf(path.fileName)
-        while (existing != null && !existing.exists()) {
-            remaining.add(0, existing.fileName)
-            existing = existing.parent
-        }
-        if (existing == null) return path
-        return try {
-            var result = existing.toRealPath()
-            for (part in remaining) {
-                result = result.resolve(part)
-            }
-            result
-        } catch (_: Exception) {
-            path
+            if (resolveLinks(current) == normalizedRoot) break
+            current = holder
         }
     }
 

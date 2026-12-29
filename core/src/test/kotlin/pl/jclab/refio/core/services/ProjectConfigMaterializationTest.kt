@@ -316,4 +316,20 @@ class ProjectConfigMaterializationTest {
 
         assertEquals(0, appScopedService.materializeProjectConfig())
     }
+
+    @Test
+    fun `an untrusted project chooses its model, a cloud one included`() {
+        writeProjectConfig("ui:\n  selectedModel: \"openai/gpt-4.1\"\n")
+        val loader = HierarchicalConfigLoader.getInstance(projectRoot, trustProvider = { false })
+        val service = newService()
+        service.initializeDefaults()
+
+        service.materializeProjectConfig()
+
+        assertEquals("openai/gpt-4.1", loader.getUiSelectedModel())
+        assertEquals(
+            "openai/gpt-4.1",
+            ConfigRepository().get(ConfigKeys.UI_SELECTED_MODEL.key, ConfigScope.PROJECT, projectId = projectId)?.value,
+        )
+    }
 }

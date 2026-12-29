@@ -2,6 +2,7 @@ package pl.jclab.refio.core.services
 
 import kotlinx.coroutines.withTimeout
 import pl.jclab.refio.core.db.RagContentType
+import pl.jclab.refio.core.db.repositories.ChunkLocation
 import pl.jclab.refio.core.db.repositories.RagRepository
 import pl.jclab.refio.core.services.monitoring.GlobalMetrics
 import pl.jclab.refio.core.services.rag.BM25Scorer
@@ -246,12 +247,14 @@ class RagSearchService(
             return emptyList()
         }
 
-        val chunksMap = ragRepository.getChunksBatch(projectRoot, chunkIdsAboveThreshold).associateBy { it.id }
+        // Ranking works on chunk locations; text is loaded only for the chunks that are returned.
+        val chunksMap = ragRepository.getChunkLocations(projectRoot, chunkIdsAboveThreshold).associateBy { it.id }
         val fileIds = chunksMap.values.map { it.fileId }.distinct()
         val filesMap = ragRepository.getFilesBatch(projectRoot, fileIds).associateBy { it.id }
 
         logger.debug { "Prefetched ${chunksMap.size} chunks and ${filesMap.size} files" }
 
+        val contentHashes = HashMap<Int, String>()
         val results = chunkIdsAboveThreshold.mapNotNull { chunkId ->
             try {
                 val chunk = chunksMap[chunkId]
@@ -268,16 +271,8 @@ class RagSearchService(
 
                 val similarity = similarityByChunkId[chunkId] ?: return@mapNotNull null
 
-                RagSearchResult(
-                    chunkId = chunk.id,
-                    fileId = file.id,
-                    filePath = file.filePath,
-                    content = chunk.content,
-                    startLine = chunk.startLine,
-                    endLine = chunk.endLine,
-                    similarity = similarity,
-                    contentType = file.contentType
-                )
+                contentHashes[chunk.id] = chunk.contentHash
+                toResult(chunk, file, similarity)
             } catch (e: Exception) {
                 logger.error(e) { "Failed to build result for chunk $chunkId" }
                 null
@@ -289,8 +284,8 @@ class RagSearchService(
                 projectRoot = projectRoot,
                 results = results,
                 similarityByChunkId = similarityByChunkId,
-                chunksMap,
                 filesMap = filesMap,
+                contentHashes = contentHashes,
                 config = config
             )
         } else {
@@ -305,8 +300,12 @@ class RagSearchService(
                 "Results above threshold: ${results.size}/$totalEmbeddings"
         }
 
-        val topResults = dedupeRedundantRegions(finalResults)
+        val ranked = dedupeRedundantRegions(finalResults, contentHashes)
             .take(config.topK)
+        val contents = ragRepository.getChunkContents(projectRoot, ranked.map { it.chunkId })
+        val topResults = ranked.mapNotNull { result ->
+            contents[result.chunkId]?.let { result.copy(content = it) }
+        }
 
         logger.info {
             "Search completed: ${topResults.size} results " +
@@ -327,17 +326,22 @@ class RagSearchService(
      * same file either has identical text or fully contains its line range (the kept one already
      * carries that content). Distinct regions and adjacent context chunks survive untouched.
      */
-    private fun dedupeRedundantRegions(results: List<RagSearchResult>): List<RagSearchResult> {
+    private fun dedupeRedundantRegions(
+        results: List<RagSearchResult>,
+        contentHashes: Map<Int, String>
+    ): List<RagSearchResult> {
         val kept = mutableListOf<RagSearchResult>()
         for (candidate in results.sortedByDescending { it.similarity }) {
-            val redundant = kept.any { k -> isRedundantWith(kept = k, candidate = candidate) }
+            val redundant = kept.any { k ->
+                contentHashes[k.chunkId] == contentHashes[candidate.chunkId] ||
+                    isRedundantWith(kept = k, candidate = candidate)
+            }
             if (!redundant) kept.add(candidate)
         }
         return kept
     }
 
     private fun isRedundantWith(kept: RagSearchResult, candidate: RagSearchResult): Boolean {
-        if (kept.content == candidate.content) return true
         if (kept.filePath != candidate.filePath) return false
         val keptStart = kept.startLine ?: return false
         val keptEnd = kept.endLine ?: return false
@@ -449,13 +453,12 @@ class RagSearchService(
             .take(config.topK)
     }
 
-    @Suppress("UNUSED_PARAMETER")
     private fun addContextChunks(
         projectRoot: String,
         results: List<RagSearchResult>,
         similarityByChunkId: Map<Int, Float>,
-        _chunksMap: Map<Int, pl.jclab.refio.core.db.IndexChunk>,
         filesMap: Map<Int, pl.jclab.refio.core.db.IndexFile>,
+        contentHashes: MutableMap<Int, String>,
         config: RagSearchConfig
     ): List<RagSearchResult> {
         if (results.isEmpty()) return results
@@ -472,7 +475,7 @@ class RagSearchService(
 
         if (candidateChunkIds.isEmpty()) return results
 
-        val contextChunks = ragRepository.getChunksBatch(projectRoot, candidateChunkIds)
+        val contextChunks = ragRepository.getChunkLocations(projectRoot, candidateChunkIds)
             .filter { topFileIds.contains(it.fileId) }
 
         if (contextChunks.isEmpty()) return results
@@ -481,20 +484,25 @@ class RagSearchService(
             val similarity = similarityByChunkId[chunk.id] ?: return@mapNotNull null
             val file = filesMap[chunk.fileId] ?: return@mapNotNull null
 
-            RagSearchResult(
-                chunkId = chunk.id,
-                fileId = file.id,
-                filePath = file.filePath,
-                content = chunk.content,
-                startLine = chunk.startLine,
-                endLine = chunk.endLine,
-                similarity = similarity,
-                contentType = file.contentType
-            )
+            contentHashes[chunk.id] = chunk.contentHash
+            toResult(chunk, file, similarity)
         }
 
         return (results + contextResults).distinctBy { it.chunkId }
     }
+
+    /** A result whose text is filled in once it is known to be returned. */
+    private fun toResult(chunk: ChunkLocation, file: pl.jclab.refio.core.db.IndexFile, similarity: Float) =
+        RagSearchResult(
+            chunkId = chunk.id,
+            fileId = file.id,
+            filePath = file.filePath,
+            content = "",
+            startLine = chunk.startLine,
+            endLine = chunk.endLine,
+            similarity = similarity,
+            contentType = file.contentType
+        )
 
     private fun contextThreshold(config: RagSearchConfig): Float =
         (config.similarityThreshold * CONTEXT_THRESHOLD_FACTOR).coerceAtLeast(0.0f)

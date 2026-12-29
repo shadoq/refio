@@ -75,9 +75,8 @@ object DatabaseFactory {
             // recently connected database the default, and the default must stay the main one.
             val immediate = if (isFileDatabase(dbPath)) connect(jdbcUrl, immediateWrites = true) else null
 
-            // Connect via Exposed with per-connection PRAGMA setup.
-            // synchronous, busy_timeout, foreign_keys are per-connection settings —
-            // they MUST be set on every new connection, not just once.
+            // synchronous, busy_timeout, foreign_keys are per-connection settings, so every
+            // connection the pool opens gets them.
             val database = connect(jdbcUrl, immediateWrites = false)
 
             // Configure transaction retry behavior
@@ -151,25 +150,28 @@ object DatabaseFactory {
     }
 
     /**
-     * An Exposed database on [jdbcUrl] that sets the per-connection PRAGMAs. With [immediateWrites]
-     * the first transaction of each connection begins with `BEGIN IMMEDIATE` instead of a deferred
-     * `BEGIN`; run its transactions through [immediateTransaction].
+     * An Exposed database on [jdbcUrl] that reuses its connections (see [SqliteConnectionPool]) and
+     * sets the per-connection PRAGMAs on each new one. With [immediateWrites] the first transaction
+     * on a borrowed connection begins with `BEGIN IMMEDIATE` instead of a deferred `BEGIN`; run its
+     * transactions through [immediateTransaction].
      */
     internal fun connect(jdbcUrl: String, immediateWrites: Boolean): Database =
-        Database.connect(
-            url = jdbcUrl,
-            driver = "org.sqlite.JDBC",
-            setupConnection = { connection ->
+        Database.connect(connectionPool(jdbcUrl, immediateWrites))
+
+    /**
+     * Every connection to an in-memory or URI database may be a database of its own, so those are
+     * not kept between transactions.
+     */
+    internal fun connectionPool(jdbcUrl: String, immediateWrites: Boolean = false): SqliteConnectionPool =
+        SqliteConnectionPool(
+            jdbcUrl = jdbcUrl,
+            immediateWrites = immediateWrites,
+            maxIdle = if (isFileDatabase(jdbcUrl.removePrefix("jdbc:sqlite:"))) SqliteConnectionPool.DEFAULT_MAX_IDLE else 0,
+            setup = { connection ->
                 connection.createStatement().use { stmt ->
                     stmt.execute("PRAGMA synchronous=NORMAL")
                     stmt.execute("PRAGMA busy_timeout=10000")
                     stmt.execute("PRAGMA foreign_keys=ON")
-                }
-                if (immediateWrites) {
-                    // Read by sqlite-jdbc when Exposed turns auto-commit off, which is where it
-                    // issues the BEGIN of each transaction.
-                    connection.unwrap(SQLiteConnection::class.java).connectionConfig.transactionMode =
-                        SQLiteConfig.TransactionMode.IMMEDIATE
                 }
             }
         )
@@ -204,8 +206,8 @@ object DatabaseFactory {
 
     /**
      * A transaction on [db] (opened by [connect] with `immediateWrites`) that holds the write lock
-     * from its BEGIN. Exposed opens a new connection for each transaction and each retry, and
-     * sqlite-jdbc issues the BEGIN when Exposed turns auto-commit off, so opening the connection is
+     * from its BEGIN. Exposed borrows a connection for each transaction and each retry, and
+     * sqlite-jdbc issues the BEGIN when Exposed turns auto-commit off, so getting the connection is
      * what waits for the lock. The connection is then switched back to deferred: sqlite-jdbc begins
      * the next transaction right after COMMIT, and an IMMEDIATE one there could wait for another
      * process's writer, or fail, after our data was already committed.

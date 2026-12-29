@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.file.Files
+import kotlin.coroutines.CoroutineContext
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 
@@ -95,6 +96,9 @@ class GrepSearchTool(
             var filesSearched = 0
             var filesSkipped = 0
             var longLinesSkipped = 0
+            // Result paths are relative to the project root, resolved once for all files.
+            val projectRoot = sandbox.resolve(".")
+            val callContext = currentCoroutineContext()
 
             // Single-file mode: skip the walk, agents often pass a concrete file path here.
             // The "Not a directory" rejection cost a whole turn for a trivial intent mismatch.
@@ -103,7 +107,7 @@ class GrepSearchTool(
                 if (limits.shouldExcludeFile(fileName)) {
                     return ToolResult.error("File extension excluded by safety limits: $fileName")
                 }
-                val outcome = searchInFile(path, contentRegex, results)
+                val outcome = searchInFile(path, contentRegex, results, projectRoot, callContext)
                 if (outcome.fileSkipped) filesSkipped++
                 longLinesSkipped += outcome.longLinesSkipped
                 filesSearched = 1
@@ -121,42 +125,24 @@ class GrepSearchTool(
                     filePattern
                 }
                 val fileRegex = globToRegex(effectiveFilePattern)
-                var limitReached = false
 
-                Files.walk(path, limits.maxSearchDepth).use { stream ->
-                    val iterator = stream
-                        .filter { filePath ->
-                            val relativePath = try {
-                                path.relativize(filePath)
-                            } catch (e: Exception) {
-                                filePath
-                            }
-                            relativePath.none { segment ->
-                                limits.shouldExcludeDirectory(segment.toString())
-                            }
-                        }
-                        .filter { filePath ->
-                            java.nio.file.Files.isRegularFile(filePath, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
-                                (java.nio.file.Files.isSymbolicLink(filePath) && sandbox.isPathAllowed(filePath) && filePath.isRegularFile())
-                        }
-                        .filter { fileRegex.matches(it.fileName.toString()) }
-                        .iterator()
+                walkPruned(path, limits.maxSearchDepth, limits) walk@{ file ->
+                    val isSearchable =
+                        Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+                            (Files.isSymbolicLink(file) && sandbox.isPathAllowed(file) && file.isRegularFile())
+                    val fileName = file.fileName.toString()
+                    if (!isSearchable || !fileRegex.matches(fileName)) return@walk true
 
-                    while (iterator.hasNext() && !limitReached) {
-                        val file = iterator.next()
-                        val fileName = file.fileName.toString()
-
-                        if (limits.shouldExcludeFile(fileName)) {
-                            logger.debug { "Skipping excluded file: $fileName (blacklisted extension)" }
-                            continue
-                        }
-
-                        filesSearched++
-                        val outcome = searchInFile(file, contentRegex, results)
-                        if (outcome.fileSkipped) filesSkipped++
-                        longLinesSkipped += outcome.longLinesSkipped
-                        if (results.isSaturated()) limitReached = true
+                    if (limits.shouldExcludeFile(fileName)) {
+                        logger.debug { "Skipping excluded file: $fileName (blacklisted extension)" }
+                        return@walk true
                     }
+
+                    filesSearched++
+                    val outcome = searchInFile(file, contentRegex, results, projectRoot, callContext)
+                    if (outcome.fileSkipped) filesSkipped++
+                    longLinesSkipped += outcome.longLinesSkipped
+                    !results.isSaturated()
                 }
             } else {
                 logger.warn { "Unsupported path type: $pathStr (not file or directory)" }
@@ -237,13 +223,15 @@ class GrepSearchTool(
         val longLinesSkipped: Int = 0
     )
 
-    private suspend fun searchInFile(
+    private fun searchInFile(
         file: java.nio.file.Path,
         contentRegex: Regex,
-        results: HitCollector
+        results: HitCollector,
+        projectRoot: java.nio.file.Path,
+        callContext: CoroutineContext
     ): FileScanOutcome {
         // Stop promptly when the turn is cancelled or the call ran out of its time budget.
-        currentCoroutineContext().ensureActive()
+        callContext.ensureActive()
 
         val fileSize = Files.size(file)
         if (fileSize > limits.maxFileSize) {
@@ -254,7 +242,7 @@ class GrepSearchTool(
         try {
             val content = Files.readString(file)
             val lines = content.lines()
-            val relativePath = sandbox.resolve(".").relativize(file).toString()
+            val relativePath = projectRoot.relativize(file).toString()
             for ((index, line) in lines.withIndex()) {
                 if (line.length > MAX_SEARCHABLE_LINE_CHARS) {
                     // Matching is scanned from every start offset, so an unanchored pattern over a

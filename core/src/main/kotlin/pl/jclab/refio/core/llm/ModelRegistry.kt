@@ -20,6 +20,7 @@ import pl.jclab.refio.core.llm.adapters.ZAIAdapter
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.services.monitoring.GlobalMetrics
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.security.NetworkPolicy
 
 private val logger = dualLogger("ModelRegistry")
 
@@ -172,8 +173,9 @@ private fun listModelsTimeoutFor(provider: String): Long = when (provider) {
  * the call is captured next to the adapter that owns the engine.
  *
  * Returns null when the provider did not answer in time (the caller then keeps its previous list).
+ * Throws [NoEgressViolationException] before any request when no-egress forbids this provider.
  */
-private suspend fun listModelsAndClose(
+internal suspend fun listModelsAndClose(
     provider: String,
     configService: pl.jclab.refio.core.services.ConfigService?
 ): List<ModelConfig>? {
@@ -201,11 +203,23 @@ private suspend fun listModelsAndClose(
     }
 
     return try {
+        configService?.let { assertModelListingAllowed(provider, adapter, NetworkPolicy(it)) }
         withTimeoutOrNull(listModelsTimeoutFor(provider)) { listModels() }
     } finally {
         withContext(NonCancellable) {
             runCatching { adapter.close() }
         }
+    }
+}
+
+/** The same rule as for a conversation: only a local provider on a local endpoint passes no-egress. */
+private fun assertModelListingAllowed(provider: String, adapter: Any, networkPolicy: NetworkPolicy) {
+    val source = "$provider model list"
+    when (adapter) {
+        is OllamaAdapter -> networkPolicy.assertRemoteEgressAllowed(source, adapter.endpoint())
+        is LMStudioAdapter -> networkPolicy.assertRemoteEgressAllowed(source, adapter.endpoint())
+        is InfergenicAdapter -> networkPolicy.assertLoopbackEgressAllowed(source, adapter.endpoint())
+        else -> networkPolicy.assertEgressAllowed(source, "$provider API")
     }
 }
 
@@ -228,32 +242,22 @@ private fun getCachedModelsIfFresh(now: Long = System.currentTimeMillis()): List
  * @param default Default provider if inference fails (default: "ollama")
  * @return Inferred provider name
  */
-fun inferProvider(model: String, default: String = "ollama"): String {
-    return when {
-        // OpenRouter format: "provider/model"
-        model.contains("/") -> "openrouter"
+fun inferProvider(model: String, default: String = "ollama"): String =
+    // OpenRouter format: "provider/model"
+    if (model.contains("/")) "openrouter" else providerOfBareModel(model, default)
 
-        // OpenAI models
-        model.startsWith("gpt-") || model.startsWith("o1") -> "openai"
-
-        // Z.AI models
-        model.startsWith("glm-") -> "zai"
-
-        // Anthropic models
-        model.startsWith("claude-") -> "anthropic"
-
-        // Google Gemini models
-        model.startsWith("gemini-") || model.contains("google/gemini") || model.contains("gemini") -> "gemini"
-
-        // LM Studio models (local, OpenAI-compatible)
-        model.startsWith("lmstudio/") -> "lmstudio"
-
-        // Ollama format: "model:tag" or just "model"
-        model.contains(":") -> "ollama"
-
-        // Default to configured default
-        else -> default
-    }
+/**
+ * The provider of a model written without one, judged by its name; [default] when the name tells
+ * nothing. The one rule for settings, subagent files and requests.
+ */
+fun providerOfBareModel(model: String, default: String = "ollama"): String = when {
+    // Only Ollama writes a tag after the name ("gpt-oss:20b"), so it comes before the families.
+    model.contains(":") -> "ollama"
+    model.startsWith("gpt-") || model.startsWith("o1") || model.startsWith("o3") -> "openai"
+    model.startsWith("glm-") -> "zai"
+    model.startsWith("claude-") -> "anthropic"
+    model.startsWith("gemini-") -> "gemini"
+    else -> default
 }
 
 /**
