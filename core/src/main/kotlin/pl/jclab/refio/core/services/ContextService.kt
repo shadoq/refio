@@ -865,7 +865,11 @@ class ContextService(
                     messages = allMessages,
                     maxTokens = conversationBudget,
                     contentResolver = { msg ->
-                        if (msg.role == MessageRole.TOOL) ToolOutputFormatting.conversationContent(msg, previewLimit) else msg.content
+                        when (msg.role) {
+                            MessageRole.TOOL -> ToolOutputFormatting.conversationContent(msg, previewLimit)
+                            MessageRole.ASSISTANT -> conversationContextBuilder.assistantPromptText(msg)
+                            else -> msg.content
+                        }
                     },
                     agentInstanceId = agentInstanceId
                 )

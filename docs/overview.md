@@ -358,7 +358,7 @@ ConversationSummaryService
 Conversation tail brought back to ~45% of the budget, conversation continues
 ```
 
-**Configuration:** triggers when the uncompressed tail exceeds 80% of the conversation budget, in every mode (`ConversationSummaryService.SUMMARY_THRESHOLD_RATIO = 0.80`, target `SUMMARY_TARGET_RATIO = 0.45`, `MIN_KEEP_RECENT_MESSAGES = 4`). `TurnLoopConfig` has no compaction fields. Building a context preview never compacts (`allowSummarization = false`), and a failed compaction falls back to the uncompacted history instead of dropping the project context (`ContextService`).
+**Configuration:** triggers when the uncompressed tail exceeds 80% of the conversation budget, in every mode (`ConversationSummaryService.SUMMARY_THRESHOLD_RATIO = 0.80`, target `SUMMARY_TARGET_RATIO = 0.45`, `MIN_KEEP_RECENT_MESSAGES = 4`). The length counts what the prompt carries, the arguments of tool calls included, and a call is summarized together with its results. When the bulk is still among the recent messages (a large file just written) the summary waits until it is not. `TurnLoopConfig` has no compaction fields. Building a context preview never compacts (`allowSummarization = false`), and a failed compaction falls back to the uncompacted history instead of dropping the project context (`ContextService`).
 
 #### 2. Prompt Caching
 

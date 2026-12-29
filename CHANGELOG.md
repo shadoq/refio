@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Applying a preset or picking a model that two providers list under the same name (for example Ollama and Infergenic) saves the provider you picked; before, nothing was saved although the preset was reported as applied.
 - TUI: the cursor in Settings > Models stays on its setting when the model list loads or is filtered.
 - Background jobs work when the Refio folder lies behind a symbolic link.
+- Long turns no longer outgrow the context window after the model writes a large file: the length that decides when a conversation is summarized now counts the arguments of tool calls, a call is summarized together with its result instead of being kept for good, and a summary is not written while it would free next to nothing.
 
 ### Security
 - TUI: `--no-egress` and Ctrl+N now block network traffic. Before, they only changed the status. If you had switched the block on with Ctrl+N, switch it on again.

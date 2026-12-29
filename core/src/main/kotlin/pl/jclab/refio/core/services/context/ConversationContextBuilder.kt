@@ -313,6 +313,19 @@ class ConversationContextBuilder {
     }
 
     /**
+     * Everything an assistant message puts into the prompt: its text and its tool calls. The
+     * arguments of a call are sent again with every request and can be the bulk of it, since a
+     * file the model writes is one argument. Empty when the message is not sent at all.
+     */
+    fun assistantPromptText(msg: ChatMessage): String {
+        val sent = convertChatMessageToLLMMessage(msg, { it.content }) ?: return ""
+        return buildString {
+            append(sent.content)
+            sent.toolCalls.forEach { append(it.name).append(it.argumentsJson) }
+        }
+    }
+
+    /**
      * Convert ChatMessage to LLMMessage for AgentTurnLoop.
      * Tool messages always use summarized/compact content.
      *
