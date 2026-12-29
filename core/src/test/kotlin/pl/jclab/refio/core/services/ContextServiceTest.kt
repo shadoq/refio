@@ -1057,6 +1057,44 @@ class ContextServiceTest {
             coVerify(exactly = 1) { summarizer.ensureSummaryIfNeeded(any(), any(), any(), any(), any()) }
         }
 
+        private suspend fun sizeTheSummarizerSees(message: ChatMessage): Int {
+            val history = listOf(MockFactory.createChatMessage(id = "u", taskId = "task-1"), message)
+            setupStandardMocks(messages = history)
+            val summarizer = mockk<ConversationSummaryService>()
+            val resolver = slot<(ChatMessage) -> String>()
+            coEvery { summarizer.ensureSummaryIfNeeded(any(), any(), any(), capture(resolver), any()) } returns history
+
+            serviceWithSummarizer(summarizer).buildAgentTurnMessages(taskId = "task-1", projectRoot = projectRoot)
+
+            return resolver.captured(message).length
+        }
+
+        // A file the model writes travels in the arguments of its call and is sent again with every
+        // later request. Counting only the text beside it hid 19k tokens of one such file, so the
+        // conversation outgrew the window without ever being compacted.
+        @Test
+        fun `the arguments of a tool call count towards the length of the conversation`() = runTest {
+            val file = "x".repeat(60_000)
+            val call = MockFactory.createChatMessage(id = "a", taskId = "task-1", role = MessageRole.ASSISTANT, content = "")
+                .copy(toolCalls = listOf(ToolCallData(id = "c1", name = "create_new_file", arguments = "{\"content\":\"$file\"}")))
+
+            assertTrue(sizeTheSummarizerSees(call) >= file.length)
+        }
+
+        // Without native tool calls the reply is a JSON envelope that repeats the call; the prompt
+        // carries its response text and the call once, so the envelope must not be counted as well.
+        @Test
+        fun `a reply that repeats its call as JSON counts the call once`() = runTest {
+            val file = "x".repeat(60_000)
+            val arguments = "{\"content\":\"$file\"}"
+            val call = MockFactory.createChatMessage(
+                id = "a", taskId = "task-1", role = MessageRole.ASSISTANT,
+                content = "{\"response\":\"Writing the page\",\"actions\":[{\"tool\":\"create_new_file\",\"arguments\":$arguments}]}"
+            ).copy(toolCalls = listOf(ToolCallData(id = "c1", name = "create_new_file", arguments = arguments)))
+
+            assertTrue(sizeTheSummarizerSees(call) in file.length..file.length + 200)
+        }
+
         // A context-panel refresh only renders what WOULD be sent. Letting it compact means an
         // idle user watching the panel pays for weak-model calls and finds summary rows appearing
         // in a conversation nobody advanced.

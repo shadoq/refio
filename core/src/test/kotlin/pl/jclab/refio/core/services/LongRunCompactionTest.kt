@@ -130,6 +130,38 @@ class LongRunCompactionTest {
         assertTrue(orphans.isEmpty(), "tool results visible without their call: $orphans")
     }
 
+    // Every compaction is a model call of up to a minute. A large file just written is among the
+    // messages that always stay, so compacting the few small ones before it would pay for that call,
+    // free next to nothing and have to be repeated one step later.
+    @Test
+    fun `a large file just written is compacted once, when it is no longer recent`() = runTest {
+        val sizes = { m: ChatMessage -> m.content + m.toolCalls.orEmpty().joinToString("") { it.arguments } }
+        fun compactions() = repo.findHistoryForInvocation(taskId, null).count { builder.isConversationSummary(it) }
+        suspend fun compact() = service.ensureSummaryIfNeeded(
+            taskId = taskId, messages = repo.findHistoryForInvocation(taskId, null), maxTokens = 17_500, contentResolver = sizes
+        )
+        fun step(id: String, arguments: String) {
+            repo.create(
+                taskId = taskId, role = MessageRole.ASSISTANT, content = "",
+                toolCalls = listOf(ToolCallData(id = id, name = "tool", arguments = arguments))
+            )
+            repo.create(taskId = taskId, role = MessageRole.TOOL, content = "done $id", toolCallId = id)
+        }
+
+        step("plan", "{}")
+        step("write", "x".repeat(64_000))
+        compact()
+        step("check", "{}")
+        compact()
+        assertEquals(0, compactions(), "the file is still recent, nothing worth compacting")
+
+        step("run", "{}")
+        compact()
+        step("fix", "{}")
+        compact()
+        assertEquals(1, compactions(), "the file must be compacted once it is no longer recent")
+    }
+
     @Test
     fun `next summary carries the previous one`() = runTest {
         addIterations(1..20)

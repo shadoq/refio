@@ -58,9 +58,10 @@ class ConversationSummaryService(
 
     /**
      * @param contentResolver maps a ChatMessage to the string that will actually appear in the
-     *   LLM prompt. Default uses `msg.content` (raw stored value), but callers that compress
-     *   tool results before sending — see ContextService.resolveToolConversationContent — must
-     *   pass a resolver so the trigger reflects realistic prompt size, not raw DB content.
+     *   LLM prompt, the arguments of its tool calls included. Default uses `msg.content` (raw
+     *   stored value), but callers that compress tool results before sending or send tool calls
+     *   (see ContextService.buildAgentTurnMessages) must pass a resolver so the trigger reflects
+     *   realistic prompt size, not raw DB content.
      *   Without this a 95k-char read_file dump in TOOL.content counts as ~24k tokens even
      *   though only ~256 tokens (1024-char truncation) reach the LLM.
      */
@@ -120,13 +121,24 @@ class ConversationSummaryService(
         }
 
         // Never cut between a tool call and its results: a kept result whose call was summarized
-        // away reaches the model as an answer to a question it never sees.
+        // away reaches the model as an answer to a question it never sees. The results go with the
+        // call; only when they are among the recent messages does the call stay with them. Leaving
+        // it every time would keep a large file in the conversation for good.
+        while (summarizeCount < maxSummarizable && messagesSinceSummary[summarizeCount].role == MessageRole.TOOL) {
+            accumulated += tokensPerMessage[summarizeCount]
+            summarizeCount++
+        }
         while (summarizeCount > 0 && messagesSinceSummary[summarizeCount].role == MessageRole.TOOL) {
             accumulated -= tokensPerMessage[summarizeCount - 1]
             summarizeCount--
         }
 
         if (summarizeCount == 0) return messages
+
+        // The bulk can sit in the recent messages that always stay (a large file just written).
+        // Compacting the little before them costs a model call, frees about what the summary takes
+        // and has to be repeated a step later, so wait until the bulk is no longer recent.
+        if (accumulated < minOf(SUMMARY_MAX_TOKENS, tokensToReduce / 4)) return messages
 
         val toSummarize = messagesSinceSummary.take(summarizeCount)
 
