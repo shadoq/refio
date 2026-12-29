@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file web app in ONE `app_bug_sentry_model_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Build **“BUG SENTRY”** - issue tracker - SPA with routes:
@@ -19,6 +19,6 @@ FEATURES
 - Toasts + empty states + skeletons
 
 DELIVERABLE
-Single index.html.
+Single app_bug_sentry_model_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_bug_sentry_model_01.html` in the project root.

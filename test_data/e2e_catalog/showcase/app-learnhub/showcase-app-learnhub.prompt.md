@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_learnhub_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“LEARNHUB”** - course catalog + course + lesson - SPA routes:
@@ -21,6 +21,6 @@ https://source.unsplash.com/featured/1200x900?data,learning
 https://source.unsplash.com/featured/1200x900?ai,education
 
 DELIVERABLE
-Single index.html.
+Single app_learnhub_{{MODEL_ID}}_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_learnhub_{{MODEL_ID}}_01.html` in the project root.

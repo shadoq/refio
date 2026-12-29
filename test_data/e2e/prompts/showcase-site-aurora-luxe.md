@@ -1,12 +1,12 @@
 Create a production-ready, visually stunning **single-file** website in ONE
-`web_aurora_model.html` using only **HTML + CSS + Vanilla JS**.
+`web_aurora_luxe_model_01.html` using only **HTML + CSS + Vanilla JS**.
 
 GOAL
 Build a single-page website for fictional brand:
 **“AURORA LUXE TRAVEL”** - ultra-premium concierge trips.
 
 TECH (STRICT)
-- One file: web_aurora_model.html only
+- One file: web_aurora_luxe_model_01.html only
 - Inline <style> and <script>
 - No external JS/CSS libraries, no build tools
 - Remote images only (Unsplash Source)
@@ -61,7 +61,7 @@ FEATURE POLISH (MUST)
 - SEO meta + OG + inline SVG favicon
 
 DELIVERABLE
-Return a single `web_aurora_model.html` file content only.
+Return a single `web_aurora_luxe_model_01.html` file content only.
 
 QUALITY BAR
 Must look like a high-end luxury brand landing page.

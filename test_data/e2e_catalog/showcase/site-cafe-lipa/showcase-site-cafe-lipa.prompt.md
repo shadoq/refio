@@ -1,5 +1,5 @@
 Create a modern, sales-oriented website for the Polish cafe "Pod Lipą" as a single
-self-contained file `site-cafe_{{MODEL_ID}}_01.html` (HTML + CSS + JavaScript inline; no frameworks or external
+self-contained file `site-cafe_lipa_{{MODEL_ID}}_01.html` (HTML + CSS + JavaScript inline; no frameworks or external
 libraries).
 
 The visible site content and copy must be in Polish (it is a Polish cafe); keep code identifiers
@@ -18,4 +18,4 @@ Include:
 - a footer with schema.org structured data (JSON-LD).
 
 Add Open Graph meta tags, a favicon, semantic markup and aria-labels. Deliver everything in the
-one file `site-cafe_{{MODEL_ID}}_01.html`.
+one file `site-cafe_lipa_{{MODEL_ID}}_01.html`.

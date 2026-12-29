@@ -1,4 +1,4 @@
-Create a production-ready single-file website in one `web_luma_architect_model.html` (HTML/CSS/Vanilla JS).
+Create a production-ready single-file website in one `web_luma_architect_model_01.html` (HTML/CSS/Vanilla JS).
 
 GOAL
 Portfolio for **“LUMINA ARCHITECTS”** with gallery-first design.

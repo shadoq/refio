@@ -4,4 +4,4 @@ hits a wall or itself, the game ends. Implement keyboard controls for player mov
 CPU-controlled snake mode that automatically searches for food. Add the three game modes: human vs
 human, cpu vs human, 4 cpu (4cpu players). Display the score and the elapsed time during gameplay. Include a start menu
 and game over screen. Allow restarting the game with a keypress. Use file name
-"snake4cpu_model.html".
+"snake4cpu_model_01.html".

@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_mealcraft_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“MEALCRAFT”** - recipes + weekly plan + shopping list - SPA routes:
@@ -22,6 +22,6 @@ https://source.unsplash.com/featured/1200x900?salad,bowl
 https://source.unsplash.com/featured/1200x900?breakfast,healthy
 
 DELIVERABLE
-Single index.html.
+Single app_mealcraft_{{MODEL_ID}}_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_mealcraft_{{MODEL_ID}}_01.html` in the project root.

@@ -1,4 +1,4 @@
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file website in one `web_museum_night_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Event landing for **“ARTIFACT: Museum Night”** - ticketed (no payment).
@@ -34,6 +34,6 @@ Hero: https://source.unsplash.com/featured/2400x1400?museum,night
 
 FEATURE POLISH
 Active nav, reveals, accessible modals, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_museum_night_{{MODEL_ID}}_01.html only.
 
-Save the result as `index.html` in the project root.
+Save the result as `web_museum_night_{{MODEL_ID}}_01.html` in the project root.

@@ -1,5 +1,5 @@
 Create a polished, working CHIP-8 emulator and visual debugger in one self-contained file:
-chip8_model_01.html.
+chip8_advanced_model_01.html.
 
 Use inline HTML, CSS and JavaScript only: no libraries, CDNs, external assets, backend or network requests.
 It must work offline via file://.
@@ -169,5 +169,5 @@ Avoid unbounded loops and rebuilding all memory/disassembly per instruction.
 Verify offline startup, demo execution, key release, pause, stepping, breakpoint resume and repeatable reset.
 Do not claim browser or external ROM tests passed unless actually run.
 
-Deliver exactly chip8_model_01.html, complete and functional, with no placeholders or omitted code.
+Deliver exactly chip8_advanced_model_01.html, complete and functional, with no placeholders or omitted code.
 If attachments are unavailable, output the entire HTML in one code block.

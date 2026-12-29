@@ -9,4 +9,4 @@ Win by flagging all mines without mistakes.
 Include reset and difficulty selection.
 Use basic icons or colors to represent numbers and flags.
 
-All production code in one file name "minesweeper_model_01.html".
+All production code in one file name "minesweeper_classic_model_01.html".

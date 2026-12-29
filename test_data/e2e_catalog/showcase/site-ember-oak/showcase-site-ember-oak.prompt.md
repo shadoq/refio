@@ -1,4 +1,4 @@
-Create a production-ready single-file website in one `web_ember_oak_{{MODEL_ID}}.html` (HTML+CSS+Vanilla JS only).
+Create a production-ready single-file website in one `web_ember_oak_{{MODEL_ID}}_01.html` (HTML+CSS+Vanilla JS only).
 
 GOAL
 Single-page for **“EMBER & OAK”** - specialty coffee + subscription.

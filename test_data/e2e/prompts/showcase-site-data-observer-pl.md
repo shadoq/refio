@@ -40,4 +40,4 @@ Strona powinna być nowoczesna, prosta, czytelna i bazować na czerni, bieli ora
 
 Wygeneruj na tej podstawie nową wersję landing page w HTML (lub w React/Tailwind),
 zachowując minimalistyczny design, prosty układ i czerwone akcenty.
-HTML/CSS/JS ma być w jednym pliku o nazwie **site-obserwator.html**
+HTML/CSS/JS ma być w jednym pliku o nazwie **site-obserwator_model_01.html**

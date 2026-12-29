@@ -1,4 +1,4 @@
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file website in one `web_greenhive_model_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Brand site for **“GREENHIVE”** - plastic-free essentials.
@@ -33,6 +33,6 @@ Hero: https://source.unsplash.com/featured/2400x1400?sustainable,products
 
 FEATURE POLISH
 Active nav, reveals, floating CTA mobile, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_greenhive_model_01.html only.
 
-Save the result as `index.html` in the project root.
+Save the result as `web_greenhive_model_01.html` in the project root.

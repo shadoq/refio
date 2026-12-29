@@ -1,4 +1,4 @@
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file website in one `web_skyline_fitness_model_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Landing for **“SKYLINE FITNESS”** - boutique gym.
@@ -33,6 +33,6 @@ Hero: https://source.unsplash.com/featured/2400x1400?gym,training
 
 FEATURE POLISH
 Active nav, floating CTA mobile, section reveals, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_skyline_fitness_model_01.html only.
 
-Save the result as `index.html` in the project root.
+Save the result as `web_skyline_fitness_model_01.html` in the project root.

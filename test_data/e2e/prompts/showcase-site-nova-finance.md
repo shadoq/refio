@@ -1,4 +1,4 @@
-Create a production-ready single-file website in one `index.html` using HTML/CSS/Vanilla JS only.
+Create a production-ready single-file website in one `web_nova_finance_model_01.html` using HTML/CSS/Vanilla JS only.
 
 GOAL
 Landing for **“NOVA FINANCE”** - personal finance autopilot.
@@ -29,6 +29,6 @@ Hero: https://source.unsplash.com/featured/2400x1400?finance,abstract
 
 FEATURE POLISH
 Active nav, scroll reveals, smooth transitions, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_nova_finance_model_01.html only.
 
-Save the result as `index.html` in the project root.
+Save the result as `web_nova_finance_model_01.html` in the project root.

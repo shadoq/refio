@@ -1,4 +1,4 @@
-Create a production-ready, visually striking single-file website in one `web_aurora_{{MODEL_ID}}.html` using
+Create a production-ready, visually striking single-file website in one `web_aurora_compact_{{MODEL_ID}}_01.html` using
 only HTML + CSS + vanilla JavaScript (inline; no external JS/CSS libraries, no build tools). It
 must work by opening the file in a browser.
 
@@ -20,4 +20,4 @@ Sections:
 Polish: section reveal on scroll via IntersectionObserver, active-section highlight in the navbar,
 a floating CTA on mobile, SEO meta + inline SVG favicon.
 
-Deliver the one file `web_aurora_{{MODEL_ID}}.html`.
+Deliver the one file `web_aurora_compact_{{MODEL_ID}}_01.html`.

@@ -23,4 +23,4 @@ from the position "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQk
 depth 1 = 48, depth 2 = 2039, depth 3 = 97862. Run it, fix the move generator until every number
 matches, and report the final results in your last message.
 
-Deliver the one file `chess_model_01.html`.
+Deliver the one file `chess_engine_model_01.html`.
