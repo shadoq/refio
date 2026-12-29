@@ -344,5 +344,9 @@ data class SessionDebugSnapshot(
         val costUsd: Double,
         val latencyMs: Int,
         val errorType: String?,
+        /** Ollama only: input tokens the server took from its cache; null when not reported. */
+        val cachedInputTokens: Int? = null,
+        /** Ollama only: time spent reading the prompt, in milliseconds; null when not reported. */
+        val promptEvalMs: Long? = null,
     )
 }

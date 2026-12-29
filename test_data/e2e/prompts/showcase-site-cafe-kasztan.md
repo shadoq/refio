@@ -12,4 +12,4 @@ Deliver clean, production-ready HTML/CSS/JS code (no frameworks) in a single fil
 with Open Graph meta tags, favicons, analytics, semantic markup, aria-labels,
 and a Lighthouse score ≥ 90 for Performance/SEO/Accessibility/Best Practices.
 All producion code in one file using javascript, css, html.
-Use file name "site-cafe_model_01.html".
+Use file name "site-cafe_kasztan_model_01.html".

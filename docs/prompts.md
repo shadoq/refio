@@ -1,41 +1,41 @@
-# Prompty testowe
+# Test prompts
 
-Zbiór promptów do testowania modeli i agenta Refio: gry, efekty demosceny, strony, aplikacje, wizualizacje uczenia maszynowego, zadania benchmarka i scenariusze e2e. Prawie wszystkie każą zbudować jeden plik HTML. `{{MODEL_ID}}` w nazwie pliku zastąp identyfikatorem modelu, żeby wyniki różnych modeli się nie nadpisywały.
+Prompts for testing models and the Refio agent: games, demoscene effects, websites, apps, machine learning visualizations, benchmark tasks and e2e scenarios. Almost all of them ask for a single HTML file. Every task writes its result to a file of its own, `task_name_{{MODEL_ID}}_01.html`: replace `{{MODEL_ID}}` with the model's identifier and `01` with the number of the attempt (`02`, `03`...), so that results do not overwrite each other.
 
-Każdy prompt jest w bloku kodu, więc kopiuje się go w całości.
+Every prompt is in a code block, so it can be copied as a whole.
 
-## Spis treści
+## Table of contents
 
-1. [Gry w JavaScript](#gry-w-javascript) - 11
-2. [Efekty demosceny 2D (dat.gui)](#efekty-demosceny-2d-datgui) - 27
-3. [Efekty 3D w JavaScript](#efekty-3d-w-javascript) - 10
-4. [Demoscena Amigi - klasyczne efekty](#demoscena-amigi---klasyczne-efekty) - 32
-5. [Demoscena - dodatkowe efekty](#demoscena---dodatkowe-efekty) - 12
-6. [Demoscena - oldschool](#demoscena---oldschool) - 5
-7. [Demoscena - GPU i shadery](#demoscena---gpu-i-shadery) - 5
-8. [Demoscena - renderowanie programowe (trudne dla słabych modeli)](#demoscena---renderowanie-programowe-trudne-dla-słabych-modeli) - 5
-9. [Strony firmowe w jednym pliku](#strony-firmowe-w-jednym-pliku) - 7
-10. [Animacje](#animacje) - 2
-11. [Strona wielostronicowa (Next.js)](#strona-wielostronicowa-nextjs) - 1
-12. [Strony WWW w jednym pliku](#strony-www-w-jednym-pliku) - 10
-13. [Aplikacje webowe w jednym pliku](#aplikacje-webowe-w-jednym-pliku) - 10
-14. [Sieci neuronowe - wizualizacje edukacyjne](#sieci-neuronowe---wizualizacje-edukacyjne) - 12
-15. [Sieci neuronowe - rozbudowane warianty z dokładniejszym opisem interfejsu](#sieci-neuronowe---rozbudowane-warianty-z-dokładniejszym-opisem-interfejsu) - 10
-16. [Benchmark: Gry](#benchmark-gry) - 15
-17. [Benchmark: Symulacje](#benchmark-symulacje) - 6
-18. [Benchmark: Demoscena i grafika](#benchmark-demoscena-i-grafika) - 4
-19. [Benchmark: Aplikacje w jednym pliku](#benchmark-aplikacje-w-jednym-pliku) - 12
-20. [Benchmark: Strony WWW](#benchmark-strony-www) - 6
-21. [Benchmark: Sieci neuronowe](#benchmark-sieci-neuronowe) - 2
-22. [Benchmark: Pozostałe](#benchmark-pozostałe) - 4
-23. [E2E: Gra platformowa](#e2e-gra-platformowa) - 1
-24. [E2E: Gry w przeglądarce](#e2e-gry-w-przeglądarce) - 10
-25. [E2E: Aplikacje w przeglądarce](#e2e-aplikacje-w-przeglądarce) - 10
-26. [Nowe prompty z efektem wow - różne zagadnienia](#nowe-prompty-z-efektem-wow---różne-zagadnienia) - 16
+1. [JavaScript games](#javascript-games) - 11
+2. [2D demoscene effects (dat.gui)](#2d-demoscene-effects-datgui) - 27
+3. [3D effects in JavaScript](#3d-effects-in-javascript) - 10
+4. [Amiga demoscene - classic effects](#amiga-demoscene---classic-effects) - 32
+5. [Demoscene - more effects](#demoscene---more-effects) - 12
+6. [Demoscene - oldschool](#demoscene---oldschool) - 5
+7. [Demoscene - GPU and shaders](#demoscene---gpu-and-shaders) - 5
+8. [Demoscene - software rendering (hard for weak models)](#demoscene---software-rendering-hard-for-weak-models) - 5
+9. [Single-file business websites](#single-file-business-websites) - 7
+10. [Animations](#animations) - 2
+11. [Multi-page website (Next.js)](#multi-page-website-nextjs) - 1
+12. [Single-file websites](#single-file-websites) - 10
+13. [Single-file web apps](#single-file-web-apps) - 10
+14. [Neural networks - educational visualizations](#neural-networks---educational-visualizations) - 12
+15. [Neural networks - extended variants with a more detailed interface description](#neural-networks---extended-variants-with-a-more-detailed-interface-description) - 10
+16. [Benchmark: Games](#benchmark-games) - 15
+17. [Benchmark: Simulations](#benchmark-simulations) - 6
+18. [Benchmark: Demoscene and graphics](#benchmark-demoscene-and-graphics) - 4
+19. [Benchmark: Single-file apps](#benchmark-single-file-apps) - 12
+20. [Benchmark: Websites](#benchmark-websites) - 6
+21. [Benchmark: Neural networks](#benchmark-neural-networks) - 2
+22. [Benchmark: Other](#benchmark-other) - 4
+23. [E2E: Platformer game](#e2e-platformer-game) - 1
+24. [E2E: Browser games](#e2e-browser-games) - 10
+25. [E2E: Browser apps](#e2e-browser-apps) - 10
+26. [New prompts with a wow effect - various topics](#new-prompts-with-a-wow-effect---various-topics) - 16
 
-## Gry w JavaScript
+## JavaScript games
 
-### Snake (3 tryby)
+### Snake (3 modes)
 
 ```text
 Write a snake game in javascript, css, html in one file.
@@ -54,7 +54,7 @@ Allow restarting the game with a keypress.
 Use file name "snake_{{MODEL_ID}}_01.html"
 ```
 
-### Snake (z trybem 3 CPU)
+### Snake (with a 3 CPU mode)
 
 ```text
 Write a snake game in javascript, css, html in one file.
@@ -88,10 +88,10 @@ Include basic sound effects for hits.
 Show a "Game Over" screen with a restart option.
 Bricks can be arranged in multiple levels or random patterns.
 
-All production code in one file file name "breakout_{{MODEL_ID}}_01.html".
+All production code in one file file name "breakout_classic_{{MODEL_ID}}_01.html".
 ```
 
-### Pong z graczami AI
+### Pong with AI players
 
 ```text
 Design Pong with AI players using javascript, css, html in one file.
@@ -126,7 +126,7 @@ Include a title screen and restart option after game over.
 All production code in one file name "tretis_{{MODEL_ID}}_01.html", do not generate tests files.
 ```
 
-### Labirynt z solverem
+### Maze with a solver
 
 ```text
 Make maze solver using javascript, css, html in one file.
@@ -163,7 +163,7 @@ Add the level selector with game difficulty, default is low bir down speed.
 All production code in one file name "flappy_{{MODEL_ID}}_01.html".
 ```
 
-### Saper
+### Minesweeper
 
 ```text
 Implement minesweeper using javascript, css, html in one file.
@@ -177,10 +177,10 @@ Win by flagging all mines without mistakes.
 Include reset and difficulty selection.
 Use basic icons or colors to represent numbers and flags.
 
-All production code in one file name "minesweeper_{{MODEL_ID}}_01.html".
+All production code in one file name "minesweeper_classic_{{MODEL_ID}}_01.html".
 ```
 
-### Platformówka (5 poziomów)
+### Platformer (5 levels)
 
 ```text
 Create basic platformer using javascript, css, html in one file.
@@ -233,7 +233,7 @@ Add a “reset” button to shuffle and replay.
 All production code in one file name "memory_match_{{MODEL_ID}}_01.html".
 ```
 
-## Efekty demosceny 2D (dat.gui)
+## 2D demoscene effects (dat.gui)
 
 ### Raster Bars Effect
 
@@ -611,7 +611,7 @@ The GUI lets you set the number of bobs, size, speed, and color palette.
 
 Add the GUI to control all effect parameters, use a "dat.gui" library.
 All producion code in one file using javascript, css, html.
-Use filename "demo_shadebobs_classic_{{MODEL_ID}}_01"
+Use filename "demo_shadebobs_classic_{{MODEL_ID}}_01.html"
 ```
 
 ### Shadebobs Trails (Motion Blur)
@@ -627,7 +627,7 @@ The GUI allows control over trail length (fade amount), number of bobs, and bob 
 Add the GUI to control all effect param
 eters, use a "dat.gui" library.
 All producion code in one file using javascript, css, html.
-Use filename "demo_shadebobs_blur_{{MODEL_ID}}_01".
+Use filename "demo_shadebobs_blur_{{MODEL_ID}}_01.html".
 ```
 
 ### Monochrome Shadebobs (Single Hue)
@@ -677,7 +677,7 @@ All producion code in one file using javascript, css, html.
 Use filename "demo_shadebobs_text_mask_{{MODEL_ID}}_01.html"
 ```
 
-## Efekty 3D w JavaScript
+## 3D effects in JavaScript
 
 ### Gouraud Shading Demo
 
@@ -828,7 +828,7 @@ Add GUI to setup all efect parameters and use a "dat.gui" library.
 Use file name "3d-morph_{{MODEL_ID}}_01.html".
 ```
 
-### Edytor scen 3D z obiektami i światłami
+### 3D scene editor with objects and lights
 
 ```text
 The application enables interactive creation and editing of simple 3D scenes directly in the web browser.
@@ -853,9 +853,9 @@ All producion code in one file using javascript, css, html.
 Use file name "3d-editor_{{MODEL_ID}}_01.html".
 ```
 
-## Demoscena Amigi - klasyczne efekty
+## Amiga demoscene - classic effects
 
-Efekty z kanonu dem na Amigę 500. Inspiracja: [Commodore Amiga 500 Best Demo Effects](https://www.youtube.com/watch?v=G3HUp7LH5ig).
+Classic effects of Amiga 500 demos. Inspiration: [Commodore Amiga 500 Best Demo Effects](https://www.youtube.com/watch?v=G3HUp7LH5ig).
 
 ### Copper bitmap zoomer
 
@@ -890,7 +890,7 @@ Use file name "effect_gouraud_shaded_cube_{{MODEL_ID}}_01.html".
 
 ### Text zoomer
 
-Plik: `effect_text_zoomer_{{MODEL_ID}}_01.html`
+File: `effect_text_zoomer_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic demoscene “text zoomer” in one HTML file.
@@ -905,7 +905,7 @@ Use file name "effect_text_zoomer_{{MODEL_ID}}_01.html".
 
 ### Vector dancers (2D/3D stick-figure vectors)
 
-Plik: `effect_vector_dancers_{{MODEL_ID}}_01.html`
+File: `effect_vector_dancers_{{MODEL_ID}}_01.html`
 
 ```text
 Create a “vector dancers” demoscene effect in one HTML file.
@@ -921,7 +921,7 @@ Use file name "effect_vector_dancers_{{MODEL_ID}}_01.html".
 
 ### Texture-mapped x-axis rotated cube (Copper-style slice mapping)
 
-Plik: `effect_texture_mapped_xaxis_cube_{{MODEL_ID}}_01.html`
+File: `effect_texture_mapped_xaxis_cube_{{MODEL_ID}}_01.html`
 
 ```text
 Implement a texture-mapped cube that rotates mainly around the X axis,
@@ -937,7 +937,7 @@ Use file name "effect_texture_mapped_xaxis_cube_{{MODEL_ID}}_01.html".
 
 ### Copper twister thing
 
-Plik: `effect_copper_twister_{{MODEL_ID}}_01.html`
+File: `effect_copper_twister_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic “twister” effect in one HTML file: a vertical ribbon/tube that twists over time.
@@ -953,7 +953,7 @@ Use file name "effect_copper_twister_{{MODEL_ID}}_01.html".
 
 ### 3D vectors (generic 3D wire objects)
 
-Plik: `effect_3d_vectors_{{MODEL_ID}}_01.html`
+File: `effect_3d_vectors_{{MODEL_ID}}_01.html`
 
 ```text
 Create a realtime 3D vector-object show in one HTML file.
@@ -969,7 +969,7 @@ Use file name "effect_3d_vectors_{{MODEL_ID}}_01.html".
 
 ### Shaded bouncing sphere object
 
-Plik: `effect_shaded_bouncing_sphere_{{MODEL_ID}}_01.html`
+File: `effect_shaded_bouncing_sphere_{{MODEL_ID}}_01.html`
 
 ```text
 Build a shaded bouncing sphere in one HTML file using Canvas 2D.
@@ -984,7 +984,7 @@ Use file name "effect_shaded_bouncing_sphere_{{MODEL_ID}}_01.html".
 
 ### Blitter feedback (feedback trail / framebuffer echo)
 
-Plik: `effect_blitter_feedback_{{MODEL_ID}}_01.html`
+File: `effect_blitter_feedback_{{MODEL_ID}}_01.html`
 
 ```text
 Create a “blitter feedback” effect in one HTML file.
@@ -999,7 +999,7 @@ Use file name "effect_blitter_feedback_{{MODEL_ID}}_01.html".
 
 ### Copper RGB plasma
 
-Plik: `effect_copper_rgb_plasma_{{MODEL_ID}}_01.html`
+File: `effect_copper_rgb_plasma_{{MODEL_ID}}_01.html`
 
 ```text
 Create an RGB plasma in one HTML file.
@@ -1014,7 +1014,7 @@ Use file name "effect_copper_rgb_plasma_{{MODEL_ID}}_01.html".
 
 ### Vector tunnel
 
-Plik: `effect_vector_tunnel_{{MODEL_ID}}_01.html`
+File: `effect_vector_tunnel_{{MODEL_ID}}_01.html`
 
 ```text
 Build a “vector tunnel” in one HTML file.
@@ -1030,7 +1030,7 @@ Use file name "effect_vector_tunnel_{{MODEL_ID}}_01.html".
 
 ### Texture mapped logo
 
-Plik: `effect_texture_mapped_logo_{{MODEL_ID}}_01.html`
+File: `effect_texture_mapped_logo_{{MODEL_ID}}_01.html`
 
 ```text
 Create a texture-mapped logo effect in one HTML file.
@@ -1045,7 +1045,7 @@ Use file name "effect_texture_mapped_logo_{{MODEL_ID}}_01.html".
 
 ### Zooming + rotating picture with shear (Blitter + Copper vibe)
 
-Plik: `effect_zoom_rotate_shear_picture_{{MODEL_ID}}_01.html`
+File: `effect_zoom_rotate_shear_picture_{{MODEL_ID}}_01.html`
 
 ```text
 In one HTML file, create a zooming and rotating “picture” effect with shear.
@@ -1061,7 +1061,7 @@ Use file name "effect_zoom_rotate_shear_picture_{{MODEL_ID}}_01.html".
 
 ### 1-bitplane c2p zoom rotator
 
-Plik: `effect_1bitplane_c2p_zoom_rotator_{{MODEL_ID}}_01.html`
+File: `effect_1bitplane_c2p_zoom_rotator_{{MODEL_ID}}_01.html`
 
 ```text
 Create a 1-bitplane “c2p zoom rotator” in one HTML file.
@@ -1077,7 +1077,7 @@ Use file name "effect_1bitplane_c2p_zoom_rotator_{{MODEL_ID}}_01.html".
 
 ### Zooming 3D square field (nice Copper-like scanlines)
 
-Plik: `effect_zooming_3d_square_field_{{MODEL_ID}}_01.html`
+File: `effect_zooming_3d_square_field_{{MODEL_ID}}_01.html`
 
 ```text
 Create a zooming 3D square field in one HTML file:
@@ -1090,7 +1090,7 @@ Use file name "effect_zooming_3d_square_field_{{MODEL_ID}}_01.html".
 
 ### Bitmap 3D zooming cinema scene (pseudo-3D)
 
-Plik: `effect_bitmap_3d_cinema_zoom_{{MODEL_ID}}_01.html`
+File: `effect_bitmap_3d_cinema_zoom_{{MODEL_ID}}_01.html`
 
 ```text
 In one HTML file, create a “bitmap 3D zooming cinema scene” illusion:
@@ -1105,7 +1105,7 @@ Use file name "effect_bitmap_3d_cinema_zoom_{{MODEL_ID}}_01.html".
 
 ### 102 x-axis texture mapped cubes
 
-Plik: `effect_102_xaxis_texture_cubes_{{MODEL_ID}}_01.html`
+File: `effect_102_xaxis_texture_cubes_{{MODEL_ID}}_01.html`
 
 ```text
 Create 102 small texture-mapped cubes rotating mainly around the X axis in one HTML file.
@@ -1121,7 +1121,7 @@ Use file name "effect_102_xaxis_texture_cubes_{{MODEL_ID}}_01.html".
 
 ### c2p texture mapped sphere
 
-Plik: `effect_c2p_texture_mapped_sphere_{{MODEL_ID}}_01.html`
+File: `effect_c2p_texture_mapped_sphere_{{MODEL_ID}}_01.html`
 
 ```text
 Build a texture-mapped rotating sphere in one HTML file.
@@ -1136,7 +1136,7 @@ Use file name "effect_c2p_texture_mapped_sphere_{{MODEL_ID}}_01.html".
 
 ### Rotating dot landscape
 
-Plik: `effect_rotating_dot_landscape_{{MODEL_ID}}_01.html`
+File: `effect_rotating_dot_landscape_{{MODEL_ID}}_01.html`
 
 ```text
 Create a rotating dot landscape in one HTML file.
@@ -1151,7 +1151,7 @@ Use file name "effect_rotating_dot_landscape_{{MODEL_ID}}_01.html".
 
 ### Colour cycling plasma
 
-Plik: `effect_colour_cycling_plasma_{{MODEL_ID}}_01.html`
+File: `effect_colour_cycling_plasma_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic palette-cycling plasma in one HTML file.
@@ -1166,7 +1166,7 @@ Use file name "effect_colour_cycling_plasma_{{MODEL_ID}}_01.html".
 
 ### 102 x-axis texture mapped credits
 
-Plik: `effect_102_xaxis_texture_credits_{{MODEL_ID}}_01.html`
+File: `effect_102_xaxis_texture_credits_{{MODEL_ID}}_01.html`
 
 ```text
 In one HTML file, create a “102 x-axis texture mapped credits” effect:
@@ -1181,7 +1181,7 @@ Use file name "effect_102_xaxis_texture_credits_{{MODEL_ID}}_01.html".
 
 ### RGB plasma (Angels / Copper Master style)
 
-Plik: `effect_rgb_plasma_master_{{MODEL_ID}}_01.html`
+File: `effect_rgb_plasma_master_{{MODEL_ID}}_01.html`
 
 ```text
 Create a high-quality RGB plasma in one HTML file with multiple layered sine fields, smooth gradients,
@@ -1196,7 +1196,7 @@ Use file name "effect_rgb_plasma_master_{{MODEL_ID}}_01.html".
 
 ### Texture mapped floor/ceiling
 
-Plik: `effect_texture_mapped_floor_ceiling_{{MODEL_ID}}_01.html`
+File: `effect_texture_mapped_floor_ceiling_{{MODEL_ID}}_01.html`
 
 ```text
 Build a floor/ceiling texture-mapping effect in one HTML file (like a simple raycaster plane mapper).
@@ -1211,7 +1211,7 @@ Use file name "effect_texture_mapped_floor_ceiling_{{MODEL_ID}}_01.html".
 
 ### 102 Copper x-axis bitmap logo bounce/stretch
 
-Plik: `effect_102_copper_logo_bounce_stretch_{{MODEL_ID}}_01.html`
+File: `effect_102_copper_logo_bounce_stretch_{{MODEL_ID}}_01.html`
 
 ```text
 Create a bitmap logo bounce/stretch effect in one HTML file.
@@ -1226,7 +1226,7 @@ Use file name "effect_102_copper_logo_bounce_stretch_{{MODEL_ID}}_01.html".
 
 ### Copper zooming tunnel
 
-Plik: `effect_copper_zooming_tunnel_{{MODEL_ID}}_01.html`
+File: `effect_copper_zooming_tunnel_{{MODEL_ID}}_01.html`
 
 ```text
 Create a copper-style zooming tunnel in one HTML file.
@@ -1241,7 +1241,7 @@ Use file name "effect_copper_zooming_tunnel_{{MODEL_ID}}_01.html".
 
 ### Transparent 3D vector
 
-Plik: `effect_transparent_3d_vector_{{MODEL_ID}}_01.html`
+File: `effect_transparent_3d_vector_{{MODEL_ID}}_01.html`
 
 ```text
 In one HTML file, create “transparent” 3D vector objects:
@@ -1256,7 +1256,7 @@ Use file name "effect_transparent_3d_vector_{{MODEL_ID}}_01.html".
 
 ### Filled 3D city
 
-Plik: `effect_filled_3d_city_{{MODEL_ID}}_01.html`
+File: `effect_filled_3d_city_{{MODEL_ID}}_01.html`
 
 ```text
 Create a filled 3D cityscape in one HTML file using a simple software rasterizer.
@@ -1271,7 +1271,7 @@ Use file name "effect_filled_3d_city_{{MODEL_ID}}_01.html".
 
 ### Zooming plasma
 
-Plik: `effect_zooming_plasma_{{MODEL_ID}}_01.html`
+File: `effect_zooming_plasma_{{MODEL_ID}}_01.html`
 
 ```text
 Create a zooming plasma in one HTML file.
@@ -1286,7 +1286,7 @@ Use file name "effect_zooming_plasma_{{MODEL_ID}}_01.html".
 
 ### Line tunnel
 
-Plik: `effect_line_tunnel_{{MODEL_ID}}_01.html`
+File: `effect_line_tunnel_{{MODEL_ID}}_01.html`
 
 ```text
 Build a “line tunnel” in one HTML file: a tunnel made from many line segments forming rotating frames along Z.
@@ -1300,7 +1300,7 @@ Use file name "effect_line_tunnel_{{MODEL_ID}}_01.html".
 
 ### Dot tunnel
 
-Plik: `effect_dot_tunnel_{{MODEL_ID}}_01.html`
+File: `effect_dot_tunnel_{{MODEL_ID}}_01.html`
 
 ```text
 Create a dot tunnel effect in one HTML file.
@@ -1314,7 +1314,7 @@ Use file name "effect_dot_tunnel_{{MODEL_ID}}_01.html".
 
 ### Dot landscape
 
-Plik: `effect_dot_landscape_{{MODEL_ID}}_01.html`
+File: `effect_dot_landscape_{{MODEL_ID}}_01.html`
 
 ```text
 In one HTML file, create a dot landscape similar to a 3D heightfield made of particles.
@@ -1328,7 +1328,7 @@ Use file name "effect_dot_landscape_{{MODEL_ID}}_01.html".
 
 ### Copper zooming tiles
 
-Plik: `effect_copper_zooming_tiles_{{MODEL_ID}}_01.html`
+File: `effect_copper_zooming_tiles_{{MODEL_ID}}_01.html`
 
 ```text
 Create copper-style zooming tiles in one HTML file.
@@ -1342,13 +1342,13 @@ Controls: P toggles parallax, S toggles scanline shear.
 Use file name "effect_copper_zooming_tiles_{{MODEL_ID}}_01.html".
 ```
 
-## Demoscena - dodatkowe efekty
+## Demoscene - more effects
 
-Klasyczny kanon demosceny (Amiga, PC, oldschool i nowoczesne shadery). Efekty dobrane tak, żeby sprawdzały matematykę, potok renderowania, pętle sprzężenia zwrotnego, generowanie proceduralne i synchronizację czasu.
+The demoscene classics (Amiga, PC, oldschool and modern shaders). The effects are chosen to test math, the rendering pipeline, feedback loops, procedural generation and time synchronization.
 
 ### Kefrens bars
 
-Plik: `effect_kefrens_bars_{{MODEL_ID}}_01.html`
+File: `effect_kefrens_bars_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic demoscene "Kefrens bars" effect in one HTML file using HTML/CSS/JavaScript only.
@@ -1366,7 +1366,7 @@ Use file name "effect_kefrens_bars_{{MODEL_ID}}_01.html".
 
 ### Starfield hyperspace
 
-Plik: `effect_starfield_hyperspace_{{MODEL_ID}}_01.html`
+File: `effect_starfield_hyperspace_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic demoscene hyperspace starfield in one HTML file.
@@ -1383,7 +1383,7 @@ Use file name "effect_starfield_hyperspace_{{MODEL_ID}}_01.html".
 
 ### Rotozoomer
 
-Plik: `effect_rotozoomer_{{MODEL_ID}}_01.html`
+File: `effect_rotozoomer_{{MODEL_ID}}_01.html`
 
 ```text
 Implement a realtime rotozoomer in one HTML file.
@@ -1399,7 +1399,7 @@ Use file name "effect_rotozoomer_{{MODEL_ID}}_01.html".
 
 ### Tunnel texture mapper (classic demo tunnel)
 
-Plik: `effect_classic_texture_tunnel_{{MODEL_ID}}_01.html`
+File: `effect_classic_texture_tunnel_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic demoscene texture tunnel in one HTML file.
@@ -1415,7 +1415,7 @@ Use file name "effect_classic_texture_tunnel_{{MODEL_ID}}_01.html".
 
 ### Metaballs / blob effect
 
-Plik: `effect_metaballs_blob_{{MODEL_ID}}_01.html`
+File: `effect_metaballs_blob_{{MODEL_ID}}_01.html`
 
 ```text
 Create a realtime metaballs effect in one HTML file.
@@ -1431,7 +1431,7 @@ Use file name "effect_metaballs_blob_{{MODEL_ID}}_01.html".
 
 ### Fire effect (palette fire)
 
-Plik: `effect_palette_fire_{{MODEL_ID}}_01.html`
+File: `effect_palette_fire_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic demoscene fire effect using palette cycling in one HTML file.
@@ -1446,7 +1446,7 @@ Use file name "effect_palette_fire_{{MODEL_ID}}_01.html".
 
 ### Scroller with sine wave (scrolltext)
 
-Plik: `effect_sine_scrolltext_{{MODEL_ID}}_01.html`
+File: `effect_sine_scrolltext_{{MODEL_ID}}_01.html`
 
 ```text
 Create a demoscene scrolltext in one HTML file.
@@ -1462,7 +1462,7 @@ Use file name "effect_sine_scrolltext_{{MODEL_ID}}_01.html".
 
 ### Plasma tunnel
 
-Plik: `effect_plasma_tunnel_{{MODEL_ID}}_01.html`
+File: `effect_plasma_tunnel_{{MODEL_ID}}_01.html`
 
 ```text
 Create a plasma tunnel effect in one HTML file combining plasma shading with radial tunnel mapping.
@@ -1477,7 +1477,7 @@ Use file name "effect_plasma_tunnel_{{MODEL_ID}}_01.html".
 
 ### Raymarching distance field (modern demo effect)
 
-Plik: `effect_raymarching_sdf_{{MODEL_ID}}_01.html`
+File: `effect_raymarching_sdf_{{MODEL_ID}}_01.html`
 
 ```text
 Create a realtime raymarching demo effect in one HTML file using Canvas or WebGL (prefer Canvas if possible).
@@ -1493,7 +1493,7 @@ Use file name "effect_raymarching_sdf_{{MODEL_ID}}_01.html".
 
 ### Procedural voxel landscape
 
-Plik: `effect_voxel_landscape_{{MODEL_ID}}_01.html`
+File: `effect_voxel_landscape_{{MODEL_ID}}_01.html`
 
 ```text
 Create a procedural voxel landscape in one HTML file inspired by classic demoscene terrain effects.
@@ -1507,7 +1507,7 @@ Use file name "effect_voxel_landscape_{{MODEL_ID}}_01.html".
 
 ### Lissajous particle attractor
 
-Plik: `effect_lissajous_particles_{{MODEL_ID}}_01.html`
+File: `effect_lissajous_particles_{{MODEL_ID}}_01.html`
 
 ```text
 Create a demoscene particle effect based on Lissajous curves in one HTML file.
@@ -1522,7 +1522,7 @@ Use file name "effect_lissajous_particles_{{MODEL_ID}}_01.html".
 
 ### Feedback kaleidoscope
 
-Plik: `effect_feedback_kaleidoscope_{{MODEL_ID}}_01.html`
+File: `effect_feedback_kaleidoscope_{{MODEL_ID}}_01.html`
 
 ```text
 Create a feedback kaleidoscope effect in one HTML file.
@@ -1536,13 +1536,13 @@ Use Canvas rendering only.
 Use file name "effect_feedback_kaleidoscope_{{MODEL_ID}}_01.html".
 ```
 
-## Demoscena - oldschool
+## Demoscene - oldschool
 
-Stare techniki: testują myślenie algorytmiczne i optymalizacje pod procesor. Sprawdzają wnioskowanie przy ograniczeniach sprzętu.
+Old techniques: they test algorithmic thinking and optimization for the CPU, and reasoning under hardware limits.
 
 ### Copper rasterbars
 
-Plik: `effect_copper_rasterbars_{{MODEL_ID}}_01.html`
+File: `effect_copper_rasterbars_{{MODEL_ID}}_01.html`
 
 ```text
 Create a classic Amiga-style copper rasterbars effect in one HTML file.
@@ -1559,7 +1559,7 @@ Use file name "effect_copper_rasterbars_{{MODEL_ID}}_01.html".
 
 ### Bitplane renderer simulation
 
-Plik: `effect_bitplane_renderer_{{MODEL_ID}}_01.html`
+File: `effect_bitplane_renderer_{{MODEL_ID}}_01.html`
 
 ```text
 Create a simulated planar bitplane graphics system in one HTML file.
@@ -1573,7 +1573,7 @@ Use file name "effect_bitplane_renderer_{{MODEL_ID}}_01.html".
 
 ### HAM mode (Hold-And-Modify simulation)
 
-Plik: `effect_ham_mode_simulation_{{MODEL_ID}}_01.html`
+File: `effect_ham_mode_simulation_{{MODEL_ID}}_01.html`
 
 ```text
 Simulate Amiga HAM mode rendering in one HTML file.
@@ -1588,7 +1588,7 @@ Use file name "effect_ham_mode_simulation_{{MODEL_ID}}_01.html".
 
 ### Dual playfield parallax
 
-Plik: `effect_dual_playfield_parallax_{{MODEL_ID}}_01.html`
+File: `effect_dual_playfield_parallax_{{MODEL_ID}}_01.html`
 
 ```text
 Create a dual playfield scrolling effect inspired by Amiga hardware in one HTML file.
@@ -1599,7 +1599,7 @@ Use file name "effect_dual_playfield_parallax_{{MODEL_ID}}_01.html".
 
 ### Software sprite multiplexer
 
-Plik: `effect_sprite_multiplexer_{{MODEL_ID}}_01.html`
+File: `effect_sprite_multiplexer_{{MODEL_ID}}_01.html`
 
 ```text
 Simulate hardware sprite multiplexing in one HTML file.
@@ -1611,13 +1611,13 @@ Include bouncing sprites and color cycling.
 Use file name "effect_sprite_multiplexer_{{MODEL_ID}}_01.html".
 ```
 
-## Demoscena - GPU i shadery
+## Demoscene - GPU and shaders
 
-Raymarching fraktali, pola odległości, efekty w stylu Shadertoy. Sprawdzają intuicję matematyczną i myślenie przestrzenne.
+Fractal raymarching, distance fields, Shadertoy-style effects. They test mathematical intuition and spatial thinking.
 
 ### Mandelbox raymarch
 
-Plik: `effect_mandelbox_raymarch_{{MODEL_ID}}_01.html`
+File: `effect_mandelbox_raymarch_{{MODEL_ID}}_01.html`
 
 ```text
 Create a realtime raymarched Mandelbox fractal in one HTML file.
@@ -1631,7 +1631,7 @@ Use file name "effect_mandelbox_raymarch_{{MODEL_ID}}_01.html".
 
 ### Infinite kaleidoscopic shader
 
-Plik: `effect_infinite_kaleidoscope_{{MODEL_ID}}_01.html`
+File: `effect_infinite_kaleidoscope_{{MODEL_ID}}_01.html`
 
 ```text
 Create a kaleidoscopic shader effect in one HTML file using procedural UV transformations.
@@ -1642,7 +1642,7 @@ Use file name "effect_infinite_kaleidoscope_{{MODEL_ID}}_01.html".
 
 ### Volumetric light beams
 
-Plik: `effect_volumetric_beams_{{MODEL_ID}}_01.html`
+File: `effect_volumetric_beams_{{MODEL_ID}}_01.html`
 
 ```text
 Create a volumetric light beam effect in one HTML file.
@@ -1656,7 +1656,7 @@ Use file name "effect_volumetric_beams_{{MODEL_ID}}_01.html".
 
 ### Signed distance tunnel
 
-Plik: `effect_sdf_tunnel_{{MODEL_ID}}_01.html`
+File: `effect_sdf_tunnel_{{MODEL_ID}}_01.html`
 
 ```text
 Create a raymarched tunnel using signed distance fields in one HTML file.
@@ -1670,7 +1670,7 @@ Use file name "effect_sdf_tunnel_{{MODEL_ID}}_01.html".
 
 ### Reaction diffusion pattern
 
-Plik: `effect_reaction_diffusion_{{MODEL_ID}}_01.html`
+File: `effect_reaction_diffusion_{{MODEL_ID}}_01.html`
 
 ```text
 Create a Gray-Scott reaction diffusion simulation in one HTML file.
@@ -1679,13 +1679,13 @@ Include palette mapping and interactive parameter sliders.
 Use file name "effect_reaction_diffusion_{{MODEL_ID}}_01.html".
 ```
 
-## Demoscena - renderowanie programowe (trudne dla słabych modeli)
+## Demoscene - software rendering (hard for weak models)
 
-Programowy rasterizer, mapowanie afiniczne kontra perspektywiczne, wypełnianie trójkątów. Niski poziom potoku graficznego - tu większość modeli halucynuje.
+Software rasterizer, affine versus perspective-correct mapping, triangle filling. The low level of the graphics pipeline, where most models hallucinate.
 
 ### Software triangle rasterizer
 
-Plik: `effect_triangle_rasterizer_{{MODEL_ID}}_01.html`
+File: `effect_triangle_rasterizer_{{MODEL_ID}}_01.html`
 
 ```text
 Implement a software triangle rasterizer in one HTML file.
@@ -1700,7 +1700,7 @@ Use file name "effect_triangle_rasterizer_{{MODEL_ID}}_01.html".
 
 ### Perspective correct texture mapping
 
-Plik: `effect_perspective_texture_mapping_{{MODEL_ID}}_01.html`
+File: `effect_perspective_texture_mapping_{{MODEL_ID}}_01.html`
 
 ```text
 Create perspective-correct texture mapping in one HTML file.
@@ -1714,7 +1714,7 @@ Use file name "effect_perspective_texture_mapping_{{MODEL_ID}}_01.html".
 
 ### Scanline polygon filler
 
-Plik: `effect_scanline_polygon_fill_{{MODEL_ID}}_01.html`
+File: `effect_scanline_polygon_fill_{{MODEL_ID}}_01.html`
 
 ```text
 Create a scanline polygon fill renderer in one HTML file.
@@ -1728,7 +1728,7 @@ Use file name "effect_scanline_polygon_fill_{{MODEL_ID}}_01.html".
 
 ### Mode7 floor renderer
 
-Plik: `effect_mode7_floor_{{MODEL_ID}}_01.html`
+File: `effect_mode7_floor_{{MODEL_ID}}_01.html`
 
 ```text
 Create a Mode7-style floor renderer in one HTML file.
@@ -1743,7 +1743,7 @@ Use file name "effect_mode7_floor_{{MODEL_ID}}_01.html".
 
 ### Software z-buffer renderer
 
-Plik: `effect_software_zbuffer_{{MODEL_ID}}_01.html`
+File: `effect_software_zbuffer_{{MODEL_ID}}_01.html`
 
 ```text
 Create a software 3D renderer with z-buffer in one HTML file.
@@ -1755,9 +1755,9 @@ Add debug visualization of depth buffer.
 Use file name "effect_software_zbuffer_{{MODEL_ID}}_01.html".
 ```
 
-## Strony firmowe w jednym pliku
+## Single-file business websites
 
-### Kawiarnia "Pod Bukiem"
+### Cafe "Pod Bukiem"
 
 ```text
 Create a modern website for the café “Pod Bukiem,” independently choosing the layout, sections,
@@ -1770,14 +1770,14 @@ and accessibility best practices (WCAG 2.2 AA), with persuasive microcopy.
 Include sticky navigation, a hero section with value and USP, social proof (reviews/ratings), a gallery,
 “About Us” section, FAQ, and a footer with schema.org structured data.
 
-Deliver clean, production-ready HTML/CSS/JS code (no frameworks) in a single file named site-cafe.html,
+Deliver clean, production-ready HTML/CSS/JS code (no frameworks) in a single file named site-cafe_kasztan_{{MODEL_ID}}_01.html,
 with Open Graph meta tags, favicons, analytics, semantic markup, aria-labels,
 and a Lighthouse score ≥ 90 for Performance/SEO/Accessibility/Best Practices.
 All producion code in one file using javascript, css, html.
-Use file name "site-cafe_{{MODEL_ID}}_01.html".
+Use file name "site-cafe_kasztan_{{MODEL_ID}}_01.html".
 ```
 
-### Biuro nieruchomości "Urban Nest Realty"
+### Real estate agency "Urban Nest Realty"
 
 ```text
 Create a modern website for “Urban Nest Realty,” independently choosing the layout, sections,
@@ -1790,13 +1790,13 @@ and accessibility best practices (WCAG 2.2 AA), with persuasive real estate micr
 Include sticky navigation, a hero section with value proposition and USP, featured listings with filters,
 testimonials, “About Us” section, FAQ, and a footer with schema.org structured data.
 
-Deliver clean, production-ready HTML/CSS/JS code (no frameworks) in a single file named site-realestate.html,
+Deliver clean, production-ready HTML/CSS/JS code (no frameworks) in a single file named site-urban_{{MODEL_ID}}_01.html,
 with Open Graph meta tags, favicons, analytics, semantic markup, aria-labels, and Lighthouse score ≥ 90.
 All producion code in one file using javascript, css, html.
 Use file name "site-urban_{{MODEL_ID}}_01.html".
 ```
 
-### Siłownia "Pulse Fitness"
+### Gym "Pulse Fitness"
 
 ```text
 Local Gym & Fitness Studio.
@@ -1816,7 +1816,7 @@ All producion code in one file using javascript, css, html.
 Use file name "site-local-gym_{{MODEL_ID}}_01.html".
 ```
 
-### Sklep z biżuterią "Luna Gems"
+### Jewelry store "Luna Gems"
 
 ```text
 Handmade Jewelry E-commerce Store.
@@ -1835,7 +1835,7 @@ Deliver clean, production-ready HTML/CSS/JS code
 with Open Graph meta tags, favicons, analytics, semantic markup, aria-labels, and Lighthouse score ≥ 90.
 ```
 
-### Portfolio fotografa "Evan Brooks"
+### Photographer portfolio "Evan Brooks"
 
 ```text
 Personal Portfolio for a Photographer.
@@ -1854,7 +1854,7 @@ Deliver clean, production-ready HTML/CSS/JS code
 favicons, analytics, semantic markup, aria-labels, and Lighthouse score ≥ 90.
 ```
 
-### Fundacja "Green Future Foundation"
+### Foundation "Green Future Foundation"
 
 ```text
 Nonprofit Organization Website.
@@ -1874,57 +1874,57 @@ Deliver clean, production-ready HTML/CSS/JS code
 favicons, analytics, semantic markup, aria-labels, and Lighthouse score ≥ 90.
 ```
 
-### Landing page systemu do obserwacji danych (PL)
+### Landing page of a data monitoring system
 
 ```text
-Twoim zadaniem jest wygenerowanie nowej wersji minimalistycznej strony typu landing page.
-Poniżej znajdziesz opis strony, jej strukturę i charakter copy.
+Your task is to generate a new version of a minimalist landing page.
+Below is a description of the page, its structure and the character of its copy.
 
-**Cel strony:**
-Przyciągnąć uwagę właścicieli małych firm i przekonać ich do skorzystania z systemu do obserwacji danych.
-Strona powinna być nowoczesna, prosta, czytelna i bazować na czerni, bieli oraz czerwonych akcentach.
+**Goal of the page:**
+Get the attention of small business owners and convince them to use a data monitoring system.
+The page should be modern, simple and readable, based on black, white and red accents.
 
-**Układ strony:**
-1. **Header** - logo z czerwonym akcentem, uproszczona nawigacja (Funkcje, Opinie, Demo).
-   CTA w formie przycisku „Zobacz demo”.
-2. **Hero (pierwszy ekran)** - duży nagłówek podkreślający korzyści („Masz dane.
-   My nadajemy im sens.”).
-   Krótkie hasło opisowe, mocne CTA (np. „Rozpocznij darmowy test”).
-   Obok wizualizacja prostego panelu z danymi i alertami.
-3. **Sekcja funkcji** - trzy kluczowe benefity opisane językiem bezpośrednim,
-   np. „Jedna tablica zamiast tysiąca plików”, „Powiadomienia w sekundę”, „Wykresy, które rozumiesz”.
-   Każdy benefit z numerem i ikoną.
-4. **Sekcja opinii (social proof)** - krótkie cytaty klientów (imię, rodzaj biznesu).
-   Czarne tło, białe teksty i czerwone akcenty.
-5. **Sekcja CTA (powtórzenie)** - nagłówek („Zacznij już teraz”), krótki opis korzyści („14 dni za darmo.
-   Bez karty.
-   Zero ryzyka.”), dwa przyciski: czerwony CTA („Załóż darmowe konto”) i czarny outline („Umów prezentację”).
-6. **Stopka** - prawa autorskie, linki do polityki prywatności i regulaminu.
+**Page layout:**
+1. **Header** - logo with a red accent, simplified navigation (Features, Reviews, Demo).
+   CTA as a button "See the demo".
+2. **Hero (first screen)** - a large headline that stresses the benefits ("You have data.
+   We give it meaning.").
+   A short tagline, a strong CTA (e.g. "Start a free trial").
+   Next to it a visualization of a simple panel with data and alerts.
+3. **Features section** - three key benefits described in direct language,
+   e.g. "One dashboard instead of a thousand files", "Notifications within a second", "Charts you understand".
+   Each benefit with a number and an icon.
+4. **Reviews section (social proof)** - short customer quotes (first name, type of business).
+   Black background, white text and red accents.
+5. **CTA section (repeated)** - a headline ("Start now"), a short description of the benefits ("14 days free.
+   No card.
+   Zero risk."), two buttons: a red CTA ("Create a free account") and a black outline ("Book a presentation").
+6. **Footer** - copyright, links to the privacy policy and the terms of service.
 
-**Styl graficzny:**
-- Minimalistyczny, dużo pustej przestrzeni.
-- Kolory: biały (#fff), czarny (#000) i czerwony (#E10600).
-- Font: bezszeryfowy, nowoczesny (np. Inter, Poppins).
-- CTA powtarzane w co najmniej 2 miejscach.
+**Visual style:**
+- Minimalist, a lot of empty space.
+- Colors: white (#fff), black (#000) and red (#E10600).
+- Font: sans-serif, modern (e.g. Inter, Poppins).
+- The CTA repeated in at least 2 places.
 
-**Język i ton:**
-- Bezpośredni, prosty, zrozumiały dla właściciela małej firmy.
-- Akcent na oszczędność czasu i prostotę obsługi.
-- Unikać technicznego żargonu.
+**Language and tone:**
+- Direct, simple, understandable for the owner of a small business.
+- Emphasis on saving time and ease of use.
+- Avoid technical jargon.
 
-**Przykłady CTA:**
-- „Rozpocznij darmowy test”
-- „Załóż darmowe konto”
-- „Umów prezentację”
+**Example CTAs:**
+- "Start a free trial"
+- "Create a free account"
+- "Book a presentation"
 
-Wygeneruj na tej podstawie nową wersję landing page w HTML (lub w React/Tailwind),
-zachowując minimalistyczny design, prosty układ i czerwone akcenty.
-HTML/CSS/JS ma być w jednym pliku o nazwie **site-obserwator.html**
+Based on this, generate a new version of the landing page in HTML (or in React/Tailwind),
+keeping the minimalist design, the simple layout and the red accents.
+HTML/CSS/JS must be in one file named **site-data_observer_{{MODEL_ID}}_01.html**
 ```
 
-## Animacje
+## Animations
 
-### Nóż kroi ogórek
+### Knife slicing a cucumber
 
 ```text
 Create a single-file HTML/CSS/JS animation.
@@ -1937,27 +1937,29 @@ As the blade cuts, the cucumber should separate into clean round slices with sub
 Include slight compression of the cucumber before each cut, gentle board contact,
 and small visual cues like soft shadows and minor vibration to enhance realism.
 
-Filename "anim_knife_01.html"
+Filename "anim_knife_{{MODEL_ID}}_01.html"
 ```
 
-### Gra w stylu Froggera
+### Frogger-style game
 
 ```text
-Utwórz pojedynczą animację HTML/CSS/JS Canvas gry w stylu Froggera.
-Pokaż postać (krąg lub prosty sprite) na dole próbującą dotrzeć do góry.
+Create a single HTML/CSS/JS Canvas animation of a Frogger-style game.
+Show a character (a circle or a simple sprite) at the bottom trying to reach the top.
 
-Animuj 4 poziome pasy ruchu poruszające się w lewo/ prawo z różnymi prędkościami z
-samochodami/ciężarkami o różnych rozmiarach.
-Postać automatycznie skacze do przodu, zatrzymuje się, aby unikać samochodów z bliskim rozdziałem czasu,
-a następnie kontynuuje, gdy jest bezpiecznie.
-Pokazuj efekty wizualne „bliskie wezwanie” (wstrząsanie ekranu, zwolniony ruch),
-gdy ledwo unikasz Charakter bezpiecznie dochodzi na szczyt, krótko świętuje z efektem cząsteczkowym,
-a następnie na dole reaguje na bezproblemową
+Animate 4 horizontal lanes moving left/right at different speeds, with
+cars/trucks of different sizes.
+The character hops forward on its own, stops to avoid cars with close timing,
+and goes on when it is safe.
+Show "near miss" visual effects (screen shake, slow motion) when it barely avoids a car.
+The character safely reaches the top, celebrates briefly with a particle effect,
+and then starts again at the bottom, making a smooth loop.
+
+Save the result in the file "anim_frogger_{{MODEL_ID}}_01.html"
 ```
 
-## Strona wielostronicowa (Next.js)
+## Multi-page website (Next.js)
 
-### NEON FORGE - studio cyberpunk (Next.js + Tailwind)
+### NEON FORGE - cyberpunk studio (Next.js + Tailwind)
 
 ```text
 Create a production-ready, visually stunning website with a **cyberpunk product studio** theme.
@@ -2061,20 +2063,20 @@ This must look like a premium studio landing page (Apple-level polish). No templ
 Now implement it end-to-end.
 ```
 
-## Strony WWW w jednym pliku
+## Single-file websites
 
-### AURORA LUXE TRAVEL - futurystyczny luxury travel
+### AURORA LUXE TRAVEL - futuristic luxury travel
 
 ```text
 Create a production-ready, visually stunning **single-file** website in ONE
-`web_aurora_{{MODEL_ID}}.html` using only **HTML + CSS + Vanilla JS**.
+`web_aurora_luxe_{{MODEL_ID}}_01.html` using only **HTML + CSS + Vanilla JS**.
 
 GOAL
 Build a single-page website for fictional brand:
 **“AURORA LUXE TRAVEL”** - ultra-premium concierge trips.
 
 TECH (STRICT)
-- One file: web_aurora_{{MODEL_ID}}.html only
+- One file: web_aurora_luxe_{{MODEL_ID}}_01.html only
 - Inline <style> and <script>
 - No external JS/CSS libraries, no build tools
 - Remote images only (Unsplash Source)
@@ -2129,7 +2131,7 @@ FEATURE POLISH (MUST)
 - SEO meta + OG + inline SVG favicon
 
 DELIVERABLE
-Return a single `web_aurora_{{MODEL_ID}}.html` file content only.
+Return a single `web_aurora_luxe_{{MODEL_ID}}_01.html` file content only.
 
 QUALITY BAR
 Must look like a high-end luxury brand landing page.
@@ -2140,13 +2142,13 @@ No lorem ipsum except minimal.
 ### NEON FORGE - cyberpunk studio
 
 ```text
-Create a production-ready **single-file** website in ONE `web_neon__{{MODEL_ID}}.html` using only HTML + CSS + Vanilla JS.
+Create a production-ready **single-file** website in ONE `web_neon_{{MODEL_ID}}_01.html` using only HTML + CSS + Vanilla JS.
 
 GOAL
 Single-page site for **“NEON FORGE”** - design + engineering studio.
 
 TECH (STRICT)
-One web_neon__{{MODEL_ID}}.html; inline CSS/JS; no libs; remote Unsplash images; open-in-browser.
+One web_neon_{{MODEL_ID}}_01.html; inline CSS/JS; no libs; remote Unsplash images; open-in-browser.
 
 DESIGN DIRECTION
 Cyberpunk minimal: near-black base, neon edges, subtle scanlines/noise, holographic gradients.
@@ -2182,13 +2184,13 @@ FEATURE POLISH
 - SEO + OG + SVG favicon
 
 DELIVERABLE
-Single web_neon__{{MODEL_ID}}.html only.
+Single web_neon_{{MODEL_ID}}_01.html only.
 ```
 
-### EMBER & OAK - palarnia kawy (editorial + “steam”)
+### EMBER & OAK - coffee roastery (editorial + "steam")
 
 ```text
-Create a production-ready single-file website in one `web_ember_oak_{{MODEL_ID}}.html` (HTML+CSS+Vanilla JS only).
+Create a production-ready single-file website in one `web_ember_oak_{{MODEL_ID}}_01.html` (HTML+CSS+Vanilla JS only).
 
 GOAL
 Single-page for **“EMBER & OAK”** - specialty coffee + subscription.
@@ -2225,10 +2227,10 @@ FEATURE POLISH
 Active nav highlight, scroll reveals, modal for product details, a11y forms, SEO+OG+favicon.
 ```
 
-### LUMINA ARCHITECTS - portfolio gallery + filtry + modal
+### LUMINA ARCHITECTS - portfolio gallery + filters + modal
 
 ```text
-Create a production-ready single-file website in one `web_luma_architect_{{MODEL_ID}}.html` (HTML/CSS/Vanilla JS).
+Create a production-ready single-file website in one `web_luma_architect_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS).
 
 GOAL
 Portfolio for **“LUMINA ARCHITECTS”** with gallery-first design.
@@ -2271,10 +2273,10 @@ FEATURE POLISH
 Scroll reveal, active nav, reduced motion support, SEO+OG+favicon.
 ```
 
-### STELLAR SOUND - hi-fi product page + “frequency wave”
+### STELLAR SOUND - hi-fi product page + "frequency wave"
 
 ```text
-Create a production-ready single-file website in one `index.html` using HTML+CSS+Vanilla JS only.
+Create a production-ready single-file website in one `web_stellar_sound_{{MODEL_ID}}_01.html` using HTML+CSS+Vanilla JS only.
 
 GOAL
 Landing for **“STELLAR SOUND”** - audiophile headphones & speakers.
@@ -2306,13 +2308,13 @@ Hero: https://source.unsplash.com/featured/2400x1400?headphones,studio
 
 FEATURE POLISH
 Active nav, reveals, conic CTA border, SEO/OG/favicon.
-DELIVERABLE: one index.html only.
+DELIVERABLE: one web_stellar_sound_{{MODEL_ID}}_01.html only.
 ```
 
-### POLARIS HEALTH - klinika trust-first + świetne formularze
+### POLARIS HEALTH - trust-first clinic + great forms
 
 ```text
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS).
+Create a production-ready single-file website in one `web_polaris_health_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS).
 
 GOAL
 Site for **“POLARIS HEALTH”** - concierge clinic.
@@ -2348,13 +2350,13 @@ Hero: https://source.unsplash.com/featured/2400x1400?clinic,modern
 
 FEATURE POLISH
 A11y-first forms, active nav, section reveals, SEO/OG/favicon.
-DELIVERABLE: single index.html.
+DELIVERABLE: single web_polaris_health_{{MODEL_ID}}_01.html.
 ```
 
-### NOVA FINANCE - fintech landing + animowany phone mock
+### NOVA FINANCE - fintech landing + animated phone mock
 
 ```text
-Create a production-ready single-file website in one `index.html` using HTML/CSS/Vanilla JS only.
+Create a production-ready single-file website in one `web_nova_finance_{{MODEL_ID}}_01.html` using HTML/CSS/Vanilla JS only.
 
 GOAL
 Landing for **“NOVA FINANCE”** - personal finance autopilot.
@@ -2385,13 +2387,13 @@ Hero: https://source.unsplash.com/featured/2400x1400?finance,abstract
 
 FEATURE POLISH
 Active nav, scroll reveals, smooth transitions, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_nova_finance_{{MODEL_ID}}_01.html only.
 ```
 
 ### GREENHIVE - zero-waste + impact calculator
 
 ```text
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file website in one `web_greenhive_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Brand site for **“GREENHIVE”** - plastic-free essentials.
@@ -2426,13 +2428,13 @@ Hero: https://source.unsplash.com/featured/2400x1400?sustainable,products
 
 FEATURE POLISH
 Active nav, reveals, floating CTA mobile, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_greenhive_{{MODEL_ID}}_01.html only.
 ```
 
-### SKYLINE FITNESS - schedule grid + filtry + trial booking
+### SKYLINE FITNESS - schedule grid + filters + trial booking
 
 ```text
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file website in one `web_skyline_fitness_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Landing for **“SKYLINE FITNESS”** - boutique gym.
@@ -2467,13 +2469,13 @@ Hero: https://source.unsplash.com/featured/2400x1400?gym,training
 
 FEATURE POLISH
 Active nav, floating CTA mobile, section reveals, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_skyline_fitness_{{MODEL_ID}}_01.html only.
 ```
 
 ### ARTIFACT: MUSEUM NIGHT - event + .ics generator
 
 ```text
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file website in one `web_museum_night_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Event landing for **“ARTIFACT: Museum Night”** - ticketed (no payment).
@@ -2509,24 +2511,24 @@ Hero: https://source.unsplash.com/featured/2400x1400?museum,night
 
 FEATURE POLISH
 Active nav, reveals, accessible modals, SEO/OG/favicon.
-DELIVERABLE: index.html only.
+DELIVERABLE: web_museum_night_{{MODEL_ID}}_01.html only.
 ```
 
-## Aplikacje webowe w jednym pliku
+## Single-file web apps
 
-Te “aplikacje” też są **jednoplikowe**: jedna strona HTML, ale z **wewnętrznym routerem** (hash routing) i stanem w JS (opcjonalnie localStorage). Wszystko w `index.html`.
+These apps are **single-file** too: one HTML page, but with an **internal router** (hash routing) and state in JS (optionally localStorage). Every app has a file of its own, `name_{{MODEL_ID}}_01.html`.
 
 ### TASK ATLAS - kanban+calendar+reports (hash router)
 
 ```text
-Create a production-ready **single-file web app** in ONE `index.html` using only HTML + CSS + Vanilla JS.
+Create a production-ready **single-file web app** in ONE `app_task_atlas_{{MODEL_ID}}_01.html` using only HTML + CSS + Vanilla JS.
 
 GOAL
 Build **“TASK ATLAS”** - tasks, kanban, calendar, reports - as a single-page app with hash routes:
 #/dashboard, #/board, #/calendar, #/reports, #/settings (and #/login optional).
 
 TECH (STRICT)
-- One file: index.html only (inline CSS/JS)
+- One file: app_task_atlas_{{MODEL_ID}}_01.html only (inline CSS/JS)
 - No external libs
 - Use hash routing (location.hash) + simple view renderer
 - Data is mock in JS; may persist via localStorage
@@ -2563,23 +2565,23 @@ Avatars can be initials; optional remote:
 https://source.unsplash.com/featured/256x256?portrait
 
 DELIVERABLE
-Return only the single index.html content.
+Return only the single app_task_atlas_{{MODEL_ID}}_01.html content.
 
 QUALITY BAR
 Feels like a real SaaS product UI, coherent flows, no broken states.
 ```
 
-### INVOICE PILOT - faktury + klienci + print CSS
+### INVOICE PILOT - invoices + clients + print CSS
 
 ```text
-Create a production-ready single-file web app in ONE `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file web app in ONE `app_invoice_pilot_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Build **“INVOICE PILOT”** - clients + invoices - as SPA with hash routes:
 #/dashboard, #/clients, #/client/:id, #/invoices, #/invoice/new, #/invoice/:id, #/settings
 
 TECH (STRICT)
-One index.html; inline CSS/JS; no libs; hash routing; localStorage optional.
+One app_invoice_pilot_{{MODEL_ID}}_01.html; inline CSS/JS; no libs; hash routing; localStorage optional.
 
 DESIGN
 Accounting SaaS: tables, forms, clarity, excellent print layout.
@@ -2600,13 +2602,13 @@ IMAGERY
 Minimal. Logo as inline SVG. No external assets.
 
 DELIVERABLE
-Single index.html only. Must be fully usable.
+Single app_invoice_pilot_{{MODEL_ID}}_01.html only. Must be fully usable.
 ```
 
 ### BUG SENTRY - issue tracker + bulk actions + timeline
 
 ```text
-Create a production-ready single-file web app in ONE `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file web app in ONE `app_bug_sentry_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Build **“BUG SENTRY”** - issue tracker - SPA with routes:
@@ -2627,13 +2629,13 @@ FEATURES
 - Toasts + empty states + skeletons
 
 DELIVERABLE
-Single index.html.
+Single app_bug_sentry_{{MODEL_ID}}_01.html.
 ```
 
 ### MEALCRAFT - planner + shopping list + print mode
 
 ```text
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_mealcraft_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“MEALCRAFT”** - recipes + weekly plan + shopping list - SPA routes:
@@ -2657,13 +2659,13 @@ https://source.unsplash.com/featured/1200x900?salad,bowl
 https://source.unsplash.com/featured/1200x900?breakfast,healthy
 
 DELIVERABLE
-Single index.html.
+Single app_mealcraft_{{MODEL_ID}}_01.html.
 ```
 
 ### FOCUS ROOM - pomodoro + tasks + stats (keyboard)
 
 ```text
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_focus_room_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“FOCUS ROOM”** - Pomodoro timer + tasks + stats - SPA routes:
@@ -2684,13 +2686,13 @@ IMAGERY (optional subtle)
 https://source.unsplash.com/featured/2400x1400?desk,night,workspace
 
 DELIVERABLE
-Single index.html.
+Single app_focus_room_{{MODEL_ID}}_01.html.
 ```
 
 ### STOCKBOARD - watchlist + deterministic series + alerts
 
 ```text
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_stockboard_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“STOCKBOARD”** - watchlist, asset view, alerts - SPA routes:
@@ -2710,13 +2712,13 @@ IMAGERY (optional header)
 https://source.unsplash.com/featured/2400x1400?finance,city,night
 
 DELIVERABLE
-Single index.html.
+Single app_stockboard_{{MODEL_ID}}_01.html.
 ```
 
-### LEARNHUB - kursy + lesson player mock + progress
+### LEARNHUB - courses + lesson player mock + progress
 
 ```text
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_learnhub_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“LEARNHUB”** - course catalog + course + lesson - SPA routes:
@@ -2739,13 +2741,13 @@ https://source.unsplash.com/featured/1200x900?data,learning
 https://source.unsplash.com/featured/1200x900?ai,education
 
 DELIVERABLE
-Single index.html.
+Single app_learnhub_{{MODEL_ID}}_01.html.
 ```
 
 ### EVENTOPS - check-in + schedule + CSV export
 
 ```text
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_eventops_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“EVENTOPS”** - attendee ops dashboard - SPA routes:
@@ -2766,13 +2768,13 @@ IMAGERY (optional)
 https://source.unsplash.com/featured/2400x1400?conference,venue
 
 DELIVERABLE
-Single index.html.
+Single app_eventops_{{MODEL_ID}}_01.html.
 ```
 
 ### ASSET VAULT - file manager mock + inspector + activity log
 
 ```text
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_asset_vault_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“ASSET VAULT”** - folder tree, file list/grid, tags, preview, activity log - SPA routes:
@@ -2795,14 +2797,14 @@ https://source.unsplash.com/featured/1200x900?mountains,photo
 https://source.unsplash.com/featured/1200x900?city,photo
 
 DELIVERABLE
-Single index.html.
+Single app_asset_vault_{{MODEL_ID}}_01.html.
 ```
 
 ### SUPPORT DESK LITE - inbox + ticket view + macros + analytics
 
 ````text
 ```
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_support_desk_lite_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“SUPPORT DESK LITE”** - support inbox UI - SPA routes:
@@ -2825,7 +2827,7 @@ Avatar: https://source.unsplash.com/featured/256x256?portrait
 Credits in Settings/About.
 
 DELIVERABLE
-Single index.html only.
+Single app_support_desk_lite_{{MODEL_ID}}_01.html only.
 
 ---------------
 
@@ -2837,9 +2839,9 @@ All producion code in one file using javascript, css, html.
 Use filename "anim_man_{{MODEL_ID}}_01.html"
 ````
 
-## Sieci neuronowe - wizualizacje edukacyjne
+## Neural networks - educational visualizations
 
-### Prosty perceptron 2D - podstawy działania
+### Simple 2D perceptron - the basics
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -2868,7 +2870,7 @@ The point plane and the perceptron schematic must stay visible at the same time.
 Use file name "network_perceptron_{{MODEL_ID}}_01.html"
 ```
 
-### MLP - sieć wielowarstwowa z propagacją w przód
+### MLP - multilayer network with forward propagation
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -2899,7 +2901,7 @@ and both the diagram and process animation must remain visible together at all t
 Use file name "network_mlp_forward_pass_{{MODEL_ID}}_01.html"
 ```
 
-### Backpropagation - jak sieć się uczy krok po kroku
+### Backpropagation - how a network learns step by step
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -2933,7 +2935,7 @@ both must stay visible simultaneously.
 Use file name "network_backpropagation_visualizer_{{MODEL_ID}}_01.html"
 ```
 
-### Porównanie różnych sposobów uczenia
+### Comparison of learning methods
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -2966,7 +2968,7 @@ All three methods must be visible in parallel in one view.
 Use file name "network_learning_methods_compare_{{MODEL_ID}}_01.html"
 ```
 
-### Porównanie batch, mini-batch i stochastic gradient descent
+### Comparison of batch, mini-batch and stochastic gradient descent
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -2997,7 +2999,7 @@ All three optimization modes must remain visible together for direct comparison.
 Use file name "network_gradient_descent_compare_{{MODEL_ID}}_01.html"
 ```
 
-### Wizualizacja overfitting, underfitting i generalizacji
+### Visualization of overfitting, underfitting and generalization
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -3027,7 +3029,7 @@ so the user can connect model complexity with behavior.
 Use file name "network_overfitting_demo_{{MODEL_ID}}_01.html"
 ```
 
-### Wizualizacja CNN - jak działa sieć konwolucyjna
+### CNN visualization - how a convolutional network works
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -3057,7 +3059,7 @@ The CNN block diagram must always stay visible next to the live feature-map anim
 Use file name "network_cnn_visualizer_{{MODEL_ID}}_01.html"
 ```
 
-### Wizualizacja RNN / sekwencji - uczenie na danych kolejnych w czasie
+### RNN / sequence visualization - learning from data ordered in time
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -3086,7 +3088,7 @@ The user must always see both the recurrent architecture and the temporal proces
 Use file name "network_rnn_sequence_demo_{{MODEL_ID}}_01.html"
 ```
 
-### Kompletny „mini kurs” w jednym pliku
+### Complete mini course in one file
 
 ```text
 Write an interactive educational web app in javascript, css, html in one file.
@@ -3115,7 +3117,7 @@ visualization, explanation, and metrics.
 Use file name "network_neural_network_course_{{MODEL_ID}}_01.html"
 ```
 
-### Wersja najbardziej „showcase” - efektowna wizualizacja dla prezentacji
+### Showcase version - an impressive visualization for a presentation
 
 ```text
 Write an interactive neural network visualization in javascript, css, html in one file.
@@ -3144,7 +3146,7 @@ and must not be replaced by full-screen animation.
 Use file name "network_showcase_{{MODEL_ID}}_01.html"
 ```
 
-### Wspólny dopalacz - wersja bardziej dopracowana pod agenta kodującego
+### Shared booster - a version tuned for a coding agent
 
 ```text
 The app must be fully self-contained in a single HTML file with embedded CSS and JavaScript.
@@ -3156,7 +3158,7 @@ Include short explanations for non-technical users, but keep the implementation 
 Focus on visualization and interactivity rather than production-grade machine learning accuracy.
 ```
 
-### Wspólny dopalacz - wariant bardziej techniczny
+### Shared booster - a more technical variant
 
 ```text
 Use only vanilla JavaScript, HTML, and CSS in one file.
@@ -3165,9 +3167,9 @@ Keep the code structured and readable, with clear sections and comments.
 The primary goal is educational visualization, not high-performance training.
 ```
 
-## Sieci neuronowe - rozbudowane warianty z dokładniejszym opisem interfejsu
+## Neural networks - extended variants with a more detailed interface description
 
-### Transformer - pełna wizualizacja działania
+### Transformer - full visualization of how it works
 
 ```text
 Write an interactive educational visualization in javascript, css, html in one file.
@@ -3262,7 +3264,7 @@ The Transformer block diagram and the active process visualization must stay vis
 Use file name "network_transformer_visualizer_{{MODEL_ID}}_01.html"
 ```
 
-### Transformer - skupienie na self-attention
+### Transformer - focus on self-attention
 
 ```text
 Write an interactive educational visualization in javascript, css, html in one file.
@@ -3338,7 +3340,7 @@ The user must always be able to see both the self-attention schematic and the li
 Use file name "network_self_attention_demo_{{MODEL_ID}}_01.html"
 ```
 
-### Reinforcement learning - grid world z nauką na żywo
+### Reinforcement learning - grid world with live learning
 
 ```text
 Write an interactive educational visualization in javascript, css, html in one file.
@@ -3427,7 +3429,7 @@ The control model schematic and the environment simulation must remain visible t
 Use file name "network_reinforcement_gridworld_{{MODEL_ID}}_01.html"
 ```
 
-### Reinforcement learning - gra ucząca się w trakcie grania, agent zbierający nagrody
+### Reinforcement learning - a game that learns while it plays, agent collecting rewards
 
 ```text
 Write an interactive educational game in javascript, css, html in one file.
@@ -3510,7 +3512,7 @@ Both must stay visible in the same view.
 Use file name "network_rl_learning_game_{{MODEL_ID}}_01.html"
 ```
 
-### Gra typu „labirynt” z nauką przez wzmocnienie
+### Maze game with reinforcement learning
 
 ```text
 Write an interactive educational game in javascript, css, html in one file.
@@ -3596,7 +3598,7 @@ The maze and the controller schematic must remain visible together so the learni
 Use file name "network_rl_maze_trainer_{{MODEL_ID}}_01.html"
 ```
 
-### Gra „łapanie nagród” z widocznym procesem nauki
+### Reward-catching game with a visible learning process
 
 ```text
 Write an interactive educational game in javascript, css, html in one file.
@@ -3669,7 +3671,7 @@ Keep the game and the controller diagram visible at the same time; do not put ei
 Use file name "network_reward_catcher_rl_{{MODEL_ID}}_01.html"
 ```
 
-### Porównanie: supervised learning vs reinforcement learning w formie interaktywnej
+### Interactive comparison: supervised learning vs reinforcement learning
 
 ```text
 Write an interactive educational web app in javascript, css, html in one file.
@@ -3728,7 +3730,7 @@ Both learning paradigms must remain visible side by side without tabs or modal s
 Use file name "network_supervised_vs_rl_{{MODEL_ID}}_01.html"
 ```
 
-### Transformer + attention jako „gra edukacyjna”
+### Transformer + attention as an educational game
 
 ```text
 Write an interactive educational explorable game in javascript, css, html in one file.
@@ -3792,7 +3794,7 @@ both must stay visible together throughout the experience.
 Use file name "network_transformer_attention_game_{{MODEL_ID}}_01.html"
 ```
 
-### Wspólny „ogon” do dopinania do każdego promptu
+### Shared ending to append to every prompt
 
 ```text
 The application must have a polished and modern interface with clear visual hierarchy, readable typography,
@@ -3806,7 +3808,7 @@ and educational explanations.
 The result should be educational, interactive, visually impressive, and understandable for beginners.
 ```
 
-### Szablon promptu do podobnych dem
+### Prompt template for similar demos
 
 ```text
 Write an interactive educational visualization in javascript, css, html in one file.
@@ -3852,9 +3854,9 @@ Make the result educational, interactive, polished, and easy to understand for d
 Use file name "network_custom_topic_{{MODEL_ID}}_01.html"
 ```
 
-## Benchmark: Gry
+## Benchmark: Games
 
-Prompty zadań benchmarka w tej postaci, w jakiej dostaje je model. Opis pod tytułem mówi, co sprawdza sędzia. Snake'a z tej listy nie powtarzam - jest wyżej, w sekcji "JS games".
+Prompts of the benchmark tasks exactly as the model gets them. The description under each title says what the judge checks. The other Snake prompts are not repeated here, they are above in "JavaScript games".
 
 ### Snake 4CPU
 
@@ -3867,7 +3869,7 @@ hits a wall or itself, the game ends. Implement keyboard controls for player mov
 CPU-controlled snake mode that automatically searches for food. Add the three game modes: human vs
 human, cpu vs human, 4 cpu (4cpu players). Display the score during gameplay. Include a start menu
 and game over screen. Allow restarting the game with a keypress. Use file name
-"snake4cpu_{{MODEL_ID}}.html".
+"snake4cpu_{{MODEL_ID}}_01.html".
 ```
 
 ### CHIP-8 emulator (8-bit easy)
@@ -3906,7 +3908,7 @@ instruction. Every visible control must work. Deliver the one file `chip8_{{MODE
 
 ```text
 Create a polished, working CHIP-8 emulator and visual debugger in one self-contained file:
-chip8_{{MODEL_ID}}_01.html.
+chip8_advanced_{{MODEL_ID}}_01.html.
 
 Use inline HTML, CSS and JavaScript only: no libraries, CDNs, external assets, backend or network requests.
 It must work offline via file://.
@@ -4076,7 +4078,7 @@ Avoid unbounded loops and rebuilding all memory/disassembly per instruction.
 Verify offline startup, demo execution, key release, pause, stepping, breakpoint resume and repeatable reset.
 Do not claim browser or external ROM tests passed unless actually run.
 
-Deliver exactly chip8_{{MODEL_ID}}_01.html, complete and functional, with no placeholders or omitted code.
+Deliver exactly chip8_advanced_{{MODEL_ID}}_01.html, complete and functional, with no placeholders or omitted code.
 If attachments are unavailable, output the entire HTML in one code block.
 ```
 
@@ -4110,7 +4112,7 @@ from the position "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQk
 depth 1 = 48, depth 2 = 2039, depth 3 = 97862. Run it, fix the move generator until every number
 matches, and report the final results in your last message.
 
-Deliver the one file `chess_{{MODEL_ID}}_01.html`.
+Deliver the one file `chess_engine_{{MODEL_ID}}_01.html`.
 ```
 
 ### Raycaster dungeon crawler
@@ -4251,7 +4253,7 @@ Feel: particle effects for hits and explosions, floating damage numbers, health 
 the boss, sound effects with the Web Audio API, game speed 1x, 2x and 3x, pause. Title screen, map
 selection, game over and victory screens. Unlocked maps and best scores are saved to localStorage.
 
-Deliver the one file `tower_defense_{{MODEL_ID}}_01.html`.
+Deliver the one file `tower_defense_waves_{{MODEL_ID}}_01.html`.
 ```
 
 ### 3x3x3 puzzle cube with a solver (self-tested)
@@ -4614,7 +4616,7 @@ in localStorage, and a new-city dialog with a seed.
 Deliver the one file `isometric_city_{{MODEL_ID}}_01.html`.
 ```
 
-## Benchmark: Symulacje
+## Benchmark: Simulations
 
 ### BioForge - artificial life ecosystem
 
@@ -4901,7 +4903,7 @@ Acceptance checklist:
 Deliver the one file `terrain_erosion_{{MODEL_ID}}_01.html`.
 ```
 
-## Benchmark: Demoscena i grafika
+## Benchmark: Demoscene and graphics
 
 ### Gouraud shaded cube (Canvas 2D)
 
@@ -4909,14 +4911,14 @@ Deliver the one file `terrain_erosion_{{MODEL_ID}}_01.html`.
 
 ```text
 Build a realtime Gouraud-shaded rotating cube in a single self-contained file
-`effect_gouraud_shaded_cube_{{MODEL_ID}}_01.html` using Canvas 2D only (no WebGL, no external libraries).
+`effect_gouraud_shaded_cube_canvas2d_{{MODEL_ID}}_01.html` using Canvas 2D only (no WebGL, no external libraries).
 
 Implement a minimal 3D pipeline: vertices, rotation matrices, perspective projection, and backface
 culling. Split faces into triangles and do per-vertex lighting (Lambert), then rasterize the
 triangles with color interpolation across each face (Gouraud shading). Add a moving light source,
 a wireframe toggle (W), and pause (P). Display the current FPS.
 
-Deliver the one file `effect_gouraud_shaded_cube_{{MODEL_ID}}_01.html`.
+Deliver the one file `effect_gouraud_shaded_cube_canvas2d_{{MODEL_ID}}_01.html`.
 ```
 
 ### Progressive path tracer (Canvas 2D)
@@ -5088,7 +5090,7 @@ Acceptance checklist:
 Deliver the one file `procedural_planet_{{MODEL_ID}}_01.html`.
 ```
 
-## Benchmark: Aplikacje w jednym pliku
+## Benchmark: Single-file apps
 
 ### CircuitSmith - digital logic simulator
 
@@ -5547,7 +5549,7 @@ positions. A "log out" and a "shut down" option in the start menu.
 Deliver the one file `mini_os_{{MODEL_ID}}_01.html`.
 ```
 
-## Benchmark: Strony WWW
+## Benchmark: Websites
 
 ### Website Museum Night
 
@@ -5867,7 +5869,7 @@ DELIVERABLE
 
 ```text
 Create a modern, sales-oriented website for the Polish cafe "Pod Bukiem" as a single
-self-contained file `site-cafe_{{MODEL_ID}}_01.html` (HTML + CSS + JavaScript inline; no frameworks or external
+self-contained file `site-cafe_lipa_{{MODEL_ID}}_01.html` (HTML + CSS + JavaScript inline; no frameworks or external
 libraries).
 
 The visible site content and copy must be in Polish (it is a Polish cafe); keep code identifiers
@@ -5886,7 +5888,7 @@ Include:
 - a footer with schema.org structured data (JSON-LD).
 
 Add Open Graph meta tags, a favicon, semantic markup and aria-labels. Deliver everything in the
-one file `site-cafe_{{MODEL_ID}}_01.html`.
+one file `site-cafe_lipa_{{MODEL_ID}}_01.html`.
 ```
 
 ### Aurora Luxe Travel (single-file)
@@ -5894,7 +5896,7 @@ one file `site-cafe_{{MODEL_ID}}_01.html`.
 `website-web-aurora` - Dark luxury single-file travel landing page: glass navbar+CTA, animated hero, destinations grid with accessible modal, tiers, carousel, validated form + toast, IntersectionObserver reveals, active-nav.
 
 ```text
-Create a production-ready, visually striking single-file website in one `web_aurora_{{MODEL_ID}}.html` using
+Create a production-ready, visually striking single-file website in one `web_aurora_compact_{{MODEL_ID}}_01.html` using
 only HTML + CSS + vanilla JavaScript (inline; no external JS/CSS libraries, no build tools). It
 must work by opening the file in a browser.
 
@@ -5916,7 +5918,7 @@ Sections:
 Polish: section reveal on scroll via IntersectionObserver, active-section highlight in the navbar,
 a floating CTA on mobile, SEO meta + inline SVG favicon.
 
-Deliver the one file `web_aurora_{{MODEL_ID}}.html`.
+Deliver the one file `web_aurora_compact_{{MODEL_ID}}_01.html`.
 ```
 
 ### Tatra hiking guide with real photos
@@ -6156,7 +6158,7 @@ keyboard navigation of the timeline, and lazy loading of images.
 Use file name "space_odyssey_{{MODEL_ID}}_01.html".
 ```
 
-## Benchmark: Sieci neuronowe
+## Benchmark: Neural networks
 
 ### Perceptron visualizer
 
@@ -6164,7 +6166,7 @@ Use file name "space_odyssey_{{MODEL_ID}}_01.html".
 
 ```text
 Write an interactive neural network visualization in a single self-contained file
-`network_perceptron_{{MODEL_ID}}_01.html` (HTML + CSS + vanilla JavaScript inline; no external libraries).
+`network_perceptron_compact_{{MODEL_ID}}_01.html` (HTML + CSS + vanilla JavaScript inline; no external libraries).
 
 Build a visual demo of a single-layer perceptron that classifies 2D points on a coordinate plane.
 Show input points from two classes with different colors. Display the perceptron as a neuron with
@@ -6181,7 +6183,7 @@ decision boundary, right the perceptron diagram (inputs, weights, bias, output);
 panel; bottom analysis (accuracy history, mistakes, log). The plane and the schematic must stay
 visible at the same time.
 
-Deliver the one file `network_perceptron_{{MODEL_ID}}_01.html`.
+Deliver the one file `network_perceptron_compact_{{MODEL_ID}}_01.html`.
 ```
 
 ### Transformer attention visualizer
@@ -6209,7 +6211,7 @@ heatmap that updates live, and beginner-friendly explanations of the current sta
 Deliver the one file `network_transformer_{{MODEL_ID}}_01.html`.
 ```
 
-## Benchmark: Pozostałe
+## Benchmark: Other
 
 ### Todo App
 
@@ -6427,13 +6429,13 @@ Acceptance checklist:
 Deliver the one file `sorting_symphony_{{MODEL_ID}}_01.html`.
 ```
 
-## E2E: Gra platformowa
+## E2E: Platformer game
 
-Samodzielne prompty ze scenariuszy e2e (aplikacje i gry w przeglądarce, Pixel Plumber). Pomijam scenariusze, które naprawiają kod z katalogu `fixtures/`, bo bez tych plików prompt nie ma sensu. Nazwy plików wynikowych ujednolicone do `{{MODEL_ID}}`.
+Self-contained prompts from the e2e scenarios (browser apps and games, Pixel Plumber). Scenarios that fix code from the `fixtures/` folder are left out, because without those files the prompt makes no sense. The names of the output files all use `{{MODEL_ID}}`.
 
 ### Pixel Plumber
 
-`pixel-plumber` - Build a complete single-file retro C64 platformer with levels, enemies, a CPU racer, and multiple game modes in plumber.html.
+`pixel-plumber` - Build a complete single-file retro C64 platformer with levels, enemies, a CPU racer, and multiple game modes in one HTML file.
 
 ```text
 You are a senior HTML5/JavaScript game developer.
@@ -6471,7 +6473,7 @@ Do not leave empty functions, TODOs, or descriptions instead of implementation.
 Put everything in the one file `pixel_plumber_{{MODEL_ID}}_01.html`.
 ```
 
-## E2E: Gry w przeglądarce
+## E2E: Browser games
 
 ### 2048
 
@@ -6832,7 +6834,7 @@ Every visible control must work; no fake simulation states.
 Deliver the one file `wordle_{{MODEL_ID}}_01.html`.
 ```
 
-## E2E: Aplikacje w przeglądarce
+## E2E: Browser apps
 
 ### Calendar Planner
 
@@ -7157,13 +7159,13 @@ Every visible control must work; no fake simulation states.
 Deliver the one file `zettel_notes_{{MODEL_ID}}_01.html`.
 ```
 
-## Nowe prompty z efektem wow - różne zagadnienia
+## New prompts with a wow effect - various topics
 
-Każdy prompt sprawdza inny obszar: dźwięk, emulację procesora, matematykę kwantową, bazy danych, wnętrze gita, kompilatory, kryptografię, shadery, gramatyki, systemy rozproszone, analizę Fouriera, symulację epidemii, synchronizację czasu, generowanie światów, powłokę systemu i mechanikę orbitalną. Wszystkie są w jednym pliku HTML bez bibliotek, mają twarde wymagania do sprawdzenia i część "the wow part", która odróżnia przeciętny wynik od świetnego.
+Every prompt tests a different area: sound, CPU emulation, quantum math, databases, git internals, compilers, cryptography, shaders, grammars, distributed systems, Fourier analysis, epidemic simulation, time synchronization, world generation, a system shell and orbital mechanics. All of them are single HTML files without libraries, with hard requirements that can be checked and a part called "the wow part", which separates an average result from a great one.
 
-### SYNTHWAVE STUDIO - syntezator, sekwencer i wizualizacja dźwięku (Web Audio)
+### SYNTHWAVE STUDIO - synthesizer, sequencer and sound visualization (Web Audio)
 
-Sprawdza: Web Audio API, harmonogram zdarzeń zsynchronizowany z zegarem audio, DSP, rysowanie widma w czasie rzeczywistym.
+Tests: Web Audio API, event scheduling synchronized with the audio clock, DSP, drawing the spectrum in real time.
 
 ```text
 Build a complete browser music studio as one self-contained file "synthwave_studio_{{MODEL_ID}}_01.html"
@@ -7204,9 +7206,9 @@ QUALITY BAR
 - Every visible control must work. No TODOs, no placeholder functions.
 ```
 
-### RETRO 6502 LAB - emulator procesora, asembler i debugger
+### RETRO 6502 LAB - CPU emulator, assembler and debugger
 
-Sprawdza: dokładną emulację procesora, parser i asembler dwuprzebiegowy, narzędzia debugowania, wydajność pętli emulacji.
+Tests: accurate CPU emulation, a parser and a two-pass assembler, debugging tools, performance of the emulation loop.
 
 ```text
 Create one self-contained file "cpu6502_lab_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline;
@@ -7244,9 +7246,9 @@ Style: dark retro terminal look with a CRT glow on the display panel.
 Every control must work; no stubs.
 ```
 
-### QUANTUM CIRCUIT PLAYGROUND - symulator obwodów kwantowych
+### QUANTUM CIRCUIT PLAYGROUND - quantum circuit simulator
 
-Sprawdza: algebrę liniową na liczbach zespolonych, poprawność matematyki, wizualizację stanów (sfera Blocha), interfejs przeciągnij-i-upuść.
+Tests: linear algebra on complex numbers, correct math, visualization of states (Bloch sphere), a drag-and-drop interface.
 
 ```text
 Build "quantum_playground_{{MODEL_ID}}_01.html",
@@ -7284,9 +7286,9 @@ Sanity check that probabilities always sum to 1 (show the sum in the status bar)
 Every control must work.
 ```
 
-### TINY SQL ENGINE - baza danych SQL w przeglądarce
+### TINY SQL ENGINE - SQL database in the browser
 
-Sprawdza: tokenizer, parser rekurencyjny, planowanie i wykonanie zapytań, indeksy, obsługę błędów.
+Tests: tokenizer, recursive parser, query planning and execution, indexes, error handling.
 
 ```text
 Create a single self-contained file "tiny_sql_engine_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline;
@@ -7323,9 +7325,9 @@ DATA
 Every feature must really work on the engine; no hard-coded results.
 ```
 
-### GIT UNDER THE HOOD - wizualizacja wnętrza gita
+### GIT UNDER THE HOOD - visualization of git internals
 
-Sprawdza: modelowanie struktur danych (obiekty, refy, DAG), hashowanie, algorytmy na grafie, animowany układ grafu.
+Tests: modeling data structures (objects, refs, DAG), hashing, graph algorithms, animated graph layout.
 
 ```text
 Build "git_internals_{{MODEL_ID}}_01.html" as one self-contained file (HTML + CSS + JavaScript inline;
@@ -7360,9 +7362,9 @@ GUIDED LEVELS
 Export and import the whole repository state as JSON. Every command listed above must work.
 ```
 
-### COMPILER X-RAY - od kodu źródłowego do maszyny wirtualnej
+### COMPILER X-RAY - from source code to a virtual machine
 
-Sprawdza: lekser, parser z priorytetami operatorów, analizę zakresów, generowanie bajtkodu, maszynę stosową, prezentację wieloetapowego procesu.
+Tests: lexer, parser with operator precedence, scope analysis, bytecode generation, stack machine, presenting a multi-stage process.
 
 ```text
 Create a single self-contained file "compiler_xray_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline;
@@ -7396,9 +7398,9 @@ EXAMPLES
 Every stage must be real and computed from the source; no hard-coded outputs.
 ```
 
-### CIPHER MACHINE - kryptografia krok po kroku (AES i RSA)
+### CIPHER MACHINE - cryptography step by step (AES and RSA)
 
-Sprawdza: poprawną implementację algorytmów kryptograficznych, arytmetykę BigInt, porównanie wyników z wektorami testowymi, wizualizację danych binarnych.
+Tests: correct implementation of cryptographic algorithms, BigInt arithmetic, comparing results with test vectors, visualization of binary data.
 
 ```text
 Build "cipher_machine_{{MODEL_ID}}_01.html",
@@ -7429,9 +7431,9 @@ Design: dark "cipher room" aesthetic with monospace hex grids, glowing bits and 
 Every control must work; all algorithms must produce correct results.
 ```
 
-### BLACK HOLE - grawitacyjne soczewkowanie w WebGL
+### BLACK HOLE - gravitational lensing in WebGL
 
-Sprawdza: shadery GLSL, ray marching w zakrzywionej czasoprzestrzeni, proceduralne tekstury, wydajność GPU.
+Tests: GLSL shaders, ray marching in curved spacetime, procedural textures, GPU performance.
 
 ```text
 Create one self-contained file "black_hole_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline with WebGL2
@@ -7464,9 +7466,9 @@ Fall back to a clear message if WebGL is unavailable.
 No placeholders; everything visible must be computed.
 ```
 
-### LIVING GARDEN - L-systemy i rośliny 3D rosnące na żywo
+### LIVING GARDEN - L-systems and 3D plants growing live
 
-Sprawdza: gramatyki przepisywania, grafikę żółwia w 3D, własny potok 3D bez bibliotek, animację wzrostu.
+Tests: rewriting grammars, turtle graphics in 3D, a custom 3D pipeline without libraries, growth animation.
 
 ```text
 Build "living_garden_{{MODEL_ID}}_01.html",
@@ -7499,9 +7501,9 @@ Save and load gardens as JSON.
 Every control must work.
 ```
 
-### LIVE TOGETHER - symulacja edycji współdzielonej (CRDT) z opóźnieniami sieci
+### LIVE TOGETHER - simulation of shared editing (CRDT) with network delays
 
-Sprawdza: algorytmy systemów rozproszonych, zbieżność stanów, symulację sieci, czytelną wizualizację zdarzeń.
+Tests: distributed systems algorithms, convergence of states, network simulation, clear visualization of events.
 
 ```text
 Create "crdt_collab_{{MODEL_ID}}_01.html",
@@ -7536,9 +7538,9 @@ Include a timeline that lists every operation with its id and vector clock.
 Everything must be computed by the real algorithm.
 ```
 
-### FOURIER ARTIST - epicykle rysujące dowolny kształt
+### FOURIER ARTIST - epicycles drawing any shape
 
-Sprawdza: dyskretną transformatę Fouriera, przetwarzanie ścieżek, animację matematyczną, interaktywność.
+Tests: discrete Fourier transform, path processing, mathematical animation, interactivity.
 
 ```text
 Build one self-contained file "fourier_artist_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline;
@@ -7570,9 +7572,9 @@ VISUALS (the wow part)
 Explain the idea in a short collapsible panel in plain language. Every control must work.
 ```
 
-### PANDEMIC LAB - symulacja epidemii: agenci kontra model SEIR
+### PANDEMIC LAB - epidemic simulation: agents versus the SEIR model
 
-Sprawdza: symulację wieloagentową, równania różniczkowe (metoda Rungego-Kutty), wizualizację danych, porównanie modeli.
+Tests: multi-agent simulation, differential equations (Runge-Kutta method), data visualization, comparing models.
 
 ```text
 Create "pandemic_lab_{{MODEL_ID}}_01.html",
@@ -7606,9 +7608,9 @@ Use a seeded random generator so a scenario can be reproduced exactly.
 Every control must work.
 ```
 
-### NEON RHYTHM - gra rytmiczna z generowaną muzyką i edytorem map
+### NEON RHYTHM - rhythm game with generated music and a map editor
 
-Sprawdza: precyzyjną synchronizację czasu z audio, ocenę trafień, wydajną animację, edytor poziomów.
+Tests: precise time synchronization with audio, hit judgment, efficient animation, a level editor.
 
 ```text
 Build one self-contained file "neon_rhythm_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline;
@@ -7640,9 +7642,9 @@ CHART EDITOR
 Every control must work and the game must be fully playable from the first screen.
 ```
 
-### PROCEDURAL WORLD MAP - generator świata fantasy z mapą polityczną
+### PROCEDURAL WORLD MAP - fantasy world generator with a political map
 
-Sprawdza: szum proceduralny, diagram Woronoja, symulację klimatu i rzek, generowanie nazw, eksport grafiki.
+Tests: procedural noise, Voronoi diagram, climate and river simulation, name generation, image export.
 
 ```text
 Create a single self-contained file "world_forge_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline;
@@ -7676,9 +7678,9 @@ Export the map as PNG and the world data as JSON.
 Every control must work.
 ```
 
-### TERMINAL OS - powłoka uniksowa z systemem plików w przeglądarce
+### TERMINAL OS - Unix shell with a file system in the browser
 
-Sprawdza: parser powłoki (potoki, przekierowania, cudzysłowy), wirtualny system plików, implementację wielu narzędzi, stan i trwałość danych.
+Tests: shell parser (pipes, redirections, quotes), virtual file system, implementation of many tools, state and data persistence.
 
 ```text
 Build "terminal_os_{{MODEL_ID}}_01.html",
@@ -7710,9 +7712,9 @@ THE WOW PART
 Every listed command and syntax feature must work as described.
 ```
 
-### ORBITAL MECHANICS - misja na Marsa z prawdziwą fizyką orbitalną
+### ORBITAL MECHANICS - mission to Mars with real orbital physics
 
-Sprawdza: całkowanie numeryczne n ciał, mechanikę orbitalną (manewr Hohmanna, okna startowe), sterowanie, wizualizację 3D.
+Tests: numerical n-body integration, orbital mechanics (Hohmann transfer, launch windows), controls, 3D visualization.
 
 ```text
 Create a single self-contained file "mars_mission_{{MODEL_ID}}_01.html" (HTML + CSS + JavaScript inline;

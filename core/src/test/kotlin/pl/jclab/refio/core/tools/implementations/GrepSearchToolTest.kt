@@ -1,6 +1,7 @@
 package pl.jclab.refio.core.tools.implementations
 
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -783,6 +784,46 @@ class GrepSearchToolTest {
 
             val required = schema["required"] as List<*>
             assertTrue(required.contains("pattern"))
+        }
+    }
+
+    @Nested
+    inner class ExcludedDirectoryTests {
+
+        @Test
+        fun `should not list an excluded directory, at any depth`() = runBlocking<Unit> {
+            createTestFiles()
+            val nested = Files.createDirectories(tempDir.resolve("subdir/build"))
+            Files.writeString(nested.resolve("generated.txt"), "hello generated")
+            val locked = listOf(tempDir.resolve("node_modules"), nested)
+            locked.forEach { it.toFile().setReadable(false) }
+
+            try {
+                // A walk that lists these directories fails on them; only possible to tell as a non-root POSIX user.
+                assumeTrue(locked.none { Files.isReadable(it) })
+
+                val result = tool.execute(mapOf("pattern" to "hello"))
+
+                assertTrue(result.success, result.error)
+                val output = result.output!!
+                assertTrue(output.contains("file1.txt:4: hello world"), output)
+                assertTrue(output.contains("nested.txt:2: hello again"), output)
+                assertFalse(output.contains("excluded"), output)
+                assertFalse(output.contains("generated"), output)
+                assertEquals(3, result.metadata?.get("match_count"))
+                assertEquals(3, result.metadata?.get("files_searched"))
+            } finally {
+                locked.forEach { it.toFile().setReadable(true) }
+            }
+        }
+
+        @Test
+        fun `should search a directory with an excluded name when it is the start of the search`() = runBlocking<Unit> {
+            createTestFiles()
+
+            val result = tool.execute(mapOf("pattern" to "hello", "path" to "node_modules"))
+
+            assertTrue(result.output!!.contains("excluded.js:1: hello from excluded"), result.output)
         }
     }
 }

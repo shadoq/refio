@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.services
 
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir
 import pl.jclab.refio.core.db.ChatMessagesTable
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.SnapshotGroupsTable
+import pl.jclab.refio.core.db.SnapshotsTable
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.repositories.ChatMessageRepository
 import pl.jclab.refio.core.db.repositories.SnapshotGroupRepository
@@ -173,19 +175,6 @@ class SessionUndoServiceTest {
         assertTrue(timeline.single { it.userMessageId == second }.files.isEmpty())
     }
 
-    @Test
-    fun `pruning old snapshots also removes the groups it leaves empty`() {
-        val turn = userTurn("many writes")
-        toolWrite(turn, "one.txt", "1")
-        toolWrite(turn, "two.txt", "2")
-        toolWrite(turn, "three.txt", "3")
-        assertEquals(3, groupCount())
-
-        snapshots.cleanupOldSnapshots(taskId, keepLatest = 1)
-
-        assertEquals(1, groupCount())
-    }
-
     // --- What changed, per turn and for the whole session (the /changes screen) ---
 
     @Test
@@ -255,5 +244,97 @@ class SessionUndoServiceTest {
         val turns = undo.changes(taskId).turns
 
         assertEquals(listOf("add a file"), turns.map { it.preview })
+    }
+
+    /** Moves the writes of [userMessageId]'s turn [days] back in time. */
+    private fun backdate(userMessageId: String, days: Int) {
+        val at = System.currentTimeMillis() - days * DAY_MS
+        transaction {
+            val groups = SnapshotGroupsTable.select(SnapshotGroupsTable.id)
+                .where { SnapshotGroupsTable.userMessageId eq userMessageId }
+                .map { it[SnapshotGroupsTable.id] }
+            SnapshotGroupsTable.update({ SnapshotGroupsTable.id inList groups }) { it[createdAt] = at }
+            SnapshotsTable.update({ SnapshotsTable.groupId inList groups }) { it[createdAt] = at }
+        }
+    }
+
+    private fun sweepOlderThan30Days() {
+        snapshotRepository.deleteOfTasksIdleSince(System.currentTimeMillis() - 30 * DAY_MS)
+    }
+
+    @Test
+    fun `a session still in use can be rewound to a message older than the retention period`() {
+        file("a.txt").writeText("original")
+        val first = userTurn("one")
+        toolWrite(first, "a.txt", "v1")
+        toolWrite(first, "created.txt", "new")
+        backdate(first, days = 45)
+        toolWrite(userTurn("two"), "a.txt", "v2")
+
+        sweepOlderThan30Days()
+        undo.restoreToBefore(taskId, first)
+
+        assertEquals("original", file("a.txt").readText())
+        assertFalse(file("created.txt").exists(), "the first turn created it")
+    }
+
+    @Test
+    fun `a rewind past file copies that were already deleted says it is incomplete`() {
+        file("a.txt").writeText("original")
+        val first = userTurn("one")
+        toolWrite(first, "a.txt", "v1")
+        backdate(first, days = 45)
+        sweepOlderThan30Days()
+        val second = userTurn("two, after a long break")
+        toolWrite(second, "a.txt", "v2")
+
+        assertTrue(undo.planRestoreToBefore(taskId, first).incomplete, "the state before the first write is gone")
+        assertFalse(undo.planRestoreToBefore(taskId, second).incomplete)
+        assertEquals(listOf(true, false), undo.timeline(taskId).map { it.incomplete })
+    }
+
+    @Test
+    fun `the changes list says when copies were deleted instead of claiming that nothing changed`() {
+        val first = userTurn("one")
+        toolWrite(first, "a.txt", "v1")
+        backdate(first, days = 45)
+        sweepOlderThan30Days()
+
+        val afterSweep = undo.changes(taskId)
+        assertTrue(afterSweep.incomplete)
+        assertTrue(afterSweep.turns.single().incomplete)
+
+        toolWrite(userTurn("two"), "a.txt", "v2")
+        assertEquals(listOf(true, false), undo.changes(taskId).turns.map { it.incomplete })
+    }
+
+    @Test
+    fun `a rewind past the copies a long task dropped says it is incomplete`() {
+        val turn = userTurn("many writes")
+        toolWrite(turn, "one.txt", "1")
+        toolWrite(turn, "two.txt", "2")
+        assertFalse(undo.planRestoreToBefore(taskId, turn).incomplete)
+
+        snapshots.cleanupOldSnapshots(taskId, keepLatest = 1)
+
+        assertTrue(undo.planRestoreToBefore(taskId, turn).incomplete)
+    }
+
+    @Test
+    fun `removing a turn also removes the trace of its deleted copies`() {
+        val question = userTurn("only a question")
+        val writes = userTurn("many writes")
+        toolWrite(writes, "one.txt", "1")
+        toolWrite(writes, "two.txt", "2")
+        snapshots.cleanupOldSnapshots(taskId, keepLatest = 1)
+
+        undo.deleteTurnDataFrom(taskId, writes)
+
+        assertFalse(undo.planRestoreToBefore(taskId, question).incomplete, "the turn before it lost nothing")
+        assertEquals(0, groupCount())
+    }
+
+    private companion object {
+        const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }

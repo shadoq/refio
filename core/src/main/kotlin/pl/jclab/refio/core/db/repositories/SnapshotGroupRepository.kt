@@ -3,7 +3,6 @@ package pl.jclab.refio.core.db.repositories
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
-import org.jetbrains.exposed.sql.SqlExpressionBuilder.notInSubQuery
 import org.jetbrains.exposed.sql.transactions.transaction
 import pl.jclab.refio.core.db.SnapshotGroup
 import pl.jclab.refio.core.db.SnapshotGroupsTable
@@ -68,20 +67,6 @@ class SnapshotGroupRepository {
             SnapshotsTable.deleteWhere { SnapshotsTable.groupId inList ids }
             SnapshotGroupsTable.deleteWhere { SnapshotGroupsTable.id inList ids }
         }
-    }
-
-    /** Deletes the task's groups that no longer hold any snapshot (left over after pruning). */
-    fun deleteEmptyByTaskId(taskId: String): Int = transaction {
-        val withSnapshots = SnapshotsTable.select(SnapshotsTable.groupId)
-            .where { SnapshotsTable.taskId eq taskId }
-            .withDistinct()
-        val deleted = SnapshotGroupsTable.deleteWhere {
-            (SnapshotGroupsTable.taskId eq taskId) and (SnapshotGroupsTable.id notInSubQuery withSnapshots)
-        }
-        if (deleted > 0) {
-            logger.info { "Deleted $deleted empty snapshot groups for task: taskId=$taskId" }
-        }
-        deleted
     }
 
     private fun toGroup(row: ResultRow) = SnapshotGroup(

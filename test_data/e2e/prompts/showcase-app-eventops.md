@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_eventops_model_01.html`.
 
 GOAL
 Build **“EVENTOPS”** - attendee ops dashboard - SPA routes:
@@ -19,6 +19,6 @@ IMAGERY (optional)
 https://source.unsplash.com/featured/2400x1400?conference,venue
 
 DELIVERABLE
-Single index.html.
+Single app_eventops_model_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_eventops_model_01.html` in the project root.

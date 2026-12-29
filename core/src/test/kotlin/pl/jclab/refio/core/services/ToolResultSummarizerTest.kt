@@ -85,4 +85,69 @@ class ToolResultSummarizerTest {
         assertTrue(result.summary.isNotBlank())
         assertTrue(result.summary.length <= rawOutput.length)
     }
+
+    private fun deterministicSummaryConfig() {
+        every { configService.getTyped(ConfigKeys.TOOL_SUMMARY_ENABLED) } returns true
+        every { configService.getTyped(ConfigKeys.TOOL_SUMMARY_MIN_LENGTH) } returns 100
+        every { configService.getTyped(ConfigKeys.TOOL_SUMMARY_PREVIEW_CHARS, "task-1") } returns 4096
+    }
+
+    @Test
+    fun `large grep result keeps hits from every file and states the omitted count without a model call`() =
+        kotlinx.coroutines.test.runTest {
+            deterministicSummaryConfig()
+            val output = (0 until 20).flatMap { file ->
+                (1..30).map { line -> "src/File$file.kt:$line: val value$line = compute($line)" }
+            }.joinToString("\n")
+
+            // llmClient has no stubs: a model call would fail the test.
+            val result = summarizer.summarizeToolResult("grep_search", output, "task-1")
+
+            assertTrue(result.wasSummarized)
+            assertTrue(result.summary.length <= 4096)
+            (0 until 20).forEach { assertTrue(result.summary.contains("src/File$it.kt (30 hit(s))\n  1: ")) }
+            val shown = result.summary.lines().count { it.matches(Regex("  \\d+: .*")) }
+            assertTrue(shown in 20..100)
+            assertTrue(result.summary.contains("[${600 - shown} of 600 hits omitted; 0 of 20 files not shown."))
+        }
+
+    @Test
+    fun `grep result with more files than fit states how many files are not shown`() =
+        kotlinx.coroutines.test.runTest {
+            deterministicSummaryConfig()
+            val output = (0 until 500).joinToString("\n") { "src/File$it.kt:1: val value = compute()" }
+
+            val result = summarizer.summarizeToolResult("grep_search", output, "task-1")
+
+            val shown = result.summary.lines().count { it.startsWith("src/File") }
+            assertTrue(shown in 1..499)
+            assertTrue(result.summary.contains("${500 - shown} of 500 files not shown"))
+        }
+
+    @Test
+    fun `large rag result keeps every file and cuts long fragments without a model call`() =
+        kotlinx.coroutines.test.runTest {
+            deterministicSummaryConfig()
+            val fragments = (1..8).joinToString("\n\n") { index ->
+                "--- [$index] src/Doc$index.kt:10-50 (similarity=0.800, type=CODE) ---\n" +
+                    (1..40).joinToString("\n") { "content line $it of fragment $index" }
+            }
+
+            val result = summarizer.summarizeToolResult("rag_search", "Found 8 fragment(s) for: x\n\n$fragments", "task-1")
+
+            (1..8).forEach { assertTrue(result.summary.contains("src/Doc$it.kt (1 hit(s))")) }
+            assertTrue(result.summary.contains("(+34 more lines)"))
+            assertTrue(result.summary.length <= 4096)
+        }
+
+    @Test
+    fun `small grep result is left as it is`() = kotlinx.coroutines.test.runTest {
+        deterministicSummaryConfig()
+        val output = "src/A.kt:1: class A\nsrc/B.kt:2: class B"
+
+        val result = summarizer.summarizeToolResult("grep_search", output, "task-1")
+
+        kotlin.test.assertEquals(output, result.summary)
+        kotlin.test.assertFalse(result.wasSummarized)
+    }
 }

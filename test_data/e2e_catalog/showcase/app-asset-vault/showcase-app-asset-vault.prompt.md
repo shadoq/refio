@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_asset_vault_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“ASSET VAULT”** - folder tree, file list/grid, tags, preview, activity log - SPA routes:
@@ -21,6 +21,6 @@ https://source.unsplash.com/featured/1200x900?mountains,photo
 https://source.unsplash.com/featured/1200x900?city,photo
 
 DELIVERABLE
-Single index.html.
+Single app_asset_vault_{{MODEL_ID}}_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_asset_vault_{{MODEL_ID}}_01.html` in the project root.

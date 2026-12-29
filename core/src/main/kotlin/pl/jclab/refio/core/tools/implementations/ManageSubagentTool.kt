@@ -33,7 +33,8 @@ Scopes:
 - temporary: In-memory only, exists for this session. Fast, no file I/O.
 - project: Saved to .refio/agents/<name>.md in standard format. Persists across sessions.
 
-Actions: create, update, delete, list"""
+Actions: create, update, delete, list
+Writing or deleting an agent file needs AGENT mode; temporary agents work in every mode."""
     override val mode = ToolMode.READ_ONLY
     override val category = ToolCategory.SYSTEM
 
@@ -97,7 +98,7 @@ Actions: create, update, delete, list"""
         return when (action) {
             "create" -> handleCreate(params, router, parentMode)
             "update" -> handleUpdate(params, router, parentMode)
-            "delete" -> handleDelete(params, router)
+            "delete" -> handleDelete(params, router, parentMode)
             "list" -> handleList(router)
             else -> ToolResult.error("Unknown action: $action. Use: create, update, delete, list")
         }
@@ -194,6 +195,7 @@ Actions: create, update, delete, list"""
                 )
             }
             "project" -> {
+                if (parentMode != TaskMode.AGENT) return fileChangeRefused()
                 try {
                     router.createSubagent(
                         name = name,
@@ -238,6 +240,9 @@ Actions: create, update, delete, list"""
         if (existing.scope == SubagentScope.BUILTIN) {
             return ToolResult.error("Cannot modify builtin subagent '$name'. Create a project override instead.")
         }
+        if (existing.scope != SubagentScope.TEMPORARY && parentMode != TaskMode.AGENT) {
+            return fileChangeRefused()
+        }
 
         @Suppress("UNCHECKED_CAST")
         val tools = (params["tools"] as? List<*>)?.filterIsInstance<String>()?.let {
@@ -275,7 +280,11 @@ Actions: create, update, delete, list"""
         }
     }
 
-    private fun handleDelete(params: Map<String, Any>, router: SubagentRouter): ToolResult {
+    private fun handleDelete(
+        params: Map<String, Any>,
+        router: SubagentRouter,
+        parentMode: TaskMode
+    ): ToolResult {
         val name = params["name"] as? String
             ?: return ToolResult.error("name required for delete")
 
@@ -284,6 +293,9 @@ Actions: create, update, delete, list"""
 
         if (existing.scope == SubagentScope.BUILTIN) {
             return ToolResult.error("Cannot delete builtin subagent '$name'.")
+        }
+        if (existing.scope != SubagentScope.TEMPORARY && parentMode != TaskMode.AGENT) {
+            return fileChangeRefused()
         }
 
         return try {
@@ -297,6 +309,11 @@ Actions: create, update, delete, list"""
             ToolResult.error("Failed to delete '$name': ${e.message}")
         }
     }
+
+    private fun fileChangeRefused(): ToolResult = ToolResult.error(
+        "Creating, changing or deleting an agent file needs AGENT mode. " +
+            "In this mode use scope='temporary' with a name no saved agent has."
+    )
 
     private fun handleList(router: SubagentRouter): ToolResult {
         val all = router.listSubagents(includeDisabled = true)

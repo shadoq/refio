@@ -43,6 +43,9 @@ class LMStudioAdapter(
         const val DEFAULT_BASE_URL = "http://localhost:1234/v1"
     }
 
+    /** The server this adapter talks to. */
+    fun endpoint(): String = resolveBaseUrl()
+
     override fun resolveBaseUrl(): String {
         return baseUrlOverride
             ?: configService?.get(ConfigKeys.PROVIDER_LM_STUDIO_BASE_URL.key, ConfigScope.APP)

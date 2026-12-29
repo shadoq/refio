@@ -1,5 +1,5 @@
 Write an interactive neural network visualization in a single self-contained file
-`network_perceptron_model_01.html` (HTML + CSS + vanilla JavaScript inline; no external libraries).
+`network_perceptron_compact_model_01.html` (HTML + CSS + vanilla JavaScript inline; no external libraries).
 
 Build a visual demo of a single-layer perceptron that classifies 2D points on a coordinate plane.
 Show input points from two classes with different colors and shapes. Display the perceptron as a neuron with
@@ -16,4 +16,4 @@ decision boundary, right the perceptron diagram (inputs, weights, bias, output);
 panel; bottom analysis (accuracy history, loss history, mistakes, log). The plane and the schematic must stay
 visible at the same time.
 
-Deliver the one file `network_perceptron_model_01.html`.
+Deliver the one file `network_perceptron_compact_model_01.html`.

@@ -10,4 +10,4 @@ Include basic sound effects for hits.
 Show a "Game Over" screen with a restart option.
 Bricks can be arranged in multiple levels or random patterns.
 
-All production code in one file file name "breakout_{{MODEL_ID}}_01.html".
+All production code in one file file name "breakout_classic_{{MODEL_ID}}_01.html".

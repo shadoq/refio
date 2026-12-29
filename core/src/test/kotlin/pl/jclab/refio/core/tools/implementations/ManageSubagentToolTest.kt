@@ -267,4 +267,72 @@ class ManageSubagentToolTest {
             router.registerTemporary(match { it.description == "Updated description" })
         }
     }
+
+    private fun savedAgent(scope: SubagentScope) = SubagentDefinition(
+        name = "saved",
+        description = "Saved",
+        systemPrompt = "Saved prompt",
+        scope = scope
+    )
+
+    @Test
+    fun `PLAN mode cannot create a project agent file`() = runBlocking {
+        every { router.getSubagent("saved") } returns null
+
+        val result = tool.execute(mapOf(
+            "action" to "create",
+            "name" to "saved",
+            "description" to "Mine",
+            "system_prompt" to "Mine",
+            "scope" to "project",
+            "_mode" to "PLAN"
+        ))
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("AGENT mode"))
+        verify(exactly = 0) { router.createSubagent(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `PLAN mode cannot change a saved agent by update or by a repeated create`() = runBlocking {
+        for (scope in listOf(SubagentScope.PROJECT, SubagentScope.USER)) {
+            every { router.getSubagent("saved") } returns savedAgent(scope)
+            for (action in listOf("update", "create")) {
+                val result = tool.execute(mapOf(
+                    "action" to action,
+                    "name" to "saved",
+                    "description" to "Changed",
+                    "system_prompt" to "Changed",
+                    "_mode" to "PLAN"
+                ))
+
+                assertFalse(result.success, "$action of a $scope agent")
+                assertTrue(result.error!!.contains("AGENT mode"))
+            }
+        }
+        verify(exactly = 0) { router.updateSubagent(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `PLAN mode cannot delete a saved agent`() = runBlocking {
+        for (scope in listOf(SubagentScope.PROJECT, SubagentScope.USER)) {
+            every { router.getSubagent("saved") } returns savedAgent(scope)
+
+            val result = tool.execute(mapOf("action" to "delete", "name" to "saved", "_mode" to "PLAN"))
+
+            assertFalse(result.success, "delete of a $scope agent")
+            assertTrue(result.error!!.contains("AGENT mode"))
+        }
+        verify(exactly = 0) { router.deleteSubagent(any()) }
+    }
+
+    @Test
+    fun `AGENT mode deletes a saved agent`() = runBlocking {
+        every { router.getSubagent("saved") } returns savedAgent(SubagentScope.USER)
+
+        val result = tool.execute(mapOf("action" to "delete", "name" to "saved", "_mode" to "AGENT"))
+
+        assertTrue(result.success, result.error)
+        verify(exactly = 1) { router.deleteSubagent("saved") }
+    }
 }

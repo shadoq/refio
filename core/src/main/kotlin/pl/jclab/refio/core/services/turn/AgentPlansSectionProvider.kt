@@ -14,6 +14,9 @@ class AgentPlansSectionProvider(
     private val agentPlanService: AgentPlanService
 ) : PromptSectionProvider {
 
+    /** Every step the agent ticks off rewrites the section. */
+    override val changesDuringTurn: Boolean get() = true
+
     override suspend fun build(context: PromptBuildContext): String? {
         val section = agentPlanService.buildPlanSection(context.taskId, context.agentId)
         return section.ifBlank { null }

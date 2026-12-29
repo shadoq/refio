@@ -1,4 +1,4 @@
-Create a production-ready single-file website in one `index.html` (HTML/CSS/Vanilla JS).
+Create a production-ready single-file website in one `web_polaris_health_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS).
 
 GOAL
 Site for **“POLARIS HEALTH”** - concierge clinic.
@@ -34,6 +34,6 @@ Hero: https://source.unsplash.com/featured/2400x1400?clinic,modern
 
 FEATURE POLISH
 A11y-first forms, active nav, section reveals, SEO/OG/favicon.
-DELIVERABLE: single index.html.
+DELIVERABLE: single web_polaris_health_{{MODEL_ID}}_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `web_polaris_health_{{MODEL_ID}}_01.html` in the project root.

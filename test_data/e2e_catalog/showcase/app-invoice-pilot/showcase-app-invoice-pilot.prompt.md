@@ -1,11 +1,11 @@
-Create a production-ready single-file web app in ONE `index.html` (HTML/CSS/Vanilla JS only).
+Create a production-ready single-file web app in ONE `app_invoice_pilot_{{MODEL_ID}}_01.html` (HTML/CSS/Vanilla JS only).
 
 GOAL
 Build **“INVOICE PILOT”** - clients + invoices - as SPA with hash routes:
 #/dashboard, #/clients, #/client/:id, #/invoices, #/invoice/new, #/invoice/:id, #/settings
 
 TECH (STRICT)
-One index.html; inline CSS/JS; no libs; hash routing; localStorage optional.
+One app_invoice_pilot_{{MODEL_ID}}_01.html; inline CSS/JS; no libs; hash routing; localStorage optional.
 
 DESIGN
 Accounting SaaS: tables, forms, clarity, excellent print layout.
@@ -26,6 +26,6 @@ IMAGERY
 Minimal. Logo as inline SVG. No external assets.
 
 DELIVERABLE
-Single index.html only. Must be fully usable.
+Single app_invoice_pilot_{{MODEL_ID}}_01.html only. Must be fully usable.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_invoice_pilot_{{MODEL_ID}}_01.html` in the project root.

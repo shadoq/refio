@@ -1731,14 +1731,14 @@ its marker.
 ### Test 49 - Reindex + delete lifecycle (T2)
 
 **Mode:** AGENT
-**Goal:** `deleteDocumentationIndex` / `deleteDocumentationSource` cascade and
+**Goal:** replacing the index on reindex, the `deleteDocumentationSource` cascade and
 status transitions.
 
 **Prerequisite:** the `.md` source from Test 46 is `Indexed`.
 
 **Steps:**
 1. Select the source → **Reindex Selected**. Observe the row go
-   PENDING → Indexing… → Indexed (old index dropped, then re-indexed).
+   PENDING → Indexing… → Indexed (the old index is dropped once the source was read).
 2. Confirm `rag_search content_type=DOCUMENTATION` for `refio.zeta_threshold`
    still finds the needle.
 3. **Delete** the source (confirm the dialog).

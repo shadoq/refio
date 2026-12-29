@@ -243,6 +243,11 @@ class TurnPromptBuilder(
         val trailingLayout =
             configService?.getTyped(pl.jclab.refio.core.config.ConfigKeys.AGENT_PROMPT_LAYOUT, taskId) ==
                 pl.jclab.refio.core.config.ConfigKeys.PROMPT_LAYOUT_TRAILING
+        // Sections that change during the turn can travel in the final message, so the system
+        // prompt stays byte-identical. Not with a token cap: trimming may drop that message.
+        val changingSectionsLast = trailingLayout && contextProfile?.maxContextTokens == null &&
+            configService?.getTyped(pl.jclab.refio.core.config.ConfigKeys.AGENT_PLAN_IN_FINAL_MESSAGE, taskId) == true
+        val endSections = mutableListOf<String>()
 
         // Append sections from providers
         if (sectionProviders.isNotEmpty()) {
@@ -261,7 +266,10 @@ class TurnPromptBuilder(
             )
             for (provider in sectionProviders) {
                 val section = provider.build(buildContext)
-                if (!section.isNullOrBlank()) {
+                if (section.isNullOrBlank()) continue
+                if (changingSectionsLast && provider.changesDuringTurn) {
+                    endSections += section
+                } else {
                     promptSections += PromptSection(
                         id = "provider_${provider.javaClass.simpleName}",
                         content = section,
@@ -377,7 +385,7 @@ $filteredContextPrompt
                 if (trailingLayout) {
                     val state = contextProfile?.let { applyContextProfileToProjectContext(turnResult.trailingState, it) }
                         ?: turnResult.trailingState
-                    trailingStateMessage(state, stickyRequirements, turnStatus)?.let {
+                    trailingStateMessage(state, stickyRequirements, turnStatus, endSections)?.let {
                         filteredMessages = filteredMessages + it
                     }
                 } else {
@@ -479,6 +487,14 @@ $filteredContextPrompt
             }
         }
 
+        // No final state message on this path, so sections held back for it return to the system prompt.
+        if (endSections.isNotEmpty()) {
+            systemPrompt = structuredPromptBuilder.buildSystemPrompt(
+                listOf(PromptSection("existing", systemPrompt, stable = true)) +
+                    endSections.mapIndexed { index, text -> PromptSection("changing_$index", text, stable = false) }
+            )
+        }
+
         return TurnPrompt(
             toolNames = promptTools,
             systemPrompt = appendTurnStatus(systemPrompt, turnStatus),
@@ -528,9 +544,15 @@ $stickyRequirements
      * byte-identical between iterations. The requirements also stay in the system prompt; the repeat
      * is what puts the goal at the end of the request.
      */
-    private fun trailingStateMessage(state: String, stickyRequirements: String, turnStatus: String): LLMMessage? {
+    private fun trailingStateMessage(
+        state: String,
+        stickyRequirements: String,
+        turnStatus: String,
+        endSections: List<String> = emptyList(),
+    ): LLMMessage? {
         val requirements = if (stickyRequirements.isNotBlank()) taskRequirementsBlock(stickyRequirements) else ""
-        val body = listOf(state.trim(), turnStatus, requirements).filter { it.isNotBlank() }.joinToString("\n")
+        val body = (listOf(state.trim()) + endSections + listOf(turnStatus, requirements))
+            .filter { it.isNotBlank() }.joinToString("\n")
         if (body.isBlank()) return null
         return LLMMessage(role = "user", content = "<system-reminder>\n$TRAILING_STATE_PREAMBLE\n$body\n</system-reminder>", turnReminder = true)
     }

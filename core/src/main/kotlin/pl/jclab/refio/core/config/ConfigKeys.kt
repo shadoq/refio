@@ -1310,8 +1310,9 @@ object ConfigKeys {
     )
 
     /**
-     * Days to keep API call logs, agent events and rolled CLI log files. Older ones are deleted at
-     * start and then every 12 hours. 0 keeps everything.
+     * Days to keep API call logs, agent events and rolled CLI log files, and the file snapshots of a
+     * task after its last write. Older ones are deleted at start and then every 12 hours. 0 keeps
+     * everything.
      */
     val LOGS_RETENTION_DAYS = ConfigKey(
         key = "logs.retention_days",
@@ -1379,6 +1380,19 @@ object ConfigKeys {
         parser = { raw -> raw.trim().lowercase().takeIf { it in setOf(PROMPT_LAYOUT_SYSTEM, PROMPT_LAYOUT_TRAILING) } },
         default = PROMPT_LAYOUT_TRAILING,
         validator = { it in setOf(PROMPT_LAYOUT_SYSTEM, PROMPT_LAYOUT_TRAILING) }
+    )
+
+    /**
+     * With the trailing layout: whether the agent's plan (`<agent_plans>`) goes into the final
+     * message instead of the system prompt. The plan changes whenever a step changes state, and in
+     * the system prompt each change makes a local server re-read the whole conversation after it.
+     * Off by default until its effect on weak models is measured. Never applies to the system
+     * layout, the fallback prompt, or a subagent with a token cap (trimming could drop the message).
+     */
+    val AGENT_PLAN_IN_FINAL_MESSAGE = ConfigKey(
+        key = "agent.plan_in_final_message",
+        parser = String::toBooleanStrictOrNull,
+        default = false
     )
 
     // ==================== VERIFY ====================
@@ -1586,6 +1600,7 @@ object ConfigKeys {
             AGENT_MAX_FORMAT_NUDGES,
             AGENT_DECISION_TEMPERATURE,
             AGENT_PROMPT_LAYOUT,
+            AGENT_PLAN_IN_FINAL_MESSAGE,
             JSON_THINKING_XML_TAGS,
             // Verify
             VERIFY_ENABLED,

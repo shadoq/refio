@@ -6,6 +6,7 @@ import pl.jclab.refio.core.llm.LLMClient
 import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.services.context.CompressionLevel
 import pl.jclab.refio.core.services.context.FileListingCompression
+import pl.jclab.refio.core.services.context.SearchResultCompression
 import pl.jclab.refio.core.services.context.ToolOutputFormatting
 import pl.jclab.refio.core.services.context.ToolResultCompression
 import pl.jclab.refio.core.services.context.ToolResultCompressionConfig
@@ -206,6 +207,25 @@ class ToolResultSummarizer(
                 tokensOut = 0,
                 cost = 0.0
             )
+        }
+
+        // Hit lists are grouped by file and cut with the omitted counts stated, again without a model
+        // call. Output of these tools that is not a hit list falls through to the model.
+        if (toolName in SearchResultCompression.TOOLS) {
+            val compressed = SearchResultCompression.compress(rawOutput, previewLimit)
+            if (compressed != null) {
+                logger.info {
+                    "[SUMMARIZER_DETERMINISTIC] SEARCH_RESULT for tool $toolName: " +
+                        "${rawOutput.length} -> ${compressed.length} chars (grouped by file, no LLM call)"
+                }
+                return ToolResultSummary(
+                    summary = compressed,
+                    wasSummarized = true,
+                    tokensIn = 0,
+                    tokensOut = 0,
+                    cost = 0.0
+                )
+            }
         }
 
         logger.info { "[SUMMARIZER] Summarizing result for tool: $toolName (output length: ${rawOutput.length}, context: $contextType)" }

@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.services
 
+import pl.jclab.refio.testutil.testNetworkPolicy
 import com.sun.net.httpserver.HttpServer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -32,6 +33,7 @@ class EmbeddingProviderFailureCountingTest {
         EmbeddingCircuitBreaker.reset(providerKey)
         val requests = AtomicInteger(0)
         val provider = OpenAICompatibleEmbeddingProvider(
+            networkPolicy = testNetworkPolicy(noEgress = false),
             baseUrl = baseUrl,
             httpClientOverride = failingClient(requests),
         )
@@ -58,6 +60,7 @@ class EmbeddingProviderFailureCountingTest {
         val providerKey = "openai_compatible:$baseUrl/embeddings"
         EmbeddingCircuitBreaker.reset(providerKey)
         val provider = OpenAICompatibleEmbeddingProvider(
+            networkPolicy = testNetworkPolicy(noEgress = false),
             baseUrl = baseUrl,
             httpClientOverride = failingClient(AtomicInteger(0)),
         )
@@ -79,7 +82,7 @@ class EmbeddingProviderFailureCountingTest {
     fun `three HTTP errors from Ollama leave the circuit closed`() {
         withFailingOllama { endpoint, requests ->
             val providerKey = "ollama:$endpoint"
-            val provider = OllamaEmbeddingProvider(endpoint = endpoint)
+            val provider = OllamaEmbeddingProvider(endpoint = endpoint, networkPolicy = testNetworkPolicy(noEgress = false))
 
             repeat(3) {
                 val error = assertFails { runBlocking { provider.generateEmbedding("hello", "nomic-embed-text") } }
@@ -95,7 +98,7 @@ class EmbeddingProviderFailureCountingTest {
     fun `three HTTP errors from an Ollama batch call leave the circuit closed`() {
         withFailingOllama { endpoint, requests ->
             val providerKey = "ollama:$endpoint"
-            val provider = OllamaEmbeddingProvider(endpoint = endpoint)
+            val provider = OllamaEmbeddingProvider(endpoint = endpoint, networkPolicy = testNetworkPolicy(noEgress = false))
 
             repeat(3) {
                 val error = assertFails {

@@ -67,8 +67,22 @@ object TuiSettingsScreen {
     /** Prefix of a model row on the Models tab: `modelrow.<provider>/<modelId>`; toggles whether pickers offer it. */
     const val MODEL_ROW_PREFIX = "modelrow."
 
-    /** Prefix of a preset row on the Models tab: `modelpreset.<index>`; Enter applies the preset. */
+    /** The preset row on the Models tab: Enter opens the list of presets below it, or closes it. */
+    const val PRESET_FIELD = "modelpreset"
+
+    /** Prefix of a row of the open preset list: `modelpreset.<index>`; Enter picks the preset. */
     const val MODEL_PRESET_PREFIX = "modelpreset."
+
+    /** The row below: Enter applies the picked preset. */
+    const val PRESET_APPLY_FIELD = "modelpreset-apply"
+
+    /** The picked preset, as an index of the preset list; view state, never saved. */
+    @Volatile
+    var presetIndex: Int = 0
+
+    /** Whether the list of presets is open; view state, never saved. */
+    @Volatile
+    var presetListOpen: Boolean = false
 
     /** Prefix of a theme row on the Theme tab: `themerow.<name>`; ↑↓ previews the theme, Enter keeps it. */
     const val THEME_ROW_PREFIX = "themerow."
@@ -146,6 +160,21 @@ object TuiSettingsScreen {
 
     /** Number of navigable fields on the given tab. */
     fun fieldCount(tabIndex: Int): Int = fieldsFor(tabIndex).size
+
+    /**
+     * Runs [change], which may add or remove rows of the tab, and returns where the cursor belongs then:
+     * on the setting it was on, or, when that row is gone, on the first row of the same kind.
+     */
+    fun fieldAfter(tabIndex: Int, selected: Int, change: () -> Unit): Int {
+        val key = fieldsFor(tabIndex).getOrNull(selected)?.sectionKey
+        change()
+        val keys = fieldsFor(tabIndex).map { it.sectionKey }
+        if (key == null || keys.getOrNull(selected) == key) return selected.coerceAtMost((keys.size - 1).coerceAtLeast(0))
+        val same = keys.indexOf(key)
+        if (same >= 0) return same
+        val kind = key.substringBefore('.') + "."
+        return keys.indexOfFirst { it.startsWith(kind) }.takeIf { it >= 0 } ?: selected.coerceAtMost((keys.size - 1).coerceAtLeast(0))
+    }
 
     // ── Groups ───────────────────────────────────────────────────────────
 
@@ -274,7 +303,7 @@ object TuiSettingsScreen {
         state.settingsResetArmed -> listOf(theme.style("Press R again to reset ALL settings, Esc to cancel", fg = ThemeColor.ERR, bold = true))
         else -> {
             val extra = when (tabTitle(state.settingsTab)) {
-                "Models" -> " · Space show/hide · a show all · n hide all · / filter · F refresh models"
+                "Models" -> " · Tab next group · Space show/hide · a show all · n hide all · / filter · F refresh models"
                 "Tools" -> " · Tab next group · a/k/x whole group ON/ASK/OFF"
                 else -> ""
             }
@@ -350,7 +379,7 @@ object TuiSettingsScreen {
         val lines = mutableListOf<String>()
         var selectedLine = -1
         var field = group.firstField
-        val labelWidth = group.items.filterIsInstance<FieldItem>().filter { it.field.type != FieldType.BOOL }
+        val labelWidth = group.items.filterIsInstance<FieldItem>().filter { it.field.type != FieldType.BOOL && it.display.isNotEmpty() }
             .maxOfOrNull { it.field.label.length }?.coerceAtMost((inner * 55 / 100).coerceAtLeast(8)) ?: 0
         val toolWidth = group.items.filterIsInstance<ToolRowItem>().maxOfOrNull { it.tool.length }?.coerceAtMost((inner / 2).coerceAtLeast(8)) ?: 0
         if (toolWidth > 0) {
@@ -393,7 +422,9 @@ object TuiSettingsScreen {
         val marker = if (selected) theme.style(glyphs.selectionBar, fg = ThemeColor.ACCENT) else " "
         val labelColour = if (selected) ThemeColor.ACCENT else ThemeColor.TEXT
         return when (item.field.type) {
-            FieldType.ACTION -> {
+            FieldType.ACTION -> if (item.display.isEmpty()) {
+                "$marker " + theme.style(TextFit.truncateEnd(item.field.label, (inner - 2).coerceAtLeast(1), glyphs.ellipsis), fg = labelColour, bold = selected)
+            } else {
                 val label = TuiRenderBuffer.fitToWidth(TextFit.truncateEnd(item.field.label, labelWidth, glyphs.ellipsis), labelWidth)
                 "$marker " + theme.style(label, fg = labelColour, bold = selected) + "  " +
                     theme.style(TextFit.truncateEnd(item.display, (inner - labelWidth - 4).coerceAtLeast(1), glyphs.ellipsis), fg = ThemeColor.DIM)
@@ -650,7 +681,45 @@ object TuiSettingsScreen {
 
     private fun modelsSpec(section: String, config: Map<String, String>): List<Item> {
         val items = mutableListOf<Item>()
-        items.add(HeaderItem("Model assignments", "Enter edit"))
+        val models = cachedModels
+        val shownCount = models?.count { it.showInDropdown } ?: 0
+        items.add(HeaderItem("Models", models?.let { "$shownCount of ${it.size} shown" }, wide = true))
+        when {
+            models == null -> items.add(TextItem(TuiColors.muted("Press F to load models from the providers.")))
+            models.isEmpty() -> items.add(TextItem(TuiColors.muted("No models found. Check the provider settings.")))
+            else -> {
+                val assigned = assignments.mapNotNull { (key, label, _) -> config[key]?.ifBlank { null }?.let { formatModelValue(it) to label.lowercase() } }
+                val filtered = filteredModels()
+                items.add(TextItem(TuiColors.muted(
+                    if (modelFilter.isBlank()) "[x] offered in the model pickers · Space show/hide · a show all · n hide all · / filter"
+                    else "filter \"$modelFilter\": ${filtered.size} of ${models.size} · a / n apply to these only · / change, empty clears"
+                )))
+                items.add(TextItem(TuiColors.muted("    " + modelRow("provider", "model", "context", "in /1M", "out /1M", "assigned to"))))
+                for (model in filtered) {
+                    val fullId = "${model.provider}/${model.id}"
+                    val roles = assigned.filter { it.first == fullId }.joinToString(", ") { it.second }.ifEmpty { "-" }
+                    items.add(ModelRowItem(SettingsField("$MODEL_ROW_PREFIX$fullId", model.id, FieldType.BOOL), model, roles))
+                }
+                if (filtered.isEmpty()) items.add(TextItem(TuiColors.muted("No model matches the filter.")))
+                if (models.any { it.contextSize <= 0 }) items.add(TextItem(TuiColors.muted("context -: not known; for Ollama set the context size in Providers.")))
+            }
+        }
+
+        val presets = viewModel?.getModelPresets().orEmpty()
+        if (presets.isNotEmpty()) {
+            val picked = presetIndex.coerceIn(presets.indices)
+            items.add(HeaderItem("Presets"))
+            items.add(FieldItem(SettingsField(PRESET_FIELD, "Preset", FieldType.ACTION), display = presets[picked].name))
+            if (presetListOpen) {
+                presets.forEachIndexed { i, preset ->
+                    val mark = if (i == picked) "* " else "  "
+                    items.add(FieldItem(SettingsField("$MODEL_PRESET_PREFIX$i", mark + preset.name, FieldType.ACTION), display = ""))
+                }
+            }
+            items.add(FieldItem(SettingsField(PRESET_APPLY_FIELD, "Apply", FieldType.ACTION), display = ""))
+        }
+
+        items.add(HeaderItem("Model selection", "Enter edit"))
         for ((key, label, usedFor) in assignments) {
             val raw = config[key]?.ifBlank { null }
             // The decision slot never inherits a chat model: "inherit" there means none is set.
@@ -673,39 +742,6 @@ object TuiSettingsScreen {
         items.add(valueItem("general", "judge_hybrid_band_high", "Hybrid: ask LLM up to p", generalConfig, "0.85"))
         items.add(TextItem(TuiColors.muted("LLM: the auxiliary model decides. DECISION: only the decision model.")))
         items.add(TextItem(TuiColors.muted("HYBRID: the decision model, and the LLM when it is unsure.")))
-
-        val presets = viewModel?.getModelPresets().orEmpty()
-        if (presets.isNotEmpty()) {
-            items.add(HeaderItem("Presets", "Enter apply"))
-            presets.forEachIndexed { i, preset ->
-                val slots = "default ${preset.defaultModel} · plan ${preset.planModel} · agent ${preset.codingModel} · aux ${preset.weakModel}"
-                items.add(FieldItem(SettingsField("$MODEL_PRESET_PREFIX$i", preset.name, FieldType.ACTION), display = slots))
-            }
-        }
-
-        val models = cachedModels
-        val shownCount = models?.count { it.showInDropdown } ?: 0
-        items.add(HeaderItem("Available models", models?.let { "$shownCount of ${it.size} shown" }, wide = true))
-        when {
-            models == null -> items.add(TextItem(TuiColors.muted("Press F to load models from the providers.")))
-            models.isEmpty() -> items.add(TextItem(TuiColors.muted("No models found. Check the provider settings.")))
-            else -> {
-                val assigned = assignments.mapNotNull { (key, label, _) -> config[key]?.ifBlank { null }?.let { formatModelValue(it) to label.lowercase() } }
-                val filtered = filteredModels()
-                items.add(TextItem(TuiColors.muted(
-                    if (modelFilter.isBlank()) "[x] offered in the model pickers · Space show/hide · a show all · n hide all · / filter"
-                    else "filter \"$modelFilter\": ${filtered.size} of ${models.size} · a / n apply to these only · / change, empty clears"
-                )))
-                items.add(TextItem(TuiColors.muted("    " + modelRow("provider", "model", "context", "in /1M", "out /1M", "assigned to"))))
-                for (model in filtered) {
-                    val fullId = "${model.provider}/${model.id}"
-                    val roles = assigned.filter { it.first == fullId }.joinToString(", ") { it.second }.ifEmpty { "-" }
-                    items.add(ModelRowItem(SettingsField("$MODEL_ROW_PREFIX$fullId", model.id, FieldType.BOOL), model, roles))
-                }
-                if (filtered.isEmpty()) items.add(TextItem(TuiColors.muted("No model matches the filter.")))
-                if (models.any { it.contextSize <= 0 }) items.add(TextItem(TuiColors.muted("context -: not known; for Ollama set the context size in Providers.")))
-            }
-        }
         return items
     }
 

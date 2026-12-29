@@ -65,6 +65,45 @@ object ShellCommandAnalyzer {
         return units.toList()
     }
 
+    /**
+     * [unit] with its program word as the shell resolves it: without quotes and escapes, without
+     * the directory it is named by (`/` or `\`) and without `.exe`. Empty when that changes
+     * nothing. A backslash is read both as a Windows separator and as a POSIX escape.
+     *
+     * A name with a script extension is left alone: `./scripts/format.sh` is the project's own
+     * script, not the `format` program. So is `./bin/format`, unless it is given a drive.
+     */
+    fun programNameForms(unit: String): List<String> {
+        val text = unit.trimStart()
+        if (text.isEmpty() || text[0] == '>' || text[0] == '<') {
+            return emptyList()
+        }
+        val program = tokenize(text).firstOrNull() ?: return emptyList()
+        val arguments = text.substring(program.length)
+        val unquoted = program.filter { it != SINGLE_QUOTE && it != DOUBLE_QUOTE }
+        return listOf(
+            unquoted.substringAfterLast('/').substringAfterLast('\\'),
+            unquoted.replace("\\", "").substringAfterLast('/'),
+        )
+            .map { if (it.endsWith(".exe", ignoreCase = true)) it.dropLast(4) else it }
+            .filter { name -> name.isNotEmpty() && SCRIPT_SUFFIXES.none { name.endsWith(it, ignoreCase = true) } }
+            .filterNot { name -> name.startsWith("format", ignoreCase = true) && isProjectFormatter(unquoted, arguments) }
+            .map { it + arguments }
+            .distinct()
+            .filter { it != unit }
+    }
+
+    /**
+     * Whether a program named `format...` is the project's own: named by a relative path that does
+     * not climb out of the folder, and not told to work on a drive (`D:`), which is what the
+     * Windows program of that name takes.
+     */
+    private fun isProjectFormatter(program: String, arguments: String): Boolean {
+        val parts = program.split('/', '\\')
+        return parts.size > 1 && ".." !in parts && PROJECT_PATH_START.containsMatchIn(program) &&
+            !DRIVE_ARGUMENT.containsMatchIn(arguments)
+    }
+
     private fun expand(command: String, depth: Int, units: MutableSet<String>) {
         if (depth > MAX_DEPTH || units.size >= MAX_UNITS) {
             return
@@ -530,4 +569,10 @@ object ShellCommandAnalyzer {
     private val FIND_ACTION_FLAGS: Set<String> = setOf("-exec", "-execdir", "-ok", "-okdir")
 
     private val FIND_ACTION_TERMINATORS: Set<String> = setOf(";", "+")
+
+    /** A path that starts neither at a root or a drive nor with a variable or `~`. */
+    private val PROJECT_PATH_START = Regex("^(?![A-Za-z]:)[A-Za-z0-9._-]")
+    private val DRIVE_ARGUMENT = Regex("""\s["']?[A-Za-z]:""")
+
+    private val SCRIPT_SUFFIXES: List<String> = listOf(".sh", ".bash", ".ps1", ".bat", ".cmd", ".py", ".js", ".rb", ".pl")
 }

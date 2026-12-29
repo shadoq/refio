@@ -1,10 +1,10 @@
-Create a production-ready **single-file** website in ONE `web_neon__model.html` using only HTML + CSS + Vanilla JS.
+Create a production-ready **single-file** website in ONE `web_neon_model_01.html` using only HTML + CSS + Vanilla JS.
 
 GOAL
 Single-page site for **“NEON FORGE”** - design + engineering studio.
 
 TECH (STRICT)
-One web_neon__model.html; inline CSS/JS; no libs; remote Unsplash images; open-in-browser.
+One web_neon_model_01.html; inline CSS/JS; no libs; remote Unsplash images; open-in-browser.
 
 DESIGN DIRECTION
 Cyberpunk minimal: near-black base, neon edges, subtle scanlines/noise, holographic gradients.
@@ -40,4 +40,4 @@ FEATURE POLISH
 - SEO + OG + SVG favicon
 
 DELIVERABLE
-Single web_neon__model.html only.
+Single web_neon_model_01.html only.

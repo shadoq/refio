@@ -9,6 +9,7 @@ import pl.jclab.refio.core.db.*
 import pl.jclab.refio.testutil.TestDatabase
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -366,6 +367,38 @@ class RagRepositoryTest {
                 val c1 = repository.createChunk("/test/project", fileId, 1, "chunk 1", 6, 10)
 
                 assertEquals(mapOf(0 to c0, 1 to c1), repository.getChunkIdsByIndexForFile("/test/project", fileId))
+            }
+        }
+
+        @Test
+        fun `the similarity scan and the text lookup read the same rows the index holds`() {
+            transaction {
+                val root = "/test/project"
+                val fileId = repository.createIndexedFile(
+                    projectRoot = root,
+                    filePath = "/scan.kt",
+                    fileHash = "hash",
+                    fileSize = 100,
+                    lastModified = System.currentTimeMillis(),
+                    mimeType = "text/x-kotlin"
+                )
+                val first = repository.createChunk(root, fileId, 0, "same text", 1, 5)
+                val second = repository.createChunk(root, fileId, 1, "same text", 6, 10)
+                val other = repository.createChunk(root, fileId, 2, "other text", 11, 15)
+                listOf(first, second, other).forEach {
+                    repository.createEmbedding(root, it, "model", byteArrayOf(it.toByte(), 0, 0, 0), 1)
+                }
+
+                val scanned = repository.getEmbeddingsBatch(root, "model", limit = 10)
+                assertEquals(listOf(first, second, other), scanned.map { it.chunkId })
+                assertEquals(listOf(first, second, other), scanned.map { it.vector[0].toInt() })
+
+                val locations = repository.getChunkLocations(root, listOf(first, second, other)).associateBy { it.id }
+                assertEquals(locations.getValue(first).contentHash, locations.getValue(second).contentHash)
+                assertNotEquals(locations.getValue(first).contentHash, locations.getValue(other).contentHash)
+                assertEquals(11, locations.getValue(other).startLine)
+
+                assertEquals(mapOf(other to "other text"), repository.getChunkContents(root, listOf(other)))
             }
         }
     }

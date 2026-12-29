@@ -1,5 +1,6 @@
 package pl.jclab.refio.cli.tui.state
 
+import pl.jclab.refio.cli.tui.rendering.TuiRenderBuffer
 import pl.jclab.refio.core.api.SubtaskResponse
 
 /**
@@ -190,7 +191,13 @@ data class TuiChatMessage(
     val metadata: Map<String, Any?> = emptyMap(),
     /** For tool messages: the call id that pairs a call with its result. */
     val toolCallId: String? = null
-)
+) {
+    /**
+     * [content] trimmed and made safe to draw, scanned once per instance: the transcript reads it for every
+     * tool result on every frame. A changed message is a new instance, so this cannot go stale.
+     */
+    val cleanContent: String by lazy { TuiRenderBuffer.cleanText(content.trim()) }
+}
 
 enum class TuiMessageType {
     TEXT,

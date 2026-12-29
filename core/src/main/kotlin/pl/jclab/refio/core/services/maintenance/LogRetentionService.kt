@@ -2,6 +2,7 @@ package pl.jclab.refio.core.services.maintenance
 
 import pl.jclab.refio.core.agents.events.AgentEventRepository
 import pl.jclab.refio.core.db.repositories.ApiLogRepository
+import pl.jclab.refio.core.db.repositories.SnapshotRepository
 import pl.jclab.refio.core.logging.dualLogger
 import java.nio.file.Files
 import java.nio.file.Path
@@ -13,11 +14,13 @@ data class RetentionReport(
     val apiLogsDeleted: Int,
     val agentEventsDeleted: Int,
     val logFilesDeleted: Int,
+    val snapshotsDeleted: Int = 0,
 )
 
 /**
  * Deletes API call logs, agent events and rolled CLI log files older than the retention period, so
- * hours of agent work do not grow the database and the log folder without end.
+ * hours of agent work do not grow the database and the log folder without end. File snapshots go
+ * together for a whole task, once its last write is older than that.
  *
  * Each part is swept on its own: a locked database does not keep old log files, and the other way
  * round. The file the CLI is writing to is never deleted, however old its last line.
@@ -25,6 +28,7 @@ data class RetentionReport(
 class LogRetentionService(
     private val apiLogRepository: ApiLogRepository,
     private val agentEventRepository: AgentEventRepository,
+    private val snapshotRepository: SnapshotRepository,
     private val logDir: Path,
     private val retentionDays: () -> Int,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -39,6 +43,7 @@ class LogRetentionService(
             apiLogsDeleted = part("API logs") { apiLogRepository.deleteOlderThan(cutoffMs, BATCH_SIZE) },
             agentEventsDeleted = part("agent events") { agentEventRepository.deleteOlderThan(cutoffMs, BATCH_SIZE) },
             logFilesDeleted = part("log files") { deleteRolledLogs(cutoffMs) },
+            snapshotsDeleted = part("snapshots") { snapshotRepository.deleteOfTasksIdleSince(cutoffMs) },
         )
         if (report != RetentionReport(0, 0, 0)) {
             logger.info { "[RETENTION] Older than $days days: deleted $report" }

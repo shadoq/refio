@@ -12,6 +12,7 @@ import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.llm.ModelDefinitions
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ImagePreparationService
+import pl.jclab.refio.core.tools.staysInProject
 import pl.jclab.refio.core.utils.GsonInstance
 import java.nio.file.Files
 import java.nio.file.Path
@@ -115,11 +116,15 @@ object ConversationImages {
             ?: throw IllegalArgumentException("Unsupported image type: $mediaType")
         require(bytes.size <= ImagePreparationService.MAX_IMAGE_BYTES) { "Image too large: ${bytes.size} bytes" }
         val dir = projectRoot.resolve(IMAGES_DIR)
+        require(staysInProject(projectRoot, dir)) {
+            "Image not saved: $IMAGES_DIR is a link that leads outside the project"
+        }
         Files.createDirectories(dir)
         val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
         var file = dir.resolve("$stamp.$extension")
         var counter = 1
-        while (Files.exists(file)) {
+        // A link with no target yet does not "exist", and writing to it would create the target.
+        while (Files.exists(file) || Files.isSymbolicLink(file)) {
             file = dir.resolve("$stamp-${counter++}.$extension")
         }
         Files.write(file, bytes)

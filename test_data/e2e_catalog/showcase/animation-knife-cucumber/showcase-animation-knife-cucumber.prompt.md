@@ -8,4 +8,4 @@ As the blade cuts, the cucumber should separate into clean round slices with sub
 Include slight compression of the cucumber before each cut, gentle board contact,
 and small visual cues like soft shadows and minor vibration to enhance realism.
 
-Filename "anim_knife_01.html"
+Filename "anim_knife_{{MODEL_ID}}_01.html"

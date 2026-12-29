@@ -10,11 +10,11 @@ import pl.jclab.refio.core.context.ContextSubmenuItem
 import pl.jclab.refio.core.context.ContextUri
 import pl.jclab.refio.core.context.LoadSubmenuItemsArgs
 import pl.jclab.refio.core.context.ProviderType
-import pl.jclab.refio.core.db.DocIndexingStatus
 import pl.jclab.refio.core.db.DocSourceType
 import pl.jclab.refio.core.db.repositories.ConfigRepository
 import pl.jclab.refio.core.db.repositories.DocumentationRepository
 import pl.jclab.refio.core.db.repositories.RagRepository
+import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.EmbeddingProvider
 import pl.jclab.refio.core.services.OpenAIEmbeddingProvider
@@ -57,7 +57,7 @@ class DocsContextProvider(
     ): List<ContextSubmenuItem> {
         val projectRoot = (args.project as? Project)?.basePath ?: return emptyList()
         val docSources = getDocSourcesForProject(projectRoot)
-            .filter { it.status == DocIndexingStatus.INDEXED }
+            .filter { it.searchable }
 
         if (docSources.isEmpty()) {
             return emptyList()
@@ -118,7 +118,7 @@ class DocsContextProvider(
         }
 
         if (selectedSource != null) {
-            if (selectedSource.status != DocIndexingStatus.INDEXED) {
+            if (!selectedSource.searchable) {
                 return@withContext listOf(
                     errorItem(
                         title = "Documentation Not Indexed",
@@ -173,7 +173,7 @@ class DocsContextProvider(
                 )
             }
 
-            val ragComponents = createRagSearchService()
+            val ragComponents = createRagSearchService(projectRoot)
             if (ragComponents == null) {
                 return@withContext listOf(
                     errorItem(
@@ -234,7 +234,7 @@ class DocsContextProvider(
         logger.info { "Searching documentation with query: $finalQuery" }
 
         return@withContext try {
-            val ragComponents = createRagSearchService()
+            val ragComponents = createRagSearchService(projectRoot)
             if (ragComponents == null) {
                 return@withContext listOf(
                     errorItem(
@@ -312,10 +312,10 @@ class DocsContextProvider(
         return documentationRepository.getDocSourcesMatching(projectRoot, variants)
     }
 
-    private fun createRagSearchService(): Pair<RagSearchService, String>? {
+    private fun createRagSearchService(projectRoot: String): Pair<RagSearchService, String>? {
         return try {
             val (providerId, modelId) = parseEmbeddingModel(configService.getEmbeddingModel())
-            val embeddingProvider = embeddingProviderFor(providerId)
+            val embeddingProvider = embeddingProviderFor(providerId, projectRoot)
             RagSearchService(ragRepository, embeddingProvider) to modelId
         } catch (e: Exception) {
             logger.error(e) { "Failed to initialize RAG search service for docs" }
@@ -334,18 +334,22 @@ class DocsContextProvider(
     }
 
     /**
-     * One provider per id for the life of this provider. Each one owns an HTTP engine and the
+     * One provider per id and project (each project has its own no-egress setting) for the life of this provider. Each one owns an HTTP engine and the
      * search service outlives the method that builds it, so a fresh engine per query leaked one
      * every time the user searched the docs.
      */
-    private fun embeddingProviderFor(providerId: String): EmbeddingProvider =
-        embeddingProviders.computeIfAbsent(providerId.lowercase()) { id -> newEmbeddingProvider(id) }
+    private fun embeddingProviderFor(providerId: String, projectRoot: String): EmbeddingProvider {
+        val id = providerId.lowercase()
+        return embeddingProviders.computeIfAbsent("$id|$projectRoot") {
+            newEmbeddingProvider(id, NetworkPolicy.forProject(projectRoot))
+        }
+    }
 
-    private fun newEmbeddingProvider(providerId: String): EmbeddingProvider {
+    private fun newEmbeddingProvider(providerId: String, networkPolicy: NetworkPolicy): EmbeddingProvider {
         return when (providerId.lowercase()) {
-            "ollama" -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT))
-            "openai" -> OpenAIEmbeddingProvider()
-            else -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT))
+            "ollama" -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT), networkPolicy)
+            "openai" -> OpenAIEmbeddingProvider(networkPolicy)
+            else -> OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT), networkPolicy)
         }
     }
 

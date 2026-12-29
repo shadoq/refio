@@ -398,7 +398,7 @@ class TuiObservabilityViewModel(
             val r = getRouter() ?: return@launch
             try {
                 addSystemMessageFn("Indexing documentation #$docId...")
-                r.ragRouter.indexDocumentation(docId).collect { progress ->
+                r.ragRouter.indexDocumentation(docId, replaceExisting = true).collect { progress ->
                     _ragIndexingStatus.value = progress.statusMessage
                     _ragIndexingProgress.value = progress.progressPercent / 100.0
                 }

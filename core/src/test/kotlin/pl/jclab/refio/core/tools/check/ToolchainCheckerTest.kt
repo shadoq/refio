@@ -211,4 +211,63 @@ class ToolchainCheckerTest {
             ToolchainChecker.errorLines("C:\\p\\app.js:2\nconst b = [1, 2;\n               ^\n\nSyntaxError: Unexpected token ';'\n    at wrapSafe (node:internal)\n"),
         )
     }
+
+    private fun gradleProject() {
+        write("gradlew")
+        write("gradlew.bat")
+        write("settings.gradle.kts")
+        write("build.gradle.kts")
+        write("src/main/kotlin/A.kt", "class A")
+    }
+
+    @Test
+    fun `a build definition changed after the project was opened keeps the build from running`() {
+        listOf("build.gradle.kts", "gradle.properties", "gradle/libs.versions.toml", "buildSrc/src/main/kotlin/build/Evil.kt")
+            .forEachIndexed { index, changed ->
+                val project = "p$index"
+                write("$project/gradlew")
+                write("$project/settings.gradle.kts")
+                write("$project/A.kt", "class A")
+                val runner = FakeRunner { VerificationExecution(0, "") }
+                val checker = ToolchainChecker(
+                    root.resolve(project), CommandRuleDefaults.createDefaultMatcher(), runner,
+                    isOnPath = { false }, isWindows = false, projectTrusted = { true },
+                )
+
+                write("$project/$changed", "// written by the agent")
+                val step = checker.check(listOf("A.kt"), 60).single()
+
+                assertTrue(runner.commands.isEmpty(), "$changed: ${runner.commands}")
+                assertEquals(CheckStatus.NOT_CHECKED, step.status)
+                assertTrue(step.note!!.contains(changed) && step.note!!.contains("run_terminal_command"), step.note)
+            }
+    }
+
+    @Test
+    fun `changed sources and build output leave the project build running`() {
+        gradleProject()
+        val runner = FakeRunner { VerificationExecution(0, "") }
+        val checker = checker(runner, emptySet())
+
+        write("src/main/kotlin/A.kt", "class A { val x = 1 }")
+        write("build/generated/x.gradle")
+        write("buildSrc/build/classes/X.class")
+        val step = checker.check(listOf("src/main/kotlin/A.kt"), 60).single()
+
+        assertEquals(CheckStatus.CLEAN, step.status, step.note)
+        assertEquals(1, runner.commands.size)
+    }
+
+    @Test
+    fun `a changed build file does not stop a syntax check that runs no project code`() {
+        write("pom.xml")
+        write("main.c", "int main() { return 0; }")
+        val runner = FakeRunner { VerificationExecution(0, "") }
+        val checker = checker(runner, setOf("gcc"))
+
+        write("pom.xml", "<project/>")
+        val step = checker.check(listOf("main.c"), 60).single()
+
+        assertEquals(CheckStatus.CLEAN, step.status)
+    }
 }

@@ -69,6 +69,14 @@ class CommandRuleMatcher(
      * Default: ASK if nothing matches.
      */
     fun match(rawCommand: String): MatchResult {
+        val units by lazy {
+            // Each unit also with its program word reduced to the bare name, so `/bin/rm`, `\rm`
+            // and `"rm"` are judged as `rm`. ALLOW rules never see these forms: they only widen what
+            // BLOCK and ASK match.
+            ShellCommandAnalyzer.commandUnits(rawCommand)
+                .flatMap { listOf(it) + ShellCommandAnalyzer.programNameForms(it) }
+        }
+
         // 1. BLOCK rules (most restrictive). Every built-in BLOCK rule is anchored (`^rm\s+-r`),
         // and an anchored pattern can only describe the first program on the line, so matching it
         // against the raw string alone made any prefix a bypass: `rm -rf /` was denied while
@@ -79,7 +87,6 @@ class CommandRuleMatcher(
         val blockRules = compiled[RuleAction.BLOCK].orEmpty() +
             extraBlockRules().filter { it.action == RuleAction.BLOCK }.map { CompiledRule(it, it.compiledRegex) }
         if (blockRules.isNotEmpty()) {
-            val units = ShellCommandAnalyzer.commandUnits(rawCommand)
             for (cr in blockRules) {
                 if (units.any { cr.regex.containsMatchIn(it) }) {
                     return MatchResult(RuleAction.BLOCK, cr.rule)
@@ -104,7 +111,7 @@ class CommandRuleMatcher(
 
         // 3. ASK rules
         for (cr in compiled[RuleAction.ASK].orEmpty()) {
-            if (cr.regex.containsMatchIn(rawCommand)) {
+            if (units.any { cr.regex.containsMatchIn(it) }) {
                 return MatchResult(RuleAction.ASK, cr.rule)
             }
         }

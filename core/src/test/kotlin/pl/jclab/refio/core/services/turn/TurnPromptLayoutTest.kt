@@ -76,7 +76,22 @@ class TurnPromptLayoutTest {
         every { configService.getTyped(ConfigKeys.AGENT_PROMPT_LAYOUT, any()) } returns layout
     }
 
+    private val planService = pl.jclab.refio.core.services.AgentPlanService()
+
+    private fun planLast(enabled: Boolean = true) {
+        every { configService.getTyped(ConfigKeys.AGENT_PLAN_IN_FINAL_MESSAGE, any()) } returns enabled
+    }
+
+    private fun setPlan() = planService.setPlan(
+        taskId, null,
+        listOf(
+            pl.jclab.refio.core.services.AgentPlanStep(0, "Read the spec"),
+            pl.jclab.refio.core.services.AgentPlanStep(1, "Fix the stubs")
+        )
+    )
+
     private fun builder(clock: () -> Long = System::currentTimeMillis) = TurnPromptBuilder(
+        sectionProviders = listOf(AgentPlansSectionProvider(planService)),
         promptsService = mockk<PromptsService>(relaxed = true).also {
             every { it.getSystemPrompt(any(), any()) } returns "You are the agent."
         },
@@ -194,4 +209,81 @@ class TurnPromptLayoutTest {
         rawOutput = null, tokensIn = null, tokensOut = null,
         cost = null, createdAt = 0L
     )
+
+    @Test
+    fun `the plan goes in the final message, not in the system prompt, when that is switched on`() = runTest {
+        useLayout(ConfigKeys.PROMPT_LAYOUT_TRAILING)
+        planLast()
+        setPlan()
+
+        val prompt = build(iteration = 1)
+
+        assertFalse(prompt.systemPrompt.contains("Fix the stubs"), prompt.systemPrompt)
+        assertTrue(prompt.messages.last().content.contains("Fix the stubs"))
+        assertTrue(prompt.messages.last().content.contains("<task_requirements>"))
+    }
+
+    @Test
+    fun `a plan step change leaves the system prompt and earlier messages untouched`() = runTest {
+        useLayout(ConfigKeys.PROMPT_LAYOUT_TRAILING)
+        planLast()
+        setPlan()
+
+        val first = build(iteration = 1)
+        planService.updateStep(taskId, null, 0, pl.jclab.refio.core.services.PlanStepStatus.IN_PROGRESS, null)
+        val second = build(iteration = 1)
+
+        assertEquals(first.systemPrompt, second.systemPrompt)
+        assertEquals(first.messages.dropLast(1), second.messages.dropLast(1))
+        assertTrue(first.messages.last().content != second.messages.last().content)
+    }
+
+    @Test
+    fun `creating a plan mid-turn leaves the system prompt untouched`() = runTest {
+        useLayout(ConfigKeys.PROMPT_LAYOUT_TRAILING)
+        planLast()
+
+        val first = build(iteration = 1)
+        setPlan()
+        val second = build(iteration = 1)
+
+        assertEquals(first.systemPrompt, second.systemPrompt)
+    }
+
+    @Test
+    fun `the plan stays in the system prompt by default`() = runTest {
+        useLayout(ConfigKeys.PROMPT_LAYOUT_TRAILING)
+        setPlan()
+
+        val prompt = build(iteration = 1)
+
+        assertTrue(prompt.systemPrompt.contains("Fix the stubs"))
+        assertFalse(prompt.messages.last().content.contains("Fix the stubs"))
+    }
+
+    @Test
+    fun `system layout keeps the plan in the system prompt`() = runTest {
+        useLayout(ConfigKeys.PROMPT_LAYOUT_SYSTEM)
+        planLast()
+        setPlan()
+
+        assertTrue(build(iteration = 1).systemPrompt.contains("Fix the stubs"))
+    }
+
+    @Test
+    fun `the plan stays in the system prompt when the context service fails`() = runTest {
+        useLayout(ConfigKeys.PROMPT_LAYOUT_TRAILING)
+        planLast()
+        setPlan()
+        coEvery {
+            contextService.buildAgentTurnMessages(
+                taskId = any(), projectRoot = any(), userContextRefs = any(), query = any(),
+                staticPrefixTokens = any(), includeProjectContext = any(), modelId = any(),
+                agentInstanceId = any(), allowSummarization = any(), trailingState = any(),
+                history = any()
+            )
+        } throws IllegalStateException("context unavailable")
+
+        assertTrue(build(iteration = 1).systemPrompt.contains("Fix the stubs"))
+    }
 }

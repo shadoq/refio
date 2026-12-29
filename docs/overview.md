@@ -1258,6 +1258,8 @@ ApiLogsTable "api_logs" (id, task_id, subtask_id, provider, model, endpoint,
 UI surfaces (`SessionStatsBar`, History panel) read the `task` row directly.
 `api_logs` is an audit trail and is no longer aggregated for live stats.
 
+Connections are reused (`SqliteConnectionPool`: up to four idle per database file, PRAGMAs run once per connection). `api_logs` is indexed by `(task_id, created_at)`, `(provider, model, created_at)`, `created_at` and `subtask_id`; listings leave the payload columns unread.
+
 ### RAG Tables
 
 These tables are not in the shared database: each project has its own file, `~/.refio/data/rag/<folder>-<hash>.sqlite` (`RagDatabases`). `RagStoreMigration` moves rows an older version kept in the shared database.

@@ -70,6 +70,11 @@ class AnthropicAdapter(
         // text comes back empty unless `display: summarized` is requested.
         private val THINKS_BY_DEFAULT_MODEL =
             Regex("claude-(opus-5|sonnet-5|haiku-5|fable-|mythos-)")
+
+        private val CACHE_CONTROL = mapOf("type" to "ephemeral")
+
+        /** How the per-iteration state message that closes a turn request starts. */
+        private const val TRAILING_STATE_OPENING = "<system-reminder>"
     }
 
     // Get timeout from ConfigService
@@ -142,6 +147,15 @@ class AnthropicAdapter(
             .joinToString("\n\n")
             .takeIf { it.isNotEmpty() }
 
+        // The state message is rebuilt for every request, so the history up to the message before
+        // it is what the next request repeats: that is where the conversation is cached. Without a
+        // state message nothing marks what will repeat, and a cache write costs more than input.
+        val trailingStateIndex = nonSystemMessages.indexOfLast {
+            it.turnReminder && it.content.startsWith(TRAILING_STATE_OPENING)
+        }
+        val cachedMessageIndex = nonSystemMessages.take(trailingStateIndex.coerceAtLeast(0))
+            .indexOfLast { it.content.isNotBlank() }
+
         // Map non-system messages to Claude format. Claude only accepts
         // "user"/"assistant" in the messages array — remap "tool" (used by
         // LLMMessageMapper for tool results) to "assistant" so the request
@@ -157,7 +171,8 @@ class AnthropicAdapter(
             } else {
                 content
             }
-            mapOf("role" to mappedRole, "content" to sanitizedContent)
+            val markedContent = if (index == cachedMessageIndex) withCacheBreakpoint(sanitizedContent) else sanitizedContent
+            mapOf("role" to mappedRole, "content" to markedContent)
         }
 
         // Build request body
@@ -246,7 +261,7 @@ class AnthropicAdapter(
                         mapOf(
                             "type" to "text",
                             "text" to stablePrefix,
-                            "cache_control" to mapOf("type" to "ephemeral")
+                            "cache_control" to CACHE_CONTROL
                         ),
                         mapOf(
                             "type" to "text",
@@ -278,7 +293,10 @@ class AnthropicAdapter(
             @Suppress("UNCHECKED_CAST")
             val nativeTools = kwargs["native_tools"] as? List<ToolSchema>
             if (!nativeTools.isNullOrEmpty()) {
-                put("tools", buildAnthropicToolsArray(nativeTools))
+                // Tools come first in the cached prefix, so their breakpoint survives a system
+                // prompt or history that changed.
+                val tools = buildAnthropicToolsArray(nativeTools)
+                put("tools", tools.dropLast(1) + (tools.last() + ("cache_control" to CACHE_CONTROL)))
                 logger.info { "[ANTHROPIC][NATIVE_TOOLS] Sending ${nativeTools.size} tool schemas" }
             }
         }
@@ -331,6 +349,17 @@ class AnthropicAdapter(
             else -> 4096
         }
         return mapOf("thinking" to mapOf("type" to "enabled", "budget_tokens" to budget))
+    }
+
+    /** [content] (a string or a list of content blocks) with a cache breakpoint on its last block. */
+    @Suppress("UNCHECKED_CAST")
+    private fun withCacheBreakpoint(content: Any): List<Map<String, Any>> {
+        val blocks = if (content is String) {
+            listOf(mapOf<String, Any>("type" to "text", "text" to content))
+        } else {
+            content as List<Map<String, Any>>
+        }
+        return blocks.dropLast(1) + (blocks.last() + ("cache_control" to CACHE_CONTROL))
     }
 
     internal fun buildAnthropicToolsArray(tools: List<ToolSchema>): List<Map<String, Any>> =

@@ -1,12 +1,15 @@
 package pl.jclab.refio.core.security
 
 import pl.jclab.refio.core.config.ConfigKeys
+import pl.jclab.refio.core.db.repositories.ConfigRepository
 import pl.jclab.refio.core.llm.NoEgressViolationException
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ConfigService
+import pl.jclab.refio.core.utils.ProjectIdGenerator
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.URI
+import java.nio.file.Paths
 
 private val logger = dualLogger("NetworkPolicy")
 
@@ -106,6 +109,15 @@ class NetworkPolicy(
     }
 
     companion object {
+        /**
+         * The gate for code that only knows the project's path: reads that project's settings, so
+         * a project that turns no-egress on is honoured. A blank path reads the app settings.
+         */
+        fun forProject(projectRoot: String): NetworkPolicy {
+            val projectId = projectRoot.takeIf { it.isNotBlank() }?.let { ProjectIdGenerator.generate(Paths.get(it)) }
+            return NetworkPolicy(ConfigService(ConfigRepository(), defaultProjectId = projectId))
+        }
+
         /**
          * Whether every address [url] resolves to is a loopback address (`127.0.0.0/8`, `::1`).
          *

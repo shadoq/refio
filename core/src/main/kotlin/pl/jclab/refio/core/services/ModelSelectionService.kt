@@ -4,6 +4,8 @@ import pl.jclab.refio.core.api.ModelOperation
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.db.ConfigScope
 import pl.jclab.refio.core.llm.getModelConfigFromCache
+import pl.jclab.refio.core.llm.getProviderModelFromCache
+import pl.jclab.refio.core.llm.providerOfBareModel
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ConfigService.Companion.FALLBACK_EMBEDDING_MODEL
 import pl.jclab.refio.core.services.ConfigService.Companion.FALLBACK_EMBEDDING_PROVIDER
@@ -191,8 +193,7 @@ internal class ModelSelectionService(private val configService: ConfigService) {
         _userId: String? = null
     ) {
         if (operation != ModelOperation.EMBEDDING) {
-            val modelConfig = getModelConfigFromCache(modelId)
-            if (modelConfig != null && modelConfig.provider != provider) {
+            if (isListedOnlyByOthers(modelId, provider)) {
                 return
             }
         }
@@ -228,14 +229,23 @@ internal class ModelSelectionService(private val configService: ConfigService) {
         logger.info { "Set ${scope.name} config $key = $modelId" }
     }
 
+    /** Two providers can list the same name, so a match elsewhere alone does not make [provider] wrong. */
+    private fun isListedOnlyByOthers(modelId: String, provider: String): Boolean {
+        val listed = getModelConfigFromCache(modelId) ?: return false
+        val onlyByOthers = listed.provider != provider && getProviderModelFromCache(provider, modelId) == null
+        if (onlyByOthers) {
+            logger.warn { "Model $modelId not saved: $provider does not list it, ${listed.provider} does" }
+        }
+        return onlyByOthers
+    }
+
     fun setDefaultModelAllModes(
         modelId: String,
         provider: String,
         taskId: String? = null,
         userId: String? = null
     ) {
-        val modelConfig = getModelConfigFromCache(modelId)
-        if (modelConfig != null && modelConfig.provider != provider) {
+        if (isListedOnlyByOthers(modelId, provider)) {
             return
         }
 
@@ -326,14 +336,7 @@ internal class ModelSelectionService(private val configService: ConfigService) {
             return Pair(parts[0].lowercase(), parts[1])
         }
 
-        val provider = when {
-            modelString.startsWith("gpt-") -> "openai"
-            modelString.startsWith("glm-") -> "zai"
-            modelString.startsWith("claude-") -> "anthropic"
-            else -> FALLBACK_PROVIDER
-        }
-
-        return Pair(provider, modelString)
+        return Pair(providerOfBareModel(modelString, FALLBACK_PROVIDER), modelString)
     }
 
     private fun configKeyForOperation(operation: ModelOperation): String = when (operation) {

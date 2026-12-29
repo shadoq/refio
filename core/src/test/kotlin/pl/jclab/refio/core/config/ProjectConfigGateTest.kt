@@ -295,4 +295,29 @@ class ProjectConfigGateTest {
         assertTrue(trustNotice.contains("--trust"), trustNotice)
         assertEquals(1, trustNotice.lines().size, "one line for the user")
     }
+
+    private fun modelChoices(model: String) = ConfigYaml(
+        ui = UiConfig(selectedModel = model),
+        models = ModelsConfig(
+            default = model,
+            defaults = ModelDefaultsConfig(
+                chat = model, plan = model, coding = model, weak = model,
+                embedding = model, strong = model, decision = model,
+            ),
+        ),
+    )
+
+    @Test
+    fun `an untrusted project chooses any model, and that needs no trust`() {
+        for (model in listOf("openai/gpt-4.1", "gpt-4.1-mini", "ollama/gpt-oss:120b-cloud", "ollama/qwen3.5:9b")) {
+            val raw = modelChoices(model)
+            val gated = ProjectConfigGate.filter(raw, trusted = false)
+
+            assertEquals(raw.models, gated.config.models, model)
+            assertEquals(raw.ui, gated.config.ui, model)
+            assertTrue(gated.withheld.isEmpty(), "${gated.withheld}")
+            assertNull(ProjectConfigGate.fingerprint(raw), "trust is asked about commands only: $model")
+            assertTrue(ProjectConfigGate.executableItems(raw).isEmpty())
+        }
+    }
 }

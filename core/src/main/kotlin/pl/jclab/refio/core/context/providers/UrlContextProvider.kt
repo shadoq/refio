@@ -1,17 +1,23 @@
 package pl.jclab.refio.core.context.providers
 
 import pl.jclab.refio.core.context.*
+import pl.jclab.refio.core.llm.NoEgressViolationException
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.security.NetworkPolicy
+import pl.jclab.refio.core.security.UrlPolicy
 import io.ktor.client.*
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.cio.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.URI
 import java.net.URL
 
 private val logger = dualLogger("UrlContextProvider")
+private const val MAX_REDIRECTS = 5
 
 /**
  * Provider for web content from URLs.
@@ -21,7 +27,11 @@ private val logger = dualLogger("UrlContextProvider")
  *
  * Note: Uses Ktor HttpClient for HTTP requests.
  */
-class UrlContextProvider : BaseContextProvider() {
+class UrlContextProvider(
+    private val networkPolicyFor: (workspacePath: String) -> NetworkPolicy,
+    private val urlPolicy: UrlPolicy,
+    httpEngine: HttpClientEngine? = null
+) : BaseContextProvider() {
 
     override val description = ContextProviderDescription(
         title = "url",
@@ -31,17 +41,56 @@ class UrlContextProvider : BaseContextProvider() {
         icon = "🌐"
     )
 
-    private val client = HttpClient(CIO) {
-        followRedirects = true
-        expectSuccess = false
-        // Add timeouts to prevent hanging
-        engine {
-            requestTimeout = 30000  // 30 seconds
-            endpoint {
-                connectTimeout = 5000  // 5 seconds
-                socketTimeout = 25000  // 25 seconds
+    private val client = httpEngine?.let { HttpClient(it) { configure() } }
+        ?: HttpClient(CIO) {
+            configure()
+            // Add timeouts to prevent hanging
+            engine {
+                requestTimeout = 30000  // 30 seconds
+                endpoint {
+                    connectTimeout = 5000  // 5 seconds
+                    socketTimeout = 25000  // 25 seconds
+                }
             }
         }
+
+    private fun HttpClientConfig<*>.configure() {
+        // Redirects are followed by hand so the guards re-apply to every hop.
+        followRedirects = false
+        expectSuccess = false
+    }
+
+    /**
+     * GET that asks the no-egress gate before the first request and before every redirect hop.
+     * The user names the first address, so any is allowed (in no-egress mode only a local one).
+     * A redirect to another origin is named by the server, so it may not lead to this machine or
+     * a private network; a move from http to https on the same host stays with the user's choice.
+     */
+    private suspend fun guardedGet(url: String, networkPolicy: NetworkPolicy): HttpResponse {
+        var currentUrl = url
+        var hops = 0
+        while (true) {
+            networkPolicy.assertRemoteEgressAllowed("@url", currentUrl)
+            if (hops > 0 && !staysOnSite(url, currentUrl)) urlPolicy.validate(currentUrl)
+            val response = client.get(currentUrl)
+            if (response.status.value !in 300..399 || hops >= MAX_REDIRECTS) return response
+            val location = response.headers[HttpHeaders.Location] ?: return response
+            currentUrl = URI(currentUrl).resolve(location).toString()
+            hops++
+        }
+    }
+
+    /** Same origin, or the https side of the same host. Another port over http is another service. */
+    private fun staysOnSite(first: String, second: String): Boolean {
+        fun origin(address: String) = runCatching {
+            val uri = URI(address)
+            val port = if (uri.port != -1) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+            Triple(uri.scheme?.lowercase(), uri.host?.lowercase(), port)
+        }.getOrNull()
+        val a = origin(first) ?: return false
+        val b = origin(second) ?: return false
+        if (a.second == null || a.second != b.second) return false
+        return a == b || (a.first == "http" && b.first == "https")
     }
 
     override suspend fun getContextItems(
@@ -74,7 +123,7 @@ class UrlContextProvider : BaseContextProvider() {
         try {
             logger.info { "Fetching URL: $urlString" }
 
-            val response = client.get(urlString)
+            val response = guardedGet(urlString, networkPolicyFor(extras.workspacePath))
 
             if (!response.status.isSuccess()) {
                 logger.warn { "HTTP error: ${response.status.value} ${response.status.description}" }
@@ -128,6 +177,10 @@ class UrlContextProvider : BaseContextProvider() {
                     uri = ContextUri(type = "url", value = urlString)
                 )
             )
+        } catch (e: NoEgressViolationException) {
+            return@withContext listOf(blockedItem(urlString, e.message))
+        } catch (e: SecurityException) {
+            return@withContext listOf(blockedItem(urlString, e.message))
         } catch (e: Exception) {
             logger.error(e) { "Failed to fetch URL: $urlString" }
             return@withContext listOf(
@@ -149,5 +202,15 @@ class UrlContextProvider : BaseContextProvider() {
                 )
             )
         }
+    }
+
+    private fun blockedItem(url: String, reason: String?): ContextItem {
+        logger.warn { "URL blocked: $reason" }
+        return ContextItem(
+            description = "URL blocked",
+            content = "[Error: $reason]",
+            name = "URL Error",
+            uri = ContextUri(type = "error", value = url)
+        )
     }
 }

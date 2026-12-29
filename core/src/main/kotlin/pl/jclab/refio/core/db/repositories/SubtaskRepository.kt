@@ -153,6 +153,59 @@ class SubtaskRepository {
     }
 
     /**
+     * The task's steps before [excludeId], newest first, at most [limit] (all when null), optionally
+     * only of one [status] or of the given [kinds]. The large text columns are not read: `result`,
+     * `summary`, `errorMessage`, `errorStacktrace` and `stepPlanJson` come back null.
+     */
+    fun findLatestSteps(
+        taskId: String,
+        excludeId: String,
+        limit: Int? = null,
+        status: TaskStatus? = null,
+        kinds: Collection<SubtaskKind>? = null
+    ): List<Subtask> {
+        return transaction {
+            val query = stepRows().where {
+                var condition: Op<Boolean> = (SubtasksTable.taskId eq taskId) and (SubtasksTable.id neq excludeId)
+                if (status != null) condition = condition and (SubtasksTable.status eq status)
+                if (kinds != null) condition = condition and (SubtasksTable.kind inList kinds)
+                condition
+            }.orderBy(SubtasksTable.orderIndex to SortOrder.DESC)
+            if (limit != null) query.limit(limit)
+            query.map { rowToSubtask(it) }
+        }
+    }
+
+    /**
+     * The task's failed steps of any kind and its successful steps of [writeKinds]: what decides
+     * whether a file the task wrote may still be read again. Large text columns are not read, as in
+     * [findLatestSteps].
+     */
+    fun findFailuresAndSuccessfulWrites(taskId: String, writeKinds: Collection<SubtaskKind>): List<Subtask> {
+        return transaction {
+            stepRows()
+                .where {
+                    (SubtasksTable.taskId eq taskId) and (
+                        (SubtasksTable.status eq TaskStatus.FAILED) or
+                            ((SubtasksTable.status eq TaskStatus.SUCCESS) and (SubtasksTable.kind inList writeKinds))
+                        )
+                }
+                .orderBy(SubtasksTable.orderIndex to SortOrder.ASC)
+                .map { rowToSubtask(it) }
+        }
+    }
+
+    private fun stepRows(): Query = SubtasksTable.select(
+        SubtasksTable.columns - listOf(
+            SubtasksTable.result,
+            SubtasksTable.summary,
+            SubtasksTable.errorMessage,
+            SubtasksTable.errorStacktrace,
+            SubtasksTable.stepPlanJson
+        ).toSet()
+    )
+
+    /**
      * Find subtasks by status
      */
     fun findByStatus(taskId: String, status: TaskStatus): List<Subtask> {
@@ -606,14 +659,14 @@ class SubtaskRepository {
             status = row[SubtasksTable.status],
             description = row[SubtasksTable.description],
             paramsJson = row[SubtasksTable.paramsJson],
-            stepPlanJson = row[SubtasksTable.stepPlanJson],
-            summary = if (row[SubtasksTable.summaryIsResult]) row[SubtasksTable.result] else row[SubtasksTable.summary],
+            stepPlanJson = row.getOrNull(SubtasksTable.stepPlanJson),
+            summary = if (row[SubtasksTable.summaryIsResult]) row.getOrNull(SubtasksTable.result) else row.getOrNull(SubtasksTable.summary),
             requiresApproval = row[SubtasksTable.requiresApproval],
             approvalStatus = row[SubtasksTable.approvalStatus],
             approvedAt = row[SubtasksTable.approvedAt],
-            result = row[SubtasksTable.result],
-            errorMessage = row[SubtasksTable.errorMessage],
-            errorStacktrace = row[SubtasksTable.errorStacktrace],
+            result = row.getOrNull(SubtasksTable.result),
+            errorMessage = row.getOrNull(SubtasksTable.errorMessage),
+            errorStacktrace = row.getOrNull(SubtasksTable.errorStacktrace),
             llmModel = row[SubtasksTable.llmModel],
             llmProvider = row[SubtasksTable.llmProvider],
             inputTokens = row[SubtasksTable.inputTokens],

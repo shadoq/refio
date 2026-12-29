@@ -105,9 +105,7 @@ class ToolFactory(
             .filter { it.isAbsolute }
     // One SSRF guard shared by every outbound tool, so http_request and fetch_webpage can never
     // diverge. The loopback opt-in is resolved per call to honour run-scope config overrides.
-    private val urlPolicy = UrlPolicy(
-        allowLoopback = { runCatching { configService.getTyped(ConfigKeys.SECURITY_ALLOW_LOOPBACK) }.getOrDefault(false) }
-    )
+    private val urlPolicy = UrlPolicy.withConfig(configService)
     // Built-in command rules plus the user's own BLOCK rules, read per command so a rule added in
     // the settings applies to the next command. A failed read fails the command, not the rule.
     private fun commandRuleMatcher() =

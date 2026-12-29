@@ -17,6 +17,7 @@ import pl.jclab.refio.core.db.ApprovalStatus
 import pl.jclab.refio.core.db.ExecutionMode
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.Subtask
+import pl.jclab.refio.core.db.SubtaskKind
 import pl.jclab.refio.core.services.TurnLoopConfig
 import pl.jclab.refio.core.db.TaskMode
 import pl.jclab.refio.core.db.TaskStatus
@@ -111,6 +112,10 @@ class TurnToolExecutor(
         return !parallel
     }
 
+    /** The subtask kinds stored for calls of [toolNames]. */
+    private fun subtaskKindsOf(toolNames: Set<String>): List<SubtaskKind> =
+        SubtaskKind.values().filter { kind -> toolNames.any { it.equals(kind.name, ignoreCase = true) } }
+
     private fun isDelegationTool(name: String): Boolean =
         name.equals("invoke_subagent", ignoreCase = true) ||
         name.equals("delegate_to_strong_model", ignoreCase = true)
@@ -141,13 +146,9 @@ class TurnToolExecutor(
         if (argumentsJson.isBlank()) return null
 
         val recent = try {
-            transaction { subtaskRepository.findByTaskId(taskId) }
-                .asReversed()
-                .asSequence()
-                .filter { it.id != currentSubtaskId }
-                .filter { it.status == TaskStatus.SUCCESS }
-                .take(3)
-                .toList()
+            transaction {
+                subtaskRepository.findLatestSteps(taskId, currentSubtaskId, limit = 3, status = TaskStatus.SUCCESS)
+            }
         } catch (e: Exception) {
             logger.debug { "[REPEATED_CALL_NUDGE] query failed, skipping: ${e.message}" }
             return null
@@ -188,11 +189,12 @@ class TurnToolExecutor(
         val path = extractEditPath(argumentsJson) ?: return null
 
         val priorFailedEdits = try {
-            transaction { subtaskRepository.findByTaskId(taskId) }
+            transaction {
+                subtaskRepository.findLatestSteps(
+                    taskId, currentSubtaskId, status = TaskStatus.FAILED, kinds = subtaskKindsOf(codingToolNames)
+                )
+            }
                 .asSequence()
-                .filter { it.id != currentSubtaskId }
-                .filter { it.status == TaskStatus.FAILED }
-                .filter { sub -> codingToolNames.any { it.equals(sub.kind.name, ignoreCase = true) } }
                 .filter { extractEditPath(it.paramsJson.orEmpty()) == path }
                 .take(5)
                 .count()
@@ -223,12 +225,11 @@ class TurnToolExecutor(
         if (toolName !in EXECUTION_TOOL_NAMES) return null
 
         val priorConsecutiveFailures = try {
-            transaction { subtaskRepository.findByTaskId(taskId) }
-                .asReversed()
-                .asSequence()
-                .filter { it.id != currentSubtaskId }
-                .filter { sub -> EXECUTION_TOOL_NAMES.any { it.equals(sub.kind.name, ignoreCase = true) } }
-                .take(6)
+            transaction {
+                subtaskRepository.findLatestSteps(
+                    taskId, currentSubtaskId, limit = 6, kinds = subtaskKindsOf(EXECUTION_TOOL_NAMES)
+                )
+            }
                 .takeWhile { it.status == TaskStatus.FAILED }
                 .count()
         } catch (e: Exception) {
@@ -1233,11 +1234,11 @@ class TurnToolExecutor(
             val readPath = extractEditPath(toolCall.arguments)
             val hasReadRange = readHasRange(toolCall.arguments)
             val suppress = readPath != null && try {
-                val subs = transaction { subtaskRepository.findByTaskId(taskId) }
+                val subs = transaction {
+                    subtaskRepository.findFailuresAndSuccessfulWrites(taskId, subtaskKindsOf(PATH_WRITE_TOOL_NAMES))
+                }
                 val lastUserMessageAt = chatMessageRepository?.let { repo ->
-                    transaction { repo.findByTaskId(taskId) }
-                        .filter { it.role == MessageRole.USER }
-                        .maxOfOrNull { it.createdAt }
+                    transaction { repo.findLastCreatedAt(taskId, MessageRole.USER) }
                 }
                 shouldSuppressReadAfterWrite(readPath, subs, subtaskId, hasReadRange, lastUserMessageAt)
             } catch (e: Exception) {
@@ -2125,13 +2126,9 @@ class TurnToolExecutor(
         val conversationBudget = maxTokens / 2  // ~50% for conversation
         if (chatMessageRepository != null) {
             try {
-                val messages = transaction { chatMessageRepository.findByTaskId(taskId) }
-                // Filter: only USER and ASSISTANT messages with text content (skip tool results)
-                val relevantMessages = messages.filter { msg ->
-                    msg.role in setOf(MessageRole.USER, MessageRole.ASSISTANT) &&
-                        msg.content.isNotBlank() &&
-                        msg.toolCallId == null  // skip tool result messages
-                }
+                // USER and ASSISTANT messages with text content (tool results are not read)
+                val relevantMessages = transaction { chatMessageRepository.findDialogue(taskId) }
+                    .filter { (_, content) -> content.isNotBlank() }
 
                 if (relevantMessages.isNotEmpty()) {
                     val conversationSb = StringBuilder("<CONVERSATION_HISTORY>\n")
@@ -2139,18 +2136,18 @@ class TurnToolExecutor(
                     val selected = mutableListOf<String>()
                     var conversationTokens = ContextTokenEstimator.estimateTokens(conversationSb.toString())
 
-                    for (msg in relevantMessages.asReversed()) {
-                        val roleLabel = when (msg.role) {
+                    for ((role, text) in relevantMessages.asReversed()) {
+                        val roleLabel = when (role) {
                             MessageRole.USER -> "User"
                             MessageRole.ASSISTANT -> "Assistant"
                             else -> continue
                         }
                         // For assistant messages, skip tool-call-only messages (no readable content)
-                        val content = msg.content.trim()
+                        val content = text.trim()
                         if (content.isEmpty()) continue
 
                         // Truncate long assistant messages (they may contain verbose reasoning)
-                        val maxMsgTokens = if (msg.role == MessageRole.ASSISTANT) 400 else 600
+                        val maxMsgTokens = if (role == MessageRole.ASSISTANT) 400 else 600
                         val truncatedContent = ContextTokenEstimator.truncateToTokens(content, maxMsgTokens)
 
                         val line = "$roleLabel: $truncatedContent"

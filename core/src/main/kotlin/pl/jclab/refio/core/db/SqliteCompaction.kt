@@ -8,7 +8,7 @@ private val logger = dualLogger("SqliteCompaction")
 /**
  * Gives a SQLite file's free pages back to the disk. SQLite keeps the pages of deleted rows inside
  * the file, so a database whose RAG index was cleared or rebuilt a few times stays at its largest
- * size for good. Run at start, before the app holds connections of its own.
+ * size for good. Run at start, while no transaction is open.
  */
 object SqliteCompaction {
     const val MIN_FREE_RATIO = 0.20

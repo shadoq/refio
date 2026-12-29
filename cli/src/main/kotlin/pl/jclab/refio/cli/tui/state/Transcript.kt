@@ -194,7 +194,7 @@ object TranscriptBuilder {
         key = msg.toolCallId ?: msg.id,
         toolName = msg.toolName ?: "tool",
         argument = TuiRenderBuffer.cleanText(msg.metadata[META_ARGUMENT] as? String ?: ""),
-        result = if (msg.isToolStreaming) "" else TuiRenderBuffer.cleanText(msg.content.trim()),
+        result = if (msg.isToolStreaming) "" else msg.cleanContent,
         status = statusOf(msg),
         durationMs = (msg.metadata[META_DURATION_MS] as? Number)?.toLong(),
         streamedChars = if (msg.isToolStreaming) msg.content.length else null,

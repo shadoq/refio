@@ -66,3 +66,12 @@ data class Snapshot(
         return result
     }
 }
+
+/** A [Snapshot] without its content, for listing what a task holds. */
+data class SnapshotSummary(
+    val id: String,
+    val groupId: String,
+    val filePath: String,
+    val contentHash: String,
+    val createdAt: Long
+)

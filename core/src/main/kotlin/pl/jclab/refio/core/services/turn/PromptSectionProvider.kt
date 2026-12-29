@@ -13,6 +13,13 @@ fun interface PromptSectionProvider {
      * Return null if this section should not be included.
      */
     suspend fun build(context: PromptBuildContext): String?
+
+    /**
+     * True when the section's text changes between iterations of one turn. Such a section in the
+     * system prompt makes a server-side prefix cache re-read everything after it, the whole
+     * conversation included, so the prompt builder may send it at the end of the request instead.
+     */
+    val changesDuringTurn: Boolean get() = false
 }
 
 data class PromptSection(

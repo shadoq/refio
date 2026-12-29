@@ -261,4 +261,34 @@ class ChatMessageRepositoryTest {
             }
         }
     }
+
+    @Nested
+    inner class NarrowQueryTests {
+
+        @Test
+        fun `last creation time counts only messages of the asked role`() {
+            createTestTask()
+            repository.create(taskId = "task-123", role = MessageRole.USER, content = "first")
+            Thread.sleep(2)
+            val second = repository.create(taskId = "task-123", role = MessageRole.USER, content = "second")
+            Thread.sleep(2)
+            repository.create(taskId = "task-123", role = MessageRole.ASSISTANT, content = "answer")
+
+            assertEquals(second.createdAt, repository.findLastCreatedAt("task-123", MessageRole.USER))
+            assertNull(repository.findLastCreatedAt("task-123", MessageRole.SYSTEM))
+        }
+
+        @Test
+        fun `dialogue holds user and assistant text in order without tool results`() {
+            createTestTask()
+            repository.create(taskId = "task-123", role = MessageRole.USER, content = "question")
+            repository.create(taskId = "task-123", role = MessageRole.TOOL, content = "output", toolCallId = "c1")
+            repository.create(taskId = "task-123", role = MessageRole.ASSISTANT, content = "answer")
+
+            assertEquals(
+                listOf(MessageRole.USER to "question", MessageRole.ASSISTANT to "answer"),
+                repository.findDialogue("task-123")
+            )
+        }
+    }
 }

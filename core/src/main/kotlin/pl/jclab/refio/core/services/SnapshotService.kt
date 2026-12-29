@@ -270,7 +270,7 @@ class SnapshotService(
      * List all snapshots for a task, grouped by snapshot group id.
      */
     fun listSnapshotsForTask(taskId: String): List<SnapshotInfo> {
-        val snapshots = snapshotRepository.findByTaskId(taskId)
+        val snapshots = snapshotRepository.listByTaskId(taskId)
 
         val grouped = snapshots.groupBy { it.groupId }
 
@@ -303,21 +303,12 @@ class SnapshotService(
         }
 
         // Get IDs to delete (oldest ones)
-        val toDelete = allSnapshots.drop(keepLatest).map { it.snapshotId }
+        val toDelete = allSnapshots.drop(keepLatest).mapTo(HashSet()) { it.snapshotId }
 
         // Delete snapshots
-        var deleted = 0
-        for (snapshotId in toDelete) {
-            val snapshots = snapshotRepository.findByGroupId(snapshotId)
-            for (snapshot in snapshots) {
-                if (snapshotRepository.delete(snapshot.id)) {
-                    deleted++
-                }
-            }
-        }
-
-        // A pruned group holds nothing to restore; keeping it would show an empty restore point.
-        snapshotGroupRepository.deleteEmptyByTaskId(taskId)
+        val deleted = snapshotRepository.listByTaskId(taskId)
+            .filter { it.groupId in toDelete }
+            .count { snapshotRepository.delete(it.id) }
 
         logger.info { "Cleaned up $deleted snapshot records for task $taskId" }
         return deleted

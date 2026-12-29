@@ -5,6 +5,7 @@ import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.context.*
 import pl.jclab.refio.core.db.repositories.ConfigRepository
 import pl.jclab.refio.core.db.repositories.RagRepository
+import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.services.RagSearchService
 import pl.jclab.refio.core.services.CircuitBreakerOpenException
 import pl.jclab.refio.core.services.EmbeddingProvider
@@ -76,7 +77,8 @@ class CodebaseContextProvider : BaseContextProvider() {
             val ragRepository = RagRepository()
             val embeddingModel = configService.getEmbeddingModel()
             val providerId = parseEmbeddingProvider(embeddingModel)
-            embeddingProvider = getEmbeddingProvider(providerId)
+            val policyRoot = extras.workspacePath.ifBlank { (extras.project as? Project)?.basePath.orEmpty() }
+            embeddingProvider = getEmbeddingProvider(providerId, NetworkPolicy.forProject(policyRoot))
             if (embeddingProvider == null) {
                 logger.warn { "No embedding provider available for model: $embeddingModel" }
                 return@withContext listOf(
@@ -268,7 +270,7 @@ class CodebaseContextProvider : BaseContextProvider() {
         }
     }
 
-    private fun getEmbeddingProvider(providerId: String): EmbeddingProvider? {
+    private fun getEmbeddingProvider(providerId: String, networkPolicy: NetworkPolicy): EmbeddingProvider? {
         return when (providerId.lowercase()) {
             "openai" -> {
                 val openAiKey = System.getProperty("OPENAI_API_KEY")
@@ -277,12 +279,12 @@ class CodebaseContextProvider : BaseContextProvider() {
                     null
                 } else {
                     logger.info { "Using OpenAI embedding provider" }
-                    OpenAIEmbeddingProvider()
+                    OpenAIEmbeddingProvider(networkPolicy)
                 }
             }
             "ollama" -> {
                 logger.info { "Using Ollama embedding provider (local)" }
-                OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT))
+                OllamaEmbeddingProvider(configService.getTyped(ConfigKeys.PROVIDER_OLLAMA_ENDPOINT), networkPolicy)
             }
             else -> {
                 logger.warn { "Unsupported embedding provider: $providerId" }

@@ -17,6 +17,10 @@ class ApiLogsRouter(
     private val apiLogRepository: ApiLogRepository
 ) : Router {
 
+    private companion object {
+        const val EXPORT_LIMIT = 500
+    }
+
     override suspend fun initialize() {
         logger.info { "[ApiLogsRouter] Initialized" }
     }
@@ -134,7 +138,7 @@ class ApiLogsRouter(
      */
     fun exportAllApiLogsToJson(): String {
         logger.info { "[ApiLogsRouter] Exporting all API logs to JSON" }
-        val logs = apiLogRepository.getAllLogs()
+        val logs = apiLogRepository.getRecentLogSummaries(EXPORT_LIMIT)
 
         // Manual JSON formatting (simple approach)
         val jsonLogs = logs.joinToString(",\n  ") { log ->
@@ -169,7 +173,7 @@ class ApiLogsRouter(
      */
     fun exportAllApiLogsToCsv(): String {
         logger.info { "[ApiLogsRouter] Exporting all API logs to CSV" }
-        val logs = apiLogRepository.getAllLogs()
+        val logs = apiLogRepository.getRecentLogSummaries(EXPORT_LIMIT)
 
         val header = "ID,Task ID,Subtask ID,Provider,Model,Endpoint,Source,HTTP Status,Input Tokens,Output Tokens,Cost USD,Latency MS,Error Type,Error Message,Created At"
         val rows = logs.joinToString("\n") { log ->

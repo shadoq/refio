@@ -75,6 +75,8 @@ The project file comes with the repository, so whoever wrote the repository wrot
 
 Values a previous version had already taken from the project file are dropped on the first start after the update.
 
+The project may choose the models: `ui.selectedModel`, `models.default` and `models.defaults.*` apply without trust, cloud models included, and so does `model:` of a subagent file in `.refio/agents/`. Trust is about commands only. To keep prompts and code on your machine whatever a project asks for, turn no-egress on.
+
 The commands of the project file (`hooks:`, `verify.command`, `mcp:`) are a different case: they apply only in a project you trust, see [Project Trust](#project-trust).
 
 ---
@@ -265,6 +267,13 @@ with a prefix, for the same reason.
 `general.noEgressEnabled` covers embeddings too. A local or private-network endpoint stays
 allowed; a public one is blocked.
 
+It also covers the model list refresh (cloud providers are not asked; a local server must be on a
+local or private-network address), `@url:` references and documentation indexing from a URL: with
+no-egress off any address the user names is fetched, with it on only a local or private-network
+one, and a redirect that leaves the local network is refused. A redirect of an `@url:` fetch to another origin is also refused when it leads to this machine or a private network, since the server names it, not the user; a move from `http` to `https` on the same host is followed.
+
+The check covers the addresses Refio itself opens; it is not a firewall. Documentation indexing runs the scripts of the page, so a local page that loads a script from the internet, or whose script sends a request there, still reaches the internet with no-egress on. Terminal commands (unless `execution_isolation.scope` is `all_commands` and the OS sandbox works) and MCP servers started as local programs use the network as they like. When nothing may leave the machine, block the traffic outside Refio as well.
+
 **Changing the embedding model requires regenerating the vectors.** Embeddings are stored per
 model, so old and new vectors do not mix, but a search only matches chunks embedded with the
 currently selected model until you re-run indexing.
@@ -329,21 +338,15 @@ models:
     "openai/gpt-4o": false              # Hidden (expensive)
     "anthropic/claude-3-opus-20240229": false  # Hidden (expensive)
 
-  # Custom model presets (appear in Settings → Models → Quick Presets)
+  # Custom model presets (appear in Settings → Models → Presets). A preset fills the model
+  # slots only; which models are shown stays as you set it.
   presets:
     - name: "My Cloud Setup"
-      description: "Mixed cloud models for daily work"
       defaultModel: "openai/gpt-4.1-mini"
       planModel: "openai/gpt-4.1"
       codingModel: "anthropic/claude-sonnet-4-5-20250929"
       weakModel: "openai/gpt-4.1-nano"
-      visibleModels:
-        - "openai/gpt-4.1-mini"
-        - "openai/gpt-4.1"
-        - "openai/gpt-4.1-nano"
-        - "anthropic/claude-sonnet-4-5-20250929"
     - name: "Local Dev"
-      description: "Fully local models"
       defaultModel: "ollama/qwen3:14b"
       # planModel, codingModel, weakModel default to defaultModel when omitted
 ```
@@ -382,7 +385,7 @@ advanced:
   autoOptimizePercentage: 85     # Auto-optimize context at this % of limit
 ```
 
-There is no `security:` section in the YAML model, so `security.allowSymlinks` / `security.allowLoopback` in a config file are silently ignored. Set the store keys instead, for example `--config security.allow_symlinks=true` in the CLI. `security.allow_symlinks` (default `false`) is an unsafe opt-in that lets PathSandbox follow symbolic links; `security.allow_loopback` (default `false`) lets `http_request` / `fetch_webpage` reach loopback and private addresses.
+There is no `security:` section in the YAML model, so `security.allowSymlinks` / `security.allowLoopback` in a config file are silently ignored. Set the store keys instead, for example `--config security.allow_symlinks=true` in the CLI. `security.allow_symlinks` (default `false`) is an unsafe opt-in that lets PathSandbox follow symbolic links; `security.allow_loopback` (default `false`) lets `http_request` / `fetch_webpage` / `@url:` reach loopback addresses.
 
 > **Note:** `noEgressDefault` was removed. Use `general.noEgressEnabled` instead - it is now the single source of truth for blocking outbound network calls (edited from the **General** tab / same key in YAML).
 
@@ -483,6 +486,7 @@ These keys have no YAML mapping. Set them as store keys, for example `--config a
 - `agent.max_format_nudges` (default `2`) - how many times the loop asks for a well-formed answer before giving up
 - `agent.decision_temperature` (default `0.7`, range `0.0`-`2.0`) - sampling temperature of the PLAN/AGENT decision turn
 - `agent.prompt_layout` (default `trailing`; `system` / `trailing`) - where a top-level PLAN/AGENT turn sends its per-iteration work state. `system`: working memory, recent work and a copy of the conversation inside the system prompt. `trailing`: no conversation copy in the system prompt (the message list already carries it), and working memory, recent work and the task requirements in a final `<system-reminder>` message rebuilt every iteration, so the rest of the request stays identical between iterations and a local server's prompt cache re-reads only the tail. Subagents always use `system`
+- `agent.plan_in_final_message` (default `false`; store key, no YAML mapping, e.g. `--config agent.plan_in_final_message=true`) - with the `trailing` layout, sends the agent's plan (`<agent_plans>`) in the final message instead of the system prompt. The plan changes whenever a step changes state, and in the system prompt each change makes a local server read the whole conversation again. Off until its effect on weak models is measured; it never applies to the `system` layout, to the fallback prompt (CHAT, context service unavailable) or to a subagent with `max_context_tokens`.
 - `agent.max_consecutive_tool_errors` (default `5`) - identical failing tool calls (same tool and arguments) before the turn aborts
 - `general.next_speaker_judge_enabled` (default `true`) - AGENT-only check that a tool-free answer really means the task is done
 - `general.judge_extended_reentry_enabled` (default `true`) - allows more than one judge re-entry early in a turn that delivered nothing
@@ -533,7 +537,7 @@ When a turn stops on its time or iteration limit or on a guardrail, the agent wr
 
 ### Undo and Rewind
 
-Before a tool writes a file in AGENT mode, Refio keeps a copy of the file as it was (or notes that it did not exist yet) and ties the copy to the message you sent to start that turn. That lets you put the files back the way they were before any of your messages. There is nothing to configure; copies of older tool calls are pruned with the other snapshots of a long task.
+Before a tool writes a file in AGENT mode, Refio keeps a copy of the file as it was (or notes that it did not exist yet) and ties the copy to the message you sent to start that turn. That lets you put the files back the way they were before any of your messages. There is nothing to configure; the copies of a session are deleted together once it has written no file for 30 days (`logs.retention_days`, see [Log Retention](#log-retention)). After that, a rewind to a message from before the deletion brings back only what was written later. A long task also keeps only the copies of its 100 newest writing tool calls: older ones go after each round, so a rewind to its start can be incomplete. In both cases Refio says so before you confirm: some file copies from that point on were already deleted, so the files may not go all the way back.
 
 In the TUI:
 
@@ -573,7 +577,7 @@ The plugin action keeps every other entry, writes the previous file to `acp.json
 
 ### Log Retention
 
-`logs.retention_days` (default `30`, `0` keeps everything) has no YAML mapping; set it as a store key, for example `--config logs.retention_days=30` in the CLI. It sets how long Refio keeps the full request and answer of every model call (`api_logs`), the agent events and the CLI's rolled log files (`~/.refio/refio-cli.<date>.<n>.log`). Older ones are deleted when the IDE or the CLI starts and then every 12 hours. The file the CLI is writing to, `refio-cli.log`, is never deleted.
+`logs.retention_days` (default `30`, `0` keeps everything) has no YAML mapping; set it as a store key, for example `--config logs.retention_days=30` in the CLI. It sets how long Refio keeps the full request and answer of every model call (`api_logs`), the agent events and the CLI's rolled log files (`~/.refio/refio-cli.<date>.<n>.log`). Older ones are deleted when the IDE or the CLI starts and then every 12 hours. The file the CLI is writing to, `refio-cli.log`, is never deleted. The same run deletes the file copies behind [undo and rewind](#undo-and-rewind) of every session whose last write is older than that; it deletes nothing from a session still in use, however old the copies are. `0` switches this off too.
 
 - The token and cost statistics in the Debug panel are computed from these logs, so they cover the retention period only.
 - Deleting rows does not make the database file smaller by itself: SQLite reuses the freed space for new rows. At start Refio gives the space back (`VACUUM`) when at least a fifth of the file and 32 MB are free; if another Refio process has the database open, that start skips it. To do it by hand, close the IDE and every CLI, then run `sqlite3 ~/.refio/data/database.sqlite "VACUUM"`.

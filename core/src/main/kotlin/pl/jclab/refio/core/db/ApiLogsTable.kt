@@ -42,6 +42,10 @@ object ApiLogsTable : Table("api_logs") {
         index("idx_api_logs_task", false, taskId, createdAt)
         // Index for analytics by provider/model
         index("idx_api_logs_provider_model", false, provider, model, createdAt)
+        // Recent calls, global statistics and retention go by time alone
+        index("idx_api_logs_created", false, createdAt)
+        // Deleting a step cascades to its logs
+        index("idx_api_logs_subtask", false, subtaskId)
     }
 }
 
@@ -58,6 +62,25 @@ data class ApiLog(
     val requestSource: String?,
     val requestPayload: String,
     val responsePayload: String?,
+    val httpStatus: Int?,
+    val inputTokens: Int,
+    val outputTokens: Int,
+    val costUsd: Double,
+    val latencyMs: Int,
+    val errorMessage: String?,
+    val errorType: String?,
+    val createdAt: Long
+)
+
+/** An [ApiLog] without its request and response payloads. */
+data class ApiLogSummary(
+    val id: String,
+    val taskId: String?,
+    val subtaskId: String?,
+    val provider: String,
+    val model: String,
+    val endpoint: String,
+    val requestSource: String?,
     val httpStatus: Int?,
     val inputTokens: Int,
     val outputTokens: Int,

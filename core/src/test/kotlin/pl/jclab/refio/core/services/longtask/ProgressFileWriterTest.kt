@@ -96,4 +96,24 @@ class ProgressFileWriterTest {
         assertTrue(text.substringAfter("## Confirmed").substringBefore("## Ruled out").contains("Parse the input"), text)
         assertTrue(text.substringAfter("## Ruled out").contains("regex split, breaks on quotes"), text)
     }
+
+    @Test
+    fun `a refio folder linked outside the project gets no progress file`(@TempDir outside: Path) {
+        try {
+            Files.createSymbolicLink(project.resolve(".refio"), outside)
+        } catch (e: Exception) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symbolic links are not supported here")
+        }
+        val state = LongTaskState(
+            taskId = "t1",
+            spec = LongTaskSpec(untilCommand = "npm test", goal = null, maxRounds = 12, maxMinutes = 240, maxNoProgressRounds = 3, checkTimeoutSeconds = 600),
+            status = LongTaskStatus.RUNNING, roundsDone = 0, totalIterations = 0, activeMs = 0L,
+            rounds = emptyList(),
+        )
+
+        kotlin.test.assertFailsWith<IllegalStateException> {
+            ProgressFileWriter(project).write(state, goal = "g", steps = emptyList())
+        }
+        assertFalse(Files.exists(outside.resolve("progress.md")))
+    }
 }

@@ -74,7 +74,7 @@ private fun computeRetryDelay(providerKey: String): Long {
  * Requires OPENAI_API_KEY in system properties.
  */
 class OpenAIEmbeddingProvider(
-    private val networkPolicy: NetworkPolicy? = null,
+    private val networkPolicy: NetworkPolicy,
 ) : EmbeddingProvider {
     private val client = HttpClient(CIO) {
         install(ContentNegotiation) {
@@ -107,7 +107,7 @@ class OpenAIEmbeddingProvider(
 
         val providerKey = "openai:$OPENAI_API_URL"
 
-        networkPolicy?.assertRemoteEgressAllowed("embeddings", OPENAI_API_URL)
+        networkPolicy.assertRemoteEgressAllowed("embeddings", OPENAI_API_URL)
 
         // Circuit breaker: fail fast if service is known to be unavailable
         if (!EmbeddingCircuitBreaker.allowCall(providerKey)) {
@@ -169,7 +169,7 @@ class OpenAIEmbeddingProvider(
 
         val providerKey = "openai:$OPENAI_API_URL"
 
-        networkPolicy?.assertRemoteEgressAllowed("embeddings", OPENAI_API_URL)
+        networkPolicy.assertRemoteEgressAllowed("embeddings", OPENAI_API_URL)
 
         if (!EmbeddingCircuitBreaker.allowCall(providerKey)) {
             throw CircuitBreakerOpenException(providerKey, computeRetryDelay(providerKey))
@@ -239,6 +239,7 @@ class OpenAIEmbeddingProvider(
  */
 class OllamaEmbeddingProvider(
     private val endpoint: String = "http://localhost:11434",
+    private val networkPolicy: NetworkPolicy,
     private val requestTimeoutMs: Long = DEFAULT_REQUEST_TIMEOUT_MS,
     private val socketTimeoutMs: Long = DEFAULT_SOCKET_TIMEOUT_MS,
     private val connectTimeoutMs: Long = DEFAULT_CONNECT_TIMEOUT_MS
@@ -273,6 +274,8 @@ class OllamaEmbeddingProvider(
 
     override suspend fun generateEmbedding(text: String, model: String): FloatArray {
         val providerKey = "ollama:$endpoint"
+
+        networkPolicy.assertRemoteEgressAllowed("embeddings", endpoint)
 
         // Circuit breaker: fail fast if service is known to be unavailable
         if (!EmbeddingCircuitBreaker.allowCall(providerKey)) {
@@ -330,6 +333,7 @@ class OllamaEmbeddingProvider(
         if (texts.isEmpty()) return emptyList()
 
         val providerKey = "ollama:$endpoint"
+        networkPolicy.assertRemoteEgressAllowed("embeddings", endpoint)
         if (!EmbeddingCircuitBreaker.allowCall(providerKey)) {
             throw CircuitBreakerOpenException(providerKey, computeRetryDelay(providerKey))
         }
@@ -405,7 +409,7 @@ class OllamaEmbeddingProvider(
 class OpenAICompatibleEmbeddingProvider(
     baseUrl: String,
     private val apiKey: String? = null,
-    private val networkPolicy: NetworkPolicy? = null,
+    private val networkPolicy: NetworkPolicy,
     private val requestTimeoutMs: Long = DEFAULT_REQUEST_TIMEOUT_MS,
     httpClientOverride: HttpClient? = null,
     private val loopbackOnly: Boolean = false,
@@ -454,9 +458,9 @@ class OpenAICompatibleEmbeddingProvider(
         if (texts.isEmpty()) return emptyList()
 
         if (loopbackOnly) {
-            networkPolicy?.assertLoopbackEgressAllowed("embeddings", endpoint)
+            networkPolicy.assertLoopbackEgressAllowed("embeddings", endpoint)
         } else {
-            networkPolicy?.assertRemoteEgressAllowed("embeddings", endpoint)
+            networkPolicy.assertRemoteEgressAllowed("embeddings", endpoint)
         }
 
         if (!EmbeddingCircuitBreaker.allowCall(providerKey)) {

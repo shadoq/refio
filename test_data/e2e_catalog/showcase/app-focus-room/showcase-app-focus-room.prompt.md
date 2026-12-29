@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_focus_room_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“FOCUS ROOM”** - Pomodoro timer + tasks + stats - SPA routes:
@@ -19,6 +19,6 @@ IMAGERY (optional subtle)
 https://source.unsplash.com/featured/2400x1400?desk,night,workspace
 
 DELIVERABLE
-Single index.html.
+Single app_focus_room_{{MODEL_ID}}_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_focus_room_{{MODEL_ID}}_01.html` in the project root.

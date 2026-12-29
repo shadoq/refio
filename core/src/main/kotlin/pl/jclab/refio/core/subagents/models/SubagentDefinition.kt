@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.subagents.models
 
+import pl.jclab.refio.core.llm.providerOfBareModel
 import pl.jclab.refio.core.api.ModelOperation
 import pl.jclab.refio.core.services.ConfigService
 import java.nio.file.Path
@@ -176,15 +177,7 @@ data class SubagentDefinition(
             return Pair(parts[1], parts[0].lowercase())
         }
 
-        // Infer provider from model name patterns
-        val provider = when {
-            modelString.startsWith("gpt-") || modelString.startsWith("o1") || modelString.startsWith("o3") -> "openai"
-            modelString.startsWith("claude-") -> "anthropic"
-            modelString.startsWith("gemini-") -> "gemini"
-            else -> "ollama"
-        }
-
-        return Pair(modelString, provider)
+        return Pair(modelString, providerOfBareModel(modelString))
     }
 }
 

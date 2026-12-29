@@ -6,6 +6,7 @@ import pl.jclab.refio.core.registry.FileBasedRegistry
 import pl.jclab.refio.core.subagents.models.SubagentDefinition
 import pl.jclab.refio.core.subagents.models.SubagentExecutionMode
 import pl.jclab.refio.core.subagents.models.SubagentScope
+import pl.jclab.refio.core.tools.staysInProject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -223,8 +224,9 @@ class SubagentRegistry(
         }
 
         validateName(definition.name)
-        Files.createDirectories(targetDir)
         val targetFile = resolveInside(targetDir, "${definition.name}.md")
+        requireInProject(targetFile, targetScope)
+        Files.createDirectories(targetDir)
 
         if (targetFile.exists()) {
             throw SubagentAlreadyExistsException("Subagent already exists: ${definition.name}")
@@ -331,6 +333,13 @@ class SubagentRegistry(
         return resolved
     }
 
+    /** A project may ship its agents folder or an agent file as a link out of the project. */
+    private fun requireInProject(file: Path, scope: SubagentScope) {
+        require(scope != SubagentScope.PROJECT || staysInProject(projectRootPath, file)) {
+            "Subagent file not changed: $file is a link that leads outside the project"
+        }
+    }
+
     private fun validateStoredPath(path: Path, scope: SubagentScope) {
         val directory = when (scope) {
             SubagentScope.PROJECT -> projectAgentsDir
@@ -339,6 +348,7 @@ class SubagentRegistry(
         }.toAbsolutePath().normalize()
         val normalized = path.toAbsolutePath().normalize()
         require(normalized.startsWith(directory)) { "Subagent path escapes registry directory" }
+        requireInProject(normalized, scope)
         if (normalized.exists()) {
             require(normalized.toRealPath().startsWith(directory.toRealPath())) {
                 "Subagent path escapes registry directory through a symbolic link"

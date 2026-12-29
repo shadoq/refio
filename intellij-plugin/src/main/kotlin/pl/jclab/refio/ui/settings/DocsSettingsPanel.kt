@@ -356,18 +356,7 @@ class DocsSettingsPanel(
                     .find { it.id == docId }
                     ?: throw IllegalArgumentException("Documentation not found")
 
-                // Delete old index
-                router.ragRouter.deleteDocumentationIndex(docSource.id)
-
-                // Refresh table immediately to show "Indexing..." status
-                SwingUtilities.invokeLater {
-                    loadDocumentation()
-                }
-
-                // Reindex in separate coroutine
-                launch {
-                    startIndexing(router, docSource)
-                }
+                startIndexing(router, docSource, replaceExisting = true)
             } catch (e: Exception) {
                 logger.error(e) { "Failed to reindex documentation" }
                 SwingUtilities.invokeLater {
@@ -512,10 +501,36 @@ class DocsSettingsPanel(
 
     private suspend fun startIndexing(
         router: pl.jclab.refio.core.api.CoreApiRouter,
-        docSource: DocumentationSource
+        docSource: DocumentationSource,
+        replaceExisting: Boolean = false
+    ) {
+        try {
+            indexAndEmbed(router, docSource, replaceExisting)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error(e) { "Failed to index documentation: ${docSource.url}" }
+            indexingProgress.remove(docSource.id)
+            embeddingProgress.remove(docSource.id)
+            SwingUtilities.invokeLater {
+                loadDocumentation()
+                JOptionPane.showMessageDialog(
+                    this@DocsSettingsPanel,
+                    "Indexing failed: ${e.message}",
+                    "Error",
+                    JOptionPane.ERROR_MESSAGE
+                )
+            }
+        }
+    }
+
+    private suspend fun indexAndEmbed(
+        router: pl.jclab.refio.core.api.CoreApiRouter,
+        docSource: DocumentationSource,
+        replaceExisting: Boolean
     ) {
         var lastRefreshPercent = 0
-        router.ragRouter.indexDocumentation(docSource.id)
+        router.ragRouter.indexDocumentation(docSource.id, replaceExisting)
             .collect { progress ->
                 logger.info { "Indexing progress: ${progress.progressPercent}% - ${progress.statusMessage}" }
 

@@ -6,10 +6,11 @@ import kotlinx.coroutines.sync.withLock
 import pl.jclab.refio.core.api.*
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.services.DocIndexingProgress
+import pl.jclab.refio.core.security.NetworkPolicy
+import pl.jclab.refio.core.services.DocumentFetcher
 import pl.jclab.refio.core.services.DocumentationIndexingService
 import pl.jclab.refio.core.db.DocumentationSource
 import pl.jclab.refio.core.db.RagContentType
-import pl.jclab.refio.core.db.DocIndexingStatus
 import pl.jclab.refio.core.db.DocSourceType
 import pl.jclab.refio.core.db.DocStatistics
 import pl.jclab.refio.core.db.repositories.DocumentationRepository
@@ -478,10 +479,11 @@ class RagRouter(
      * Index documentation from a documentation source.
      *
      * @param docId Documentation source ID
+     * @param replaceExisting Drop what was indexed before, once the source could be read
      * @return Flow of indexing progress events
      * @throws IllegalArgumentException if documentation source not found
      */
-    fun indexDocumentation(docId: Int): Flow<DocIndexingProgress> {
+    fun indexDocumentation(docId: Int, replaceExisting: Boolean = false): Flow<DocIndexingProgress> {
         logger.info { "[RagRouter] Starting documentation indexing: docId=$docId" }
 
         return try {
@@ -490,7 +492,8 @@ class RagRouter(
 
             val indexingService = DocumentationIndexingService(
                 documentationRepository = documentationRepository,
-                ragRepository = ragRepository
+                ragRepository = ragRepository,
+                fetcher = DocumentFetcher(NetworkPolicy(configService))
             )
 
             if (docSource.sourceType == DocSourceType.FILE) {
@@ -499,49 +502,19 @@ class RagRouter(
                 indexingService.indexLocalFile(
                     projectRoot = docSource.projectRoot,
                     docId = docSource.id,
-                    filePath = path
+                    filePath = path,
+                    replaceExisting = replaceExisting
                 )
             } else {
                 indexingService.indexDocumentation(
                     projectRoot = docSource.projectRoot,
                     url = docSource.url,
-                    crawlDepth = docSource.crawlDepth
+                    crawlDepth = docSource.crawlDepth,
+                    replaceExisting = replaceExisting
                 )
             }
         } catch (e: Exception) {
             logger.error(e) { "[RagRouter] Failed to start documentation indexing" }
-            throw e
-        }
-    }
-
-    /**
-     * Delete documentation index for a documentation source.
-     * Deletes all indexed files but keeps the source definition.
-     *
-     * @param docId Documentation source ID
-     */
-    fun deleteDocumentationIndex(docId: Int) {
-        logger.info { "[RagRouter] Deleting documentation index: $docId" }
-
-        try {
-            val docSource = documentationRepository.getDocSource(requireProjectRoot(), docId)
-                ?: throw IllegalArgumentException("Documentation source not found: $docId")
-
-            val sourceKey = docSourceKey(docSource)
-            ragRepository.deleteIndexedFilesBySourceUrl(docSource.projectRoot, sourceKey)
-
-            // Reset counters
-            documentationRepository.updateDocSource(
-                projectRoot = docSource.projectRoot,
-                docId = docId,
-                status = DocIndexingStatus.PENDING,
-                pagesIndexed = 0,
-                totalPages = 0
-            )
-
-            logger.info { "[RagRouter] Deleted documentation index for: ${docSource.url}" }
-        } catch (e: Exception) {
-            logger.error(e) { "[RagRouter] Failed to delete documentation index" }
             throw e
         }
     }
@@ -560,14 +533,6 @@ class RagRouter(
         } catch (e: Exception) {
             logger.error(e) { "[RagRouter] Failed to get documentation statistics" }
             throw e
-        }
-    }
-
-    private fun docSourceKey(source: DocumentationSource): String {
-        return if (source.sourceType == DocSourceType.FILE) {
-            source.filePath ?: source.url
-        } else {
-            source.url
         }
     }
 }

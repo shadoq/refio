@@ -58,6 +58,16 @@ bash tools/e2e/e2e-run.sh --list
 bash tools/e2e/e2e-run.sh --model ollama/qwen3.5:9b website-web-aurora
 ```
 
+How much of the prompt a local server read again, per run. For Ollama `inputTokens` is `prompt_eval_count`; with another provider `cachedInputTokens` is `null` and `rereadTokens` counts every input token:
+
+```bash
+jq '[.apiLogs[] | select(.requestSource=="AgentTurnLoop:AGENT")] as $c
+    | {calls: ($c|length),
+       rereadTokens: ($c|map(.inputTokens-(.cachedInputTokens//0))|add),
+       promptSeconds: (($c|map(.promptEvalMs//0)|add)/1000),
+       callSeconds: (($c|map(.latencyMs)|add)/1000)}' run.json
+```
+
 Comparing two model servers with the same model (also needs that approval):
 
 ```bash

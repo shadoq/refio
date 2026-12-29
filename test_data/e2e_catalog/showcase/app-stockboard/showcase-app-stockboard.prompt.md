@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_stockboard_{{MODEL_ID}}_01.html`.
 
 GOAL
 Build **“STOCKBOARD”** - watchlist, asset view, alerts - SPA routes:
@@ -18,6 +18,6 @@ IMAGERY (optional header)
 https://source.unsplash.com/featured/2400x1400?finance,city,night
 
 DELIVERABLE
-Single index.html.
+Single app_stockboard_{{MODEL_ID}}_01.html.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_stockboard_{{MODEL_ID}}_01.html` in the project root.

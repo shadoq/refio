@@ -1,4 +1,4 @@
-Create a production-ready single-file web app in ONE `index.html`.
+Create a production-ready single-file web app in ONE `app_support_desk_lite_model_01.html`.
 
 GOAL
 Build **“SUPPORT DESK LITE”** - support inbox UI - SPA routes:
@@ -21,6 +21,6 @@ Avatar: https://source.unsplash.com/featured/256x256?portrait
 Credits in Settings/About.
 
 DELIVERABLE
-Single index.html only.
+Single app_support_desk_lite_model_01.html only.
 
-Save the result as `index.html` in the project root.
+Save the result as `app_support_desk_lite_model_01.html` in the project root.

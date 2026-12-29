@@ -77,7 +77,7 @@ class ConfigRouterModelVisibilityTest {
         every { configService.getModelsVisibility() } returns emptyMap()
         justRun { configService.setDefaultModel(any(), any(), any(), any(), any()) }
         val preset = ModelPreset(
-            name = "Test", description = "",
+            name = "Test",
             defaultModel = "ollama/qwen3.5:35b", planModel = "anthropic/claude-opus-4-1",
             codingModel = "ollama/qwen3.5:35b", weakModel = "ollama/not-installed:1b",
             strongModel = "anthropic/claude-opus-4-1"
@@ -93,8 +93,9 @@ class ConfigRouterModelVisibilityTest {
                 ModelOperation.WEAK, ConfigService.INHERIT_MODEL_VALUE, ConfigService.INHERIT_MODEL_VALUE, null, any()
             )
         }
-        // A model a preset puts in a slot must also be offered in the pickers.
-        verify { configService.setModelsVisibility(match { it["claude-opus-4-1"] == true && it["qwen3.5:35b"] == true }) }
+        // Which models the pickers offer is the user's own choice: a preset only fills the slots.
+        verify(exactly = 0) { configService.setModelsVisibility(any()) }
+        verify(exactly = 0) { configService.setModelVisibility(any(), any()) }
     }
 
     @Test
@@ -102,7 +103,7 @@ class ConfigRouterModelVisibilityTest {
         // "Anthropic Max" without an Anthropic key used to wipe a working setup down to inherit everywhere.
         every { configService.getModelsVisibility() } returns emptyMap()
         val preset = ModelPreset(
-            name = "Cloud", description = "",
+            name = "Cloud",
             defaultModel = "openai/gpt-6.2-sol", planModel = "ollama/qwen3.5:35b",
             codingModel = "openai/gpt-6.2-astra", weakModel = "openai/gpt-6-luna",
             strongModel = "openai/gpt-6.2-astra"
