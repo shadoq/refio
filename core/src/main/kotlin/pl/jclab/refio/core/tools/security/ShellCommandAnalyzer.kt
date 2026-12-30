@@ -281,9 +281,11 @@ object ShellCommandAnalyzer {
         // start after the next newline and are data, not commands.
         val pendingHeredocs = mutableListOf<String>()
         var quote: Char? = null
-        // In a comment quotes, escapes and here-documents are plain text. Operators still split it,
-        // for a shell that knows no comments.
+        // In a comment quotes, escapes, substitutions and here-documents are plain text. Operators
+        // still split it, for a shell that knows no comments.
         var inComment = false
+        // Only here does `#` open a comment: not after an escaped blank, a closing quote or `$(...)`.
+        var atWordStart = true
         var i = 0
 
         fun flush() {
@@ -299,9 +301,10 @@ object ShellCommandAnalyzer {
 
             if (c == '\n') {
                 inComment = false
-            } else if (knowsComments && c == '#' && quote == null && (i == 0 || command[i - 1].isWhitespace() || command[i - 1] in BEFORE_COMMENT)) {
+            } else if (knowsComments && c == '#' && quote == null && atWordStart) {
                 inComment = true
             }
+            atWordStart = quote == null && c in BEFORE_WORD
 
             // Single quotes are literal: nothing inside them is an operator or an escape.
             if (quote == SINGLE_QUOTE) {
@@ -335,7 +338,7 @@ object ShellCommandAnalyzer {
 
             // Command substitution stays active inside double quotes, so it is handled before the
             // "everything else inside quotes is literal" branch below.
-            if (c == '$' && i + 1 < command.length && command[i + 1] == '(') {
+            if (c == '$' && !inComment && i + 1 < command.length && command[i + 1] == '(') {
                 val end = findClosingParen(command, i + 2)
                 if (end < 0) {
                     current.append(c)
@@ -347,7 +350,7 @@ object ShellCommandAnalyzer {
                 }
                 continue
             }
-            if (c == BACKTICK) {
+            if (c == BACKTICK && !inComment) {
                 val end = command.indexOf(BACKTICK, i + 1)
                 if (end < 0) {
                     current.append(c)
@@ -401,6 +404,7 @@ object ShellCommandAnalyzer {
                     flush()
                     current.append(command, i, delimiter.end)
                     i = delimiter.end
+                    atWordStart = false
                     continue
                 }
             }
@@ -732,7 +736,7 @@ object ShellCommandAnalyzer {
 
     private val KEYWORDS_BEFORE_COMMAND: Set<String> = LEADING_KEYWORDS - "case"
 
-    private val BEFORE_COMMENT: Set<Char> = setOf(';', '&', '|', '(', ')')
+    private val BEFORE_WORD: Set<Char> = setOf(' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>')
 
     /** Not over a variable that could name programs or folders for the commands inside (`for PATH in bin`). */
     private val LOOP_HEADER = Regex("""for[ \t]+(?:[a-z_][A-Za-z0-9_]*|[A-Z])[ \t]+in([ \t]+(?:[\w./*?][\w./*?:@%+=,-]*|\$\(\)))*""")

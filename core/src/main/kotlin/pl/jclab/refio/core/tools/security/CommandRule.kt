@@ -118,6 +118,17 @@ class CommandRuleMatcher(
         return MatchResult(RuleAction.ASK, null)
     }
 
+    /**
+     * Whether an ASK rule is about how [rawCommand] chains its commands (`\| *head`): it matches the
+     * line, but none of the commands on its own. Approvals of the single commands do not answer it.
+     */
+    fun asksAboutChain(rawCommand: String): Boolean {
+        val parts = CommandLineParts.split(rawCommand)?.takeIf { it.size > 1 } ?: return false
+        return compiled[RuleAction.ASK].orEmpty().any { cr ->
+            cr.regex.containsMatchIn(rawCommand) && parts.none { cr.regex.containsMatchIn(it) }
+        }
+    }
+
     /** The ALLOW rule that names [simpleCommand], one part of a line (see [CommandLineParts]). */
     fun allowRule(simpleCommand: String): CommandRule? =
         compiled[RuleAction.ALLOW].orEmpty().firstOrNull { it.regex.matches(simpleCommand) }?.rule

@@ -178,7 +178,8 @@ class ToolApprovalService(
         val gate = commandPrefixes
         // A git command of a repository whose settings name a program (`core.fsmonitor` ...) runs
         // that program; the model can write those settings, so no saved prefix covers it.
-        val prefixesCover = command != null &&
+        val asksAboutChain = command != null && gate?.decisionMatcher()?.asksAboutChain(command) == true
+        val prefixesCover = command != null && !asksAboutChain &&
             !pl.jclab.refio.core.tools.security.RepositoryGitConfig.chainRunsRepositoryPrograms(command, request.projectRoot)
         val trustRules = synchronized(sessionTrustRulesLock) {
             sessionTrustRules[request.toolName]?.toList().orEmpty()
@@ -208,7 +209,7 @@ class ToolApprovalService(
             }
         }
 
-        val shown = if (command != null && request.commandPrefix == null) {
+        val shown = if (command != null && request.commandPrefix == null && !asksAboutChain) {
             request.copy(commandPrefix = gate?.derivePrefix(command, request.projectRoot, trustedPrefixes) ?: CommandPrefixPolicy.derive(command))
         } else {
             request

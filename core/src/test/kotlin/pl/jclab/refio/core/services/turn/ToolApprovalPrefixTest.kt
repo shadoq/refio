@@ -7,7 +7,9 @@ import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalRequest
 import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
+import pl.jclab.refio.core.tools.security.CommandRule
 import pl.jclab.refio.core.tools.security.CommandRuleMatcher
+import pl.jclab.refio.core.tools.security.RuleAction
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -17,7 +19,11 @@ import kotlin.test.assertTrue
 class ToolApprovalPrefixTest {
 
     /** The project's saved prefixes, in memory. */
-    private class FakeGate(val saved: MutableList<List<String>> = mutableListOf()) : CommandPrefixGate {
+    private class FakeGate(
+        val saved: MutableList<List<String>> = mutableListOf(),
+        val rules: CommandRuleMatcher? = null,
+    ) : CommandPrefixGate {
+        override fun decisionMatcher() = rules
         override fun approvingPrefix(command: String) = CommandPrefixPolicy.matchingPrefix(command, saved)
         override fun derivePrefix(command: String) = CommandPrefixPolicy.derive(command)
         override fun addApprovedPrefix(prefix: List<String>): Boolean {
@@ -144,6 +150,34 @@ class ToolApprovalPrefixTest {
         assertEquals(1, service.pendingRequests.value.size, "the command nobody trusted still asks")
         service.resolveApproval(other.requestId, ApprovalDecision.Approved)
         waiting.await()
+    }
+
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS, disabledReason = "a chained line always asks there")
+    @Test
+    fun `the user's rule to ask about a chain holds although each command of it has an approved prefix`() = runTest {
+        val rules = CommandRuleMatcher(
+            listOf(
+                CommandRule("&&\\s*cargo", RuleAction.ASK, "no build after another command"),
+                CommandRule("^git push", RuleAction.ASK, "push"),
+            ),
+        )
+        val prefixes = mutableListOf(listOf("npm", "test"), listOf("cargo", "build"), listOf("git", "push"))
+        val service = ToolApprovalService(approvalTimeoutMs = 0).apply { commandPrefixes = FakeGate(prefixes, rules) }
+
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test; cargo build")))
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test; git push origin")), "a saved prefix answers a rule about its own command")
+
+        val chained = request("npm test && cargo build")
+        val waiting = async { service.requestApproval(chained) }
+        delay(10)
+        assertNull(service.pendingRequests.value.single().commandPrefix, "no prefix would stop this line from asking")
+        service.resolveApproval(chained.requestId, ApprovalDecision.Trusted("run_terminal_command", commandPrefix = listOf("npm", "test")))
+        waiting.await()
+
+        val again = async { service.requestApproval(request("npm test && cargo build")) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "trust for the session does not answer it either")
+        again.cancel()
     }
 
     @Test
