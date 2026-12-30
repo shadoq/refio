@@ -16,10 +16,38 @@ object CommandLineParts {
      * The parts of [command], in order. On Windows a line with an operator is never split:
      * PowerShell reads quotes and escapes by other rules than the ones below.
      */
-    fun split(command: String, windows: Boolean = ON_WINDOWS): List<String>? {
-        if (windows) return if (ShellCommandAnalyzer.hasControlOperators(command)) null else listOf(command)
+    fun split(command: String, windows: Boolean = ON_WINDOWS): List<String>? = read(command, windows)?.parts
+
+    /**
+     * A line and its [parts]. [operators] says where the operators that join them stand, [quoted]
+     * which characters are quoted or escaped.
+     */
+    class Chain(private val line: String, val parts: List<String>, private val operators: List<IntRange>, private val quoted: Set<Int>) {
+
+        /**
+         * The line as written, with a blank for each command that [leaveOut] accepts and for each
+         * quoted operator, which joins nothing.
+         */
+        fun without(leaveOut: (String) -> Boolean): String {
+            val shown = line.mapIndexed { at, c -> if (at in quoted && c in "|&;") ' ' else c }.joinToString("")
+            val text = StringBuilder()
+            var from = 0
+            for (operator in operators + listOf(line.length until line.length)) {
+                val command = shown.substring(from, operator.first)
+                text.append(if (leaveOut(command.trim())) " " else command).append(shown, operator.first, operator.last + 1)
+                from = operator.last + 1
+            }
+            return text.toString()
+        }
+    }
+
+    /** [split], with what is needed to look at the line as a whole. */
+    fun read(command: String, windows: Boolean = ON_WINDOWS): Chain? {
+        if (windows) return if (ShellCommandAnalyzer.hasControlOperators(command)) null else Chain(command, listOf(command), emptyList(), emptySet())
 
         val parts = mutableListOf<String>()
+        val operators = mutableListOf<IntRange>()
+        val quoted = mutableSetOf<Int>()
         val current = StringBuilder()
         var quote: Char? = null
         // An operator that needs a command after it: `npm test &&` is not a whole line.
@@ -46,10 +74,12 @@ object CommandLineParts {
             if (quote != null) {
                 if (c == '\n') return null
                 current.append(c)
+                quoted += i
                 if (c == quote) {
                     quote = null
                 } else if (c == '\\' && quote == '"' && next != null && next != '\n') {
                     current.append(next)
+                    quoted += i + 1
                     i++
                 }
                 i++
@@ -65,6 +95,7 @@ object CommandLineParts {
                 '\\' -> {
                     if (next == null || next == '\n') return null
                     current.append(c).append(next)
+                    quoted += i + 1
                     i += 2
                 }
                 // A comment hides the rest of the line from the shell, quotes included. One with no
@@ -79,16 +110,19 @@ object CommandLineParts {
                 '(', ')' -> return null
                 '\n' -> {
                     endPart()
+                    operators += i..i
                     i++
                 }
                 ';' -> {
                     if (!endPart()) return null
+                    operators += i..i
                     i++
                 }
                 '|' -> {
                     if (next == '&' || !endPart()) return null
                     open = true
-                    i += if (next == '|') 2 else 1
+                    operators += if (next == '|') i..i + 1 else i..i
+                    i = operators.last().last + 1
                 }
                 '&', '>', '<' -> {
                     val redirect = HARMLESS_REDIRECT.matchAt(command, i)
@@ -99,6 +133,7 @@ object CommandLineParts {
                         i += redirect.value.length
                     } else if (c == '&' && next == '&' && endPart()) {
                         open = true
+                        operators += i..i + 1
                         i += 2
                     } else {
                         return null
@@ -112,7 +147,7 @@ object CommandLineParts {
         }
         if (quote != null) return null
         endPart()
-        return parts.takeIf { it.isNotEmpty() && !open }
+        return if (parts.isEmpty() || open) null else Chain(command, parts, operators, quoted)
     }
 
     /**

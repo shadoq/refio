@@ -402,8 +402,17 @@ class CommandRuleMatcherTest {
             assertEquals(RuleAction.BLOCK, matcher.match("ls # \$( <<X\nrm -rf /\nX\n)").action)
             assertEquals(RuleAction.BLOCK, matcher.match("ls # end;\nls \$(rm -rf /)").action)
             assertEquals(RuleAction.BLOCK, matcher.match("ls\r\n# <<X\nrm -rf /\nX").action)
+            assertEquals(RuleAction.BLOCK, matcher.match("ls \$(ls # a) '\nls `rm -rf /` # '\n)").action)
             assertEquals(RuleAction.BLOCK, matcher.match("ls # \"; { rm -rf x; }\ncat '").action, "a quote in a comment does not lift a block")
             assertEquals(RuleAction.BLOCK, matcher.match("case a in a) x;; esac; case b in\nb) ls;; esac; rm -rf /").action)
+        }
+
+        @Test
+        fun `blocks a destructive command after the text given to another one, whatever ends the first line`() {
+            for (end in listOf("", ";", " &", " |", " &&", ";\r")) {
+                assertEquals(RuleAction.BLOCK, matcher.match("cat <<X$end\nX\nrm -rf /").action, end)
+                assertEquals(RuleAction.ASK, matcher.match("cat <<X$end\nrm -rf /\nX\nls").action, "only a text to print: $end")
+            }
         }
 
         @Test

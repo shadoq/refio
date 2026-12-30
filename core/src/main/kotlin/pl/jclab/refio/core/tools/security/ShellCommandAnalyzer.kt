@@ -202,11 +202,8 @@ object ShellCommandAnalyzer {
         val scan = scan(command, quoteAware = true, knowsComments = knowsComments)
         // An unbalanced quote would otherwise swallow every operator after it, so re-scan the
         // line as if nothing were quoted and keep both readings.
-        val segments = if (scan.unterminatedQuote) {
-            scan.segments + scan(command, quoteAware = false, knowsComments = knowsComments).segments
-        } else {
-            scan.segments
-        }
+        val unquoted = if (scan.unterminatedQuote) scan(command, quoteAware = false, knowsComments = knowsComments) else null
+        val segments = scan.segments + unquoted?.segments.orEmpty()
 
         val keywords = if (expansion.forRules) LEADING_KEYWORDS else KEYWORDS_BEFORE_COMMAND
         for (segment in segments) {
@@ -249,7 +246,7 @@ object ShellCommandAnalyzer {
             }
         }
 
-        for (substitution in scan.substitutions) {
+        for (substitution in (scan.substitutions + unquoted?.substitutions.orEmpty()).distinct()) {
             expand(substitution, depth + 1, expansion, lenient, isShellText = true)
         }
     }
@@ -342,7 +339,7 @@ object ShellCommandAnalyzer {
             // Command substitution stays active inside double quotes, so it is handled before the
             // "everything else inside quotes is literal" branch below.
             if (c == '$' && !inComment && i + 1 < command.length && command[i + 1] == '(') {
-                val end = findClosingParen(command, i + 2)
+                val end = findClosingParen(command, i + 2, knowsComments)
                 if (end < 0) {
                     current.append(c)
                     i++
@@ -376,7 +373,7 @@ object ShellCommandAnalyzer {
             // everything up to the delimiter line is text handed to the command, so it is skipped
             // rather than segmented. Writing a script with `cat > deploy.sh <<'EOF'` must not be
             // read as running the lines being written.
-            if ((c == '\n' || c == '\r') && pendingHeredocs.isNotEmpty()) {
+            if (c == '\n' && pendingHeredocs.isNotEmpty()) {
                 flush()
                 i = skipHeredocBodies(command, i, pendingHeredocs)
                 pendingHeredocs.clear()
@@ -388,6 +385,8 @@ object ShellCommandAnalyzer {
             if (c in CHAINING_CHARS) {
                 flush()
                 while (i < command.length && command[i] in CHAINING_CHARS) {
+                    // The newline after `<<DELIM;` opens the body, which the branch above skips.
+                    if (command[i] == '\n' && pendingHeredocs.isNotEmpty()) break
                     if (command[i] == '\n') inComment = false
                     i++
                 }
@@ -477,14 +476,7 @@ object ShellCommandAnalyzer {
      * cannot be used to hide a command inside a body.
      */
     private fun skipHeredocBodies(command: String, newlineAt: Int, delimiters: List<String>): Int {
-        var i = newlineAt
-        if (i < command.length && command[i] == '\r') {
-            i++
-        }
-        if (i < command.length && command[i] == '\n') {
-            i++
-        }
-
+        var i = newlineAt + 1
         for (delimiter in delimiters) {
             var terminated = false
             while (i < command.length) {
@@ -503,7 +495,7 @@ object ShellCommandAnalyzer {
         return i
     }
 
-    private fun findClosingParen(command: String, start: Int): Int {
+    private fun findClosingParen(command: String, start: Int, knowsComments: Boolean): Int {
         var depth = 1
         var i = start
         while (i < command.length) {
@@ -514,6 +506,10 @@ object ShellCommandAnalyzer {
                     if (depth == 0) {
                         return i
                     }
+                }
+                // A parenthesis in a comment closes nothing.
+                '#' -> if (knowsComments && command[i - 1] in BEFORE_WORD) {
+                    i = command.indexOf('\n', i).takeIf { it >= 0 } ?: return -1
                 }
             }
             i++
