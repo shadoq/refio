@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check_code` skips the project build once a build file changed since the project was opened, and says which one: such a build would run what the agent wrote there without your approval. Run it through the terminal instead.
 
 ### Fixed
+- IntelliJ: when two providers serve a model under the same name (for example Infergenic and Ollama), the model list could show one of them while file generation, the completion check and session titles used the other. The list now shows the model and provider really in use, also after opening a session from the history, and a model picked while the list loads is no longer lost. With "Auto" chosen the list shows Auto.
 - IDE: the context bar follows a new context size of a provider as soon as you change it in Settings.
 - E2E: the check that opens a generated page in a browser now runs for catalog scenarios, where it was skipped without a word, and reports JavaScript errors.
 - The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.

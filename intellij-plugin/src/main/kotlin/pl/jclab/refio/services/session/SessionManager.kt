@@ -554,10 +554,6 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
         return lifecycleService.getAvailableModels(fetchIfMissing)
     }
 
-    fun getDefaultModelForMode(): String {
-        return lifecycleService.getDefaultModelForMode()
-    }
-
     fun setDefaultModelAllModes(modelId: String, provider: String) {
         lifecycleService.setDefaultModelAllModes(modelId, provider)
     }

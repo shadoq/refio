@@ -220,7 +220,8 @@ class SessionLifecycleService(
         try {
             logger.info { "Loading session: $sessionId" }
 
-            saveCurrentSessionState()
+            // Wait for the save: it writes the previous session's model to the same config key as below.
+            saveCurrentSessionState()?.join()
             endPreviousSession()
 
             val taskResponse = projectRouter.taskRouter.getTask(sessionId)
@@ -253,6 +254,12 @@ class SessionLifecycleService(
 
             stateManager.setActiveSession(session)
             selectedMode = TaskMode.valueOf(taskResponse.mode)
+
+            // The file editors and the completion judge read the model from the config, not from the
+            // session; without this they would keep calling the model of the previous session.
+            savedSettings?.selectedModel?.let { model ->
+                withContext(Dispatchers.IO) { persistSessionUiState(ConfigKeys.UI_SELECTED_MODEL.key, model) }
+            }
 
             messageDispatcher.loadMessages()
             subtaskTracker.loadSubtasks()
@@ -493,19 +500,6 @@ class SessionLifecycleService(
             }
     }
 
-    fun getDefaultModelForMode(): String {
-        val sessionMode = stateManager.getActiveSession()?.mode ?: TaskMode.CHAT
-        val operation = when (sessionMode) {
-            TaskMode.PLAN -> pl.jclab.refio.core.api.ModelOperation.PLAN
-            TaskMode.AGENT -> pl.jclab.refio.core.api.ModelOperation.CODING
-            TaskMode.CHAT -> pl.jclab.refio.core.api.ModelOperation.DEFAULT
-        }
-
-        val response = projectRouter.configRouter.getDefaultModel(operation)
-        val provider = response.provider.replaceFirstChar { it.uppercase() }
-        return "$provider/${response.modelId}"
-    }
-
     fun setDefaultModelAllModes(modelId: String, provider: String) {
         projectRouter.configRouter.setDefaultModelAllModes(
             pl.jclab.refio.core.api.SetDefaultModelAllModesRequest(
@@ -547,8 +541,8 @@ class SessionLifecycleService(
         }
     }
 
-    fun saveCurrentSessionState() {
-        val session = stateManager.getActiveSession() ?: return
+    fun saveCurrentSessionState(): Job? {
+        val session = stateManager.getActiveSession() ?: return null
         val settings = captureCurrentSettings(session.executionMode)
         logger.debug {
             "Saving session state: taskId=${session.id}, executionMode=${session.executionMode}, " +
@@ -556,7 +550,7 @@ class SessionLifecycleService(
         }
 
         // Launch in background coroutine for non-blocking save
-        scope.launch(Dispatchers.IO) {
+        return scope.launch(Dispatchers.IO) {
             persistSessionSettingsSuspending(session.id, settings)
         }
     }

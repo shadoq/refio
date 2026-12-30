@@ -176,8 +176,6 @@ class PromptInputPanel(
         border = LCATheme.emptyBorder()
     }
 
-    // Flag to prevent triggering API calls during initialization
-    private var isInitializing = true
     private var isUpdatingModeSelectorProgrammatically = false
     private var isUpdatingModelSelectorProgrammatically = false
 
@@ -325,7 +323,7 @@ class PromptInputPanel(
             }
 
             addActionListener {
-                if (isInitializing || isUpdatingModelSelectorProgrammatically) {
+                if (isUpdatingModelSelectorProgrammatically) {
                     logger.info { "Model selector update skipped - programmatic update in progress" }
                     return@addActionListener
                 }
@@ -397,6 +395,13 @@ class PromptInputPanel(
             if (sessionManager.activeSession.value == null) {
                 val persistedMode = sessionManager.getSelectedMode()
                 SwingUtilities.invokeLater { applyModeToSelector(persistedMode) }
+            }
+        }
+
+        // Opening another session or reading the saved settings changes the model without the dropdown.
+        cs.launch {
+            sessionManager.selectedModel.collect {
+                SwingUtilities.invokeLater { showSelectedModel() }
             }
         }
 
@@ -988,13 +993,6 @@ class PromptInputPanel(
      *        because a provider call can block for seconds behind a running turn.
      */
     private fun loadAvailableModels(fetchIfMissing: Boolean = true) {
-        // Treat model list refresh as initialization to prevent accidental persistence during dropdown rebuild.
-        isInitializing = true
-
-        // Save currently selected model BEFORE any async operations
-        val previouslySelectedModel = (modelSelector.selectedItem as? ModelItem)?.modelId
-        logger.info { "Previously selected model: $previouslySelectedModel" }
-
         cs.launch {
             try {
                 logger.info { "Loading available models from embedded core..." }
@@ -1050,35 +1048,10 @@ class PromptInputPanel(
                             // Add sorted models to dropdown
                             modelItems.forEach { modelSelector.addItem(it) }
                             logger.info { "Loaded ${modelStrings.size} models from core (sorted by provider, then model name)" }
-
-                            // Try to restore previously selected model (if it still exists in list)
-                            if (previouslySelectedModel != null) {
-                                val restoredIndex = (0 until modelSelector.itemCount).firstOrNull { i ->
-                                    modelSelector.getItemAt(i).modelId == previouslySelectedModel
-                                }
-
-                                if (restoredIndex != null) {
-                                    modelSelector.selectedIndex = restoredIndex
-                                    logger.info { "Restored previously selected model: $previouslySelectedModel" }
-                                } else {
-                                    logger.warn { "Previously selected model '$previouslySelectedModel' not found in new list, loading default" }
-                                    loadDefaultModelFromCore()
-                                }
-                            } else {
-                                // No previous selection - load default model from Settings
-                                loadDefaultModelFromCore()
-                            }
                         }
+                        showSelectedModel()
                     } finally {
                         isUpdatingModelSelectorProgrammatically = false
-                    }
-
-                    Timer(1000) {
-                        isInitializing = false
-                        logger.info { "Initialization complete - model changes will now sync to core" }
-                    }.apply {
-                        isRepeats = false
-                        start()
                     }
                 }
             } catch (e: Exception) {
@@ -1087,29 +1060,12 @@ class PromptInputPanel(
                 SwingUtilities.invokeLater {
                     isUpdatingModelSelectorProgrammatically = true
                     try {
-                        // Even on error, try to preserve previously selected model if possible
-                        if (previouslySelectedModel != null && previouslySelectedModel != "auto") {
-                            logger.info { "Failed to load models, but preserving previously selected: $previouslySelectedModel" }
-                            // Don't clear dropdown - keep current selection
-                        } else {
-                            // Only clear and reset if there was no previous selection
-                            modelSelector.removeAllItems()
-
-                            // Add "Auto" option at the beginning
+                        if (modelSelector.itemCount == 0) {
                             modelSelector.addItem(ModelItem("auto", "Auto (from Settings)", "Auto (from Settings)", "auto"))
-
-                            modelSelector.selectedIndex = 0
                         }
+                        showSelectedModel()
                     } finally {
                         isUpdatingModelSelectorProgrammatically = false
-                    }
-
-                    Timer(1000) {
-                        isInitializing = false
-                        logger.info { "Initialization complete (fallback) - model changes will now sync to core" }
-                    }.apply {
-                        isRepeats = false
-                        start()
                     }
                 }
             }
@@ -1117,65 +1073,34 @@ class PromptInputPanel(
     }
 
     /**
-     * Load selected model from embedded core config and select it in dropdown
+     * Shows the model Refio uses, with its provider, in the dropdown. The dropdown only mirrors
+     * [SessionManager.selectedModel]: what it shows goes with the prompt, and the file editors and the
+     * completion judge read the same choice from the config, so the two must never differ.
      */
-    private fun loadDefaultModelFromCore() {
-        cs.launch {
-            try {
-                logger.info { "Loading selected model from embedded core config..." }
+    private fun showSelectedModel() {
+        // Nothing to choose from yet: loading the list ends with this call.
+        if (modelSelector.itemCount == 0) return
 
-                val selectedModelString = sessionManager.selectedModel.value
-                val resolvedModelString = if (selectedModelString.isNullOrBlank() || selectedModelString == "auto") {
-                    sessionManager.getDefaultModelForMode()
-                } else {
-                    selectedModelString
-                }
+        val selected = sessionManager.selectedModel.value
+        val items = (0 until modelSelector.itemCount).map { modelSelector.getItemAt(it) }
+        val index = indexOfModel(items, selected)
 
-                logger.info { "Core selected model: $resolvedModelString" }
-
-                // Parse model string: "Ollama/qwen2.5:7b"
-                val parts = resolvedModelString.split("/", limit = 2)
-                val defaultModelId = if (parts.size == 2) parts[1] else resolvedModelString
-
-                SwingUtilities.invokeLater {
-                    isUpdatingModelSelectorProgrammatically = true
-                    try {
-                        var foundIndex = -1
-                        for (i in 0 until modelSelector.itemCount) {
-                            val item = modelSelector.getItemAt(i)
-                            if (item.modelId == defaultModelId) {
-                                foundIndex = i
-                                break
-                            }
-                        }
-
-                        if (foundIndex >= 0) {
-                            modelSelector.selectedIndex = foundIndex
-                            logger.info { "Selected model from core: $defaultModelId" }
-                        } else {
-                            logger.warn { "Model $defaultModelId from core not found in dropdown, adding manually" }
-                            val displayName = resolvedModelString.replace("/", " / ")
-                            val provider = if (parts.size == 2) parts[0].lowercase() else "ollama"
-                            val fullDisplayName = getModelDisplayName(defaultModelId, provider)
-                            modelSelector.addItem(
-                                ModelItem(
-                                    defaultModelId, displayName, fullDisplayName, provider
-                                )
-                            )
-                            modelSelector.selectedIndex = modelSelector.itemCount - 1
-                        }
-                    } finally {
-                        isUpdatingModelSelectorProgrammatically = false
-                    }
-                }
-            } catch (e: Exception) {
-                logger.warn { "Failed to load selected model from core, using first model" }
-                SwingUtilities.invokeLater {
-                    if (modelSelector.itemCount > 0) {
-                        modelSelector.selectedIndex = 0
-                    }
-                }
+        val wasUpdating = isUpdatingModelSelectorProgrammatically
+        isUpdatingModelSelectorProgrammatically = true
+        try {
+            if (index >= 0) {
+                modelSelector.selectedIndex = index
+            } else {
+                logger.warn { "Model $selected not found in dropdown, adding it" }
+                val provider = selected.substringBefore("/", "ollama").lowercase()
+                val modelId = selected.substringAfter("/")
+                modelSelector.addItem(
+                    ModelItem(modelId, selected.replace("/", " / "), getModelDisplayName(modelId, provider), provider)
+                )
+                modelSelector.selectedIndex = modelSelector.itemCount - 1
             }
+        } finally {
+            isUpdatingModelSelectorProgrammatically = wasUpdating
         }
     }
 
@@ -2385,4 +2310,18 @@ data class ModelItem(
     val modelId: String, val displayName: String, val fullDisplayName: String, val provider: String
 ) {
     override fun toString(): String = displayName
+}
+
+/**
+ * Index of the entry for [selection] ("Provider/model", "auto" or blank), or -1 when it is not listed.
+ */
+internal fun indexOfModel(items: List<ModelItem>, selection: String): Int {
+    if (selection.isBlank() || selection.equals("auto", ignoreCase = true)) {
+        return items.indexOfFirst { it.modelId == "auto" }
+    }
+    val provider = selection.substringBefore("/", "")
+    val modelId = selection.substringAfter("/")
+    return items.indexOfFirst {
+        it.modelId == modelId && (provider.isEmpty() || it.provider.equals(provider, ignoreCase = true))
+    }
 }
