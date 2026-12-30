@@ -54,10 +54,11 @@ Proportionality overrides every rule below. These rules set the ceiling of the p
 - Model for: classification, drafting, summarization, extraction, genuinely ambiguous intent.
 - Never for deterministic work (routing, retries, fixed transforms) when plain code does the job.
 
-### 7. Token budgets are not advisory
-- Rough guide: small 10k, medium 30k, large 90k; session cap comes from the user or config.
-- At a task budget → write a checkpoint (rule 10). At the session cap → hand off working state to a fresh session, do not just truncate.
-- Surface the breach, never overrun silently.
+### 7. Long work: state on disk, small conversation
+- No token budgets: do not count tokens and do not stop or hand work over because of an estimate. Stop when the work is done, when a decision is the user's, or when the user sets a limit.
+- Keep the conversation small: read the part of a file you need, cut command output to its summary and failures, give reading across many files to a read-only subagent and keep its conclusion.
+- Long-running commands run in the background with a notification, not with polling.
+- State that a conversation summary could lose lives on disk: the task file (rule 15) or a checkpoint (rule 10).
 
 ### 8. Tests: TDD by default, real flows, not trivia
 - TDD is the default for behavioral code: write the failing test that defines success, then the minimum code, then refactor.
@@ -69,14 +70,20 @@ Proportionality overrides every rule below. These rules set the ceiling of the p
 - A test that cannot fail when the business logic changes is dead weight; delete it instead of writing it.
 - Comment only the non-obvious.
 
-### 9. Match the approach to the work
-- Feature → failing test first (rule 8), minimum code, then refactor.
-- Bugfix → reproduce with a failing test, root-cause, fix, then refactor.
-- Exploration → read-only explorer; keep the conclusion, not file dumps.
-- Planning or design → plan first.
-- Review → adversarial review before merge.
-- Cleanup → quality only, no behavior change.
-- Describe agents by role (read-only explorer, adversarial reviewer), never by hardcoded agent name.
+### 9. Match the process to the work
+Say in one sentence which line the task got, before starting. The user may override it. Classify by risk and architectural impact, not by file count (rule 15).
+- A question, an exploration → read-only; keep the conclusion, not file dumps.
+- No behaviour in it (documentation, configuration, rename) → do it directly.
+- Low risk, reversible → do it directly: no plan, no task file, no review. A test only where rule 8 asks for one.
+- Medium risk (shared code or behaviour, a whole screen or functionality) → short plan in chat, failing test first where rule 8 asks for one (skill `writing-code`), then `/review-change`. The command writes a short task file next to its reports: note there what was decided about each finding, nothing more.
+- High risk (public API, schema, data model, security, billing, migration, architecture, irreversible state) → task file first (rule 15), then the code, then `/review-change --full` before the work is reported as done.
+- A list of fixes after an analysis or an audit → one piece of work, classified by its riskiest fix: one writer for the whole list and one review at the end, never an agent per fix.
+- Bugfix → reproduce with a failing test, find the root cause, fix. Cause not known: skill `debugging-code` first.
+- "How does this behave when it runs?" → skill `debugging-code` in mode `trace`.
+- A new application or a large feature → `/building-apps`, when the user asks for the whole process.
+- Cleanup → quality only, no behaviour change.
+- Who writes: the main agent writes the code. Subagents read and review. An implementer agent only when the user asks for one.
+- Reviewers are chosen and recorded by `/review-change`, not started by hand, so that the round and the reports stay on disk.
 
 ### 10. Checkpoint at phase changes
 - Checkpoint on phase change (analysis → implementation → tests → blocked), not per file or command.
@@ -114,17 +121,17 @@ Proportionality overrides every rule below. These rules set the ceiling of the p
 - Plain dates and ticket URLs are fine.
 
 ### 15. Documentation and plans
-- Docs live in `docs/`, unless the repo already uses another location (then follow it).
+- Docs live in `docs/`.
 - Classify by risk and architectural impact, not by file count. A multi-file rename is low-risk; a one-file schema migration is high-risk.
-- Low or medium risk → implement directly, plan inline in chat, no plan document.
-- High-risk or architecturally significant (new module or service, schema or public-API change, security, migration) → write a plan document before any code.
-- Naming: follow the repo convention; otherwise `docs/{NNNN}-{title}.md`, NNNN = highest existing number + 1.
+- Low or medium risk → implement directly, plan inline in chat for medium risk, no plan document.
+- High-risk or architecturally significant (new module or service, schema or public-API change, security, migration) → write a task file before any code: `docs/tasks/<NNNN>-<name>.md`, NNNN = highest existing number + 1, copied from `.claude/skills/building-apps/TASK-template.md`.
+- The task file is the one place for the work: what and why, how, the plan, the progress table "Plan tasks" with a checkbox and a result per task, the findings of reviews, the log. Outside `/building-apps` delete the "Stages" table and the sections the work does not need.
 - The plan covers: expected change, how, why, verification, success criteria. Migrations and public-API changes also cover rollback, backward compatibility, rollout order and validation against real data.
-- The document format (required sections, spec anatomy) lives in the `writing-spec` skill - load it before writing a plan document, do not restate it here.
-- Write it for a junior agent: what, how, why, with `- [ ]` checkboxes marked `[x]` as they complete.
+- Write it for a junior agent: what, how, why. Progress is marked in the "Plan tasks" table, `[ ]` to `[x]`, with the proof in the row (a commit, a line of test output).
+- A folder of the same name next to the file is made only when there is something to put in it: review reports, measurements, research.
 - User review before implementation is required only for high-risk or product-changing work.
-- One document per work item: update the existing plan, do not create a second one.
-- Follow-up fixes extend the same report or plan as a numbered round; each fix gets a result: done, partially done (why), not done (why).
+- One document per work item: update the existing task file, do not create a second one.
+- Follow-up fixes extend the same task file as a numbered round; each fix gets a result: done, partially done (why), not done (why).
 
 ### 16. Dependencies are a decision, not a shortcut
 - Before adding a library, check that the stdlib, a framework already in the project or an existing helper here cannot do it. Name what you checked. A dependency added to save twenty lines is rarely worth it.
