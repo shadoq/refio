@@ -1009,7 +1009,8 @@ function Invoke-Scenario {
             if ($exeArgs.Count -gt 0) { $spArgs['ArgumentList'] = $exeArgs }
             $server = Start-Process @spArgs
         } else {
-            $server = Start-Process -FilePath $py.Source -PassThru -WindowStyle Hidden -ArgumentList @(
+            # The access log goes to stderr; a scenario may assert on it as server.log.
+            $server = Start-Process -FilePath $py.Source -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $work 'server.log') -ArgumentList @(
                 '-m', 'http.server', "$fsPort", '--bind', '127.0.0.1', '--directory', $fsDir)
         }
         $ready = $false

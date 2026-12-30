@@ -38,8 +38,9 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self._send(404, "not found")
 
-    def log_message(self, *args):
-        pass
+    def log_message(self, format, *args):
+        # To stdout: the e2e harness keeps it as server.log and reads there which requests were made.
+        print(format % args, flush=True)
 
 
 if __name__ == "__main__":
