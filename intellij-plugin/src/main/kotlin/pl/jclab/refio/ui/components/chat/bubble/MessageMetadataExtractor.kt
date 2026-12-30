@@ -1,11 +1,13 @@
 package pl.jclab.refio.ui.components.chat.bubble
 
+import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.api.models.Message
 import pl.jclab.refio.api.models.ToolCallDisplayInfo
 import pl.jclab.refio.api.models.ToolCallStatus
 import pl.jclab.refio.api.models.ToolDisplayType
 import pl.jclab.refio.api.models.UserContextMetadata
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.services.context.ConversationImages
 import pl.jclab.refio.ui.components.chat.CodeChangesData
 import pl.jclab.refio.ui.components.chat.ConversationSummaryMetadata
 import pl.jclab.refio.ui.components.chat.ExecutionSummaryFile
@@ -222,6 +224,14 @@ internal object MessageMetadataExtractor {
         if (metadata.isBlank()) return null
 
         val result = UserContextMetadata.fromJson(metadata)
+        // Agent and queued messages record only their images, without the other references.
+        val images = ConversationImages.fromMetadata(metadata)
+        if (result == null && images.isNotEmpty()) {
+            return UserContextMetadata(
+                contextRefs = images.map { ContextReference.image(it.path) },
+                contextSummary = if (images.size == 1) "1 image" else "${images.size} images"
+            )
+        }
         if (result == null) {
             logger.debug { "[CONTEXT_BADGE] Metadata parse returned null for message ${message.id}" }
         }

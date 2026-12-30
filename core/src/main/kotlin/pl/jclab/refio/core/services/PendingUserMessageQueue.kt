@@ -3,6 +3,7 @@ package pl.jclab.refio.core.services
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.repositories.ChatMessageRepository
 import pl.jclab.refio.core.logging.dualLogger
+import pl.jclab.refio.core.services.context.ConversationImages
 import java.util.concurrent.ConcurrentHashMap
 
 private val logger = dualLogger("PendingUserMessageQueue")
@@ -27,14 +28,17 @@ class PendingUserMessageQueue(
     /**
      * Called by UI when user sends a message while the agent is running.
      * Saves the message to DB — it will be picked up by TurnPromptBuilder
-     * in the next iteration.
+     * in the next iteration. [images] stay on the message like those of a message sent between turns.
      */
-    fun enqueue(taskId: String, message: String) {
+    fun enqueue(taskId: String, message: String, images: List<ConversationImages.Attachment> = emptyList()) {
         chatMessageRepository.create(
             taskId = taskId,
             role = MessageRole.USER,
             content = message,
-            metadata = """{"type":"$META_TYPE","timestamp":${System.currentTimeMillis()}}"""
+            metadata = ConversationImages.withImages(
+                """{"type":"$META_TYPE","timestamp":${System.currentTimeMillis()}}""",
+                images
+            )
         )
         pendingTaskIds.add(taskId)
         logger.info { "[MID_EXEC_INPUT] Queued user message for taskId=$taskId (${message.length} chars)" }

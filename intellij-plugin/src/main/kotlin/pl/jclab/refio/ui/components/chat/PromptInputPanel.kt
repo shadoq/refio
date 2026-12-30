@@ -35,6 +35,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pl.jclab.refio.api.models.ContextType
 import pl.jclab.refio.api.models.CodeSnippet
 import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.api.models.ExecutionMode
@@ -57,6 +58,7 @@ import pl.jclab.refio.ui.components.input.InputPanelContainer
 import pl.jclab.refio.ui.components.input.SnippetsContainer
 import pl.jclab.refio.ui.theme.LCATheme
 import pl.jclab.refio.core.api.CoreApiRouter
+import pl.jclab.refio.core.services.context.ConversationImages
 import java.awt.*
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
@@ -525,11 +527,16 @@ class PromptInputPanel(
             if (activeSession != null) {
                 val snippetRefs = snippetsContainer.getSnippets().map { it.toContextReference() }
                 val allRefs = contextReferences + snippetRefs
-                val messageText = buildMidExecutionMessage(text, allRefs)
-                sessionManager.pendingUserMessageQueue.enqueue(activeSession.id, messageText)
+                val images = ConversationImages.fromRefs(allRefs)
+                val messageText = buildMidExecutionMessage(text, allRefs.filterNot { it.type == ContextType.IMAGE })
+                sessionManager.pendingUserMessageQueue.enqueue(activeSession.id, messageText, images)
+                (modelSelector.selectedItem as? ModelItem)?.let { model ->
+                    ConversationImages.visionNotice(allRefs, model.provider, model.modelId)
+                        ?.let { notifyCommand(it, NotificationType.WARNING) }
+                }
                 promptEditor.text = ""
                 clearContext()
-                sessionManager.notifyMidExecutionMessage(activeSession.id, messageText)
+                sessionManager.notifyMidExecutionMessage(activeSession.id, messageText, images)
                 logger.info { "Queued mid-execution message for taskId=${activeSession.id} (${allRefs.size} context refs)" }
             } else {
                 logger.warn { "Operation running but no active session, ignoring send" }

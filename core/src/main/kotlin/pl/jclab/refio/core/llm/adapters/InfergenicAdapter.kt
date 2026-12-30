@@ -341,7 +341,7 @@ class InfergenicAdapter(
         return if (explicit == ReasoningEffort.OFF) "none" else null
     }
 
-    /** Removes image parts: the daemon refuses them, and no Infergenic engine is given images today. */
+    /** Removes image parts, which the daemon refuses. The user is told by `ConversationImages.visionNotice`. */
     private fun textOnly(messages: List<Map<String, Any>>, requestId: String): List<Map<String, Any>> {
         var removed = 0
         val result = messages.map { message ->
