@@ -57,8 +57,11 @@ object AutoApprover {
                 ?: return ToolApprovalService.ApprovalDecision.NotPermitted(
                     "auto-approve: the line has too many or too deeply nested commands to check each of them; run them separately"
                 )
-            val unapproved = toApprove.commands
-                .filterNot { isNotAProgram(it) }
+            val programs = toApprove.commands.filterNot { isNotAProgram(it) }
+            if (programs.isEmpty() && command.any { it.isLetter() } && command.trimStart().first() !in "<>") {
+                return ToolApprovalService.ApprovalDecision.NotPermitted("auto-approve: no command found in '$command'")
+            }
+            val unapproved = programs
                 .firstOrNull { !approvesFromProgram(autoApprove, it) }
                 ?: toApprove.asTyped.firstOrNull { !autoApprove.containsMatchIn(it) }
             // The pattern vets the command line, not what git reads from the repository: a setting

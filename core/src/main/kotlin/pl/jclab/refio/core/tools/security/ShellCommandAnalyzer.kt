@@ -72,9 +72,11 @@ object ShellCommandAnalyzer {
      *
      *  - `nohup`, `timeout` and the other wrappers of [CommandLineParts.stripWrappers] are taken off,
      *    instead of trying every suffix of the line (`app.py` in `nohup python3 app.py` is an argument),
-     *  - a keyword with nothing after it (`do`, `done`, `fi`) is left out, and so is a comment,
+     *  - a keyword with nothing after it (`do`, `done`, `fi`) is left out, and so is a comment;
+     *    `case` stays, because the commands of its branches stand behind a pattern (`a) cmd`),
      *  - so is the head of a loop over plain words, `for f in a.kt b.kt`, unless its variable is in
-     *    capitals (`for PATH in bin`) or something in the line runs a variable. Words that are quoted or start with `-` are not plain: the loop
+     *    capitals (`for PATH in bin`), something in the line runs a variable, or a word not known
+     *    beforehand (`*`, `$(...)`) could become `-exec` of a program that runs others. Words that are quoted or start with `-` are not plain: the loop
      *    could hand them on as options.
      *
      * The last two hold only where the shell reads the word as syntax: `PATH=. done` and
@@ -91,8 +93,10 @@ object ShellCommandAnalyzer {
             return null
         }
         val runsVariable = expansion.units.any { tokenize(it).firstOrNull().orEmpty().contains('$') }
+        val passesVariableOn = expansion.units.any { it.contains('$') && programName(tokenize(it).firstOrNull().orEmpty()) in RUN_OTHERS }
+        val headers = expansion.loopHeaders.filter { runsVariable || (passesVariableOn && !KNOWN_LOOP_WORDS.matches(it)) }
         return ToApprove(
-            commands = expansion.units.toList() + if (runsVariable) expansion.loopHeaders else emptyList(),
+            commands = expansion.units.toList() + headers,
             asTyped = expansion.asTyped,
         )
     }
@@ -178,34 +182,51 @@ object ShellCommandAnalyzer {
             expansion.truncated = true
             return
         }
+        // A rule that refuses also gets the line read as if it had no comments, so knowing them
+        // can only add to what it sees.
+        val readings = if (expansion.forRules && '#' in command) listOf(false, true) else listOf(true)
+        for (knowsComments in readings) {
+            expandReading(command, depth, expansion, lenient, isShellText, knowsComments)
+        }
+    }
 
-        val scan = scan(command, quoteAware = true)
+    private fun expandReading(
+        command: String,
+        depth: Int,
+        expansion: Expansion,
+        lenient: Boolean,
+        isShellText: Boolean,
+        knowsComments: Boolean,
+    ) {
+        val units = expansion.units
+        val scan = scan(command, quoteAware = true, knowsComments = knowsComments)
         // An unbalanced quote would otherwise swallow every operator after it, so re-scan the
         // line as if nothing were quoted and keep both readings.
         val segments = if (scan.unterminatedQuote) {
-            scan.segments + scan(command, quoteAware = false).segments
+            scan.segments + scan(command, quoteAware = false, knowsComments = knowsComments).segments
         } else {
             scan.segments
         }
 
+        val keywords = if (expansion.forRules) LEADING_KEYWORDS else KEYWORDS_BEFORE_COMMAND
         for (segment in segments) {
             if (units.size >= MAX_UNITS) {
                 expansion.truncated = true
                 return
             }
-            val normalized = normalize(segment.text)
+            val normalized = normalize(segment.text, keywords)
             if (normalized.isEmpty()) {
                 continue
             }
-            val typed = dropLeadingKeywords(segment.marked().trimStart { it.isWhitespace() || it in GROUPING_CHARS }.trimEnd())
+            val typed = dropLeadingKeywords(segment.marked().trimStart { it.isWhitespace() || it in GROUPING_CHARS }.trimEnd(), keywords)
             if (lenient && isShellText) {
-                val afterKeywords = dropLeadingKeywords(segment.marked().trim())
+                val afterKeywords = dropLeadingKeywords(segment.marked().trim(), keywords)
                 // An apostrophe in a comment can pull the next lines into it; those are commands.
                 if (afterKeywords in LEADING_KEYWORDS || (afterKeywords.startsWith("#") && '\n' !in afterKeywords)) {
                     continue
                 }
                 if (LOOP_HEADER.matches(afterKeywords)) {
-                    expansion.loopHeaders.add(normalized)
+                    expansion.loopHeaders.add(afterKeywords)
                     continue
                 }
             }
@@ -221,7 +242,7 @@ object ShellCommandAnalyzer {
             }
             // Where a quoted value ends depends on the shell (`A=$'\'' rm x ' '`), so the command is
             // also looked for after the first blank.
-            val afterFirstBlank = if (expansion.forRules) normalize(segment.text, ASSIGNMENT_TO_BLANK) else normalized
+            val afterFirstBlank = if (expansion.forRules) normalize(segment.text, keywords, ASSIGNMENT_TO_BLANK) else normalized
             if (afterFirstBlank != normalized) {
                 units.add(afterFirstBlank)
                 nestedCommands(afterFirstBlank, expansion.forRules).forEach { expand(it, depth + 1, expansion, lenient = false, isShellText = false) }
@@ -251,7 +272,7 @@ object ShellCommandAnalyzer {
      * operators start a new segment but stay attached to it, so a rule describing the redirect
      * target (the block-device overwrite rule) still has the `>` to anchor on.
      */
-    private fun scan(command: String, quoteAware: Boolean): Scan {
+    private fun scan(command: String, quoteAware: Boolean, knowsComments: Boolean): Scan {
         val segments = mutableListOf<Segment>()
         val substitutedAt = mutableListOf<Int>()
         val substitutions = mutableListOf<String>()
@@ -260,6 +281,9 @@ object ShellCommandAnalyzer {
         // start after the next newline and are data, not commands.
         val pendingHeredocs = mutableListOf<String>()
         var quote: Char? = null
+        // In a comment quotes, escapes and here-documents are plain text. Operators still split it,
+        // for a shell that knows no comments.
+        var inComment = false
         var i = 0
 
         fun flush() {
@@ -273,6 +297,12 @@ object ShellCommandAnalyzer {
         while (i < command.length) {
             val c = command[i]
 
+            if (c == '\n') {
+                inComment = false
+            } else if (knowsComments && c == '#' && quote == null && (i == 0 || command[i - 1].isWhitespace() || command[i - 1] in BEFORE_COMMENT)) {
+                inComment = true
+            }
+
             // Single quotes are literal: nothing inside them is an operator or an escape.
             if (quote == SINGLE_QUOTE) {
                 if (c == SINGLE_QUOTE) {
@@ -283,13 +313,13 @@ object ShellCommandAnalyzer {
                 continue
             }
 
-            if (c == '\\' && i + 1 < command.length) {
+            if (c == '\\' && !inComment && i + 1 < command.length) {
                 current.append(c).append(command[i + 1])
                 i += 2
                 continue
             }
 
-            if (quoteAware && quote == null && (c == SINGLE_QUOTE || c == DOUBLE_QUOTE)) {
+            if (quoteAware && !inComment && quote == null && (c == SINGLE_QUOTE || c == DOUBLE_QUOTE)) {
                 quote = c
                 current.append(c)
                 i++
@@ -357,7 +387,7 @@ object ShellCommandAnalyzer {
 
             // `<<DELIM` / `<<-DELIM` open a here-document; `<<<` is a here-string, whose payload is
             // an ordinary argument, so it falls through to plain redirection handling below.
-            if (c == '<' && i + 1 < command.length && command[i + 1] == '<' && command.getOrNull(i + 2) != '<') {
+            if (c == '<' && !inComment && i + 1 < command.length && command[i + 1] == '<' && command.getOrNull(i + 2) != '<') {
                 var afterOperator = i + 2
                 if (command.getOrNull(afterOperator) == '-') {
                     afterOperator++
@@ -485,7 +515,7 @@ object ShellCommandAnalyzer {
      * characters, leading `VAR=value` assignments and control-flow keywords (`do rm -rf $d` is a
      * `rm` invocation).
      */
-    private fun normalize(segment: String, leadingAssignment: Regex = LEADING_ASSIGNMENT): String {
+    private fun normalize(segment: String, keywords: Set<String>, leadingAssignment: Regex = LEADING_ASSIGNMENT): String {
         var text = segment.trim()
 
         while (text.isNotEmpty() && text[0] in GROUPING_CHARS) {
@@ -499,7 +529,7 @@ object ShellCommandAnalyzer {
 
         while (true) {
             val space = text.indexOf(' ')
-            if (space <= 0 || text.substring(0, space).lowercase() !in LEADING_KEYWORDS) {
+            if (space <= 0 || text.substring(0, space).lowercase() !in keywords) {
                 break
             }
             text = text.substring(space + 1).trimStart()
@@ -509,9 +539,9 @@ object ShellCommandAnalyzer {
     }
 
     /** [text] after the keywords it starts with, spelled as the shell knows them: `DO` is a program. */
-    private fun dropLeadingKeywords(text: String): String {
+    private fun dropLeadingKeywords(text: String, keywords: Set<String>): String {
         var rest = text
-        while (rest.contains(' ') && rest.substringBefore(' ') in LEADING_KEYWORDS) {
+        while (rest.contains(' ') && rest.substringBefore(' ') in keywords) {
             rest = rest.substringAfter(' ').trimStart()
         }
         return rest
@@ -700,8 +730,15 @@ object ShellCommandAnalyzer {
         "if", "then", "elif", "else", "while", "until", "do", "done", "fi", "case", "esac"
     )
 
+    private val KEYWORDS_BEFORE_COMMAND: Set<String> = LEADING_KEYWORDS - "case"
+
+    private val BEFORE_COMMENT: Set<Char> = setOf(';', '&', '|', '(', ')')
+
     /** Not over a variable that could name programs or folders for the commands inside (`for PATH in bin`). */
     private val LOOP_HEADER = Regex("""for[ \t]+(?:[a-z_][A-Za-z0-9_]*|[A-Z])[ \t]+in([ \t]+(?:[\w./*?][\w./*?:@%+=,-]*|\$\(\)))*""")
+
+    /** A loop whose words are known before it runs, at least that none of them starts with `-`. */
+    private val KNOWN_LOOP_WORDS = Regex("""for\s+\w+\s+in(\s+[\w./][^\s$]*)*""")
 
     /** Programs that run another program handed to them as arguments. */
     private val WRAPPER_PROGRAMS: Set<String> = setOf(
@@ -718,6 +755,8 @@ object ShellCommandAnalyzer {
         "noprofile", "norc", "posix", "login", "restricted", "verbose", "noediting", "debugger", "debug", "protected", "wordexp"
     )
     private val LONG_OPTIONS_WITH_VALUE: Set<String> = setOf("rcfile", "init-file")
+
+    private val RUN_OTHERS: Set<String> = WRAPPER_PROGRAMS + SHELL_PROGRAMS + FIND_PROGRAM
 
     private val SHELL_COMMAND_FLAGS: Set<String> = setOf("-c", "/c", "-command", "-encodedcommand")
 
