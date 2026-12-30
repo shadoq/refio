@@ -400,6 +400,8 @@ class CommandRuleMatcherTest {
             assertEquals(RuleAction.BLOCK, matcher.match("ls # don't\nrm -rf / # don't").action)
             assertEquals(RuleAction.BLOCK, matcher.match("ls # <<X\nrm -rf /\nX").action)
             assertEquals(RuleAction.BLOCK, matcher.match("ls # \$( <<X\nrm -rf /\nX\n)").action)
+            assertEquals(RuleAction.BLOCK, matcher.match("ls # end;\nls \$(rm -rf /)").action)
+            assertEquals(RuleAction.BLOCK, matcher.match("ls\r\n# <<X\nrm -rf /\nX").action)
             assertEquals(RuleAction.BLOCK, matcher.match("ls # \"; { rm -rf x; }\ncat '").action, "a quote in a comment does not lift a block")
             assertEquals(RuleAction.BLOCK, matcher.match("case a in a) x;; esac; case b in\nb) ls;; esac; rm -rf /").action)
         }

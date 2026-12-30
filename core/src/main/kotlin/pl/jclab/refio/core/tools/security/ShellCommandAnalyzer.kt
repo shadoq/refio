@@ -182,9 +182,9 @@ object ShellCommandAnalyzer {
             expansion.truncated = true
             return
         }
-        // A rule that refuses also gets the line read as if it had no comments, so knowing them
-        // can only add to what it sees.
-        val readings = if (expansion.forRules && '#' in command) listOf(false, true) else listOf(true)
+        // The line is also read as if it had no comments. Not every `#` opens one (`${x# }`), and
+        // this way taking one for a comment can only add to the commands that are seen.
+        val readings = if ('#' in command) listOf(false, true) else listOf(true)
         for (knowsComments in readings) {
             expandReading(command, depth, expansion, lenient, isShellText, knowsComments)
         }
@@ -304,6 +304,7 @@ object ShellCommandAnalyzer {
             } else if (knowsComments && c == '#' && quote == null && atWordStart) {
                 inComment = true
             }
+            val wordStartedHere = atWordStart
             atWordStart = quote == null && c in BEFORE_WORD
 
             // Single quotes are literal: nothing inside them is an operator or an escape.
@@ -317,6 +318,8 @@ object ShellCommandAnalyzer {
             }
 
             if (c == '\\' && !inComment && i + 1 < command.length) {
+                // An escaped newline joins two lines and is no part of a word.
+                atWordStart = wordStartedHere && command[i + 1] == '\n'
                 current.append(c).append(command[i + 1])
                 i += 2
                 continue
@@ -377,14 +380,18 @@ object ShellCommandAnalyzer {
                 flush()
                 i = skipHeredocBodies(command, i, pendingHeredocs)
                 pendingHeredocs.clear()
+                inComment = false
+                atWordStart = true
                 continue
             }
 
             if (c in CHAINING_CHARS) {
                 flush()
                 while (i < command.length && command[i] in CHAINING_CHARS) {
+                    if (command[i] == '\n') inComment = false
                     i++
                 }
+                atWordStart = command[i - 1] in BEFORE_WORD
                 continue
             }
 

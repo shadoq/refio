@@ -167,6 +167,12 @@ class ToolApprovalPrefixTest {
         assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test; cargo build")))
         assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test; git push origin")), "a saved prefix answers a rule about its own command")
 
+        val decoy = async { service.requestApproval(request("npm test '&& cargo'; npm test && cargo build")) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "the text of an argument does not answer the rule")
+        decoy.cancel()
+        delay(10)
+
         val chained = request("npm test && cargo build")
         val waiting = async { service.requestApproval(chained) }
         delay(10)

@@ -119,13 +119,15 @@ class CommandRuleMatcher(
     }
 
     /**
-     * Whether an ASK rule is about how [rawCommand] chains its commands (`\| *head`): it matches the
-     * line, but none of the commands on its own. Approvals of the single commands do not answer it.
+     * Whether an ASK rule is about how [rawCommand] chains its commands (`\| *head`): it still matches
+     * the line without the commands it matches on their own. Approvals of single commands do not
+     * answer such a rule.
      */
     fun asksAboutChain(rawCommand: String): Boolean {
         val parts = CommandLineParts.split(rawCommand)?.takeIf { it.size > 1 } ?: return false
         return compiled[RuleAction.ASK].orEmpty().any { cr ->
-            cr.regex.containsMatchIn(rawCommand) && parts.none { cr.regex.containsMatchIn(it) }
+            val rest = parts.filter { cr.regex.containsMatchIn(it) }.fold(rawCommand) { line, part -> line.replace(part, " ") }
+            cr.regex.containsMatchIn(rest)
         }
     }
 
