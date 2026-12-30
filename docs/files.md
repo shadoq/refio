@@ -279,6 +279,7 @@
 - **security/FileLimits.kt** - File operation constraints: 2MB max size, 1000 dir listing limit, 15 search depth, 100 search results, 500 grep results; lists of excluded directories and extensions.
 - **security/CommandRule.kt** - Regex-based command validation with `RuleAction` enum (ALLOW/BLOCK/ASK); `CommandRuleMatcher` evaluates rules in priority order (BLOCK > ALLOW > ASK); lazy regex compilation with graceful error handling; default action is ASK.
 - **security/CommandRuleDefaults.kt** - Default command rules: ~25 BLOCK rules (POSIX and Windows/PowerShell destructive deletes, mkfs, dd, git reset --hard / force push / force clean, package publishing, credential exposure, database destruction, fork bombs), ALLOW rules from a short curated program list plus primitive utilities, ASK rules for risky tools and a catch-all ASK for unknown commands.
+- **security/CommandLineParts.kt** - The commands a plain chain (`&&`, `||`, `;`, `|`) joins, so approved prefixes and ALLOW rules vouch for each one; takes off `2>&1`, `/dev/null` and wrappers such as `timeout`; null for a line it cannot read for certain.
 - **security/ShellCommandAnalyzer.kt** - Splits a raw command line into every unit a shell would run (chained segments, command substitutions, wrapper payloads like `sh -c` or `xargs`) so anchored BLOCK rules are tested against each of them.
 - **security/CommandLimits.kt** - Execution limits for terminal/background commands (default timeout 120s, 200KB output) with `DEFAULT` and `STRICT` presets; also `HeadTailOutputBuffer`, which keeps the first 40% and the last 60% of command output over the limit.
 - **FileLockManager.kt** - Coroutine-safe mutual exclusion via `ConcurrentHashMap<String, Mutex>` keyed by normalized paths; `withFileLock(path) { block }`.
@@ -483,7 +484,7 @@
 - **TurnVerifier.kt** - Deterministic post-turn verification: runs the project build/test command and reports the result.
 - **CostLimitGuard.kt** - Pure per-session cost budget check (`--max-cost` / `agent.max_cost_usd`) evaluated at the top of each iteration.
 - **TurnBudgetGuard.kt** - Pure per-turn wall-clock budget check (`agent.max_turn_minutes`), the brake that also works for free local models.
-- **AutoApprover.kt** - Pure decision for headless `--auto-approve <regex>`: a match approves, anything else is denied immediately (fail-closed).
+- **AutoApprover.kt** - Pure decision for headless `--auto-approve <regex>`: a match of every command from its program name on approves, anything else is denied immediately (fail-closed).
 - **FileDeleteDenialHint.kt** - Extra guidance attached to a denied in-project file delete, pointing the model to rewrite the file in place.
 - **ApprovalText.kt** - The text of a tool call shown before approval: every argument in full, hidden and direction-changing characters as codes.
 - **ProposedChange.kt** - The concrete file change (full contents or unified diff) attached to an approval request so the user can review it before the write.

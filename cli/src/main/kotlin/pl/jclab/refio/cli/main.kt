@@ -123,7 +123,7 @@ class RefioCommand : CliktCommand(name = "refio") {
     ).choice("worktree", "sequential")
     val autoApprove by option(
         "--auto-approve",
-        help = "Headless only: auto-approve tool calls whose command matches this regex; others are rejected. E.g. --auto-approve \"^git \""
+        help = "Headless only: auto-approve tool calls whose command matches this regex, starting at the program name; others are rejected. Each command of a chained line has to match. E.g. --auto-approve \"git (status|log)\""
     )
     val verbose by option(
         "--verbose", "-v",

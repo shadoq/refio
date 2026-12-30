@@ -94,29 +94,31 @@ class CommandRuleMatcher(
             }
         }
 
-        // 2. ALLOW rules — but never auto-approve a command that chains, substitutes or
-        // redirects. An ALLOW rule validates only the leading program (e.g. `^git(\s+.*)?$`),
-        // yet the whole string is executed: `git status; rm -rf /` matches the git rule and
-        // would silently run the appended command, and `cat x > build.gradle.kts` lets a
-        // vetted read-only program overwrite an arbitrary sandbox file. A command carrying
-        // any of these operators is therefore held back from ALLOW and falls through to ASK,
-        // where the user sees and approves the full line.
-        if (!ShellCommandAnalyzer.hasControlOperators(rawCommand)) {
-            for (cr in compiled[RuleAction.ALLOW].orEmpty()) {
-                if (cr.regex.matches(rawCommand)) {
-                    return MatchResult(RuleAction.ALLOW, cr.rule)
-                }
-            }
+        // 2. ALLOW rules. An ALLOW rule validates only the leading program (e.g.
+        // `^git(\s+.*)?$`), yet the whole string is executed, so every command the line chains
+        // needs a rule of its own: `cat a | head` has one for each, `git status; touch x` does
+        // not. A line that substitutes or redirects into a file cannot be split that way
+        // (`cat x > build.gradle.kts` lets a vetted read-only program overwrite a file) and falls
+        // through to ASK, where the user sees and approves the full line.
+        val askRule by lazy {
+            compiled[RuleAction.ASK].orEmpty().firstOrNull { cr -> units.any { cr.regex.containsMatchIn(it) } }?.rule
+        }
+        val parts = CommandLineParts.split(rawCommand)
+        val rules = parts.orEmpty().filterNot { CommandPrefixPolicy.isChangeOfFolder(it) }.map { allowRule(it) }
+        // A rule that says to ask about a chain (`\| *head`) is about the line, not about one of its
+        // commands, so the ALLOW rules of those do not outweigh it.
+        if (rules.isNotEmpty() && rules.all { it != null } && (parts == listOf(rawCommand.trim()) || askRule == null)) {
+            return MatchResult(RuleAction.ALLOW, rules.first())
         }
 
         // 3. ASK rules
-        for (cr in compiled[RuleAction.ASK].orEmpty()) {
-            if (units.any { cr.regex.containsMatchIn(it) }) {
-                return MatchResult(RuleAction.ASK, cr.rule)
-            }
-        }
+        askRule?.let { return MatchResult(RuleAction.ASK, it) }
 
         // 4. Default: ASK
         return MatchResult(RuleAction.ASK, null)
     }
+
+    /** The ALLOW rule that names [simpleCommand], one part of a line (see [CommandLineParts]). */
+    fun allowRule(simpleCommand: String): CommandRule? =
+        compiled[RuleAction.ALLOW].orEmpty().firstOrNull { it.regex.matches(simpleCommand) }?.rule
 }

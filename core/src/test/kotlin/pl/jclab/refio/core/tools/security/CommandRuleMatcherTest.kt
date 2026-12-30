@@ -381,6 +381,28 @@ class CommandRuleMatcherTest {
         }
 
         @Test
+        fun `blocks a destructive command passed to a shell with -c joined to other options`() {
+            for (command in listOf(
+                "bash -lc 'rm -rf /'", "sh -ec 'cd x; rm -rf /'", "zsh -ic 'rm -rf /'", "bash -o pipefail -lc 'rm -rf /'",
+                "bash --rcfile x -euxc 'rm -rf /'", "bash -c -l 'rm -rf /'", "busybox sh -lc 'rm -rf /'", "bash \"-lc\" 'rm -rf /'",
+                "bash -rcfile /dev/null -c 'rm -rf /'", "bash -norc -lc 'rm -rf /'", "bash -noprofile -ec 'rm -rf /'",
+                "bash -co pipefail 'rm -rf /'", "bash -c -o pipefail 'rm -rf /'", "bash -c -- 'rm -rf /'",
+                "bash -c - 'rm -rf /'", "bash -c -- '-x; rm -rf /'", "bash -c '-x; rm -rf /'", "bash -lc -- '-x; rm -rf /'",
+            )) {
+                assertEquals(RuleAction.BLOCK, matcher.match(command).action, command)
+            }
+            // An option of the script is not one of the shell.
+            assertEquals(RuleAction.ASK, matcher.match("bash build.sh -clean 'rm -rf dist'").action)
+        }
+
+        @Test
+        fun `blocks a destructive command after a variable set to a text with blanks`() {
+            assertEquals(RuleAction.BLOCK, matcher.match("A=\"b c\" rm -rf /").action)
+            assertEquals(RuleAction.BLOCK, matcher.match("A=b' 'c D=\"e f\" rm -rf /").action)
+            assertEquals(RuleAction.BLOCK, matcher.match("A=\$'\\'' rm -rf / ' ' true").action, "bash ends the value at the escaped quote's pair")
+        }
+
+        @Test
         fun `blocks find -exec of a destructive command`() {
             assertEquals(RuleAction.BLOCK, matcher.match("find . -name '*.log' -exec rm -rf {} +").action)
         }

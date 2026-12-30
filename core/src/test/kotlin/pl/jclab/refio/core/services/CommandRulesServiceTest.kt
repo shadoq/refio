@@ -97,6 +97,18 @@ class CommandRulesServiceTest {
         assertEquals(emptyList(), service("project-a").approvedPrefixes())
     }
 
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS, disabledReason = "a chained line always asks there")
+    @Test
+    fun `a saved prefix covers a line whose other commands are on the list of allowed ones`() {
+        val rules = service("project-a", projectRoot)
+        rules.addApprovedPrefix(listOf("./gradlew", "test"))
+
+        assertNotNull(rules.approvingPrefix("./gradlew test 2>&1 | tail -20", projectRoot, emptyList()))
+        assertNull(rules.approvingPrefix("./gradlew test && cargo build", projectRoot, emptyList()))
+        assertNotNull(rules.approvingPrefix("./gradlew test && cargo build", projectRoot, listOf(listOf("cargo", "build"))))
+        assertEquals(listOf("cargo", "build"), rules.derivePrefix("./gradlew test && cargo build | tail", projectRoot, emptyList()))
+    }
+
     @Test
     fun `a removed prefix asks again`() {
         val rules = service("project-a")

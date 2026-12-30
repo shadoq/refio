@@ -33,7 +33,18 @@ class CommandRulesService(
     override fun approvingPrefix(command: String): List<String>? =
         CommandPrefixPolicy.matchingPrefix(command, approvedPrefixes(), blockMatcher())
 
+    override fun approvingPrefix(command: String, projectRoot: java.nio.file.Path?, trusted: List<List<String>>): List<String>? =
+        CommandPrefixPolicy.matchingPrefix(command, trusted + approvedPrefixes(), blockMatcher(), projectRoot = projectRoot, readOnly = readOnly())
+
     override fun derivePrefix(command: String): List<String>? = CommandPrefixPolicy.derive(command, blockMatcher())
+
+    override fun derivePrefix(command: String, projectRoot: java.nio.file.Path?, trusted: List<List<String>>): List<String>? =
+        CommandPrefixPolicy.derive(
+            command, blockMatcher(), projectRoot = projectRoot, approved = trusted + approvedPrefixes(), readOnly = readOnly(),
+        )
+
+    /** The commands an ALLOW rule names, as they are now: the user may have edited the list. */
+    private fun readOnly(): (String) -> Boolean = decisionMatcher().let { rules -> { part -> rules.allowRule(part) != null } }
 
     override fun addApprovedPrefix(prefix: List<String>): Boolean {
         val project = projectId ?: return false

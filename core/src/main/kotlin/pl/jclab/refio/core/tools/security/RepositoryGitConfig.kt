@@ -108,6 +108,20 @@ object RepositoryGitConfig {
         return runsPrograms(projectRoot)
     }
 
+    /**
+     * [gitCommandRunsRepositoryPrograms] for a line whose every command a standing approval already
+     * covers. There git may stand next to programs that only read and print (`git diff | head`), and
+     * after git commands that only read: none of them can change what the last one runs. Any other
+     * neighbour, a `cd` among them, still counts as one that could.
+     */
+    fun chainRunsRepositoryPrograms(command: String, projectRoot: Path?): Boolean {
+        if (!gitCommandRunsRepositoryPrograms(command, projectRoot)) return false
+        val parts = CommandLineParts.split(command) ?: return true
+        val others = parts.filterNot { it.split(' ', '\t').first() in ONLY_PRINTS }
+        return others.dropLast(1).any { !READ_ONLY_GIT.containsMatchIn(it) || it.filter { c -> c !in "'\"\\" }.contains("--output") } ||
+            others.any { CommandPrefixPolicy.programOf(it) != "git" || gitCommandRunsRepositoryPrograms(it, projectRoot) }
+    }
+
     private fun unitWords(unit: String): List<String> =
         unit.trim().split(Regex("\\s+")).map { it.trim('"', '\'', '(', ')', '{', '}') }.filter { it.isNotEmpty() }
 
@@ -125,6 +139,8 @@ object RepositoryGitConfig {
         words.drop(1).takeWhile { it.startsWith("-") }.all { it in HARMLESS_GLOBAL_OPTIONS }
 
     private const val MAX_SPLIT_UNITS = 64
+    private val ONLY_PRINTS = CommandPrefixPolicy.BARE_PROGRAMS + setOf("true", "false", "printf")
+    private val READ_ONLY_GIT = Regex("^git\\s+(status|log|diff|show|rev-parse|ls-files|blame)(\\s|$)")
     private val RAW_SEPARATORS = Regex("[\\s;&|`()<>{}\"']+")
     private val VARIABLE_ASSIGNMENT = Regex("^[A-Za-z_][A-Za-z0-9_]*=")
     private val SETS_VARIABLES = setOf("export", "set", "setx", "declare", "typeset", "local", "readonly", "source", ".", "set-item", "set-variable", "env")

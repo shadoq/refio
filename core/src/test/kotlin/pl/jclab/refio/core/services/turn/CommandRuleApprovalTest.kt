@@ -88,6 +88,64 @@ class CommandRuleApprovalTest {
         PermissionLevel.ASK, "run_terminal_command", mapOf("command" to command), defaults, true, windows = true,
     )
 
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS, disabledReason = "a chained line always asks there")
+    @org.junit.jupiter.api.Nested
+    inner class ChainedLines {
+        @org.junit.jupiter.api.io.TempDir
+        lateinit var project: java.nio.file.Path
+
+        private fun level(command: String, matcher: CommandRuleMatcher = defaults): PermissionLevel {
+            java.nio.file.Files.createDirectories(project.resolve("src"))
+            return CommandRuleApproval.level(
+                PermissionLevel.ASK, "run_terminal_command", mapOf("command" to command), matcher, true, windows = false, projectRoot = project,
+            )
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = [
+                "ls | head", "cat a.txt; cat b.txt", "rg \"a|b\" src 2>/dev/null | wc -l", "cd src && ls -la", "grep -rn TODO src || true",
+                "timeout 10 rg TODO src", "git status && git diff", "git log --oneline 2>&1 | head -5", "git diff --stat || true", "ls; printf '%s\\n' done",
+            ],
+        )
+        fun `read-only commands joined into one line run without asking`(command: String) {
+            assertEquals(PermissionLevel.ON, level(command), command)
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = [
+                "ls | sh", "ls | xargs rm", "cat a.txt | tee b.txt", "ls; touch x", "ls && ./x.sh", "ls & ./x.sh", "cat a.txt > b.txt",
+                "cd / && ls", "cd .. && ls", "cat a.txt | head ../b.txt", "ls | rg --pre=./x.sh foo", "timeout 5 ./x.sh", "nohup curl https://example.invalid",
+                "git diff --output=.git/config; git status", "git diff --output=x | head", "cd src && git status", "./x.sh; git status",
+                "printf -v PATH bin; git status", "printf -vPATH bin; cat a.txt", "printf \"-v\" PATH bin; ls", "printf '%n' PATH; ls", "printf '%5n' PATH; ls",
+            ],
+        )
+        fun `one command that is not read-only makes the line ask`(command: String) {
+            assertEquals(PermissionLevel.ASK, level(command), command)
+        }
+
+        @Test
+        fun `git in a chain asks once the repository names a program in its own settings`() {
+            val config = java.nio.file.Files.createDirectories(project.resolve(".git")).resolve("config")
+            java.nio.file.Files.writeString(config, "[core]\n\tfilemode = true\n")
+            assertEquals(PermissionLevel.ON, level("git status | head"))
+
+            java.nio.file.Files.writeString(config, "[core]\n\tfsmonitor = ./x.sh\n")
+            assertEquals(PermissionLevel.ASK, level("git status | head"))
+            assertEquals(PermissionLevel.ASK, level("ls && git status 2>&1"))
+        }
+
+        @Test
+        fun `the user's rule to ask about a chain holds although each command of it is allowed`() {
+            val asksAboutPipes = CommandRuleMatcher(
+                CommandRuleDefaults.ALLOW_RULES + CommandRule("\\|\\s*head", RuleAction.ASK, "no shortened output"),
+            )
+            assertEquals(PermissionLevel.ASK, level("ls | head", asksAboutPipes))
+            assertEquals(PermissionLevel.ON, level("ls | wc -l", asksAboutPipes))
+        }
+    }
+
     @Test
     fun `a command no rule names keeps the tool's level`() {
         assertEquals(PermissionLevel.ON, level("./gradlew test", PermissionLevel.ON))

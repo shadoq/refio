@@ -92,7 +92,7 @@ class ToolsSettingsPanel(
                 row {
                     cell(prefixesComponent).align(Align.FILL).resizableColumn()
                 }.resizableRow()
-                    .rowComment("A terminal command starting with one of these words runs without a prompt, unless it chains, redirects or is blocked. Added with \"Always allow\" in the approval prompt.")
+                    .rowComment("A terminal command starting with one of these words runs without a prompt, unless it writes to a file with > or is blocked. In a chained line (&&, |, ;) every command must be approved; on Windows such a line always asks. Added with \"Always allow\" in the approval prompt.")
             }
             group("Your blocked commands") {
                 row {
@@ -105,7 +105,7 @@ class ToolsSettingsPanel(
                 row {
                     cell(allowRulesComponent).align(Align.FILL).resizableColumn()
                 }.resizableRow()
-                    .rowComment("When a terminal tool is set to Ask, a command matching one of these regular expressions runs without a prompt, in every project, if it also runs nothing else: no chaining, redirection or \$ expansion, no option that runs a program (--pre, -exec ...) or writes a file (--output), no path outside the project.")
+                    .rowComment("When a terminal tool is set to Ask, a command matching one of these regular expressions runs without a prompt, in every project, if every command of the line matches (on Windows a chained line always asks) and there is no redirection to a file, no \$ expansion, no option that runs a program (--pre, -exec ...) or writes a file (--output), no path outside the project.")
                 row {
                     cell(allowRules.error)
                     button("Restore built-in list") { allowRules.restoreBuiltIn() }

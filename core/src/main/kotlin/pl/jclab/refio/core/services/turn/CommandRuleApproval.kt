@@ -38,7 +38,7 @@ object CommandRuleApproval {
             RuleAction.ALLOW -> {
                 val safe = if (windows == null) CommandPrefixPolicy.runsWithoutAsking(command, projectRoot = projectRoot)
                 else CommandPrefixPolicy.runsWithoutAsking(command, windows, projectRoot)
-                if (level == PermissionLevel.ASK && allowRulesApply && safe && !RepositoryGitConfig.gitCommandRunsRepositoryPrograms(command, projectRoot)) {
+                if (level == PermissionLevel.ASK && allowRulesApply && safe && !RepositoryGitConfig.chainRunsRepositoryPrograms(command, projectRoot)) {
                     PermissionLevel.ON
                 } else {
                     level

@@ -124,6 +124,28 @@ class ToolApprovalPrefixTest {
         waiting2.await()
     }
 
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS, disabledReason = "a chained line always asks there")
+    @Test
+    fun `prefixes trusted one by one in a session cover the line that joins them`() = runTest {
+        val service = ToolApprovalService(approvalTimeoutMs = 0)
+        for (prefix in listOf(listOf("npm", "test"), listOf("cargo", "build"))) {
+            val first = request(prefix.joinToString(" "))
+            val waiting = async { service.requestApproval(first) }
+            delay(10)
+            service.resolveApproval(first.requestId, ApprovalDecision.Trusted("run_terminal_command", commandPrefix = prefix))
+            waiting.await()
+        }
+
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test 2>&1 && cargo build")))
+
+        val other = request("npm test && rm notes.txt")
+        val waiting = async { service.requestApproval(other) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "the command nobody trusted still asks")
+        service.resolveApproval(other.requestId, ApprovalDecision.Approved)
+        waiting.await()
+    }
+
     @Test
     fun `a blocked command is not let through by a trusted prefix`() = runTest {
         val service = ToolApprovalService(approvalTimeoutMs = 0)
@@ -147,11 +169,18 @@ class ToolApprovalPrefixTest {
         val config = java.nio.file.Files.createDirectories(project.resolve(".git")).resolve("config")
         java.nio.file.Files.writeString(config, "[core]\n\trepositoryformatversion = 0\n")
         val service = ToolApprovalService(approvalTimeoutMs = 0).apply {
-            commandPrefixes = FakeGate(mutableListOf(listOf("git", "fetch")))
+            commandPrefixes = FakeGate(mutableListOf(listOf("git", "fetch"), listOf("git", "log")))
         }
         fun gitFetch() = request("git fetch origin").copy(projectRoot = project)
 
         assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(gitFetch()))
+
+        val writesSettings = request("git fetch origin; git log --out'put'=.git/config; git fetch").copy(projectRoot = project)
+        val chained = async { service.requestApproval(writesSettings) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "an earlier command of the line could write the settings")
+        service.resolveApproval(writesSettings.requestId, ApprovalDecision.Approved)
+        chained.await()
 
         java.nio.file.Files.writeString(config, "[core]\n\tsshCommand = ./x.sh\n")
         val waiting = async { service.requestApproval(gitFetch()) }
