@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long turns no longer outgrow the context window after the model writes a large file: the length that decides when a conversation is summarized now counts the arguments of tool calls, a call is summarized together with its result instead of being kept for good, and a summary is not written while it would free next to nothing.
 
 ### Security
+- IntelliJ: opening an earlier session or saving the current one no longer switches off the no-egress mode set in Settings. Opening a session saved with no-egress on now really blocks the network, where before it was only shown as on; it then stays on until you switch it off in Settings.
 - TUI: `--no-egress` and Ctrl+N now block network traffic. Before, they only changed the status. If you had switched the block on with Ctrl+N, switch it on again.
 - Terminal commands: an option or a path outside the project hidden in quotes or escapes (`rg "--pre" ...`, `./.''./file`) no longer runs without asking. On Windows the check also follows PowerShell's own rules and the arguments that the Unix tools of Git for Windows expand themselves (`.?/file`, `@file`).
 - `check_code` no longer runs code from a project you have not trusted, including annotation processors and compiler plugins for `javac` and modules lying next to a checked Python file. Its compilers do not get environment variables whose names look like secrets.

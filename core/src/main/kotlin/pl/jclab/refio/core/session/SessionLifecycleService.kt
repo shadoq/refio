@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.session
 
+import pl.jclab.refio.core.security.NetworkPolicy
 import pl.jclab.refio.core.session.SessionStateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ class SessionLifecycleService(
 ) {
 
     private val logger = dualLogger("SessionLifecycleService")
+    private val networkPolicy = NetworkPolicy(configService)
     private var selectedMode: TaskMode = TaskMode.CHAT
 
     // Tracks the startup UI-state load so that user-driven lifecycle ops
@@ -84,7 +86,8 @@ class SessionLifecycleService(
 
         // Step 1: Resolve inherited settings
         val step1Start = System.currentTimeMillis()
-        val inheritedSettings = resolveSettingsForNewSession()
+        // The last session may have been saved with another network block than the one in force now.
+        val inheritedSettings = resolveSettingsForNewSession().copy(noEgressEnabled = isNoEgressInForce())
         val effectiveExecutionMode = executionMode ?: inheritedSettings.executionMode
         logger.info { "[PERF] resolveSettingsForNewSession took ${System.currentTimeMillis() - step1Start}ms" }
 
@@ -167,11 +170,11 @@ class SessionLifecycleService(
                 ?: throw IllegalArgumentException("Session not found: $sessionId")
 
             val savedSettings = parseSessionSettings(taskResponse.uiState)
-            savedSettings?.let { applySettingsToState(it) }
+            savedSettings?.let { openWithSettings(it) }
 
             val executionMode = savedSettings?.executionMode ?: loadExecutionModePreference()
             val thinkingEnabled = savedSettings?.thinkingEnabled ?: stateManager.getThinkingEnabled()
-            val noEgressEnabled = savedSettings?.noEgressEnabled ?: stateManager.getNoEgressEnabled()
+            val noEgressEnabled = isNoEgressInForce()
 
             val loadedSession = Session(
                 id = taskResponse.id,
@@ -228,11 +231,11 @@ class SessionLifecycleService(
                 ?: throw IllegalArgumentException("Session not found: $sessionId")
 
             val savedSettings = parseSessionSettings(taskResponse.uiState)
-            savedSettings?.let { applySettingsToState(it) }
+            savedSettings?.let { openWithSettings(it) }
 
             val executionMode = savedSettings?.executionMode ?: loadExecutionModePreference()
             val thinkingEnabled = savedSettings?.thinkingEnabled ?: stateManager.getThinkingEnabled()
-            val noEgressEnabled = savedSettings?.noEgressEnabled ?: stateManager.getNoEgressEnabled()
+            val noEgressEnabled = isNoEgressInForce()
 
             val session = Session(
                 id = taskResponse.id,
@@ -286,8 +289,8 @@ class SessionLifecycleService(
 
     /**
      * Push a session update to the StateFlow. When [persistSettings] is true (default),
-     * the per-session UI/general settings (model, thinking, no-egress, exec mode, ui mode)
-     * are also written to the config table — five DB roundtrips. Pass false for refreshes
+     * the per-session UI/general settings (model, exec mode, ui mode)
+     * are also written to the config table. Pass false for refreshes
      * that only carry token/cost deltas (e.g. after auto-naming) — UI settings haven't
      * changed and don't need to round-trip through the DB just to bump the token counter.
      */
@@ -566,7 +569,8 @@ class SessionLifecycleService(
             persistSessionUiState(ConfigKeys.UI_SELECTED_MODEL.key, settings.selectedModel ?: "auto")
             // Reasoning effort is owned by GENERAL_REASONING_EFFORT (Settings / coarse toggle),
             // not autosaved here, so a HIGH selection is never downgraded to the mirror boolean.
-            persistSessionUiState(ConfigKeys.GENERAL_NO_EGRESS_ENABLED.key, settings.noEgressEnabled.toString())
+            // The network block is not autosaved either: writing "off" here would undo the block the
+            // user has just switched on in Settings.
             persistSessionUiState(ConfigKeys.GENERAL_EXECUTION_MODE.key, settings.executionMode.name)
             persistSessionUiState(ConfigKeys.UI_SELECTED_MODE.key, selectedMode.name)
 
@@ -706,11 +710,27 @@ class SessionLifecycleService(
         stateManager.setNoEgressEnabled(settings.noEgressEnabled)
     }
 
+    /**
+     * Applies the settings of an earlier session the user opens. Opening a session may turn the
+     * network block on, never off: only the user switches it off. The block is written to the
+     * config because that is what [NetworkPolicy] enforces; the state only shows it.
+     */
+    private suspend fun openWithSettings(settings: SessionSettings) {
+        if (settings.noEgressEnabled) {
+            withContext(Dispatchers.IO) {
+                persistSessionUiState(ConfigKeys.GENERAL_NO_EGRESS_ENABLED.key, true.toString())
+            }
+        }
+        applySettingsToState(settings.copy(noEgressEnabled = settings.noEgressEnabled || isNoEgressInForce()))
+    }
+
+    private fun isNoEgressInForce(): Boolean = networkPolicy.isNoEgressEnabled()
+
     private fun captureCurrentSettings(currentExecutionMode: ExecutionMode): SessionSettings =
         SessionSettings(
             selectedModel = stateManager.getSelectedModel(),
             thinkingEnabled = stateManager.getThinkingEnabled(),
-            noEgressEnabled = stateManager.getNoEgressEnabled(),
+            noEgressEnabled = isNoEgressInForce(),
             executionMode = currentExecutionMode
         )
 
@@ -726,10 +746,6 @@ class SessionLifecycleService(
                 )
                 // Reasoning effort is owned by GENERAL_REASONING_EFFORT (Settings / coarse
                 // toggle), not autosaved here, so a HIGH selection is never downgraded.
-                persistSessionUiState(
-                    ConfigKeys.GENERAL_NO_EGRESS_ENABLED.key,
-                    settings.noEgressEnabled.toString(),
-                )
                 persistSessionUiState(
                     ConfigKeys.GENERAL_EXECUTION_MODE.key,
                     settings.executionMode.name,
