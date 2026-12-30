@@ -591,11 +591,11 @@ Configure the Retrieval-Augmented Generation system.
 > **Navigation default:** agentic `grep_search` / `file_search` is the primary
 > code-navigation path; vector RAG is an **opt-in aid** (best for prose/docs). Auto-indexing is
 > therefore **OFF by default** - a cold start pays no CPU/embedding cost. The `rag_search` tool
-> stays available; set `indexOnStartup` / `autoIndexOnContextBuild` to `true` to index your project.
+> stays available unless `enabled` is `false`; set `indexOnStartup` / `autoIndexOnContextBuild` to `true` to index your project.
 
 ```yaml
 rag:
-  enabled: true                  # Enable RAG features (rag_search tool stays available)
+  enabled: true                  # false: no automatic indexing, no rag_search tool, no @codebase search
   indexOnStartup: false          # OFF by default - opt in to index project at IDE startup
   autoIndexOnContextBuild: false # OFF by default - opt in to auto-index when building context
   maxFileSizeMB: 2              # Max file size for indexing

@@ -35,6 +35,9 @@ class StandaloneCodebaseContextProvider(
     override suspend fun getContextItems(query: String, extras: ContextProviderExtras): List<ContextItem> = withContext(Dispatchers.IO) {
         val searchQuery = query.trim()
         if (searchQuery.isEmpty()) return@withContext emptyList()
+        if (!configService.getTyped(ConfigKeys.RAG_ENABLED)) {
+            return@withContext listOf(errorItem("RAG is disabled in Settings, so the codebase index was not searched."))
+        }
 
         // The provider owns an HTTP engine and is built per query, so it has to be released on every
         // exit from this method - each early return used to strand a thread pool.

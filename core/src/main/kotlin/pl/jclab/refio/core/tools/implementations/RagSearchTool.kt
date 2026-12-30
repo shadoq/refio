@@ -34,8 +34,13 @@ private val logger = dualLogger("RagSearchTool")
 class RagSearchTool(
     private val ragSearchService: RagSearchService,
     private val embeddingModel: String,
-    private val projectRoot: Path
+    private val projectRoot: Path,
+    /** `rag.enabled`, read on every call so switching it in Settings applies at once. */
+    private val ragEnabled: () -> Boolean = { true }
 ) : Tool {
+
+    override val isAvailable: Boolean
+        get() = ragEnabled()
 
     override val name: String = "rag_search"
     override val description: String =
@@ -56,6 +61,9 @@ class RagSearchTool(
     }
 
     override suspend fun execute(params: Map<String, Any>): ToolResult {
+        if (!ragEnabled()) {
+            return ToolResult.error("RAG is disabled in Settings. Use grep_search or file_search instead.")
+        }
         val startTime = System.currentTimeMillis()
         try {
             val query = (params["query"] as? String)?.trim()

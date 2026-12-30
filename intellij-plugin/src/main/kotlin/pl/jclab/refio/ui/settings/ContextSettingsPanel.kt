@@ -48,6 +48,11 @@ class ContextSettingsPanel(
     private val coreManager = CoreConnectionManager.getInstance()
     private val ragProgressService = pl.jclab.refio.services.rag.RagProgressService.getInstance(project)
 
+    // RAG switches
+    private val ragEnabledCheckbox = JCheckBox("Enable RAG")
+    private val indexOnStartupCheckbox = JCheckBox("Index project on startup")
+    private val autoIndexCheckbox = JCheckBox("Index files while building context")
+
     // Index components
     private val ignorePathsTextArea: JBTextArea
     private val ignorePathsSourceLabel: JBLabel
@@ -143,10 +148,23 @@ class ContextSettingsPanel(
         bm25K1Field = JBTextField("1.5", 4)
         bm25BField = JBTextField("0.75", 4)
         setupSearchSettingsAutoSave()
+        setupRagSwitches()
 
         indexStatsLabel = JLabel("Loading statistics...")
 
         val form = settingsForm {
+            group("RAG") {
+                row {
+                    cell(ragEnabledCheckbox)
+                }.rowComment("Off: no automatic indexing, no rag_search tool and no @codebase search")
+                row {
+                    cell(indexOnStartupCheckbox)
+                }
+                row {
+                    cell(autoIndexCheckbox)
+                }
+            }
+
             group("Index status") {
                 row {
                     cell(indexStatusLabel)
@@ -474,6 +492,26 @@ class ContextSettingsPanel(
         embeddingStatusLabel.text = status
     }
 
+    // Action listeners fire on a click only, so filling the boxes from the config saves nothing.
+    private fun setupRagSwitches() {
+        listOf(
+            ragEnabledCheckbox to TypedConfigKeys.RAG_ENABLED,
+            indexOnStartupCheckbox to TypedConfigKeys.RAG_INDEX_ON_STARTUP,
+            autoIndexCheckbox to TypedConfigKeys.RAG_AUTO_INDEX_ON_CONTEXT
+        ).forEach { (checkbox, configKey) ->
+            checkbox.addActionListener {
+                val (section, key) = ConfigKeyUtil.split(configKey.key)
+                onSettingChanged(section, key, checkbox.isSelected)
+                updateRagSwitchesEnabled()
+            }
+        }
+    }
+
+    private fun updateRagSwitchesEnabled() {
+        indexOnStartupCheckbox.isEnabled = ragEnabledCheckbox.isSelected
+        autoIndexCheckbox.isEnabled = ragEnabledCheckbox.isSelected
+    }
+
     private fun setupSearchSettingsAutoSave() {
         val changeListener = object : DocumentListener {
             override fun insertUpdate(e: DocumentEvent?) = onSearchSettingsChanged()
@@ -587,6 +625,9 @@ class ContextSettingsPanel(
                 val router = coreManager.getOrCreateProjectRouter(java.nio.file.Paths.get(projectPath))
                 val configService = router.configService
 
+                val ragEnabled = configService.getTyped(TypedConfigKeys.RAG_ENABLED)
+                val indexOnStartup = configService.getTyped(TypedConfigKeys.RAG_INDEX_ON_STARTUP)
+                val autoIndex = configService.getTyped(TypedConfigKeys.RAG_AUTO_INDEX_ON_CONTEXT)
                 val threshold = configService.getTyped(TypedConfigKeys.RAG_SEARCH_SIMILARITY_THRESHOLD)
                 val topK = configService.getTyped(TypedConfigKeys.RAG_SEARCH_TOP_K)
                 val hybridEnabled = configService.getTyped(TypedConfigKeys.RAG_SEARCH_HYBRID_ENABLED)
@@ -595,6 +636,10 @@ class ContextSettingsPanel(
 
                 SwingUtilities.invokeLater {
                     isLoadingSearchSettings = true
+                    ragEnabledCheckbox.isSelected = ragEnabled
+                    indexOnStartupCheckbox.isSelected = indexOnStartup
+                    autoIndexCheckbox.isSelected = autoIndex
+                    updateRagSwitchesEnabled()
                     ragSearchThresholdField.text = threshold.toString()
                     ragSearchTopKField.text = topK.toString()
                     ragSearchSemanticWeightField.text = semanticWeight.toString()

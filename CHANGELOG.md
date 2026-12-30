@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- IntelliJ: Settings > Context has switches for RAG, indexing on startup and indexing while building context.
 - Model definitions on Ollama: D3.1 Nano and pplx-decider-flash (decision models for the completion judge), LFM3-VL, LFM3-Omni and LFM3-Audio.
 - Reasoning effort has two stronger levels, XHIGH and MAX: in Settings, `/effort` and Ctrl+T, `general.reasoningEffort`, and `reasoning_effort` of a subagent. A model without them gets its strongest level.
 - Model definitions: Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium; on Ollama Muse Glimmer 1.5, Mistral 5 Nano and Flash, MolmoWeb2, Molmo3, Nemotron 3.5 Decision and EmbeddingGemma Biomed; about 30 current models on OpenRouter.
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `agent.plan_in_final_message` (off by default, not measured yet) sends the agent's plan at the end of the request instead of in the system prompt, so a local server does not read the whole conversation again after every finished step.
 
 ### Changed
+- IntelliJ: shorter provider descriptions in Settings > Providers.
 - Fewer approval prompts for terminal commands on Linux and macOS: a line that chains commands runs without asking when each of them is approved or on the list of allowed ones, also with `2>&1`, `/dev/null`, a `cd` inside the project, or `nohup`, `timeout`, `time`, `nice` and `stdbuf` in front. With `npm test` approved, `cd app && npm test 2>&1 | tail -5` no longer asks; `ls | head` does not ask either. One command nobody approved still makes the whole line ask.
 - Headless `--auto-approve`: the pattern has to match from the program name on, not anywhere in the command, so `python3` no longer approves `curl https://x python3`. A pattern that relied on matching a word later in the command has to name the program.
 - Infergenic: the context size you set in Refio is now sent with every request and wins over the daemon's own setting, like `num_ctx` for Ollama. Before, it was only used when the daemon gave none. With no size set, the daemon still decides; a daemon too old for this keeps its own window.
@@ -51,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check_code` skips the project build once a build file changed since the project was opened, and says which one: such a build would run what the agent wrote there without your approval. Run it through the terminal instead.
 
 ### Fixed
+- `rag.enabled: false` now also takes away the `rag_search` tool and the `@codebase` search. Before, it only stopped automatic indexing.
+- IntelliJ: two settings changed right after each other are both saved. Before, the first one could be lost, and of the RAG search settings only the last was saved.
 - IntelliJ: when two providers serve a model under the same name (for example Infergenic and Ollama), the model list could show one of them while file generation, the completion check and session titles used the other. The list now shows the model and provider really in use, also after opening a session from the history, and a model picked while the list loads is no longer lost. With "Auto" chosen the list shows Auto.
 - IntelliJ: an image attached to a PLAN or AGENT message is shown under the sent message, and an image attached while the agent runs is sent with the queued message instead of only its path.
 - Images with an Infergenic model: Infergenic accepts text only, so Refio now says that the image was not sent, and the model gets its file path. Before, the image was dropped without a word.

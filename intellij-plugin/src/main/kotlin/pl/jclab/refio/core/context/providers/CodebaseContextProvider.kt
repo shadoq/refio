@@ -14,6 +14,7 @@ import pl.jclab.refio.core.services.OpenAIEmbeddingProvider
 import pl.jclab.refio.core.services.OllamaEmbeddingProvider
 import pl.jclab.refio.core.services.rag.RagSearchConfig
 import pl.jclab.refio.core.utils.AiIgnoreMatcher
+import pl.jclab.refio.services.core.CoreConnectionManager
 import pl.jclab.refio.core.logging.dualLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,6 +69,17 @@ class CodebaseContextProvider : BaseContextProvider() {
         }
 
         logger.debug { "Codebase search query: $searchQuery" }
+
+        if (!isRagEnabled(extras)) {
+            return@withContext listOf(
+                ContextItem(
+                    description = "RAG Disabled",
+                    content = "RAG is disabled in Settings, so the codebase index was not searched.",
+                    name = "Codebase Search",
+                    uri = ContextUri(type = "error", value = "rag-disabled")
+                )
+            )
+        }
 
         // The provider owns an HTTP engine and is built per query, so it has to be released on every
         // exit from this method - each early return used to strand a thread pool.
@@ -246,6 +258,17 @@ class CodebaseContextProvider : BaseContextProvider() {
         } finally {
             runCatching { embeddingProvider?.close() }
         }
+    }
+
+    /** The project may switch RAG off for itself, so its own settings decide, not only the user's. */
+    private fun isRagEnabled(extras: ContextProviderExtras): Boolean {
+        val root = extras.workspacePath.ifBlank { (extras.project as? Project)?.basePath.orEmpty() }
+        val config = if (root.isBlank()) {
+            configService
+        } else {
+            CoreConnectionManager.getInstance().getOrCreateProjectRouter(Paths.get(root)).configService
+        }
+        return config.getTyped(ConfigKeys.RAG_ENABLED)
     }
 
     private fun resolveIgnoreMatcher(projectRoot: Path): AiIgnoreMatcher {
