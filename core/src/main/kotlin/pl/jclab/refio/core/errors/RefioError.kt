@@ -74,6 +74,17 @@ sealed class RefioError(
         val originalCause: Throwable? = null
     ) : RefioError("LLM error from $provider/$model: ${originalCause?.message ?: "unknown error"}", originalCause)
 
+    /**
+     * The server accepted the request and the generation then failed or broke off. The model may
+     * have done the work already, so the same request is never sent again automatically.
+     */
+    data class LLMGenerationFailed(
+        val provider: String,
+        val model: String,
+        val reason: String,
+        val originalCause: Throwable? = null
+    ) : RefioError("Generation failed on $provider/$model: $reason", originalCause)
+
     data class ProviderNotConfigured(
         val provider: String,
         val key: String

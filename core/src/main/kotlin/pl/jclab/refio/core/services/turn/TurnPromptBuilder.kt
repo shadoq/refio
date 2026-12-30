@@ -1058,7 +1058,7 @@ $stickyRequirements
         val lastUser = messages.indexOfLast { it.role == "user" && !it.turnReminder }
         return if (lastUser >= 0) messages.mapIndexed { i, msg ->
             if (i > lastUser && i < messages.lastIndex - 3 && msg.role == "tool" && msg.content.length > 800)
-                LLMMessage("tool", msg.content.take(400) + "\n[older result shortened]\n" + msg.content.takeLast(250), toolName = msg.toolName)
+                LLMMessage("tool", msg.content.take(400) + "\n[older result shortened]\n" + msg.content.takeLast(250), toolName = msg.toolName, toolCallId = msg.toolCallId)
             else msg
         } else messages
     }

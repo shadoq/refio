@@ -64,6 +64,7 @@ internal object ConfigYamlEmitter {
                 infergenic.endpoint?.let { sb.appendLine("    endpoint: \"$it\"") }
                 infergenic.apiKey?.let { sb.appendLine("    apiKey: \"$it\"") }
                 infergenic.contextSize?.let { sb.appendLine("    contextSize: $it") }
+                infergenic.api?.let { sb.appendLine("    api: $it") }
             }
             providers.genericOpenai?.let { gen ->
                 sb.appendLine("  generic_openai:")

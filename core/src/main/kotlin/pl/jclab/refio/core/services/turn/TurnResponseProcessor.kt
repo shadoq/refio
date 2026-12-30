@@ -36,6 +36,8 @@ class TurnResponseProcessor(
      * First checks native thinking field, then attempts to extract from JSON.
      */
     fun resolveAssistantThinking(response: LLMResponse): String? {
+        // Stored thinking is shown again later and can be replayed to a model; this kind must not be.
+        if (response.thinkingIsDisplayOnly) return null
         val nativeThinking = response.thinking?.takeIf { it.isNotBlank() }
         if (nativeThinking != null) return nativeThinking
 

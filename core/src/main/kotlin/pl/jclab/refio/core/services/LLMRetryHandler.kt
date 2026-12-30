@@ -246,6 +246,9 @@ class LLMRetryHandler(
         if (e is RefioError.LLMAuthentication) return false
         if (e is RefioError.ProviderNotConfigured) return false
 
+        // The server had started on the answer: another attempt would be a second generation.
+        if (e is RefioError.LLMGenerationFailed) return false
+
         // A tool-template parse failure is a 500, and a plain 500 is retryable - but this one is
         // deterministic for the same request, so every attempt reproduces it. Three retries with
         // backoff buy nothing and delay the turn's own fallback onto the text contract, which is

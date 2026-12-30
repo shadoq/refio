@@ -98,6 +98,12 @@ abstract class OpenAICompatibleAdapter(
      */
     protected open fun onStreamRawChunk(chunk: com.google.gson.JsonObject) = Unit
 
+    /**
+     * Whether `reasoning_content` is reported as thinking and nothing else. By default it is only
+     * read when the answer itself is empty, and then becomes the answer.
+     */
+    protected open val reasoningIsThinking: Boolean = false
+
     /** Rate-limit retry hook (Z.AI). Default: no retry. */
     protected open suspend fun <T> executeWithRateLimitRetry(endpoint: String, block: suspend () -> T): T = block()
 
@@ -206,7 +212,7 @@ abstract class OpenAICompatibleAdapter(
         }.getOrDefault(ProviderErrorPayload(message = rawBody))
     }
 
-    final override suspend fun chat(
+    override suspend fun chat(
         messages: List<LLMMessage>,
         systemMessages: List<String>,
         maxTokens: Int?,
@@ -221,16 +227,7 @@ abstract class OpenAICompatibleAdapter(
             throw RefioError.ProviderNotConfigured(providerName, "api_key")
         }
         val requestMessages = OpenAICompatibleHelpers.buildMessages(this, systemMessages, messages)
-        val configLimit = configService?.getTyped(ConfigKeys.MAX_OUTPUT_SIZE, taskId)
-            ?: ConfigKeys.MAX_OUTPUT_SIZE.default
-        val effectiveMaxTokens = OpenAICompatibleHelpers.resolveEffectiveMaxTokens(
-            requested = maxTokens,
-            configLimit = configLimit,
-            modelLimit = ModelDefinitions.getDefinition(providerName, model)?.maxOutputTokens,
-            providerTag = providerTag,
-            model = model,
-            log = { logger.warn(it) }
-        )
+        val effectiveMaxTokens = effectiveMaxTokens(maxTokens)
         val requestId = UUID.randomUUID().toString()
         val logPrefix = "[$providerTag][$requestId]"
 
@@ -260,6 +257,16 @@ abstract class OpenAICompatibleAdapter(
             throw RefioError.LLMTimeout(providerName, model, timeoutMs, e)
         }
     }
+
+    /** The reply limit to send: the caller's or the configured one, within the model's own limit. */
+    protected fun effectiveMaxTokens(requested: Int?): Int = OpenAICompatibleHelpers.resolveEffectiveMaxTokens(
+        requested = requested,
+        configLimit = configService?.getTyped(ConfigKeys.MAX_OUTPUT_SIZE, taskId) ?: ConfigKeys.MAX_OUTPUT_SIZE.default,
+        modelLimit = ModelDefinitions.getDefinition(providerName, model)?.maxOutputTokens,
+        providerTag = providerTag,
+        model = model,
+        log = { logger.warn(it) }
+    )
 
     protected open suspend fun executeStandard(
         baseUrl: String,
@@ -318,7 +325,7 @@ abstract class OpenAICompatibleAdapter(
             // Some reasoning models (e.g. GLM via Z.AI, DeepSeek) put the whole answer in
             // `reasoning_content` and leave `content` empty. Recover it as the response text
             // when there is no content and no tool_calls, so the turn isn't fed a blank reply.
-            val content = if (rawContent.isNotBlank() || message["tool_calls"] != null) {
+            val content = if (reasoningIsThinking || rawContent.isNotBlank() || message["tool_calls"] != null) {
                 rawContent
             } else {
                 (message["reasoning_content"] as? String)?.takeIf { it.isNotBlank() }
@@ -329,6 +336,11 @@ abstract class OpenAICompatibleAdapter(
                 ToolCallContentNormalizer.fromOpenAiToolCalls(message["tool_calls"])
             } else {
                 null
+            }
+            val thinking = (message["reasoning_content"] as? String)?.takeIf { reasoningIsThinking && it.isNotBlank() }
+            // Reasoning reported as thinking is for showing only and stays out of the logs.
+            val loggedResponse = if (thinking == null) rawResponse else {
+                rawResponse + ("choices" to choices.map { it + ("message" to (message - "reasoning_content")) })
             }
             val toolsWereRequested = requestBody.containsKey("tools")
             // When tools were requested, always return a list (possibly empty) so AgentTurnLoop
@@ -347,7 +359,7 @@ abstract class OpenAICompatibleAdapter(
                 model = model,
                 endpoint = endpoint,
                 requestJson = requestJson,
-                responseJson = gson.toJson(rawResponse),
+                responseJson = gson.toJson(loggedResponse),
                 httpStatus = httpStatus,
                 inputTokens = usage.inputTokens,
                 outputTokens = usage.outputTokens,
@@ -365,8 +377,10 @@ abstract class OpenAICompatibleAdapter(
                 provider = provider,
                 cost = estimateCost(usage),
                 finishReason = firstChoice["finish_reason"] as? String,
-                rawResponse = rawResponse,
+                rawResponse = loggedResponse,
                 nativeToolCalls = nativeToolCalls,
+                thinking = thinking,
+                thinkingIsDisplayOnly = thinking != null,
             )
         } catch (e: RefioError) {
             logger.apiError(
@@ -413,6 +427,7 @@ abstract class OpenAICompatibleAdapter(
         logPrefix: String,
     ): LLMResponse {
         val contentBuilder = StringBuilder()
+        val thinkingBuilder = StringBuilder()
         val toolCallAccumulator = ToolCallContentNormalizer.OpenAiStreamingToolCallAccumulator()
         var httpStatus: Int? = null
         var finalFinishReason: String? = null
@@ -484,6 +499,10 @@ abstract class OpenAICompatibleAdapter(
                                     }
                                 }
                                 onStreamRawChunk(chunk)
+                            },
+                            onReasoning = if (!reasoningIsThinking) null else { thought ->
+                                thinkingBuilder.append(thought)
+                                onStreamChunk(StreamChunk(delta = "", thinking = thought))
                             },
                         )
                     }
@@ -557,6 +576,8 @@ abstract class OpenAICompatibleAdapter(
                 finishReason = finalFinishReason,
                 rawResponse = mapOf("content" to contentBuilder.toString()),
                 nativeToolCalls = streamNativeToolCalls,
+                thinking = thinkingBuilder.toString().takeIf { it.isNotBlank() },
+                thinkingIsDisplayOnly = thinkingBuilder.isNotBlank(),
             )
         } catch (e: RefioError) {
             logger.apiError(

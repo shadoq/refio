@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Infergenic: a live preview of the model's thinking in the TUI and IntelliJ, apart from the answer. The setting `providers.infergenic.infergenic_api` (`responses`, or `chat_completions` for an old daemon) chooses the route.
 - IntelliJ: Settings > Context has switches for RAG, indexing on startup and indexing while building context.
 - Model definitions on Ollama: D3.1 Nano and pplx-decider-flash (decision models for the completion judge), LFM3-VL, LFM3-Omni and LFM3-Audio.
 - Reasoning effort has two stronger levels, XHIGH and MAX: in Settings, `/effort` and Ctrl+T, `general.reasoningEffort`, and `reasoning_effort` of a subagent. A model without them gets its strongest level.
@@ -29,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `agent.plan_in_final_message` (off by default, not measured yet) sends the agent's plan at the end of the request instead of in the system prompt, so a local server does not read the whole conversation again after every finished step.
 
 ### Changed
+- Infergenic: text is generated through `/v1/responses`; a daemon without that route is still used through `/v1/chat/completions`. Reasoning levels XHIGH and MAX are sent as `xhigh` instead of `high`, and a level the daemon lacks is an error instead of a silent change.
 - IntelliJ: shorter provider descriptions in Settings > Providers.
 - Fewer approval prompts for terminal commands on Linux and macOS: a line that chains commands runs without asking when each of them is approved or on the list of allowed ones, also with `2>&1`, `/dev/null`, a `cd` inside the project, or `nohup`, `timeout`, `time`, `nice` and `stdbuf` in front. With `npm test` approved, `cd app && npm test 2>&1 | tail -5` no longer asks; `ls | head` does not ask either. One command nobody approved still makes the whole line ask.
 - Headless `--auto-approve`: the pattern has to match from the program name on, not anywhere in the command, so `python3` no longer approves `curl https://x python3`. A pattern that relied on matching a word later in the command has to name the program.
@@ -53,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check_code` skips the project build once a build file changed since the project was opened, and says which one: such a build would run what the agent wrote there without your approval. Run it through the terminal instead.
 
 ### Fixed
+- Infergenic: tool calls and their results are sent back to the model as calls and results with their ids, not as plain text; thinking no longer ends up as the answer when the model wrote nothing else.
 - `rag.enabled: false` now also takes away the `rag_search` tool and the `@codebase` search. Before, it only stopped automatic indexing.
 - IntelliJ: two settings changed right after each other are both saved. Before, the first one could be lost, and of the RAG search settings only the last was saved.
 - IntelliJ: when two providers serve a model under the same name (for example Infergenic and Ollama), the model list could show one of them while file generation, the completion check and session titles used the other. The list now shows the model and provider really in use, also after opening a session from the history, and a model picked while the list loads is no longer lost. With "Auto" chosen the list shows Auto.

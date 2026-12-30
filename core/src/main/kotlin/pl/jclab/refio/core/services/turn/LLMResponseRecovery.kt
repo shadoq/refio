@@ -64,7 +64,7 @@ class LLMResponseRecovery(private val toolCallParser: ToolCallParser) {
 
         // Fallback 1: recover the JSON envelope from `thinking`. Accept it if it parses to tool
         // calls OR its trimmed form starts with `{` (a final-response envelope without `actions`).
-        val thinking = response.thinking
+        val thinking = response.thinking.takeUnless { response.thinkingIsDisplayOnly }
         val looksLikeEnvelope = thinking?.trim().orEmpty().startsWith("{")
         val recoveredFromThinking = if (!thinking.isNullOrBlank()) {
             runCatching { toolCallParser.extractToolCalls(thinking, mode, profileOverrides) }

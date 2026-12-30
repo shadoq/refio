@@ -225,11 +225,19 @@ class ProvidersSettingsPanel(
                         key = "infergenic_context_size",
                         defaultValue = DEFAULT_CONTEXT_SIZE.toString(),
                         dropdownOptions = ContextSizeOptions.INFERGENIC
+                    ),
+                    ProviderField(
+                        label = "API",
+                        type = FieldType.DROPDOWN,
+                        key = "infergenic_api",
+                        defaultValue = "responses",
+                        dropdownOptions = listOf("responses", "chat_completions")
                     )
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
                 description = "Infergenic daemon, started outside Refio. Empty address: found automatically. " +
-                    "API key: only for a daemon on another machine."
+                    "API key: only for a daemon on another machine. " +
+                    "API: chat_completions only for an old daemon."
             )
         )
 

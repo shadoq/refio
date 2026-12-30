@@ -1005,6 +1005,17 @@ object ConfigKeys {
         yamlAccessor = { it.getInfergenicContextSize() }
     )
 
+    /**
+     * Route used to generate text: `responses` (`/v1/responses`, with a fallback to Chat Completions
+     * only for a daemon that lacks the route) or `chat_completions` for an older deployment.
+     */
+    val PROVIDER_INFERGENIC_API = ConfigKey(
+        key = "providers.infergenic.infergenic_api",
+        parser = { raw -> raw.trim().lowercase().takeIf { it in setOf("responses", "chat_completions") } },
+        default = "responses",
+        yamlAccessor = { it.getInfergenicApi() }
+    )
+
     val PROVIDER_CUSTOM_OPENAI_API_KEY = ConfigKey<String?>(
         key = "providers.generic_openai.generic_openai_api_key",
         parser = { it.takeIf { s -> s.isNotBlank() } },
@@ -1566,6 +1577,7 @@ object ConfigKeys {
             PROVIDER_INFERGENIC_ENDPOINT,
             PROVIDER_INFERGENIC_API_KEY,
             PROVIDER_INFERGENIC_CONTEXT_SIZE,
+            PROVIDER_INFERGENIC_API,
             PROVIDER_CUSTOM_OPENAI_API_KEY,
             PROVIDER_CUSTOM_OPENAI_BASE_URL,
             PROVIDER_CUSTOM_OPENAI_MODEL,

@@ -898,6 +898,8 @@ share a single native-tools wiring through `OpenAICompatibleHelpers`:
 - `parseOpenAIToolCalls(rawToolCalls)` extracts the `tool_calls` field from a chat-completions response into provider-agnostic `NativeToolCall` entries (id, name, argumentsJson).
 - The streaming path accumulates `tool_calls` deltas via `ToolCallAccumulator` and converts to `NativeToolCall` only when `tools` were actually requested in the request body.
 
+Infergenic generates through `/v1/responses` instead (`ResponsesProtocol.kt`): calls and their results travel as `function_call` and `function_call_output` items joined by `call_id` (`LLMMessage.toolCallId`), a call is returned only from a completed response, and the typed reasoning goes to `StreamChunk.thinking` and `LLMResponse.thinking` with `thinkingIsDisplayOnly`, which keeps it out of storage, logs and later prompts. A generation that failed after the daemon accepted it is `RefioError.LLMGenerationFailed`, which is never retried.
+
 ### No-Egress Mode
 
 When enabled, blocks all cloud providers:

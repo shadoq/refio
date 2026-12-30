@@ -636,7 +636,8 @@ object TuiSettingsScreen {
                 credential = true
             ),
             ProviderFieldDef("infergenic.infergenic_api_key", "API Key (daemon on another machine only)"),
-            ProviderFieldDef("infergenic.infergenic_context_size", "Context size (unset: the daemon's own)")
+            ProviderFieldDef("infergenic.infergenic_context_size", "Context size (unset: the daemon's own)"),
+            ProviderFieldDef("infergenic.infergenic_api", "API (responses, or chat_completions for an old daemon)")
         ),
         "Custom OpenAI" to listOf(
             ProviderFieldDef("generic_openai.generic_openai_base_url", "Base URL", credential = true),

@@ -193,6 +193,7 @@ class HierarchicalConfigLoader private constructor(
     fun getInfergenicEndpoint(): String? = getConfig().providers?.infergenic?.endpoint
     fun getInfergenicApiKey(): String? = getConfig().providers?.infergenic?.apiKey
     fun getInfergenicContextSize(): Int? = getConfig().providers?.infergenic?.contextSize
+    fun getInfergenicApi(): String? = getConfig().providers?.infergenic?.api
     fun getGenericOpenAIApiKey(): String? = getConfig().providers?.genericOpenai?.apiKey
     fun getGenericOpenAIBaseUrl(): String? = getConfig().providers?.genericOpenai?.baseUrl
     fun getGenericOpenAIModel(): String? = getConfig().providers?.genericOpenai?.model

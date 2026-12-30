@@ -127,6 +127,8 @@ internal object OpenAICompatibleHelpers {
         checkCancelled: () -> Boolean = { false },
         onRawChunk: ((JsonObject) -> Unit)? = null,
         onToolCallDelta: ((pl.jclab.refio.core.llm.NativeToolCallDelta) -> Unit)? = null,
+        /** Takes `reasoning_content` as it comes; without it that text is only the fallback answer. */
+        onReasoning: ((String) -> Unit)? = null,
     ): String? {
         var finishReason: String? = null
         var anyContentEmitted = false
@@ -137,6 +139,7 @@ internal object OpenAICompatibleHelpers {
         // (e.g. GLM via Z.AI, DeepSeek) stream the whole answer in reasoning_content with an
         // empty content channel. Only surfaced if no content delta ever arrives.
         val reasoningFallback = StringBuilder()
+        var anyReasoning = false
         while (!channel.isClosedForRead) {
             if (checkCancelled()) {
                 finishReason = "cancelled"
@@ -182,7 +185,12 @@ internal object OpenAICompatibleHelpers {
                 anyContentEmitted = true
                 onContent(it)
             }
-            if (!anyContentEmitted) {
+            if (onReasoning != null) {
+                delta.stringField("reasoning_content")?.takeIf { it.isNotEmpty() }?.let {
+                    anyReasoning = true
+                    onReasoning(it)
+                }
+            } else if (!anyContentEmitted) {
                 delta.stringField("reasoning_content")?.takeIf { it.isNotEmpty() }
                     ?.let { reasoningFallback.append(it) }
             }
@@ -197,7 +205,7 @@ internal object OpenAICompatibleHelpers {
         // Record the cut-off rather than failing: the partial answer is still worth returning, but
         // the caller must be able to tell it apart from a model that simply finished in prose. A
         // stream that produced nothing at all stays null - the empty response is handled upstream.
-        if (!sawTerminator && finishReason == null && (anyContentEmitted || reasoningFallback.isNotEmpty())) {
+        if (!sawTerminator && finishReason == null && (anyContentEmitted || anyReasoning || reasoningFallback.isNotEmpty())) {
             return StreamFinishReason.TRUNCATED
         }
         return finishReason

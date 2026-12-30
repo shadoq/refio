@@ -222,6 +222,7 @@ providers:
     endpoint: "http://127.0.0.1:8737"   # Optional; empty = INFERGENIC_ADDR, then <INFERGENIC_ROOT or ~/.infergenic>/daemon.addr, then http://127.0.0.1:8737
     apiKey: ""                   # Only for a daemon on another machine with network access and a key
     contextSize: 65536           # Sent with every request; leave it out to use the daemon's own context_tokens
+    api: responses               # responses (default) or chat_completions, only for an old daemon
 
   generic_openai:                # Any OpenAI-compatible server (llama.cpp, vLLM, ...)
     baseUrl: "http://localhost:8080/v1"
@@ -234,6 +235,10 @@ providers:
 The Ollama endpoint is shared by chat/completions and embeddings and can be configured in Settings -> Providers.
 
 **Infergenic.** A context size you set (`infergenic_context_size`) is sent with every chat request as `context_tokens`, like `num_ctx` for Ollama, and wins over the daemon's own setting; the daemon loads the model again when it holds another window. With no size set, the daemon's own `context_tokens` decides, which Refio reads from `GET /api/v1/config` when it lists models. A daemon too old to know the field refuses it once; Refio then goes on without it, uses the daemon's own window and says so in the log. Refio never starts or stops the daemon; start it with `infergenic start` or Infergenic Studio, and a turn that cannot reach it says so. Embeddings: `models.embedding_model: infergenic/nomic-embed-text:latest`. Under no-egress, Infergenic (chat and embeddings) is allowed only when its address resolves to loopback (127.0.0.1, ::1, localhost), unlike Ollama and LM Studio, which may also be on 10/8 or 192.168/16. Its address and key are never taken from the project file.
+
+**Infergenic: how text is generated.** Refio uses the daemon's `POST /v1/responses`, which reports the model's thinking apart from the answer. While the model thinks you see a live preview in the TUI and in the IDE; the answer has only the answer. The thinking is not saved with the conversation, not written to the logs and not sent back to a model. Reasoning levels: OFF is sent as `none`, LOW, MEDIUM, HIGH and XHIGH under their own names, MAX as `xhigh`; with no level chosen the model's template decides. A daemon or model without the chosen level refuses the request and Refio names the level; it does not lower it. A refused, failed, cut off or cancelled generation is not started again, except when the daemon's queue was full.
+
+A daemon without the route (it answers "no such route", before any work) is used through `/v1/chat/completions` until the model list is refreshed. To use that route always, set `providers.infergenic.infergenic_api` to `chat_completions` (Settings > Providers, TUI settings, or `--config providers.infergenic.infergenic_api=chat_completions`). Some daemon versions take `context_tokens` only on `/v1/chat/completions`: with those, set the window in the daemon (`infergenic config set context_tokens=65536`).
 
 Two concurrency limits have no YAML mapping and are set as store keys (for example `--config providers.max_concurrent=2`): `providers.max_concurrent` (default `4`) caps simultaneous requests to one cloud provider, and `providers.ollama_max_concurrent` (default `1`) caps simultaneous requests per Ollama endpoint.
 
