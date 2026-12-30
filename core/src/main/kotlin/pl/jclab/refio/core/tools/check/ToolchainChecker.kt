@@ -23,8 +23,10 @@ private val logger = dualLogger("ToolchainChecker")
  *
  * A project build (Gradle, Maven, Cargo, Go modules, tsc with a tsconfig) wins over checking a
  * single file, because only the build knows the classpath and the other files. A file outside any
- * build is checked alone (gcc/g++ -fsyntax-only, javac, rustc, go vet, node --check, py_compile,
- * kotlinc). The verdict comes from the exit code, never from searching the output for "error".
+ * build is checked alone (gcc/g++ -fsyntax-only, javac, rustc, go vet, node --check, py_compile).
+ * Kotlin files outside any build are compiled together, and when that fails once more with the
+ * project's other Kotlin files, because kotlinc knows only the files it is given. The verdict comes
+ * from the exit code, never from searching the output for "error".
  *
  * A project build runs the build definition files, which the agent can edit without the approval a
  * terminal command asks for. So once any of them differs from what it was when the project was
@@ -58,13 +60,16 @@ class ToolchainChecker(
     private fun tempDir(): Path = newTempDir().also { synchronized(tempDirs) { tempDirs.add(it) } }
 
     /** One command to run, in [workingDir], covering [files] (project-relative, '/' separated). */
-    internal data class Plan(val label: String, val command: String, val workingDir: Path, val files: List<String>)
+    internal data class Plan(val label: String, val command: String, val workingDir: Path, val files: List<String>) {
+        /** The command as named in a report; one that lists many files would fill it. */
+        val shownCommand: String get() = if (command.length > MAX_SHOWN_COMMAND) command.take(MAX_SHOWN_COMMAND) + "..." else command
+    }
 
     fun check(files: List<String>, timeoutSeconds: Int): List<CheckStepResult> {
         val root = projectRoot.toAbsolutePath().normalize()
         val (plans, unplanned) = plan(files)
         val results = try {
-            plans.map { run(it, timeoutSeconds) }.toMutableList()
+            plans.map { if (it.label == KOTLINC) runKotlinc(it, timeoutSeconds) else run(it, timeoutSeconds) }.toMutableList()
         } finally {
             synchronized(tempDirs) {
                 tempDirs.forEach { it.toFile().deleteRecursively() }
@@ -81,6 +86,7 @@ class ToolchainChecker(
         val root = projectRoot.toAbsolutePath().normalize()
         val plans = linkedMapOf<Pair<String, Path>, Plan>()
         val unplanned = mutableListOf<Pair<String, String>>()
+        val kotlinFiles = mutableListOf<String>()
         val trusted = projectTrusted()
         val changed by lazy { changedBuildFiles(root) }
 
@@ -128,8 +134,7 @@ class ToolchainChecker(
                             quote(tempDir().toString()).let { out ->
                                 addTo("javac", "${invoke("javac")} -proc:none -processorpath $out -d $out ${quote(absolute.toString())}", root, file)
                             }
-                        ext == "kt" && isOnPath("kotlinc") ->
-                            addTo("kotlinc", "${invoke("kotlinc")} -d ${quote(tempDir().toString())} ${quote(absolute.toString())}", root, file)
+                        ext == "kt" && isOnPath(KOTLINC) -> kotlinFiles += file
                         ext == "kts" -> unplanned += file to "a Gradle script outside a Gradle build"
                         else -> unplanned += file to "no build file and no ${if (ext == "java") "javac" else "kotlinc"} on PATH"
                     }
@@ -189,14 +194,72 @@ class ToolchainChecker(
                 else -> unplanned += file to "no compiler step for this file type"
             }
         }
-        return plans.values.toList() to unplanned
+        val kotlinPlan = kotlinFiles.takeIf { it.isNotEmpty() }
+            ?.let { Plan(KOTLINC, kotlincCommand(it.map { file -> root.resolve(file).normalize() }), root, it) }
+        return (plans.values + listOfNotNull(kotlinPlan)) to unplanned
     }
 
-    private fun run(plan: Plan, timeoutSeconds: Int): CheckStepResult {
+    private fun kotlincCommand(sources: List<Path>) =
+        "${invoke(KOTLINC)} -d ${quote(tempDir().toString())} ${sources.joinToString(" ") { quote(it.toString()) }}"
+
+    /**
+     * Compiles the files of [plan], and when that fails, compiles them again with the project's other
+     * Kotlin files: a name declared in a file nobody asked to check is not an error. What the other
+     * files get wrong themselves is not reported as a problem of the checked ones.
+     */
+    private fun runKotlinc(plan: Plan, timeoutSeconds: Int): CheckStepResult =
+        run(plan, timeoutSeconds) { output, note ->
+            val checked = plan.files.map { plan.workingDir.resolve(it).normalize() }
+            val others = kotlinFilesOutsideBuilds(plan.workingDir) - checked.toSet()
+            fun undecided(why: String) = CheckStepResult.notChecked(
+                plan.label, plan.files, "$why; compiled without them: ${errorLines(output).take(MAX_LISTED_ERRORS).joinToString("; ") { it.trim() }}",
+            )
+            when {
+                others.isEmpty() -> errors(plan, output, note)
+                others.size > MAX_OTHER_SOURCES -> undecided("the project has ${others.size} other Kotlin files and no build to compile them with")
+                else -> run(plan.copy(command = kotlincCommand(checked + others)), timeoutSeconds) { together, togetherNote ->
+                    val own = errorLines(together, plan)
+                    if (own.isEmpty()) {
+                        undecided("other Kotlin files of the project do not compile")
+                    } else {
+                        CheckStepResult(plan.label, plan.files, CheckStatus.ERRORS, problems(plan, own), note = togetherNote)
+                    }
+                }
+            }
+        }
+
+    /** Kotlin sources under [root] that no Gradle or Maven build covers, without tool and output folders. */
+    private fun kotlinFilesOutsideBuilds(root: Path): List<Path> {
+        // Walked from the real folder: a project opened through a link would be seen as one file.
+        val real = runCatching { root.toRealPath() }.getOrDefault(root)
+        val found = mutableListOf<Path>()
+        Files.walkFileTree(real, emptySet(), MAX_BUILD_FILE_DEPTH, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (dir == real) return FileVisitResult.CONTINUE
+                val skipped = dir.fileName.toString() == "node_modules" || isToolOrOutputFolder(real, dir) || JVM_BUILD_FILES.any { exists(dir, it) }
+                return if (skipped) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (attrs.isRegularFile && file.fileName.toString().endsWith(".kt")) found.add(root.resolve(real.relativize(file).toString()))
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+        })
+        return found.sorted()
+    }
+
+    /** Runs [plan]; [onErrors] turns the output of a failed command and the note about it into the result. */
+    private fun run(
+        plan: Plan,
+        timeoutSeconds: Int,
+        onErrors: (output: String, note: String) -> CheckStepResult = { output, note -> errors(plan, output, note) },
+    ): CheckStepResult {
         val step = plan.label
         val rule = commandRuleMatcher.match(plan.command)
         if (rule.action == RuleAction.BLOCK) {
-            return CheckStepResult.notChecked(step, plan.files, "command blocked by a security rule: ${plan.command}")
+            return CheckStepResult.notChecked(step, plan.files, "command blocked by a security rule: ${plan.shownCommand}")
         }
         // The rule above judges the build command itself; a wrapper without its exec bit then runs through sh.
         val launch = WrapperScriptLauncher.launch(plan.command, plan.workingDir.toFile(), isWindows)
@@ -208,22 +271,25 @@ class ToolchainChecker(
         val execution = try {
             runner.run(launch.command, plan.workingDir.toFile(), timeoutSeconds)
         } catch (e: IOException) {
-            return CheckStepResult.notChecked(step, plan.files, "could not start '${plan.command}': ${e.message}")
+            return CheckStepResult.notChecked(step, plan.files, "could not start '${plan.shownCommand}': ${e.message}")
         }
         if (execution.timedOut) {
-            return CheckStepResult.notChecked(step, plan.files, "'${plan.command}' did not finish within $timeoutSeconds s")
+            return CheckStepResult.notChecked(step, plan.files, "'${plan.shownCommand}' did not finish within $timeoutSeconds s")
         }
         if (execution.exitCode == 0) {
             return CheckStepResult.of(step, plan.files, emptyList())
         }
-        val lines = errorLines(execution.output)
-        val problems = lines.map { CodeProblem(file = plan.files.singleOrNull() ?: "", line = null, column = null, message = it) }
-            .ifEmpty {
-                listOf(CodeProblem("", null, null, "'${plan.command}' exited with code ${execution.exitCode}"))
-            }
-        val note = listOfNotNull("exit code ${execution.exitCode}", launch.note).joinToString("; ")
-        return CheckStepResult(step, plan.files, CheckStatus.ERRORS, problems, note = note)
+        return onErrors(execution.output, listOfNotNull("exit code ${execution.exitCode}", launch.note).joinToString("; "))
     }
+
+    private fun errors(plan: Plan, output: String, note: String): CheckStepResult {
+        val problems = problems(plan, errorLines(output))
+            .ifEmpty { listOf(CodeProblem("", null, null, "'${plan.shownCommand}' failed: $note")) }
+        return CheckStepResult(plan.label, plan.files, CheckStatus.ERRORS, problems, note = note)
+    }
+
+    private fun problems(plan: Plan, lines: List<String>) =
+        lines.map { CodeProblem(file = plan.files.singleOrNull() ?: "", line = null, column = null, message = it) }
 
     private fun changedBuildFiles(root: Path): List<String> {
         val now = buildFiles(root)
@@ -269,6 +335,16 @@ class ToolchainChecker(
         private const val MAX_ERROR_LINES = 40
         private const val MAX_LISTED_BUILD_FILES = 5
         private const val MAX_BUILD_FILE_DEPTH = 16
+        private const val MAX_SHOWN_COMMAND = 400
+        private const val MAX_LISTED_ERRORS = 3
+        private const val KOTLINC = "kotlinc"
+
+        /** More files than this are not one small program, and compiling them would hold up the turn. */
+        private const val MAX_OTHER_SOURCES = 200
+
+        private val JVM_BUILD_FILES = listOf(
+            "gradlew", "gradlew.bat", "settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle", "pom.xml",
+        )
 
         private val openedProjects = ConcurrentHashMap<Path, Map<String, String>>()
 
@@ -286,6 +362,11 @@ class ToolchainChecker(
 
         /** The compiler `npx --no-install tsc` starts, the one part of `node_modules` looked at. */
         private val TSC_FILES = listOf(".bin/tsc", ".bin/tsc.cmd", "typescript/bin/tsc", "typescript/lib/tsc.js")
+
+        private fun isToolOrOutputFolder(root: Path, dir: Path): Boolean {
+            val name = dir.fileName.toString()
+            return name in SKIPPED_FOLDERS || (name in OUTPUT_FOLDERS && root.relativize(dir).none { it.toString() == "src" })
+        }
 
         /** Project-relative path to content digest of every file a build step executes or obeys. */
         private fun buildFiles(projectRoot: Path): Map<String, String> {
@@ -306,8 +387,7 @@ class ToolchainChecker(
                         TSC_FILES.map { dir.resolve(it) }.filter { Files.isRegularFile(it) }.forEach { add(it) }
                         return FileVisitResult.SKIP_SUBTREE
                     }
-                    val output = name in OUTPUT_FOLDERS && root.relativize(dir).none { it.toString() == "src" }
-                    return if (output || name in SKIPPED_FOLDERS) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+                    return if (isToolOrOutputFolder(root, dir)) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
                 }
 
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
@@ -340,9 +420,22 @@ class ToolchainChecker(
         /** Lines that look like diagnostics; when none do, the end of the output. */
         internal fun errorLines(output: String): List<String> {
             val lines = output.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
-            val matched = lines.filter { ERROR_LINE.containsMatchIn(it) && !it.contains("warning", ignoreCase = true) }
-            return (matched.ifEmpty { lines.takeLast(15) }).take(MAX_ERROR_LINES).map { it.take(400) }
+            return diagnostics(lines).ifEmpty { lines.takeLast(15) }.take(MAX_ERROR_LINES).map { it.take(400) }
         }
+
+        /**
+         * Diagnostics about the files of [plan], so none about other files. kotlinc names a file by its
+         * path in the working folder, or by the full path when the project was opened through a link.
+         */
+        private fun errorLines(output: String, plan: Plan): List<String> {
+            val names = plan.files + plan.files.map { plan.workingDir.resolve(it).toString().replace('\\', '/') }
+            return diagnostics(output.lines().map { it.trimEnd() })
+                .filter { line -> names.any { line.replace('\\', '/').startsWith("$it:") } }
+                .take(MAX_ERROR_LINES).map { it.take(400) }
+        }
+
+        private fun diagnostics(lines: List<String>) =
+            lines.filter { ERROR_LINE.containsMatchIn(it) && !it.contains("warning", ignoreCase = true) }
 
         fun defaultIsOnPath(program: String): Boolean {
             val path = System.getenv("PATH") ?: return false

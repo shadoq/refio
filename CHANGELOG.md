@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - IntelliJ: an image attached to a PLAN or AGENT message is shown under the sent message, and an image attached while the agent runs is sent with the queued message instead of only its path.
 - Images with an Infergenic model: Infergenic accepts text only, so Refio now says that the image was not sent, and the model gets its file path. Before, the image was dropped without a word.
 - IDE: the context bar follows a new context size of a provider as soon as you change it in Settings.
+- `check_code`: Kotlin files outside a build are compiled together, and if needed with the project's other Kotlin files, so a name declared in another file is no longer reported as an unresolved reference.
 - E2E: the check that opens a generated page in a browser now runs for catalog scenarios, where it was skipped without a word, and reports JavaScript errors.
 - The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
 - TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.

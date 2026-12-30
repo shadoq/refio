@@ -171,6 +171,98 @@ class ToolchainCheckerTest {
     }
 
     @Test
+    fun `kotlin files outside a build are compiled together, so one may use what another declares`() {
+        write("src/Config.kt", "object Config { const val RETRIES = 5 }")
+        write("src/HttpClient.kt", "class HttpClient { val retries = Config.RETRIES }")
+        val runner = FakeRunner { VerificationExecution(0, "") }
+
+        val step = checker(runner, setOf("kotlinc")).check(listOf("src/Config.kt", "src/HttpClient.kt"), 60).single()
+
+        assertEquals(CheckStatus.CLEAN, step.status)
+        assertEquals(listOf("src/Config.kt", "src/HttpClient.kt"), step.files)
+        assertEquals(1, runner.commands.size, "one compilation: ${runner.commands}")
+    }
+
+    /** kotlinc as it behaves for real: it knows a declaration only when the file with it is on the command line. */
+    private fun kotlincNeeding(file: String, errorWithout: String, outputWith: VerificationExecution) = FakeRunner { command ->
+        if (file in command) outputWith else VerificationExecution(1, "$errorWithout\n    fun load() = fetchRecord()\n")
+    }
+
+    @Test
+    fun `a name declared in a kotlin file nobody asked to check is not an error`() {
+        write("src/Api.kt", "fun fetchRecord() = 1")
+        write("src/Client.kt", "class Client { fun load() = fetchRecord() }")
+        val runner = kotlincNeeding("Api.kt", "src/Client.kt:1:29: error: unresolved reference 'fetchRecord'.", VerificationExecution(0, ""))
+
+        val step = checker(runner, setOf("kotlinc")).check(listOf("src/Client.kt"), 60).single()
+
+        assertEquals(CheckStatus.CLEAN, step.status, "problems: ${step.problems}")
+    }
+
+    @Test
+    fun `a real error in the checked kotlin file is reported without the errors of the other files`() {
+        write("src/Api.kt", "fun fetchRecord() = 1")
+        write("src/Client.kt", "class Client { fun load(): String = fetchRecord() }")
+        write("lab/Broken.kt", "fun broken( = 1")
+        val runner = kotlincNeeding(
+            "Api.kt",
+            "src/Client.kt:1:37: error: unresolved reference 'fetchRecord'.",
+            VerificationExecution(1, "lab/Broken.kt:1:12: error: syntax error: Expecting ')'.\nsrc/Client.kt:1:37: error: return type mismatch: expected 'String', actual 'Int'.\n"),
+        )
+
+        val step = checker(runner, setOf("kotlinc")).check(listOf("src/Client.kt"), 60).single()
+
+        assertEquals(CheckStatus.ERRORS, step.status)
+        assertEquals(listOf("src/Client.kt:1:37: error: return type mismatch: expected 'String', actual 'Int'."), step.problems.map { it.message })
+    }
+
+    @Test
+    fun `an error named by its full path, as in a project opened through a link, is still the checked file's`() {
+        write("src/Api.kt", "fun fetchRecord() = 1")
+        write("src/Client.kt", "class Client { fun load(): String = fetchRecord() }")
+        val client = root.resolve("src/Client.kt")
+        val runner = kotlincNeeding(
+            "Api.kt",
+            "$client:1:37: error: unresolved reference 'fetchRecord'.",
+            VerificationExecution(1, "$client:1:37: error: return type mismatch: expected 'String', actual 'Int'.\n"),
+        )
+
+        val step = checker(runner, setOf("kotlinc")).check(listOf("src/Client.kt"), 60).single()
+
+        assertEquals(CheckStatus.ERRORS, step.status, step.note)
+    }
+
+    @Test
+    fun `when only the other kotlin files fail, the checked file is not checked, neither clean nor wrong`() {
+        write("src/Client.kt", "class Client { fun load() = fetchRecord() }")
+        write("lab/Broken.kt", "fun broken( = 1")
+        val runner = kotlincNeeding(
+            "Broken.kt",
+            "src/Client.kt:1:29: error: unresolved reference 'fetchRecord'.",
+            VerificationExecution(1, "lab/Broken.kt:1:12: error: syntax error: Expecting ')'.\n"),
+        )
+
+        val step = checker(runner, setOf("kotlinc")).check(listOf("src/Client.kt"), 60).single()
+
+        assertEquals(CheckStatus.NOT_CHECKED, step.status)
+        assertTrue(step.note!!.contains("unresolved reference 'fetchRecord'"), step.note)
+    }
+
+    @Test
+    fun `kotlin files of a build in a subfolder and build output are not compiled with a lone file`() {
+        write("Main.kt", "fun main() = missing()")
+        write("app/build.gradle.kts")
+        write("app/src/A.kt", "class A")
+        write("out/Old.kt", "class Old")
+        val runner = FakeRunner { VerificationExecution(1, "Main.kt:1:14: error: unresolved reference 'missing'.\n") }
+
+        val step = checker(runner, setOf("kotlinc")).check(listOf("Main.kt"), 60).single()
+
+        assertEquals(CheckStatus.ERRORS, step.status)
+        assertEquals(1, runner.commands.size, "nothing else to compile it with: ${runner.commands}")
+    }
+
+    @Test
     fun `cargo project uses cargo check from the crate folder`() {
         write("crate/Cargo.toml")
         write("crate/src/main.rs", "fn main() {}")
