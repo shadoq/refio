@@ -136,7 +136,8 @@ AUTO_APPROVE_FROM_CLI=0
 # simulation a real IDE provides); it gates ONLY ASK command-tools (write/edit tools are not ASK in
 # AGENT mode, so they are unaffected), the project is a throwaway temp dir, and CommandDenylist still
 # guards destructive commands AFTER approval. Override with --auto-approve <regex> or disable with
-# --no-auto-approve.
+# --no-auto-approve. The pattern has to match every command of a line from its program name on, so
+# these are names of programs, not words to look for in the arguments.
 #
 # mkdir/touch/mv/cp are in the list because creating a directory or an empty file is part of writing
 # code, not a separate decision a user would weigh: a model laying out `mkdir -p tests && touch

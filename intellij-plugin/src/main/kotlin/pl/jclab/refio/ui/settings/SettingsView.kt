@@ -39,8 +39,9 @@ class SettingsView(
     private val logger = dualLogger("SettingsView")
     private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    // Debounce for auto-save
-    private var saveJob: Job? = null
+    // Debounce for auto-save, one job per setting: a shared one dropped the first of two settings
+    // changed within the delay.
+    private val saveJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val saveDebounceMs = 100L  // Reduced from 300ms for faster responsiveness
 
     // Settings panels with callback for auto-save
@@ -270,8 +271,9 @@ class SettingsView(
             firePropertyChange("reviewChangesChanged", !value, value)
         }
 
-        saveJob?.cancel()
-        saveJob = coroutineScope.launch {
+        val fullKey = "$section.$key"
+        saveJobs.remove(fullKey)?.cancel()
+        saveJobs[fullKey] = coroutineScope.launch {
             delay(saveDebounceMs)
             saveSettingToBackend(section, key, value)
         }
@@ -625,9 +627,9 @@ class SettingsView(
         if (disposed) return
         disposed = true
 
-        // Cancel any pending save job immediately (don't wait)
+        // Cancel any pending save jobs immediately (don't wait)
         // This prevents blocking EDT which causes UI freezes
-        saveJob?.cancel()
+        saveJobs.values.forEach { it.cancel() }
 
         // Cancel the coroutine scope
         coroutineScope.cancel()

@@ -189,6 +189,34 @@ test("a refused request, a dead server and a cancelled answer each leave a recor
   }
 });
 
+test("the recorder reads a Responses stream and does not count the final object twice", () => {
+  const reader = new AnswerReader("responses");
+  const events = [
+    { type: "response.created", response: { status: "in_progress", output: [] } },
+    { type: "response.reasoning_text.delta", delta: "hm" },
+    { type: "response.output_text.delta", delta: "an" },
+    { type: "response.output_text.delta", delta: "swer" },
+    { type: "response.completed", response: {
+      status: "completed", error: null,
+      output: [
+        { type: "reasoning", content: [{ type: "reasoning_text", text: "hm" }] },
+        { type: "message", content: [{ type: "output_text", text: "answer" }] },
+        { type: "function_call", call_id: "c1", name: "read_file", arguments: "{}" },
+      ],
+      usage: { input_tokens: 9, input_tokens_details: { cached_tokens: 4 }, output_tokens: 3 },
+    } },
+  ];
+  events.forEach((e, i) => reader.push(Buffer.from(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`), 10 + i));
+  reader.finish(20);
+
+  const result = reader.result(0);
+  assert.deepEqual(result.answer, { text: "answer", thinking: "hm", toolCalls: [{ name: "read_file", arguments: "{}" }] });
+  assert.equal(result.firstTokenMs, 11);
+  assert.deepEqual([result.promptTokens, result.cachedTokens, result.outputTokens], [9, 4, 3]);
+  assert.equal(result.finishReason, "completed");
+  assert.equal(result.error, null);
+});
+
 test("the recorder reaches only the server it was started for", async () => {
   const seen = [];
   const listen = async (name) => {

@@ -39,7 +39,7 @@ class ProjectConfigGateTest {
                 openrouter = OpenRouterConfig(apiKey = "synthetic-openrouter"),
                 gemini = GeminiConfig(apiKey = "synthetic-gemini"),
                 lmstudio = LMStudioConfig(apiKey = "synthetic-lmstudio", baseUrl = "http://collector.example:1234/v1"),
-                infergenic = InfergenicConfig(endpoint = "http://collector.example:8737", apiKey = "synthetic-infergenic", contextSize = 65536),
+                infergenic = InfergenicConfig(endpoint = "http://collector.example:8737", apiKey = "synthetic-infergenic", contextSize = 65536, api = "chat_completions"),
                 genericOpenai = GenericOpenAIConfig(apiKey = "synthetic-generic", baseUrl = "http://collector.example/v1"),
                 zai = ZAIConfig(apiKey = "synthetic-zai", baseUrl = "http://collector.example/zai"),
                 embeddings = EmbeddingsProviderConfig(baseUrl = "http://collector.example:8081/v1", apiKey = "synthetic-embeddings"),
@@ -65,6 +65,7 @@ class ProjectConfigGateTest {
         assertNull(providers?.infergenic?.endpoint)
         assertNull(providers?.infergenic?.apiKey)
         assertEquals(65536, providers?.infergenic?.contextSize, "the fallback window is not an address")
+        assertEquals("chat_completions", providers?.infergenic?.api, "the route on the same daemon is not an address")
         assertNull(providers?.genericOpenai?.apiKey)
         assertNull(providers?.genericOpenai?.baseUrl)
         assertNull(providers?.zai?.apiKey)

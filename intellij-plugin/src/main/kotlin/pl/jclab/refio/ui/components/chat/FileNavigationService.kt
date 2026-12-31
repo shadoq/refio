@@ -92,7 +92,7 @@ internal class FileNavigationService(
 
     fun openContextReference(ref: ContextReference) {
         when (ref.type) {
-            ContextType.FILE, ContextType.RULES, ContextType.OPEN -> openFileReference(ref.path)
+            ContextType.FILE, ContextType.RULES, ContextType.OPEN, ContextType.IMAGE -> openFileReference(ref.path)
             ContextType.FOLDER -> selectFolderReference(ref.path)
             ContextType.DOCS -> openDocsReference(ref.path)
             else -> {

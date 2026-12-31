@@ -1,23 +1,29 @@
 # Privacy Policy
 
-RefIo is a local-first IntelliJ plugin. By default, it keeps project data on your machine and does not include telemetry, analytics, or cloud sync.
+Refio runs as an IntelliJ plugin, an interactive terminal application, a headless CLI or an ACP agent. These interfaces share local storage by default. Refio has no vendor telemetry or cloud sync.
 
 ## What Stays Local
 
-- Chat history, plans, subtasks, snapshots, API logs, RAG indexes, and project analysis data are stored locally in the project SQLite database.
-- Project configuration can be stored locally in `.refio/config.yaml` and user configuration in `~/.refio/config.yaml`.
-- When you use local providers such as **Ollama** or **LM Studio**, prompts and responses stay on your machine.
+| Data | Default location |
+|---|---|
+| Sessions, messages, tasks, snapshots and API logs | `~/.refio/data/database.sqlite` shared across projects |
+| Semantic search index | `~/.refio/data/rag/<folder>-<hash>.sqlite` per project |
+| Background job records and patches | `~/.refio/jobs/v1/<project hash>/` |
+| User settings, trust decisions and memory | `~/.refio/config.yaml`, `~/.refio/trusted-projects.json` and `~/.refio/memory.md` |
+| Project settings, memory, attached images and long-task progress | `.refio/` inside the project |
+| CLI diagnostics and reports | `~/.refio/refio-cli.log` and the path chosen with `--output-file` |
+
+The CLI accepts `--refio-home` to change its storage root. Check project-local files before committing them. Review logs, exported sessions and reports before sharing them.
 
 ## When Data Can Leave Your Machine
 
-- Prompts, selected context, and model inputs are sent to a cloud provider only when you explicitly configure and use one, such as **OpenAI**, **Anthropic**, **Gemini**, or **OpenRouter**.
-- RefIo sends only the data required for the request you make. It does not sync your repository to RefIo servers because RefIo does not operate a cloud backend for the plugin.
+The configured model endpoint receives the prompt and included context, which may contain source code, tool results and images. Indexing can send project chunks to a separate embedding endpoint. A local provider running on another computer receives the request over the network. Web tools, MCP servers, hooks and commands can also communicate with external services. An ACP client receives session updates and can request history replay.
 
 ## No-Egress Mode
 
-- RefIo includes a **no-egress mode** that blocks cloud LLM providers.
-- When enabled, only local providers are allowed.
-- This is intended for privacy-sensitive or compliance-restricted environments.
+Enable `--no-egress` or `general.noEgressEnabled` to restrict Refio's provider, embedding, web tool and MCP HTTP traffic. Infergenic must use loopback. Ollama and LM Studio can also use permitted local network addresses.
+
+Host commands, local MCP programs and scripts loaded by documentation pages can still access the network. For strict offline use, enforce outbound restrictions at the operating system or network level. See [configuration](docs/config.md) for project trust and process isolation.
 
 ## Telemetry And Tracking
 
@@ -28,7 +34,7 @@ RefIo is a local-first IntelliJ plugin. By default, it keeps project data on you
 
 - API keys and provider credentials are configured locally.
 - RefIo masks secrets in logs where supported by the codebase.
-- Secrets are not forwarded to third parties other than the provider you explicitly configure for that request.
+- Avoid placing credentials in prompts, project memory, command output or files included in context. Log masking cannot cover arbitrary content.
 
 ## MCP Connections
 
@@ -39,10 +45,3 @@ RefIo is a local-first IntelliJ plugin. By default, it keeps project data on you
 
 - RefIo is open source under the MIT license.
 - You can inspect the code, configuration flow, network behavior, and storage format directly in this repository.
-
-## Practical Summary
-
-- Local providers: data stays local
-- Cloud providers: request data goes to the provider you chose
-- No telemetry: no usage tracking by RefIo
-- No cloud sync: project data remains in your environment

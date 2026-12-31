@@ -70,7 +70,8 @@ internal class ConfigYamlBuilder(
             infergenic = InfergenicConfig(
                 endpoint = configService.get(ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT.key),
                 apiKey = if (includeApiKeys) configService.get(ConfigKeys.PROVIDER_INFERGENIC_API_KEY.key) else null,
-                contextSize = configService.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE)
+                contextSize = configService.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE),
+                api = configService.getTyped(ConfigKeys.PROVIDER_INFERGENIC_API)
             ),
             genericOpenai = GenericOpenAIConfig(
                 apiKey = if (includeApiKeys) configService.get(ConfigKeys.PROVIDER_CUSTOM_OPENAI_API_KEY.key) else null,

@@ -17,11 +17,13 @@ import com.google.gson.JsonParser
  *    any other program needs its subcommand (`cargo build`), and `make` or `git` alone never do;
  *  - an option that runs another command (`--to-command`, `-exec`, `-c`, `-e` ...) anywhere after
  *    the prefix takes the line out of what the prefix covers;
- *  - the line may not chain, pipe, substitute or redirect (`;` `&` `|` `` ` `` `$(` `>` `<`, a
- *    newline): a prefix vouches for one program, and such an operator brings in another one or
- *    turns the program into a file write;
- *  - the first words of the line have to equal the prefix word for word, so a leading
- *    `VAR=value`, a wrapper (`timeout`, `nice`) or a quoted program name never matches;
+ *  - a prefix vouches for one program, so in a line that chains several (`&&`, `||`, `;`, `|`, a
+ *    newline) each needs its own approval: a prefix, an ALLOW rule, or being a `cd` to a folder of
+ *    the project. A line that substitutes or redirects into a file is never covered
+ *    ([CommandLineParts]); on Windows no line with an operator is;
+ *  - the first words of a command have to equal the prefix word for word, so a leading
+ *    `VAR=value` or a quoted program name never matches. `nohup`, `timeout`, `time`, `nice` and
+ *    `stdbuf` in front of it are taken off first;
  *  - a line a BLOCK rule refuses is never covered, whatever prefix it starts with.
  *
  * Some prefixes are never accepted, neither derived from a command nor read from the store:
@@ -45,12 +47,30 @@ object CommandPrefixPolicy {
      * `cargo build`), the program alone when the second word is an option or a value
      * (`ls -la` gives `ls`), and the script name too for `npm run` and its relatives.
      * Null when no prefix can be offered safely; the prompt then has no such option.
+     *
+     * For a chain it is the prefix of the only command that still needs an approval, given the
+     * [approved] prefixes and the commands [readOnly] accepts; with two such commands there is no
+     * single prefix that would stop the line from asking, and none is offered.
      */
     fun derive(
         command: String,
         blockMatcher: CommandRuleMatcher = builtInBlockMatcher,
         windows: Boolean = ON_WINDOWS,
+        projectRoot: java.nio.file.Path? = null,
+        approved: List<List<String>> = emptyList(),
+        readOnly: (String) -> Boolean = { false },
     ): List<String>? {
+        val parts = CommandLineParts.split(command, windows) ?: return null
+        val open = parts.filterNot { part ->
+            isChangeOfFolder(part) || matchingPrefix(part, approved, blockMatcher, windows, projectRoot, readOnly) != null ||
+                (parts.size > 1 && readOnly(part))
+        }
+        val prefix = deriveAlone(open.distinct().singleOrNull() ?: return null, blockMatcher, windows) ?: return null
+        // A prefix that would not cover the very command it is offered for is not offered.
+        return prefix.takeIf { matches(command, approved + listOf(it), blockMatcher, windows, projectRoot, readOnly) }
+    }
+
+    private fun deriveAlone(command: String, blockMatcher: CommandRuleMatcher, windows: Boolean): List<String>? {
         if (command.isBlank() || runsMoreThanItsProgram(command, windows)) return null
         val words = words(command)
         if (words.isEmpty() || words[0].contains('=')) return null
@@ -65,7 +85,6 @@ object CommandPrefixPolicy {
                 prefix += third
             }
         }
-        // A prefix that would not cover the very command it is offered for is not offered.
         val received = receivedWords(command, windows) ?: return null
         if (hasExecFlag(words, received, prefix.size)) return null
         return prefix.takeIf { isAllowedPrefix(it, blockMatcher) }
@@ -80,20 +99,40 @@ object CommandPrefixPolicy {
         prefixes: List<List<String>>,
         blockMatcher: CommandRuleMatcher = builtInBlockMatcher,
         windows: Boolean = ON_WINDOWS,
-    ): Boolean = matchingPrefix(command, prefixes, blockMatcher, windows) != null
+        projectRoot: java.nio.file.Path? = null,
+        readOnly: (String) -> Boolean = { false },
+    ): Boolean = matchingPrefix(command, prefixes, blockMatcher, windows, projectRoot, readOnly) != null
 
-    /** The first of [prefixes] that covers [command], or null; see [matches]. */
+    /**
+     * The first of [prefixes] that covers a command of the line [command], when every other command
+     * of the line is covered too: by a prefix, or as one that [readOnly] accepts and that passes
+     * [runsWithoutAsking]. Null otherwise; see [matches].
+     */
     fun matchingPrefix(
         command: String,
         prefixes: List<List<String>>,
         blockMatcher: CommandRuleMatcher = builtInBlockMatcher,
         windows: Boolean = ON_WINDOWS,
+        projectRoot: java.nio.file.Path? = null,
+        readOnly: (String) -> Boolean = { false },
     ): List<String>? {
         if (prefixes.isEmpty() || command.isBlank()) return null
+        if (blockMatcher.match(command).action == RuleAction.BLOCK) return null
+        var first: List<String>? = null
+        val covered = everyPart(command, windows, projectRoot) { part, folders ->
+            val prefix = prefixOf(part, prefixes, blockMatcher, windows)
+                // `./gradlew` after a `cd` is another file than the one the person approved.
+                ?.takeIf { '/' !in it[0] || it[0].startsWith("/") || folders.size <= 1 }
+            if (first == null) first = prefix
+            prefix != null || (readOnly(part) && runsAloneWithoutAsking(part, windows, projectRoot, folders))
+        }
+        return first.takeIf { covered }
+    }
+
+    private fun prefixOf(command: String, prefixes: List<List<String>>, blockMatcher: CommandRuleMatcher, windows: Boolean): List<String>? {
         if (runsMoreThanItsProgram(command, windows)) return null
         val words = words(command)
         if (words.isEmpty()) return null
-        if (blockMatcher.match(command).action == RuleAction.BLOCK) return null
         val received = receivedWords(command, windows) ?: return null
         return prefixes.firstOrNull { prefix ->
             prefix.isNotEmpty() &&
@@ -104,15 +143,61 @@ object CommandPrefixPolicy {
         }
     }
 
+    /** Whether [part], one command of a line, is a `cd`: it runs no program, but moves the ones after it. */
+    fun isChangeOfFolder(part: String): Boolean = part == "cd" || part.startsWith("cd ") || part.startsWith("cd\t")
+
     /**
-     * Whether [command], which an ALLOW rule matched, may run without asking: the line runs only its
-     * own program (no chaining, redirection, substitution or expansion), carries no option that runs
-     * another program, follows links or writes a file the rule did not foresee, and names no path
-     * outside the project: not lexically (absolute, `~`, `..`, a drive) and, when [projectRoot] is
-     * given, not through a symbolic link either, since a read-only program could still print a
-     * credential file of the home directory to the model.
+     * Whether [covers] holds for every command of the line, given the folders it may run in. A `cd`
+     * to a folder of the project is not asked about; a `cd` elsewhere fails the line, and so does a
+     * line [CommandLineParts] cannot split or one with nothing but `cd` in it.
      */
-    fun runsWithoutAsking(command: String, windows: Boolean = ON_WINDOWS, projectRoot: java.nio.file.Path? = null): Boolean {
+    private fun everyPart(
+        command: String,
+        windows: Boolean,
+        projectRoot: java.nio.file.Path?,
+        covers: (part: String, folders: Set<java.nio.file.Path>) -> Boolean,
+    ): Boolean {
+        val parts = CommandLineParts.split(command, windows) ?: return false
+        // All folders a command may run in: a `cd` can fail, or run in the subshell of a pipe.
+        var folders = setOfNotNull(projectRoot?.let { runCatching { it.toRealPath() }.getOrDefault(it) })
+        for (part in parts) {
+            if (isChangeOfFolder(part)) {
+                folders = foldersAfter(part, windows, folders) ?: return false
+            } else if (!covers(part, folders)) {
+                return false
+            }
+        }
+        return parts.any { !isChangeOfFolder(it) }
+    }
+
+    /** [folders] and where the `cd` [part] leads from each of them; null when that may be outside the project. */
+    private fun foldersAfter(part: String, windows: Boolean, folders: Set<java.nio.file.Path>): Set<java.nio.file.Path>? {
+        val root = folders.firstOrNull() ?: return null
+        if (runsMoreThanItsProgram(part, windows)) return null
+        val target = receivedWords(part, windows)?.takeIf { it.size == 2 }?.get(1) ?: return null
+        if (target.isEmpty() || target.startsWith("-") || target.startsWith("~") || target.split('/').any { it == ".." }) return null
+        val reached = folders.map { it.resolve(target).normalize() }
+        if (reached.any { leavesFolder(it, root) }) return null
+        return (folders + reached.map { runCatching { it.toRealPath() }.getOrDefault(it) }).takeIf { it.size <= MAX_FOLDERS }
+    }
+
+    /**
+     * Whether [command], which an ALLOW rule matched, may run without asking: each command of the
+     * line runs only its own program (no redirection into a file, substitution or expansion), carries
+     * no option that runs another program, follows links or writes a file the rule did not foresee,
+     * and names no path outside the project: not lexically (absolute, `~`, `..`, a drive) and, when
+     * [projectRoot] is given, not through a symbolic link either, since a read-only program could
+     * still print a credential file of the home directory to the model.
+     */
+    fun runsWithoutAsking(command: String, windows: Boolean = ON_WINDOWS, projectRoot: java.nio.file.Path? = null): Boolean =
+        everyPart(command, windows, projectRoot) { part, folders -> runsAloneWithoutAsking(part, windows, projectRoot, folders) }
+
+    private fun runsAloneWithoutAsking(
+        command: String,
+        windows: Boolean,
+        projectRoot: java.nio.file.Path?,
+        folders: Set<java.nio.file.Path>,
+    ): Boolean {
         if (command.isBlank() || runsMoreThanItsProgram(command, windows)) return false
         val words = words(command)
         if (words.isEmpty()) return false
@@ -120,6 +205,8 @@ object CommandPrefixPolicy {
         // `rg""x` starts another program than the rule that matched `rg` had in mind.
         if (received.firstOrNull() != words[0]) return false
         val program = programName(words[0])
+        // `printf -v PATH bin` and `printf '%n' PATH` set a variable for the commands after it.
+        if (program == "printf" && received.any { it.startsWith("-v") || PRINTF_STORES.containsMatchIn(it) }) return false
         // The read-and-print programs run nothing else except through the options listed for them,
         // so their `-c` (`wc -c`) or `-e` (`grep -e`) is harmless.
         val risky = READ_ONLY_PROGRAM_RISKY_OPTIONS[program]
@@ -135,7 +222,7 @@ object CommandPrefixPolicy {
                 else -> isExecFlag(word, received)
             }
             unsafeOption || valuesOf(word, windows).any {
-                pointsOutsideProject(it, projectRoot) || (windows && program in POWERSHELL_GLOBBING && '[' in it)
+                pointsOutsideProject(it, folders) || (windows && program in POWERSHELL_GLOBBING && '[' in it)
             } || (windows && program !in TAKES_ARGUMENTS_LITERALLY && expandedByProgram(word, projectRoot))
         }
     }
@@ -177,25 +264,30 @@ object CommandPrefixPolicy {
             set.windowed(3).any { it[1] == '-' && it[0] <= '.' && it[2] >= '.' }
     }
 
-    /** A path that leaves the project, lexically or, under [projectRoot], through a symbolic link. */
-    private fun pointsOutsideProject(raw: String, projectRoot: java.nio.file.Path?): Boolean {
+    /**
+     * A path that leaves the project, lexically or, read from any of [folders] (the project first,
+     * then where a `cd` may have led), through a symbolic link.
+     */
+    private fun pointsOutsideProject(raw: String, folders: Set<java.nio.file.Path>): Boolean {
         val value = raw.trim('"', '\'')
         if (value.isEmpty()) return false
         val slashed = value.replace('\\', '/')
         if (slashed.startsWith("/") || slashed.startsWith("~") || WINDOWS_DRIVE.containsMatchIn(slashed) ||
             slashed.split('/').any { it == ".." }
         ) return true
-        if (projectRoot == null) return false
-        return try {
-            val root = projectRoot.toRealPath()
-            // The nearest part of the path that exists decides: a glob or a missing file under a
-            // linked folder still leads where the link does.
-            var existing: java.nio.file.Path? = projectRoot.resolve(slashed).normalize()
-            while (existing != null && !java.nio.file.Files.exists(existing)) existing = existing.parent
-            existing == null || !existing.toRealPath().startsWith(root)
-        } catch (e: Exception) {
-            true
-        }
+        val root = folders.firstOrNull() ?: return false
+        return folders.any { folder -> runCatching { leavesFolder(folder.resolve(slashed).normalize(), root) }.getOrDefault(true) }
+    }
+
+    /** Whether [path] leads out of [root], itself or through a symbolic link. */
+    private fun leavesFolder(path: java.nio.file.Path, root: java.nio.file.Path): Boolean = try {
+        // The nearest part of the path that exists decides: a glob or a missing file under a
+        // linked folder still leads where the link does.
+        var existing: java.nio.file.Path? = path
+        while (existing != null && !java.nio.file.Files.exists(existing)) existing = existing.parent
+        existing == null || !existing.toRealPath().startsWith(root.toRealPath())
+    } catch (e: Exception) {
+        true
     }
 
     private data class RiskyOptions(val long: Set<String>, val short: Set<Char>)
@@ -371,7 +463,8 @@ object CommandPrefixPolicy {
      * hands the rest of the line to.
      */
     /**
-     * True when the line can run something besides its own program: a shell operator, or a
+     * True when [command], one part of a line, can run something besides its own program: a shell
+     * operator (elsewhere than on Windows those left in a part are quoted, except a backtick), or a
      * PowerShell expression inside an argument (`(...)`, `@(...)`, `{...}`), which
      * `powershell -Command` evaluates on Windows before the program starts. A `${'$'}` counts too:
      * on Windows anywhere (PowerShell expands it in any quotes), elsewhere only where the shell
@@ -379,7 +472,7 @@ object CommandPrefixPolicy {
      * (`--pre${'$'}IFS./x.sh` becomes `--pre ./x.sh`, `-${'$'}'c'` becomes `-c`).
      */
     private fun runsMoreThanItsProgram(command: String, windows: Boolean): Boolean =
-        ShellCommandAnalyzer.hasControlOperators(command) ||
+        (if (windows) ShellCommandAnalyzer.hasControlOperators(command) else hasUnquoted(command, setOf('`'), expandsInDoubleQuotes = true)) ||
             command.any { it in POWERSHELL_EXPRESSION_CHARS } ||
             // `--%` hands the rest of the line over raw, with `%NAME%` replaced by its value.
             (if (windows) command.contains('$') || command.contains("--%") else hasExpandedDollar(command) || hasExpandedGlob(command))
@@ -492,6 +585,8 @@ object CommandPrefixPolicy {
     /** Letters, digits and the punctuation of ordinary paths and versions; no quote, escape, glob or expansion. */
     private val SAFE_WORD = Regex("^[A-Za-z0-9._/+:=,-]+$")
 
+    private val PRINTF_STORES = Regex("%[^A-Za-z%]*[hlLjtz]*n")
+
     private val SYSTEM_PROGRAM_DIRS: Set<String> = setOf("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
     private val EXECUTABLE_SUFFIXES = listOf(".exe", ".cmd", ".bat", ".ps1")
@@ -550,8 +645,10 @@ object CommandPrefixPolicy {
     /** Characters that start a PowerShell expression evaluated inside an argument. */
     private val POWERSHELL_EXPRESSION_CHARS: Set<Char> = setOf('(', ')', '{', '}')
 
-    /** `run_terminal_command` runs lines through `powershell -Command` here. */
-    private val ON_WINDOWS: Boolean = System.getProperty("os.name").lowercase().contains("windows")
+    private val ON_WINDOWS: Boolean get() = CommandLineParts.ON_WINDOWS
+
+    /** More `cd` in a line than a person would write; every one can double the folders to check. */
+    private const val MAX_FOLDERS = 8
 
     /** Options that hand the rest of the line, or a value, to another program to run. */
     private val EXEC_FLAGS: Set<String> = setOf(

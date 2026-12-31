@@ -1,5 +1,6 @@
 package pl.jclab.refio.core.session
 
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ import pl.jclab.refio.api.models.Session
 import pl.jclab.refio.api.models.TaskMode
 import pl.jclab.refio.api.models.TaskStatus
 import pl.jclab.refio.core.api.CoreApiRouter
+import pl.jclab.refio.core.api.TaskResponse
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.config.HierarchicalConfigLoader
 import pl.jclab.refio.core.db.ConfigScope
@@ -27,7 +29,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /**
- * Session autosave persists UI state (mode, model, execution mode, no-egress) on every session
+ * Session autosave persists UI state (mode, model, execution mode) on every session
  * write. That is bookkeeping, not a settings change, so it must not consume the "an explicit
  * settings change supersedes the project file" rule - otherwise `<project>/.refio/config.yaml`
  * would silently lose these keys seconds after the IDE starts, `general.no_egress_enabled`
@@ -77,8 +79,12 @@ class SessionStatePersistenceTest {
         return service
     }
 
-    private fun lifecycleService(configService: ConfigService, scope: CoroutineScope): SessionLifecycleService {
-        val stateManager = SessionStateManager()
+    private fun lifecycleService(
+        configService: ConfigService,
+        scope: CoroutineScope,
+        projectRouter: CoreApiRouter = mockk(relaxed = true),
+        stateManager: SessionStateManager = SessionStateManager(),
+    ): SessionLifecycleService {
         stateManager.setActiveSession(
             Session(
                 id = "task-1",
@@ -91,7 +97,7 @@ class SessionStatePersistenceTest {
             )
         )
         return SessionLifecycleService(
-            projectRouter = mockk<CoreApiRouter>(relaxed = true),
+            projectRouter = projectRouter,
             configService = configService,
             stateManager = stateManager,
             modeSwitchMutex = Mutex(),
@@ -148,5 +154,88 @@ class SessionStatePersistenceTest {
             configService.getTyped(ConfigKeys.GENERAL_NO_EGRESS_ENABLED),
             "an explicit user toggle must win over the project file until the file is edited again"
         )
+    }
+
+    // ---- opening or saving a session may turn the network block on, only the user turns it off ----
+
+    private fun openSavedSession(configService: ConfigService, savedNoEgress: Boolean): SessionStateManager {
+        val projectRouter = mockk<CoreApiRouter>(relaxed = true)
+        every { projectRouter.taskRouter.getTask("session-old") } returns savedTask("session-old", savedNoEgress)
+        val stateManager = SessionStateManager()
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        runBlocking {
+            lifecycleService(configService, scope, projectRouter, stateManager)
+                .loadSession("session-old", mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+        }
+        scope.awaitPendingWork()
+        assertEquals("session-old", stateManager.getActiveSession()?.id)
+        return stateManager
+    }
+
+    private fun savedTask(id: String, noEgress: Boolean) = TaskResponse(
+        id = id,
+        name = "Yesterday's work",
+        mode = TaskMode.AGENT.name,
+        status = TaskStatus.SUCCESS.name,
+        readOnly = false,
+        pinned = false,
+        executionMode = ExecutionMode.AUTO.name,
+        uiState = """{"selectedModel":"auto","noEgressEnabled":$noEgress,"executionMode":"AUTO"}""",
+        createdAt = 1L,
+        updatedAt = 2L,
+    )
+
+    @Test
+    fun `opening a session saved with the network blocked blocks the network`() {
+        val configService = projectConfiguredService("")
+
+        val state = openSavedSession(configService, savedNoEgress = true)
+
+        assertEquals(true, configService.getTyped(ConfigKeys.GENERAL_NO_EGRESS_ENABLED))
+        assertEquals(true, state.getActiveSession()?.noEgressEnabled)
+    }
+
+    @Test
+    fun `opening a session saved without the block keeps the block the user has on`() {
+        val configService = projectConfiguredService("")
+        configService.set(ConfigKeys.GENERAL_NO_EGRESS_ENABLED.key, "true")
+
+        val state = openSavedSession(configService, savedNoEgress = false)
+
+        assertEquals(true, configService.getTyped(ConfigKeys.GENERAL_NO_EGRESS_ENABLED))
+        assertEquals(true, state.getNoEgressEnabled(), "the session must show the block that is in force")
+        assertEquals(true, state.getActiveSession()?.noEgressEnabled)
+    }
+
+    @Test
+    fun `saving a session keeps the block switched on in Settings`() {
+        val configService = projectConfiguredService("")
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val service = lifecycleService(configService, scope)
+        // The Settings checkbox writes the config, the session in memory still says "off".
+        configService.set(ConfigKeys.GENERAL_NO_EGRESS_ENABLED.key, "true")
+
+        service.saveCurrentSessionState()
+        scope.awaitPendingWork()
+
+        assertEquals(true, configService.getTyped(ConfigKeys.GENERAL_NO_EGRESS_ENABLED))
+    }
+
+    @Test
+    fun `a new session does not bring back a block the user has switched off`() {
+        val configService = projectConfiguredService("")
+        val projectRouter = mockk<CoreApiRouter>(relaxed = true)
+        every { projectRouter.taskRouter.getLastSessionForProject(projectId) } returns savedTask("session-old", noEgress = true)
+        every { projectRouter.taskRouter.createTask(any()) } returns savedTask("session-new", noEgress = false)
+        val stateManager = SessionStateManager()
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val service = lifecycleService(configService, scope, projectRouter, stateManager)
+        stateManager.setActiveSession(null)
+
+        runBlocking { service.createSession("Session", TaskMode.AGENT) }
+        scope.awaitPendingWork()
+
+        assertEquals(false, configService.getTyped(ConfigKeys.GENERAL_NO_EGRESS_ENABLED))
+        assertEquals(false, stateManager.getNoEgressEnabled())
     }
 }

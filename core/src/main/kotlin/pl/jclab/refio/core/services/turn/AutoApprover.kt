@@ -16,16 +16,16 @@ import pl.jclab.refio.core.tools.security.ShellCommandAnalyzer
  * [ToolApprovalService.ApprovalDecision.ApprovedByRule]: no person looked at the call, so it is not
  * recorded as a person's approval.
  *
- * The match is a substring match by design - the documented usage (`--auto-approve "^git "`) and
- * the e2e harness both rely on it. That makes the regex a statement about *part* of the command
- * line while the shell runs all of it, so checking the line as a whole would approve a second,
- * unvetted command riding along: `^git status` must not approve `git status && python3 exfil.py`.
+ * The regex has to match from the program name on, and need not reach the end: `^git status` and
+ * `git status` both approve `git status -s`. It says nothing about the rest of the line while the
+ * shell runs all of it, so checking the line as a whole would approve a second, unvetted command
+ * riding along: `^git status` must not approve `git status && python3 exfil.py`.
  *
  * The rule is therefore "every command the shell would run has to match", not "no chaining".
  * Rejecting chained lines outright looked safe but broke ordinary work: a model verifying its own
  * output with `python3 app.py add x && python3 app.py list` had both halves covered by the regex
- * and was refused anyway. Each unit reported by [ShellCommandAnalyzer.commandUnits] (the raw line,
- * every chained segment, command substitutions, and the payload of wrappers such as `sh -c`) is
+ * and was refused anyway. Each unit reported by [ShellCommandAnalyzer.unitsToApprove] (every
+ * chained segment, command substitutions, and the payload of wrappers such as `sh -c`) is
  * matched separately, so the approved set is what actually executes.
  *
  * Redirection is not a unit boundary: `python3 app.py > out.txt` runs exactly the program the regex
@@ -53,9 +53,17 @@ object AutoApprover {
         // data and splitting on them would invent commands nobody is going to run.
         val command = commandArgument(arguments)
         if (command != null) {
-            val unapproved = ShellCommandAnalyzer.commandUnits(command)
-                .filterNot { isNotAProgram(it) }
-                .firstOrNull { !autoApprove.containsMatchIn(it) }
+            val toApprove = ShellCommandAnalyzer.unitsToApprove(command)
+                ?: return ToolApprovalService.ApprovalDecision.NotPermitted(
+                    "auto-approve: the line has too many or too deeply nested commands to check each of them; run them separately"
+                )
+            val programs = toApprove.commands.filterNot { isNotAProgram(it) }
+            if (programs.isEmpty() && command.any { it.isLetter() } && command.trimStart().first() !in "<>") {
+                return ToolApprovalService.ApprovalDecision.NotPermitted("auto-approve: no command found in '$command'")
+            }
+            val unapproved = programs
+                .firstOrNull { !approvesFromProgram(autoApprove, it) }
+                ?: toApprove.asTyped.firstOrNull { !autoApprove.containsMatchIn(it) }
             // The pattern vets the command line, not what git reads from the repository: a setting
             // or hook the model wrote there would run under a `git status` the pattern approves.
             if (unapproved == null && RepositoryGitConfig.gitCommandRunsRepositoryPrograms(command, projectRoot)) {
@@ -82,6 +90,23 @@ object AutoApprover {
         }
     }
 
+    /**
+     * The regex has to match the command as typed, and from its program on: a word it approves
+     * vouches for nothing when it is only an argument (`curl https://x python3`). The program may be
+     * typed with its folder where the regex leaves room for one: `git status` approves
+     * `./git status`, `^git status` does not.
+     */
+    private fun approvesFromProgram(autoApprove: Regex, unit: String): Boolean {
+        if (!autoApprove.containsMatchIn(unit)) return false
+        if (autoApprove.matchesAt(ShellCommandAnalyzer.withBareProgram(unit), 0)) return true
+        val program = unit.takeWhile { !it.isWhitespace() }
+        // Quotes or escapes in the name hide which program it is; then only the resolved name counts.
+        if (program.any { it in "'\"\\" }) return false
+        // The match has to reach the name itself: `node-x/curl` is not `node`.
+        val matched = autoApprove.matchAt(unit, 0) ?: return false
+        return matched.value.length > program.lastIndexOf('/')
+    }
+
     private fun commandArgument(arguments: Map<String, Any>): String? =
         (arguments["command"] ?: arguments["cmd"])?.toString()
 
@@ -95,13 +120,16 @@ object AutoApprover {
      * ordinary build-and-capture command; `2>&1` alone cost a scenario its turn.
      *
      * The letter test is what separates them from real commands: a program name has letters in it,
-     * a descriptor or an operator does not.
+     * a descriptor or an operator does not. `[ -f x ]` is the shell's own test of one plain
+     * name; other tests can run code (`[[ 'a[$(cmd)]' -eq 0 ]]`) and are held against the regex.
      */
     private fun isNotAProgram(unit: String): Boolean {
         val trimmed = unit.trimStart()
         if (trimmed.startsWith(">") || trimmed.startsWith("<")) {
             return true
         }
-        return trimmed.none { it.isLetter() }
+        return trimmed.none { it.isLetter() } || TEST_OF_A_NAME.matches(trimmed.trimEnd())
     }
+
+    private val TEST_OF_A_NAME = Regex("""\[\[? +(?:! +)?-[a-zA-Z] +(?:[\w./-]+|"[\w./ -]+") +]]?""")
 }

@@ -178,25 +178,27 @@ class ToolApprovalService(
         val gate = commandPrefixes
         // A git command of a repository whose settings name a program (`core.fsmonitor` ...) runs
         // that program; the model can write those settings, so no saved prefix covers it.
-        val prefixesCover = command != null &&
-            !pl.jclab.refio.core.tools.security.RepositoryGitConfig.gitCommandRunsRepositoryPrograms(command, request.projectRoot)
+        val asksAboutChain = command != null && gate?.decisionMatcher()?.asksAboutChain(command) == true
+        val prefixesCover = command != null && !asksAboutChain &&
+            !pl.jclab.refio.core.tools.security.RepositoryGitConfig.chainRunsRepositoryPrograms(command, request.projectRoot)
+        val trustRules = synchronized(sessionTrustRulesLock) {
+            sessionTrustRules[request.toolName]?.toList().orEmpty()
+        }
+        val trustedPrefixes = trustRules.mapNotNull { it.commandPrefix }
         if (prefixesCover && command != null && gate != null && approvedPrefixesApply) {
-            val prefix = gate.approvingPrefix(command)
+            val prefix = gate.approvingPrefix(command, request.projectRoot, trustedPrefixes)
             if (prefix != null) {
                 logger.info { "[APPROVAL] Auto-approved by prefix '${CommandPrefixPolicy.display(prefix)}' (${request.toolName})" }
                 return ApprovalDecision.ApprovedByRule("approved command prefix: ${CommandPrefixPolicy.display(prefix)}")
             }
         }
 
-        val trustRules = synchronized(sessionTrustRulesLock) {
-            sessionTrustRules[request.toolName]?.toList().orEmpty()
-        }
         if (trustRules.isNotEmpty()) {
             val argsString = serializeArgs(request.arguments)
             val isTrusted = trustRules.any { rule ->
                 when {
                     rule.commandPrefix != null ->
-                        prefixesCover && command != null && CommandPrefixPolicy.matches(command, listOf(rule.commandPrefix), gate?.blockMatcher() ?: CommandPrefixPolicy.builtInBlockMatcher)
+                        prefixesCover && command != null && CommandPrefixPolicy.matches(command, trustedPrefixes, gate?.blockMatcher() ?: CommandPrefixPolicy.builtInBlockMatcher, projectRoot = request.projectRoot)
                     rule.argsPattern != null -> rule.argsPattern.containsMatchIn(argsString)
                     else -> true
                 }
@@ -207,8 +209,8 @@ class ToolApprovalService(
             }
         }
 
-        val shown = if (command != null && request.commandPrefix == null) {
-            request.copy(commandPrefix = gate?.derivePrefix(command) ?: CommandPrefixPolicy.derive(command))
+        val shown = if (command != null && request.commandPrefix == null && !asksAboutChain) {
+            request.copy(commandPrefix = gate?.derivePrefix(command, request.projectRoot, trustedPrefixes) ?: CommandPrefixPolicy.derive(command))
         } else {
             request
         }

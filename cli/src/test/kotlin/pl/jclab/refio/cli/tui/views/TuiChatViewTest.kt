@@ -48,6 +48,16 @@ class TuiChatViewTest {
     }
 
     @Test
+    fun `live thinking has a line of its own next to the answer and goes away with it`() {
+        val state = TuiState(messages = listOf(TuiChatMessage(id = "a", timestamp = 0, role = "assistant", content = "the answer")))
+
+        val thinking = lines(state.copy(liveThinking = "a synthetic thought"))
+        assertEquals(1, thinking.count { it.contains("Thinking:") && it.contains("a synthetic thought") }, thinking.joinToString("\n"))
+        assertFalse(thinking.any { it.contains("the answer") && it.contains("thought") })
+        assertFalse(lines(state).any { it.contains("Thinking:") })
+    }
+
+    @Test
     fun `streaming tool shows a live character count and hides the growing body`() {
         val state = TuiState(messages = listOf(toolMessage("c1", "advance_code_editing", """{"path":"a.kt"}""", null, streamed = "abcdef")))
         val out = lines(state)

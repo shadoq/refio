@@ -184,7 +184,7 @@ class ConversationSummaryService(
         )
 
         val summaryBody = response.content.trim().ifBlank {
-            response.thinking?.trim().takeIf { !it.isNullOrBlank() } ?: buildDeterministicFallback(toSummarize)
+            response.thinking?.trim().takeIf { !it.isNullOrBlank() && !response.thinkingIsDisplayOnly } ?: buildDeterministicFallback(toSummarize)
         }
 
         // A rolling summary covers everything from the first summarized row on.

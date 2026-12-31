@@ -31,6 +31,7 @@ class ImmediateWriteTransactionTest {
 
     private lateinit var url: String
     private val opened = mutableListOf<Database>()
+    private val pools = mutableListOf<SqliteConnectionPool>()
 
     @BeforeEach
     fun setUp() {
@@ -47,6 +48,13 @@ class ImmediateWriteTransactionTest {
     @AfterEach
     fun tearDown() {
         opened.forEach { TransactionManager.closeAndUnregister(it) }
+        pools.forEach { it.close() }
+    }
+
+    /** The factory's own pool, kept so that it can be closed: Windows does not delete an open database file. */
+    private fun connect(immediateWrites: Boolean): Database {
+        val pool = DatabaseFactory.connectionPool(url, immediateWrites).also { pools += it }
+        return Database.connect(pool).also { opened += it }
     }
 
     private fun raw(): Connection = DriverManager.getConnection(url).apply {
@@ -94,7 +102,7 @@ class ImmediateWriteTransactionTest {
 
     @Test
     fun `an immediate write transaction that read first waits for the other writer instead of failing`() {
-        val db = DatabaseFactory.connect(url, immediateWrites = true).also { opened += it }
+        val db = connect(immediateWrites = true)
         val started = CountDownLatch(1)
         lateinit var writer: Thread
         lateinit var writerError: () -> Throwable?
@@ -120,7 +128,7 @@ class ImmediateWriteTransactionTest {
 
     @Test
     fun `a plain connection still begins deferred so reads do not queue behind writers`() {
-        val db = DatabaseFactory.connect(url, immediateWrites = false).also { opened += it }
+        val db = connect(immediateWrites = false)
         raw().use { holder ->
             holder.autoCommit = false
             holder.createStatement().use { it.execute("INSERT INTO messages (body) VALUES ('held')") }

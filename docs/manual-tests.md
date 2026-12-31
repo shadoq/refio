@@ -858,7 +858,7 @@ Save to ./tmp/refio-manual/c24/tools_inventory.md.
 ```
 
 **Expected result:**
-- A ~32-row table. CLAUDE.md says "~30 tools"; the actual count of tool classes in `core/src/main/kotlin/pl/jclab/refio/core/tools/implementations/` is 32 (2026-10), plus any MCP tools registered as `mcp_<serverId>_<tool>`. The per-mode count actually sent to the model is in the `[<PROVIDER>][NATIVE_TOOLS] Sending N tool schemas` log line. A model that produces "24 tools" is parroting an old doc without verifying.
+- Account for up to 37 built-in tools across `ToolFactory`, `SystemToolsRegistrar` and `CoreApiRouterBootstrap`. List dynamic `mcp_<serverId>_<tool>` entries separately. Explain differences between the catalog and the schemas sent on this turn using mode, permissions, configuration and execution profile.
 - Correct classification of each tool (read-only vs write).
 - Requires reading `ToolRegistry`, `ToolPermissionsService` and every
   implementation in `tools/implementations/`.
@@ -962,7 +962,7 @@ Save to ./tmp/refio-manual/c27/test_coverage.md.
 ```
 
 **Expected result:**
-- A ~32-row table.
+- One row per built-in tool implementation (currently 37).
 - Test counting is correct (spot-check 2 tools).
 - Test-scenario suggestions are concrete ("test that read_file rejects paths
   outside PathSandbox"), not generic ("add tests").

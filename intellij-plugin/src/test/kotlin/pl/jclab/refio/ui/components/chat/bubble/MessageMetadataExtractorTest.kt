@@ -1,7 +1,10 @@
 package pl.jclab.refio.ui.components.chat.bubble
 
+import pl.jclab.refio.api.models.ContextReference
 import pl.jclab.refio.api.models.Message
 import pl.jclab.refio.api.models.ToolCallDisplayInfo
+import pl.jclab.refio.api.models.UserContextMetadata
+import pl.jclab.refio.core.services.context.ConversationImages
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,6 +32,30 @@ class MessageMetadataExtractorTest {
         metadata = metadata,
         toolCallInfo = toolCallInfo
     )
+
+    // ---- attachments of a user message ----
+
+    @Test
+    fun `an image sent to the agent is shown as an attachment of the message`() {
+        val metadata = """{"images":[{"path":".refio/images/screen.png","media_type":"image/png"}]}"""
+
+        val refs = MessageMetadataExtractor.extractUserContextMetadata(msg(metadata = metadata))?.contextRefs
+
+        assertEquals(listOf(ContextReference.image(".refio/images/screen.png")), refs)
+    }
+
+    @Test
+    fun `an image recorded with the other references is shown once`() {
+        val image = ContextReference.image("screen.png")
+        val metadata = ConversationImages.withImages(
+            UserContextMetadata.toJson(listOf(image), "Added 1 item"),
+            ConversationImages.fromRefs(listOf(image))
+        )
+
+        val refs = MessageMetadataExtractor.extractUserContextMetadata(msg(metadata = metadata))?.contextRefs
+
+        assertEquals(listOf("screen.png"), refs?.map { it.path })
+    }
 
     // ---- pure string helpers ----
 

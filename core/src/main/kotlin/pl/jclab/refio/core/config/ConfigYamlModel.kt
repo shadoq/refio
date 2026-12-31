@@ -74,7 +74,9 @@ data class LMStudioConfig(
 data class InfergenicConfig(
     val endpoint: String? = null,
     val apiKey: String? = null,
-    val contextSize: Int? = null
+    val contextSize: Int? = null,
+    /** `responses` or `chat_completions`. */
+    val api: String? = null
 )
 
 @Serializable

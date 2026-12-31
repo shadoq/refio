@@ -46,6 +46,9 @@ import kotlin.test.assertTrue
  * they do not know with a 400, report the context window only through its native API, and answer
  * failures with machine-readable codes. These tests pin what Refio sends there and how it reads
  * what comes back, against a fake HTTP engine (no daemon runs).
+ *
+ * Generation runs here in the `chat_completions` mode for older deployments; the default route is
+ * covered by [InfergenicResponsesTest].
  */
 class InfergenicAdapterTest {
 
@@ -199,6 +202,35 @@ class InfergenicAdapterTest {
 
         val explicitOff = captureChatBody(config = config(reasoningEffort = "OFF"))
         assertEquals("none", explicitOff.get("reasoning_effort").asString)
+    }
+
+    @Test
+    fun `the strongest levels are sent as xhigh and never lowered to high`() = runTest {
+        for (level in listOf("xhigh", "max")) {
+            assertEquals("xhigh", captureChatBody(kwargs = mapOf("thinking" to level)).get("reasoning_effort").asString)
+        }
+    }
+
+    @Test
+    fun `reasoning_content is thinking even in an answer that has nothing else`() = runTest {
+        val json = adapter(client {
+            respondJson("""{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"hm"},"finish_reason":"length"}]}""")
+        }).chatOnce()
+        assertEquals("" to "hm", json.content to json.thinking)
+
+        val chunks = mutableListOf<pl.jclab.refio.core.llm.StreamChunk>()
+        val streamed = adapter(client {
+            respondSse(
+                """data: {"choices":[{"delta":{"reasoning_content":"h"}}]}""" + "\n\n" +
+                    """data: {"choices":[{"delta":{"reasoning_content":"m"},"finish_reason":"length"}]}""" + "\n\ndata: [DONE]\n\n"
+            )
+        }).chat(
+            messages = listOf(LLMMessage("user", "hi")), systemMessages = emptyList(), maxTokens = 64,
+            temperature = 0.2, streaming = true, onStreamChunk = { chunks += it }, kwargs = emptyMap(),
+        )
+        assertEquals("" to "hm", streamed.content to streamed.thinking)
+        assertEquals(listOf("h", "m"), chunks.mapNotNull { it.thinking })
+        assertTrue(chunks.all { it.delta.isEmpty() }, "thinking is not answer text")
     }
 
     @Test
@@ -488,6 +520,7 @@ class InfergenicAdapterTest {
         every { config.getTyped(ConfigKeys.MAX_OUTPUT_SIZE, any()) } returns ConfigKeys.MAX_OUTPUT_SIZE.default
         every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_ENDPOINT, any()) } returns daemon
         every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_API_KEY, any()) } returns null
+        every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_API, any()) } returns "chat_completions"
         every { config.getTyped(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE, any()) } returns (contextSize ?: fallbackContextSize)
         every { config.get(ConfigKeys.PROVIDER_INFERGENIC_CONTEXT_SIZE.key, any(), any(), any()) } returns contextSize?.toString()
         every { config.get(ConfigKeys.MAX_CONTEXT_SIZE.key, any(), any(), any()) } returns maxContextSize?.toString()

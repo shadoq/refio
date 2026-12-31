@@ -33,6 +33,7 @@ import pl.jclab.refio.core.session.SessionLifecycleService
 import pl.jclab.refio.core.session.SessionStateManager
 import pl.jclab.refio.core.session.SubtaskTracker
 import pl.jclab.refio.core.utils.ProjectIdGenerator
+import pl.jclab.refio.core.services.context.ConversationImages
 import pl.jclab.refio.services.core.CoreConnectionManager
 import pl.jclab.refio.services.execution.StepExecutionService
 import pl.jclab.refio.ui.components.toolbar.StatusBar
@@ -131,7 +132,7 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
      * Does NOT call loadMessages() — that would wipe in-flight streaming/tool messages.
      * The next loadMessages() (after turn completes) will reconcile with the DB version.
      */
-    fun notifyMidExecutionMessage(taskId: String, content: String) {
+    fun notifyMidExecutionMessage(taskId: String, content: String, images: List<ConversationImages.Attachment> = emptyList()) {
         cs.launch {
             stateManager.appendMessage(
                 pl.jclab.refio.api.models.Message(
@@ -139,7 +140,7 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
                     taskId = taskId,
                     role = "user",
                     content = content,
-                    metadata = """{"type":"mid_execution_input"}""",
+                    metadata = ConversationImages.withImages("""{"type":"mid_execution_input"}""", images),
                     createdAt = System.currentTimeMillis()
                 )
             )
@@ -552,10 +553,6 @@ class SessionManager(private val project: Project) : com.intellij.openapi.Dispos
 
     suspend fun getAvailableModels(fetchIfMissing: Boolean = true): List<String> {
         return lifecycleService.getAvailableModels(fetchIfMissing)
-    }
-
-    fun getDefaultModelForMode(): String {
-        return lifecycleService.getDefaultModelForMode()
     }
 
     fun setDefaultModelAllModes(modelId: String, provider: String) {

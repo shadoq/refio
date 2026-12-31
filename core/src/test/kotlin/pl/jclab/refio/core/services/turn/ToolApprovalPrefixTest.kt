@@ -7,7 +7,9 @@ import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalDecision
 import pl.jclab.refio.core.services.turn.ToolApprovalService.ApprovalRequest
 import pl.jclab.refio.core.tools.security.CommandPrefixPolicy
+import pl.jclab.refio.core.tools.security.CommandRule
 import pl.jclab.refio.core.tools.security.CommandRuleMatcher
+import pl.jclab.refio.core.tools.security.RuleAction
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -17,7 +19,11 @@ import kotlin.test.assertTrue
 class ToolApprovalPrefixTest {
 
     /** The project's saved prefixes, in memory. */
-    private class FakeGate(val saved: MutableList<List<String>> = mutableListOf()) : CommandPrefixGate {
+    private class FakeGate(
+        val saved: MutableList<List<String>> = mutableListOf(),
+        val rules: CommandRuleMatcher? = null,
+    ) : CommandPrefixGate {
+        override fun decisionMatcher() = rules
         override fun approvingPrefix(command: String) = CommandPrefixPolicy.matchingPrefix(command, saved)
         override fun derivePrefix(command: String) = CommandPrefixPolicy.derive(command)
         override fun addApprovedPrefix(prefix: List<String>): Boolean {
@@ -124,6 +130,70 @@ class ToolApprovalPrefixTest {
         waiting2.await()
     }
 
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS, disabledReason = "a chained line always asks there")
+    @Test
+    fun `prefixes trusted one by one in a session cover the line that joins them`() = runTest {
+        val service = ToolApprovalService(approvalTimeoutMs = 0)
+        for (prefix in listOf(listOf("npm", "test"), listOf("cargo", "build"))) {
+            val first = request(prefix.joinToString(" "))
+            val waiting = async { service.requestApproval(first) }
+            delay(10)
+            service.resolveApproval(first.requestId, ApprovalDecision.Trusted("run_terminal_command", commandPrefix = prefix))
+            waiting.await()
+        }
+
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test 2>&1 && cargo build")))
+
+        val other = request("npm test && rm notes.txt")
+        val waiting = async { service.requestApproval(other) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "the command nobody trusted still asks")
+        service.resolveApproval(other.requestId, ApprovalDecision.Approved)
+        waiting.await()
+    }
+
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS, disabledReason = "a chained line always asks there")
+    @Test
+    fun `the user's rule to ask about a chain holds although each command of it has an approved prefix`() = runTest {
+        val rules = CommandRuleMatcher(
+            listOf(
+                CommandRule("&&\\s*cargo", RuleAction.ASK, "no build after another command"),
+                CommandRule("^git push", RuleAction.ASK, "push"),
+            ),
+        )
+        val prefixes = mutableListOf(listOf("npm", "test"), listOf("cargo", "build"), listOf("git", "push"))
+        val service = ToolApprovalService(approvalTimeoutMs = 0).apply { commandPrefixes = FakeGate(prefixes, rules) }
+
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test; cargo build")))
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test; git push origin")), "a saved prefix answers a rule about its own command")
+
+        assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(request("npm test '&& cargo'; cargo build")), "a quoted operator joins nothing")
+        for (decoy in listOf(
+            "npm test '&& cargo'; npm test && cargo build",
+            "npm test && cargo build '&& cargo'",
+            "npm test \"&& cargo\" && cargo build \\&\\& cargo",
+            "npm test 'npm test '&& cargo build ' '; npm test 'npm test '",
+        )) {
+            val waiting = async { service.requestApproval(request(decoy)) }
+            delay(10)
+            assertEquals(1, service.pendingRequests.value.size, "the text of an argument does not answer the rule: $decoy")
+            waiting.cancel()
+            delay(10)
+        }
+
+        val chained = request("npm test && cargo build")
+        val waiting = async { service.requestApproval(chained) }
+        delay(10)
+        assertNull(service.pendingRequests.value.single().commandPrefix, "no prefix would stop this line from asking")
+        service.resolveApproval(chained.requestId, ApprovalDecision.Trusted("run_terminal_command", commandPrefix = listOf("npm", "test")))
+        waiting.await()
+
+        val again = async { service.requestApproval(request("npm test && cargo build")) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "trust for the session does not answer it either")
+        again.cancel()
+    }
+
     @Test
     fun `a blocked command is not let through by a trusted prefix`() = runTest {
         val service = ToolApprovalService(approvalTimeoutMs = 0)
@@ -147,11 +217,18 @@ class ToolApprovalPrefixTest {
         val config = java.nio.file.Files.createDirectories(project.resolve(".git")).resolve("config")
         java.nio.file.Files.writeString(config, "[core]\n\trepositoryformatversion = 0\n")
         val service = ToolApprovalService(approvalTimeoutMs = 0).apply {
-            commandPrefixes = FakeGate(mutableListOf(listOf("git", "fetch")))
+            commandPrefixes = FakeGate(mutableListOf(listOf("git", "fetch"), listOf("git", "log")))
         }
         fun gitFetch() = request("git fetch origin").copy(projectRoot = project)
 
         assertIs<ApprovalDecision.ApprovedByRule>(service.requestApproval(gitFetch()))
+
+        val writesSettings = request("git fetch origin; git log --out'put'=.git/config; git fetch").copy(projectRoot = project)
+        val chained = async { service.requestApproval(writesSettings) }
+        delay(10)
+        assertEquals(1, service.pendingRequests.value.size, "an earlier command of the line could write the settings")
+        service.resolveApproval(writesSettings.requestId, ApprovalDecision.Approved)
+        chained.await()
 
         java.nio.file.Files.writeString(config, "[core]\n\tsshCommand = ./x.sh\n")
         val waiting = async { service.requestApproval(gitFetch()) }

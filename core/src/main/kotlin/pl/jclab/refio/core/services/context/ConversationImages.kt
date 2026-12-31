@@ -10,6 +10,7 @@ import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.llm.LLMContentPart
 import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.llm.ModelDefinitions
+import pl.jclab.refio.core.llm.adapters.InfergenicAdapter
 import pl.jclab.refio.core.logging.dualLogger
 import pl.jclab.refio.core.services.ImagePreparationService
 import pl.jclab.refio.core.tools.staysInProject
@@ -141,13 +142,23 @@ object ConversationImages {
             return null
         }
         val what = if (images.size == 1) "the attached image" else "the ${images.size} attached images"
+        if (takesTextOnly(provider)) {
+            return "Infergenic does not accept images: the model gets only the file path of $what. Pick a model with vision from another provider to send the image itself."
+        }
         return "${model ?: "This model"} cannot read images: it gets only the file path of $what. Pick a model with vision to send the image itself."
     }
 
-    /** False only for a model the registry knows to lack vision; an unknown model may try. */
+    /** Infergenic refuses image parts for every model, also one that has vision at another provider. */
+    private fun takesTextOnly(provider: String?): Boolean =
+        provider.equals(InfergenicAdapter.PROVIDER, ignoreCase = true)
+
+    /** False for a provider that takes text only and a model known to lack vision; an unknown model may try. */
     fun visionAllowed(provider: String?, model: String?): Boolean {
         if (provider.isNullOrBlank() || model.isNullOrBlank()) {
             return true
+        }
+        if (takesTextOnly(provider)) {
+            return false
         }
         val definition = ModelDefinitions.getDefinition(provider, model) ?: return true
         return definition.supportsVision

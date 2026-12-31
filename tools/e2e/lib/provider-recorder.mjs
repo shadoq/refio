@@ -10,6 +10,7 @@ import { StringDecoder } from "node:string_decoder";
 const RECORDED = new Map([
   ["/api/chat", "ollama"],
   ["/v1/chat/completions", "openai"],
+  ["/v1/responses", "responses"],
 ]);
 
 /** Headers that describe one connection and must not be copied to the other one. */
@@ -71,6 +72,7 @@ export class AnswerReader {
   object(o, at) {
     if (o.error) this.error = typeof o.error === "string" ? o.error : JSON.stringify(o.error);
     if (this.format === "ollama") this.ollama(o, at);
+    else if (this.format === "responses") this.responses(o, at);
     else this.openai(o, at);
   }
 
@@ -99,6 +101,30 @@ export class AnswerReader {
     this.promptTokens = o.usage.prompt_tokens ?? null;
     this.outputTokens = o.usage.completion_tokens ?? null;
     this.cachedTokens = o.usage.prompt_tokens_details?.cached_tokens ?? null;
+  }
+
+  /** Typed events, or one response object. The final object repeats the text, so only the pieces count. */
+  responses(o, at) {
+    if (o.type === "response.output_text.delta") this.message({ content: o.delta }, at);
+    else if (o.type === "response.reasoning_text.delta" || o.type === "response.reasoning_summary_text.delta") {
+      this.message({ thinking: o.delta }, at);
+    }
+    if (typeof o.type === "string") this.streamed = true;
+    const response = o.response ?? (o.object === "response" ? o : null);
+    if (!response || !["completed", "incomplete", "failed"].includes(response.status)) return;
+    if (response.error) this.error = JSON.stringify(response.error);
+    for (const item of response.output ?? []) {
+      if (item.type === "function_call") this.toolCall({ function: item });
+      else if (!this.streamed) {
+        for (const part of item.content ?? []) {
+          this.message(item.type === "reasoning" ? { thinking: part.text } : { content: part.text }, at);
+        }
+      }
+    }
+    this.finishReason = response.incomplete_details?.reason ?? response.status;
+    this.promptTokens = response.usage?.input_tokens ?? null;
+    this.outputTokens = response.usage?.output_tokens ?? null;
+    this.cachedTokens = response.usage?.input_tokens_details?.cached_tokens ?? null;
   }
 
   message(m, at) {

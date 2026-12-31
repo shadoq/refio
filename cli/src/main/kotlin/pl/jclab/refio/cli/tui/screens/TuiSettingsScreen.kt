@@ -636,7 +636,8 @@ object TuiSettingsScreen {
                 credential = true
             ),
             ProviderFieldDef("infergenic.infergenic_api_key", "API Key (daemon on another machine only)"),
-            ProviderFieldDef("infergenic.infergenic_context_size", "Context size (unset: the daemon's own)")
+            ProviderFieldDef("infergenic.infergenic_context_size", "Context size (unset: the daemon's own)"),
+            ProviderFieldDef("infergenic.infergenic_api", "API (responses, or chat_completions for an old daemon)")
         ),
         "Custom OpenAI" to listOf(
             ProviderFieldDef("generic_openai.generic_openai_base_url", "Base URL", credential = true),
@@ -845,7 +846,7 @@ object TuiSettingsScreen {
     private fun contextSpec(section: String, config: Map<String, String>): List<Item> = listOf(
         HeaderItem("RAG"),
         boolItem(section, "enabled", "RAG enabled", config),
-        boolItem(section, "index_on_startup", "Index on startup", config),
+        boolItem(section, "index_on_startup", "Index on startup (IDE only)", config),
         boolItem(section, "auto_index_on_context_build", "Auto-index on context build", config),
         HeaderItem("Search"),
         valueItem(section, "search_similarity_threshold", "Similarity threshold", config, "0.5"),

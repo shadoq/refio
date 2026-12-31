@@ -123,6 +123,7 @@ internal object CoreApiRouterBootstrap {
                     ragSearchService = ragSearchService,
                     embeddingModel = modelId,
                     projectRoot = projectRoot,
+                    ragEnabled = { router.configService.getTyped(ConfigKeys.RAG_ENABLED) },
                 )
             )
             logger.info { "Registered rag_search tool (model=$modelId, provider=$providerId)" }

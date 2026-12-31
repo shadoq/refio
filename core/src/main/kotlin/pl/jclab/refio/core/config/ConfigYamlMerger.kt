@@ -73,7 +73,7 @@ internal object ConfigYamlMerger {
                 LMStudioConfig(o.apiKey ?: b.apiKey, o.baseUrl ?: b.baseUrl, o.contextSize ?: b.contextSize)
             },
             infergenic = field(base.infergenic, override.infergenic) { b, o ->
-                InfergenicConfig(o.endpoint ?: b.endpoint, o.apiKey ?: b.apiKey, o.contextSize ?: b.contextSize)
+                InfergenicConfig(o.endpoint ?: b.endpoint, o.apiKey ?: b.apiKey, o.contextSize ?: b.contextSize, o.api ?: b.api)
             },
             genericOpenai = field(base.genericOpenai, override.genericOpenai) { b, o ->
                 GenericOpenAIConfig(

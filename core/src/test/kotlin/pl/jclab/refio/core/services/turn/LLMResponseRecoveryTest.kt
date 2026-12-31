@@ -64,6 +64,15 @@ class LLMResponseRecoveryTest {
     )
 
     @Test
+    fun `thinking of a typed reasoning channel is never searched for tool calls nor stored`() {
+        stubThinkingParse(listOf(ToolCallData("1", "read_file", "{}")))
+        val response = resp(thinking = "{\"actions\":[{\"tool\":\"read_file\",\"args\":{}}]}").copy(thinkingIsDisplayOnly = true)
+
+        assertEquals(LLMResponseRecovery.Decision.Nudge, classify(response))
+        assertEquals(null, TurnResponseProcessor(mockk(), mockk(), mockk()).resolveAssistantThinking(response))
+    }
+
+    @Test
     fun `recovers when the JSON envelope landed in the thinking field`() {
         // qwen3 with think=true streams the actions envelope into `thinking`, content stays empty.
         stubThinkingParse(listOf(ToolCallData("1", "read_file", "{}")))

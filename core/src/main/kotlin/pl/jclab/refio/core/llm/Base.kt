@@ -56,6 +56,8 @@ data class LLMMessage(
     val toolName: String? = null,
     @Transient val toolThinking: String? = null,
     @Transient val turnReminder: Boolean = false,
+    /** The call this message answers: the [LLMToolCall.id] of an earlier assistant turn. */
+    @Transient val toolCallId: String? = null,
 ) {
     /**
      * True when this message carries nothing a text-only serializer could send. Adapters that
@@ -160,6 +162,11 @@ data class LLMResponse(
      * Adapters MUST leave this null when `tools` was not passed in the request.
      */
     val nativeToolCalls: List<NativeToolCall>? = null,
+    /**
+     * [thinking] came through a typed reasoning channel and is only for showing: it must not stand
+     * in for a missing answer, be searched for tool calls or go into a later prompt.
+     */
+    val thinkingIsDisplayOnly: Boolean = false,
 )
 
 /**

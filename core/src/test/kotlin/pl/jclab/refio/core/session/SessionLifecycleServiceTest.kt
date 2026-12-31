@@ -297,6 +297,56 @@ class SessionLifecycleServiceTest {
     }
 
     /**
+     * A session opened from the history brings its own model. The file editors and the completion
+     * judge read the model from the config, so it must be written there too, or they keep calling
+     * the provider of the previous session.
+     */
+    @Test
+    fun `opening a session from the history makes its model the one all operations use`() = runBlocking {
+        val projectRouter = mockk<CoreApiRouter>(relaxed = true)
+        val configService = mockk<ConfigService>(relaxed = true)
+        val stateManager = SessionStateManager()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        mockkStatic("org.jetbrains.exposed.sql.transactions.ThreadLocalTransactionManagerKt")
+        every { transaction(any(), any<Function1<Transaction, Any>>()) } answers {
+            val block = arg<Transaction.() -> Any>(1)
+            block(mockk())
+        }
+        try {
+            every { projectRouter.taskRouter.getTask("session-old") } returns TaskResponse(
+                id = "session-old",
+                name = "Yesterday's work",
+                mode = TaskMode.AGENT.name,
+                status = TaskStatus.SUCCESS.name,
+                readOnly = false,
+                pinned = false,
+                executionMode = ExecutionMode.AUTO.name,
+                uiState = """{"selectedModel":"Infergenic/qwen4:35b-a3b","executionMode":"AUTO"}""",
+                createdAt = 1L,
+                updatedAt = 2L
+            )
+            val service = SessionLifecycleService(
+                projectRouter = projectRouter,
+                configService = configService,
+                stateManager = stateManager,
+                modeSwitchMutex = Mutex(),
+                projectId = "project-1",
+                normalizedProjectPath = "C:\\\\project",
+                scope = scope
+            )
+            service.initialize()
+            service.awaitInitialization()
+
+            service.loadSession("session-old", mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+
+            assertEquals("Infergenic/qwen4:35b-a3b", stateManager.getSelectedModel())
+            verify { configService.setSessionState(ConfigKeys.UI_SELECTED_MODEL.key, "Infergenic/qwen4:35b-a3b") }
+        } finally {
+            unmockkStatic("org.jetbrains.exposed.sql.transactions.ThreadLocalTransactionManagerKt")
+        }
+    }
+
+    /**
      * "Trust" in the approval prompt promises the permission lasts *for this session*. The trust
      * map lives on the project-wide router, and nothing ever reset it, so a tool trusted in one
      * conversation stayed trusted in every later one until the IDE was closed. Starting a new

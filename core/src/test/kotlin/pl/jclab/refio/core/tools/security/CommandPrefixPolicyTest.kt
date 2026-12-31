@@ -39,9 +39,9 @@ class CommandPrefixPolicyTest {
     }
 
     @Test
-    fun `a leading assignment or a wrapper in front of the program is not covered`() {
+    fun `a leading assignment or env in front of the program is not covered`() {
         assertFalse(CommandPrefixPolicy.matches("LD_PRELOAD=x.so ./gradlew test", listOf(gradleTest)))
-        assertFalse(CommandPrefixPolicy.matches("timeout 5 ./gradlew test", listOf(gradleTest)))
+        assertFalse(CommandPrefixPolicy.matches("env A=1 ./gradlew test", listOf(gradleTest)))
         assertFalse(CommandPrefixPolicy.matches("\"./gradlew\" test", listOf(gradleTest)))
     }
 
@@ -51,8 +51,8 @@ class CommandPrefixPolicyTest {
             "sh -c ls", "bash build.sh", "zsh -c ls", "pwsh -Command ls", "cmd /c dir",
             "python3 app.py", "python -c print", "node -e 1", "perl -e 1", "ruby x.rb", "php x.php",
             "env FOO=1", "sudo ls", "xargs ls", "npx something", "docker exec web ls", "ssh host",
-            "git", "git -C sub status", "npm run", "yarn", "nice ls", "nohup server", "watch ls",
-            "time ls", "doas ls", "fish -c ls", "make", "tar xf a.tar", "zip -r a.zip src",
+            "git", "git -C sub status", "npm run", "yarn", "nohup server", "watch ls",
+            "doas ls", "fish -c ls", "make", "tar xf a.tar", "zip -r a.zip src",
             "unzip a.zip", "caffeinate run", "flock lock run", "script log", "taskset 1 run",
             "unbuffer run", "parallel run", "entr run", "open file", "xdg-open file", "strace run",
             "gdb run", "unshare run", "nsenter run", "arch run", "xcrun run", "cargo",
@@ -155,6 +155,92 @@ class CommandPrefixPolicyTest {
         val prefixes = listOf(listOf("rg"), listOf("cargo", "build"), listOf("git", "commit"))
         assertFalse(CommandPrefixPolicy.matches(command, prefixes, windows = false), command)
         assertNull(CommandPrefixPolicy.derive(command, windows = false), command)
+    }
+
+    @org.junit.jupiter.api.Nested
+    inner class ChainedLines {
+        private val npmTest = listOf("npm", "test")
+        private val readOnly: (String) -> Boolean = { part -> CommandRuleMatcher(CommandRuleDefaults.ALLOW_RULES).allowRule(part) != null }
+
+        @TempDir
+        lateinit var root: Path
+
+        private val project: Path by lazy { Files.createDirectories(root.resolve("project/app/sub")); root.resolve("project") }
+
+        private fun covered(command: String, vararg prefixes: List<String> = arrayOf(npmTest, listOf("git", "log"))) =
+            CommandPrefixPolicy.matches(command, prefixes.toList(), windows = false, projectRoot = project, readOnly = readOnly)
+
+        private fun offered(command: String, vararg approved: List<String>) =
+            CommandPrefixPolicy.derive(command, windows = false, projectRoot = project, approved = approved.toList(), readOnly = readOnly)
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = [
+                "npm test 2>&1", "npm test > /dev/null 2>&1", "npm test 2>&1 | tail -5", "cd app && npm test", "cd app/sub && npm test; echo \"exit\"",
+                "npm test || true", "npm test && npm test -- --ci", "ls\nnpm test", "timeout 60 npm test", "nohup npm test", "time npm test | head",
+            ],
+        )
+        fun `an approved command also runs with its output shortened, in a folder of the project or after a read-only one`(command: String) {
+            assertTrue(covered(command), command)
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = [
+                "npm test && rm notes.txt", "npm test | sh", "npm test > out.txt", "npm test &", "npm test && curl https://example.invalid",
+                "cd .. && npm test", "cd /tmp && npm test", "cd ~ && npm test", "cd && npm test", "cd - && npm test", "cd \$X && npm test",
+                "cd app/../.. && npm test", "cd away && npm test", "cd app", "npm test && cat /etc/passwd", "cat ../x; npm test",
+                "npm test && cat \$HOME/.netrc", "npm test && rg --pre ./x.sh foo", "npm test; echo \$'\\'' ; rm x '", "npm test && ls *",
+                "CI=1 npm test", "timeout 60 sh -c 'npm test'", "npm test && git status",
+                "git log --out\${x}put=.git/config; npm test", "git log --outpu{t=.git/config,x}; npm test",
+            ],
+        )
+        fun `one command nobody approved makes the whole line ask`(command: String) {
+            runCatching { Files.createSymbolicLink(project.resolve("away"), root) }
+            org.junit.jupiter.api.Assumptions.assumeTrue("away" !in command || Files.exists(project.resolve("away")))
+            val beforeGit = pl.jclab.refio.core.tools.security.RepositoryGitConfig.chainRunsRepositoryPrograms(command, project)
+            assertFalse(covered(command) && !beforeGit, command)
+        }
+
+        @Test
+        fun `a read-only command after a change of folder is checked from that folder too`() {
+            Files.writeString(root.resolve("secret.txt"), "x")
+            val linked = runCatching { Files.createSymbolicLink(project.resolve("app/link"), root.resolve("secret.txt")) }.isSuccess
+            org.junit.jupiter.api.Assumptions.assumeTrue(linked, "this system does not let the test create a symbolic link")
+
+            assertTrue(CommandPrefixPolicy.runsWithoutAsking("cd app && cat notes.txt", windows = false, projectRoot = project))
+            assertFalse(CommandPrefixPolicy.runsWithoutAsking("cd app && cat link", windows = false, projectRoot = project))
+            assertFalse(CommandPrefixPolicy.runsWithoutAsking("cd app; cd sub; cat ../link", windows = false, projectRoot = project))
+        }
+
+        @Test
+        fun `a program named by a path is another file after a change of folder`() {
+            assertTrue(covered("./gradlew test 2>&1 | tail -20", gradleTest))
+            assertTrue(covered("cd . && ./gradlew test", gradleTest))
+            assertFalse(covered("cd app && ./gradlew test", gradleTest))
+        }
+
+        @Test
+        fun `a chain with nothing but read-only commands is no matter for a prefix`() {
+            assertFalse(covered("ls | head"))
+        }
+
+        @Test
+        fun `the prompt offers the prefix of the only command that still needs an approval`() {
+            assertEquals(npmTest, offered("cd app && npm test 2>&1 | tail -5"))
+            assertEquals(npmTest, offered("timeout 60 npm test"))
+            assertNull(offered("npm test && cargo build"), "one prefix would not stop the line from asking")
+            assertEquals(listOf("cargo", "build"), offered("npm test && cargo build", npmTest))
+            assertNull(offered("npm test && rm notes.txt", npmTest))
+            assertNull(offered("npm test > out.txt"))
+            assertNull(offered("cd .. && npm test"))
+        }
+
+        @Test
+        fun `on Windows a chained line still asks`() {
+            assertFalse(CommandPrefixPolicy.matches("npm test 2>&1", listOf(npmTest), windows = true, projectRoot = project, readOnly = readOnly))
+            assertNull(CommandPrefixPolicy.derive("npm test | tail", windows = true, projectRoot = project, readOnly = readOnly))
+        }
     }
 
     @Test

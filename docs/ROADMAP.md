@@ -4,17 +4,15 @@
 
 ## Current state (honest)
 
-RefIo is an early-stage open-source AI coding plugin for IntelliJ IDEA, built in
-Kotlin. v0.0.2.x, small commit history, small community. Used daily by the author -
-that's the bar it meets today.
+Refio is a local-first coding assistant for IntelliJ IDEA and the terminal. See [the quickstart](../QUICKSTART.md) for what you can run today.
 
 ### What's in place
 
 **Architecture**
 
 - Three Gradle modules: `:core` (IDE-independent), `:intellij-plugin`, `:cli`
-- Same `:core` drives the IntelliJ plugin and a full terminal TUI
-- Pure Swing UI, no WebView
+- The IntelliJ plugin, TUI, headless CLI and ACP share `MessageTurnRunner` in `:core`
+- Native Swing UI with live activity and optional edit review after a turn
 - SQLite + Exposed ORM for sessions, snapshots, RAG index (each project's RAG index in its own file, `~/.refio/data/rag/<folder>-<hash>.sqlite`)
 - In-process design - no HTTP bridge, no subprocess overhead
 - The same core also runs as an Agent Client Protocol agent (`refio --acp`) for JetBrains AI Assistant and Zed
@@ -41,14 +39,14 @@ that's the bar it meets today.
 **Context system**
 
 - @mentions for directing context (`@file`, `@codebase`, `@diff`, `@problems`, `@terminal`, …)
-- RAG with semantic chunking (Kotlin / Java / Python / TypeScript / HTML)
+- Optional indexing with semantic chunking for Kotlin, Java, Python, TypeScript, HTML, Go, Rust, C++ and CSS
 - Token budget that scales to the model's context window
 - Tool result compression (FULL -> DETAILED -> SUMMARY) when context fills up
 - Conversation compaction at 80% of the conversation budget
 
 **Models**
 
-- Local: Ollama, LM Studio - runs fully offline with no-egress mode
+- Local providers include Ollama, LM Studio and Infergenic. See [network restrictions](../PRIVACY.md#no-egress-mode).
 - Cloud: OpenAI, Anthropic, Gemini, OpenRouter, Custom OpenAI, Z.AI
 - Universal tool-calling protocol - works with models without native function calling
 - Images in the conversation (`@image:<path>`, paste in the IDE) for models that accept them; the newest `images.max_in_history` are sent
@@ -57,7 +55,7 @@ that's the bar it meets today.
 
 - Subagents as Markdown + YAML frontmatter (Claude Code compatible format)
 - Skills as `SKILL.md` folders (`.refio/skills/`, `.claude/skills/`, `.agents/skills/`, `~/.refio/skills/`): listed in the prompt by name and description, loaded with the `skill` tool or `/<name>`
-- Hooks on seven events (`before_tool`, `after_tool`, `before_turn_end`, ...) that can block a tool call or the end of a turn (exit code 2), or add a note to the result
+- Hooks on eight events (`before_tool`, `after_tool`, `before_turn_end`, ...) that can block a tool call or the end of a turn (exit code 2), or add a note to the result
 - MCP protocol support (STDIO + HTTP/SSE) with built-in presets
 - Project instructions via `AGENTS.md`, `.refio/agent.md`, `.refio/rules/*.md` (glob-activated)
 - Project memory across sessions as Markdown files `.refio/memory.md` (project) and `~/.refio/memory.md` (user), written by the `project_memory` tool, shown with `/memory`
@@ -77,14 +75,14 @@ that's the bar it meets today.
 Open acknowledgement of what's pragmatic-MVP today. No sugarcoating:
 
 - **Orchestration is a light mode switch**, not a deep agent engine. CHAT goes straight to `ChatService`, PLAN/AGENT run the turn loop via `agentRouter.runTurn`; the earlier `IntentRouter` / `WorkflowOrchestrator` layer was removed.
-- **Multi-agent runtime - early seed only.** `MultiAgentRunner` with DFS cycle detection, `supervisorScope` parallel execution, `AgentEventBus`, and a YAML spec parser (`MultiAgentTaskParser`) exist in `core/agents/`, plus `MultiAgentRouter` persisting `agent_sessions` / `agent_instances`. Wired to runtime through **only one entry point**: CLI flag `--headless --multi-agent <file.yaml>`. No IntelliJ UI, no interactive TUI launcher, no decomposer/dispatcher (removed), no resume. Subagents invoked from a turn (`invoke_subagent` tool) are a **separate** nested-invocation path and do not use `MultiAgentRunner`.
+- **Multi-agent runtime - early seed only.** `MultiAgentRunner` with DFS cycle detection, `supervisorScope` parallel execution, `AgentEventBus`, and a YAML spec parser (`MultiAgentTaskParser`) exist in `core/agents/`, plus `MultiAgentRouter` persisting `agent_sessions` / `agent_instances`. Wired to runtime through **only one entry point**: CLI flag `--headless --multi-agent <file.yaml>`. IntelliJ can display runs, but there is no interactive TUI launcher, no decomposer/dispatcher (removed), no resume. Subagents invoked from a turn (`invoke_subagent` tool) are a **separate** nested-invocation path and do not use `MultiAgentRunner`.
 - **Agent-to-agent messaging - wired via per-agent inboxes, still maturing.** The live round-trip: `send_message` enqueues a `DataRequest` into the peer's `AgentMessageInbox` (`AgentInboxRegistry` keys inboxes by session + agent), `TurnPromptBuilder` injects pending requests into that peer's next prompt, and `answer_message` emits the matching `DataResponse` that un-suspends the waiting turn in `AgentTurnLoop`. Events persist via `AgentEventSqlRepository`. Integration-tested (`MultiAgentA2ATest`) but not production-hardened - typed routing and resume are still missing. A parallel never-wired event-handler plus the unused `ArtifactProduced`/`SpawnAgentRequest` event types were removed once confirmed dead.
-- **Git worktree isolation only for attempts.** A message run as several attempts (`/attempts`, `--attempts`) runs each one in its own git worktree (or one after another, undone from a copy) and keeps the best; ordinary turns still edit the project directly, with snapshots and session undo (`/undo`, `/rewind`).
+- **Working directory isolation.** Background jobs run in detached worktrees and produce patches for review (`/bg`, `/jobs`). A message run as several attempts (`/attempts`, `--attempts`) runs each one in its own git worktree (or one after another, undone from a copy) and keeps the best; ordinary turns still edit the project directly, with snapshots and session undo (`/undo`, `/rewind`).
 - **Planning loop is basic.** A plan executor works, but there's no plan refinement iteration (plan -> execute -> evaluate -> refine -> continue). Partially closed: after a file-writing AGENT turn `TurnVerifier` runs the project build/test and sends failures back for a bounded repair (on by default), and long tasks (`/until`, `/goal`) repeat rounds with a round ledger until a command passes or a judge finds the goal met.
-- **No OS-level sandbox.** Terminal commands run on the host, guarded only by `CommandRule` and approvals; `ExecutionSandbox` has no isolating implementation yet.
+- **Process isolation depends on platform and scope.** macOS and Linux have backends for `run_code` and optionally terminal and background commands. Windows has no isolating backend. Local MCP programs run on the host.
 - **No agent dashboard / command center.** Tool calls are visible in the chat stream, but there's no dedicated visualization of agent state across a long task. Partially: an Agents screen (Advanced View) shows a per-session Trace tree, an event timeline and a graph for multi-agent runs (`AgentExecutionPanel`); no multi-task command center.
 - **Security layers are pragmatic v1.** `PathSandbox`, `CommandRule`, `RegexSafetyValidator` work as designed - but this is defense-at-depth-MVP, not mature multi-layered security.
-- **Small community, small commit history.** v0.0.2.x. Changes happen fast. Breaking changes possible pre-1.0. Not yet battle-tested at scale.
+- **Small community, small commit history.** Changes happen fast. Breaking changes possible pre-1.0. Not yet battle-tested at scale.
 
 See each phase below for the direction on these items.
 
@@ -177,7 +175,7 @@ overrides and safety rails (`--max-cost`, `--auto-approve`, `--no-egress`). The 
 - A first-class `refio run "task description"` subcommand (today it is the `--headless` flag)
 - Batch mode for multi-task runs (today: `--multi-agent <file.yaml>` with dependencies, limits and `on_failure`)
 
-Done since: any session can be continued or copied (`--resume <id>` with a prompt, `--continue`, `--fork <id>`, `--new`; `/fork` in the TUI), a self-contained install (`./gradlew :cli:refioArchive`, per-platform release archives with a trimmed Java runtime, `tools/install/install.sh` / `install.ps1`), long tasks with `--until` / `--goal` / `--resume`, and attempts (`--attempts N`).
+Done since: any session can be continued or copied (`--resume <id>` with a prompt, `--continue`, `--fork <id>`, TUI-only `--new`; `/fork` in the TUI), a self-contained install (`./gradlew :cli:refioArchive`, per-platform release archives with a trimmed Java runtime, `tools/install/install.sh` / `install.ps1`), long tasks with `--until` / `--goal` / `--resume`, and attempts (`--attempts N`).
 - Richer task templates / role defaults
 
 ### Phase 5 - Context v2
@@ -196,7 +194,7 @@ Goal: defense-in-depth, not just a sandbox.
 - Close the three concrete gaps found in the 2026-07 health review (fail-open
   `NetworkPolicy`, DNS-rebinding window in `UrlPolicy`, shell redirection outside
   `CommandRule` downgrade) - **done 2026-07**, see "Project health review" below
-- Multi-layer filesystem validation (current `PathSandbox` is a single layer)
+- Extend filesystem checks to more execution paths. `PathSandbox` already checks normalized paths, symlink parents and real paths for file tools.
 - Broader secret detection (multiple patterns, optional ML classifier)
 - Network policy sandbox - not just filesystem (per-tool egress rules) - partially: one global no-egress gate (`NetworkPolicy`) covers cloud LLM providers, embeddings and the web tools; no per-tool rules yet
 - Audit logs for all agent actions
@@ -221,7 +219,7 @@ proven need on a stabilized, measured base.
 Per-task worktree + branch + rollback is a sound enabler (and a prerequisite for the
 self-improvement loop in Phase 1). But on local models `OllamaRequestGate` serializes
 calls regardless, so the value here is **isolation, not parallelism**. Build it once there
-is evidence the workflow needs it. **Status (2026-11-30): partial.** Attempts (`attempts.isolation: worktree`) run each attempt of a message in its own git worktree and apply the chosen change; there is no per-task branch and ordinary turns still edit the project directly.
+is evidence the workflow needs it. **Partial support.** Queued jobs use a detached worktree and require explicit patch application. Attempts (`attempts.isolation: worktree`) run each attempt of a message in its own git worktree and apply the chosen change; there is no per-task branch and ordinary turns still edit the project directly.
 
 ## 2026 trend review - ten recommendations
 

@@ -143,7 +143,7 @@ class ProvidersSettingsPanel(
                     )
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
-                description = "Local LLM server. Select context size and keep alive duration from dropdowns."
+                description = "Local Ollama server."
             )
         )
 
@@ -177,7 +177,7 @@ class ProvidersSettingsPanel(
                     ProviderField("API Key", FieldType.PASSWORD, "openrouter_api_key")
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
-                description = "Unified API for multiple LLM providers (Anthropic, OpenAI, Google, Meta, etc.)"
+                description = "One API key for models of many providers."
             )
         )
 
@@ -189,7 +189,7 @@ class ProvidersSettingsPanel(
                     ProviderField("API Key", FieldType.PASSWORD, "gemini_api_key")
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
-                description = "Google Gemini API (text + multimodal)"
+                description = "Google Gemini API."
             )
         )
 
@@ -208,7 +208,7 @@ class ProvidersSettingsPanel(
                     )
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
-                description = "Local LM Studio server (OpenAI-compatible API, zero cost). Select context size from dropdown."
+                description = "Local LM Studio server."
             )
         )
 
@@ -225,14 +225,19 @@ class ProvidersSettingsPanel(
                         key = "infergenic_context_size",
                         defaultValue = DEFAULT_CONTEXT_SIZE.toString(),
                         dropdownOptions = ContextSizeOptions.INFERGENIC
+                    ),
+                    ProviderField(
+                        label = "API",
+                        type = FieldType.DROPDOWN,
+                        key = "infergenic_api",
+                        defaultValue = "responses",
+                        dropdownOptions = listOf("responses", "chat_completions")
                     )
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
-                description = "Local Infergenic daemon. Refio only connects to it: start it with \"infergenic start\" " +
-                    "or Infergenic Studio. An empty address uses INFERGENIC_ADDR, then the address the daemon " +
-                    "announces, then http://127.0.0.1:8737. The API key is needed only for a daemon on another " +
-                    "machine. The context size you choose is sent with every request; until you choose one, the " +
-                    "daemon's own setting is used."
+                description = "Infergenic daemon, started outside Refio. Empty address: found automatically. " +
+                    "API key: only for a daemon on another machine. " +
+                    "API: chat_completions only for an old daemon."
             )
         )
 
@@ -259,9 +264,7 @@ class ProvidersSettingsPanel(
                     )
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
-                description = "OpenAI-compatible provider with custom base URL and optional default model. " +
-                    "Set the context size yourself - these servers do not report it in /v1/models. " +
-                    "Raw request omits temperature and max_tokens; streaming and tools are still sent."
+                description = "Any OpenAI-compatible server. Set the context size to match the server."
             )
         )
 
@@ -274,7 +277,7 @@ class ProvidersSettingsPanel(
                     ProviderField("Base URL", FieldType.TEXT, "zai_base_url", "https://api.z.ai/api/coding/paas/v4")
                 ),
                 initialStatus = ProviderStatus.NEEDS_CONFIG,
-                description = "Z.AI provider with dedicated configuration and model refresh."
+                description = "Z.AI API."
             )
         )
     }

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import pl.jclab.refio.core.db.MessageRole
 import pl.jclab.refio.core.db.repositories.ChatMessageRepository
+import pl.jclab.refio.core.services.context.ConversationImages
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -31,6 +32,24 @@ class PendingUserMessageQueueTest {
                 role = MessageRole.USER,
                 content = "hello agent",
                 metadata = match { it!!.contains("mid_execution_input") }
+            )
+        }
+    }
+
+    @Test
+    fun `an image attached while the agent runs stays on the queued message`() {
+        val image = ConversationImages.Attachment(".refio/images/screen.png", "image/png")
+
+        queue.enqueue("task-1", "Look at this", listOf(image))
+
+        verify {
+            chatMessageRepository.create(
+                taskId = "task-1",
+                role = MessageRole.USER,
+                content = "Look at this",
+                metadata = match {
+                    it!!.contains("mid_execution_input") && ConversationImages.fromMetadata(it) == listOf(image)
+                }
             )
         }
     }

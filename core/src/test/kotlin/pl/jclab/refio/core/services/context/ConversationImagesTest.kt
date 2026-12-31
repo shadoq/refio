@@ -145,6 +145,15 @@ class ConversationImagesTest {
     }
 
     @Test
+    fun `the user is told that Infergenic takes no images, whatever the model can do`() {
+        val refs = listOf(pl.jclab.refio.api.models.ContextReference.image("screen.png"))
+
+        val notice = ConversationImages.visionNotice(refs, "infergenic", "qwen4:35b-a3b")
+
+        assertTrue(notice != null && notice.contains("Infergenic") && notice.contains("another provider"), notice)
+    }
+
+    @Test
     fun `an unknown model may try images`() {
         assertTrue(ConversationImages.visionAllowed("ollama", "some-local-model:7b"))
     }

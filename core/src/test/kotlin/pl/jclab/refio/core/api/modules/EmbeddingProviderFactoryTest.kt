@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * `models.embedding_model` decides where the indexed project content is sent, so getting this
@@ -152,7 +153,8 @@ class EmbeddingProviderFactoryTest {
         }) { install(ContentNegotiation) { gson() } }
         val factory = EmbeddingProviderFactory(infergenicConfig(endpoint = "http://127.0.0.1:18738"), httpClientOverride = client)
 
-        runTest {
+        // The first HTTP call in the test JVM also loads the client classes, which can take over 10 s.
+        runTest(timeout = 60.seconds) {
             val error = assertFailsWith<Exception> {
                 factory.create("infergenic/qwen3:4b").generateEmbedding("hello", "qwen3:4b")
             }

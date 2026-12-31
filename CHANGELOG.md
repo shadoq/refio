@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3.0] - 2026-12-31
+
 ### Added
+- Infergenic: a live preview of the model's thinking in the TUI and IntelliJ, apart from the answer. The setting `providers.infergenic.infergenic_api` (`responses`, or `chat_completions` for an old daemon) chooses the route.
+- IntelliJ: Settings > Context has switches for RAG, indexing on startup and indexing while building context.
 - Model definitions on Ollama: D3.1 Nano and pplx-decider-flash (decision models for the completion judge), LFM3-VL, LFM3-Omni and LFM3-Audio.
 - Reasoning effort has two stronger levels, XHIGH and MAX: in Settings, `/effort` and Ctrl+T, `general.reasoningEffort`, and `reasoning_effort` of a subagent. A model without them gets its strongest level.
 - Model definitions: Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium; on Ollama Muse Glimmer 1.5, Mistral 5 Nano and Flash, MolmoWeb2, Molmo3, Nemotron 3.5 Decision and EmbeddingGemma Biomed; about 30 current models on OpenRouter.
@@ -28,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `agent.plan_in_final_message` (off by default, not measured yet) sends the agent's plan at the end of the request instead of in the system prompt, so a local server does not read the whole conversation again after every finished step.
 
 ### Changed
+- Infergenic: text is generated through `/v1/responses`; a daemon without that route is still used through `/v1/chat/completions`. Reasoning levels XHIGH and MAX are sent as `xhigh` instead of `high`, and a level the daemon lacks is an error instead of a silent change.
+- IntelliJ: shorter provider descriptions in Settings > Providers.
+- Fewer approval prompts for terminal commands on Linux and macOS: a line that chains commands runs without asking when each of them is approved or on the list of allowed ones, also with `2>&1`, `/dev/null`, a `cd` inside the project, or `nohup`, `timeout`, `time`, `nice` and `stdbuf` in front. With `npm test` approved, `cd app && npm test 2>&1 | tail -5` no longer asks; `ls | head` does not ask either. One command nobody approved still makes the whole line ask.
+- Headless `--auto-approve`: the pattern has to match from the program name on, not anywhere in the command, so `python3` no longer approves `curl https://x python3`. A pattern that relied on matching a word later in the command has to name the program.
 - Infergenic: the context size you set in Refio is now sent with every request and wins over the daemon's own setting, like `num_ctx` for Ollama. Before, it was only used when the daemon gave none. With no size set, the daemon still decides; a daemon too old for this keeps its own window.
 - A model with a known output limit now uses that limit, lowered only when the prompt and the answer would not fit in its context window; `limits.maxOutputSize` applies only to models whose limit is not known. Before, it cut every answer, so long files were never finished.
 - The TUI notice about a cut-off answer shows the limit that was in use, and offers `[l] raise limit` only when a higher setting would help.
@@ -49,7 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check_code` skips the project build once a build file changed since the project was opened, and says which one: such a build would run what the agent wrote there without your approval. Run it through the terminal instead.
 
 ### Fixed
+- Infergenic: tool calls and their results are sent back to the model as calls and results with their ids, not as plain text; thinking no longer ends up as the answer when the model wrote nothing else.
+- `rag.enabled: false` now also takes away the `rag_search` tool and the `@codebase` search. Before, it only stopped automatic indexing.
+- IntelliJ: two settings changed right after each other are both saved. Before, the first one could be lost, and of the RAG search settings only the last was saved.
+- IntelliJ: when two providers serve a model under the same name (for example Infergenic and Ollama), the model list could show one of them while file generation, the completion check and session titles used the other. The list now shows the model and provider really in use, also after opening a session from the history, and a model picked while the list loads is no longer lost. With "Auto" chosen the list shows Auto.
+- IntelliJ: an image attached to a PLAN or AGENT message is shown under the sent message, and an image attached while the agent runs is sent with the queued message instead of only its path.
+- Images with an Infergenic model: Infergenic accepts text only, so Refio now says that the image was not sent, and the model gets its file path. Before, the image was dropped without a word.
 - IDE: the context bar follows a new context size of a provider as soon as you change it in Settings.
+- Command rules read `bash -lc '...'`, `sh -ec '...'` and other joined options like `bash -c '...'`, so a blocked command inside is blocked. The same goes for a command after a variable set to a text with blanks (`A="b c" rm -rf x`) and for one on the line after a comment with an apostrophe or `<<` in it.
+- `check_code`: Kotlin files outside a build are compiled together, and if needed with the project's other Kotlin files, so a name declared in another file is no longer reported as an unresolved reference.
+- Headless `--auto-approve`: a program the pattern approves is also approved behind `nohup`, `timeout`, `time`, `nice` or `stdbuf` and inside a `for` loop over plain words. Before, its arguments and the loop's keywords had to match the pattern too, and the refusals could end the turn. A line with too many or too deeply nested commands to check each of them is refused; before, the unchecked rest went through.
+- E2E: `fetch-local-json`, `ctf-exposed-endpoint` and `ctf-path-traversal` check that the request reached the test server, not that the model used `http_request`; a correct answer through `curl` failed them.
 - E2E: the check that opens a generated page in a browser now runs for catalog scenarios, where it was skipped without a word, and reports JavaScript errors.
 - The diff shown before approving an edit is the change the tool makes: it follows `start_line`, `replace_all` in `multi_edit` and Windows line endings, and there is no diff for an edit the tool would refuse.
 - TUI: `d` in the approval prompt shows the whole call when the diff of a long write was shortened, and Settings shows the network block that is in effect, also when it comes from `--no-egress`.
@@ -73,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long turns no longer outgrow the context window after the model writes a large file: the length that decides when a conversation is summarized now counts the arguments of tool calls, a call is summarized together with its result instead of being kept for good, and a summary is not written while it would free next to nothing.
 
 ### Security
+- IntelliJ: opening an earlier session or saving the current one no longer switches off the no-egress mode set in Settings. Opening a session saved with no-egress on now really blocks the network, where before it was only shown as on; it then stays on until you switch it off in Settings.
 - TUI: `--no-egress` and Ctrl+N now block network traffic. Before, they only changed the status. If you had switched the block on with Ctrl+N, switch it on again.
 - Terminal commands: an option or a path outside the project hidden in quotes or escapes (`rg "--pre" ...`, `./.''./file`) no longer runs without asking. On Windows the check also follows PowerShell's own rules and the arguments that the Unix tools of Git for Windows expand themselves (`.?/file`, `@file`).
 - `check_code` no longer runs code from a project you have not trusted, including annotation processors and compiler plugins for `javac` and modules lying next to a checked Python file. Its compilers do not get environment variables whose names look like secrets.

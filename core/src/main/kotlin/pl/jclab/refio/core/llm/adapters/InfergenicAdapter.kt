@@ -6,35 +6,49 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.preparePost
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.content.TextContent
+import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pl.jclab.refio.core.config.ConfigKeys
 import pl.jclab.refio.core.errors.LLMErrorMapper
 import pl.jclab.refio.core.errors.RefioError
+import pl.jclab.refio.core.llm.LLMContentPart
+import pl.jclab.refio.core.llm.LLMMessage
 import pl.jclab.refio.core.llm.LLMResponse
+import pl.jclab.refio.core.llm.LLMUsage
 import pl.jclab.refio.core.llm.ModelCapability
 import pl.jclab.refio.core.llm.ModelConfig
 import pl.jclab.refio.core.llm.ModelDefinitions
 import pl.jclab.refio.core.llm.ModelWindow
 import pl.jclab.refio.core.llm.ReasoningEffort
 import pl.jclab.refio.core.llm.toModelConfig
-import pl.jclab.refio.core.llm.ReasoningLevels
 import pl.jclab.refio.core.llm.StreamChunk
+import pl.jclab.refio.core.llm.ToolsNotSupportedException
 import pl.jclab.refio.core.services.ConfigService
 import pl.jclab.refio.core.services.OllamaRequestGate
+import pl.jclab.refio.core.services.PromptTokenEstimator
+import pl.jclab.refio.core.services.monitoring.GlobalMetrics
+import pl.jclab.refio.core.tools.base.ToolSchema
 import pl.jclab.refio.core.utils.GsonInstance.gson
 import java.io.File
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Adapter for the Infergenic daemon (`infergenicd`), a local model server.
  *
- * Conversation goes through its OpenAI-compatible `/v1/chat/completions`, so the shared request,
- * streaming and tool-call handling of [OpenAICompatibleAdapter] applies. What differs:
+ * Text is generated through `/v1/responses`, which reports the model's thinking apart from the
+ * answer ([ResponsesRequest], [ResponsesDecoder]). `/v1/chat/completions`, with the shared handling
+ * of [OpenAICompatibleAdapter], serves a daemon that lacks that route and the setting
+ * [ConfigKeys.PROVIDER_INFERGENIC_API]. On both routes:
  * - the daemon refuses every request field it does not know with a 400, so the body is cut down to
  *   the fields it accepts (no `request_id`, no `stop`, no penalty other than 0, no image parts);
  * - the context window the user set goes with every request as `context_tokens` (Ollama's
@@ -76,6 +90,9 @@ class InfergenicAdapter(
         private const val NATIVE_PATH = "/api/v1"
         private const val ADDRESS_FILE = "daemon.addr"
         private const val CONVERSATION_TASK = "conversation"
+        private const val RESPONSES_PATH = "/responses"
+        private const val CHAT_COMPLETIONS_API = "chat_completions"
+        private const val EFFORT_NONE = "none"
 
         /** The context window in tokens: a setting of the daemon and a field of a chat request. */
         private const val CONTEXT_FIELD = "context_tokens"
@@ -89,8 +106,8 @@ class InfergenicAdapter(
         /** Accepted only when exactly 0. */
         private val PENALTY_FIELDS = setOf("frequency_penalty", "presence_penalty")
 
-        /** Effort levels that make the model think; the daemon refuses them next to a bound answer. */
-        private val THINKING_EFFORTS = setOf("low", "medium", "high")
+        /** Daemons without `/v1/responses`; each new model list asks them again. */
+        private val withoutResponses: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         /** What the model list said about tool calls, per daemon address and model. */
         private val toolSupport = ConcurrentHashMap<String, Boolean>()
@@ -115,6 +132,11 @@ class InfergenicAdapter(
         /** Test-only: ask every daemon for the user's window again. */
         fun forgetContextRefusals() {
             contextRefused.clear()
+        }
+
+        /** Test-only: ask every daemon for `/v1/responses` again. */
+        fun forgetMissingResponses() {
+            withoutResponses.clear()
         }
 
         /**
@@ -264,7 +286,7 @@ class InfergenicAdapter(
             dropped += "response_format (sent with tools)"
         }
         reasoningEffort(kwargs)?.let { effort ->
-            if (effort in THINKING_EFFORTS && body.containsKey("response_format")) {
+            if (effort != EFFORT_NONE && body.containsKey("response_format")) {
                 dropped += "reasoning_effort (sent with response_format)"
             } else {
                 body["reasoning_effort"] = effort
@@ -274,6 +296,253 @@ class InfergenicAdapter(
             logger.info { "[$providerTag][$requestId] Not sent, Infergenic does not accept: ${dropped.joinToString(", ")}" }
         }
         return body
+    }
+
+    /** Legacy route: `reasoning_content` is thinking, also in an answer that has nothing else. */
+    override val reasoningIsThinking: Boolean = true
+
+    override suspend fun chat(
+        messages: List<LLMMessage>,
+        systemMessages: List<String>,
+        maxTokens: Int?,
+        temperature: Double,
+        streaming: Boolean,
+        onStreamChunk: ((StreamChunk) -> Unit)?,
+        kwargs: Map<String, Any>,
+    ): LLMResponse {
+        val daemon = endpoint()
+        val legacy = daemon in withoutResponses ||
+            configService?.getTyped(ConfigKeys.PROVIDER_INFERGENIC_API, taskId) == CHAT_COMPLETIONS_API
+        if (!legacy) {
+            try {
+                val body = responsesBody(messages, systemMessages, maxTokens, temperature, streaming, kwargs)
+                return withoutRefusedContext(body, gson.toJson(body)) { sent, json ->
+                    respond(sent, json, onStreamChunk.takeIf { streaming })
+                }
+            } catch (_: ResponsesRouteMissing) {
+                // Nothing was generated: the daemon does not have the route at all.
+                withoutResponses += daemon
+                logger.warn { "[$providerTag] $daemon has no $COMPATIBLE_PATH$RESPONSES_PATH; using Chat Completions. Update Infergenic." }
+            }
+        }
+        return super.chat(messages, systemMessages, maxTokens, temperature, streaming, onStreamChunk, kwargs)
+    }
+
+    /** The body of `/v1/responses`. Only fields named here are ever sent; the daemon refuses any other. */
+    private fun responsesBody(
+        messages: List<LLMMessage>,
+        systemMessages: List<String>,
+        maxTokens: Int?,
+        temperature: Double,
+        streaming: Boolean,
+        kwargs: Map<String, Any>,
+    ): Map<String, Any> {
+        val images = messages.sumOf { message -> message.parts.count { it is LLMContentPart.Image } }
+        if (images > 0) logger.warn { "[$providerTag] Removed $images image part(s): Infergenic takes text only" }
+
+        @Suppress("UNCHECKED_CAST")
+        val tools = (kwargs["native_tools"] as? List<ToolSchema>).orEmpty()
+        val effort = reasoningEffort(kwargs)
+        val format = try {
+            kwargs["response_format"]?.let(ResponsesRequest::textFormat)
+        } catch (e: IllegalArgumentException) {
+            throw RefioError.LLMError(providerName, model, e)
+        }
+        // The daemon runs one or the other. Leaving one out here would break what the caller asked for.
+        if (format != null && (tools.isNotEmpty() || effort != null && effort != EFFORT_NONE)) {
+            val other = if (tools.isNotEmpty()) "tools" else "reasoning '$effort'"
+            throw RefioError.LLMError(
+                providerName, model,
+                IllegalStateException("Infergenic cannot bind the answer to a format and use $other in one request"),
+            )
+        }
+        return buildMap {
+            put("model", model)
+            put("input", ResponsesRequest.input(systemMessages, messages))
+            put("store", false)
+            put("stream", streaming)
+            effectiveMaxTokens(maxTokens).takeIf { it > 0 }?.let { put("max_output_tokens", it) }
+            put("temperature", temperature)
+            (kwargs["top_p"] as? Number)?.let { put("top_p", it) }
+            effort?.let { put("reasoning", mapOf("effort" to it)) }
+            format?.let { put("text", mapOf("format" to it)) }
+            if (tools.isNotEmpty()) {
+                put("tools", ResponsesRequest.tools(tools))
+                put("tool_choice", ResponsesRequest.toolChoice(kwargs["tool_choice"] ?: "auto"))
+            }
+            configService?.let { requestedContextSize(it, taskId) }?.let { put(CONTEXT_FIELD, it) }
+        }
+    }
+
+    /** Sends one request to `/v1/responses` and reads the answer, live when [onStreamChunk] is given. */
+    private suspend fun respond(
+        requestBody: Map<String, Any>,
+        requestJson: String,
+        onStreamChunk: ((StreamChunk) -> Unit)?,
+    ): LLMResponse {
+        val endpoint = resolveBaseUrl() + RESPONSES_PATH
+        val apiKey = resolveApiKey()
+        val startTime = System.currentTimeMillis()
+        var httpStatus: Int? = null
+        fun latencyMs() = (System.currentTimeMillis() - startTime).toInt()
+        try {
+            // The shape only: prompts, tool arguments and thinking stay out of the log file.
+            logger.info {
+                "[$providerTag] Request start: endpoint=$endpoint, stream=${onStreamChunk != null}, " +
+                    "items=${(requestBody["input"] as List<*>).size}, fields=${requestBody.keys}, chars=${requestJson.length}"
+            }
+            val decoder = ResponsesDecoder(
+                onText = { onStreamChunk?.invoke(StreamChunk(delta = it)) },
+                onThinking = { onStreamChunk?.invoke(StreamChunk(delta = "", thinking = it)) },
+                onToolCall = { onStreamChunk?.invoke(StreamChunk(delta = "", toolCallDelta = it)) },
+            )
+            val answer = withProviderRateLimit(endpoint) {
+                client.preparePost(endpoint) {
+                    apiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                    setBody(TextContent(requestJson, ContentType.Application.Json))
+                }.execute { response ->
+                    val status = response.status.value.also { httpStatus = it }
+                    when {
+                        status !in 200..299 -> throw refusal(status, response.body<String>(), requestBody)
+                        response.contentType()?.match(ContentType.Text.EventStream) == true -> decodeStream(response, decoder)
+                        else -> decoder.response(ResponsesDecoder.parseObject(response.body<String>()))
+                    }
+                }
+            }
+            val usage = answer.usage ?: estimatedUsage(requestJson, answer)
+            onStreamChunk?.invoke(StreamChunk(delta = "", finishReason = answer.finishReason, usage = usage))
+            logger.info {
+                "[$providerTag] Response received: finish=${answer.finishReason}, calls=${answer.calls.size}, " +
+                    "thinking=${answer.thinkingSources}, durationMs=${latencyMs()}"
+            }
+            logger.apiResponse(
+                provider = provider,
+                model = model,
+                endpoint = endpoint,
+                requestJson = requestJson,
+                responseJson = gson.toJson(
+                    mapOf(
+                        "content" to answer.text,
+                        "finish_reason" to answer.finishReason,
+                        "tool_calls" to answer.calls.map { mapOf("call_id" to it.id, "name" to it.name) },
+                    )
+                ),
+                httpStatus = httpStatus ?: 200,
+                inputTokens = usage.inputTokens,
+                outputTokens = usage.outputTokens,
+                costUsd = estimateCost(usage),
+                latencyMs = latencyMs(),
+                taskId = taskId,
+                subtaskId = subtaskId,
+                source = source,
+            )
+            return LLMResponse(
+                content = answer.text,
+                usage = usage,
+                model = model,
+                provider = provider,
+                cost = estimateCost(usage),
+                finishReason = answer.finishReason,
+                thinking = answer.thinking,
+                nativeToolCalls = answer.calls.takeIf { "tools" in requestBody },
+                thinkingIsDisplayOnly = true,
+            )
+        } catch (e: ResponsesRouteMissing) {
+            throw e
+        } catch (e: ToolsNotSupportedException) {
+            throw e
+        } catch (e: Exception) {
+            val error = if (e is CancellationException) e else responsesError(e)
+            logger.apiError(
+                provider = provider,
+                model = model,
+                endpoint = endpoint,
+                requestJson = requestJson,
+                httpStatus = httpStatus,
+                error = error,
+                latencyMs = latencyMs(),
+                taskId = taskId,
+                subtaskId = subtaskId,
+                source = source,
+            )
+            throw error
+        }
+    }
+
+    private suspend fun decodeStream(response: HttpResponse, decoder: ResponsesDecoder): DecodedResponse {
+        var answer: DecodedResponse? = null
+        readServerSentEvents(response.body()) { name, data ->
+            // The Stop flag is looked at between events, as on the other streaming routes.
+            answer = if (GlobalMetrics.isCancelled()) decoder.cancelled() else decoder.event(name, data)
+            answer == null
+        }
+        return answer ?: throw RefioError.LLMGenerationFailed(
+            providerName, model, "the connection closed before the answer was complete",
+        )
+    }
+
+    /** The daemon answered `/v1/responses` with "no such route". */
+    private class ResponsesRouteMissing : Exception()
+
+    /** The error for an answer other than 2xx, given before anything was generated unless it is a 5xx. */
+    private fun refusal(status: Int, rawBody: String, requestBody: Map<String, Any>): Exception {
+        if (isMissingRoute(status, rawBody)) return ResponsesRouteMissing()
+        if ("tools" in requestBody && isToolsNotSupportedError(status, rawBody)) {
+            return ToolsNotSupportedException("$providerTag API error (HTTP $status): ${parseProviderError(rawBody).message}")
+        }
+        val error = runCatching { gson.fromJson(rawBody, Map::class.java)?.get("error") as? Map<*, *> }.getOrNull()
+        val effort = (requestBody["reasoning"] as? Map<*, *>)?.get("effort")
+        if (effort != null && error?.get("param") == "reasoning.effort") {
+            return RefioError.LLMError(
+                providerName, model,
+                IllegalStateException(
+                    "this Infergenic server does not support the reasoning level '$effort' for this model. Choose " +
+                        "another level or update Infergenic. Infergenic says: ${error["message"]}"
+                ),
+            )
+        }
+        val mapped = mapHttpError(status, rawBody)
+        return if (status >= 500) notReplayable(mapped) else mapped
+    }
+
+    /**
+     * Whether the route itself is unknown. A model that is missing is a 404 too, and an unclear 404
+     * (a proxy's page) proves nothing, so only an empty body or the daemon's own wording counts.
+     */
+    private fun isMissingRoute(status: Int, rawBody: String): Boolean {
+        if (status != 404 && status != 405) return false
+        if (rawBody.isBlank()) return true
+        val error = parseProviderError(rawBody)
+        return error.code != "model_not_found" && error.message.orEmpty().contains("no such route", ignoreCase = true)
+    }
+
+    private fun responsesError(e: Exception): RefioError = when (e) {
+        is RefioError -> e
+        is ResponsesFailedException ->
+            notReplayable(mapHttpError(0, gson.toJson(mapOf("error" to mapOf("code" to e.code, "message" to e.detail)))))
+        is ResponsesProtocolException ->
+            RefioError.LLMGenerationFailed(providerName, model, "Infergenic sent an invalid answer: ${e.message}", e)
+        else -> if (generateSequence<Throwable>(e) { it.cause }.any { it is HttpRequestTimeoutException || it is SocketTimeoutException }) {
+            val timeoutMs = configService?.getTyped(ConfigKeys.API_CALL_TIMEOUT, taskId)?.times(1000L) ?: 0L
+            RefioError.LLMTimeout(providerName, model, timeoutMs, e)
+        } else {
+            RefioError.LLMGenerationFailed(providerName, model, "the connection to Infergenic broke: ${e.message}", e)
+        }
+    }
+
+    /** A failure of a job that may have run: kept when its type says what to do, else never sent again. */
+    private fun notReplayable(error: RefioError): RefioError = when (error) {
+        is RefioError.LLMError ->
+            RefioError.LLMGenerationFailed(providerName, model, error.originalCause?.message ?: "unknown error", error.originalCause)
+        is RefioError.LLMRateLimit ->
+            RefioError.LLMGenerationFailed(providerName, model, error.originalCause?.message ?: "the daemon is busy", error)
+        else -> error
+    }
+
+    private fun estimatedUsage(requestJson: String, answer: DecodedResponse): LLMUsage {
+        val input = PromptTokenEstimator.estimateTokensForChars(requestJson.length)
+        val output = PromptTokenEstimator.estimateBase(answer.text + answer.thinking.orEmpty())
+        return LLMUsage(inputTokens = input, outputTokens = output, totalTokens = input + output)
     }
 
     override suspend fun executeStandard(
@@ -330,18 +599,21 @@ class InfergenicAdapter(
     }.getOrDefault(false)
 
     /**
-     * The requested reasoning level, or `none` when the user switched reasoning off explicitly.
-     * Without either the field is left out and the model thinks as its chat template says.
+     * The requested reasoning level, or `none` when reasoning was switched off explicitly. Without
+     * either the field is left out and the model thinks as its chat template says. A level is never
+     * lowered here: a daemon that lacks it says so. `xhigh` is the strongest one Infergenic has.
      */
     private fun reasoningEffort(kwargs: Map<String, Any>): String? {
-        val level = ReasoningEffort.fromThinkingKwarg(kwargs["thinking"])
-        if (level.isOn) return ReasoningLevels.resolve(level, THINKING_EFFORTS)
+        val requested = kwargs["thinking"]
+        if ((requested as? String)?.trim()?.lowercase() in setOf("off", EFFORT_NONE)) return EFFORT_NONE
+        val level = ReasoningEffort.fromThinkingKwarg(requested)
+        if (level.isOn) return if (level == ReasoningEffort.MAX) "xhigh" else level.toEffortString()
         val explicit = configService?.get(ConfigKeys.GENERAL_REASONING_EFFORT.key, taskId = taskId)
             ?.let(ReasoningEffort::parse)
-        return if (explicit == ReasoningEffort.OFF) "none" else null
+        return if (explicit == ReasoningEffort.OFF) EFFORT_NONE else null
     }
 
-    /** Removes image parts: the daemon refuses them, and no Infergenic engine is given images today. */
+    /** Removes image parts, which the daemon refuses. The user is told by `ConversationImages.visionNotice`. */
     private fun textOnly(messages: List<Map<String, Any>>, requestId: String): List<Map<String, Any>> {
         var removed = 0
         val result = messages.map { message ->
@@ -405,6 +677,7 @@ class InfergenicAdapter(
     override suspend fun listModels(): List<ModelConfig> = withContext(Dispatchers.IO) {
         val daemon = endpoint()
         contextRefused -= daemon
+        withoutResponses -= daemon
         try {
             val native = explainUnreachable(daemon) { fetchNative(daemon, "/models") }
                 ?.let { gson.fromJson(it, List::class.java) }
