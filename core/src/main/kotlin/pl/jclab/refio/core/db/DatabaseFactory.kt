@@ -71,13 +71,14 @@ object DatabaseFactory {
                 }
             }
 
-            // The write-first connection is opened BEFORE the main one: Exposed makes the most
-            // recently connected database the default, and the default must stay the main one.
             val immediate = if (isFileDatabase(dbPath)) connect(jdbcUrl, immediateWrites = true) else null
 
             // synchronous, busy_timeout, foreign_keys are per-connection settings, so every
             // connection the pool opens gets them.
             val database = connect(jdbcUrl, immediateWrites = false)
+            // Set by hand: Exposed makes the most recently connected database the default only until
+            // someone has set one, and every `transaction {}` without a database must use this one.
+            TransactionManager.defaultDatabase = database
 
             // Configure transaction retry behavior
             listOfNotNull(database, immediate).forEach { db ->
