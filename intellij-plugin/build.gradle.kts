@@ -125,9 +125,18 @@ intellijPlatform {
 
     pluginVerification {
         ides {
-            // Latest patch release of each IDE version in the since/until range.
-            // Downloads are cached (CI caches ~/.pluginVerifier/ides).
-            recommended()
+            // Latest patch release of each IDE version in the since/until range, or of one IDE line
+            // with -PverifierBranch=261: CI checks each line in a job of its own, because all of them
+            // together do not fit on the disk of one runner.
+            val branch = providers.gradleProperty("verifierBranch").orNull
+            if (branch == null) {
+                recommended()
+            } else {
+                select {
+                    sinceBuild.set(branch)
+                    untilBuild.set("$branch.*")
+                }
+            }
         }
     }
 }
