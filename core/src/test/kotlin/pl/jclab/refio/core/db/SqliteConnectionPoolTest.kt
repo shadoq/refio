@@ -53,6 +53,12 @@ class SqliteConnectionPoolTest {
     private fun pool(maxIdle: Int = SqliteConnectionPool.DEFAULT_MAX_IDLE) =
         SqliteConnectionPool(url, maxIdle = maxIdle, setup = { setups++ }).also { pools += it }
 
+    /** The factory's own pool, kept so that it can be closed: Windows does not delete an open database file. */
+    private fun connect(immediateWrites: Boolean): Database {
+        val pool = DatabaseFactory.connectionPool(url, immediateWrites).also { pools += it }
+        return Database.connect(pool).also { databases += it }
+    }
+
     private fun Connection.physical(): SQLiteConnection = unwrap(SQLiteConnection::class.java)
 
     private fun Connection.count(): Int =
@@ -77,7 +83,7 @@ class SqliteConnectionPoolTest {
     @Test
     fun `the databases the factory opens reuse their connections`() {
         listOf(false, true).forEach { immediateWrites ->
-            val db = DatabaseFactory.connect(url, immediateWrites).also { databases += it }
+            val db = connect(immediateWrites)
 
             assertSame(physicalOfTransaction(db), physicalOfTransaction(db), "immediateWrites=$immediateWrites")
         }
@@ -149,7 +155,7 @@ class SqliteConnectionPoolTest {
 
     @Test
     fun `concurrent write transactions all commit`() {
-        val db = DatabaseFactory.connect(url, immediateWrites = true).also { databases += it }
+        val db = connect(immediateWrites = true)
         val failures = ConcurrentLinkedQueue<Throwable>()
 
         val writers = (1..8).map { writer ->
