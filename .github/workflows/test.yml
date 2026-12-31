@@ -11,23 +11,26 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      - name: Cache Gradle packages
-        uses: actions/cache@v4
+      # Downloads only. All of ~/.gradle/caches grew to 28 GB with the unpacked IDEs, and restoring
+      # it into every job filled the disk of the runner.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v5
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/jdks
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: gradle-downloads-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-
+            gradle-downloads-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -38,8 +41,12 @@ jobs:
       - name: Run checks (tests + coverage gate + sensitive-logging gate)
         run: ./gradlew check
 
+      - name: List failed tests
+        if: failure()
+        run: python3 tools/ci/report_failed_tests.py
+
       - name: Upload coverage reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: coverage-report
           path: |
@@ -50,7 +57,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: test-results
           path: |
@@ -66,9 +73,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
           cache: 'npm'
@@ -89,36 +96,38 @@ jobs:
       - name: E2E harness assertion self-test
         run: bash tools/e2e/e2e-run.sh --self-test
 
+  # One IDE line per job: all of them together do not fit on the disk of one runner.
+  # The list covers sinceBuild..untilBuild of intellij-plugin/build.gradle.kts.
   plugin-verifier:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ['242', '243', '251', '252', '253', '261', '262', '263']
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      - name: Cache Gradle packages
-        uses: actions/cache@v4
+      # Read only: a cache saved here would carry the IDE this job downloads.
+      - name: Restore Gradle downloads
+        uses: actions/cache/restore@v5
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
+            ~/.gradle/jdks
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: gradle-downloads-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-
-
-      - name: Cache Plugin Verifier IDEs
-        uses: actions/cache@v4
-        with:
-          path: ~/.pluginVerifier/ides
-          key: plugin-verifier-ides-${{ hashFiles('intellij-plugin/build.gradle.kts') }}
+            gradle-downloads-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       - name: Run IntelliJ Plugin Verifier
-        run: ./gradlew :intellij-plugin:verifyPlugin -Dplugin.verifier.home.dir=$HOME/.pluginVerifier
+        run: ./gradlew :intellij-plugin:verifyPlugin -PverifierBranch=${{ matrix.branch }}
