@@ -61,7 +61,9 @@ class DebugObservationAction : AnAction() {
         val ctx = manager.context
         val process = ctx.debugProcess ?: return
         if (process.processHandler !is OSProcessHandler || ctx.debuggerSession?.isPaused != true) return
-        process.managerThread.schedule(object : DebuggerContextCommandImpl(ctx) {
+        // Both arguments spelled out: leaving the thread to its default calls a constructor that
+        // 2024.2 and 2024.3 do not have.
+        process.managerThread.schedule(object : DebuggerContextCommandImpl(ctx, null) {
             override fun threadAction(suspendContext: SuspendContextImpl) {
                 val observation = try {
                     DebugObservation.capture(ctx.frameProxy?.stackFrame ?: return)
