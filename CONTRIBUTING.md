@@ -1,7 +1,7 @@
 # Contributing to RefIo
 
 Thanks for your interest in RefIo. This is an early-stage open-source project and
-contributions — code, docs, bug reports, design discussion — are genuinely welcome.
+contributions - code, docs, bug reports, design discussion - are genuinely welcome.
 
 ## Before you start
 
@@ -13,7 +13,7 @@ contributions — code, docs, bug reports, design discussion — are genuinely w
 
 ## Development setup
 
-Requirements: JDK 17, Git. IntelliJ IDEA (Community or Ultimate) recommended.
+Use JDK 21 and Git for a full build. Gradle downloads the JDK 17 toolchain for `:core` and `:cli` if it is missing. IntelliJ IDEA (Community or Ultimate) recommended.
 
 ```bash
 git clone https://github.com/shadoq/refio.git
@@ -37,18 +37,18 @@ and architectural patterns.
 
 Three Gradle modules:
 
-- **`:core`** — IDE-independent logic (LLM clients, tools, RAG, agents, DB). No
+- **`:core`** - IDE-independent logic (LLM clients, tools, RAG, agents, DB). No
   IntelliJ Platform dependency. New files here must stay IDE-agnostic.
-- **`:intellij-plugin`** — IntelliJ plugin UI and services. Depends on `:core`.
-- **`:cli`** — Standalone terminal TUI. Depends on `:core`.
+- **`:intellij-plugin`** - IntelliJ plugin UI and services. Depends on `:core`.
+- **`:cli`** - Interactive TUI, headless runs, background jobs and ACP. Depends on `:core`.
 
-All target JDK 17.
+`:core` and `:cli` target JDK 17. The plugin compiles against JDK 21. All three use Kotlin language and API level 1.9. See [the project conventions](docs/stack.md).
 
 ## Coding guidelines
 
 - Kotlin, 4-space indent, no wildcard imports.
-- Files stay in the 200–300 LOC range where practical. Split when they grow.
-- Use `dualLogger()` for logging — never raw `println`.
+- Files stay in the 200-300 LOC range where practical. Split when they grow.
+- Use `dualLogger()` for logging - never raw `println`.
 - Never log secrets. The `detectSensitiveLogging` Gradle task fails the build if
   API key patterns appear in log statements.
 - Prefer editing existing files over creating new ones. Don't introduce abstractions
@@ -72,8 +72,7 @@ All target JDK 17.
 ## Quality checks before opening a PR
 
 ```bash
-./gradlew detekt ktlintCheck
-./gradlew :core:check :intellij-plugin:check
+./gradlew :core:check :cli:check :intellij-plugin:check
 ```
 
 ## Commit and PR conventions
@@ -81,7 +80,7 @@ All target JDK 17.
 - Commit messages: short imperative subject (`fix: resolve path sandbox symlink edge case`).
   Prefixes `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:` are welcome but
   not required.
-- Keep PRs focused — one logical change per PR. Split unrelated work.
+- Keep PRs focused - one logical change per PR. Split unrelated work.
 - PR description should explain the *why*, not just the *what*. Link the issue if one exists.
 - For UI changes, include a screenshot or short note on how you verified the change in
   a running IDE / TUI.
@@ -91,9 +90,9 @@ All target JDK 17.
 From the roadmap:
 
 - Plan refinement loop (Phase 4)
-- Agent dashboard UI (Phase 5) — Swing components + TUI views
-- Git worktree isolation (Phase 3) — `GitService` design
-- Multi-agent runtime follow-up ([docs/0054-multiagent.md](docs/0054-multiagent.md))
+- Agent dashboard UI (Phase 5) - Swing components + TUI views
+- Git worktree isolation (Phase 3) - `GitService` design
+- Multi-agent runtime follow-up ([multi-agent orchestration](docs/ARCHITECTURE.md#multi-agent-orchestration))
 - Provider adapters for new LLMs
 - MCP preset configurations
 - Documentation and onboarding guides
@@ -111,8 +110,8 @@ with:
 
 ## Communication
 
-- **Issues** — bugs, feature requests, design discussions
-- **Pull requests** — code, docs, fixes
+- **Issues** - bugs, feature requests, design discussions
+- **Pull requests** - code, docs, fixes
 
 No Discord, no Slack. Keep the discussion on GitHub so it's searchable and public.
 

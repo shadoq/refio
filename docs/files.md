@@ -1,6 +1,6 @@
 # Package & File Reference
 
-764 main Kotlin source files: 536 in `:core`, 140 in `:intellij-plugin`, 88 in `:cli` (state as of 2026-12-25).
+767 main Kotlin source files across `:core` (538), `:intellij-plugin` (141) and `:cli` (88), counted under `src/main/kotlin` on 2026-12-31.
 
 ## `core/api/` - Core API Contracts
 
@@ -279,6 +279,7 @@
 - **PathSandbox.kt** - Restricts all file ops to project root; resolves symlinks via `toRealPath()` for escape attack prevention; defense-in-depth with multiple checkpoints.
 - **security/FileLimits.kt** - File operation constraints: 2MB max size, 1000 dir listing limit, 15 search depth, 100 search results, 500 grep results; lists of excluded directories and extensions.
 - **security/CommandRule.kt** - Regex-based command validation with `RuleAction` enum (ALLOW/BLOCK/ASK); `CommandRuleMatcher` evaluates rules in priority order (BLOCK > ALLOW > ASK); lazy regex compilation with graceful error handling; default action is ASK.
+- **security/RepositoryGitConfig.kt** - Checks repository Git configuration for settings that could run a program during an approved command.
 - **security/CommandRuleDefaults.kt** - Default command rules: ~25 BLOCK rules (POSIX and Windows/PowerShell destructive deletes, mkfs, dd, git reset --hard / force push / force clean, package publishing, credential exposure, database destruction, fork bombs), ALLOW rules from a short curated program list plus primitive utilities, ASK rules for risky tools and a catch-all ASK for unknown commands.
 - **security/CommandLineParts.kt** - The commands a plain chain (`&&`, `||`, `;`, `|`) joins, so approved prefixes and ALLOW rules vouch for each one; takes off `2>&1`, `/dev/null` and wrappers such as `timeout`; null for a line it cannot read for certain.
 - **security/ShellCommandAnalyzer.kt** - Splits a raw command line into every unit a shell would run (chained segments, command substitutions, wrapper payloads like `sh -c` or `xargs`) so anchored BLOCK rules are tested against each of them.
@@ -491,6 +492,11 @@
 - **ProposedChange.kt** - The concrete file change (full contents or unified diff) attached to an approval request so the user can review it before the write.
 - **SubagentInstanceId.kt** - Resolves the agent-instance id stored on every chat row of a turn, isolating a subagent's history from the parent thread.
 - **ToolBatchSummary.kt** - Short human-readable labels for batches of tool calls, shown in the chat UI instead of verbose results.
+- **CommandRuleApproval.kt** - Applies terminal rules to a command line and its individual commands before deciding whether approval is needed.
+- **ReviewSession.kt** - Tracks edit review decisions and validates the file version against the recorded changes.
+- **ToolProfile.kt** - Records timing for the phases of a tool call.
+- **TurnActivity.kt** - Tracks tool activity for the active turn.
+- **TurnPause.kt** - Coordinates pausing and resuming between iterations.
 - **ToolApprovalService.kt** - Manages user approval flow for tools with `PermissionLevel.ASK`; `ApprovalDecision` sealed class (Approved/Trusted/Rejected/NotPermitted); session trust rules via `ConcurrentHashMap` with regex pattern matching; 5-minute approval timeout; `pendingRequests` StateFlow for UI observation.
 - **UserQuestionService.kt** - Suspends agent loop while waiting for user answer; `AskUserRequest` with requestId/taskId/question/options; `Listener` interface for UI; `resolve()`/`cancel()` from UI; `CompletableDeferred` + 10-min timeout; same pattern as `ToolApprovalService`.
 - **ToolRejectedException.kt** - Exception thrown when user rejects tool execution; caught in AgentTurnLoop to record rejection, set `TurnResult(rejectedByUser=true)`, and break the loop returning control to user prompt.
@@ -714,6 +720,10 @@ Also in the plugin module, under the `core` package path:
 - **ShowHistoryAction.kt** - Toolbar action: shows the Refio tool window with the history panel.
 - **ShowSettingsAction.kt** - Toolbar action: shows the Refio tool window with the settings view.
 - **ShowHelpAction.kt** - Toolbar action: shows the Refio tool window with help information.
+- **BuildIssueSource.kt** - Collects diagnostics when IntelliJ compilation finishes.
+- **FixWithRefioAction.kt** - Builds editable Fix and Explain prompts from the selected code or diagnostic.
+- **DebugObservationAction.kt** - Reads values from the suspended Java frame for local comparison.
+- **TargetVerification.kt** - Captures the selected test for a follow-up run and reports its result.
 - **RegisterAcpAgentAction.kt** - Tools menu: asks for the Refio CLI launcher path (remembered) and registers it as an ACP agent in JetBrains AI Assistant.
 - **RefioSlashPromptIntentionAction.kt** - Editor intention ("Refio: /name") that runs a slash prompt on the current selection.
 
@@ -866,6 +876,13 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **SessionStart.kt** - Which task a run works in (`--resume`, `--continue`, `--fork`, `--new`, the last session by default in the TUI), with the check that the task belongs to `--project`.
 - **StandaloneCoreBootstrap.kt** - Two-tier init (app + project routers) for non-IntelliJ; SQLite at `~/.refio/data/database.sqlite`; registers standalone context providers and optional MCP.
 
+### `cli/jobs/` - Background jobs
+
+- **JobCommand.kt** - Handles queue commands, including patch preview, apply and discard confirmations.
+- **JobStore.kt** - Persists the queue, job metadata and artifacts by project in the Refio home.
+- **JobWorker.kt** - Runs a queued AGENT request in a detached worktree and records the patch.
+- **JobVerification.kt** - Checks whether an isolated build can run and records the verification outcome.
+
 ### `cli/` - ACP agent mode (`refio --acp`)
 - **acp/AcpPeer.kt** - JSON-RPC 2.0 over stdin/stdout, one message per line, both directions; one ordered outbox, concurrent request handling so `session/cancel` can arrive mid-turn.
 - **acp/AcpAgent.kt** - Agent Client Protocol (v1) methods: `initialize`, `session/new`, `session/load` (replays the stored conversation), `session/set_mode`, `session/prompt` (text, resources, images saved to `.refio/images/`), `session/cancel`; one ACP session per Refio task; keeps the client's capabilities.
@@ -898,6 +915,8 @@ The bubble system uses a multi-layout composition pattern. **This is historicall
 - **tui/components/TuiTable.kt** - Generic table renderer via Mordant with scrolling.
 
 ### `cli/` - TUI Input
+
+- **tui/input/RuleListCommand.kt** - Handles the terminal command rule lists for `/rules`.
 - **tui/input/TuiContextValidator.kt** - Validates @file/@folder references; 100KB file limit, depth 3.
 - **tui/input/TuiInputHandler.kt** - Dual-mode: raw (F-keys, Ctrl) for TTY, line mode (stdin) for non-interactive; slash command handlers.
 - **tui/input/TuiKeybindings.kt** - Key bindings: escape sequences, F-keys, control chars → `TuiAction` sealed class.

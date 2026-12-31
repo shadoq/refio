@@ -1,5 +1,26 @@
 # Architecture Reference
 
+## Entry points
+
+The native IntelliJ plugin embeds `:core`. The `:cli` module provides three more ways to send a message. All four call `MessageTurnRunner` in their own process. See the [call sequence](overview.md#14-key-data-flows) and [source map](files.md).
+
+| Entry point | Input and output | Where to follow a request |
+|---|---|---|
+| IntelliJ tool window | Editor context, chat, approval dialogs and edit review | `SessionManager`, `MessageDispatcher` and the Swing views |
+| Interactive terminal | Keyboard input, slash commands, panels and approvals | `TuiInputHandler`, `TuiViewModel` and `TuiRenderer` |
+| Headless CLI | Prompt or prompt file, stderr progress and optional JSON report | `main.kt` and `HeadlessTurnListener` |
+| Agent Client Protocol (ACP v1) | Client session requests and updates over stdin/stdout | `cli/acp/` and `StandaloneAcpBackend` |
+
+```text
+MessageTurnRunner
+  CHAT        -> ChatRouter -> ChatService
+  PLAN/AGENT  -> LongTaskRouter.runTurnOrLoop()
+    single    -> AgentRouter -> AgentTurnLoop -> TurnExecutor
+    long task -> LongTaskRunner -> repeated AGENT turns
+```
+
+The IntelliJ plugin can register the CLI in JetBrains AI Assistant. That client starts a separate `--acp` process. The client supplies the project path and controls approvals. ACP supports session replay, images and client terminals. Slash commands are interpreted by the interactive interfaces, so ACP clients send them as ordinary prompt text.
+
 ## Local turn evidence and timing
 
 `LocalExecution` tracks a turn's edit revision, bounded read fingerprints and check status. A later write invalidates the previous check. Recovery can include these facts without asking a model to summarize them. `WorkingMemoryService` also extracts test counts and check results from tool output.
@@ -23,7 +44,7 @@ Background jobs run in a separate CLI worker. The queue lives in the Refio home 
 > - **LLM judge `checkNextSpeaker` (Gemini CLI pattern)** - at the terminal of every AGENT turn, `NextSpeakerJudgeGuardian` runs a cheap `ModelOperation.WEAK` call to decide whether the agent really finished or just paused mid-task. "model" verdict → `GuardianDecision.Reenter` with a SYSTEM nudge; "user" / "uncertain" / parse-fail → `Pass`. Capped at 3 re-entries per turn (`MAX_JUDGE_REENTRIES`). Pre-filter skips the LLM call for clarifying questions (`?`) and - in generic mode only - short / explicitly-finished replies.
 > - **Content-chanting loop detection** - `TurnGuardrails.ContentChantingDetector` hard-aborts the turn when the assistant message contains the same word phrase repeated 10+ times consecutively. Catches the runaway-generation pathology common with weak local models.
 > - **Anthropic prompt-prefix caching** - `TurnPromptBuilder.StructuredPromptBuilder.render()` reports a `stablePrefixLength`; `AnthropicAdapter` splits the system prompt into two blocks and marks the stable prefix with `cache_control: ephemeral`. Subsequent turns billed at the cache-hit rate (~10% of normal input cost, 5-min TTL).
-> - **Iter cap PLAN 50 → 100** - `TurnLoopConfig.plan()` matches AGENT and aligns with Gemini CLI (100) / Hermes (90). PLAN is read-only so iterations are cheap. (Both caps have since been raised to 200.)
+> - **Turn limits** - `TurnLoopConfig` sets a default ceiling of 200 iterations in both PLAN and AGENT.
 > - **`TurnGuardrails` simplification** - removed `looksLikeIntentAnnouncement`, `looksLikeToolMarkerOnly`, and the count-based `TurnRepetitionTracker` abort. Format-retry only fires on objectively-broken outputs (empty envelope, native-text-embedded tool call, malformed JSON). Aligns with Codex / Claude Code "trust the model" philosophy.
 > - **Universal `<tool_use_enforcement>`** - system-agent.md and system-plan.md now embed an explicit "do not narrate intent without a tool call" block. Replaces the previous `ModelFamilyClassifier`-based dynamic injection.
 > - **Multi-agent A2A messaging** - `AgentInboxRegistry` + `AgentMessageInbox` give each agent a queue; `send_message` enqueues, `answer_message` replies; the next turn's prompt builder injects pending inbound messages. Production wiring for the previously-incomplete A2A loop.
@@ -39,7 +60,7 @@ Background jobs run in a separate CLI worker. The queue lives in the Refio home 
 
 ## Project Overview
 
-Refio is a **local-first AI assistant** packaged as an IntelliJ plugin written entirely in Kotlin. It supports three user-facing execution modes: **Chat** (conversation with project context), **Plan** (read-only analysis with tool usage), and **Agent** (full read/write access with automatic execution), plus a **Subagent run profile** on the same execution loop.
+Refio is a local-first Kotlin assistant for IntelliJ IDEA and the terminal. CHAT answers without tools. PLAN can use read-only tools. AGENT can use write tools subject to permissions and approvals. A nested subagent runs with a profile on the same loop.
 
 ### Design Philosophy
 
@@ -59,10 +80,10 @@ Unlike tools that send entire codebases to LLMs, Refio uses **selective context 
 | **Three UI Modes + Subagent Profile** | Chat, Plan, Agent + Subagent profile on unified turn loop                     |
 | **Enhanced AgentTurnLoop** | AgentTurnLoop execution + subagent profile support, caching, parallel tools |
 | **14 Context Providers** | @file, @folder, @codebase, @grep, @url, @docs, @commit, and more                     |
-| **RAG Indexing** | Automatic project indexing with language-specific analyzers                          |
-| **36 Registered Tools** | 24 read-only + 12 write; PLAN exposes the read-only subset, AGENT the full set   |
-| **8 LLM Adapters** | Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Custom OpenAI, Z.AI        |
-| **Native Function Calling** | Provider-native tool API (Ollama, OpenAI, Anthropic, Gemini, OpenRouter, Z.AI, LM Studio, Generic OpenAI) with JSON-in-text fallback |
+| **RAG Indexing** | Opt-in project indexing with language-specific analyzers                          |
+| **37 Built-in Tools** | 25 read-only + 12 write; PLAN exposes the read-only subset, AGENT the full set   |
+| **9 LLM Adapters** | Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Infergenic, Custom OpenAI, Z.AI        |
+| **Native Function Calling** | Provider-native tool API (Ollama, OpenAI, Anthropic, Gemini, OpenRouter, Z.AI, LM Studio, Generic OpenAI, Infergenic) with JSON-in-text fallback |
 | **`/goal` Autonomous Workflow** | Explicit completion condition + LLM judge (Gemini CLI `checkNextSpeaker` pattern) verifies goal is *demonstrably* met before turn closes |
 | **Anthropic Prompt Caching** | `cache_control: ephemeral` on stable system-prompt prefix; subsequent turns ~10% of input cost |
 | **Multi-Agent A2A Messaging** | Per-agent inboxes; `send_message` / `answer_message` tools |
@@ -70,7 +91,7 @@ Unlike tools that send entire codebases to LLMs, Refio uses **selective context 
 | **MCP Protocol** | Full Model Context Protocol with 17 built-in presets                                 |
 | **21 Built-in Subagents** | Specialized agents for code review, security, architecture, docs, business analysis, and coordination |
 | **Performance Optimizations** | Token estimation, retry logic, working memory integration                            |
-| **No-Egress Mode** | Block cloud providers, use only local models                                         |
+| **No-Egress Mode** | `NetworkPolicy` checks model and embedding requests, web tools and MCP HTTP. Infergenic must resolve to loopback. Ollama and LM Studio can also use permitted local network addresses. |
 | **Native UI** | IntelliJ Swing components, no webview                                                |
 
 ---
@@ -91,22 +112,22 @@ Unlike tools that send entire codebases to LLMs, Refio uses **selective context 
 |  +-- MessageDispatcher (message reload + transient/DB reconcile)        |
 |  +-- SubtaskTracker (subtask lifecycle management)                      |
 +-------------------------------------------------------------------------+
-|  Execution Layer                                                        |
+|  Execution Layer - MessageTurnRunner                                    |
 |  +-- CHAT mode -> ChatRouter -> ChatService                             |
 |  +-- PLAN/AGENT mode -> AgentTurnLoop -> TurnExecutor (tool loop)       |
 +-------------------------------------------------------------------------+
 |  Core Layer (In-Process API)                                            |
-|  CoreApiRouter (composition root, ~320 LOC - zero business logic)       |
+|  CoreApiRouter (composition root, zero business logic)                  |
 |  +-- 14 Domain Routers (Chat, Task, Subtask, Agent, Config, Prompts,    |
 |  +--   Tool, RAG, ApiLogs, MultiAgent, ProjectContext, Subagent,        |
 |  +--   Snapshot, LongTask); wiring split into core/api/modules/         |
 |  +-- ContextService (~1230 LOC) + helpers in services/context/          |
 +-------------------------------------------------------------------------+
 |  Infrastructure Layer                                                   |
-|  +-- LLMClient (unified) -> 8 provider adapters                        |
-|  +-- ToolRegistry -> 36 registered tools (+ MCP tools) with security    |
+|  +-- LLMClient (unified) -> 9 provider adapters                         |
+|  +-- ToolRegistry -> 37 built-in tools (+ MCP tools) with security      |
 |  +-- MCPManager -> MCP server lifecycle (STDIO/HTTP)                    |
-|  +-- EmbeddingsService -> Ollama/OpenAI embeddings                      |
+|  +-- EmbeddingsService -> 4 embedding backends                          |
 |  +-- DatabaseFactory -> SQLite (WAL) + Exposed ORM                      |
 +-------------------------------------------------------------------------+
 ```
@@ -120,10 +141,12 @@ SessionManager.sendMessage()
     |
 CoreSessionService.sendMessage()
     |
+MessageTurnRunner.run()
+    |
 +-------------------------------------------------------------------------+
 | CHAT mode                         | PLAN/AGENT mode                     |
 |                                   |                                     |
-| ChatRouter.chat()                 | AgentRouter.runTurn()               |
+| ChatRouter.chat()                 | LongTaskRouter -> AgentRouter       |
 |     |                             |     |                               |
 | ChatService.chat()                | AgentTurnLoop -> TurnExecutor       |
 |     |                             | 1. Save user message                |
@@ -395,12 +418,14 @@ Final prompt sent to LLM
 
 ## RAG System
 
+Search and indexing have separate switches. `rag.enabled` defaults to true. Both `rag.indexOnStartup` and `rag.autoIndexOnContextBuild` default to false. The [RAG settings](config.md#rag-configuration) control when Refio builds the project index. `EmbeddingProviderFactory` accepts `ollama`, `infergenic`, `openai` and `openai_compatible`. The examples below show two of these backends.
+
 ### Indexing Pipeline
 
 ```
 Project Files
     |
-RagIndexingService.indexProject() [background, at startup]
+RagIndexingService.indexProject() [manual or triggered by configured indexing options]
     +-- Scan files (40+ extensions: .kt, .java, .py, .ts, .js, etc.)
     +-- Compute SHA-256 checksum (incremental detection)
     +-- Classify: NEW / MODIFIED / UNCHANGED
@@ -500,12 +525,13 @@ RagSearchResult[]
 | `run_process_background` | command | Start command in background, return process_id | Free |
 | `llm_call` | prompt, data?, file_path?, model? | Raw single-turn LLM call | ~$0.01 |
 
-### SYSTEM & DELEGATION Tools (9)
+### SYSTEM & DELEGATION Tools (10)
 
-These are registered on top of the read-only / write sets above. `ToolFactory` builds 25 (14 read-only + 11 write); `invoke_subagent` and `delegate_to_strong_model` (listed with the read-only tools) and the nine below bring the registry to 36. `rag_search`, `project_memory`, `skill` and `batch` are registered in `CoreApiRouterBootstrap`, the rest (plus `invoke_subagent` and `delegate_to_strong_model`) in `SystemToolsRegistrar`. All except `project_memory` (WRITE, AGENT only) are read-only, so they are available in both PLAN and AGENT. MCP servers with tool exposure add further `mcp_<server>_*` tools via `MCPToolWrapper`.
+`ToolFactory` creates 14 read-only and 11 write tools. `SystemToolsRegistrar` adds up to seven read-only tools, including the two delegation tools listed above. `CoreApiRouterBootstrap` adds `session_search`, `rag_search`, `skill`, `batch` and the write tool `project_memory`. This gives a maximum of 37 built-ins. Model configuration, permissions, feature switches and the execution profile determine the list in a request. MCP servers can add `mcp_<server>_*` tools.
 
 | Tool | Parameters | Description |
 |------|------------|-------------|
+| `session_search` | query, limit? | Find messages containing all query words in earlier sessions of this project. Excludes tool output and the current session. |
 | `rag_search` | query, top_k?, threshold?, content_type? | Semantic search over the indexed project (vector RAG) |
 | `tasks` | action (plan / update / list), … | Read / update the agent's plan steps |
 | `memory` | action (write / read / list / get_subtask_output), key?, value?, … | Working-memory / subtask-output store and recall |
@@ -653,6 +679,7 @@ mcp:
 | Provider | Models | Features |
 |----------|--------|----------|
 | **Ollama** | Local models (qwen3.5, llama, etc.) | Free, JSON mode, local privacy |
+| **Infergenic** | Local daemon | Responses API, live thinking preview, fallback for older daemons |
 | **OpenAI** | GPT-4o, GPT-4o-mini, o1, o3, GPT-5 | Responses API, reasoning models |
 | **Anthropic** | Claude 3.5/3.7, Opus 4.1 | Thinking mode, top-level system |
 | **Gemini** | 2.5 Flash/Pro | system_instruction, thinkingConfig |
@@ -661,15 +688,9 @@ mcp:
 | **Custom OpenAI** | Any OpenAI-compatible API | Configurable base URL, API key |
 | **Z.AI** | Z.AI models | Rate-limited, OpenAI-compatible |
 
-### Pricing (per 1M tokens, USD)
+### Cost reporting
 
-| Model | Input | Output |
-|-------|-------|--------|
-| gpt-4o-mini | $0.15 | $0.60 |
-| gpt-4o | $2.50 | $10.00 |
-| claude-3-5-sonnet | $3.00 | $15.00 |
-| claude-opus-4-1 | $15.00 | $75.00 |
-| Ollama (local) | $0.00 | $0.00 |
+`Pricing.kt` resolves estimates from `ModelDefinitions`. For OpenRouter the live model listing takes precedence. When a provider returns a cost for a request, Refio uses the reported value. `LLMClient` updates the task and subtask totals, so interfaces can display the same figures.
 
 ---
 
@@ -677,8 +698,8 @@ mcp:
 
 - **Language/Platform**: Kotlin 2.3.20 compiler (apiVersion/languageVersion pinned to 1.9), JVM target 17 for `:core` / `:cli`, plugin compiled against JDK 21; IntelliJ Platform 2026.1 (IC), builds 242-263.*
 - **UI**: Native IntelliJ Swing components (no webview)
-- **Core/Transport**: CoreApiRouter (composition root) + 14 domain routers; Ktor server for HTTP transport
-- **LLM/HTTP**: Ktor Client 2.3.7 with 8 provider adapters
+- **Core** - `CoreApiRouter` constructs dependencies and exposes 14 in-process domain routers.
+- **LLM/HTTP**: Ktor Client 2.3.7 with 9 provider adapters
 - **Database**: SQLite (WAL) via Exposed 0.46.0 + sqlite-jdbc 3.44.1.0
 - **Serialization**: Gson 2.10.1, kotlinx-serialization-json 1.6.2, KAML 0.55.0
 - **Markdown**: commonmark 0.21.0
@@ -693,9 +714,9 @@ mcp:
 
 1. **JDK 21** (the plugin compiles against it; `:core` / `:cli` target 17) and **IntelliJ IDEA** (the sandbox runs 2026.1 IC; supported builds 242-263.*)
 2. **Ollama** from [https://ollama.com/](https://ollama.com/)
-3. Required models:
+3. Example local models:
    ```bash
-   ollama pull nomic-embed-text:latest  # Embeddings
+   ollama pull nomic-embed-text:latest  # Optional embeddings
    ollama pull qwen3.5:9b        # Coding
    ```
 
@@ -706,11 +727,11 @@ mcp:
 git clone https://github.com/shadoq/refio.git && cd refio
 
 # Run in sandbox IDE
-./gradlew runIde          # Linux/macOS
+./gradlew :intellij-plugin:runIde          # Linux/macOS
 .\gradlew.bat runIde      # Windows
 
 # Or build plugin ZIP
-./gradlew buildPlugin     # Output: intellij-plugin/build/distributions/refio-<version>.zip
+./gradlew :intellij-plugin:buildPlugin     # Output: intellij-plugin/build/distributions/refio-<version>.zip
 ```
 
 ### Prompt TPL Variables
@@ -788,16 +809,16 @@ See [`docs/config.md`](config.md) for full configuration reference.
 | **FileLimits** | Size limits (2MB), excluded directories (28), extensions (47) |
 | **CommandRule System** | Regex-based rules with `ALLOW` / `BLOCK` / `ASK` actions; unified replacement for the removed `CommandWhitelist` / `CommandDenylist`. Defaults in `CommandRuleDefaults`, limits in `CommandLimits`. |
 | **ToolPermissions** | 3-level access control: ON/ASK/OFF per mode (PLAN=read-only, AGENT=read-write) |
-| **No-Egress Mode** | Blocks cloud providers, allows only Ollama/LM Studio. `NetworkPolicy` is the single egress gate also consulted by `web_search`, `fetch_webpage` and `http_request`; a config read error fails closed |
+| **No-Egress Mode** | `NetworkPolicy` rejects cloud requests and fails closed on configuration errors. See [network and process boundaries](../PRIVACY.md#no-egress-mode) for local endpoints and host commands. |
 | **UrlPolicy** | SSRF guard for outbound tool URLs: rejects loopback / private / link-local targets and validates every resolved DNS record |
-| **ExecutionSandbox** | Policy for spawned processes (`run_terminal_command`, `run_code`); `HostExecutionSandbox` is the current backend and limits blast radius, it is not a hard security boundary |
+| **ExecutionSandbox** | `run_code` can use sandbox-exec on macOS or bubblewrap on Linux. Terminal and background commands run on the host by default. `execution_isolation.scope=all_commands` extends isolation to eligible commands. Local MCP servers stay on the host. |
 | **Secret Redaction** | API keys masked in all logs (`SecureLogger`) |
 
-### Known Issues (P0)
+### Process and approval boundaries
 
 | Issue | Description | Mitigation |
 |-------|-------------|------------|
-| Symlink Escape | Child processes started by terminal / code tools are not confined by PathSandbox | PathSandbox itself rejects symlinks by default and re-validates the real path before I/O |
+| Host processes | `PathSandbox` covers file tools. A host process has the permissions of its user. | Review project trust, command rules and [execution isolation](config.md) before allowing commands. |
 | Command Rule Coverage | Some workflows may require adding project-specific safe commands | Choose "always allow" in the approval prompt to stop being asked about commands starting with the same words in this project (listed in Tools Settings, `/rules` in the TUI); add your own BLOCK rules in Tools Settings → Your blocked commands |
 
 ---
@@ -813,7 +834,7 @@ core/src/main/kotlin/pl/jclab/refio/
 |   +-- agents/               # Multi-agent runner, AgentEventBus, A2A inboxes
 |   +-- context/              # Standalone context providers + MCP
 |   +-- db/                   # Database layer (Exposed ORM) + migrations/
-|   +-- llm/                  # LLM integration (8 adapters)
+|   +-- llm/                  # LLM integration (9 adapters)
 |   +-- security/             # NetworkPolicy, UrlPolicy, ExecutionSandbox, SecureLogger
 |   +-- session/              # CoreSessionService, SessionStateManager, MessageDispatcher, SubtaskTracker, ...
 |   +-- services/             # Core services (~50 top-level files)
@@ -821,7 +842,7 @@ core/src/main/kotlin/pl/jclab/refio/
 |   +-- services/context/     # ContextService helpers (budget, compression, working memory, ...)
 |   +-- services/turn/        # AgentTurnLoop sub-components (~47 files + prompt section providers)
 |   +-- subagents/            # Subagent system
-|   +-- tools/                # Tool system (36 registered tools), PathSandbox, check/ (check_code steps), tools/security/ (CommandRule, FileLimits)
+|   +-- tools/                # Tool system (37 built-in tools), PathSandbox, check/ (check_code steps), tools/security/ (CommandRule, FileLimits)
 |   +-- prompts/              # Prompt templates
 +-- api/                      # Shared API models (DTOs)
 
@@ -838,6 +859,8 @@ intellij-plugin/src/main/kotlin/pl/jclab/refio/
 +-- startup/                  # Plugin startup hooks
 
 cli/src/main/kotlin/pl/jclab/refio/cli/
++-- main.kt                   # CLI argument parsing and dispatch
++-- jobs/                     # Background queue, worker and patch review
 +-- tui/                      # TUI application
 |   +-- state/                # TuiViewModel (coordinator) + 5 sub-ViewModels
 |   +-- input/                # Input handling (raw TTY / line mode), slash actions
@@ -855,8 +878,8 @@ cli/src/main/kotlin/pl/jclab/refio/cli/
 
 ```bash
 # Development
-./gradlew runIde              # Run in sandbox IDE
-./gradlew buildPlugin         # Build ZIP distribution
+./gradlew :intellij-plugin:runIde              # Run in sandbox IDE
+./gradlew :intellij-plugin:buildPlugin         # Build ZIP distribution
 
 # Quality (no detekt / ktlint is configured)
 ./gradlew :intellij-plugin:check                   # Includes detectSensitiveLogging

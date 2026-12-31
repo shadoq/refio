@@ -1,7 +1,7 @@
 # Refio - Technical Architecture Overview
 
-> **Last Updated:** 2026-12-23
-> **Version:** 0.0.2.5
+> **Last Updated:** 2026-12-31
+> **Build version:** `refioVersion` in [gradle.properties](../gradle.properties)
 > **Status:** Active Development
 
 This document provides a comprehensive technical overview of Refio - a local-first AI coding assistant for IntelliJ IDEA and the terminal.
@@ -11,6 +11,8 @@ When an agent already has a final answer and Refio adds a local check, `TurnIter
 ---
 
 ## Table of Contents
+
+See also [background jobs](#background-jobs) and [entry points](ARCHITECTURE.md#entry-points).
 
 1. [Project Philosophy](#1-project-philosophy)
 2. [High-Level Architecture](#2-high-level-architecture)
@@ -36,13 +38,15 @@ Run these commands from the root of a Git repository. The worker stays open in a
 
 ```sh
 refio --jobs work --model ollama/qwen4:35b-a3b
-refio --background --prompt "Update the retry count in Config.kt"
+refio --background --mode AGENT --prompt "Update the retry count in Config.kt"
 refio --jobs list
 refio --jobs show --job-id <id>
 refio --jobs diff --job-id <id>
 refio --jobs apply --job-id <id> --confirm <version>
 refio --jobs discard --job-id <id>
 ```
+
+The queue records the Git commit at submission. The worker starts a detached worktree from that commit, so local edits are absent. A READY patch may have a failed or skipped check. Inspect `show` and `diff` first. Apply requires the reviewed version, unchanged HEAD and clean affected paths. Discard has its own confirmation version. Choose either apply or discard for a pending patch.
 
 Use `/bg <request>`, `/jobs`, `/jobs show <id>`, `/jobs diff <id>`, `/jobs apply <id> <version>` or `/jobs discard <id> <version>` in the TUI. Apply and discard without a version show a confirmation command. Cancel and retry take the same job identifier. Retry creates a new job at the current commit. Review the diff before applying. Worker verification requires a trusted project, a detected build command and OS sandbox support. Otherwise the worker reports why the check was skipped. Run checks in the original project after applying.
 
@@ -121,7 +125,7 @@ Refio runs in two environments sharing the same `:core` module:
                                │ shared
 ┌──────────────────────────────┴──────────────────────────────────────────┐
 │  Execution Layer                                                        │
-│  ├── CoreSessionService (:core) routes by mode                          │
+│  ├── MessageTurnRunner (:core) routes by mode                           │
 │  ├── CHAT mode → ChatRouter → ChatService (no tools)                    │
 │  │   └── DefaultWorkflowStreamingListener (streaming callbacks)         │
 │  └── PLAN/AGENT/SUBAGENT profile → AgentRouter.runTurn → AgentTurnLoop  │
@@ -129,7 +133,7 @@ Refio runs in two environments sharing the same `:core` module:
 │      └── ToolResultSummarizer (context optimization)                    │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Core Layer (In-Process API) - :core module                             │
-│  ├── CoreApiRouter (thin composition root ~320 LOC, 14 domain routers)  │
+│  ├── CoreApiRouter (thin composition root 14 domain routers)  │
 │  │   ├── ChatRouter → ChatService                                       │
 │  │   ├── AgentRouter → AgentTurnLoop                                    │
 │  │   ├── TaskRouter, SubtaskRouter, ConfigRouter, SnapshotRouter        │
@@ -145,9 +149,9 @@ Refio runs in two environments sharing the same `:core` module:
 ├─────────────────────────────────────────────────────────────────────────┤
 │  Infrastructure Layer                                                   │
 │  ├── LLMClient (unified) → 9 provider adapters                          │
-│  ├── ToolRegistry → 36 registered tools (24 read-only, 12 write)        │
+│  ├── ToolRegistry → 37 built-in tools (25 read-only, 12 write)        │
 │  ├── MCPManager → MCP server lifecycle (STDIO/HTTP)                     │
-│  ├── EmbeddingsService → Ollama/OpenAI embeddings                       │
+│  ├── EmbeddingsService → 4 embedding backends                          │
 │  └── DatabaseFactory → SQLite (WAL) + Exposed ORM                       │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -171,7 +175,7 @@ core/src/main/kotlin/pl/jclab/refio/
 │   │   │   └── standalone/   # 7 CLI-compatible providers (no IDE)
 │   │   └── mcp/              # Model Context Protocol
 │   ├── db/                   # Database tables & repositories
-│   ├── llm/                  # LLM integration (8 adapters, decision/ clients)
+│   ├── llm/                  # LLM integration (9 adapters, decision/ clients)
 │   ├── services/             # Core services (RAG, context, analysis)
 │   │   ├── analysis/         # Language analyzers
 │   │   ├── turn/             # AgentTurnLoop sub-components
@@ -182,7 +186,7 @@ core/src/main/kotlin/pl/jclab/refio/
 │   ├── subagents/            # Subagent system (21 built-in)
 │   ├── session/              # CoreSessionService, SessionStateManager, MessageDispatcher, ...
 │   ├── security/             # NetworkPolicy, UrlPolicy, SecureLogger, ExecutionSandbox
-│   ├── tools/                # Tool system (36 registered tools)
+│   ├── tools/                # Tool system (37 built-in tools)
 │   │   ├── implementations/
 │   │   ├── check/            # check_code steps (syntax, browser, compiler)
 │   │   └── security/
@@ -244,11 +248,11 @@ Unknown placeholders remain unchanged.
 | Mode | Executor | Tools Available | Subtasks | Use Case |
 |------|----------|-----------------|----------|----------|
 | **CHAT** | ChatService | None | No | Conversation, explanations |
-| **PLAN** | AgentTurnLoop | READ_ONLY subset (24) | Yes | Code review, analysis |
-| **AGENT** | AgentTurnLoop | ALL (36) | Yes | Code generation, refactoring |
+| **PLAN** | AgentTurnLoop | Up to 25 read-only | Yes | Code review, analysis |
+| **AGENT** | AgentTurnLoop | Up to 37 built-ins plus MCP | Yes | Code generation, refactoring |
 | **SUBAGENT** | AgentTurnLoop (`runProfile=SUBAGENT`) | Profile-filtered | Yes | Specialized delegated tasks |
 
-`ToolRegistry` has 36 registered tools (24 read-only, 12 write) across reading & search, web & HTTP, system, editing, execution and delegation; PLAN exposes the read-only subset, AGENT the full set. `run_terminal_command` and `run_process_background` are `ASK` by default in AGENT mode and validated by `CommandRule` (regex `ALLOW` / `BLOCK` / `ASK`).
+`ToolRegistry` supports up to 37 built-in tools (25 read-only, 12 write) across reading & search, web & HTTP, system, editing, execution and delegation; PLAN exposes the read-only subset, AGENT the full set. `run_terminal_command` and `run_process_background` are `ASK` by default in AGENT mode and validated by `CommandRule` (regex `ALLOW` / `BLOCK` / `ASK`).
 `invoke_subagent` is enabled by default in PLAN and AGENT, and is displayed as `subagent` in Tools Settings.
 `delegate_to_strong_model` is registered only when `models.defaults.strong` is configured; it delegates complex tasks to a more capable model (single-shot or tool-enabled sub-agent mode).
 
@@ -626,12 +630,14 @@ Files are cached (30s TTL) and invalidated on modification. Max 4000 chars per f
 
 ## 6. RAG System
 
+Search and indexing have separate switches. `rag.enabled` defaults to true. Both `rag.indexOnStartup` and `rag.autoIndexOnContextBuild` default to false. The [RAG settings](config.md#rag-configuration) control when Refio builds the project index. `EmbeddingProviderFactory` accepts `ollama`, `infergenic`, `openai` and `openai_compatible`. The examples below show two of these backends.
+
 ### Indexing Pipeline
 
 ```
 Project Files
     ↓
-RagIndexingService.indexProject() [background, at startup]
+RagIndexingService.indexProject() [manual or triggered by configured indexing options]
     ├── Scan files (40+ extensions)
     ├── Compute SHA-256 checksum (incremental detection)
     └── Classify: NEW / MODIFIED / UNCHANGED
@@ -719,9 +725,9 @@ interface Tool {
 }
 ```
 
-### READ_ONLY Tools (24)
+### READ_ONLY Tools (25)
 
-14 come from `ToolFactory.createReadOnlyTools()`; the rest are registered at bootstrap: `invoke_subagent`, `delegate_to_strong_model` (only with a strong model configured) and the system tools `tasks`, `memory`, `manage_subagent`, `send_message`, `answer_message` (`SystemToolsRegistrar`), plus `rag_search`, `skill` and `batch` (`CoreApiRouterBootstrap`). `manage_subagent`, `send_message` and `answer_message` are described in the subagent and multi-agent sections.
+14 come from `ToolFactory.createReadOnlyTools()`; the rest are registered at bootstrap: `invoke_subagent`, `delegate_to_strong_model` (only with a strong model configured) and the system tools `tasks`, `memory`, `manage_subagent`, `send_message`, `answer_message` (`SystemToolsRegistrar`), plus `session_search`, `rag_search`, `skill` and `batch` (`CoreApiRouterBootstrap`). `manage_subagent`, `send_message` and `answer_message` are described in the subagent and multi-agent sections.
 
 | Tool | Parameters | Description | Limits |
 |------|------------|-------------|--------|
@@ -737,6 +743,7 @@ interface Tool {
 | `code_intelligence` | action, symbol?, path?, language? | Find usages, definitions, list symbols | ctags optional |
 | `check_code` | paths, browser?, compiler? | Syntax check, HTML page run in a headless browser, project compiler/build | browser: installed Chrome/Edge/Chromium or `REFIO_BROWSER`; compiler only in AGENT |
 | `find_usages` | symbol_name, ... | Project-wide symbol usages via the refactoring engine | - |
+| `session_search` | query, limit? | Find messages containing all query words in earlier sessions of this project. Excludes tool output and the current session. | 1-10 hits, default 10 |
 | `rag_search` | query, content_type? | Semantic search over the RAG index (`PROJECT_CODE` / `DOCUMENTATION`) | - |
 | `tasks` | action (plan/update/list) | Manage the turn's execution plan | - |
 | `memory` | action (write/read/list/get_subtask_output) | Shared working memory; recovers full raw output of a past tool call | - |
@@ -816,11 +823,12 @@ suspend fun LLMClient.complete(
 ): LLMResponse
 ```
 
-### Provider Adapters (8)
+### Provider Adapters (9)
 
 | Provider | Models | Features |
 |----------|--------|----------|
 | **Ollama** | Local models | Free, NDJSON streaming, JSON mode |
+| **Infergenic** | Local daemon | Responses API, live thinking preview, fallback for older daemons |
 | **OpenAI** | GPT-4o, GPT-4o-mini, o1, o3, GPT-5 | Responses API, reasoning models |
 | **Anthropic** | Claude 3.5/3.7, Opus 4.1 | Thinking mode, top-level system |
 | **Gemini** | 2.5 Flash/Pro | system_instruction, thinkingConfig |
@@ -829,18 +837,9 @@ suspend fun LLMClient.complete(
 | **Custom OpenAI** | Any OpenAI-compatible API | Configurable base URL, API key |
 | **Z.AI** | Z.AI models | Rate-limited, OpenAI-compatible |
 
-### Pricing (per 1M tokens, USD)
+### Cost reporting
 
-| Model | Input | Output |
-|-------|-------|--------|
-| gpt-4o-mini | $0.15 | $0.60 |
-| gpt-4o | $2.50 | $10.00 |
-| claude-3-5-sonnet | $3.00 | $15.00 |
-| claude-opus-4-1 | $15.00 | $75.00 |
-| o1-preview | $15.00 | $60.00 |
-| Ollama/LM Studio | $0.00 | $0.00 |
-
-Illustrative only. The current list of models and their prices lives in `ModelDefinitions` (resolved by `getModelPricing` in `Pricing.kt`; for OpenRouter the live per-model price from the model listing wins). When a provider reports the actual cost of a call in its response (for example OpenRouter `usage.cost`), that reported cost is what gets billed, not the local estimate.
+`Pricing.kt` resolves estimates from `ModelDefinitions`. For OpenRouter the live model listing takes precedence. When a provider returns a cost for a request, Refio uses the reported value. `LLMClient` updates the task and subtask totals, so interfaces can display the same figures.
 
 ### Streaming Formats
 
@@ -849,6 +848,7 @@ Illustrative only. The current list of models and their prices lives in `ModelDe
 | OpenAI/OpenRouter/LMStudio | SSE | `data: [DONE]` |
 | Anthropic | SSE | `message_stop` event |
 | Ollama | NDJSON | `done: true` |
+| Infergenic | Responses stream | `response.completed` on success. Incomplete, failed and cancelled responses also end the stream. |
 | Gemini | SSE | Implicit end |
 
 ### Native Function Calling
@@ -1366,8 +1366,8 @@ Layer 8: Project trust and the project file
 
 Layer 9: OS sandbox for model code
 ├── run_code -> IsolatingExecutionSandbox -> Seatbelt (macOS) / bubblewrap (Linux), core/security/sandbox/
-├── Writes only in project + private temp dir; .refio/, .git/hooks, AGENTS.md, ... read-only; credentials unreadable; no network
-└── PROJECT_TOOLCHAIN processes (run_terminal_command, background, MCP) -> HostExecutionSandbox (no isolation)
+├── Sandbox writes stay in the project and private temp dir. Network access follows no-egress.
+└── Terminal and background commands use the host by default. all_commands can isolate them. Local MCP servers stay on the host.
 
 Approvals: ToolApprovalService checks approved command prefixes (CommandPrefixPolicy, per project) before
 the prompt; user BLOCK rules (UserCommandBlockRules) extend CommandRuleDefaults.
@@ -1444,7 +1444,7 @@ LongTaskRouter.runTurnOrLoop()        core/api/routers/LongTaskRouter.kt (one tu
 ### RAG Indexing Flow
 
 ```
-IDE Startup
+IDE startup with indexing enabled, or manual rebuild
     ↓
 RagIndexingStartup (or the manual ReindexRagAction)
     ↓
@@ -1790,23 +1790,9 @@ An unknown `/word` is reported in the chat instead of being sent to the model.
 | TuiInputHandler | cli/tui/input/ | Dual-mode input (raw TTY / line) |
 | StandaloneCoreBootstrap | cli/ | Core initialization without IntelliJ SDK |
 
-### Environment Variables
+### Provider configuration
 
-```
-OPENAI_API_KEY       # OpenAI provider
-ANTHROPIC_API_KEY    # Anthropic provider
-GEMINI_API_KEY       # Google Gemini
-OPENROUTER_API_KEY   # OpenRouter
-OLLAMA_BASE_URL      # Custom Ollama endpoint
-LM_STUDIO_BASE_URL   # Custom LM Studio endpoint (+ LM_STUDIO_API_KEY)
-ZAI_API_KEY          # Z.AI
-CUSTOM_OPENAI_BASE_URL / CUSTOM_OPENAI_API_KEY  # Custom OpenAI-compatible provider
-```
-
-## Not known
-
-- Whether any test calls a real LLM provider: 21 test files use Ktor's `MockEngine` and many mock adapters, but the suite was not read whole and not run (the user chose to run no commands while mapping). Running `./gradlew check` with no network would settle it.
-- The baseline of `./gradlew check` (test count, failures, coverage): not run, the user chose not to run commands while mapping.
+Use [provider settings](config.md) for the model endpoints and credentials. `ConfigRouter` also exposes selected values as JVM system properties. To test a different endpoint for one CLI invocation, use `--config providers.ollama.ollama_endpoint=http://127.0.0.1:11434`. Add `--print-config` to inspect the effective settings without starting a turn.
 
 ## Agent execution profiles
 

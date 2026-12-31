@@ -2,29 +2,23 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![IntelliJ](https://img.shields.io/badge/IntelliJ-2024.2+-orange.svg)](https://www.jetbrains.com/idea/)
-[![Version](https://img.shields.io/badge/version-0.0.2.5-green.svg)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-unreleased-green.svg)](CHANGELOG.md)
 [![Stage](https://img.shields.io/badge/stage-early--active-yellow.svg)](docs/ROADMAP.md)
 [![Website](https://img.shields.io/badge/web-refio.dev-blue.svg)](https://refio.dev/)
 
-## A coding agent for developers who want control
+## Choose how to run Refio
 
-Cursor and Copilot optimize for the magic feeling: hit Tab, code appears, don't ask what happened underneath. RefIo optimizes for the opposite - for **knowing what just happened**.
+Refio is a local-first coding assistant for IntelliJ IDEA and the terminal. The native plugin and the CLI share the same engine, project permissions and session store. Start with the [quickstart](QUICKSTART.md) or choose a workflow below.
 
-You see every prompt before it's sent. You choose what context goes in. You pick the model - local or cloud, your call. Tool calls are explicit, not hidden behind animation. File writes go through snapshots before they touch your tree. No-egress mode is a hard switch, not a marketing line - flip it and your code does not leave the machine.
+| I want to | Start here | Where to review the result |
+|---|---|---|
+| Work in the editor | [IntelliJ plugin](#intellij-plugin) | RefIo tool window and editor diffs |
+| Work interactively in a terminal | [TUI](#terminal-user-interface-tui) with `refio -p .` | F4 Changes, F2 Steps, F3 Context |
+| Run a request from a script | [Headless CLI](#headless-cli) | Progress on stderr and a JSON report |
+| Review a patch before applying it | [Background jobs](docs/overview.md#background-jobs) | `/jobs diff <id>` or `refio --jobs diff --job-id <id>` |
+| Use JetBrains AI Assistant or Zed | [Agent Client Protocol](QUICKSTART.md#use-an-acp-client) with `refio --acp` | The client displays the conversation and approvals |
 
-This is not a faster autocomplete. It's a bet that professional work needs auditability more than seamlessness - and that the developer, not the tool, decides where the line between Chat, Plan, and Agent gets drawn.
-
-Concretely:
-
-- **Local-first by default.** Ollama and LM Studio are first-class. Cloud adapters (OpenAI, Anthropic, Gemini, OpenRouter, Z.AI) are there when you want them, never when you don't.
-- **Native JetBrains.** Pure Swing UI, no WebView shell. RefIo lives where your project, diffs, files, and errors already are.
-- **Three modes with code-enforced boundaries.** Plan can read but physically cannot write. Agent edits with per-tool, per-mode permissions and a `SnapshotService` rollback path.
-- **Visible everything.** Each tool call, each token, each cost, each file write - surfaced in the chat stream, not summarized away.
-- **MIT licensed.** Inspect it, fork it, audit it. The repo *is* the spec.
-
-**Stage:** v0.0.2.5, early and actively developed. JetBrains-only by design - no VS Code plans. Not a drop-in replacement for inline completion (different category) and not competing head-on with mature agents like Claude Code (RefIo is earlier on the curve). If you want a polished, mass-market AI coding tool *today*, pick something else. If you want the leverage of AI without giving up observability - read on.
-
-See the [**Roadmap**](docs/ROADMAP.md) for where it's heading and where you can help.
+**Development status** - Early and actively developed. See the [changelog](CHANGELOG.md) for released and unreleased changes and the [roadmap](docs/ROADMAP.md) for future work.
 
 ---
 
@@ -48,7 +42,25 @@ The CLI runs the exact same loop as the IDE, but scriptable:
   --prompt-file task.md --output json --output-file run.json
 ```
 
-Useful headless flags: `--prompt` / `--prompt-file` (the instruction), `--model <provider/model>`, `--output json` + `--output-file` (write `run.json`), `--debug-level minimal|standard|full|judge`, `--config key=value` / `--config-file` (run-scope config overrides, also in the TUI), `--print-config` (print the resolved config and exit, no LLM call), `--max-cost <usd>` (hard cost ceiling per session), `--auto-approve "<regex>"` (approve only matching tool calls, reject the rest; without it a call that needs approval is refused at once), `--no-egress` (block all cloud traffic), `--refio-home <dir>` (use a separate database and user config instead of `~/.refio`), `--mcp-server <json>` / `--mcp-probe` (declare MCP servers for one run / list what they expose), `--context-ref @file:...` (attach context like the chat input), `--multi-agent <yaml>`, `--until "<cmd>"` / `--goal "<condition>"` with `--max-rounds` / `--max-hours` (run the task in rounds until the command exits 0 or the goal is met), `--attempts N` / `--attempt-isolation worktree|sequential` (run each AGENT message as N independent attempts and keep the best), `--resume <taskId>` (continue a task of this project, or a stopped long task), `--continue` (send the prompt to the project's last session), `--fork <taskId>` (continue in a copy of a task) and `-v` (stream live tokens to stderr). Progress goes to stderr, the full trace to `~/.refio/refio-cli.log`, and the exit code is 0 only when the run status is `SUCCESS`. `refio --acp` instead runs Refio as an Agent Client Protocol agent over stdin/stdout, for JetBrains AI Assistant or Zed.
+| Headless option | Effect |
+|---|---|
+| `--prompt` or `--prompt-file` | Supply the request inline or read it from a file |
+| `--model <provider/model>` | Select a model for the run, including editing and subagent calls. An explicit `--config ui.selected_model=...` wins |
+| `--config key=value` or `--config-file <file>` | Override settings for this run. Inspect them with `--print-config` |
+| `--refio-home <dir>` | Use a separate database and user configuration |
+| `--context-ref @file:...` | Attach context to the request |
+| `--max-cost <usd>` | Set a session cost ceiling |
+| `--trust` or `--no-trust` | Control project commands for one run. See [project trust](docs/config.md#project-trust) |
+| `--auto-approve "<regex>"` | Limit automatic approval to matching commands. Refio checks each command from its program name |
+| `--no-egress` | Restrict model, embedding, web and MCP HTTP traffic. [Host processes](PRIVACY.md#no-egress-mode) need separate controls |
+| `--mcp-server <json>` or `--mcp-probe` | Declare a server for the run or inspect exposed tools |
+| `--multi-agent <yaml>` | Run a set of agents with dependencies |
+| `--until "<cmd>"` or `--goal "<condition>"` | Repeat AGENT rounds within `--max-rounds` and `--max-hours` |
+| `--attempts N` and `--attempt-isolation` | Compare independent attempts using `worktree` or `sequential` isolation |
+| `--resume <taskId>`, `--continue` or `--fork <taskId>` | Reopen a session, continue the latest or work in a copy |
+| `--output json --output-file run.json` | Save a report. `--debug-level` accepts `minimal`, `standard`, `full` or `judge` |
+
+Progress goes to stderr. Add `-v` for live tokens. The CLI writes its trace to `~/.refio/refio-cli.log`. A headless turn exits with code 0 on `SUCCESS`.
 
 `run.json` carries the full record - status, tokens, cost, every tool call, errors, warnings. That turns an agent run into something you can **test**, not just watch. The e2e harness (`tools/e2e/e2e-run.*` + `test_data/e2e/`) is exactly this: scenarios that drop an agent into a throwaway project and assert on the **final state** (right file changed, build green, files it must not touch left intact) rather than on the path it took. `e2e-run.sh --list` shows the scenarios, `--self-test` checks the assertion engine without any LLM call, `--model <provider/model>` compares models on the same task (all at a 64k Ollama context window by default), and `E2E_OUT_DIR=<dir>` keeps every `run.json` plus a `results.jsonl` verdict record. The benchmark harness, which runs the same prompt across many models to compare how they behave, lives on the `benchmark` branch: it extends this one with the result data and the review viewer.
 
@@ -64,7 +76,7 @@ Because an agent run is *measurable*, a coding agent can drive the loop on RefIo
 
 **Chat** - Ask questions about your code. Full project context via `@mentions`. No tools, no file changes.
 
-**Plan** - Read-only analysis. The agent explores the codebase, builds a step-by-step approach, and reports back - but it *cannot* modify anything. Read-only is **code-enforced**, not just convention.
+**Plan** - Explore the project with read-only tools and get a proposed approach. Switch to Agent to apply changes.
 
 **Agent** - Full read/write with automatic file snapshots. Per-tool, per-mode permissions (`ON` / `ASK` / `OFF`). Rollback via `SnapshotService`. Visible tool calls.
 
@@ -78,7 +90,7 @@ Plus built-in **subagents** for specialized tasks (`@code-reviewer <task>`, `@se
 
 ```bash
 # 1. Install Ollama + models (for local-first setup)
-ollama pull nomic-embed-text       # required for RAG
+ollama pull nomic-embed-text       # optional for local semantic search
 ollama pull qwen3.5:9b             # small & fast, good for laptops
 # or for bigger hardware:
 ollama pull qwen3.5:35b
@@ -93,7 +105,9 @@ git clone https://github.com/shadoq/refio.git && cd refio
 ./gradlew :intellij-plugin:runIde
 ```
 
-Then open the **RefIo** tool window (View → Tool Windows → RefIo), pick a model, start.
+Open **View > Tool Windows > RefIo**, select a model and try CHAT. From the editor, console or test tree, **Fix with Refio** and **Explain with Refio** prepare an editable prompt.
+
+To review each edit after an AGENT turn, enable **Settings > General > Interface > Accept or reject agent edits one by one**. Edits are already on disk when the panel appears below the last answer. Reject restores the earlier text when the file still matches. For semantic search, see [indexing settings](QUICKSTART.md#optional-semantic-search).
 
 ### Terminal: install the standalone CLI (no Java needed)
 
@@ -128,7 +142,16 @@ REFIO_ARCHIVE=cli/build/refio-dist/refio-<version>-<os>-<arch>.tar.gz sh tools/i
 ./cli/build/install/cli/bin/cli --project . --mode AGENT --model ollama/qwen3.5:35b --no-egress
 ```
 
-Same core engine, full-screen terminal interface.
+From a source checkout, use `./refio` (Windows PowerShell `.\refio.bat`) after `:cli:installDist` wherever the examples use `refio`.
+
+### Headless CLI
+
+```sh
+refio -p . --print-config
+refio -p . --headless --mode PLAN --model ollama/qwen3.5:9b --no-egress --prompt "Find the entry points and explain the startup sequence" --output json --output-file run.json
+```
+
+The first command shows the effective configuration without a model call. The second runs a turn. Use `--prompt-file request.md` for multiline input and `--resume <taskId>` with another prompt to continue. AGENT can edit the project directly. [Quickstart](QUICKSTART.md#run-a-scripted-request) covers approvals, limits and reports.
 
 ---
 
@@ -136,23 +159,23 @@ Same core engine, full-screen terminal interface.
 
 **Execution modes** - Chat goes straight to `ChatService`; Plan and Agent run through the `AgentTurnLoop` with iteration limits, output-hash repetition tracking, error-rate circuit breaker, and **content-chanting detection** (Gemini CLI's loop-detection pattern - aborts when the model repeats the same word phrase 10+ times consecutively).
 
-**`/goal`** - set an explicit completion condition for the active task (`/goal all tests in src/test pass`). A `NextSpeakerJudgeGuardian` (Gemini CLI's `checkNextSpeaker` pattern) runs after each terminal-of-turn moment in AGENT mode: a cheap weak-model call confirms whether the goal is *demonstrably* met against transcript evidence, or pushes the loop back into another iteration with a nudge re-injecting the goal text. Closes the failure mode where weak models stop mid-task ("Done.") after a single step. Works in both TUI and IntelliJ; condition persisted on the task row across restarts.
+**`/goal`** - set an explicit completion condition for the active task (`/goal all tests in src/test pass`). A `NextSpeakerJudgeGuardian` (Gemini CLI's `checkNextSpeaker` pattern) runs after each terminal-of-turn moment in AGENT mode: the configured judge checks whether the goal is *demonstrably* met against transcript evidence, or pushes the loop back into another iteration with a nudge re-injecting the goal text. Closes the failure mode where weak models stop mid-task ("Done.") after a single step. Works in both TUI and IntelliJ; condition persisted on the task row across restarts.
 
 **`/until` and `/long`** - tasks that outlast one turn. `/until npm test` makes the next message run in rounds: each round is a normal AGENT turn, after it Refio runs the command in the project and, while it fails, starts another round with the end of the command's output and the open plan steps. `/goal <condition>` plus `/long on` does the same with the completion judge instead of a command. `/long rounds N` and `/long hours H` set the limits (by default 12 rounds and 4 hours of work), and a task also stops after 3 rounds in a row without progress. Typed while the loop runs, these commands apply from its next round, and `/long off` ends it after the current one. The run's state lives in the database, so `--resume <taskId>` continues it after a crash, Ctrl+C or a used-up limit (with the same allowance again), and `.refio/progress.md` in the project shows the rounds, the plan and the next step. A turn that stops on its time or step limit or on a guardrail leaves a handoff note (done, left, next step, files) that the next turn starts from.
 
 **Multi-agent workflows** - `--multi-agent <yaml>` runs agents with `depends_on`; a dependent agent's task gets each dependency's status, changed files and report. Run limits: `on_failure` (`skip` the dependents of an agent that did not complete, the default; `stop` everything not started yet; `continue`), `max_minutes`, `max_cost`, `max_parallel`; per agent `profile` (a subagent definition: its prompt, tools and step limit), `max_iterations` and `max_minutes`.
 
-**Tool system** - 36 tools: file ops, grep, terminal, HTTP, code runner, subagent invocation, snapshots, and `check_code`, which checks changed files for errors in up to three steps: syntax (tree-sitter: JS, TS, HTML, CSS, Java, C, C++, Rust, Go, Python), a run of HTML pages in a headless installed Chrome, Edge or Chromium (`REFIO_BROWSER=<path>` points at the browser when it is not found), and the project's compiler or build (AGENT mode only, because builds write to the project). Per-mode permissions via `ToolPermissionsService`. Session-scoped approval via `ToolApprovalService`.
+**Tool system** - up to 37 built-in tools including file operations, text and session search, terminal commands, HTTP, code execution, subagent invocation and `check_code`, which checks changed files for errors in up to three steps: syntax (tree-sitter: JS, TS, HTML, CSS, Java, C, C++, Rust, Go, Python), a run of HTML pages in a headless installed Chrome, Edge or Chromium (`REFIO_BROWSER=<path>` points at the browser when it is not found), and the project's compiler or build (AGENT mode only, because builds write to the project). Per-mode permissions via `ToolPermissionsService`. Session-scoped approval via `ToolApprovalService`.
 
 **Context system** - `@mention` providers for directing context, RAG with semantic chunking (9 language analyzers: Kotlin, Java, Python, TypeScript, Go, Rust, C++, HTML, CSS), token budget scaled to the active model's context window, tool-result compression with graceful step-down (FULL → DETAILED → SUMMARY) when context fills up. Conversation compaction at ~80% of the conversation budget. **Content-aware diff compression** elides the body of large pure-create diffs (a 700-line `+`-only generated file collapses to head + tail + a `memory(get_subtask_output)` recovery hint) - the wrap-up turn no longer pays for the file the agent just wrote.
 
 **Security layers** - `PathSandbox` with symlink resolution + parent-chain check + TOCTOU revalidation. `CommandRule` (regex `ALLOW` / `BLOCK` / `ASK`). Secret redaction in logs. `detectSensitiveLogging` Gradle task fails the build if an API-key pattern appears in a log statement.
 
-**Models** - 8 providers: Ollama, LM Studio, OpenAI, Anthropic, Gemini, OpenRouter, Custom OpenAI, Z.AI. Universal tool-calling protocol works with models that lack native function calling; native function calling is now wired across the OpenAI-compatible adapters (OpenRouter / Z.AI / Generic OpenAI / LM Studio) too. Models that fail the native-tools probe are remembered across restarts via `models.native_tools_fallbacks`, so users don't pay the probe cost on every fresh process. **Anthropic prompt-prefix caching** - the system prompt is split at a stable/volatile boundary and the stable prefix carries a `cache_control: ephemeral` marker; subsequent turns in the same 5-minute window are billed at the cache-hit rate (~10% of normal input cost).
+**Models** - 9 providers including Ollama, LM Studio, Infergenic, OpenAI, Anthropic, Gemini, OpenRouter, Custom OpenAI, Z.AI. Universal tool-calling protocol works with models that lack native function calling; native function calling is now wired across the OpenAI-compatible adapters (OpenRouter / Z.AI / Generic OpenAI / LM Studio) too. Models that fail the native-tools probe are remembered across restarts via `models.native_tools_fallbacks`, so users don't pay the probe cost on every fresh process. **Anthropic prompt-prefix caching** - the system prompt is split at a stable/volatile boundary and the stable prefix carries a `cache_control: ephemeral` marker; subsequent turns in the same 5-minute window are billed at the cache-hit rate (~10% of normal input cost).
 
 **Extensibility** - subagents as Markdown + YAML (Claude Code compatible format). MCP protocol support (STDIO + HTTP/SSE) with built-in presets. Project instructions via `AGENTS.md`, `.refio/agent.md`, `.refio/rules/*.md` with glob-based activation. Skills (`<name>/SKILL.md` under `.refio/skills/`, `.claude/skills/`, `.agents/skills/` or `~/.refio/skills/`, called with `/name`), memory across sessions (`.refio/memory.md`, `~/.refio/memory.md`), hooks in `config.yaml` (see [docs/config.md](docs/config.md)). `.aiignore` for RAG exclusions.
 
-**Two front-ends, one core** - the same `:core` Gradle module drives the IntelliJ plugin and the standalone CLI/TUI.
+**Shared execution** - `MessageTurnRunner` handles messages from IntelliJ, the TUI, the headless CLI and ACP. See [the execution paths](docs/ARCHITECTURE.md#entry-points).
 
 ---
 
@@ -162,7 +185,7 @@ Honest assessment - developers deserve to know what they're looking at:
 
 - **Orchestration is a light mode dispatch**, not a deep agent engine. Chat calls `ChatService` directly; Plan and Agent share the `AgentTurnLoop`.
 - **Multi-agent A2A messaging is now wired** via per-agent inboxes (`AgentInboxRegistry` + `AgentMessageInbox`). `send_message` enqueues to a peer's inbox; the peer reads it on the next turn via the prompt builder; `answer_message` replies to a specific inbound message. Integration-tested but still maturing - production-grade orchestration coverage is incomplete.
-- **No git worktree isolation per task.** Agents edit files in your working tree directly (with snapshot rollback), not in an isolated branch. Git worktrees are used only by attempts (`--attempts N`, `/attempts`), which run one message several times and keep the best result.
+- **Working directory** - Ordinary turns edit your checkout. Attempts can use separate Git worktrees. Background jobs start from the queued commit and produce a patch for explicit review.
 - **Planning loop is basic.** Plan mode works, but no plan-refinement iterations (plan → execute → evaluate → refine → continue) yet.
 - **Security layers are pragmatic v1.** Working, but this is defense-at-depth-MVP, not hardened multi-layered security.
 - **No agent dashboard.** Tool calls are visible in the chat stream and multi-agent runs get an agents graph panel in the IDE, but there is no dedicated command center UI for long-running tasks.
@@ -175,9 +198,9 @@ See [**docs/ROADMAP.md**](docs/ROADMAP.md) for where each of these is heading.
 ## Features
 
 - **@mentions** - `@file`, `@folder`, `@image`, `@codebase` (RAG), `@grep`, `@diff`, `@commit`, `@problems`, `@terminal`, `@docs`, `@url`, `@clipboard`, `@current`, `@recent`, `@open`, `@rules`
-- **RAG-powered semantic search** - automatic project indexing with 9 language analyzers; each project's index in its own SQLite file, `~/.refio/data/rag/<folder>-<hash>.sqlite`; circuit breaker for graceful degradation
-- **Tool library** - 36 tools across reading/search, web/HTTP, system, editing, execution and delegation groups (`check_code`, `http_request`, `run_code`, `invoke_subagent`, `delegate_to_strong_model`, and more), with per-mode permissions (PLAN gets the read-only subset, AGENT the full set)
-- **LLM providers** - Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Custom OpenAI, Z.AI
+- **RAG-powered semantic search** - optional project indexing with 9 language analyzers; each project's index in its own SQLite file, `~/.refio/data/rag/<folder>-<hash>.sqlite`; circuit breaker for graceful degradation
+- **Tool library** - up to 37 built-in tools across reading/search, web/HTTP, system, editing, execution and delegation groups (`check_code`, `http_request`, `run_code`, `invoke_subagent`, `delegate_to_strong_model`, and more), with per-mode permissions (PLAN gets the read-only subset, AGENT the full set)
+- **LLM providers** - Ollama, OpenAI, Anthropic, Gemini, OpenRouter, LM Studio, Infergenic, Custom OpenAI, Z.AI
 - **Model presets** - fill all model slots in one step (Settings > Models in the IDE and TUI): Economy / Balanced / Max for Anthropic and OpenAI, Economy / Balanced for Gemini, Z.AI GLM 5.4, Ollama Qwen 4, Qwen 3.8, Qwen 3.5, Gemma 4, GPT-OSS, Local + Claude; your own under `models.presets` in `config.yaml`
 - **Shell commands without the model** - `!<command>` runs a command in the project directory and adds it and its output to the conversation; `!!<command>` then asks the model about the output at once (TUI and IDE)
 - **MCP protocol support** - STDIO + HTTP/SSE, with built-in presets (GitHub, PostgreSQL, Brave Search, …)
@@ -239,7 +262,7 @@ RefIo ships a standalone CLI with a full-screen TUI that mirrors the IntelliJ pl
 | F9 / Ctrl+S | Settings |
 | Shift+Tab | Cycle mode (Chat → Plan → Agent) |
 | Ctrl+O | Select model |
-| Ctrl+T | Toggle thinking/reasoning mode |
+| Ctrl+T | Cycle reasoning effort through off, low, medium, high, xhigh and max |
 | Ctrl+E | Toggle execution mode (AUTO / INTERACTIVE) |
 | Ctrl+N | Toggle no-egress mode |
 | Ctrl+W | New session |
@@ -262,6 +285,11 @@ RefIo ships a standalone CLI with a full-screen TUI that mirrors the IntelliJ pl
 | `/goal <condition>` | Set completion condition (AGENT mode); `/goal` shows status, `/goal clear` removes |
 | `/until <command>` | Long task: the next message runs in rounds until the command exits 0; `/until` shows status, `/until off` removes the command |
 | `/long on\|off\|rounds N\|hours H` | Long task with the `/goal` condition, or the task's limits; `/long` shows status |
+| `/search <words>` | Search earlier conversations in this project |
+| `/trust` and `/trust off` | Review or revoke trust in project commands |
+| `/rules` and `/rules suggest` | Inspect terminal approvals and suggested command rules |
+| `/attempts N` and `/attempts off` | Compare independent attempts or return to a single run |
+| `/bg <request>` and `/jobs` | Queue an AGENT request or inspect jobs. Start `refio -p . --jobs work` in a separate terminal |
 | Ctrl+Q | Quit |
 
 ### Architecture
@@ -295,7 +323,7 @@ See [docs/config.md](docs/config.md) for full configuration reference.
 
 | |                                          |
 |---|------------------------------------------|
-| **Version** | 0.0.2.5                                  |
+| **Build version** | `refioVersion` in [gradle.properties](gradle.properties) |
 | **Stage** | Early-stage - active development         |
 | **License** | MIT                                      |
 | **Community** | Small, growing - PRs and issues welcome  |
@@ -305,9 +333,11 @@ See [docs/config.md](docs/config.md) for full configuration reference.
 
 ## Documentation
 
+- [Quickstart](QUICKSTART.md) - first session, command examples and troubleshooting
+- [Contributor onboarding](docs/onboarding.md) and [source map](docs/files.md)
 - [**Roadmap**](docs/ROADMAP.md) - where the project is heading
 - [Architecture Reference](docs/ARCHITECTURE.md) - internal architecture, components, data flows
-- [Technical Overview](docs/overview.md) - detailed technical documentation (~1500 lines)
+- [Technical Overview](docs/overview.md) - execution paths, storage and terminal controls
 - [Configuration Guide](docs/config.md) - full configuration reference
 - [Changelog](CHANGELOG.md) - version history
 - [Privacy](PRIVACY.md) - local storage, cloud behavior, no-egress mode, secret handling
@@ -332,7 +362,7 @@ Early-stage projects benefit enormously from contributions. Good entry points:
 ./gradlew :intellij-plugin:check        # Includes detectSensitiveLogging
 ```
 
-**Prerequisites:** JDK 17 (core, CLI) and JDK 21 (plugin), both auto-provisioned by the Gradle toolchain; IntelliJ IDEA 2024.2+; Ollama with `nomic-embed-text` model for RAG.
+**Prerequisites:** JDK 21; IntelliJ IDEA 2024.2+; a configured embedding provider for optional semantic search.
 
 ---
 

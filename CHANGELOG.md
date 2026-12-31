@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3.0] - 2026-12-31
+
 ### Added
 - Infergenic: a live preview of the model's thinking in the TUI and IntelliJ, apart from the answer. The setting `providers.infergenic.infergenic_api` (`responses`, or `chat_completions` for an old daemon) chooses the route.
 - IntelliJ: Settings > Context has switches for RAG, indexing on startup and indexing while building context.
